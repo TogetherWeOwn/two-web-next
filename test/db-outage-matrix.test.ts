@@ -63,6 +63,7 @@ const MATRIX: Case[] = [
     status: 200,
   })),
   { method: "GET", route: "/discord", status: 302, location: env.DISCORD_INVITE_URL },
+  { method: "GET", route: "/sitemap.xml", status: 301, location: "/sitemap_index.xml" },
   // /version reads only the version_metadata binding, so it stays 200 with the DB down.
   ...["/sitemap_index.xml", "/robots.txt", "/.well-known/security.txt", "/version"].map(
     (route) => ({

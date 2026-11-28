@@ -73,6 +73,7 @@ const OTHER_READS = [
   "/join",
   "/join/discord",
   "/join/callback",
+  "/sitemap.xml", // Constant redirect, no member access.
   "/sitemap_index.xml",
   "/robots.txt",
   "/.well-known/security.txt",
