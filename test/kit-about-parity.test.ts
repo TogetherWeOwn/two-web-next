@@ -11,9 +11,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { URL, fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import type { DefaultTreeAdapterMap } from "parse5";
 import { beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
+// @ts-expect-error Standalone CI helper has no declaration file.
+import { parseRenderedPage, renderedElements } from "../ci/rendered-page.mjs";
 import { ABOUT_FACTS, ABOUT_LEAD, ABOUT_STRAP, aboutPageData } from "../src/about-content";
 import { transformContentLeafChunk } from "../src/kit-content-chunk";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
@@ -211,10 +214,21 @@ describe("Kit /about parity with Hono", () => {
     expect(forbidden).toEqual([]);
   });
 
-  it("renders the identical content section", async () => {
+  it("matches the About content and renders the Kit footer copy", async () => {
     const kitHtml = renderPage(aboutPageData(APP_URL));
     const { html: honoHtml } = await honoAbout();
     expect(contentSectionOf(kitHtml)).toBe(contentSectionOf(honoHtml));
+    const footers: DefaultTreeAdapterMap["element"][] = [
+      ...renderedElements(parseRenderedPage(kitHtml), { tag: "footer" }),
+    ];
+    expect(footers).toHaveLength(1);
+    const [footer] = footers;
+    const copy = footer!.childNodes
+      .flatMap((node) => ("value" in node ? [node.value] : []))
+      .join("")
+      .trim();
+    expect(copy).toBe("Together We Own · adult gaming community");
+    expect([...renderedElements(footer, { tag: "nav" })]).toHaveLength(1);
   });
 
   it("keeps the semantic and a11y contract", () => {
