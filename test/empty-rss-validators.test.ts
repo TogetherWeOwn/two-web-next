@@ -83,7 +83,7 @@ describe.skipIf(!process.env.DATABASE_URL)("empty RSS validators (isolated test 
   it("keeps initially empty bytes and strong ETag stable across clock advances", async () => {
     const empty = await read();
     expect(empty.body).not.toContain("<item>");
-    expect(empty.body).toContain("<lastBuildDate>Thu, 01 Jan 1970 00:00:00 +0000</lastBuildDate>");
+    expect(empty.body).not.toContain("<lastBuildDate>");
     for (const now of ["2026-10-01T12:00:01Z", "2026-10-08T12:00:00Z"]) {
       vi.setSystemTime(new Date(now));
       expect(await read()).toEqual(empty);

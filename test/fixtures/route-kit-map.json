@@ -1112,6 +1112,21 @@
     },
     {
       "method": "GET",
+      "path": "/sitemap.xml",
+      "auth": "public",
+      "kind": "endpoint",
+      "scope": "cross-family",
+      "target": "web/src/routes/[...path]/+server.ts",
+      "slice": null,
+      "family": null,
+      "source": "src/seo-leaves.tsx",
+      "hono405": false,
+      "etag": false,
+      "pageAndEndpoint": false,
+      "multiSegmentParam": false
+    },
+    {
+      "method": "GET",
       "path": "/sitemap_index.xml",
       "auth": "public",
       "kind": "endpoint",

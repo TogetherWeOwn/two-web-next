@@ -1,5 +1,6 @@
 // route-inventory: GET /events.rss
 // Real route, read admission and RSS builder; injected pg-proxy, no database/network.
+import { createHash } from "node:crypto";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
@@ -51,6 +52,27 @@ afterEach(() => {
 });
 
 describe("RSS wire timestamp responses", () => {
+  it("returns byte-identical empty feeds with the same strong ETag across clock advances", async () => {
+    const source = fixture([]);
+    const first = await source.request();
+    expect(first.status).toBe(200);
+    const body = await first.text();
+    expect(body).not.toContain("<item>");
+    expect(body).not.toContain("<lastBuildDate>");
+    const etag = `"${createHash("sha256").update(body).digest("hex")}"`;
+    expect(first.headers.get("etag")).toBe(etag);
+
+    vi.setSystemTime(new Date("2026-07-16T19:00:00Z"));
+    const later = await source.request();
+    expect(later.status).toBe(200);
+    expect(await later.text()).toBe(body);
+    expect(later.headers.get("etag")).toBe(etag);
+    const unchanged = await source.request(etag);
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.headers.get("etag")).toBe(etag);
+    expect(await unchanged.text()).toBe("");
+  });
+
   it.each([
     ["invalid", new Date(NaN)],
     ["expanded", new Date("+010000-01-02T03:04:05Z")],
@@ -96,14 +118,14 @@ describe("RSS wire timestamp responses", () => {
     },
   );
 
-  it("uses the epoch only when every updatedAt is poison, without dropping items", async () => {
+  it("omits the channel date when every updatedAt is invalid and retains the items", async () => {
     const source = fixture([calendarRow({ updatedAt: new Date("+010000-01-01T00:00:00Z") })]);
     const response = await source.request();
     expect(response.status).toBe(200);
     const body = await response.text();
     expect(body.match(/<item>/g)).toHaveLength(1);
     expect(body).toContain(`<link>${APP_URL}/e/${KEY}</link>`);
-    expect(body).toContain("<lastBuildDate>Thu, 01 Jan 1970 00:00:00 +0000</lastBuildDate>");
+    expect(body).not.toContain("<lastBuildDate>");
   });
 
   it("uses a pre-epoch update and pads an eligible low-year item through the real route", async () => {

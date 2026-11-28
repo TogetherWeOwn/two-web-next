@@ -3,6 +3,7 @@
 // route-inventory: GET /faq
 // route-inventory: GET /rules
 // route-inventory: GET /robots.txt
+// route-inventory: GET /sitemap.xml
 // route-inventory: GET /sitemap_index.xml
 import { describe, expect, it } from "vitest";
 import app, { FALLBACK_INVITE } from "./app";
@@ -123,6 +124,14 @@ describe("sitemap + robots (per-env host)", () => {
       { key: "gone", status: "cancelled", updatedAt: null },
     ]);
     expect(out).toEqual([{ key: "live", updatedAt: "2026-09-01T00:00:00Z" }]);
+  });
+
+  it.each(["GET", "HEAD"])("%s /sitemap.xml redirects to the sitemap index", async (method) => {
+    const res = await requestApp("/sitemap.xml?crawler=1", { method }, env);
+    expect(res.status).toBe(301);
+    expect(res.headers.get("location")).toBe("/sitemap_index.xml");
+    expect(res.headers.getSetCookie()).toHaveLength(0);
+    expect(await res.text()).toBe("");
   });
 
   it("/sitemap_index.xml lists the static leaves, no past archive, valid XML", async () => {

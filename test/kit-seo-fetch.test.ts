@@ -229,7 +229,7 @@ it("preserves Hono ownership with the flag off and for aliases, foreign hosts an
     ["/sitemap%5Findex.xml", 200],
     ["/robots.txt/", 404],
     ["/sitemap_index.xml/", 404],
-    ["/sitemap.xml", 404],
+    ["/sitemap.xml", 301],
     ["/robots.txt/__data.json", 404],
     ["https://foreign.example.test/sitemap_index.xml", 404],
   ] as const) {

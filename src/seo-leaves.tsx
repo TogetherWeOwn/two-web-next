@@ -1,4 +1,4 @@
-// Policy/SEO leaves: `/privacy`, `/sitemap_index.xml`, `/robots.txt`,
+// Policy/SEO leaves: `/privacy`, `/sitemap.xml`, `/sitemap_index.xml`, `/robots.txt`,
 // `POST /csp-reports`.
 //
 // Disjoint from the OAuth/login extraction: no session reads here —
@@ -37,6 +37,7 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
   // Sitemap: published /e/{key} rows plus the static entries.
   // Drafts (403) and cancelled events (410) stay out of the index.
   // W6 adds /join (changefreq monthly, priority 0.9 — same as legacy).
+  app.get("/sitemap.xml", (c) => c.redirect("/sitemap_index.xml", 301));
   app.get("/sitemap_index.xml", sitemapResponse);
 
   // robots.txt is dynamic, not a static file in public/ (TOG-7071): the Sitemap line names this

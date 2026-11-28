@@ -284,11 +284,11 @@ retain their current routing and guards. Clearing the binding restores Hono's
 
 `KIT_ROUTE_SEO=true` selects GET and HEAD on `/robots.txt` and
 `/sitemap_index.xml`. An unset or false binding, encoded or trailing-slash
-aliases, Kit data URLs and other methods stay with Hono. `/sitemap.xml` keeps
-its Hono 404. Both successful responses use the configured `APP_URL` and keep
-the one-hour public cache policy. Robots is database-free. The sitemap charges
-the shared public events-read budget once and lists the static URLs plus the
-bounded, renderable published events.
+aliases, Kit data URLs and other methods stay with Hono. Hono serves a 301
+from `/sitemap.xml` to `/sitemap_index.xml`. The robots policy and sitemap index
+use the configured `APP_URL` and keep the one-hour public cache policy. Robots
+is database-free. The sitemap charges the shared public events-read budget
+once and lists the static URLs plus the bounded, renderable published events.
 
 Before activating the binding, qualify the exact candidate through the
 [production release gate](../CONTRIBUTING.md#production-release-gate). Verify
