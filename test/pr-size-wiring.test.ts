@@ -101,7 +101,9 @@ describe("pr-size advisory wiring", () => {
     const gate = job("pr-size-gate");
     expect(gate.match(/^      exclude-extra:/gm)).toHaveLength(1);
     const extra = gate.match(/^      exclude-extra: "([^"]*)"$/m)?.[1] ?? "";
-    expect(extra).toBe("public/islands/**,public/styles.css,drizzle/meta/**");
+    expect(extra).toBe(
+      "public/islands/**,public/styles.css,drizzle/meta/**,e2e/visual/__screenshots__/**,e2e/visual/__screenshots-kit__/**,docs/evidence/**",
+    );
     expect(extra).not.toContain("drizzle/*.sql");
     expect(extra.split(",")).not.toContain("drizzle/**");
   });

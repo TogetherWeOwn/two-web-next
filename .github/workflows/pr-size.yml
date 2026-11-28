@@ -55,7 +55,7 @@ jobs:
         && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
         && vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest') }}
       pr-number: ${{ inputs.pr_number || '' }}
-      exclude-extra: "public/islands/**,public/styles.css,drizzle/meta/**"
+      exclude-extra: "public/islands/**,public/styles.css,drizzle/meta/**,e2e/visual/__screenshots__/**,e2e/visual/__screenshots-kit__/**,docs/evidence/**"
       advisory-label: true
 
   pr-size-weekly:
