@@ -53,7 +53,7 @@ const ScheduleShell: FC<
     <main class="events-page" id="main" tabindex={-1}>
       {children}
     </main>
-    <SiteFooter showFoundingYear />
+    <SiteFooter />
   </Layout>
 );
 
@@ -129,7 +129,7 @@ const EventDetailShell: FC<
         />
       ) : null}
     </main>
-    <SiteFooter showFoundingYear />
+    <SiteFooter />
   </Layout>
 );
 
