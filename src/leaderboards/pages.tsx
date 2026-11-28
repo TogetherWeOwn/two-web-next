@@ -148,7 +148,7 @@ export const MemberLeaderboardPage: FC<{
           </table>
         )}
       </main>
-      <SiteFooter showFoundingYear />
+      <SiteFooter />
     </Layout>
   );
 };
@@ -182,6 +182,6 @@ export const MemberBoardFilterErrorPage: FC<{
         </a>
       </p>
     </main>
-    <SiteFooter showFoundingYear />
+    <SiteFooter />
   </Layout>
 );

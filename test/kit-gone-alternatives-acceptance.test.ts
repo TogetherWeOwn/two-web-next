@@ -338,9 +338,9 @@ describe("Kit gone alternatives acceptance", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const bytes = new Uint8Array(await response.arrayBuffer());
-    // Pin the full response, including the shared site description.
+    // Pin the full response, including the shared footer copy.
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(
-      "3b2ea2df260280c21acc85313653e87df52db092a1673cd36ea43d3835efa276",
+      "3ebb1205f5df613c9fb8b5a61338b9a24c378b54564ff3f75beb394a19e2cbce",
     );
   });
 

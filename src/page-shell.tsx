@@ -241,9 +241,9 @@ export const SiteHeader: FC<
 // themed schedule (/events, /events/past) and event detail/cancelled pages.
 // Admin and profile shells intentionally keep their own chrome. One
 // component so a new leaf cannot ship without a way back to it.
-export const SiteFooter: FC<{ showFoundingYear?: boolean }> = ({ showFoundingYear }) => (
+export const SiteFooter: FC = () => (
   <footer>
-    Together We Own · adult gaming community{showFoundingYear ? " · founded 1998" : ""}
+    Together We Own · adult gaming community
     <nav aria-label="Site">
       <a href="/about">About</a> <a href="/faq">FAQ</a> <a href="/rules">House rules</a>{" "}
       <a href="/privacy">Privacy</a>
