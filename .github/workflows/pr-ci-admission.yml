@@ -40,6 +40,13 @@ jobs:
               "pr-lint": "pr-gates ignored edit (lint)",
               "gitleaks": "pr-gates ignored edit (scan)",
           }
+          # GitHub can publish the literal job-name expression for jobs skipped
+          # before a runner starts. Keep this expression aligned with pr-gates.yml.
+          RETARGET = (
+              "(github.event.action != 'edited' || (startsWith(toJSON(github.event.changes.base.ref.from), '\"') "
+              "&& github.event.changes.base.ref.from != '' && startsWith(toJSON(github.event.pull_request.base.ref), '\"') "
+              "&& github.event.pull_request.base.ref != ''))"
+          )
 
           def current_identity(pr):
               """Bind a PR and its Actions evidence while allowing its base commit to advance."""
@@ -84,7 +91,10 @@ jobs:
                       run_id = run["id"]
                       jobs = collection(api, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
                       for name in tuple(pending):
-                          named = [job for job in jobs if job["name"] in (name, IGNORED.get(name))]
+                          aliases = (name,)
+                          if ignored := IGNORED.get(name):
+                              aliases += (ignored, f"{RETARGET} && '{name}' || '{ignored}'")
+                          named = [job for job in jobs if job["name"] in aliases]
                           if not named:
                               return None
                           attempt = max(job["run_attempt"] for job in named)
@@ -94,9 +104,11 @@ jobs:
                           job = latest[0]
                           if (job["head_sha"], job["run_id"]) != (head["sha"], run_id):
                               raise ValueError("Actions job identity mismatch")
-                          if (job["name"] == IGNORED.get(name) and job["status"] == "completed"
-                                  and job["conclusion"] == "skipped"):
-                              continue
+                          if job["name"] != name:
+                              if (job["status"] == "completed" and job["conclusion"] == "skipped"
+                                      and job.get("runner_id") in (None, 0) and not job.get("steps")):
+                                  continue
+                              return None
                           if (job["status"] != "completed" or job["conclusion"] == "cancelled"
                                   or (run["status"] != "completed" and job["conclusion"] != "success")):
                               return None

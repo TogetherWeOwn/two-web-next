@@ -147,6 +147,31 @@ class AdmissionTest(TestCase):
                     with patch.dict(run, pull_requests=[candidate]):
                         self.assertIsNone(scope["evidence"](api, pr))
 
+    def test_skipped_edit_uses_githubs_unevaluated_job_names(self):
+        pr, runs, add, api = self.actions_fixture()
+        source = add("pr-gates", "pr-lint", "gitleaks")
+        add("pr-size", "pr-size-gate / gate")
+        gates = Path(".github/workflows/pr-gates.yml").read_text()
+        display_names = re.findall(r"(?m)^    name: \$\{\{ (.+pr-gates ignored edit.+) \}\}$", gates)
+        self.assertEqual(len(display_names), 2)
+        edit = add("pr-gates", *display_names)
+        runs[-1]["conclusion"] = "skipped"
+        for job in edit:
+            job.update(conclusion="skipped", runner_id=None, steps=[])
+
+        self.assertEqual(scope["evidence"](api, pr), {
+            "pr-lint": (1, 1, 10),
+            "gitleaks": (1, 1, 11),
+            "pr-size-gate / gate": (2, 1, 20),
+        })
+        with patch.dict(edit[0], runner_id=7):
+            self.assertIsNone(scope["evidence"](api, pr))
+        with patch.dict(edit[0], name="unrecognized skipped check"):
+            self.assertIsNone(scope["evidence"](api, pr))
+        with patch.dict(source[1], conclusion="failure"):
+            with self.assertRaisesRegex(ValueError, "gitleaks concluded failure"):
+                scope["evidence"](api, pr)
+
     def test_current_jobs_and_refusals(self):
         pr, runs, add, api = self.actions_fixture()
         evidence = lambda: scope["evidence"](api, pr)
