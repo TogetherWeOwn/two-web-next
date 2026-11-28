@@ -211,10 +211,11 @@ describe("Kit /about parity with Hono", () => {
     expect(forbidden).toEqual([]);
   });
 
-  it("renders the identical content section", async () => {
+  it("matches the About content and renders the Kit footer copy", async () => {
     const kitHtml = renderPage(aboutPageData(APP_URL));
     const { html: honoHtml } = await honoAbout();
     expect(contentSectionOf(kitHtml)).toBe(contentSectionOf(honoHtml));
+    expect(kitHtml).toMatch(/<footer[^>]*>\s*Together We Own · adult gaming community\s*<nav\b/);
   });
 
   it("keeps the semantic and a11y contract", () => {
