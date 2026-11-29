@@ -286,11 +286,11 @@ describe("static leaves (DB-free floor)", () => {
   it("/privacy renders the versioned policy with a join CTA and no scripts", async () => {
     const html = await (await app.request("/privacy", {}, env)).text();
     expect(html).toContain("Privacy policy");
-    expect(html).toContain("Version 9");
+    expect(html).toContain("Version 10");
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain('data-testid="privacy-join"');
-    expect(html).toContain("What we never store, ever");
-    expect(html).toContain("we never ask for one");
+    expect(html).toContain("<h2>How we use it</h2>");
+    expect(html).toContain("We never ask Discord for your email address");
     expect(html).toContain("Ask anytime to be removed");
     expect(html).not.toContain("<script");
   });
