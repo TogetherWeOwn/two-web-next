@@ -1,5 +1,6 @@
 import { Context } from "hono";
 import { getPath, tryDecodeURIComponent } from "hono/utils/url";
+import { dbFor } from "../admin/db";
 import { admissionExceptionClass, warnAdmissionStoreFailure } from "../admission-diagnostics";
 import { alertRequestError } from "../alerts";
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
@@ -27,7 +28,11 @@ import { safeRequestId } from "../request-log";
 import { readContextSession } from "../session-hono";
 import { expiredWriteBounce } from "../write-recovery";
 import { KIT_PROFILE_WRITE_PATH } from "./kit-write-route";
-import { LeaderboardSyncPending } from "./leaderboard-preference";
+import {
+  createMirroredProfileStore,
+  leaderboardPreferenceMirror,
+  LeaderboardSyncPending,
+} from "./leaderboard-preference";
 import {
   admitProfilePatch,
   type ProfileMemberAdmission,
@@ -177,7 +182,11 @@ export async function writeKitProfile(
 
   const { storeFor, statsFor } = profileStores(deps);
   try {
-    const store = await storeFor(c);
+    const mirror = deps.store ? undefined : leaderboardPreferenceMirror(env);
+    const db = mirror ? await dbFor(c) : null;
+    const store = mirror
+      ? db && createMirroredProfileStore(db, mirror, safeRequestId(c.get("requestId")))
+      : await storeFor(c);
     if (!store) return databaseUnavailable(c);
     const member = await store.find(admission.id);
     if (!member || member.id !== admission.id) return await notFoundHandler(c);

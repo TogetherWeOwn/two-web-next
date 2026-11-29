@@ -11,8 +11,6 @@ import { assertBotConfigured, send } from "./client-transport";
 import { validateAnnouncement, validateEventUpsert, validateRoleAssign } from "./client-validation";
 
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
-const canonicalSnowflake = (id: string): boolean =>
-  /^[1-9][0-9]{16,19}$/.test(id) && (id.length < 20 || id <= "18446744073709551615");
 
 /** Live client. Also satisfies the queue consumer's BotClient for the result shapes it returns. */
 export function createBotClient(opts: BotClientOptions) {
@@ -33,30 +31,6 @@ export function createBotClient(opts: BotClientOptions) {
   return {
     assertConfigured(): void {
       assertBotConfigured(opts);
-    },
-
-    async setLeaderboardOptOut(
-      guildId: string,
-      memberId: string,
-      optedOut: boolean,
-      idempotencyKey: string,
-    ) {
-      if (!canonicalSnowflake(guildId) || !canonicalSnowflake(memberId))
-        throw new BotTerminalError("A leaderboard preference needs canonical Discord IDs.");
-      const answer = await send(
-        { ...cfg(), strictReceipt: true },
-        {
-          action: "leaderboard_opt_out",
-          guild_id: guildId,
-          discord_id: memberId,
-          opted_out: optedOut,
-        },
-        idempotencyKey,
-      );
-      if (!answer.ok) return answer.failure;
-      if (answer.result.opted_out !== optedOut)
-        throw new BotTerminalError("bot answered with a mismatched leaderboard preference");
-      return { ok: true as const };
     },
 
     async assignRole(a: RoleAssignment): Promise<RoleAssignResult | BotFailure> {

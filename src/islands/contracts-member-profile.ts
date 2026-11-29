@@ -66,10 +66,6 @@ export const PROFILE_COPY = {
    * member checks before retrying. Never a failure claim ("not saved" would be
    * a lie). Mirrored verbatim by the island binder. */
   saveUncertain: "Your save may still have gone through. Check your profile before trying again.",
-  leaderboardSyncPending:
-    "Your profile was saved on Web. Save again within two minutes to retry, or update your leaderboard preference in Discord.",
-  leaderboardSyncDiscordRequired:
-    "Your profile was saved on Web. Update your leaderboard preference in Discord.",
   saving: "Saving your profile…",
   stillSaving:
     "Still finishing your earlier save. Your changes are kept; press Save again in a moment.",

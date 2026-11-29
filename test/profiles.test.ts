@@ -24,7 +24,7 @@ import type { Db } from "../src/db/index";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { profiles, users } from "../src/db/schema";
 import type { Env } from "../src/env";
-import { PROFILE_COPY } from "../src/islands/contracts-member-profile";
+import { LEADERBOARD_SYNC_COPY } from "../src/profiles/leaderboard-preference";
 import { sameOrigin } from "../src/same-origin";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { recordAccess } from "../src/admin/store";
@@ -833,17 +833,22 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       accept: "application/json",
     };
     const throttle = async () => ({ limited: false as const });
-    const kit = (body: unknown, config = bindings) =>
-      writeKitProfile(
+    const kit = (body: unknown, config = bindings) => {
+      const form = body instanceof URLSearchParams;
+      return writeKitProfile(
         new Request(`${APP_URL}/members/${ALICE.userId}`, {
-          method: "PATCH",
-          headers: { ...headers, "content-type": "application/json" },
-          body: JSON.stringify(body),
+          method: form ? "POST" : "PATCH",
+          headers: {
+            ...headers,
+            "content-type": form ? "application/x-www-form-urlencoded" : "application/json",
+          },
+          body: form ? body : JSON.stringify(body),
         }),
         config,
         undefined,
         { throttle },
       );
+    };
     await db.execute(sql`alter table profiles drop column leaderboard_sync`);
     try {
       const disabled = { ...bindings, LEADERBOARD_SYNC_ENABLED: "" };
@@ -864,9 +869,14 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
         message,
       });
     };
-    await expectSyncStatus(PROFILE_COPY.leaderboardSyncPending);
+    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncPending);
     expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(true);
-    expect(await kit({ games: [], leaderboard_opt_out: false })).toMatchObject({ status: 200 });
+    const show = new URLSearchParams({
+      _method: "PATCH",
+      games_text: "",
+      leaderboard_opt_out: "0",
+    });
+    expect(await kit(show)).toMatchObject({ status: 200 });
     expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(false);
     const requests = send.mock.calls.map(([url, init], index) => {
       expect(url).toBe("https://bot.example.test/internal/actions");
@@ -891,8 +901,8 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
         { status: 403 },
       ),
     );
-    await expectSyncStatus(PROFILE_COPY.leaderboardSyncDiscordRequired);
-    await expectSyncStatus(PROFILE_COPY.leaderboardSyncDiscordRequired);
+    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncDiscordRequired);
+    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncDiscordRequired);
     await db.update(profiles).set({
       leaderboardSync: { optedOut: false, key: crypto.randomUUID(), expiresAt: 0 },
     });
