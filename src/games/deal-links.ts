@@ -21,14 +21,17 @@ function httpsUrl(raw: unknown): URL | null {
   return url && !url.username && !url.password && !url.port ? url : null;
 }
 
-export function merchantProductUrl(store: DealStore, raw: unknown): URL | null {
+export function merchantHttpsUrl(store: DealStore, raw: unknown): URL | null {
   const url = httpsUrl(raw);
-  const rule = stores[store];
-  if (!url || !rule.hosts.includes(url.hostname) || !rule.path.test(url.pathname)) return null;
-  return new URL(url.pathname, url.origin);
+  return url && stores[store].hosts.includes(url.hostname) ? url : null;
 }
 
-export function humbleImpactUrl(raw: unknown, campaign?: string, sku?: string): URL | null {
+export function merchantProductUrl(store: DealStore, raw: unknown): URL | null {
+  const url = merchantHttpsUrl(store, raw);
+  return url && stores[store].path.test(url.pathname) ? new URL(url.pathname, url.origin) : null;
+}
+
+export function humbleImpactUrl(raw: unknown, productUrl: string, campaign?: string, sku?: string) {
   const url = httpsUrl(raw);
   if (!url || !["humblebundle.sjv.io", "humblebundleinc.pxf.io"].includes(url.hostname))
     return null;
@@ -36,7 +39,15 @@ export function humbleImpactUrl(raw: unknown, campaign?: string, sku?: string): 
   if (!match || (campaign !== undefined && match[1] !== campaign)) return null;
   const product = url.searchParams.get("prodsku");
   if (!product || !/^[A-Za-z0-9_.-]{1,100}$/.test(product) || (sku && sku !== product)) return null;
+  const landing = merchantProductUrl("humble-bundle", productUrl);
+  if (!landing) return null;
+  const deepLink = url.searchParams.get("u");
+  if (deepLink && merchantProductUrl("humble-bundle", deepLink)?.href !== landing.href)
+    return null;
   const clean = new URL(url.pathname, url.origin);
   clean.searchParams.set("prodsku", product);
+  clean.searchParams.set("u", landing.href);
+  const source = url.searchParams.get("intsrc");
+  if (source && /^[A-Za-z0-9_-]{1,100}$/.test(source)) clean.searchParams.set("intsrc", source);
   return clean;
 }

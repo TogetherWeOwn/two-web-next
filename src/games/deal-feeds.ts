@@ -1,5 +1,5 @@
 import type { JobsEnv } from "../env";
-import { humbleImpactUrl, merchantProductUrl } from "./deal-links";
+import { humbleImpactUrl, merchantHttpsUrl, merchantProductUrl } from "./deal-links";
 import type { DealStore, StorePrice } from "./deal-prices";
 
 const LIMIT = 12;
@@ -53,7 +53,7 @@ async function fetchJson(fetcher: typeof fetch, url: URL, authorization?: string
   if (authorization) headers.set("authorization", authorization);
   const response = await fetcher(url, {
     headers,
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(5000),
   });
   if (!response.ok || !response.body) {
@@ -129,22 +129,18 @@ async function steamPrice(product: Product, now: number, fetcher: typeof fetch) 
 
 function impactSource(setup: DealFeedEnv, now: number, fetcher: typeof fetch) {
   const {
-    IMPACT_ACCOUNT_SID: sid,
+    IMPACT_ACCOUNT_SID: sid = "",
     IMPACT_AUTH_TOKEN: token,
-    IMPACT_HUMBLE_CATALOG_ID: catalog,
-    IMPACT_HUMBLE_CAMPAIGN_ID: campaign,
+    IMPACT_HUMBLE_CATALOG_ID: catalog = "",
+    IMPACT_HUMBLE_CAMPAIGN_ID: campaign = "",
   } = setup;
   if (
-    !sid ||
     !/^[A-Za-z0-9]{1,100}$/.test(sid) ||
     !token ||
-    !catalog ||
     !/^\d{1,20}$/.test(catalog) ||
-    !campaign ||
     !/^\d{1,20}$/.test(campaign)
-  ) {
+  )
     throw new Error("Humble Impact configuration missing or invalid");
-  }
   const base = `https://api.impact.com/Mediapartners/${sid}/Catalogs/${catalog}/Items/`;
   const auth = `Basic ${btoa(`${sid}:${token}`)}`;
   return async (product: Product) => {
@@ -159,7 +155,7 @@ function impactSource(setup: DealFeedEnv, now: number, fetcher: typeof fetch) {
       !merchantKey.test(item.CatalogItemId)
     )
       return;
-    const affiliate = humbleImpactUrl(item.Url, campaign, item.CatalogItemId);
+    const affiliate = humbleImpactUrl(item.Url, product.productUrl, campaign, item.CatalogItemId);
     if (!affiliate) return;
     const offer = price(
       product,
@@ -178,15 +174,8 @@ async function twoGamePrices(
   now: number,
   fetcher: typeof fetch,
 ) {
-  const url = URL.parse(feed ?? "");
-  if (
-    url?.protocol !== "https:" ||
-    url.port ||
-    url.username ||
-    url.password ||
-    !["2game.com", "www.2game.com"].includes(url.hostname)
-  )
-    throw new Error("2Game feed configuration missing or invalid");
+  const url = merchantHttpsUrl("2game", feed);
+  if (!url) throw new Error("2Game feed configuration missing or invalid");
   const items = await fetchJson(fetcher, url);
   if (!Array.isArray(items)) throw new Error("Invalid 2Game feed");
   const byId = new Map(mapped.map((product) => [product.offerKey, product]));

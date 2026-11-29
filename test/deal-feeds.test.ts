@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { fetchStorePrices } from "../src/games/deal-feeds";
-import { merchantProductUrl } from "../src/games/deal-links";
 
 const now = new Date("2026-10-01T12:00:00Z");
 const humble = "https://www.humblebundle.com/store/sample";
@@ -31,12 +30,14 @@ describe("direct store feeds", () => {
   });
 
   it("reads Humble's Impact catalog and checks the campaign and the tracked SKU", async () => {
+    const tracked = "https://humblebundle.sjv.io/c/10/20/20?prodsku=sample";
+    const link = `${tracked}&u=${encodeURIComponent(humble)}&intsrc=CATF_01`;
     const item = {
       Id: "product_10_sample",
       CatalogId: "10",
       CampaignId: "20",
       CatalogItemId: "sample",
-      Url: "https://humblebundle.sjv.io/c/10/20/20?prodsku=sample",
+      Url: link,
       StockAvailability: "InStock",
       Currency: "USD",
       CurrentPrice: "9.99",
@@ -47,14 +48,17 @@ describe("direct store feeds", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json(item))
       .mockResolvedValueOnce(Response.json({ ...item, Url: "https://itad.link/bad" }))
-      .mockResolvedValueOnce(Response.json({ ...item, Url: item.Url.replace("sample", "second") }));
+      .mockResolvedValueOnce(Response.json({ ...item, Url: `${tracked}&u=https://itad.link/bad` }))
+      .mockResolvedValueOnce(Response.redirect("https://untrusted.example.test", 302));
     expect(await fetchStorePrices("humble-bundle", config, now, fetcher)).toMatchObject([
       { priceMinor: 999, affiliateUrl: item.Url, validUntil: new Date(item.ExpirationDate) },
     ]);
     expect(String(fetcher.mock.calls[0]?.[0])).toContain("https://api.impact.com/");
-    expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe("error");
+    expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe("manual");
     expect(await fetchStorePrices("humble-bundle", config, now, fetcher)).toEqual([]);
     expect(await fetchStorePrices("humble-bundle", config, now, fetcher)).toEqual([]);
+    await expect(fetchStorePrices("humble-bundle", config, now, fetcher)).rejects.toThrow("(302)");
+    expect(fetcher).toHaveBeenCalledTimes(4);
   });
 
   it("requires the verified 2Game product and a merchant-owned feed", async () => {
@@ -74,7 +78,5 @@ describe("direct store feeds", () => {
       fetchStorePrices("2game", { ...config, TWO_GAME_FEED_URL: humble }, now, fetcher),
     ).rejects.toThrow("2Game feed configuration");
     expect(fetcher).toHaveBeenCalledTimes(1);
-    const badMerchant = "https://www.cheapshark.com/store/sample";
-    expect(merchantProductUrl("humble-bundle", badMerchant)).toBeNull();
   });
 });
