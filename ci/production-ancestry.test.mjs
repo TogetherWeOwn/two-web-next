@@ -947,7 +947,11 @@ test("recorded-live ancestry is a hard workflow-head gate after capture and befo
   assert.match(step, /run: node ci\/production-deploy-gate\.mjs --check-ancestry\n/);
   assert.match(step, /LIVE_SHA: \$\{\{ steps\.rollback-target\.outputs\.commit \}\}/);
   assert.match(step, /DEPLOY_SHA: \$\{\{ steps\.target\.outputs\.sha \}\}/);
-  assert.match(step, /INPUT_SHA: \$\{\{ inputs\.sha \}\}/);
+  assert.match(
+    step,
+    /INPUT_SHA: \$\{\{ steps\.cutover\.outputs\.mode != 'auth-refresh' && inputs\.sha \|\| '' \}\}/,
+    "a refresh checks forward ancestry even with an explicit candidate SHA",
+  );
   assert.match(step, /GITHUB_EVENT_NAME: \$\{\{ github\.event_name \}\}/);
   assert.match(step, /GITHUB_TOKEN: \$\{\{ github\.token \}\}/);
   assert.match(
