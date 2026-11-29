@@ -67,7 +67,7 @@ export const PROFILE_COPY = {
    * a lie). Mirrored verbatim by the island binder. */
   saveUncertain: "Your save may still have gone through. Check your profile before trying again.",
   leaderboardSyncPending:
-    "Your profile was saved on Web. Save again to finish syncing your leaderboard preference to Discord.",
+    "Your profile was saved on Web. To sync the leaderboard preference, save again soon or update it in Discord.",
   saving: "Saving your profile…",
   stillSaving:
     "Still finishing your earlier save. Your changes are kept; press Save again in a moment.",

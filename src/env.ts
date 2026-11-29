@@ -16,6 +16,7 @@ export type Env = AgentEventsEnv & {
   CF_VERSION_METADATA?: Partial<Pick<WorkerVersionMetadata, "id" | "tag" | "timestamp">>;
   DISCORD_CLIENT_ID: string;
   DISCORD_GUILD_ID: string;
+  LEADERBOARD_SYNC_ENABLED?: string;
   DISCORD_INVITE_URL: string;
   // Optional: surfaces the "Last updated" stamp on /rules (YYYY-MM-DD). Empty or unparseable
   // hides the stamp instead of 500ing (ports two-web TOG-7323).

@@ -202,7 +202,7 @@ export async function writeKitProfile(
     ): Promise<KitProfileWriteDraft> => ({
       status,
       member: baseline,
-      stats: await statsFor(c, baseline.id),
+      stats: await statsFor(c, member.id),
       isModerator,
       errors,
       values: profileDraftValues(input as Input, member),

@@ -1,9 +1,10 @@
 import { eq, sql } from "drizzle-orm";
-import { exceptionClass } from "../alerts";
+import { alertRequestError, exceptionClass } from "../alerts";
 import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import { declareMemberResult, keyedMemberRead } from "../member-reads";
 import { profiles, users } from "../db/schema";
+import { BotTerminalError } from "../jobs/types";
 import { LeaderboardSyncPending, type LeaderboardPreferenceMirror } from "./leaderboard-preference";
 import type { ProfileAttrs } from "./validation";
 
@@ -59,33 +60,25 @@ export function createDbProfileStore(
     async save(id, attrs) {
       // An absent switch preserves the stored choice: only a named value moves
       // the column, so older clients can never silently opt a member back in.
-      const optOut =
-        attrs.leaderboardOptOut === undefined ? {} : { leaderboardOptOut: attrs.leaderboardOptOut };
       const persist = (
         writer: Pick<Db, "insert">,
         intent?: typeof profiles.$inferSelect.leaderboardSync,
-      ) =>
-        writer
+      ) => {
+        const changes = {
+          bio: attrs.bio,
+          games: attrs.games,
+          timezone: attrs.timezone,
+          leaderboardOptOut: attrs.leaderboardOptOut,
+          leaderboardSync: intent,
+        };
+        return writer
           .insert(profiles)
-          .values({
-            userId: id,
-            bio: attrs.bio,
-            games: attrs.games,
-            timezone: attrs.timezone,
-            ...optOut,
-            leaderboardSync: intent,
-          })
+          .values({ userId: id, ...changes })
           .onConflictDoUpdate({
             target: profiles.userId,
-            set: {
-              bio: attrs.bio,
-              games: attrs.games,
-              timezone: attrs.timezone,
-              updatedAt: sql`now()`,
-              ...optOut,
-              leaderboardSync: intent,
-            },
+            set: { ...changes, updatedAt: sql`now()` },
           });
+      };
       const optedOut = attrs.leaderboardOptOut;
       if (!mirror || optedOut === undefined) {
         await persist(db);
@@ -100,15 +93,24 @@ export function createDbProfileStore(
           .for("update");
         return row;
       };
-      const intentFor = (value: boolean) => ({ optedOut: value, key: crypto.randomUUID() });
+      const intentFor = (
+        optedOut: boolean,
+        expiresAt = Date.now() + 120_000,
+      ): NonNullable<typeof profiles.$inferSelect.leaderboardSync> => ({
+        optedOut,
+        key: crypto.randomUUID(),
+        expiresAt,
+      });
       const pending = await db.transaction(async (tx) => {
         // Establish a row to lock for first saves too. The Web default is opted in.
         await tx.insert(profiles).values({ userId: id }).onConflictDoNothing();
         const previous = await lockedPreference(tx);
+        const changed = previous?.optedOut !== optedOut;
+        const prior = previous?.intent;
         const intent =
-          previous?.intent ?? (previous?.optedOut !== optedOut ? intentFor(optedOut) : undefined);
+          prior && prior.expiresAt > Date.now() ? prior : changed ? intentFor(optedOut) : null;
         await persist(tx, intent);
-        return intent !== undefined;
+        return intent && (!intent.parked || changed);
       });
       if (!pending) return;
 
@@ -116,15 +118,28 @@ export function createDbProfileStore(
         // Settle the outstanding key first, then the newest Web choice if
         // it differs. Each next key commits before anything can send it.
         for (let attempt = 0; attempt < 2; attempt++) {
-          const more = await db.transaction(async (tx) => {
+          const delivery = await db.transaction(async (tx) => {
             const row = await lockedPreference(tx);
-            if (!row?.intent) return false;
-            await mirror(id, row.intent);
-            const next = row.optedOut === row.intent.optedOut ? null : intentFor(row.optedOut);
-            await tx.update(profiles).set({ leaderboardSync: next }).where(eq(profiles.userId, id));
-            return next !== null;
+            if (!row?.intent) return "confirmed";
+            const intent = row.intent;
+            if (intent.parked || intent.expiresAt <= Date.now()) return "parked";
+            const storeIntent = (leaderboardSync: typeof profiles.$inferSelect.leaderboardSync) =>
+              tx.update(profiles).set({ leaderboardSync }).where(eq(profiles.userId, id));
+            try {
+              await mirror(id, intent);
+            } catch (error) {
+              if (!(error instanceof BotTerminalError)) throw error;
+              await storeIntent({ ...intent, parked: true });
+              alertRequestError(error, { method: "PATCH", route: "profiles.save", requestId });
+              return "parked";
+            }
+            const next =
+              row.optedOut === intent.optedOut ? null : intentFor(row.optedOut, intent.expiresAt);
+            await storeIntent(next);
+            return next ? "pending" : "confirmed";
           });
-          if (!more) return;
+          if (delivery === "confirmed") return;
+          if (delivery === "parked") break;
         }
       } catch (error) {
         console.warn("Profile saved but leaderboard preference sync failed.", {

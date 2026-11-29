@@ -477,7 +477,7 @@
   var SAVE_UNCERTAIN_COPY =
     "Your save may still have gone through. Check your profile before trying again.";
   var LEADERBOARD_SYNC_PENDING_COPY =
-    "Your profile was saved on Web. Save again to finish syncing your leaderboard preference to Discord.";
+    "Your profile was saved on Web. To sync the leaderboard preference, save again soon or update it in Discord.";
   var THROTTLED_PREFIX = "Too many requests. Your changes are still here — try again in ";
   var GENERIC_INVALID_COPY = "Could not save your profile. Check the form and try again.";
   var ERROR_BOUND = 500;
