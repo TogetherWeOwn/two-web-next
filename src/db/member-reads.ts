@@ -146,7 +146,7 @@ export function observeMemberReads(db: Db): Db {
                   // Reject inside observation so the permit can settle without
                   // consuming rows or recording owners from an abandoned read.
                   const rows: unknown = await (signal
-                    ? abortableQuery(signal, execution)
+                    ? abortableQuery(signal, Promise.resolve(execution))
                     : execution);
                   if (capture) {
                     if (!Array.isArray(rows)) refuseMemberRead();
