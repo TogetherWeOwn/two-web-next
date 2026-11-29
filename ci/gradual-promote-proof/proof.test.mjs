@@ -426,7 +426,9 @@ test("workflow pins the exact central action and keeps production unreachable", 
     /error_rate_profile:[\s\S]*?options: \[ordinary, auth\]\n\s+default: ordinary/,
   );
   assert.ok(
-    workflow.includes("KIT_AUTH_ON: ${{ inputs.error_rate_profile == 'auth' && 'true' || 'false' }}"),
+    workflow.includes(
+      "KIT_AUTH_ON: ${{ inputs.error_rate_profile == 'auth' && 'true' || 'false' }}",
+    ),
   );
   // Candidate upload precedes the action; readback follows it.
   const uploadAt = workflow.indexOf('CANDIDATE_TAG="proof-candidate-');
