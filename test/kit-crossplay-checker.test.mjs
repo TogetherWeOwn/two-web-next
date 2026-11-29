@@ -1,17 +1,21 @@
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { compileKitFixture } from "../ci/kit-hydration-harness.mjs";
-import { load } from "../web/src/routes/tools/crossplay-checker/+page.server";
+import { CROSSPLAY_FILTERS, CROSSPLAY_PATH, crossplayResults } from "../src/crossplay";
+import { CROSSPLAY_ORIGIN, canonicalUrl } from "../src/seo";
+import { crossplayJsonLd } from "../src/seo-json-ld";
 
 it("renders the Kit checker title, metadata, filters, and selected answer before hydration", async () => {
   const fixture = fileURLToPath(
     new URL("../web/src/routes/tools/crossplay-checker/+page.svelte", import.meta.url),
   );
   const { renderFixture } = await compileKitFixture({ fixture, ssrOnly: true });
-  const url = new URL(
-    "https://next.example.test/tools/crossplay-checker?game=helldivers-2&platforms=all",
-  );
-  const data = load({ url, setHeaders() {} });
+  const data = {
+    ...crossplayResults(new URLSearchParams("game=helldivers-2&platforms=all")),
+    filterOptions: CROSSPLAY_FILTERS,
+    canonical: canonicalUrl(CROSSPLAY_ORIGIN, CROSSPLAY_PATH),
+    jsonLd: crossplayJsonLd(CROSSPLAY_ORIGIN),
+  };
   const { head, body } = renderFixture({ data });
   expect(head).toContain("<title>PS5, Xbox &amp; PC Crossplay Checker — Together We Own</title>");
   expect(head).toContain(
