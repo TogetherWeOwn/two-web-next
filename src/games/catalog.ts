@@ -3,7 +3,6 @@ import { dbFor } from "../admin/db";
 import type { Db } from "../db";
 import type { Env } from "../env";
 import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./affiliate";
-import { merchantProductUrl } from "./deal-links";
 
 const igdbCover =
   /^https:\/\/images\.igdb\.com\/igdb\/image\/upload\/t_cover_big\/[a-z0-9]{1,32}\.jpg$/;
@@ -66,6 +65,7 @@ type Offer = AffiliateConfig & {
   price_minor: number;
   currency: string;
   product_url: string;
+  affiliate_url: string | null;
   historical_low_cents: number | null;
   is_historical_low: boolean;
   observed_at: Date | string;
@@ -73,29 +73,23 @@ type Offer = AffiliateConfig & {
 };
 
 function offerLink(offer: Offer) {
-  if (
-    (offer.storeKey === "steam" && offer.network === "steam") ||
-    (offer.storeKey === "2game" && offer.network === "2game")
-  ) {
-    const url = merchantProductUrl(offer.storeKey, offer.product_url);
-    return url ? { href: url.href, sponsored: false } : null;
-  }
-  const href = affiliateProductUrl(offer.product_url, offer);
-  return href ? { href, sponsored: true } : null;
+  const href = affiliateProductUrl(offer.product_url, offer, offer.affiliate_url);
+  return href ? { href, sponsored: offer.storeKey === HUMBLE_STORE_KEY } : null;
 }
 
 export async function loadCatalogDeals(db: Db, slug?: string) {
   const rows = await db.execute<Offer>(sql`
     SELECT d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
+      d.affiliate_url,
       d.historical_low_cents, d.is_historical_low, d.observed_at, d.valid_until,
       s.name, s.store_key AS "storeKey", s.network, s.enabled,
       s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate"
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
     WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND s.enabled
       AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'))
-      AND (s.store_key <> ${HUMBLE_STORE_KEY} OR s.affiliate_tag IS NOT NULL)
+      AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL)
       AND d.observed_at <= now() AND d.valid_until > now()
-      AND ${slug ? sql`g.slug = ${slug}` : sql`true`}
+      AND ${slug ? sql`g.slug = ${slug}` : sql`(d.is_discounted OR d.price_minor = 0)`}
     ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key
     LIMIT 100`);
 
