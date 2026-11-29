@@ -20,7 +20,7 @@ test("limits the deal migration to its reviewed extension of catalog privileges"
   assert.deepEqual(validateMigrationSql(path, source), []);
   assert.match(migration(source).join("\n"), /does not target an object created/);
   assert.match(
-    validateMigrationSql(path, source.replace("UPDATE (enabled)", "UPDATE")).join("\n"),
+    validateMigrationSql(path, source.replace("UPDATE (updated_at)", "UPDATE")).join("\n"),
     /unreviewed runtime privilege/,
   );
 });

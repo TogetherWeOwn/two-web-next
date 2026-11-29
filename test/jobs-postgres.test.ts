@@ -88,6 +88,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       ]),
     ).toBe(1);
     expect(await recordStorePrices(sql, "steam", first, [{ ...price, priceMinor: 100 }])).toBe(0);
+    expect(await recordStorePrices(sql, "steam", new Date(now + 600_000), [price])).toBe(0);
     expect(
       await sql`select offer_key, historical_low_cents, is_historical_low
         from game_deals where igdb_id = 9000005 order by offer_key`,

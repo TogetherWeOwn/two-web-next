@@ -1,18 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const runtimeRole = "two_web_app";
 
 const DEAL_PRICE_RIGHTS = {
-  "public.store_affiliate_configs": [
-    "UPDATE(enabled)",
-    "UPDATE(affiliate_tag)",
-    "UPDATE(utm_template)",
-    "UPDATE(updated_at)",
-  ],
+  "public.store_affiliate_configs": ["UPDATE(updated_at)"],
   "public.game_deals": [
     "INSERT",
     "UPDATE(price_minor)",
@@ -806,7 +801,7 @@ export function validateMigrationSql(fileName, source) {
   const objects = createdObjects(sql, errors);
   const grants = grantStatements(sql, errors);
   // Only this migration may extend these existing tables' rights.
-  const additional = basename(fileName) === "1041_deal-price-tracking.sql" ? DEAL_PRICE_RIGHTS : {};
+  const additional = fileName === "drizzle/1041_deal-price-tracking.sql" ? DEAL_PRICE_RIGHTS : {};
   for (const name of Object.keys(additional)) {
     if (objects.some((object) => object.kind === "table" && object.name === name)) {
       errors.push(`runtime rights extension must target an existing table: ${name}`);

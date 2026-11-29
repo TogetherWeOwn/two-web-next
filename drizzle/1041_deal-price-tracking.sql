@@ -17,9 +17,6 @@ FROM lows
 WHERE (d.igdb_id, d.store_key, d.currency) = (lows.igdb_id, lows.store_key, lows.currency);--> statement-breakpoint
 INSERT INTO store_affiliate_configs (store_key, name, network, enabled)
 VALUES ('steam', 'Steam', 'steam', true);--> statement-breakpoint
-GRANT UPDATE (enabled) ON TABLE public.store_affiliate_configs TO two_web_app;--> statement-breakpoint
-GRANT UPDATE (affiliate_tag) ON TABLE public.store_affiliate_configs TO two_web_app;--> statement-breakpoint
-GRANT UPDATE (utm_template) ON TABLE public.store_affiliate_configs TO two_web_app;--> statement-breakpoint
 GRANT UPDATE (updated_at) ON TABLE public.store_affiliate_configs TO two_web_app;--> statement-breakpoint
 GRANT INSERT ON TABLE public.game_deals TO two_web_app;--> statement-breakpoint
 GRANT UPDATE (price_minor) ON TABLE public.game_deals TO two_web_app;--> statement-breakpoint

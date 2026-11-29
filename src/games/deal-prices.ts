@@ -25,7 +25,9 @@ export async function recordStorePrices(
     await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
     // Serialize one store's writes and discard work started before a config change.
     const [config] = await tx`select store_key from store_affiliate_configs
-      where store_key = ${store} and enabled and updated_at <= ${observedAt} for update`;
+      where store_key = ${store} and enabled and updated_at <= ${observedAt}
+        and ${observedAt}::timestamptz <= now() + interval '5 minutes'
+      for update`;
     if (!config) return 0;
 
     const rows = prices.map((price) => ({
