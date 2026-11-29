@@ -34,6 +34,7 @@
   // routes fail closed here, and /events/past needs none.
   "vars": {
     "APP_URL": "https://two-web-next-kit-preview.5150.workers.dev",
+    "STEAM_LINKING_ENABLED": "false",
     "FEATURED_IMAGE_HOSTS": "",
     "DISCORD_CLIENT_ID": "1539711683898118154",
     "DISCORD_GUILD_ID": "326474832151838730",
