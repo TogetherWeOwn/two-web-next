@@ -1,7 +1,7 @@
 import type { Context, Next } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
-import type { StatusCode } from "hono/utils/http-status";
 import { canonicalEventKey, eventKeyAllowed } from "./events/keys";
+import { publicReadGuard, type Ctx as ReadContext } from "./events/routes-shared";
 import { exceedsUtf8ByteLimit } from "./http/length-limit";
 import { MAX_RETURN_DESTINATION_BYTES, safeNext } from "./join/service";
 import { acceptsJson, isJsonMediaType } from "./media-type";
@@ -9,7 +9,7 @@ import { jsonRefusal } from "./json-refusal";
 import { AUTH_THROTTLE_PER_MINUTE, throttleGuard } from "./throttle";
 import { renderHtmlOutcome } from "./html-outcome";
 import { honoRecoveryRenderer } from "./recovery-hono";
-import { RECOVERY_RENDER, recoveryOutcome, type RecoveryRender } from "./recovery-outcome";
+import { recoveryOutcome, type RecoveryModel } from "./recovery-outcome";
 
 export const EXPIRED_WRITE_COOKIE = "__Host-two_expired_write";
 const INTENDED_COOKIE = "__Host-two_login_intended";
@@ -90,20 +90,12 @@ export async function expiredWriteBounce(c: Ctx, jsonOnly = false): Promise<Resp
   return c.redirect(recoveryUrl(next), 303);
 }
 
-function recoveryRenderFor(c: Ctx): RecoveryRender | undefined {
-  try {
-    const context = c.executionCtx as typeof c.executionCtx & {
-      [RECOVERY_RENDER]?: RecoveryRender;
-    };
-    return context[RECOVERY_RENDER];
-  } catch {
-    // Hono callers without a Worker execution context use the default renderer.
-    return undefined;
-  }
-}
+export const RECOVERY_LANDING_HEADERS = { "cache-control": "no-store, private", vary: "Cookie" };
 
 /** Explicit recovery: carries only a safe GET destination, never a submitted body. */
-export async function recoveryLanding(c: Ctx): Promise<Response> {
+export async function prepareRecoveryLanding(c: ReadContext): Promise<RecoveryModel | Response> {
+  const publicRefusal = await publicReadGuard(c);
+  if (publicRefusal) return publicRefusal;
   const raw = c.req.query("next");
   const next = safeNext(raw) ?? "/profile";
   // Oversized destinations refuse before throttle spend (OAuth-callback
@@ -120,7 +112,7 @@ export async function recoveryLanding(c: Ctx): Promise<Response> {
   // (expiredWriteBounce above), so a bare link visit can never pre-arm a
   // false restored banner on the visitor's next login. The retry link below
   // carries the destination in its own ?next= query.
-  const model = {
+  return {
     title: "Your session expired",
     message:
       "Your earlier changes were not saved. Sign in again, then review and submit them when you are ready.",
@@ -128,26 +120,15 @@ export async function recoveryLanding(c: Ctx): Promise<Response> {
     retryLabel: "Log in with Discord",
     inviteUrl: "/discord",
   };
-  const headers = { "cache-control": "no-store, private", vary: "Cookie" };
-  const render = recoveryRenderFor(c);
-  if (!render)
-    return renderHtmlOutcome(c, recoveryOutcome(model, honoRecoveryRenderer, { headers }));
+}
 
-  const response = await render(model, c.get("requestId"));
-  // Hono keeps the signed cookie and private policy; Kit supplies the document
-  // and its asset headers, not a cache validator for the journey response.
-  const renderHeaders = new Headers(response.headers);
-  renderHeaders.delete("set-cookie");
-  renderHeaders.delete("etag");
-  renderHeaders.delete("last-modified");
-  if (renderHeaders.get("content-type") === "text/html") {
-    renderHeaders.set("content-type", "text/html; charset=UTF-8");
-  }
-  for (const [name, value] of Object.entries(headers)) renderHeaders.set(name, value);
-  return c.newResponse(response.body, {
-    status: response.status as StatusCode,
-    headers: renderHeaders,
-  });
+export async function recoveryLanding(c: Ctx): Promise<Response> {
+  const result = await prepareRecoveryLanding(c);
+  if (result instanceof Response) return result;
+  return renderHtmlOutcome(
+    c,
+    recoveryOutcome(result, honoRecoveryRenderer, { headers: RECOVERY_LANDING_HEADERS }),
+  );
 }
 
 /** Every terminal callback clears the pending notice, including denial/failure. */

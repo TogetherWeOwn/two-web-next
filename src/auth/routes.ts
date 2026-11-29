@@ -342,11 +342,7 @@ export function registerBrowserAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: A
 export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
   registerBrowserAuthRoutes(app, hooks);
 
-  app.get("/auth/recover", async (c) => {
-    const limited = await publicReadGuard(c);
-    if (limited) return limited;
-    return recoveryLanding(c);
-  });
+  app.get("/auth/recover", recoveryLanding);
 
   registerQaAuthRoute(app, hooks);
 }

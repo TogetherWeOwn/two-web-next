@@ -1,14 +1,5 @@
-// One recovery adapter over the shared HTML outcome renderer.
-//
-// Proves the interface without moving OAuth logic or changing statuses: the
-// production recoveryLanding in src/write-recovery.tsx keeps its wiring, and
-// this adapter builds the identical model/status/headers through
-// renderHtmlOutcome. A future Svelte SSR adapter consumes the same
-// RecoveryModel; only the injected renderer changes.
-//
-// The model carries only safe GET destinations and display copy — never a
-// submitted body, never a token — so rendering needs no session or DB merely
-// to offer recovery.
+// Recovery display data shared by the Hono and Kit renderers. It carries
+// display copy and safe GET destinations, with no session or submitted body.
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { HtmlOutcome, HtmlOutcomeRenderer } from "./html-outcome";
 
@@ -24,10 +15,7 @@ export interface RecoveryModel {
   supportReference?: string;
 }
 
-// Internal override on the per-request Hono execution context. No client
-// header, URL, or cookie can select a renderer.
-export const RECOVERY_RENDER = Symbol("recovery-render");
-export type RecoveryRender = (model: RecoveryModel, requestId: string) => Promise<Response>;
+export type RecoveryRender = (model: RecoveryModel) => Promise<Response>;
 
 export interface RecoveryOutcomeOptions {
   status?: ContentfulStatusCode;

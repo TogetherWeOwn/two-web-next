@@ -377,7 +377,7 @@ describe("fixtureManifestFor (join)", () => {
 });
 
 it.each(["GET", "HEAD"])(
-  "%s uses the Hono recovery controller without a Kit session read",
+  "%s dispatches recovery without a Kit session read and leaves data URLs to Hono",
   async (method) => {
     const appUrl = "http://127.0.0.1:8788";
     const url = new URL("/auth/recover", appUrl);
@@ -393,7 +393,11 @@ it.each(["GET", "HEAD"])(
       honoFetch: vi.fn(async () => new Response(null, { status: 404 })),
     };
     expect(await dispatchHookRequest(event, deps)).toBe(refusal);
-    expect(recoveryPage).toHaveBeenCalledExactlyOnceWith(request, expect.any(Function));
+    expect(recoveryPage).toHaveBeenCalledExactlyOnceWith(
+      request,
+      expect.any(Function),
+      expect.any(String),
+    );
     expect(deps.sessionFor).not.toHaveBeenCalled();
     expect(deps.resolve).not.toHaveBeenCalled();
     expect(deps.honoFetch).not.toHaveBeenCalled();

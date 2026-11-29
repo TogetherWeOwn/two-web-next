@@ -5,9 +5,16 @@ import { signedCookieHeader, verifySignedCookie } from "../../src/http/signed-co
 import { OAUTH_CODE_STATE_MAX_LENGTH } from "../../src/oauth-code-state-length.ts";
 import { QA_HEADER, STAGING_APP_URL } from "../../src/qa.ts";
 import { SESSION_COOKIE } from "../../src/session-cookie.ts";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../rendered-page.mjs";
 
 const statusName = "__Host-two_session_status";
 const nextName = "__Host-two_login_next";
+const intendedName = "__Host-two_login_intended";
 const expiredName = "__Host-two_expired_write";
 const stateName = "__Host-two_oauth_state";
 const callback = "/auth/discord/callback";
@@ -81,6 +88,14 @@ async function assertNoJavaScript(origin) {
     assert.equal(
       await page.getByTestId("recovery-retry").getAttribute("href"),
       `${joinStart}?${joinQuery}`,
+    );
+    await page.getByTestId("recovery-invite").waitFor();
+    const landing = await page.goto(`${origin}/auth/recover?next=%2Fprofile%3Fedit%3D1`);
+    assert.equal(landing.status(), 200);
+    assert.equal(landing.headers()["x-two-renderer"], "kit");
+    assert.equal(
+      await page.getByTestId("recovery-retry").getAttribute("href"),
+      "/auth/discord?next=%2Fprofile%3Fedit%3D1",
     );
     await page.getByTestId("recovery-invite").waitFor();
   } finally {
@@ -319,8 +334,101 @@ export async function assertAuthParity(origin, secret, browser) {
   assert.deepEqual(await limited.json(), await spent.json());
   await assertJoinParity(origin, secret, request, hits, location);
   await assertQaParity(request, post, hits);
+  await assertRecoveryParity(secret, request, hits);
   console.log(
     "PASS Kit auth ownership, OAuth handoff and replay, session status and logout refusals",
+  );
+}
+
+function recoveryElement(page, tag, testId) {
+  return [...renderedElements(page, { tag })].find(
+    (element) => renderedAttribute(element, "data-testid") === testId,
+  );
+}
+
+function hasScript(node) {
+  return node.nodeName === "script" || node.childNodes?.some(hasScript) === true;
+}
+
+async function assertRecoveryParity(secret, request, hits) {
+  const path = "/auth/recover";
+  const next = "/profile?edit=1";
+  const query = `?next=${encodeURIComponent(next)}`;
+  const restored = cookiePair(await signedCookieHeader(expiredName, `restored|${next}`, secret));
+  const production = { "x-fixture-auth-app": "production" };
+
+  for (const [mount, method, headers, kit] of [
+    [path, "GET", {}, true],
+    [path, "HEAD", {}, true],
+    ["/%61uth/%72ecover", "GET", {}, true],
+    [path, "GET", production, false],
+    [path, "HEAD", production, false],
+  ]) {
+    const response = await request(mount + query, {
+      method,
+      cookies: restored,
+      headers: { ...headers, "if-none-match": "*" },
+    });
+    owns(response, 200, kit);
+    assert.equal(response.headers.get("cache-control"), "no-store, private");
+    assert.equal(response.headers.get("vary"), "Cookie");
+    assert.equal(response.headers.get("etag"), null);
+    assert.equal(response.headers.get("last-modified"), null);
+    assert.equal(response.headers.getSetCookie().length, 1, "only the intended cookie is written");
+    const pair = cookie(response, intendedName, 600);
+    assert.equal(await verifySignedCookie(pair.slice(intendedName.length + 1), secret), next);
+    const html = await response.text();
+    if (method === "HEAD") assert.equal(html, "");
+    else {
+      const page = parseRenderedPage(html);
+      const retry = recoveryElement(page, "a", "recovery-retry");
+      assert.match(renderedText(page), /Your earlier changes were not saved/);
+      assert.ok(retry, "the recovery retry link is visible");
+      assert.equal(renderedAttribute(retry, "href"), `/auth/discord${query}`);
+      assert.equal(recoveryElement(page, undefined, "auth-error"), undefined);
+      assert.equal(hasScript(page), false);
+    }
+  }
+
+  const before = await request(path + query, { method: "HEAD" });
+  owns(before, 200, true);
+  for (const [method, suffix] of [
+    ["GET", "/auth/recover/__data.json"],
+    ["HEAD", "/%61uth/recover/__data.json"],
+    ["GET", "/auth/recover/%5F%5Fdata.json"],
+    ["GET", "/auth/%2572ecover"],
+    ["GET", "/auth/recover/"],
+    ["POST", path],
+  ]) {
+    const response = await request(suffix + query, {
+      method,
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+    owns(response, 404, false);
+    assert.equal(response.headers.has("set-cookie"), false);
+    for (const bucket of ["events-read", "login-recover"])
+      assert.equal(hits(response, bucket), hits(before, bucket), `${suffix}: ${bucket} untouched`);
+    assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
+    const page = parseRenderedPage(await response.text());
+    assert.equal(recoveryElement(page, "a", "recovery-retry"), undefined);
+  }
+
+  for (const headers of [{}, production]) {
+    const refused = await request(path + query, {
+      headers: { ...headers, "x-fixture-fill-recovery-budget": "1", accept: "text/html" },
+    });
+    owns(refused, 429, false);
+    assert.equal(refused.headers.get("retry-after"), "30");
+    assert.equal(refused.headers.get("cache-control"), "no-store, private");
+    assert.equal(refused.headers.get("vary"), "Accept");
+    assert.equal(refused.headers.has("set-cookie"), false);
+    const page = parseRenderedPage(await refused.text());
+    const support = recoveryElement(page, "code", "error-support-reference");
+    assert.ok(support, "the rate-limit support reference is visible");
+    assert.equal(renderedText(support), ray);
+  }
+  console.log(
+    "PASS installed recovery document, throttling and rollback with no data representation",
   );
 }
 

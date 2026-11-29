@@ -766,8 +766,8 @@ export interface HookDispatchDeps {
   fixtureEventDetail?: boolean;
   // Join remains Hono-owned outside the loopback parity fixture.
   fixtureJoin?: boolean;
-  // Recovery retains Hono middleware and controller; only SSR is delegated.
-  recoveryPage?: (request: Request, render: RecoveryRender) => Promise<Response>;
+  // Recovery checks its own admission before passing display data to the page.
+  recoveryPage?: (request: Request, render: RecoveryRender, requestId: string) => Promise<Response>;
   fixtureAdminDashboard?: boolean;
   fixtureAdminAttendance?: boolean;
   // Optional read-only session bridge. Runs only after a Kit
@@ -1427,21 +1427,6 @@ async function dispatchKitRequest(
   api?: KitApiFamily,
   assignedRequestId?: string,
 ): Promise<Response> {
-  if (route.path === "/auth/recover") {
-    // The no-JS recovery page has no Kit data representation. Never mint
-    // journey state from a data request or run the generic session bridge.
-    if (event.isDataRequest || event.route?.id !== route.path || !deps.recoveryPage) {
-      return deps.honoFetch(event.request);
-    }
-    return deps.recoveryPage(event.request, async (recovery, requestId) => {
-      event.locals = { ...(event.locals as Record<string, unknown>), recovery, requestId };
-      const response = await deps.resolve(event);
-      if (response.status === 200 && response.headers.get("content-type")?.includes("text/html")) {
-        response.headers.set(KIT_RENDERER_HEADER, KIT_RENDERER_VALUE);
-      }
-      return response;
-    });
-  }
   // Kit request correlation (Hono requestLog parity): admit the validated
   // edge id (cf-ray) or mint a ULID, ignoring any client-sent x-request-id.
   // Merged into locals before resolve so Svelte loads and the error
@@ -1464,6 +1449,30 @@ async function dispatchKitRequest(
     const refused = sameOriginRefusal(event, deps.appUrl, deps.featuredImageHosts);
     refused.headers.set("x-request-id", requestId);
     return refused;
+  }
+  if (route.path === "/auth/recover") {
+    // Only the document can issue an intended cookie. Keep data URLs on the
+    // legacy path and skip the session and restored-write checks on this page.
+    if (event.isDataRequest || event.route?.id !== route.path || !deps.recoveryPage)
+      return deps.honoFetch(event.request);
+
+    const started = performance.now();
+    setReleaseMetadata(deps.versionMetadata);
+    const response = await deps.recoveryPage(
+      event.request,
+      (recovery) => {
+        event.locals = { ...priorLocals, requestId, recovery };
+        return deps.resolve(event);
+      },
+      requestId,
+    );
+    const result = await finishKitResponse(response, event, deps, requestId);
+    // Guard refusals keep their existing Hono response bodies. The marker
+    // identifies the successful Kit recovery document only.
+    if (result.status !== 200 || !result.headers.get("content-type")?.includes("text/html"))
+      result.headers.delete(KIT_RENDERER_HEADER);
+    writeHttpRequestLog(event.request, requestId, route.path, result.status, started);
+    return result;
   }
   if (route === KIT_HOTZONE_SIGNAL_ROUTE) {
     // Share Hono's season-first refusal before the API resolve or any reads.

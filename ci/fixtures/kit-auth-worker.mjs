@@ -89,6 +89,8 @@ export function authFixtureWorker(inner) {
       request.headers.set("host", url.host);
       request.headers.set("cf-connecting-ip", ip);
       if (request.headers.has("x-fixture-fill-logout-budget")) hits.set(`logout:${ip}`, 30);
+      if (request.headers.has("x-fixture-fill-recovery-budget"))
+        hits.set(`login-recover:${ip}`, 10);
       const unavailable = async () => {
         throw new Error("Synthetic revocation outage");
       };
@@ -118,7 +120,14 @@ export function authFixtureWorker(inner) {
       headers.set("x-fixture-exchanges", String(exchanges));
       headers.set("x-fixture-join-attempts", String(joinAttempts));
       if (issued) headers.set("x-fixture-issued", issued);
-      for (const bucket of ["login-callback", "events-read", "logout", "join", "qa-login"])
+      for (const bucket of [
+        "login-callback",
+        "login-recover",
+        "events-read",
+        "logout",
+        "join",
+        "qa-login",
+      ])
         headers.set(`x-fixture-${bucket}-hits`, String(hits.get(`${bucket}:${ip}`) ?? 0));
       return new Response(response.body, {
         status: response.status,
