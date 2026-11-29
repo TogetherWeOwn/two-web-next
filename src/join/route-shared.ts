@@ -97,9 +97,7 @@ export async function throttled(c: Ctx): Promise<Response | null> {
   return rateLimitExceeded(c, verdict.retryAfter);
 }
 
-// Session + issue helpers live in the main app module (the join router is
-// mounted on it). They are passed in at mount time to keep this module free of
-// the import cycle.
+// The router passes session storage and issuance in at mount time.
 export type JoinSessionHooks = {
   storeFor: (c: Ctx) => Promise<SessionStore>;
   issueSession: (

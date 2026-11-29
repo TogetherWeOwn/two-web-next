@@ -22,7 +22,7 @@ import { MEMBER_STATS_BUDGET_MS } from "../src/profiles/stats";
 import { POLICY_FILE, POLICY_VERSION } from "../src/privacy";
 import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { SESSION_ABSOLUTE_MAX_AGE_SECONDS, SESSION_TTL_SECONDS } from "../src/sessions";
-import { STATE_TTL_SECONDS as OAUTH_STATE_TTL_SECONDS } from "../src/index";
+import { STATE_TTL_SECONDS as OAUTH_STATE_TTL_SECONDS } from "../src/auth/state";
 import { JOURNEY_TTL_SECONDS as RETURN_JOURNEY_TTL_SECONDS } from "../src/return-journey";
 import { WRITE_RECOVERY_TTL_SECONDS } from "../src/write-recovery";
 
@@ -174,7 +174,7 @@ const CLAIMS: Claim[] = [
     label: "Journey cookies",
     anchor: "`__Host-two_oauth_state`",
     phrase: `at most ${OAUTH_STATE_TTL_SECONDS / 60} minutes`,
-    pin: "STATE_TTL_SECONDS, src/index.tsx",
+    pin: "STATE_TTL_SECONDS, src/auth/state.ts",
   },
   {
     label: "Journey cookies",
@@ -292,7 +292,7 @@ function cookieCalls(text: string): string[] {
 // resolves.
 const PINNED_COOKIE_ORIGINS: Record<string, string[]> = {
   SESSION_TTL_SECONDS: ["src/sessions.ts"],
-  STATE_TTL_SECONDS: ["src/index.tsx", "src/join/route.ts", "src/join/route-shared.ts"],
+  STATE_TTL_SECONDS: ["src/auth/state.ts", "src/join/route.ts", "src/join/route-shared.ts"],
   JOURNEY_TTL_SECONDS: ["src/join/route.ts", "src/join/route-shared.ts", "src/return-journey.ts"],
   WRITE_RECOVERY_TTL_SECONDS: ["src/write-recovery.tsx"],
 };
@@ -706,7 +706,7 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     ).toBe(true);
     const legit = rogue.replace(
       "const STATE_TTL_SECONDS = 31536000;",
-      'import { STATE_TTL_SECONDS } from "./index";',
+      'import { STATE_TTL_SECONDS } from "./auth/state";',
     );
     expect(cookieLifetimeOffenders(rogueFile, legit)).toEqual([]);
   });

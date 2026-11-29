@@ -180,7 +180,14 @@ async function verifyOps(inner, env, ctx) {
     await pair("/up", "GET", 503, true);
     const sha = "a".repeat(40);
     const timestamp = "2026-01-02T03:04:05.000Z";
-    const tagged = { bindings: { CF_VERSION_METADATA: { tag: `${sha}-123-1`, timestamp } } };
+    const id = "bafcfaba-e9a0-4230-a02a-a5273b07706b";
+    const tagged = { bindings: { CF_VERSION_METADATA: { id, tag: `${sha}-123-1`, timestamp } } };
+    const taggedHealth = JSON.parse(
+      await pair("/up", "GET", 200, true, {
+        bindings: { ...healthy.bindings, ...tagged.bindings },
+      }),
+    );
+    assert.deepEqual(taggedHealth.revision, { version_id: id, commit: sha });
     const version = JSON.parse(await pair("/version?fixture=1", "GET", 200, true, tagged));
     assert.deepEqual(version, { sha, deployedAt: timestamp });
     await pair("/version", "HEAD", 200, true, tagged);

@@ -1,20 +1,14 @@
 import { captureRefusal, captureResponse } from "./render-clock";
-import { type Context, Hono } from "hono";
-import { getSignedCookie, setSignedCookie } from "hono/cookie";
+import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
-import postgres from "postgres";
 import { adminApp } from "./admin/routes";
-import { type AuthHooks, registerAuthRoutes, SESSION_COOKIE } from "./auth/routes";
+import { registerAuthRoutes } from "./auth/routes";
+import { authHooks, issueSession, storeFor } from "./auth/session-hooks";
 import { registerAgentEventsRoute } from "./agent-events/route";
 import { registerAlertProbe } from "./alert-probe";
 import { readCounts } from "./counts";
-import { hashToken, SESSION_TTL_SECONDS, type SessionStore, type Sql } from "./sessions";
-import { databaseOptions, databaseUrl } from "./db/connection";
 import { isDatabaseUnavailable } from "./db/errors";
-import { upsertRosterUser } from "./db/roster";
-import { issueSession as persistSession, storeForEnv } from "./http/session";
 import { readContextSession as readSession } from "./session-hono";
-import { pgQueueDepth } from "./jobs/postgres";
 import type { Env, Session } from "./env";
 import { operatorImageHosts } from "./config-warn";
 import { Join, Home, type Notice } from "./pages";
@@ -36,18 +30,12 @@ import { registerMcpRoutes } from "./mcp/routes";
 import { registerPublicApiRoutes } from "./public-data/routes";
 import { takeJoinResult } from "./return-journey";
 import { buildSecurityTxt } from "./security-txt";
-import {
-  configReadiness,
-  revisionReadiness,
-  upBody,
-  upHttpStatus,
-  withHealthReadTimeout,
-} from "./up";
-import { versionBody } from "./version";
+import { readinessResponse } from "./up-response";
+import { deployVersionResponse } from "./version";
 import { requestLog, safeRequestId } from "./request-log";
 import { sameOrigin } from "./same-origin";
 import { trustHosts } from "./trust-hosts";
-import { authStatusScript, enableAuthStatus } from "./auth-status";
+import { authStatusScript } from "./auth-status";
 import { expiredWriteBanner } from "./write-recovery";
 import { freezeBanner } from "./freeze-banner";
 import { withStreamedBody } from "./html-stream";
@@ -56,11 +44,6 @@ import { registerStagingVoiceMove } from "./probes/staging-voice-move";
 
 export { faqLastReviewed } from "./faq-last-reviewed";
 export { rulesLastUpdated } from "./rules-last-updated";
-
-// The session cookie name is defined once in ./session-cookie (re-exported by ./auth/routes, which owns logout).
-// The OAuth state lifetime stays defined here: the privacy-numbers pin only
-// allows STATE_TTL_SECONDS to originate from this module (or join/route).
-export const STATE_TTL_SECONDS = 600;
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -189,113 +172,14 @@ app.use("*", freezeBanner);
 app.use("*", webmcpPilot);
 
 // Both auth entry points use the same store and session issuer.
-export const authHooks: AuthHooks = { storeFor, issueSession };
 registerAuthRoutes(app, authHooks);
 
 // The Discord invite floor lives in ./invite so the join journey's recovery
 // page can share it (same file the /discord redirect uses).
 export { FALLBACK_INVITE, inviteDestination } from "./invite";
 
-// Test seam for the roster write: tests inject a Sql double (`{...env, ROSTER_STORE: sql}`).
-// Production bindings never set it.
-type EnvWithRoster = Env & { ROSTER_STORE?: Sql };
-
-// The cookie never carries identity claims. It carries a random token; the row
-// in Postgres is the session. A stolen DB dump yields hashes, not logins, and
-// rotation/revocation are a row delete, not waiting for a signature to expire.
-//
-// No DDL here (TOG-19721): web_sessions comes from the migrate workflow
-// (drizzle/1022), so the runtime role stays read/write-only. A database that
-// predates that migration surfaces as a query failure, like any other outage.
-async function storeFor(c: Context<{ Bindings: Env }>): Promise<SessionStore> {
-  return storeForEnv(c.env);
-}
-
 export { FRESH_LOGIN_LOCK_WAIT_MS, withFreshLoginUserLock } from "./http/session";
-
-// Keep the existing Kit import until its separate session cutover.
-export { storeForEnv };
-
-// Roster persistence shares storeFor's DB selection so signed-in profiles
-// read the same users sign-in writes. Tests may inject ROSTER_STORE; no DB
-// configuration means a no-op upsert so DB-free sign-in tests still work.
-// No DDL here either (TOG-19721): the users table is drizzle/0000, owned by
-// the migrate workflow.
-function rosterSqlFor(c: Context<{ Bindings: Env }>): {
-  sql: Sql | null;
-  close?: () => Promise<void>;
-} {
-  const injected = (c.env as EnvWithRoster).ROSTER_STORE;
-  if (injected) return { sql: injected };
-  const url = databaseUrl(c.env);
-  if (!url) return { sql: null };
-  // Bare options: this client feeds upsertRosterUser only, whose
-  // transaction already installs a tighter 500 ms SET LOCAL bound.
-  const client = postgres(url, databaseOptions);
-  return {
-    sql: client as unknown as Sql,
-    close: () => client.end({ timeout: 0 }),
-  };
-}
-
-async function issueSession(
-  c: Context<{ Bindings: Env }>,
-  store: SessionStore,
-  row: {
-    userId: string;
-    username: string;
-    avatar: string | null;
-    member: boolean;
-    moderator: boolean;
-  },
-): Promise<void> {
-  // N6 (TOG-9898): refresh the durable roster row on every sign-in — the
-  // legacy updateOrCreate on the Discord id. The /join/callback reaches here
-  // through the JoinSessionHooks mount below, and the staging QA seam calls
-  // this directly, so all three sign-in paths share this one write (QA writes
-  // the roster deliberately: W7 profile reads depend on it). Never blocks
-  // sign-in: a roster failure warns and the session still issues. This payload
-  // carries no moderator field — `users` has no such column, and the flag is
-  // recomputed from Discord role IDs into the session row only.
-  try {
-    const roster = rosterSqlFor(c);
-    try {
-      await upsertRosterUser(roster.sql, {
-        id: row.userId,
-        username: row.username,
-        avatar: row.avatar,
-        member: row.member,
-      });
-    } finally {
-      // Dedicated optional client only: never close injected/shared or session
-      // storage. SQL limits cancel backend work; end also settles pending I/O.
-      await roster.close?.();
-    }
-  } catch (err) {
-    // Driver messages can carry DSN fragments; the class name is the whole story here.
-    console.warn("roster upsert failed", {
-      request_id: c.get("requestId"),
-      exception: (err as Error)?.constructor?.name ?? "unknown",
-    });
-  }
-  const token = await persistSession(store, row, {
-    readPriorToken: () => getSignedCookie(c, c.env.SESSION_SECRET, SESSION_COOKIE),
-    warnSweepFailure: (err) => {
-      console.warn("prior session sweep failed", {
-        request_id: c.get("requestId"),
-        exception: (err as Error)?.constructor?.name ?? "unknown",
-      });
-    },
-  });
-  await setSignedCookie(c, SESSION_COOKIE, token, c.env.SESSION_SECRET, {
-    path: "/",
-    secure: true,
-    httpOnly: true,
-    sameSite: "Lax",
-    maxAge: SESSION_TTL_SECONDS,
-  });
-  await enableAuthStatus(c, store, await hashToken(token));
-}
+export { storeForEnv } from "./http/session";
 
 // One banner sentence per ordinary-login failure meaning (TOG-10355): denied
 // (they cancelled) is distinct from unavailable (Discord did not answer) and
@@ -475,77 +359,8 @@ app.get("/.well-known/security.txt", (c) => {
 });
 registerAgentEventsRoute(app);
 
-// `GET /up` — session-free DB/schema and secret-presence readiness plus the
-// existing queue signal. A missing required secret, DB/ledger failure or
-// pending web migrations answers 503; queue-only degraded
-// or unknown remains 200. `no-store` so a monitor never reads a stale response.
-// Test seam: QUEUE_DEPTH_STORE injects a Sql double; production bindings never
-// set it (same pattern as SESSION_STORE/ROSTER_STORE above).
-type EnvWithDepth = Env & { QUEUE_DEPTH_STORE?: ReturnType<typeof postgres> };
-
-export async function upRoute(c: Context<{ Bindings: Env }>): Promise<Response> {
-  // Fixed app identity for the cutover probe, including unknown/degraded reads.
-  c.header("x-two-origin", "two-web-next");
-  const injected = (c.env as EnvWithDepth).QUEUE_DEPTH_STORE;
-  // Readiness and the queue slice both read the database the web stores and
-  // the queue producers/consumer select: explicit DATABASE_URL wins, DB only
-  // when absent, never as a retry after a failed connection.
-  const url = databaseUrl(c.env);
-  const owned = new Set<ReturnType<typeof postgres>>();
-  const connect = (target: string | undefined, max: number) => {
-    if (injected) return injected;
-    if (!target) return null;
-    try {
-      const client = postgres(target, {
-        max,
-        idle_timeout: 10,
-        connect_timeout: 3,
-        fetch_types: false,
-      });
-      owned.add(client);
-      return client;
-    } catch (err) {
-      console.warn("Health check could not build the database client.", {
-        exception: err instanceof Error ? err.name : typeof err,
-      });
-      return null;
-    }
-  };
-  try {
-    c.header("cache-control", "no-store");
-    // Two slots on the one client: the queue read cannot starve the DB read.
-    const sql = connect(url, 2);
-    const body = await upBody(
-      sql ? () => withHealthReadTimeout(sql, pgQueueDepth) : null,
-      sql,
-      configReadiness(c.env),
-    );
-    // Informational only: the revision never moves the status code.
-    return c.json({ ...body, ...revisionReadiness(c.env.CF_VERSION_METADATA) }, upHttpStatus(body));
-  } finally {
-    // Close request-owned clients without waiting to drain. Transaction-local
-    // server limits bound active queries; disconnect alone is not cancellation.
-    // An injected client owns its own lifecycle.
-    for (const sql of owned) {
-      const closed = sql.end({ timeout: 0 }).catch(() => {});
-      try {
-        c.executionCtx.waitUntil(closed);
-      } catch {
-        void closed;
-      }
-    }
-  }
-}
-
-app.get("/up", upRoute);
-
-// `GET /version` — the live deploy commit and upload time (src/version.ts).
-// DB-free and session-free; `no-store` so a reader never sees a cached deploy.
-export function versionRoute(c: Context<{ Bindings: Env }>): Response {
-  return c.json(versionBody(c.env.CF_VERSION_METADATA), 200, { "cache-control": "no-store" });
-}
-
-app.get("/version", versionRoute);
+app.get("/up", (c) => readinessResponse(c.env, (work) => c.executionCtx.waitUntil(work)));
+app.get("/version", (c) => deployVersionResponse(c.env.CF_VERSION_METADATA));
 
 // Branded error pages (N2: TOG-9906) — DB-free, never echo internals.
 registerErrorHandlers(app);

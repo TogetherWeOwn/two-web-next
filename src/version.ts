@@ -21,3 +21,7 @@ export function versionBody({
   const ms = typeof t === "string" && Date.parse(t);
   return { sha: buildShaFromTag(tag), deployedAt: ms ? new Date(ms).toISOString() : null };
 }
+
+export function deployVersionResponse(metadata?: Parameters<typeof versionBody>[0]): Response {
+  return Response.json(versionBody(metadata), { headers: { "cache-control": "no-store" } });
+}
