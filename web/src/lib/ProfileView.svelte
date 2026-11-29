@@ -288,7 +288,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
       {:else}
         <section class="profile-panel" aria-labelledby="member-stats-heading" data-testid="profile-stats">
           <h2 id="member-stats-heading">Member stats</h2>
-          <dl class="profile-stats-grid">
+          <dl class="profile-stats-grid" class:has-voice-seeding={stats.voiceSeeding !== undefined}>
             {#if stats.rankKey}
               <div>
                 <dt>Rank</dt>
@@ -323,6 +323,23 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
                     : stats.milestones.length}
               </dd>
             </div>
+            {#if stats.voiceSeeding}
+              {@const { roomsSparked, streakDays, isFoundingRegular } = stats.voiceSeeding}
+              <div>
+                <dt>Rooms Sparked</dt>
+                <dd>{roomsSparked ?? "Unavailable"}</dd>
+              </div>
+              <div>
+                <dt>Lobby Starter streak</dt>
+                <dd>{streakDays === null ? "Unavailable" : `${streakDays} ${streakDays === 1 ? "day" : "days"}`}</dd>
+              </div>
+              {#if isFoundingRegular}
+                <div>
+                  <dt>Badge</dt>
+                  <dd><Tag>Founding Regular</Tag></dd>
+                </div>
+              {/if}
+            {/if}
           </dl>
           <h3>Milestones</h3>
           {#if stats.milestonesUnavailable}
@@ -551,6 +568,9 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   }
   .profile-theme #edit-heading, .profile-theme #profile-privacy-heading {
     font-weight: var(--font-weight-display); text-transform: none;
+  }
+  .profile-theme .profile-stats-grid.has-voice-seeding {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   }
   .profile-theme #edit-heading { font-size: var(--text-h2); }
   .profile-theme .profile-editor .profile-field { font-weight: var(--font-weight-semibold); }

@@ -44,6 +44,12 @@ const milestones = [
   },
   { member_id: MEMBER, milestone: "joined", occurred_at: "2025-01-01T00:00:00Z", detail: null },
 ];
+const seedingRow = {
+  member_id: MEMBER,
+  rooms_sparked_season: "12",
+  current_streak_days: 0,
+  is_founding_regular: true,
+};
 
 function fixture(
   memberRows: Record<string, unknown>[] = [fullMember],
@@ -86,6 +92,44 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     expect(queries[0]!.sql).toContain("from web_v1.members where member_id = $1 limit 1");
     expect(queries[1]!.sql).toContain("where member_id = $1 order by occurred_at desc");
     expect(queries.map((query) => query.params)).toEqual([[MEMBER], [MEMBER]]);
+  });
+
+  it.each([
+    ["2026-01-04T23:59:59.999Z", "2025-Q4"],
+    ["2026-01-05T00:00:00.000Z", "2026-Q1"],
+    ["2026-07-05T23:59:59.999Z", "2026-Q2"],
+    ["2026-07-06T00:00:00.000Z", "2026-Q3"],
+  ])("binds the bot's UTC season at %s", async (now, season) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(now));
+    const { db, execute } = fixture();
+    execute.mockResolvedValueOnce([seedingRow]);
+    const stats = await readMemberStats(db, MEMBER, undefined, undefined, true);
+    expect(execute.mock.calls[2]?.[0]).toMatchObject({
+      sql: expect.stringContaining("where member_id = $1 and season_id = $2 limit 1"),
+      params: [MEMBER, season],
+    });
+    expect(stats?.voiceSeeding).toEqual({
+      roomsSparked: 12,
+      streakDays: 0,
+      isFoundingRegular: true,
+    });
+  });
+
+  it("keeps earlier stats when the voice seeding view is missing", async () => {
+    const { db, execute } = fixture();
+    execute.mockRejectedValueOnce(
+      Object.assign(new Error("private driver detail"), { code: "42P01" }),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const stats = await readMemberStats(db, MEMBER, undefined, undefined, true);
+    expect(stats?.rankKey).toBe("community_regular");
+    expect(stats?.milestones).toHaveLength(2);
+    expect(stats).not.toHaveProperty("voiceSeeding");
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "Member voice seeding unavailable; keeping other stats.",
+      { exception: "Error", aborted: false },
+    );
   });
 
   it("caps an over-cap milestone list at the pinned cap and marks it truncated", async () => {
@@ -408,6 +452,60 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
       expect(log).toHaveLength(0);
     },
   );
+
+  it("refuses a malformed voice seeding owner inside the audit boundary", async () => {
+    const { db, execute } = fixture();
+    execute.mockResolvedValueOnce([{ ...seedingRow, member_id: "invalid-owner" }]);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { app, log, cookieFor, bindings } = await harness(db, {
+      stats: (id, signal) => readMemberStats(db, id, signal, undefined, true),
+    });
+    const response = await app.request(
+      `/members/${MEMBER}`,
+      { headers: { cookie: await cookieFor() } },
+      bindings,
+    );
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(log).toHaveLength(0);
+  });
+
+  it("releases the audited profile when voice seeding stalls after earlier stats", async () => {
+    const { db, execute } = fixture();
+    let finish!: (rows: unknown[]) => void;
+    let queryStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      queryStarted = resolve;
+    });
+    execute.mockImplementationOnce(() => {
+      queryStarted();
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    });
+    const { app, log, cookieFor, bindings } = await harness(db, {
+      stats: (id, signal) => readMemberStats(db, id, signal, undefined, true),
+    });
+    const cookie = await cookieFor();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers();
+    const pending = app.request(`/members/${MEMBER}`, { headers: { cookie } }, bindings);
+    await started;
+    await vi.advanceTimersByTimeAsync(MEMBER_STATS_BUDGET_MS);
+    const response = await pending;
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.text()).toContain("<dt>Milestones</dt><dd>2</dd>");
+    expect(execute).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledWith(
+      "Member voice seeding unavailable; keeping other stats.",
+      expect.objectContaining({ aborted: true }),
+    );
+    finish([{ ...seedingRow, member_id: VIEWER }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log.map((entry) => entry.subjectUserIds)).toEqual([[MEMBER]]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 
   it.each([
     { rank: null, joined: null },

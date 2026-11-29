@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
 import { exceptionClass } from "../alerts";
 import type { Db } from "../db/index";
-import { keyedMemberRead } from "../member-reads";
+import { utcPeriodShortcuts } from "../hotzones/season";
+import { abortableQuery, keyedMemberRead } from "../member-reads";
 import { memberReadDb } from "../db/member-reads";
 import { safeRequestId } from "../request-log";
 import { MEMBER_MILESTONES_CAP, MEMBER_STATS_BUDGET_MS } from "./stats-limits";
@@ -14,6 +15,11 @@ export type MemberStats = {
   isCurrentMember: boolean;
   milestones: Milestone[];
   milestonesTruncated: boolean;
+  voiceSeeding?: {
+    roomsSparked: number | null;
+    streakDays: number | null;
+    isFoundingRegular: boolean;
+  };
   /** Membership read failed: no fact on this object is valid; render unavailable. */
   membershipUnavailable?: boolean;
   /** Milestones read failed: membership facts are valid; milestones read as unavailable. */
@@ -23,6 +29,16 @@ export type MemberStatsSource = (id: string, signal: AbortSignal) => Promise<Mem
 // Re-exported from the import-clean limits module so server and test imports
 // of stats.ts keep working; the Kit twin imports the cap from there directly.
 export { MEMBER_MILESTONES_CAP, MEMBER_STATS_BUDGET_MS };
+
+export function visibleProfileStats(
+  stats: MemberStats | null,
+  leaderboardOptOut?: boolean,
+): MemberStats | null {
+  // A Web opt-out takes effect while the bot's copy may still be stale.
+  if (!leaderboardOptOut || !stats?.voiceSeeding) return stats;
+  const { voiceSeeding: _voiceSeeding, ...visible } = stats;
+  return visible;
+}
 
 // Membership unknown: every fact reads null and the twins render the
 // unavailable state instead of the stats grid. isCurrentMember is a
@@ -37,41 +53,9 @@ const statsUnavailable = (): MemberStats => ({
   membershipUnavailable: true,
 });
 
-// A budget trip settles a hung optional read instead of hanging the source:
-// the wait rejects with the abort reason synchronously inside the abort
-// dispatch, so a borrowed query still in flight reports the timeout while a
-// query that already settled keeps its natural outcome. Late settlements and
-// rejections are observed and discarded, never unhandled and never rewriting
-// the decided outcome.
-const abortableQuery = <T>(signal: AbortSignal, query: Promise<T>): Promise<T> =>
-  new Promise<T>((resolve, reject) => {
-    let settled = false;
-    const aborted = (): void => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", aborted);
-      reject(signal.reason);
-    };
-    query.then(
-      (rows) => {
-        if (settled) return;
-        settled = true;
-        signal.removeEventListener("abort", aborted);
-        resolve(rows);
-      },
-      (error) => {
-        if (settled) return;
-        settled = true;
-        signal.removeEventListener("abort", aborted);
-        reject(error);
-      },
-    );
-    if (signal.aborted) aborted();
-    else signal.addEventListener("abort", aborted, { once: true });
-  });
-
 const STATS_UNAVAILABLE_MESSAGE = "Member stats unavailable; showing the unavailable state.";
 const MILESTONES_UNAVAILABLE_MESSAGE = "Member milestones unavailable; keeping membership facts.";
+const SEEDING_UNAVAILABLE_MESSAGE = "Member voice seeding unavailable; keeping other stats.";
 
 // Class-only warn shared by the stats legs: the exception class tells slow
 // from down from broken, `aborted` tells a budget-trip settle from a live
@@ -92,7 +76,7 @@ const warnStatsUnavailable = (
   });
 };
 
-// One budget for connection setup and both optional reads, not one per query.
+// One budget for connection setup and all stats reads, not one per query.
 // The budget aborts; the source decides: expiry trips the signal and the
 // source settles its timeout outcome (partial facts or unavailable), so no
 // race can discard a membership the source already holds. Sources must settle
@@ -122,6 +106,7 @@ export async function readOwnedMemberStats(
   id: string,
   signal: AbortSignal,
   requestId?: unknown,
+  includeVoiceSeeding = false,
 ): Promise<MemberStats | null> {
   let closing: Promise<void> | undefined;
   const close = () => {
@@ -130,7 +115,7 @@ export async function readOwnedMemberStats(
   signal.addEventListener("abort", close, { once: true });
   try {
     signal.throwIfAborted();
-    return await readMemberStats(db, id, signal, requestId);
+    return await readMemberStats(db, id, signal, requestId, includeVoiceSeeding);
   } finally {
     signal.removeEventListener("abort", close);
     close();
@@ -151,6 +136,46 @@ const daysOrNull = (value: unknown): number | null => {
   return Number.isSafeInteger(days) && days >= 0 ? days : null;
 };
 
+function currentUtcQuarter(now = new Date()): string {
+  // The bot assigns each UTC week to the quarter containing its Monday.
+  const monday = new Date(now);
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  return utcPeriodShortcuts(monday).quarter;
+}
+
+async function readVoiceSeeding(
+  connection: Pick<Db, "execute">,
+  id: string,
+  signal: AbortSignal,
+  requestId: unknown,
+): Promise<Pick<MemberStats, "voiceSeeding">> {
+  try {
+    const season = currentUtcQuarter();
+    const rows = await keyedMemberRead(
+      () =>
+        connection.execute(sql`
+          select member_id, rooms_sparked_season, current_streak_days, is_founding_regular
+          from web_v1.member_voice_seeding
+          where member_id = ${id} and season_id = ${season} limit 1
+        `),
+      signal,
+    );
+    const row = rows[0];
+    if (row) {
+      return {
+        voiceSeeding: {
+          roomsSparked: daysOrNull(row.rooms_sparked_season),
+          streakDays: daysOrNull(row.current_streak_days),
+          isFoundingRegular: row.is_founding_regular === true,
+        },
+      };
+    }
+  } catch (err) {
+    warnStatsUnavailable(SEEDING_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
+  }
+  return {};
+}
+
 // Bot-owned views are optional. Never include an exception message in logs:
 // database errors can carry connection strings or member data.
 export async function readMemberStats(
@@ -158,11 +183,12 @@ export async function readMemberStats(
   id: string,
   signal?: AbortSignal,
   requestId?: unknown,
+  includeVoiceSeeding = false,
 ): Promise<MemberStats | null> {
   if (!db) return null;
   if (!signal)
     return memberStatsWithBudget(
-      (memberId, budget) => readMemberStats(db, memberId, budget, requestId),
+      (memberId, budget) => readMemberStats(db, memberId, budget, requestId, includeVoiceSeeding),
       id,
       requestId,
     );
@@ -188,6 +214,10 @@ export async function readMemberStats(
       isCurrentMember: member.is_current_member !== false,
     };
     signal.throwIfAborted();
+    let milestones: Pick<
+      MemberStats,
+      "milestones" | "milestonesTruncated" | "milestonesUnavailable"
+    >;
     try {
       // Read one row past the display cap: the extra row only detects
       // truncation, so the count never silently reports the cap as a total.
@@ -204,8 +234,7 @@ export async function readMemberStats(
       signal.throwIfAborted();
       const truncated = rows.length > MEMBER_MILESTONES_CAP;
       const capped = truncated ? rows.slice(0, MEMBER_MILESTONES_CAP) : rows;
-      return {
-        ...membership,
+      milestones = {
         milestonesTruncated: truncated,
         milestones: capped.flatMap((row) => {
           const occurredAt = dateOrNull(row.occurred_at);
@@ -225,13 +254,17 @@ export async function readMemberStats(
       // trip that destroys the owned client keeps the membership facts and
       // reads the milestones as unavailable, never as an empty list.
       warnStatsUnavailable(MILESTONES_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
-      return {
-        ...membership,
+      milestones = {
         milestones: [],
         milestonesTruncated: false,
         milestonesUnavailable: true,
       };
     }
+    const seeding =
+      includeVoiceSeeding && !signal.aborted
+        ? await readVoiceSeeding(connection, id, signal, requestId)
+        : {};
+    return { ...membership, ...milestones, ...seeding };
   } catch (err) {
     warnStatsUnavailable(STATS_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
     return statsUnavailable();

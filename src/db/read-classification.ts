@@ -126,6 +126,10 @@ export function rawMemberOwner(statement: string): string | undefined {
       "select member_id, milestone, occurred_at, detail from web_v1.member_milestones where member_id = $1 order by occurred_at desc, milestone asc, detail asc nulls last limit 101",
       "member_id",
     ],
+    [
+      "select member_id, rooms_sparked_season, current_streak_days, is_founding_regular from web_v1.member_voice_seeding where member_id = $1 and season_id = $2 limit 1",
+      "member_id",
+    ],
   ]);
   if (
     /^select event_id, user_id, position from \( select event_id, user_id, row_number\(\) over \(partition by event_id order by created_at, coalesce\(legacy_id, id\), id\)::int as position from rsvps where event_id in \(\$\d+(?:, \$\d+)*\) and status = 'waitlisted' \) line where user_id = \$\d+$/.test(

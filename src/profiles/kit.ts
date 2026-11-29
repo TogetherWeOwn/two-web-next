@@ -26,6 +26,7 @@ import {
   memberStatsWithBudget,
   readMemberStats,
   readOwnedMemberStats,
+  visibleProfileStats,
   type MemberStats,
 } from "./stats";
 import { findSharedGames } from "./shared-games";
@@ -77,7 +78,7 @@ export function kitProfileDeps(env: Env) {
     memberStatsWithBudget(async (id, signal) => {
       // Injected fixtures/clients are borrowed, never shut down by this request.
       const injected = (env as EnvWithAdminDb).ADMIN_DB;
-      if (injected) return readMemberStats(injected, id, signal);
+      if (injected) return readMemberStats(injected, id, signal, undefined, true);
       // Bot-owned `web_v1` views live in the bot database, never the
       // web DB (same source rule as homepage counts): explicit
       // BOT_DATABASE_URL wins, else the BOT_DB Hyperdrive binding.
@@ -89,7 +90,7 @@ export function kitProfileDeps(env: Env) {
         ...databaseOptions,
         connection: { statement_timeout: MEMBER_STATS_BUDGET_MS },
       });
-      return readOwnedMemberStats(drizzle(client), id, signal);
+      return readOwnedMemberStats(drizzle(client), id, signal, undefined, true);
     }, memberId);
   return { storeFor, statsFor, sessionSecret: env.SESSION_SECRET };
 }
@@ -135,7 +136,10 @@ export async function resolveKitProfile(
     declareMemberResult([]);
     return { kind: "notFound" };
   }
-  const stats = deps.stats ? await deps.stats(member.id) : null;
+  const stats = visibleProfileStats(
+    deps.stats ? await deps.stats(member.id) : null,
+    member.leaderboardOptOut,
+  );
   const isOwner = viewer.userId === member.id;
   // Another member's page marks the games the viewer also plays: at most one
   // extra keyed read of the viewer's own stored row, bounded by the stored
