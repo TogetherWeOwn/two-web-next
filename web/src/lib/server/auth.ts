@@ -1,11 +1,6 @@
-import type { RequestEvent } from "@sveltejs/kit";
-import { env, waitUntil } from "cloudflare:workers";
-import { Context, Hono } from "hono";
-import { registerQaAuthRoute } from "../../../../src/auth/routes";
+import { env } from "cloudflare:workers";
+import { Context } from "hono";
 import type { Env } from "../../../../src/env";
-import { internalErrorHandler, notFoundHandler } from "../../../../src/error-responses";
-import { safeRequestId } from "../../../../src/http/request-log";
-import { authHooks } from "../../../../src/auth/session-hooks";
 import { STAGING_APP_URL } from "../../../../src/qa";
 import { crossOriginRefusal } from "../../../../src/same-origin";
 
@@ -37,31 +32,10 @@ export function kitAuthRoutes(appUrl: string) {
   return appUrl === STAGING_APP_URL ? [...KIT_AUTH_ROUTES, KIT_QA_AUTH_ROUTE] : KIT_AUTH_ROUTES;
 }
 
-const auth = new Hono<{ Bindings: Env }>();
-auth.use("*", async (c, next) => {
-  const id = safeRequestId(c.executionCtx.props.requestId);
-  if (id !== undefined) c.set("requestId", id);
-  await next();
-});
-auth.onError((err, c) => internalErrorHandler(err, c));
-auth.notFound(notFoundHandler);
-registerQaAuthRoute(auth, authHooks);
-
-function requestContext(requestId?: string) {
-  return { waitUntil, passThroughOnException() {}, props: { requestId } };
-}
-
-// Kit has admitted the exact route, checked host and origin and assigned an ID.
-// The shared QA handler owns token admission, throttling and session issuance.
-export function respondToAuth({ request, locals }: Pick<RequestEvent, "request" | "locals">) {
-  return auth.fetch(request, env, requestContext(locals.requestId));
-}
-
 export function authOriginRefusal(request: Request, requestId: string) {
   const c = new Context<{ Bindings: Env }>(request, {
     env,
     path: new URL(request.url).pathname,
-    executionCtx: requestContext(requestId),
   });
   c.set("requestId", requestId);
   return crossOriginRefusal(c);

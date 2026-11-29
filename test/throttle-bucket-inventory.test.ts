@@ -323,6 +323,7 @@ describe("throttle bucket inventory", () => {
       "login-recover",
       "login-redirect",
       "logout",
+      "qa-login",
     ]);
     expect(found.get("admin-write")).toEqual(["src/admin/kit-reconciliation-write.ts"]);
     expect(found.get("login-redirect")).toEqual(["src/auth/discord-login.ts"]);
@@ -331,6 +332,7 @@ describe("throttle bucket inventory", () => {
     expect(found.get("events-read")).toEqual(["src/events/routes-shared.ts"]);
     expect(found.get("event-write")).toEqual(["src/events/kit-event-write-fetch.ts"]);
     expect(found.get("logout")).toEqual(["src/kit-sign-out.ts"]);
+    expect(found.get("qa-login")).toEqual(["src/auth/qa-login.ts"]);
   });
 
   it("fails loudly on non-literal throttle registrations", () => {
@@ -460,7 +462,7 @@ describe("throttle bucket inventory", () => {
     // belongs to which file.
     for (const clause of [
       "`login-redirect` (`GET /auth/discord`) in [`src/auth/discord-login.ts`](../src/auth/discord-login.ts)",
-      "`login-callback` (`GET /auth/discord/callback`), `qa-login` (`POST /auth/qa/:identity`) in [`src/auth/routes.ts`](../src/auth/routes.ts)",
+      "`login-callback` (`GET /auth/discord/callback`), `qa-login` (`POST /auth/qa/:identity`) in [`src/auth/routes.ts`](../src/auth/routes.ts) and [`src/auth/qa-login.ts`](../src/auth/qa-login.ts)",
       "`alert-probe` in [`src/alert-probe.ts`](../src/alert-probe.ts)",
       "`logout` (`POST /logout` and `POST /logout/everywhere`) in [`src/auth/routes.ts`](../src/auth/routes.ts) and [`src/kit-sign-out.ts`](../src/kit-sign-out.ts)",
       "`event-write` on `POST /events`, `PATCH /events/:key` and `POST /events/:key/{publish,cancel,duplicate,rsvp-pause,rsvp-reopen}` in [`src/events/routes-writes.ts`](../src/events/routes-writes.ts)",

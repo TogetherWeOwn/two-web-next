@@ -20,22 +20,13 @@ import {
 } from "../discord";
 import type { Env } from "../env";
 import { safeRequestId } from "../request-log";
-import {
-  QA_HEADER,
-  qaEnabled,
-  qaIdentity,
-  qaTokenMatches,
-  refundQaAttempt,
-  takeQaAttempt,
-  type QaIdentity,
-} from "../qa";
+import type { QaIdentity } from "../qa";
 import { consumeLoginReturn, JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "../return-journey";
 import { parseModeratorRoleIds, recomputeModerator } from "../roles";
 import { type DbSessionRow, hashToken, type SessionStore } from "../sessions";
 import {
   AUTH_THROTTLE_PER_MINUTE,
   WRITE_THROTTLE_PER_MINUTE,
-  clientKey,
   throttle,
   throttleGuard,
 } from "../throttle";
@@ -49,6 +40,7 @@ import {
 import { SESSION_COOKIE } from "../session-cookie";
 import { startDiscordLogin } from "./discord-login";
 import { discordRedirectLocation } from "./discord-redirect";
+import { admitQaLogin, issueQaLogin } from "./qa-login";
 import { signOut, signOutEverywhere } from "./sign-out";
 import { discordCallbackUri, STATE_COOKIE } from "./state";
 
@@ -284,36 +276,13 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHook
   registerQaAuthRoute(app, hooks);
 }
 
-export function registerQaAuthRoute(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
-  // Staging-only QA seam. 404 everywhere that is not the staging host with
-  // QA_AUTH_TOKEN set. Unknown identity and bad token are byte-identical 404s.
+function registerQaAuthRoute(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
+  // Unknown identities and bad tokens share the staging seam's 404.
   app.post(
     "/auth/qa/:identity",
     async (c, next) => {
-      if (!qaEnabled(c.env.APP_URL, c.env.QA_AUTH_TOKEN)) return c.notFound();
-      await next();
-    },
-    // Identity/token gate BEFORE the throttle (S4): unauthenticated probes 404
-    // here without consuming the shared qa-login counter, so a probe flood can
-    // never lock out legitimate QA logins. Same shape as /__probe/alert
-    // (src/alert-probe.ts): only gated requests reach the throttle below. The
-    // gate stashes the admitted fixture for the handler, so the handler issues
-    // the session with no re-check to cover (a handler re-check would be an
-    // uncoverable branch: the gate already admits only valid pairs).
-    async (c, next) => {
-      const fixture = qaIdentity(c.req.param("identity") ?? "");
+      const fixture = await admitQaLogin(c, c.req.param("identity"));
       if (!fixture) return c.notFound();
-      // Failed guesses drain a per-client attempt budget (src/qa.ts): a
-      // presented token takes an attempt before the digest compare and a
-      // match refunds it, so a guess flood throttles itself — with this
-      // same 404, and still without touching the shared qa-login counter
-      // below. A request presenting no token takes no attempt.
-      const presented = c.req.header(QA_HEADER) ?? "";
-      const client = clientKey(c);
-      if (presented && !takeQaAttempt(client)) return c.notFound();
-      const ok = await qaTokenMatches(c.env.QA_AUTH_TOKEN, presented);
-      if (!ok) return c.notFound();
-      if (presented) refundQaAttempt(client);
       c.set("qaFixture", fixture);
       await next();
     },
@@ -322,17 +291,6 @@ export function registerQaAuthRoute(app: Hono<{ Bindings: Env }>, hooks: AuthHoo
     // `qa-login`-bucket spend, even on a spent budget.
     requestBodyLimit("action"),
     throttle("qa-login", AUTH_THROTTLE_PER_MINUTE),
-    async (c) => {
-      const fixture = c.get("qaFixture");
-      const store = await hooks.storeFor(c);
-      await hooks.issueSession(c, store, {
-        userId: fixture.discordId,
-        username: fixture.username,
-        avatar: null,
-        member: true,
-        moderator: fixture.moderator,
-      });
-      return c.body(null, 204);
-    },
+    (c) => issueQaLogin(c, c.get("qaFixture"), hooks),
   );
 }
