@@ -907,15 +907,18 @@ for (const target of targets) {
           normalized.not.toContain(KIT_LABELED_VIEWER_CELLS);
         }
       }
-      const sparks = await api(target).get("/leaderboards/members?board=sparks", {
-        headers: { cookie },
-      });
-      expect(sparks.status()).toBe(200);
-      expect(sparks.headers()["cache-control"]).toBe("private, no-store");
-      const sparksHtml = await sparks.text();
-      const headings = renderedElements(parseRenderedPage(sparksHtml), { tag: "h1" });
-      expect(Array.from(headings, renderedText)).toEqual(["Rooms Sparked"]);
-      expect(sparksHtml).not.toContain(QA_IDENTITIES["qa-member"]!.discordId);
+      if (target.name === "kit") {
+        const sparks = await api(target).get("/leaderboards/members?board=sparks", {
+          headers: { cookie },
+        });
+        expect(sparks.status()).toBe(200);
+        expect(sparks.headers()["cache-control"]).toBe("private, no-store");
+        expect(sparks.headers()["x-two-renderer"]).toBe(expectedMarker);
+        const sparksHtml = await sparks.text();
+        const headings = renderedElements(parseRenderedPage(sparksHtml), { tag: "h1" });
+        expect(Array.from(headings, renderedText)).toEqual(["Rooms Sparked"]);
+        expect(sparksHtml).not.toContain(QA_IDENTITIES["qa-member"]!.discordId);
+      }
     });
 
     test("member board data request carries no Discord IDs", async () => {
@@ -946,7 +949,7 @@ for (const target of targets) {
     test("bad season, scope and activity answer 400 before any board", async () => {
       const cookie = await memberCookie(target);
       for (const path of [
-        "/leaderboards/members?board=sparks&scope=relative",
+        ...(target.name === "kit" ? ["/leaderboards/members?board=sparks&scope=relative"] : []),
         "/leaderboards/members?season=bogus",
         "/leaderboards/members?scope=friends",
         "/leaderboards/members?scope=bogus",

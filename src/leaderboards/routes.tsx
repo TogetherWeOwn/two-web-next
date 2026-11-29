@@ -14,7 +14,6 @@ import { bufferedMemberHtml, memberReadBoundary } from "../member-reads";
 import { memberGate } from "../profiles/routes-gate";
 import type { Ctx, ProfileApp, ProfileDeps } from "../profiles/routes-shared";
 import type { ProfileStores } from "../profiles/routes-stores";
-import { SPARKS_FILTER_ERROR } from "./captions";
 import {
   boardRows,
   loadMemberRanking,
@@ -23,7 +22,6 @@ import {
   type BoardRow,
 } from "./members";
 import { MemberBoardFilterErrorPage, MemberLeaderboardPage } from "./pages";
-import { loadSparksRanking } from "./sparks";
 
 export const MEMBER_BOARD_PATH = "/leaderboards/members";
 const BOARD_KEY = "members";
@@ -50,24 +48,18 @@ export function registerMemberLeaderboardRoutes(
     if (!scope.ok) return refused(scope.message);
     const activity = parseActivityParam(c.req.query("activity") ?? null);
     if (!activity.ok) return refused(activity.message);
-    const sparks = c.req.query("board") === "sparks";
-    if (sparks && (window.kind !== "all" || scope.scope !== "overall" || activity.game !== null)) {
-      return refused(SPARKS_FILTER_ERROR);
-    }
     const db = await dbFor(c);
-    const ranked = sparks
-      ? await loadSparksRanking(c.env, db)
-      : await loadMemberRanking(db, window, activity.game, scope.scope, viewer.id);
+    const ranked = await loadMemberRanking(db, window, activity.game, scope.scope, viewer.id);
     // The relative read already returns its SQL-numbered window (BoardRow):
     // only the overall ranking still needs numbering from the full list.
     const rows =
-      ranked && scope.scope === "relative"
+      scope.scope === "relative"
         ? (ranked as BoardRow[])
-        : boardRows(ranked ?? [], scope.scope, viewer.id);
+        : boardRows(ranked, scope.scope, viewer.id);
     const season = window.label;
     c.set("boardView", {
       db,
-      boardKey: sparks ? "members/sparks" : BOARD_KEY,
+      boardKey: BOARD_KEY,
       scope: scope.scope,
       season,
       resultCount: rows.length,
@@ -79,8 +71,7 @@ export function registerMemberLeaderboardRoutes(
         session={{ ...viewer, avatar: null }}
         query={{ season, scope: scope.scope, activity: activity.game }}
         rows={rows}
-        sparks={sparks}
-        available={db !== null && ranked !== null}
+        available={db !== null}
       />,
     );
   };
