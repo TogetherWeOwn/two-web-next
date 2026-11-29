@@ -17,13 +17,10 @@ import {
   readMemberStats,
   readOwnedMemberStats,
 } from "./stats";
-import { createDbProfileStore, type ProfileStore } from "./store";
+import { createDbProfileStore } from "./store";
 
 export function profileStores(deps: ProfileDeps) {
-  const storeFor = async (c: {
-    env: Env;
-    get?: (key: "requestId") => unknown;
-  }): Promise<ProfileStore | null> => {
+  const storeFor = async (c: { env: Env; get?: (key: "requestId") => unknown }) => {
     if (deps.store) return deps.store;
     const db = await dbFor(c);
     return db

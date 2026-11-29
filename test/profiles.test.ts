@@ -832,11 +832,10 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       origin: APP_URL,
       accept: "application/json",
     };
-    const path = `/members/${ALICE.userId}`;
     const throttle = async () => ({ limited: false as const });
     const kit = (body: unknown, config = bindings) =>
       writeKitProfile(
-        new Request(APP_URL + path, {
+        new Request(`${APP_URL}/members/${ALICE.userId}`, {
           method: "PATCH",
           headers: { ...headers, "content-type": "application/json" },
           body: JSON.stringify(body),

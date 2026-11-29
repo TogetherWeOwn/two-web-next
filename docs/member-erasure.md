@@ -110,7 +110,7 @@ For ONE Discord id, in one transaction:
 | Table | Column |
 | --- | --- |
 | `users` | `id` (PK = Discord id) |
-| `profiles` (including the pending leaderboard sync intent) | `user_id` |
+| `profiles` | `user_id` |
 | `rsvps` | `user_id` |
 | `web_sessions` | `user_id` (this signs the member out everywhere) |
 | `web_session_grace` | `user_id` (retired predecessor identity and bearer hashes) |
