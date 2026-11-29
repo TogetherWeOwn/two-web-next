@@ -891,7 +891,9 @@ async function assertJoinParity(origin, secret, request, hits, location) {
       replay.headers.get("x-fixture-join-attempts"),
       response.headers.get("x-fixture-join-attempts"),
     );
-    assert.match(await replay.text(), /data-testid="recovery-retry"/);
+    const retry = recoveryElement(parseRenderedPage(await replay.text()), "a", "recovery-retry");
+    assert.ok(retry);
+    assert.equal(renderedAttribute(retry, "href"), `${joinStart}?${joinQuery}`);
   }
   console.log("PASS Kit Join OAuth ownership, signed cookies, cross-owner handoff and replay");
 }
