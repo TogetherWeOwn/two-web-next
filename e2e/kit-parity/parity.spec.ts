@@ -434,6 +434,15 @@ test("kit: capture synthetic non-member and account-hidden headers", async ({ br
   }
 });
 
+test("Kit homepage serves the exact Impact verification tag in the head", async ({ request }) => {
+  const response = await request.get(`${KIT_ORIGIN}/`);
+  expect(response.status()).toBe(200);
+  const head = (await response.text()).match(/<head>[\s\S]*?<\/head>/)?.[0];
+  expect(head).toContain(
+    "<meta name='impact-site-verification' value='f080ab47-ea11-4ff1-a1ad-482786ed263c'>",
+  );
+});
+
 for (const target of targets) {
   test.describe(`${target.name}: past archive renders the seeded row`, () => {
     test("page one renders the list with the seeded row", async () => {
