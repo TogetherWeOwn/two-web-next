@@ -57,7 +57,6 @@ import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
-
 import { catalogPayloads } from "./fixtures/catalog";
 
 vi.mock("postgres", () => ({

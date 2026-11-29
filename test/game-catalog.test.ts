@@ -4,17 +4,12 @@ import { affiliateProductUrl } from "../src/games/affiliate";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { buildSitemapUrls } from "../src/seo";
-import {
-  affiliateRefusals,
-  catalogRefusals,
-  enabledCatalogDocuments,
-  humbleAffiliateConfig,
-} from "./fixtures/catalog";
+import * as catalogFixtures from "./fixtures/catalog";
 import { env } from "./helpers/member-data";
 
 const appUrl = "https://togetherweown.com";
 
-describe("catalog crawl boundaries", () => {
+describe("catalog route and affiliate boundaries", () => {
   const resolve = vi.fn();
   const honoFetch = vi.fn();
   const sessionFor = vi.fn();
@@ -28,7 +23,7 @@ describe("catalog crawl boundaries", () => {
 
   it("returns uncacheable noindex 404s before either renderer or a session read", async () => {
     const responses = await Promise.all(
-      catalogRefusals.map(([path, flags, method]) => request(path, flags, method)),
+      catalogFixtures.catalogRefusals.map(([path, flags, method]) => request(path, flags, method)),
     );
     for (const response of responses) {
       expect(response.status).toBe(404);
@@ -49,7 +44,7 @@ describe("catalog crawl boundaries", () => {
 
   it("dispatches only enabled canonical documents and tags resolved 404s", async () => {
     resolve.mockImplementation(() => new Response(null, { status: 404 }));
-    for (const [path, catalog] of enabledCatalogDocuments) {
+    for (const [path, catalog] of catalogFixtures.enabledCatalogDocuments) {
       const response = await request(path, catalog);
       expect(response.status).toBe(404);
       expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
@@ -64,20 +59,18 @@ describe("catalog crawl boundaries", () => {
     );
     expect(docs).not.toMatch(/https:\/\/togetherweown\.com\/(games|deals)/);
   });
-});
 
-describe("direct affiliate links", () => {
   it("rebuilds the approved product link with only configured affiliate and UTM parameters", () => {
     expect(
       affiliateProductUrl(
         "https://www.humblebundle.com/store/example-game?partner=old&redirect=https://elsewhere.example#offer",
-        humbleAffiliateConfig,
+        catalogFixtures.humbleAffiliateConfig,
       ),
     ).toBe("https://www.humblebundle.com/store/example-game?partner=two-store&utm_source=two");
   });
 
   it("fails closed for merchant lookalikes, redirect paths, network mismatches and parked stores", () => {
-    for (const [url, config] of affiliateRefusals) {
+    for (const [url, config] of catalogFixtures.affiliateRefusals) {
       expect(affiliateProductUrl(url, config)).toBeNull();
     }
   });
