@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import type { AccessEntry } from "../src/access-log";
+import { readKitVoiceSeeding } from "../src/profiles/kit-voice-stats";
 import { profilesApp, type ProfileDeps } from "../src/profiles/routes";
 import {
   MEMBER_MILESTONES_CAP,
@@ -104,7 +105,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     vi.setSystemTime(new Date(now));
     const { db, execute } = fixture();
     execute.mockResolvedValueOnce([seedingRow]);
-    const stats = await readMemberStats(db, MEMBER, undefined, undefined, true);
+    const stats = await readMemberStats(db, MEMBER, undefined, undefined, readKitVoiceSeeding);
     expect(execute.mock.calls[2]?.[0]).toMatchObject({
       sql: expect.stringContaining("where member_id = $1 and season_id = $2 limit 1"),
       params: [MEMBER, season],
@@ -122,7 +123,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
       Object.assign(new Error("private driver detail"), { code: "42P01" }),
     );
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const stats = await readMemberStats(db, MEMBER, undefined, undefined, true);
+    const stats = await readMemberStats(db, MEMBER, undefined, undefined, readKitVoiceSeeding);
     expect(stats?.rankKey).toBe("community_regular");
     expect(stats?.milestones).toHaveLength(2);
     expect(stats).not.toHaveProperty("voiceSeeding");
@@ -458,7 +459,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
     execute.mockResolvedValueOnce([{ ...seedingRow, member_id: "invalid-owner" }]);
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const { app, log, cookieFor, bindings } = await harness(db, {
-      stats: (id, signal) => readMemberStats(db, id, signal, undefined, true),
+      stats: (id, signal) => readMemberStats(db, id, signal, undefined, readKitVoiceSeeding),
     });
     const response = await app.request(
       `/members/${MEMBER}`,
@@ -484,7 +485,7 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
       });
     });
     const { app, log, cookieFor, bindings } = await harness(db, {
-      stats: (id, signal) => readMemberStats(db, id, signal, undefined, true),
+      stats: (id, signal) => readMemberStats(db, id, signal, undefined, readKitVoiceSeeding),
     });
     const cookie = await cookieFor();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
