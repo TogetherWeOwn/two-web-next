@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { Context } from "hono";
-import { completeDiscordLogin } from "../../../../../../src/auth/discord-callback";
+import { completeDiscordLogin } from "../../../../../../src/auth/routes";
 import { authHooks } from "../../../../../../src/auth/session-hooks";
 import type { Env } from "../../../../../../src/env";
 import { internalErrorHandler } from "../../../../../../src/error-responses";

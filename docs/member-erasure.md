@@ -228,7 +228,7 @@ Scope below.
   erasure has nothing to delete. Each handshake expires after ten minutes
   (`OAUTH_JOURNEY_TTL_SECONDS = 600` in `src/oauth-journeys.ts`) and expired
   rows are swept when the next login starts (`sweepExpired`, called from
-  `src/auth/discord-login.ts` and `src/join/route-start.ts`), as published in the
+  `src/auth/routes.ts` and `src/join/route-start.ts`), as published in the
   [retention ledger](retention-ledger.md).
 - `waitlist_offers` (dormant) has no member or event column: each row
   references only its RSVP (`rsvp_id`, `ON DELETE CASCADE`), so the RSVP
