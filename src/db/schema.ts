@@ -198,6 +198,7 @@ export const profiles = pgTable("profiles", {
   // Member-leaderboard opt-out: an opted-out member never appears in (or moves)
   // any member-rank aggregate. Default false keeps every existing row ranked.
   leaderboardOptOut: boolean("leaderboard_opt_out").notNull().default(false),
+  leaderboardSync: jsonb("leaderboard_sync").$type<{ key: string; optedOut: boolean }>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

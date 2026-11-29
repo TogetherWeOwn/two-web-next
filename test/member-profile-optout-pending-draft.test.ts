@@ -284,6 +284,23 @@ async function pendingToggleThenAck(initial: boolean) {
 }
 
 describe("member-profile leaderboard opt-out draft during a pending save", () => {
+  it("accepts the Web baseline and offers another save when Discord sync is pending", async () => {
+    const f = fixture(false);
+    f.toggleOptOut(true);
+    f.form.dispatch("submit");
+    f.requests[0]!.resolve({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: "leaderboard_sync_pending" }),
+    });
+    await flush();
+    expect(f.optOut.defaultChecked).toBe(true);
+    expect(f.form.hidden).toBe(false);
+    expect(f.notice("profile-uncertain")?.textContent).toContain("Your profile was saved on Web");
+    f.form.dispatch("submit");
+    expect(f.submittedOptOut(1)).toBe(true);
+  });
+
   it("exposes the real hidden-fallback plus checkbox shape and submits the initial choice", () => {
     const f = fixture(true);
     const list = f.form.elements.leaderboard_opt_out as Element[];

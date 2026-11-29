@@ -18,6 +18,7 @@ import { Hono, type Context } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { AccessEntry } from "../src/access-log";
+import { signInternalAction } from "../src/bot/signer";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -26,6 +27,7 @@ import type { Env } from "../src/env";
 import { sameOrigin } from "../src/same-origin";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { recordAccess } from "../src/admin/store";
+import { writeKitProfile } from "../src/profiles/kit-write";
 import { profilesApp, PROFILE_WRITE_THROTTLE_PER_MINUTE } from "../src/profiles/routes";
 import {
   createDbProfileStore,
@@ -802,6 +804,115 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
     expect((await db.select().from(profiles)).filter((p) => p.userId === BOB.userId)).toHaveLength(
       1,
     );
+  });
+
+  it("retries the pending receipt before sending a newer leaderboard preference", async ({
+    onTestFinished,
+  }) => {
+    const { sessions } = await setup();
+    const bindings = {
+      ...env,
+      ADMIN_DB: db,
+      SESSION_STORE: sessions,
+      BOT_ENDPOINT_URL: "https://bot.example.test",
+      BOT_KEY_ID: "profile-fixture",
+      BOT_SHARED_SECRET: "fixture-only-profile-bot-signing-key",
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const send = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("upstream transport failed"))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            ok: false,
+            error: { code: "action_not_allowed", message: "Disabled", retryable: false },
+          },
+          { status: 403 },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: true } }))
+      .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: false } }));
+    vi.stubGlobal("fetch", send);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
+    });
+    const headers = {
+      cookie: await cookieFor(sessions, ALICE),
+      origin: APP_URL,
+      accept: "application/json",
+    };
+    const path = `/members/${ALICE.userId}`;
+    const throttle = async () => ({ limited: false as const });
+    const kit = (body: unknown) =>
+      writeKitProfile(
+        new Request(APP_URL + path, {
+          method: "PATCH",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+        bindings,
+        undefined,
+        { throttle },
+      );
+    expect(await kit({ games: [], leaderboard_opt_out: false })).toMatchObject({ status: 200 });
+    expect(send).not.toHaveBeenCalled();
+    const pending = await kit({ games: [], leaderboard_opt_out: true });
+    expect(pending).toBeInstanceOf(Response);
+    expect(pending).toMatchObject({ status: 503 });
+    expect(await (pending as Response).json()).toMatchObject({ error: "leaderboard_sync_pending" });
+    expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(true);
+    expect(await kit({ games: [], leaderboard_opt_out: true })).toMatchObject({ status: 503 });
+    expect(await kit({ games: [] })).toMatchObject({ status: 200 });
+
+    const app = profilesApp({ sessionStore: sessions, throttle });
+    const saved = await app.request(
+      path,
+      {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ _method: "PATCH", games_text: "", leaderboard_opt_out: "0" }),
+      },
+      bindings,
+    );
+    expect(saved.status).toBe(200);
+    expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(false);
+    expect(warn).toHaveBeenCalledWith("Profile saved but leaderboard preference sync failed.", {
+      exception: "BotTerminalError",
+      request_id: undefined,
+    });
+    expect(send).toHaveBeenCalledTimes(4);
+
+    const requests = await Promise.all(
+      send.mock.calls.map(async ([url, init], index) => {
+        expect(url).toBe("https://bot.example.test/internal/actions");
+        expect(init).toMatchObject({ method: "POST", redirect: "manual" });
+        const body = String(init?.body);
+        expect(JSON.parse(body)).toEqual({
+          action: "leaderboard_opt_out",
+          guild_id: bindings.DISCORD_GUILD_ID,
+          discord_id: ALICE.userId,
+          opted_out: index < 3,
+        });
+        const signed = new Headers(init?.headers);
+        const nonce = signed.get("X-TWO-Nonce")!;
+        const expected = await signInternalAction(
+          bindings.BOT_KEY_ID,
+          bindings.BOT_SHARED_SECRET,
+          body,
+          Number(signed.get("X-TWO-Timestamp")),
+          nonce,
+        );
+        expect(signed.get("X-TWO-Signature")).toBe(expected["X-TWO-Signature"]);
+        return { body, nonce, key: signed.get("Idempotency-Key") };
+      }),
+    );
+    expect(requests[0]?.key).toMatch(/^[\da-f-]{36}$/);
+    expect(requests[1]).toMatchObject({ body: requests[0]?.body, key: requests[0]?.key });
+    expect(requests[1]?.nonce).not.toBe(requests[0]?.nonce);
+    expect(requests[2]?.key).toBe(requests[1]?.key);
+    expect(requests[3]?.key).not.toBe(requests[2]?.key);
   });
 
   it("a throwing sink with real profile rows refuses the read (503)", async () => {

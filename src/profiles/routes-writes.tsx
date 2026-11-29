@@ -23,6 +23,7 @@ import {
 } from "../islands/contracts";
 import { ProfilePage, type ProfileFormValues } from "./pages";
 import { admitWrite } from "./routes-admission";
+import { LeaderboardSyncPending } from "./leaderboard-preference";
 import { memberGate } from "./routes-gate";
 import type { Ctx, ProfileApp, ProfileDeps } from "./routes-shared";
 import type { ProfileStores } from "./routes-stores";
@@ -169,15 +170,18 @@ export function registerWriteRoutes(
     try {
       if (!trapped) await store.save(id, result.attrs);
     } catch (err) {
-      alertRequestError(err, {
-        method: c.req.method,
-        route: requestRoute(c),
-        requestId: c.get("requestId"),
-      });
-      console.error("profile save failed", {
-        exception: (err as Error)?.constructor?.name,
-        request_id: safeRequestId(c.get("requestId")),
-      });
+      const pending = err instanceof LeaderboardSyncPending;
+      if (!pending) {
+        alertRequestError(err, {
+          method: c.req.method,
+          route: requestRoute(c),
+          requestId: c.get("requestId"),
+        });
+        console.error("profile save failed", {
+          exception: (err as Error)?.constructor?.name,
+          request_id: safeRequestId(c.get("requestId")),
+        });
+      }
       // Classified store failure after admission, bounded parsing and
       // validation already succeeded: keep the private no-store editor with
       // the submitted draft, the saved baseline intact, and honest guidance.
@@ -185,17 +189,22 @@ export function registerWriteRoutes(
       // never "not saved". Any other transport outage definitely failed — safe
       // to retry. Pre-admission 429/403/auth refusals never reach here, so no
       // draft is echoed and no read is added on those paths.
-      if (isDatabaseUnavailable(err)) {
+      if (pending || isDatabaseUnavailable(err)) {
         const uncertain = isDatabaseQueryCancellation(err);
+        const message = pending
+          ? PROFILE_COPY.leaderboardSyncPending
+          : uncertain
+            ? PROFILE_COPY.saveUncertain
+            : PROFILE_COPY.saveFailed;
         if (acceptsJson(c.req.header("accept"))) {
-          if (!uncertain) return databaseUnavailable(c);
+          if (!pending && !uncertain) return databaseUnavailable(c);
           c.header("cache-control", "no-store, private");
           varyAccept(c);
           const requestId = safeRequestId(c.get("requestId"));
           return c.json(
             {
-              error: "profile_save_uncertain",
-              message: PROFILE_COPY.saveUncertain,
+              error: pending ? "leaderboard_sync_pending" : "profile_save_uncertain",
+              message,
               ...(requestId ? { request_id: requestId } : {}),
             },
             503,
@@ -206,13 +215,13 @@ export function registerWriteRoutes(
         c.status(503);
         return c.html(
           <ProfilePage
-            member={member}
+            member={pending ? ((await store.find(id)) ?? member) : member}
             stats={await statsFor(c, member.id)}
             isOwner
             isModerator={c.get("viewer").moderator}
             appUrl={c.env.APP_URL}
             statsDraftWarning
-            errors={{ save: uncertain ? PROFILE_COPY.saveUncertain : PROFILE_COPY.saveFailed }}
+            errors={{ save: message }}
             values={draftValues(input, member)}
           />,
         );

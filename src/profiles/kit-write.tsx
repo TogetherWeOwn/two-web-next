@@ -27,6 +27,7 @@ import { safeRequestId } from "../request-log";
 import { readContextSession } from "../session-hono";
 import { expiredWriteBounce } from "../write-recovery";
 import { KIT_PROFILE_WRITE_PATH } from "./kit-write-route";
+import { LeaderboardSyncPending } from "./leaderboard-preference";
 import {
   admitProfilePatch,
   type ProfileMemberAdmission,
@@ -197,10 +198,11 @@ export async function writeKitProfile(
     const draft = async (
       status: KitProfileWriteDraft["status"],
       errors: Record<string, string>,
+      baseline = member,
     ): Promise<KitProfileWriteDraft> => ({
       status,
-      member,
-      stats: await statsFor(c, member.id),
+      member: baseline,
+      stats: await statsFor(c, baseline.id),
       isModerator,
       errors,
       values: profileDraftValues(input as Input, member),
@@ -209,22 +211,32 @@ export async function writeKitProfile(
     const outcome = await saveProfilePatch(admission.id, input, store);
     if (outcome.kind === "saveFailed") {
       const { error } = outcome;
-      alertWriteError(c);
-      console.error("profile save failed", failureFields(c, error));
-      if (isDatabaseUnavailable(error)) {
+      const pending = error instanceof LeaderboardSyncPending;
+      if (!pending) {
+        alertWriteError(c);
+        console.error("profile save failed", failureFields(c, error));
+      }
+      if (pending || isDatabaseUnavailable(error)) {
         const uncertain = isDatabaseQueryCancellation(error);
+        const message = pending
+          ? PROFILE_COPY.leaderboardSyncPending
+          : uncertain
+            ? PROFILE_COPY.saveUncertain
+            : PROFILE_COPY.saveFailed;
         if (!json)
-          return await draft(503, {
-            save: uncertain ? PROFILE_COPY.saveUncertain : PROFILE_COPY.saveFailed,
-          });
-        if (!uncertain) return databaseUnavailable(c);
+          return await draft(
+            503,
+            { save: message },
+            pending ? ((await store.find(admission.id)) ?? member) : member,
+          );
+        if (!pending && !uncertain) return databaseUnavailable(c);
         c.header("cache-control", "no-store, private");
         varyAccept(c);
         const id = safeRequestId(c.get("requestId"));
         return c.json(
           {
-            error: "profile_save_uncertain",
-            message: PROFILE_COPY.saveUncertain,
+            error: pending ? "leaderboard_sync_pending" : "profile_save_uncertain",
+            message,
             ...(id ? { request_id: id } : {}),
           },
           503,
