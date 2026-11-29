@@ -215,7 +215,7 @@ export function registerWriteRoutes(
         c.status(503);
         return c.html(
           <ProfilePage
-            member={pending ? ((await store.find(id)) ?? member) : member}
+            member={pending ? { ...member, ...result.attrs } : member}
             stats={await statsFor(c, member.id)}
             isOwner
             isModerator={c.get("viewer").moderator}
