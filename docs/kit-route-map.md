@@ -174,6 +174,9 @@ before the shared logout throttle and session revocation. The Kit status
 endpoint calls the shared public-read guard and liveness check directly.
 Both owners return private, Cookie-varying JSON without issuing or clearing
 cookies, and HEAD returns the same status and headers without a body.
+Kit serves the legacy login redirect directly. Both owners use the first
+decoded `next` value, apply the shared return-path guard and respond with a
+bodyless, private no-store 302 to `/auth/discord`.
 Join shares the `join` journey namespace and
 the same return cookies, redirect targets and HTML recovery. The native Join
 and retry links keep the safe `next` and `source` parameters across owners.

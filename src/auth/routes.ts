@@ -21,7 +21,6 @@ import {
   isProviderOutage,
 } from "../discord";
 import type { Env } from "../env";
-import { safeNext } from "../join/service";
 import { safeRequestId } from "../request-log";
 import {
   QA_HEADER,
@@ -55,6 +54,7 @@ import {
   recoveryLanding,
 } from "../write-recovery";
 import { SESSION_COOKIE } from "../session-cookie";
+import { discordRedirectLocation } from "./discord-redirect";
 import { signOut, signOutEverywhere } from "./sign-out";
 import { STATE_TTL_SECONDS } from "./state";
 
@@ -80,16 +80,6 @@ export type AuthHooks = {
 // Both HTTP entry points register these handlers, including the one Discord
 // callback that consumes the auth journey before exchange or session issuance.
 export function registerBrowserAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
-  // Legacy login links: retain only the existing guarded-next value, never OAuth input.
-  app.get("/auth/discord/redirect", (c) => {
-    const next = safeNext(c.req.query("next"));
-    c.header("cache-control", "no-store, private");
-    return c.redirect(
-      next ? `/auth/discord?${new URLSearchParams({ next })}` : "/auth/discord",
-      302,
-    );
-  });
-
   app.get("/auth/discord", async (c) => {
     // Mints the OAuth state and sets its cookie: never cacheable, whatever sits at the edge.
     c.header("cache-control", "no-store, private");
@@ -330,6 +320,12 @@ export function registerBrowserAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: A
 }
 
 export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
+  // Keep legacy login links on the full app for rollback and encoded aliases.
+  app.get("/auth/discord/redirect", (c) => {
+    c.header("cache-control", "no-store, private");
+    return c.redirect(discordRedirectLocation(c.req.query("next")), 302);
+  });
+
   // Keep the rollback route on the same public-read budget as the Kit binding.
   app.get("/auth/status", async (c) => {
     const limited = await publicReadGuard(c);

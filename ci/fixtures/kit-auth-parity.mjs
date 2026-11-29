@@ -158,12 +158,7 @@ export async function assertAuthParity(origin, secret, browser) {
     };
   };
 
-  for (const flag of ["unset", "false", "TRUE", "true"]) {
-    const response = await request("/auth/discord/redirect?next=%2Fevents&code=ignored", { flag });
-    owns(response, 302, flag === "true");
-    assert.equal(location(response), "/auth/discord?next=%2Fevents");
-    assert.equal(response.headers.has("set-cookie"), false);
-  }
+  await assertDiscordRedirectParity(request);
   const headLogout = { method: "HEAD", headers: { origin } };
   const direct = await request("/logout", { ...headLogout, flag: "false" });
   const enabled = await request("/logout", headLogout);
@@ -333,6 +328,87 @@ export async function assertAuthParity(origin, secret, browser) {
   await assertStatusBudget(request, hits, statusKey);
   console.log(
     "PASS Kit auth ownership, OAuth handoff and replay, session status and logout refusals",
+  );
+}
+
+async function assertDiscordRedirectParity(request) {
+  const path = "/auth/discord/redirect";
+  const headers = { "if-none-match": "*", "sec-fetch-site": "same-origin" };
+  const assertRedirect = async (response, kit, next) => {
+    owns(response, 302, kit);
+    const location = next ? `/auth/discord?${new URLSearchParams({ next })}` : "/auth/discord";
+    assert.equal(response.headers.get("location"), location);
+    assert.equal(response.headers.get("cache-control"), "no-store, private");
+    for (const name of ["set-cookie", "etag", "last-modified", "x-fixture-issued"])
+      assert.equal(response.headers.has(name), false, name);
+    assert.equal(response.headers.get("x-fixture-exchanges"), "0");
+    assertSessionReads(response, 0);
+    assert.equal(await response.text(), "");
+  };
+
+  for (const flag of ["unset", "TRUE"]) {
+    const response = await request(`${path}?next=%2Fevents&code=ignored`, { flag, headers });
+    await assertRedirect(response, false, "/events");
+  }
+
+  const atBound = `/${"界".repeat(170)}a`;
+  const cases = [
+    ["state=ignored&code=ignored&redirect_uri=ignored", null],
+    ["next=%2Fevents&code=ignored", "/events"],
+    ["next=%2Fevents%3Ftab%3Dall%26sort%3Dasc%23list", "/events?tab=all&sort=asc#list"],
+    ["next=/events?q=a=b", "/events?q=a=b"],
+    ["next=/first&next=/second", "/first"],
+    ["source=ignored&n%65xt=/first&next=/second", "/first"],
+    ["next=/first&n%65xt=/second", "/first"],
+    ["next&next=/second", null],
+    ["n%65xt=&next=/second", null],
+    ["next=%2F%2Foutside.test&next=/events", null],
+    ["next=%2F%5Coutside.test", null],
+    ["next=/events%0D%0A", null],
+    ["next=/events?q=a+b", null],
+    ["next=/events?q=a%2Bb", "/events?q=a+b"],
+    ["next=%2Fevents%ZZ%FF", "/events%ZZ%FF"],
+    ["next=%2F%FF", null],
+    [new URLSearchParams({ next: atBound }).toString(), atBound],
+    [new URLSearchParams({ next: atBound + "a" }).toString(), null],
+  ];
+  for (const flag of ["false", "true"]) {
+    for (const method of ["GET", "HEAD"]) {
+      for (const [query, next] of cases) {
+        const response = await request(`${path}?${query}`, { flag, method, headers });
+        await assertRedirect(response, flag === "true", next);
+      }
+      const alias = await request("/%61uth/discord/%72edirect?next=%2Fevents", {
+        flag,
+        method,
+        headers,
+      });
+      await assertRedirect(alias, false, "/events");
+    }
+    for (const [method, suffix, extraHeaders] of [
+      ["GET", path + "/"],
+      ["POST", path],
+      ["GET", "/auth/discord/%2572edirect"],
+      ["GET", "/auth%2Fdiscord/redirect"],
+      ["GET", path + "/__data.json"],
+      ["HEAD", "/%61uth/discord/redirect/__data.json"],
+      ["GET", path + "/%5F%5Fdata.json"],
+      ["GET", path, { "x-fixture-foreign-host": "1" }],
+    ]) {
+      const response = await request(`${suffix}?next=%2Fevents`, {
+        flag,
+        method,
+        headers: { ...headers, ...extraHeaders },
+      });
+      owns(response, 404, false);
+      assert.equal(response.headers.has("location"), false);
+      assert.equal(response.headers.has("set-cookie"), false);
+      assertSessionReads(response, 0);
+      await response.arrayBuffer();
+    }
+  }
+  console.log(
+    "PASS installed Discord redirect parity for literal routes, query parsing and aliases",
   );
 }
 
