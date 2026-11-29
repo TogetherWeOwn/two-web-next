@@ -7,7 +7,10 @@ import { escapeJsonLdText } from "../../../src/seo-json-ld";
 // split: this file never holds a literal script closer. The payload is
 // re-escaped here (a no-op on already-escaped payloads) so the seam holds
 // without relying on every caller.
-let { testid, json }: { testid: "event-jsonld" | "site-jsonld" | "crossplay-jsonld"; json: string } = $props();
+let {
+  testid,
+  json,
+}: { testid: "event-jsonld" | "site-jsonld" | "crossplay-jsonld"; json: string } = $props();
 const tag = $derived(
   '<script type="application/ld+json" data-testid="' +
     testid +

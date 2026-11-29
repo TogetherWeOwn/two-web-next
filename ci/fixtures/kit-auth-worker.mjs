@@ -105,6 +105,7 @@ export function authFixtureWorker(inner) {
       if (request.headers.has("x-fixture-fill-login-budget")) hits.set(`login-redirect:${ip}`, 9);
       if (request.headers.has("x-fixture-fill-join-budget")) hits.set(`join:${ip}`, 9);
       if (request.headers.has("x-fixture-fill-logout-budget")) hits.set(`logout:${ip}`, 30);
+      if (request.headers.has("x-fixture-fill-qa-budget")) hits.set(`qa-login:${ip}`, 10);
       if (request.headers.has("x-fixture-fill-recovery-budget"))
         hits.set(`login-recover:${ip}`, 10);
       if (request.headers.has("x-fixture-fill-read-budget"))
@@ -115,6 +116,8 @@ export function authFixtureWorker(inner) {
       let issued;
       let sessionReads = 0;
       const journeyCalls = [];
+      const qaCalls = [];
+      const qaLogin = url.pathname.startsWith("/auth/qa/");
       const statusOutage = request.headers.has("x-fixture-status-outage");
       const bindings = {
         ...env,
@@ -126,7 +129,18 @@ export function authFixtureWorker(inner) {
           : env.DISCORD_MODERATOR_ROLE_IDS,
         QA_AUTH_TOKEN: incoming.headers.get("x-fixture-qa-config") ?? undefined,
         KIT_ROUTE_AUTH: flag === "unset" ? undefined : flag,
-        THROTTLE_STORE: async () => sql,
+        FREEZE_BANNER_ENABLED: incoming.headers.get("x-fixture-freeze") ?? undefined,
+        FREEZE_BANNER_DATES: "3–4 December",
+        THROTTLE_STORE: async () => {
+          if (qaLogin) qaCalls.push("throttle");
+          return sql;
+        },
+        ROSTER_STORE: qaLogin
+          ? async () => {
+              qaCalls.push("roster");
+              return [];
+            }
+          : undefined,
         JOIN_DEPS: { store: async () => sql },
         SESSION_STORE: {
           ...store,
@@ -166,6 +180,7 @@ export function authFixtureWorker(inner) {
             ? unavailable
             : store.revokeUserSessions,
           async create(row) {
+            if (qaLogin) qaCalls.push("session");
             await store.create(row);
             issued = `${row.userId}:${row.member}:${row.moderator}`;
           },
@@ -186,6 +201,7 @@ export function authFixtureWorker(inner) {
       headers.set("x-fixture-join-attempts", String(joinAttempts));
       headers.set("x-fixture-session-reads", String(sessionReads));
       headers.set("x-fixture-journey-calls", journeyCalls.join(","));
+      if (qaLogin) headers.set("x-fixture-qa-calls", qaCalls.join(","));
       if (issued) headers.set("x-fixture-issued", issued);
       for (const bucket of [
         "login-redirect",

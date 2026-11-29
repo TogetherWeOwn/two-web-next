@@ -253,6 +253,14 @@ export async function assertAuthParity(origin, secret, browser) {
   const [first, sibling, other, expired] = await (await post("/__fixture/auth-sessions")).json();
   await assertStatusParity({ origin, request, hits, bearer, statusKey, expired, pending });
   for (const path of ["/logout", "/logout/everywhere"]) {
+    const foreignHost = await post(path, {
+      cookies: first,
+      headers: { "x-fixture-foreign-host": "1" },
+    });
+    owns(foreignHost, 404, false);
+    assert.equal(foreignHost.headers.has("set-cookie"), false);
+    assert.equal(hits(foreignHost, "logout"), 0);
+
     // Native form requests get the same branded refusal. JSON callers keep
     // the correlated envelope and neither caller spends a logout hit.
     for (const accept of ["text/html", "application/json"]) {
@@ -295,14 +303,21 @@ export async function assertAuthParity(origin, secret, browser) {
   await status(first, true);
   await status(sibling, true);
   const outage = await post("/logout/everywhere", {
-    cookies: sibling,
+    cookies: `${sibling}; ${pending}`,
     headers: { accept: "text/html", "x-fixture-revoke-outage": "1" },
   });
   owns(outage, 503, true);
   assert.match(outage.headers.get("content-type") ?? "", /text\/html/i);
+  assert.equal(outage.headers.get("cache-control"), "no-store, private");
+  assert.equal(outage.headers.get("vary"), "Accept");
+  assert.equal(outage.headers.get("retry-after"), "60");
   assert.equal(outage.headers.has("set-cookie"), false);
+  assert.equal(location(outage), null);
   await status(sibling, true);
-  const all = await post("/logout/everywhere", { cookies: sibling });
+  const all = await post("/logout/everywhere", {
+    cookies: `${sibling}; ${pending}`,
+    body: new URLSearchParams({ next: "/profile", padding: "" }).toString().padEnd(4096, "x"),
+  });
   owns(all, 303, true);
   clear(all);
   assert.equal(hits(all, "logout"), 3);
@@ -389,8 +404,28 @@ export async function assertAuthParity(origin, secret, browser) {
   assert.equal(limited.headers.get("retry-after"), "30");
   assert.equal(limited.headers.has("set-cookie"), false);
   assert.deepEqual(await limited.json(), await spent.json());
+  for (const path of ["/logout", "/logout/everywhere"]) {
+    const large = await post(path, {
+      cookies: other,
+      headers: { accept: "application/json" },
+      duplex: "half",
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("field=".padEnd(4096, "x")));
+          controller.enqueue(new Uint8Array([120]));
+          controller.close();
+        },
+      }),
+    });
+    owns(large, 413, true);
+    assert.equal(large.headers.has("set-cookie"), false);
+    assert.equal(hits(large, "logout"), 30);
+    assert.equal((await large.json()).reason, "payload_too_large");
+  }
+  await status(other, true);
+  console.log("PASS installed Kit logout admission, revocation and shared throttle");
   await assertJoinParity(origin, secret, request, hits, location);
-  await assertJoinStartFailures(request, hits);
+  await assertJoinAdmissionFailures(secret, request, hits);
   await assertQaParity(request, post, hits);
   await assertRecoveryParity(secret, request, hits);
   await assertStatusBudget(request, hits, statusKey);
@@ -847,7 +882,7 @@ async function assertJoinParity(origin, secret, request, hits, location) {
       jar.push(pair);
     }
     const cookies = jar.join("; ");
-    const callbackUrl = `${joinCallback}?${new URLSearchParams({ state, code: "fixture-code" })}`;
+    const callbackUrl = `${joinCallback}?st%61te=${state}&c%6fde=fixture-code&state=stale&code=${overlong}&error=&error=access_denied`;
     const oversized = await request(
       `${joinCallback}?${new URLSearchParams({
         state,
@@ -858,9 +893,25 @@ async function assertJoinParity(origin, secret, request, hits, location) {
     owns(oversized, 200, true);
     assert.equal(oversized.headers.has("set-cookie"), false);
     assert.equal(hits(oversized, "join"), hits(start, "join"));
-    assert.match(await oversized.text(), /Join link expired/);
+    assert.match(renderedText(parseRenderedPage(await oversized.text())), /Join link expired/);
+    if (flag === "unset") {
+      const outage = await request(callbackUrl, {
+        cookies,
+        headers: { accept: "application/json", "x-fixture-callback-fault": "outage" },
+      });
+      owns(outage, 503, true);
+      assert.equal(outage.headers.get("retry-after"), "60");
+      assert.equal(outage.headers.get("x-fixture-journey-calls"), "consume:join");
+      assert.equal(
+        outage.headers.get("x-fixture-exchanges"),
+        start.headers.get("x-fixture-exchanges"),
+      );
+      assert.equal(outage.headers.has("set-cookie"), false);
+      assert.equal((await outage.json()).error, "db_unavailable");
+    }
     const response = await request(callbackUrl, {
       flag: flag === "true" ? "false" : "true",
+      method: flag === "unset" ? "HEAD" : "GET",
       cookies,
     });
     owns(response, 302, flag !== "true");
@@ -870,6 +921,7 @@ async function assertJoinParity(origin, secret, request, hits, location) {
     cookie(response, SESSION_COOKIE, 7200);
     cookie(response, statusName, 7200);
     cookie(response, "__Host-two_join_result", 600);
+    assert.equal(await response.text(), "");
     assert.equal(
       Number(response.headers.get("x-fixture-exchanges")),
       Number(start.headers.get("x-fixture-exchanges")) + 1,
@@ -898,7 +950,7 @@ async function assertJoinParity(origin, secret, request, hits, location) {
   console.log("PASS Kit Join OAuth ownership, signed cookies, cross-owner handoff and replay");
 }
 
-async function assertJoinStartFailures(request, hits) {
+async function assertJoinAdmissionFailures(secret, request, hits) {
   let faultHits = 0;
   for (const flag of ["false", "true"]) {
     for (const [fault, calls] of [
@@ -931,10 +983,12 @@ async function assertJoinStartFailures(request, hits) {
   assert.equal(cookie(last, joinSourceName, 0), `${joinSourceName}=`);
   assert.equal(cookie(last, joinNextName, 0), `${joinNextName}=`);
   assert.equal(await last.text(), "");
+  const overlong = "x".repeat(OAUTH_CODE_STATE_MAX_LENGTH + 1);
   for (const [path, method, kit] of [
     [encodedJoinStart, "GET", false],
     [joinStart, "HEAD", true],
     [joinCallback, "GET", true],
+    [`${joinCallback}?code=${overlong}&error=access_denied`, "GET", true],
   ]) {
     const refused = await request(path, { method, headers: { accept: "application/json" } });
     owns(refused, 429, kit);
@@ -953,6 +1007,41 @@ async function assertJoinStartFailures(request, hits) {
     }
   }
   console.log("PASS installed Join start caps the shared throttle before issuing cookies");
+
+  const restored = cookiePair(await signedCookieHeader(expiredName, "restored|/events", secret));
+  for (const flag of ["false", "true"]) {
+    for (const method of ["GET", "HEAD"]) {
+      const param = method === "GET" ? "code" : "state";
+      const recovery = await request(`${joinCallback}?${param}=${overlong}`, {
+        flag,
+        method,
+        cookies: restored,
+        headers: { "x-fixture-freeze": "true" },
+      });
+      owns(recovery, 200, flag === "true");
+      assert.equal(hits(recovery, "join"), 10);
+      assert.equal(recovery.headers.get("x-fixture-journey-calls"), "");
+      assert.equal(recovery.headers.get("cache-control"), "no-store, private");
+      const body = await recovery.text();
+      if (method === "HEAD") {
+        assert.equal(body, "");
+        assert.equal(recovery.headers.has("set-cookie"), false);
+      } else {
+        cookie(recovery, expiredName, 0);
+        assert.equal(recovery.headers.getSetCookie().length, 1);
+        assert.match(recovery.headers.get("vary") ?? "", /\bCookie\b/i);
+        const page = parseRenderedPage(body);
+        const notices = [...renderedElements(page, { role: "status" })]
+          .map((element) => renderedAttribute(element, "data-testid"))
+          .filter((id) => id === "auth-error" || id === "freeze-banner");
+        assert.deepEqual(notices, ["auth-error", "freeze-banner"]);
+        assert.match(renderedText(page), /Join link expired/);
+      }
+    }
+  }
+  console.log(
+    "PASS installed Join callback preserves oversized refusal and recovery banners at the shared cap",
+  );
 }
 
 async function assertQaParity(request, post, hits) {
@@ -967,11 +1056,13 @@ async function assertQaParity(request, post, hits) {
   const unknown = await post("/auth/qa/unknown", { headers: qaHeaders });
   owns(unknown, 404, true);
   const refusal = await unknown.text();
+  assert.equal(unknown.headers.get("x-fixture-qa-calls"), "");
   const production = { "x-fixture-auth-app": "production", origin: `https://${PRODUCTION_APEX}` };
   for (const [flag, headers, status, kit] of [
     ["true", { [QA_HEADER]: "wrong" }, 404, true],
     ["true", { [QA_HEADER]: "" }, 404, true],
     ["true", { "x-fixture-qa-config": "" }, 404, true],
+    ["true", { "x-fixture-qa-config": "too-short" }, 404, true],
     ["false", { [QA_HEADER]: "wrong" }, 404, false],
     ["true", production, 404, false],
     ["false", production, 404, false],
@@ -983,11 +1074,16 @@ async function assertQaParity(request, post, hits) {
       true,
     ],
   ]) {
-    const response = await post(qa, { flag, headers: { ...qaHeaders, ...headers } });
+    const response = await post(qa, {
+      flag,
+      headers: { ...qaHeaders, ...headers },
+      body: "x".repeat(4097),
+    });
     owns(response, status, kit);
     if (status === 404) assert.equal(await response.text(), refusal);
     assert.equal(response.headers.has("set-cookie"), false);
     assert.equal(response.headers.has("x-fixture-issued"), false);
+    assert.equal(response.headers.get("x-fixture-qa-calls"), "");
     assert.equal(hits(response, "qa-login"), 0);
   }
   for (const [method, path] of [
@@ -1008,13 +1104,15 @@ async function assertQaParity(request, post, hits) {
   owns(oversized, 413, true);
   assert.equal(hits(oversized, "qa-login"), 0);
   assert.equal(oversized.headers.has("set-cookie"), false);
+  assert.equal(oversized.headers.get("x-fixture-qa-calls"), "");
   for (const [path, flag, issued, count] of [
     [qa, "unset", "900000000000001396:true:false", 1],
     ["/auth/qa/qa-moderator", "true", "900000000000001397:true:true", 2],
   ]) {
-    const response = await post(path, { flag, headers: qaHeaders });
+    const response = await post(path, { flag, headers: qaHeaders, body: "x".repeat(4096) });
     owns(response, 204, flag === "true");
     assert.equal(response.headers.get("x-fixture-issued"), issued);
+    assert.equal(response.headers.get("x-fixture-qa-calls"), "throttle,roster,session");
     assert.equal(hits(response, "qa-login"), count);
     const bearer = cookie(response, SESSION_COOKIE, 7200);
     cookie(response, statusName, 7200);
@@ -1026,5 +1124,34 @@ async function assertQaParity(request, post, hits) {
     });
     assert.deepEqual(await status.json(), { authenticated: true });
   }
-  console.log("PASS Kit staging QA ownership, guarded session issuance and production refusal");
+  const json = { ...qaHeaders, accept: "application/json" };
+  const spent = await post(qa, {
+    flag: "false",
+    headers: { ...json, "x-fixture-fill-qa-budget": "1" },
+  });
+  const limited = await post(qa, { headers: json });
+  owns(spent, 429, false);
+  owns(limited, 429, true);
+  assert.equal(limited.headers.get("retry-after"), "30");
+  assert.equal(limited.headers.has("set-cookie"), false);
+  assert.equal(hits(limited, "qa-login"), 10);
+  assert.equal(limited.headers.get("x-fixture-qa-calls"), "throttle");
+  assert.deepEqual(await limited.json(), await spent.json());
+  const streamed = await post(qa, {
+    headers: json,
+    duplex: "half",
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(4096));
+        controller.enqueue(new Uint8Array(1));
+        controller.close();
+      },
+    }),
+  });
+  owns(streamed, 413, true);
+  assert.equal(streamed.headers.has("set-cookie"), false);
+  assert.equal(hits(streamed, "qa-login"), 10);
+  assert.equal(streamed.headers.get("x-fixture-qa-calls"), "");
+  assert.equal((await streamed.json()).reason, "payload_too_large");
+  console.log("PASS installed Kit QA admission, ordered session writes and shared throttle");
 }

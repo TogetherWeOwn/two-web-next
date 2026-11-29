@@ -370,6 +370,7 @@ type BundleLoads = {
   faqLoad: AnyLoad;
   rulesLoad: AnyLoad;
   privacyLoad: AnyLoad;
+  crossplayLoad: AnyLoad;
   hotzonesLoad: AnyLoad;
   signalLoad: AnyLoad;
   resetHomeGuestCache: () => void;
@@ -446,6 +447,7 @@ beforeAll(async () => {
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
         `export { load as privacyLoad } from ${JSON.stringify(route("web/src/routes/privacy/+page.server.ts"))};`,
+        `export { load as crossplayLoad } from ${JSON.stringify(route("web/src/routes/tools/crossplay-checker/+page.server.ts"))};`,
         `export { load as hotzonesLoad } from ${JSON.stringify(route("web/src/routes/hotzones/+page.server.ts"))};`,
         `export { load as signalLoad } from ${JSON.stringify(route("web/src/routes/hotzones/[signal]/+page.server.ts"))};`,
         `export { __resetHomeGuestCacheForTests as resetHomeGuestCache } from ${JSON.stringify(route("src/home-cache.ts"))};`,
@@ -959,6 +961,21 @@ describe("Kit static-leaf anonymous payloads", () => {
     const data = await loads.privacyLoad({ setHeaders: () => {} });
     expect(serializePayload(data)).toContain("next.example.test");
     assertNoMemberBytes(serializePayload(data), "GET /privacy");
+  });
+
+  it("GET /tools/crossplay-checker omits identity locals and unmatched search text", async () => {
+    const path = "/tools/crossplay-checker";
+    const url = new URL(path, "https://next.example.test");
+    url.searchParams.set("q", PROBE_EMAIL);
+    const setHeaders = vi.fn();
+    const data = await loads.crossplayLoad({
+      url,
+      locals: { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } },
+      setHeaders,
+    });
+    expect(data).toMatchObject({ filters: { query: "" }, results: [] });
+    expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+    assertNoMemberBytes(serializePayload(data), `GET ${path}`);
   });
 });
 

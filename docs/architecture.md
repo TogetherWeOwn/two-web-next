@@ -188,9 +188,11 @@ sessions have a 120-minute sliding window with rotation on authenticated reads
 `created_at`; a fresh login is required at the cap. Logout revokes the row;
 sign-out-everywhere (`POST /logout/everywhere`) revokes every live row for the
 acting member through the same hash-only sweep as fresh login, leaving other
-members live. Hono serves both POSTs. The detached
-[Kit response builders](../src/kit-sign-out.ts) share their handlers and require
-host, same-origin, action-body and shared logout-throttle admission before use.
+members live. The Kit hook admits the exact logout POSTs when the Auth family
+is enabled, checking the host and origin before the endpoints run. The
+[Kit response builders](../src/kit-sign-out.ts) enforce the action-body cap
+before the shared logout throttle, then call the same revocation and recovery
+handlers as the Hono fallback.
 Operators can revoke
 one member's active sessions with
 [bin/revoke-sessions.mjs](../bin/revoke-sessions.mjs) (dry-run count by
@@ -207,7 +209,10 @@ at most every five minutes before they authorize a request
 definitive Discord answer replaces the stored flags, so a Discord outage
 never gates a signed-in session; the QA
 seam ([src/qa.ts](../src/qa.ts)) works only on the exact staging `APP_URL`
-with its configured token and otherwise answers 404.
+with its configured token and otherwise answers 404. When Kit owns Auth,
+its native QA POST uses the [shared admission and issuance helpers](../src/auth/qa-login.ts)
+after the hook checks the host and origin. The action body cap precedes the
+shared QA throttle, and roster refresh precedes session issuance.
 
 ## 7. Companion trees and their status
 
@@ -288,6 +293,7 @@ exactly once.
 | `src/bot/` | bot |
 | `src/config-warn.ts` | observability |
 | `src/counts.ts` | content |
+| `src/crossplay.ts` | content |
 | `src/css-dictionary.ts` | content |
 | `src/csp-report-body.ts` | http-guard |
 | `src/csp-report-uri.ts` | http-guard |
@@ -400,6 +406,7 @@ exactly once.
 | `src/sessions.ts` | auth |
 | `src/static-leaves.tsx` | entry |
 | `src/static-public.ts` | entry |
+| `src/steam/` | auth |
 | `src/throttle.ts` | http-guard |
 | `src/trust-hosts.ts` | http-guard |
 | `src/up-body.ts` | observability |

@@ -68,7 +68,7 @@ async function expectFrozenResponse(
 }
 
 describe("detached sign-out parity", () => {
-  it("leaves method and admission refusals with Hono", async () => {
+  it("leaves route admission to the dispatcher and shares body and throttle refusals", async () => {
     const f = recoveryFixture();
     const live = await f.login();
     const acquire = vi.fn(() => {
@@ -107,14 +107,44 @@ describe("detached sign-out parity", () => {
     const init = post(f, live.cookie, "*/*");
     const headers = new Headers(init.headers);
     headers.set("content-length", String(BODY_LIMIT_BYTES.action + 1));
-    await expectFrozenResponse(
-      await responders.Hono(f, { ...init, headers }),
-      vectors["POST body:oversized"],
-    );
+    for (const respond of Object.values(responders)) {
+      await expectFrozenResponse(
+        await respond(f, { ...init, headers }),
+        vectors["POST body:oversized"],
+      );
+    }
     expect(throttle).not.toHaveBeenCalled();
-    await expectFrozenResponse(await responders.Hono(f, init), vectors["POST throttle:exhausted"]);
-    expect(throttle).toHaveBeenCalledOnce();
+    for (const respond of Object.values(responders)) {
+      await expectFrozenResponse(await respond(f, init), vectors["POST throttle:exhausted"]);
+    }
+    expect(throttle).toHaveBeenCalledTimes(2);
     expect(sql.mock.calls.some(([parts]) => parts.join("").includes("INSERT"))).toBe(false);
+    expect(acquire).not.toHaveBeenCalled();
+  });
+
+  it("refuses a failed upload before entering the throttle or opening session storage", async () => {
+    const f = recoveryFixture();
+    const live = await f.login();
+    const acquire = vi.fn(() => f.sessions);
+    const throttle = vi.fn(async () => null);
+    Object.defineProperty(f.env, "SESSION_STORE", { get: acquire });
+    (f.env as EnvWithThrottle).THROTTLE_STORE = throttle;
+    for (const respond of Object.values(responders)) {
+      const init: RequestInit & { duplex: "half" } = {
+        ...post(f, live.cookie, "application/json"),
+        duplex: "half",
+        body: new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.error(new Error("Synthetic upload failure"));
+          },
+        }),
+      };
+      const response = await respond(f, init);
+      expect(response?.status).toBe(400);
+      expect(response?.headers.getSetCookie()).toEqual([]);
+      expect(await response?.json()).toMatchObject({ error: "bad_request" });
+    }
+    expect(throttle).not.toHaveBeenCalled();
     expect(acquire).not.toHaveBeenCalled();
   });
 

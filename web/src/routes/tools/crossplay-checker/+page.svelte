@@ -61,7 +61,9 @@ let { data }: PageProps = $props();
               <p><strong>Party pools</strong> · {game.partyPools}</p>
               {#if game.sizeAnswer}<p>{game.sizeAnswer}</p>{/if}
               {#if game.modeAnswer}<p>{game.modeAnswer}</p>{/if}
-              <p>{game.note} <a href={game.source}>Publisher details<span class="crossplay-sr-only"> for {game.title}</span></a></p>
+              <p>{game.note}{#each game.sources as source, index (source.href)}
+                {index === 0 ? " " : " · "}<a href={source.href}>{source.label}<span class="crossplay-sr-only"> for {game.title}</span></a>
+              {/each}</p>
             </li>
           {/each}
         </ul>

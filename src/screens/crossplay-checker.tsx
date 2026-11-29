@@ -102,10 +102,16 @@ export const CrossplayChecker: FC<{ data: ReturnType<typeof crossplayResults> }>
                   {game.sizeAnswer && <p>{game.sizeAnswer}</p>}
                   {game.modeAnswer && <p>{game.modeAnswer}</p>}
                   <p>
-                    {game.note}{" "}
-                    <a href={game.source}>
-                      Publisher details<span class="crossplay-sr-only"> for {game.title}</span>
-                    </a>
+                    {game.note}
+                    {game.sources.map(({ href, label }, index) => (
+                      <>
+                        {index === 0 ? " " : " · "}
+                        <a href={href}>
+                          {label}
+                          <span class="crossplay-sr-only"> for {game.title}</span>
+                        </a>
+                      </>
+                    ))}
                   </p>
                 </li>
               ))}

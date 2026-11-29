@@ -9,8 +9,9 @@
 // synthetic tokens, no network, no database.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
+import { fetchKitQaLogin } from "../src/auth/qa-login";
 import type { Env } from "../src/env";
-import { MIN_QA_TOKEN_LENGTH, QA_HEADER, STAGING_APP_URL } from "../src/qa";
+import { MIN_QA_TOKEN_LENGTH, QA_ATTEMPT_CAPACITY, QA_HEADER, STAGING_APP_URL } from "../src/qa";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
 
@@ -181,6 +182,30 @@ describe("failed QA-token attempts", () => {
     const res = await request(f.bindings, "203.0.113.25", short);
     expect(res.status).toBe(404);
     expect(res.headers.getSetCookie()).toHaveLength(0);
+    expect(f.create).not.toHaveBeenCalled();
+  });
+
+  it("Kit refunds a match before the body refusal, in the budget shared with Hono", async () => {
+    const f = fixture();
+    const ip = "203.0.113.27";
+    for (let i = 1; i < QA_ATTEMPT_CAPACITY; i++)
+      expect((await request(f.bindings, ip, WRONG)).status).toBe(404);
+
+    const login = (token: string) =>
+      fetchKitQaLogin(
+        new Request(new URL("/auth/qa/qa-member", STAGING_APP_URL), {
+          method: "POST",
+          headers: { "cf-connecting-ip": ip, [QA_HEADER]: token, "content-length": "4097" },
+        }),
+        f.bindings,
+        "qa-member",
+        RAY,
+      );
+    expect((await login(TOKEN)).status).toBe(413);
+    expect((await login(TOKEN)).status).toBe(413);
+    expect((await login(WRONG)).status).toBe(404);
+    expect((await request(f.bindings, ip, TOKEN)).status).toBe(404);
+    expect(f.hits).toHaveLength(0);
     expect(f.create).not.toHaveBeenCalled();
   });
 });

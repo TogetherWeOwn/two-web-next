@@ -43,7 +43,7 @@ const noDbEnv = {
 } as unknown as Env;
 
 describe("/privacy versioned policy page (N1)", () => {
-  it("renders v9 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
+  it("renders v10 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
     const res = await app.request("/privacy", {}, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -52,7 +52,7 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
     expect(html).toContain('data-testid="privacy-version"');
-    expect(html).toContain('data-testid="privacy-version">Version 9');
+    expect(html).toContain('data-testid="privacy-version">Version 10');
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain("<h2>What we store</h2>");
     expect(html).toContain("<strong>Your Discord identity</strong>");
@@ -115,7 +115,7 @@ describe("/privacy versioned policy page (N1)", () => {
     const res = await app.request("/privacy", { headers: { cookie: forged } }, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.getSetCookie()).toHaveLength(0);
-    expect(await res.text()).toContain("Version 9");
+    expect(await res.text()).toContain("Version 10");
   });
 
   it("appears in the sitemap crawl set at 0.7 (parity matrix §1)", async () => {
@@ -125,9 +125,9 @@ describe("/privacy versioned policy page (N1)", () => {
 });
 
 describe("policy versioning contract", () => {
-  it("pins version 9 to its content file and retains v1 through v8", () => {
-    expect(POLICY_VERSION).toBe(9);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v9.md");
+  it("pins version 10 to its content file and retains v1 through v9", () => {
+    expect(POLICY_VERSION).toBe(10);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v10.md");
     expect(POLICY_MARKDOWN.startsWith("## Who we are")).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v1.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v2.md"))).toBe(true);
@@ -137,6 +137,7 @@ describe("policy versioning contract", () => {
     expect(existsSync(resolve(root, "content/privacy-policy-v6.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v7.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v8.md"))).toBe(true);
+    expect(existsSync(resolve(root, "content/privacy-policy-v9.md"))).toBe(true);
   });
 
   // v1 described the legacy stack (TOG-12553). These facts are false on Next.

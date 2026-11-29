@@ -115,6 +115,11 @@ const CHECK_MATCHERS = [
     describe: "Kit static-leaf anonymous payloads",
     testContains: "GET /privacy",
   },
+  {
+    id: "kit-payload-crossplay",
+    describe: "Kit static-leaf anonymous payloads",
+    testContains: "GET /tools/crossplay-checker",
+  },
   { id: "kit-payload-join", describe: "Kit GET /join anonymous payload", testContains: null },
   {
     id: "kit-payload-hotzones",

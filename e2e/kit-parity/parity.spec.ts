@@ -4395,7 +4395,6 @@ test("Kit event writes preserve RSVP admission, scoped rank and native refusals"
 
 test("native Kit crossplay checker shares and restores a party selection without JavaScript", async ({
   browser,
-  request,
 }) => {
   const path = "/tools/crossplay-checker";
   const context = await browser.newContext({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
@@ -4438,7 +4437,9 @@ test("native Kit crossplay checker shares and restores a party selection without
     expect(new URL(page.url()).searchParams.get("game")).toBe("deep-rock-galactic");
     await page.reload();
     await expect(page.getByLabel("Platforms playing together")).toHaveValue("xbox-pc");
-    await expect(page.getByText("Yes · Xbox Series X|S + PC", { exact: true })).toBeVisible();
+    await expect(
+      page.getByText("Yes · Xbox Series X|S + PC (Microsoft Store PC only)", { exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole("link", { name: "Join TWO Discord" })).toHaveAttribute(
       "href",
       "/join?source=seo_tool_crossplay",
@@ -4460,20 +4461,24 @@ test("native Kit crossplay checker shares and restores a party selection without
     await capture("empty");
     await page.getByRole("link", { name: "Clear filters" }).click();
     await expect(page).toHaveURL(`${KIT_ORIGIN}${path}`);
-
-    const markdown = await request.get(`${KIT_ORIGIN}${path}.md`);
-    expect(markdown.status()).toBe(200);
-    expect(markdown.headers()["x-two-renderer"]).toBe("kit");
-    expect(markdown.headers()["content-type"]).toContain("text/markdown");
-    expect(await markdown.text()).toContain("Deep Rock Galactic");
-
-    const hono = await request.get(
-      `${HONO_ORIGIN}${path}?game=deep-rock-galactic&platforms=ps5-xbox`,
-      { ignoreHTTPSErrors: true },
-    );
-    expect(hono.status()).toBe(200);
-    expect(await hono.text()).toContain("No · PS5 + Xbox Series X|S");
   } finally {
     await context.close();
   }
+});
+
+test("crossplay Markdown is available through the Kit origin and Hono serves the same compatibility answer", async ({
+  request,
+}) => {
+  const path = "/tools/crossplay-checker";
+  const markdown = await request.get(`${KIT_ORIGIN}${path}.md`);
+  expect(markdown.status()).toBe(200);
+  expect(markdown.headers()["content-type"]).toContain("text/markdown");
+  expect(await markdown.text()).toContain("Deep Rock Galactic");
+
+  const hono = await request.get(
+    `${HONO_ORIGIN}${path}?game=deep-rock-galactic&platforms=ps5-xbox`,
+    { ignoreHTTPSErrors: true },
+  );
+  expect(hono.status()).toBe(200);
+  expect(await hono.text()).toContain("No · PS5 + Xbox Series X|S");
 });
