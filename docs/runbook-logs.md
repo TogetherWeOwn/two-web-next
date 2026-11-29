@@ -929,6 +929,11 @@ stats. The warning carries the same `exception`, `aborted` and optional
 `request_id` fields as the other stats warnings. Check the Bot reader and the
 v1.2 view when this persists. A missing season row produces no warning.
 
+`Profile saved but leaderboard preference sync failed.` means Web has
+committed the profile and could not confirm its Bot mirror. Check the
+corresponding Bot action refusal or receiver availability. Web keeps the
+saved preference. A subsequent Web preference change can sync it again.
+
 `Featured read reached the row cap.` is a separate counts-only diagnostic:
 `limit: 100`, `returned: 100`. Each featured SELECT admits the existing text
 maxima in SQL and probes at most 101 rows in position/id order; only the first

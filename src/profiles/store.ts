@@ -3,6 +3,7 @@ import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import { declareMemberResult, keyedMemberRead } from "../member-reads";
 import { profiles, users } from "../db/schema";
+import type { LeaderboardPreferenceMirror } from "./leaderboard-preference";
 import type { ProfileAttrs } from "./validation";
 
 export type MemberView = {
@@ -22,7 +23,10 @@ export type ProfileStore = {
   save: (id: string, attrs: ProfileAttrs) => Promise<void>;
 };
 
-export function createDbProfileStore(connection: Db): ProfileStore {
+export function createDbProfileStore(
+  connection: Db,
+  mirror?: LeaderboardPreferenceMirror,
+): ProfileStore {
   const db = memberReadDb(connection);
   return {
     async find(id) {
@@ -55,25 +59,58 @@ export function createDbProfileStore(connection: Db): ProfileStore {
       // the column, so older clients can never silently opt a member back in.
       const optOut =
         attrs.leaderboardOptOut === undefined ? {} : { leaderboardOptOut: attrs.leaderboardOptOut };
-      await db
-        .insert(profiles)
-        .values({
-          userId: id,
-          bio: attrs.bio,
-          games: attrs.games,
-          timezone: attrs.timezone,
-          ...optOut,
-        })
-        .onConflictDoUpdate({
-          target: profiles.userId,
-          set: {
+      const persist = (writer: Pick<Db, "insert">) =>
+        writer
+          .insert(profiles)
+          .values({
+            userId: id,
             bio: attrs.bio,
             games: attrs.games,
             timezone: attrs.timezone,
-            updatedAt: sql`now()`,
             ...optOut,
-          },
+          })
+          .onConflictDoUpdate({
+            target: profiles.userId,
+            set: {
+              bio: attrs.bio,
+              games: attrs.games,
+              timezone: attrs.timezone,
+              updatedAt: sql`now()`,
+              ...optOut,
+            },
+          });
+      const optedOut = attrs.leaderboardOptOut;
+      if (!mirror || optedOut === undefined) {
+        await persist(db);
+        return;
+      }
+
+      const lockedPreference = async (tx: Pick<Db, "select">) => {
+        const [row] = await tx
+          .select({ optedOut: profiles.leaderboardOptOut })
+          .from(profiles)
+          .where(eq(profiles.userId, id))
+          .for("update");
+        return row?.optedOut;
+      };
+      const changed = await db.transaction(async (tx) => {
+        // Establish a row to lock for first saves too. The Web default is opted in.
+        await tx.insert(profiles).values({ userId: id }).onConflictDoNothing();
+        const previous = await lockedPreference(tx);
+        await persist(tx);
+        return previous !== optedOut;
+      });
+      if (!changed) return;
+
+      try {
+        await db.transaction(async (tx) => {
+          // Web has committed. Skip overtaken saves and serialize the bounded
+          // mirror with any later write to this profile.
+          if ((await lockedPreference(tx)) === optedOut) await mirror(id, optedOut);
         });
+      } catch {
+        console.warn("Profile saved but leaderboard preference sync failed.");
+      }
     },
   };
 }
