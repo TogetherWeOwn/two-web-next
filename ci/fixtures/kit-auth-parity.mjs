@@ -17,6 +17,8 @@ const nextName = "__Host-two_login_next";
 const intendedName = "__Host-two_login_intended";
 const expiredName = "__Host-two_expired_write";
 const stateName = "__Host-two_oauth_state";
+const loginStart = "/auth/discord";
+const encodedLoginStart = "/%61uth/%64iscord";
 const callback = "/auth/discord/callback";
 const joinStart = "/join/discord";
 const joinCallback = "/join/callback";
@@ -66,12 +68,13 @@ async function assertNoJavaScript(origin) {
     // Playwright routes only the first request in a redirect chain. Fetch
     // the real login start without following its outbound Location.
     await context.route(
-      (url) => url.origin === origin && ["/auth/discord", joinStart].includes(url.pathname),
+      (url) => url.origin === origin && [loginStart, joinStart].includes(url.pathname),
       async (route) => {
         const joining = new URL(route.request().url()).pathname === joinStart;
         const response = await route.fetch({ maxRedirects: 0 });
         assert.equal(response.status(), 302);
         const headers = response.headers();
+        assert.equal(headers["x-two-renderer"], "kit");
         const url = new URL(headers.location);
         assert.equal(url.origin + url.pathname, "https://discord.com/oauth2/authorize");
         const redirect = new URL(url.searchParams.get("redirect_uri"));
@@ -140,20 +143,38 @@ export async function assertAuthParity(origin, secret, browser) {
   const location = (response) => response.headers.get("location");
   const hits = (response, bucket) => Number(response.headers.get(`x-fixture-${bucket}-hits`));
   const exchanges = (response) => Number(response.headers.get("x-fixture-exchanges"));
-  const start = async (flag) => {
-    const response = await request("/auth/discord?next=%2Fevents", { flag });
-    owns(response, 302, flag === "true");
+  const start = async (flag, { path = loginStart, method = "GET" } = {}) => {
+    const response = await request(
+      `${path}?n%65xt=%2Fevents&next=%2Fprofile&redirect_uri=https%3A%2F%2Foutside.test&state=ignored`,
+      { flag, method },
+    );
+    owns(response, 302, flag === "true" && path === loginStart);
     assert.equal(response.headers.get("cache-control"), "no-store, private");
     const authorize = new URL(location(response));
     assert.equal(authorize.origin + authorize.pathname, "https://discord.com/oauth2/authorize");
-    assert.equal(authorize.searchParams.get("redirect_uri"), origin + callback);
     const state = authorize.searchParams.get("state");
     assert.match(state, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(
+      [...authorize.searchParams],
+      [
+        ["response_type", "code"],
+        ["client_id", "ci-fixture-client"],
+        ["scope", "identify guilds.join"],
+        ["redirect_uri", origin + callback],
+        ["state", state],
+      ],
+    );
+    assert.equal(response.headers.get("x-fixture-journey-calls"), "sweep,issue");
+    assert.equal(response.headers.getSetCookie().length, 2);
+    assertSessionReads(response, 0);
+    assert.equal(await response.text(), "");
     const pair = cookie(response, stateName, 600);
-    assert.ok((await verifySignedCookie(pair.slice(stateName.length + 1), secret)) === state);
+    const next = cookie(response, nextName, 600);
+    assert.equal(await verifySignedCookie(pair.slice(stateName.length + 1), secret), state);
+    assert.equal(await verifySignedCookie(next.slice(nextName.length + 1), secret), "/events");
     return {
       state,
-      cookies: `${pair}; ${cookie(response, nextName, 600)}`,
+      cookies: `${pair}; ${next}`,
       exchanges: exchanges(response),
     };
   };
@@ -166,7 +187,8 @@ export async function assertAuthParity(origin, secret, browser) {
   assert.equal(location(enabled), location(direct));
   // The untrusted signer and oversized value preserve the journey. A handoff
   // from Kit to Hono spends it once, including when both owners see the retry.
-  const issued = await start("true");
+  const issued = await start("true", { method: "HEAD" });
+  assert.equal(issued.exchanges, 0);
   const query = new URLSearchParams({ state: issued.state, code: "fixture-code" });
   const wrong = await signedCookieHeader(stateName, issued.state, "fixture wrong signer");
   const stray = await request(`${callback}?${query}`, { cookies: cookiePair(wrong) });
@@ -278,9 +300,10 @@ export async function assertAuthParity(origin, secret, browser) {
   await status(sibling, false, "false");
   await status(other, true);
 
-  // Complete the reverse flip with a real Kit-issued session and then use
-  // Hono to revoke it. Replay the original Hono state before signing out.
-  const reverse = await start("false");
+  // The encoded path stays on Hono with the flag on. Kit consumes its
+  // journey and Hono can still revoke the resulting session.
+  const reverse = await start("true", { path: encodedLoginStart });
+  assert.equal(reverse.exchanges, exchanges(replay));
   const reverseQuery = new URLSearchParams({ state: reverse.state, code: "fixture-code" });
   const kitSignIn = await request(`${callback}?${reverseQuery}`, { cookies: reverse.cookies });
   owns(kitSignIn, 302, true);
@@ -312,6 +335,8 @@ export async function assertAuthParity(origin, secret, browser) {
     );
   }
 
+  await assertDiscordLoginFailures(request, hits);
+
   const spent = await post("/logout", {
     flag: "false",
     headers: { "x-fixture-fill-logout-budget": "1", accept: "application/json" },
@@ -328,6 +353,71 @@ export async function assertAuthParity(origin, secret, browser) {
   await assertStatusBudget(request, hits, statusKey);
   console.log(
     "PASS Kit auth ownership, OAuth handoff and replay, session status and logout refusals",
+  );
+}
+
+async function assertDiscordLoginFailures(request, hits) {
+  const assertNoEffects = (response, journeyCalls) => {
+    assert.equal(response.headers.get("cache-control"), "no-store, private");
+    assert.equal(response.headers.get("x-fixture-journey-calls"), journeyCalls);
+    assert.equal(response.headers.has("set-cookie"), false);
+    assert.equal(response.headers.has("x-fixture-issued"), false);
+    assertSessionReads(response, 0);
+  };
+
+  let faultHits = 0;
+  for (const flag of ["false", "true"]) {
+    for (const [fault, calls] of [
+      ["store", ""],
+      ["sweep", "sweep"],
+      ["issue", "sweep,issue"],
+      ["refuse", "sweep,issue"],
+    ]) {
+      const failed = await request(`${loginStart}?next=%2Fevents`, {
+        flag,
+        method: flag === "true" ? "HEAD" : "GET",
+        headers: { "x-fixture-login-fault": fault },
+      });
+      owns(failed, 302, flag === "true");
+      assertNoEffects(failed, calls);
+      assert.equal(failed.headers.get("location"), "/?n=signin_failed");
+      assert.equal(hits(failed, "login-redirect"), ++faultHits);
+      assert.equal(await failed.text(), "");
+    }
+  }
+
+  // Prime one below the limit. The detached HEAD spends the tenth hit
+  // before the legacy alias and Kit both see the exhausted budget.
+  const last = await request(`${loginStart}?next=%2F%2Foutside.test`, {
+    method: "HEAD",
+    headers: { "x-fixture-fill-login-budget": "1" },
+  });
+  owns(last, 302, true);
+  assert.equal(hits(last, "login-redirect"), 10);
+  cookie(last, stateName, 600);
+  cookie(last, nextName, 0);
+  assert.equal(await last.text(), "");
+  for (const [path, method] of [
+    [encodedLoginStart, "GET"],
+    [loginStart, "GET"],
+    [loginStart, "HEAD"],
+  ]) {
+    const refused = await request(path, { method, headers: { accept: "application/json" } });
+    owns(refused, 429, path === loginStart);
+    assertNoEffects(refused, "");
+    assert.equal(refused.headers.has("location"), false);
+    assert.equal(refused.headers.get("retry-after"), "30");
+    assert.equal(refused.headers.get("vary"), "Accept");
+    assert.equal(hits(refused, "login-redirect"), 10);
+    if (method === "HEAD") assert.equal(await refused.text(), "");
+    else {
+      const body = await refused.json();
+      assert.equal(body.code, "rate_limited");
+      assert.equal(body.request_id, ray);
+    }
+  }
+  console.log(
+    "PASS installed Discord login initiation shares the throttle and fails without cookies",
   );
 }
 

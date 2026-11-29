@@ -7,14 +7,12 @@
 // does for the join router.
 import { type Context, Hono } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
-import { exceptionClass } from "../alerts";
 import { requestBodyLimit } from "../body-limit";
 import { isDatabaseUnavailable } from "../db/errors";
 import { hasOversizedOAuthParams } from "../oauth-code-state-length";
 import { AUTH_STATUS_COOKIE, authStatus } from "../auth-status";
 import {
   addGuildMemberDetailed,
-  authorizeUrl,
   exchangeCode,
   failureMeta,
   fetchUser,
@@ -31,12 +29,7 @@ import {
   takeQaAttempt,
   type QaIdentity,
 } from "../qa";
-import {
-  consumeLoginReturn,
-  JOURNEY_TTL_SECONDS,
-  LOGIN_INTENDED_COOKIE,
-  rememberLoginNext,
-} from "../return-journey";
+import { consumeLoginReturn, JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "../return-journey";
 import { parseModeratorRoleIds, recomputeModerator } from "../roles";
 import { type DbSessionRow, hashToken, type SessionStore } from "../sessions";
 import {
@@ -54,12 +47,12 @@ import {
   recoveryLanding,
 } from "../write-recovery";
 import { SESSION_COOKIE } from "../session-cookie";
+import { startDiscordLogin } from "./discord-login";
 import { discordRedirectLocation } from "./discord-redirect";
 import { signOut, signOutEverywhere } from "./sign-out";
-import { STATE_TTL_SECONDS } from "./state";
+import { discordCallbackUri, STATE_COOKIE } from "./state";
 
 export { SESSION_COOKIE };
-const STATE_COOKIE = "__Host-two_oauth_state";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -70,8 +63,6 @@ declare module "hono" {
   }
 }
 
-const redirectUri = (env: Env) => `${env.APP_URL}/auth/discord/callback`;
-
 export type AuthHooks = {
   storeFor: (c: Ctx) => Promise<SessionStore>;
   issueSession: (c: Ctx, store: SessionStore, row: DbSessionRow) => Promise<void>;
@@ -80,55 +71,6 @@ export type AuthHooks = {
 // Both HTTP entry points register these handlers, including the one Discord
 // callback that consumes the auth journey before exchange or session issuance.
 export function registerBrowserAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
-  app.get("/auth/discord", async (c) => {
-    // Mints the OAuth state and sets its cookie: never cacheable, whatever sits at the edge.
-    c.header("cache-control", "no-store, private");
-    // throttle:10,1 like the other three OAuth routes (the all-four-routes guard
-    // of the legacy OAuth throttle test). The guard degrades to allow without a
-    // store, so DB-free leaves stay up.
-    const limited = await throttleGuard(c, "login-redirect", AUTH_THROTTLE_PER_MINUTE);
-    if (limited) return limited;
-    const state = crypto.randomUUID();
-    const store = await hooks.storeFor(c).catch((err: unknown) => {
-      // The store never materialized, so no journey exists to sweep: one
-      // class-only warn joins the signin_failed redirect for triage.
-      console.warn("auth login-start store unavailable", {
-        exception: exceptionClass(err),
-        request_id: safeRequestId(c.get("requestId")),
-      });
-      return null;
-    });
-    if (!store) return c.redirect("/?n=signin_failed", 302);
-    // No-DDL storeFor connects lazily, so an unreachable database surfaces on
-    // first use instead of in storeFor: fail the login the same way, never a 500.
-    // Both journey writes sit inside the guard: a transient failure in issue()
-    // redirects to signin_failed just like one in sweepExpired().
-    try {
-      await store.journeys.sweepExpired();
-      if (!(await store.journeys.issue(await hashToken(state), "auth")))
-        return c.redirect("/?n=signin_failed", 302);
-    } catch (err) {
-      // A throwing sweep/issue is a store failure, not a refused issue (a
-      // false return stays silent above): one class-only warn for triage.
-      console.warn("auth login-start journey failed", {
-        exception: exceptionClass(err),
-        request_id: safeRequestId(c.get("requestId")),
-      });
-      return c.redirect("/?n=signin_failed", 302);
-    }
-    // Return journey (legacy login_next): a safe ?next= rides the
-    // OAuth round trip in a signed cookie; a hostile value leaves no trace.
-    await rememberLoginNext(c, c.req.query("next"));
-    await setSignedCookie(c, STATE_COOKIE, state, c.env.SESSION_SECRET, {
-      path: "/",
-      secure: true,
-      httpOnly: true,
-      sameSite: "Lax",
-      maxAge: STATE_TTL_SECONDS,
-    });
-    return c.redirect(authorizeUrl(c.env.DISCORD_CLIENT_ID, redirectUri(c.env), state), 302);
-  });
-
   app.get("/auth/discord/callback", async (c) => {
     // Clears the state cookie and issues the session on success: every outcome is
     // per-visitor, so a shared cache must never keep one.
@@ -209,7 +151,7 @@ export function registerBrowserAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: A
         code,
         c.env.DISCORD_CLIENT_ID,
         c.env.DISCORD_CLIENT_SECRET,
-        redirectUri(c.env),
+        discordCallbackUri(c.env),
       );
       user = await fetchUser(accessToken);
     } catch (err) {
@@ -332,6 +274,8 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHook
     if (limited) return limited;
     return authStatus(c, () => hooks.storeFor(c));
   });
+
+  app.get("/auth/discord", (c) => startDiscordLogin(c, () => hooks.storeFor(c)));
 
   registerBrowserAuthRoutes(app, hooks);
 
