@@ -36,6 +36,7 @@ import {
   joinRedirectUri,
   joinStore,
   throttled,
+  type Ctx,
   type EnvWithJoin,
   type JoinRender,
   type JoinSessionHooks,
@@ -46,7 +47,14 @@ export function registerJoinCallbackRoutes(
   hooks: JoinSessionHooks,
   recovery: JoinRender["recovery"],
 ) {
-  app.get("/join/callback", async (c) => {
+  app.get("/join/callback", createDiscordJoinCallback(hooks, recovery));
+}
+
+export function createDiscordJoinCallback(
+  hooks: JoinSessionHooks,
+  recovery: JoinRender["recovery"],
+) {
+  return async (c: Ctx) => {
     // Inbound length bound, decided before the shared join throttle spend:
     // the query is synchronously readable (no async body read), so the gate
     // costs no throttle INSERT of its own. A non-error oversized hit still
@@ -339,5 +347,5 @@ export function registerJoinCallbackRoutes(
       await recordJoinResult(c, done.outcome);
     }
     return c.redirect(done.redirect, 302);
-  });
+  };
 }

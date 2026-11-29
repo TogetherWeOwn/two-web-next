@@ -187,8 +187,12 @@ same initiation and returns no body.
 Kit runs the shared Join initiation controller directly. GET and HEAD spend
 the same per-client budget as the callback before sweeping and issuing the
 one-time `join` journey. Both owners sign the same state, source and return
-cookies. The callback can consume the journey across an ownership change,
-and retry links keep the safe `next` and `source` parameters.
+cookies. Kit calls the shared Join callback directly. Non-error oversized
+code and state return expired-link recovery before spending the shared budget.
+Both owners can consume the journey across an ownership change, and retry
+links keep the safe `next` and `source` parameters. A visible GET recovery
+keeps the expired-write and freeze notices. HEAD keeps callback effects and
+headers, leaves the expired-write notice pending and returns no body.
 The staging QA POST keeps the same identity and token gate before the action
 body cap, throttle and session issuance. Production refuses QA sign-in even
 if an auth flag and QA token are present.

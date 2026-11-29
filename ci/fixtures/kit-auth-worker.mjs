@@ -126,6 +126,8 @@ export function authFixtureWorker(inner) {
           : env.DISCORD_MODERATOR_ROLE_IDS,
         QA_AUTH_TOKEN: incoming.headers.get("x-fixture-qa-config") ?? undefined,
         KIT_ROUTE_AUTH: flag === "unset" ? undefined : flag,
+        FREEZE_BANNER_ENABLED: incoming.headers.get("x-fixture-freeze") ?? undefined,
+        FREEZE_BANNER_DATES: "3–4 December",
         THROTTLE_STORE: async () => sql,
         JOIN_DEPS: { store: async () => sql },
         SESSION_STORE: {
