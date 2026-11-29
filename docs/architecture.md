@@ -209,7 +209,10 @@ at most every five minutes before they authorize a request
 definitive Discord answer replaces the stored flags, so a Discord outage
 never gates a signed-in session; the QA
 seam ([src/qa.ts](../src/qa.ts)) works only on the exact staging `APP_URL`
-with its configured token and otherwise answers 404.
+with its configured token and otherwise answers 404. When Kit owns Auth,
+its native QA POST uses the [shared admission and issuance helpers](../src/auth/qa-login.ts)
+after the hook checks the host and origin. The action body cap precedes the
+shared QA throttle, and roster refresh precedes session issuance.
 
 ## 7. Companion trees and their status
 

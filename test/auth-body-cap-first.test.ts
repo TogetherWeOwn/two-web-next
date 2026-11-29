@@ -13,6 +13,7 @@ import { serializeSigned } from "hono/utils/cookie";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
+import { fetchKitQaLogin } from "../src/auth/qa-login";
 import { QA_HEADER, STAGING_APP_URL } from "../src/qa";
 import {
   AUTH_THROTTLE_PER_MINUTE,
@@ -238,7 +239,13 @@ describe("body-size cap precedes the throttle on POST /logout", () => {
   });
 });
 
-describe("body-size cap precedes the throttle on POST /auth/qa/:identity", () => {
+const qaResponders = {
+  Hono: (request: Request, env: EnvWithThrottle) => app.request(request, undefined, env),
+  Kit: (request: Request, env: EnvWithThrottle) =>
+    fetchKitQaLogin(request, env, new URL(request.url).pathname.split("/").at(-1)!, RAY),
+};
+
+describe.each(Object.entries(qaResponders))("%s QA login body admission", (_owner, respond) => {
   it.each([true, false])(
     "advertised=%s oversized with a valid token is 413 with zero throttle spend and no issuance",
     async (advertised) => {
@@ -246,7 +253,7 @@ describe("body-size cap precedes the throttle on POST /auth/qa/:identity", () =>
       const create = vi.spyOn(sessions, "create");
       const throttle = throttleFixture(0);
       const { request, pull } = upload("/auth/qa/qa-member", MAX, "", advertised, qaHeaders);
-      const response = await app.request(request, undefined, envFor(sessions, throttle));
+      const response = await respond(request, envFor(sessions, throttle));
       expect(response.status).toBe(413);
       expect(await response.json()).toMatchObject(ERROR);
       expect(throttle.store).not.toHaveBeenCalled();
@@ -265,7 +272,7 @@ describe("body-size cap precedes the throttle on POST /auth/qa/:identity", () =>
       const create = vi.spyOn(sessions, "create");
       const throttle = throttleFixture(AUTH_THROTTLE_PER_MINUTE);
       const { request } = upload("/auth/qa/qa-member", MAX, "", advertised, qaHeaders);
-      const response = await app.request(request, undefined, envFor(sessions, throttle));
+      const response = await respond(request, envFor(sessions, throttle));
       expect(response.status).toBe(413);
       expect(await response.json()).toMatchObject(ERROR);
       expect(throttle.store).not.toHaveBeenCalled();
@@ -292,7 +299,7 @@ describe("body-size cap precedes the throttle on POST /auth/qa/:identity", () =>
       const pulls: ReturnType<typeof vi.fn>[] = [];
       for (let i = 0; i < probes.length; i++) {
         const { request, pull } = upload(paths[i]!, MAX, "", advertised, probes[i]!);
-        responses.push(await app.request(request, undefined, env));
+        responses.push(await respond(request, env));
         pulls.push(pull);
         await request.body?.cancel().catch(() => {});
       }
@@ -318,9 +325,8 @@ describe("body-size cap precedes the throttle on POST /auth/qa/:identity", () =>
     const sessions = createMemorySessionStore();
     const create = vi.spyOn(sessions, "create");
     const throttle = throttleFixture(0);
-    const response = await app.request(
+    const response = await respond(
       smallRequest("/auth/qa/qa-member", "", qaHeaders),
-      undefined,
       envFor(sessions, throttle),
     );
     expect(response.status).toBe(204);
@@ -334,18 +340,14 @@ describe("body-size cap precedes the throttle on POST /auth/qa/:identity", () =>
     const create = vi.spyOn(sessions, "create");
     const throttle = throttleFixture(0);
     const env = envFor(sessions, throttle);
-    const baseline = await app.request(
-      smallRequest("/auth/qa/not-a-qa-identity", "", qaHeaders),
-      undefined,
-      env,
-    );
+    const baseline = await respond(smallRequest("/auth/qa/not-a-qa-identity", "", qaHeaders), env);
     expect(baseline.status).toBe(404);
     const baselineBody = await baseline.text();
     for (const [path, headers] of [
       ["/auth/qa/qa-member", {}],
       ["/auth/qa/qa-member", { [QA_HEADER]: "wrong-test-token" }],
     ] as const) {
-      const res = await app.request(smallRequest(path, "", headers), undefined, env);
+      const res = await respond(smallRequest(path, "", headers), env);
       expect(res.status).toBe(404);
       expect([...res.headers]).toEqual([...baseline.headers]);
       expect(await res.text()).toBe(baselineBody);
@@ -357,13 +359,12 @@ describe("body-size cap precedes the throttle on POST /auth/qa/:identity", () =>
   it("a body of exactly the cap with a valid token is not a 413: still 204", async () => {
     const sessions = createMemorySessionStore();
     const throttle = throttleFixture(0);
-    const response = await app.request(
+    const response = await respond(
       new Request(new URL("/auth/qa/qa-member", STAGING_APP_URL), {
         method: "POST",
         body: "x".repeat(MAX),
         headers: { origin: STAGING_APP_URL, accept: "application/json", ...qaHeaders },
       }),
-      undefined,
       envFor(sessions, throttle),
     );
     expect(response.status).toBe(204);
@@ -374,9 +375,8 @@ describe("body-size cap precedes the throttle on POST /auth/qa/:identity", () =>
     const sessions = createMemorySessionStore();
     const create = vi.spyOn(sessions, "create");
     const throttle = throttleFixture(AUTH_THROTTLE_PER_MINUTE);
-    const response = await app.request(
+    const response = await respond(
       smallRequest("/auth/qa/qa-member", "", qaHeaders),
-      undefined,
       envFor(sessions, throttle),
     );
     expect(response.status).toBe(429);
@@ -384,4 +384,19 @@ describe("body-size cap precedes the throttle on POST /auth/qa/:identity", () =>
     expect(throttle.count()).toBe(AUTH_THROTTLE_PER_MINUTE);
     expect(create).not.toHaveBeenCalled();
   });
+});
+
+it("Kit QA login reports a session store outage without issuing cookies", async () => {
+  const throttle = throttleFixture(0);
+  const env = envFor(createMemorySessionStore(), throttle);
+  Object.defineProperty(env, "SESSION_STORE", {
+    get() {
+      throw Object.assign(new Error("Synthetic outage"), { code: "ECONNREFUSED" });
+    },
+  });
+  const request = smallRequest("/auth/qa/qa-member", "", qaHeaders);
+  const response = await fetchKitQaLogin(request, env, "qa-member");
+  expect(response.status).toBe(503);
+  expect(response.headers.getSetCookie()).toEqual([]);
+  expect(throttle.count()).toBe(1);
 });

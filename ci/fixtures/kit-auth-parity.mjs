@@ -1056,11 +1056,13 @@ async function assertQaParity(request, post, hits) {
   const unknown = await post("/auth/qa/unknown", { headers: qaHeaders });
   owns(unknown, 404, true);
   const refusal = await unknown.text();
+  assert.equal(unknown.headers.get("x-fixture-qa-calls"), "");
   const production = { "x-fixture-auth-app": "production", origin: `https://${PRODUCTION_APEX}` };
   for (const [flag, headers, status, kit] of [
     ["true", { [QA_HEADER]: "wrong" }, 404, true],
     ["true", { [QA_HEADER]: "" }, 404, true],
     ["true", { "x-fixture-qa-config": "" }, 404, true],
+    ["true", { "x-fixture-qa-config": "too-short" }, 404, true],
     ["false", { [QA_HEADER]: "wrong" }, 404, false],
     ["true", production, 404, false],
     ["false", production, 404, false],
@@ -1072,11 +1074,16 @@ async function assertQaParity(request, post, hits) {
       true,
     ],
   ]) {
-    const response = await post(qa, { flag, headers: { ...qaHeaders, ...headers } });
+    const response = await post(qa, {
+      flag,
+      headers: { ...qaHeaders, ...headers },
+      body: "x".repeat(4097),
+    });
     owns(response, status, kit);
     if (status === 404) assert.equal(await response.text(), refusal);
     assert.equal(response.headers.has("set-cookie"), false);
     assert.equal(response.headers.has("x-fixture-issued"), false);
+    assert.equal(response.headers.get("x-fixture-qa-calls"), "");
     assert.equal(hits(response, "qa-login"), 0);
   }
   for (const [method, path] of [
@@ -1097,13 +1104,15 @@ async function assertQaParity(request, post, hits) {
   owns(oversized, 413, true);
   assert.equal(hits(oversized, "qa-login"), 0);
   assert.equal(oversized.headers.has("set-cookie"), false);
+  assert.equal(oversized.headers.get("x-fixture-qa-calls"), "");
   for (const [path, flag, issued, count] of [
     [qa, "unset", "900000000000001396:true:false", 1],
     ["/auth/qa/qa-moderator", "true", "900000000000001397:true:true", 2],
   ]) {
-    const response = await post(path, { flag, headers: qaHeaders });
+    const response = await post(path, { flag, headers: qaHeaders, body: "x".repeat(4096) });
     owns(response, 204, flag === "true");
     assert.equal(response.headers.get("x-fixture-issued"), issued);
+    assert.equal(response.headers.get("x-fixture-qa-calls"), "throttle,roster,session");
     assert.equal(hits(response, "qa-login"), count);
     const bearer = cookie(response, SESSION_COOKIE, 7200);
     cookie(response, statusName, 7200);
@@ -1115,5 +1124,34 @@ async function assertQaParity(request, post, hits) {
     });
     assert.deepEqual(await status.json(), { authenticated: true });
   }
-  console.log("PASS Kit staging QA ownership, guarded session issuance and production refusal");
+  const json = { ...qaHeaders, accept: "application/json" };
+  const spent = await post(qa, {
+    flag: "false",
+    headers: { ...json, "x-fixture-fill-qa-budget": "1" },
+  });
+  const limited = await post(qa, { headers: json });
+  owns(spent, 429, false);
+  owns(limited, 429, true);
+  assert.equal(limited.headers.get("retry-after"), "30");
+  assert.equal(limited.headers.has("set-cookie"), false);
+  assert.equal(hits(limited, "qa-login"), 10);
+  assert.equal(limited.headers.get("x-fixture-qa-calls"), "throttle");
+  assert.deepEqual(await limited.json(), await spent.json());
+  const streamed = await post(qa, {
+    headers: json,
+    duplex: "half",
+    body: new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(4096));
+        controller.enqueue(new Uint8Array(1));
+        controller.close();
+      },
+    }),
+  });
+  owns(streamed, 413, true);
+  assert.equal(streamed.headers.has("set-cookie"), false);
+  assert.equal(hits(streamed, "qa-login"), 10);
+  assert.equal(streamed.headers.get("x-fixture-qa-calls"), "");
+  assert.equal((await streamed.json()).reason, "payload_too_large");
+  console.log("PASS installed Kit QA admission, ordered session writes and shared throttle");
 }
