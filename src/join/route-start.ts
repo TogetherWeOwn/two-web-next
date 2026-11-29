@@ -1,4 +1,4 @@
-// GET /join/discord (structural split; zero behavior change).
+// GET and HEAD /join/discord.
 //
 // Throttle, then 302 to Discord with identify+guilds.join. Issues the journey
 // (ten-minute state + optional source/next cookies) before redirecting.
@@ -17,95 +17,98 @@ import {
   joinRedirectUri,
   STATE_TTL_SECONDS,
   throttled,
+  type Ctx,
   type JoinSessionHooks,
 } from "./route-shared";
 
 export function registerJoinStartRoutes(app: Hono<{ Bindings: Env }>, hooks: JoinSessionHooks) {
-  app.get("/join/discord", async (c) => {
-    const limited = await throttled(c);
-    if (limited) return limited;
-    const source = sanitizeSource(c.req.query("source"));
-    const next = safeNext(c.req.query("next"));
-    // The fallback target is the only place the retry intent survives: safe
-    // next/source values ride back onto /join. The query encoding matches the
-    // callback retry href; the path is the journey page, which puts both
-    // values back on the one-click link. Hostile or absent values keep the
-    // bare notice target. Both already passed their sanitizers above.
-    // The degrade target also carries the fixed start-failed notice (E1): the
-    // journey page renders it as a visible explanation of the failed start,
-    // so the bounce is never silent. The value is fixed server-side and the
-    // landing renders (never redirects), so the chain always terminates.
-    const intent =
-      next && source
-        ? `next=${encodeURIComponent(next)}&source=${encodeURIComponent(source)}`
-        : next
-          ? `next=${encodeURIComponent(next)}`
-          : source
-            ? `source=${encodeURIComponent(source)}`
-            : "";
-    const fallback =
-      intent === ""
-        ? `/join?notice=${JOIN_START_FAILED_NOTICE}`
-        : `/join?notice=${JOIN_START_FAILED_NOTICE}&${intent}`;
-    const state = crypto.randomUUID();
-    const store = await hooks.storeFor(c);
-    // A transient journey-store failure degrades to /join, never a 500 —
-    // the same posture as GET /auth/discord. No state cookie is minted.
-    try {
-      await store.journeys.sweepExpired();
-      if (!(await store.journeys.issue(await hashToken(state), "join"))) {
-        c.header("cache-control", "no-store");
-        return c.redirect(fallback, 302);
-      }
-    } catch {
+  app.get("/join/discord", (c) => startDiscordJoin(c, hooks));
+}
+
+export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "storeFor">) {
+  const limited = await throttled(c);
+  if (limited) return limited;
+  const source = sanitizeSource(c.req.query("source"));
+  const next = safeNext(c.req.query("next"));
+  // The fallback target is the only place the retry intent survives: safe
+  // next/source values ride back onto /join. The query encoding matches the
+  // callback retry href; the path is the journey page, which puts both
+  // values back on the one-click link. Hostile or absent values keep the
+  // bare notice target. Both already passed their sanitizers above.
+  // The degrade target also carries the fixed start-failed notice (E1): the
+  // journey page renders it as a visible explanation of the failed start,
+  // so the bounce is never silent. The value is fixed server-side and the
+  // landing renders (never redirects), so the chain always terminates.
+  const intent =
+    next && source
+      ? `next=${encodeURIComponent(next)}&source=${encodeURIComponent(source)}`
+      : next
+        ? `next=${encodeURIComponent(next)}`
+        : source
+          ? `source=${encodeURIComponent(source)}`
+          : "";
+  const fallback =
+    intent === ""
+      ? `/join?notice=${JOIN_START_FAILED_NOTICE}`
+      : `/join?notice=${JOIN_START_FAILED_NOTICE}&${intent}`;
+  const state = crypto.randomUUID();
+  const store = await hooks.storeFor(c);
+  // A transient journey-store failure degrades to /join, never a 500 —
+  // the same posture as GET /auth/discord. No state cookie is minted.
+  try {
+    await store.journeys.sweepExpired();
+    if (!(await store.journeys.issue(await hashToken(state), "join"))) {
       c.header("cache-control", "no-store");
       return c.redirect(fallback, 302);
     }
-    // Each admitted journey owns its optional intent: a missing or rejected
-    // value expires a stale cookie from an abandoned earlier start (same
-    // shape as the callback's clearing), so the new state can never inherit
-    // another journey's return target or attribution. Mirrors
-    // rememberLoginNext for the auth flow.
-    if (source) {
-      await setSignedCookie(c, JOIN_SOURCE_COOKIE, source, c.env.SESSION_SECRET, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "Lax",
-        maxAge: JOURNEY_TTL_SECONDS,
-      });
-    } else {
-      deleteCookie(c, JOIN_SOURCE_COOKIE, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "Lax",
-      });
-    }
-    if (next) {
-      await setSignedCookie(c, JOIN_NEXT_COOKIE, next, c.env.SESSION_SECRET, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "Lax",
-        maxAge: JOURNEY_TTL_SECONDS,
-      });
-    } else {
-      deleteCookie(c, JOIN_NEXT_COOKIE, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "Lax",
-      });
-    }
-    await setSignedCookie(c, JOIN_STATE_COOKIE, state, c.env.SESSION_SECRET, {
+  } catch {
+    c.header("cache-control", "no-store");
+    return c.redirect(fallback, 302);
+  }
+  // Each admitted journey owns its optional intent: a missing or rejected
+  // value expires a stale cookie from an abandoned earlier start (same
+  // shape as the callback's clearing), so the new state can never inherit
+  // another journey's return target or attribution. Mirrors
+  // rememberLoginNext for the auth flow.
+  if (source) {
+    await setSignedCookie(c, JOIN_SOURCE_COOKIE, source, c.env.SESSION_SECRET, {
       path: "/",
       secure: true,
       httpOnly: true,
       sameSite: "Lax",
-      maxAge: STATE_TTL_SECONDS,
+      maxAge: JOURNEY_TTL_SECONDS,
     });
-    c.header("cache-control", "no-store, private");
-    return c.redirect(authorizeUrl(c.env.DISCORD_CLIENT_ID, joinRedirectUri(c.env), state), 302);
+  } else {
+    deleteCookie(c, JOIN_SOURCE_COOKIE, {
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+    });
+  }
+  if (next) {
+    await setSignedCookie(c, JOIN_NEXT_COOKIE, next, c.env.SESSION_SECRET, {
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+      maxAge: JOURNEY_TTL_SECONDS,
+    });
+  } else {
+    deleteCookie(c, JOIN_NEXT_COOKIE, {
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+    });
+  }
+  await setSignedCookie(c, JOIN_STATE_COOKIE, state, c.env.SESSION_SECRET, {
+    path: "/",
+    secure: true,
+    httpOnly: true,
+    sameSite: "Lax",
+    maxAge: STATE_TTL_SECONDS,
   });
+  c.header("cache-control", "no-store, private");
+  return c.redirect(authorizeUrl(c.env.DISCORD_CLIENT_ID, joinRedirectUri(c.env), state), 302);
 }

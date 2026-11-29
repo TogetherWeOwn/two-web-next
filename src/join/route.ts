@@ -35,14 +35,6 @@ export function registerJoinRoutes(
   render: JoinRender,
 ) {
   registerJoinPageRoutes(app, render);
-  registerJoinOAuthRoutes(app, hooks, render.recovery);
-}
-
-export function registerJoinOAuthRoutes(
-  app: Hono<{ Bindings: Env }>,
-  hooks: JoinSessionHooks,
-  recovery: JoinRender["recovery"],
-) {
   registerJoinStartRoutes(app, hooks);
-  registerJoinCallbackRoutes(app, hooks, recovery);
+  registerJoinCallbackRoutes(app, hooks, render.recovery);
 }

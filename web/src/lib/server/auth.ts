@@ -7,7 +7,7 @@ import { internalErrorHandler, notFoundHandler } from "../../../../src/error-res
 import { freezeBanner } from "../../../../src/freeze-banner";
 import { safeRequestId } from "../../../../src/http/request-log";
 import { authHooks } from "../../../../src/auth/session-hooks";
-import { registerJoinOAuthRoutes } from "../../../../src/join/route";
+import { registerJoinCallbackRoutes } from "../../../../src/join/route-callback";
 import { STAGING_APP_URL } from "../../../../src/qa";
 import { renderJoinRecovery } from "../../../../src/recovery-hono";
 import { crossOriginRefusal } from "../../../../src/same-origin";
@@ -51,7 +51,7 @@ auth.onError((err, c) => internalErrorHandler(err, c));
 auth.notFound(notFoundHandler);
 registerLogoutRoutes(auth, authHooks);
 auth.use("/join/callback", expiredWriteBanner, freezeBanner);
-registerJoinOAuthRoutes(auth, authHooks, renderJoinRecovery);
+registerJoinCallbackRoutes(auth, authHooks, renderJoinRecovery);
 registerQaAuthRoute(auth, authHooks);
 
 function requestContext(requestId?: string) {
