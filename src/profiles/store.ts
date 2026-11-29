@@ -1,16 +1,15 @@
 import { eq, sql } from "drizzle-orm";
-import { pgTable } from "drizzle-orm/pg-core";
 import { alertRequestError, exceptionClass } from "../alerts";
 import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import { declareMemberResult, keyedMemberRead } from "../member-reads";
-import { profileColumns, profiles, type ProfileRow, users } from "../db/schema";
+import { profiles, type ProfileRow, profileTableWithoutMirror, users } from "../db/schema";
 import { PROFILE_COPY } from "../islands/contracts-member-profile";
 import { BotTerminalError } from "../jobs/types";
 import { LeaderboardSyncPending, type LeaderboardPreferenceMirror } from "./leaderboard-preference";
 import type { ProfileAttrs } from "./validation";
 
-const profilesBeforeMirror = pgTable("profiles", profileColumns());
+const profilesBeforeMirror = profileTableWithoutMirror();
 function intentFor(
   optedOut: boolean,
   expiresAt = Date.now() + 120_000,

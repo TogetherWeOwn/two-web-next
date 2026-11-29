@@ -190,7 +190,8 @@ export const agentEventHits = pgTable(
 // written by the member and must survive that sync. user_id is the Discord
 // snowflake, plain text with no FK (same reasoning as rsvps.user_id: the roster
 // upsert is best-effort, so an FK would reject a legitimate save).
-export const profileColumns = () => ({
+export const profileTableWithoutMirror = () => pgTable("profiles", profileColumns());
+const profileColumns = () => ({
   userId: text("user_id").primaryKey(),
   bio: text("bio"),
   games: jsonb("games").notNull().$type<string[]>().default([]),
