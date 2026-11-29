@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CROSSPLAY_GAMES, CROSSPLAY_PATH, crossplayResults } from "../src/crossplay";
+import {
+  CROSSPLAY_GAMES,
+  CROSSPLAY_PATH,
+  crossplayCache,
+  crossplayResults,
+} from "../src/crossplay";
 import { PAGE_DESCRIPTIONS } from "../src/seo";
 import { crossplayJsonLd } from "../src/seo-json-ld";
 
@@ -29,6 +34,26 @@ describe("crossplay catalog", () => {
       sizeAnswer: "This mode supports up to 2 players.",
       modeAnswer: "The listed mode differs from your filter.",
     });
+    expect(find("q=fortnite&platforms=all&size=2&mode=coop").results[0]).toMatchObject({
+      sizeAnswer: "Choose at least 3 players for these platforms.",
+      modeAnswer: "The listed mode differs from your filter.",
+    });
+  });
+
+  it("qualifies PC matches when crossplay depends on the edition", () => {
+    const drg = find("game=deep-rock-galactic&platforms=xbox-pc").results[0];
+    expect(drg?.platformAnswer).toBe("Yes · Xbox Series X|S + PC (Microsoft Store PC only)");
+    expect(drg?.partyPools).toBe("PC (Microsoft Store) + Xbox Series X|S / PC (Steam) / PS5");
+    expect(find("q=DRG&platforms=pc").results[0]?.platformAnswer).toBe(
+      "Yes · PC (same PC edition only)",
+    );
+    expect(find("q=DRG&platforms=xbox").results[0]?.platformAnswer).toBe("Yes · Xbox Series X|S");
+  });
+
+  it("keeps search text out of shared caches", () => {
+    expect(crossplayCache(new URLSearchParams("q=fortnite"))).toBe("private, no-store");
+    expect(crossplayCache(new URLSearchParams("q="))).toBe("public, max-age=3600");
+    expect(crossplayCache(new URLSearchParams("game=fortnite"))).toBe("public, max-age=3600");
   });
 
   it("bounds search, accepts only known filters, and supports a replacement catalog", () => {
