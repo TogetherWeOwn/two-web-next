@@ -1,5 +1,4 @@
 const catalogPrefix = /^\/(?:deals|games(?:[./]|$))/;
-
 export function catalogNamespace(path: string): boolean {
   if (catalogPrefix.test(path)) return true;
   if (!path.includes("%")) return false;
