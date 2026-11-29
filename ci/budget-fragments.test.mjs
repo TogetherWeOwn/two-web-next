@@ -65,6 +65,7 @@ const SHIPPING_BUNDLE_BUDGETS = {
   "public/islands/site-header-menu.js": { maxRawBytes: 2048, maxGzipBytes: 1024 },
   "public/islands/attendees-live.js": { maxRawBytes: 5120, maxGzipBytes: 2048 },
   "public/styles.css": { maxRawBytes: 6144, maxGzipBytes: 2048 },
+  "public/crossplay-checker.css": { maxRawBytes: 2560, maxGzipBytes: 1024 },
   "public/admin-rsvp-review.css": { maxRawBytes: 1024, maxGzipBytes: 512 },
   "public/admin-theme.css": { maxRawBytes: 4608, maxGzipBytes: 1280 },
   "public/operator-overrides-theme.css": { maxRawBytes: 512, maxGzipBytes: 256 },

@@ -90,6 +90,7 @@
         "public/admin-theme.css",
         "public/theme.css",
         "public/kit-site-header.css",
+        "public/crossplay-checker.css",
         "public/profile-theme.css",
         "public/schedule-theme.css",
         "public/event-theme.css",

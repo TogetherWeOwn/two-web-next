@@ -1,0 +1,109 @@
+.crossplay {
+  max-width: 68rem;
+  margin-inline: auto;
+  padding-block: clamp(1.25rem, 0.8rem + 1.25vw, 2rem);
+}
+
+.crossplay h1 {
+  margin-block: 0 0.5rem;
+  font-size: clamp(1.75rem, 1.2rem + 2.8vw, 3.25rem);
+  line-height: 1.1;
+}
+
+.crossplay-lede {
+  max-width: 60ch;
+  margin-block: 0 1.5rem;
+}
+
+.crossplay-form,
+.crossplay-results > li,
+.crossplay-cta {
+  padding: clamp(1rem, 0.6rem + 1vw, 1.75rem);
+  border: 1px solid var(--color-lobby-line, var(--line));
+  border-radius: 0.75rem;
+  background: var(--color-lobby-raised, var(--surface));
+}
+
+.crossplay label {
+  display: block;
+  margin-block-end: 0.3rem;
+  font-weight: 650;
+}
+
+.crossplay :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: var(--color-lobby-surface, var(--color-page, Canvas));
+  border: 1px solid currentColor;
+  border-radius: 0.35rem;
+}
+
+.crossplay-filters,
+.crossplay-results {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+}
+
+.crossplay-filters,
+.crossplay-actions {
+  margin-block-start: 1rem;
+}
+
+.crossplay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.base-theme .crossplay section {
+  margin-block-start: 1.5rem;
+  padding: 0;
+}
+
+.base-theme .crossplay section:not(.crossplay-cta) {
+  border-top: 0;
+}
+
+.base-theme .crossplay .crossplay-cta {
+  padding: clamp(1rem, 0.6rem + 1vw, 1.75rem);
+}
+
+.base-theme .crossplay .btn {
+  padding-inline: 1rem;
+}
+
+.crossplay input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.crossplay-results {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crossplay-results li > :first-child,
+.crossplay-cta > :first-child {
+  margin-block-start: 0;
+}
+
+.crossplay-results li > :last-child {
+  margin-block-end: 0;
+}
+
+.crossplay-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
