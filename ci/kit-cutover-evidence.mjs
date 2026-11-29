@@ -283,8 +283,11 @@ export function verifyStagingProof(proof, pin) {
   );
   assert.equal(proof.schema, 1);
   assert.equal(proof.worker, `${STAGING_WORKER}-${runId}-${runAttempt}`);
-  const auth = pin.mode === "auth";
-  const admin = pin.mode === "admin" || auth;
+  // Refresh uploads the same Auth-on configuration exercised by the Auth proof.
+  // Production separately checks the actual Auth-on rollback version.
+  const mode = pin.mode === "auth-refresh" ? "auth" : pin.mode;
+  const auth = mode === "auth";
+  const admin = mode === "admin" || auth;
   const baseline = auth ? "admin" : admin ? "ember" : "hono";
   assertRollbackVersionId(proof[baseline]);
   assertRollbackVersionId(proof.kit);
@@ -297,10 +300,10 @@ export function verifyStagingProof(proof, pin) {
     Number.isSafeInteger(proof.routeCount) && proof.routeCount > 0,
     "empty staged route smoke",
   );
-  const bindingCheck = `isolated-and-${admin || pin.mode === "ember" ? pin.mode : "all-off"}`;
+  const bindingCheck = `isolated-and-${admin || mode === "ember" ? mode : "all-off"}`;
   assert.ok(
     proof.bindingCheck === bindingCheck ||
-      (pin.mode === "hono" && proof.bindingCheck === "isolated-and-ember"),
+      (mode === "hono" && proof.bindingCheck === "isolated-and-ember"),
     "staged bindings do not match the requested cutover profile",
   );
   assert.equal(proof.kitReadinessSamples, admin ? 3 : 6);

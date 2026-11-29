@@ -1759,6 +1759,10 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   };
   const authPin = { ...identity, mode: "auth" };
   verifyStagingProof(auth, authPin);
+  const refreshPin = { ...identity, mode: "auth-refresh" };
+  verifyStagingProof(auth, refreshPin);
+  assert.throws(() => verifyStagingProof(admin, refreshPin));
+  assert.throws(() => verifyStagingProof({ ...auth, authChecks: [] }, refreshPin));
   assert.throws(() => verifyStagingProof(auth, adminPin));
   assert.throws(() => verifyStagingProof({ ...auth, authChecks: [] }, authPin));
   assert.throws(() => verifyStagingProof({ ...auth, checks: admin.checks }, authPin));
