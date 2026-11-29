@@ -167,7 +167,7 @@ export type ResolvedBotConfig = {
 
 export async function send(
   o: ResolvedBotConfig,
-  payload: Record<string, string>,
+  payload: Record<string, string | boolean>,
   idempotencyKey: string | null,
 ): Promise<ParsedEnvelope> {
   if (idempotencyKey !== null && !UUID.test(idempotencyKey))

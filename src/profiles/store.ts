@@ -2,8 +2,28 @@ import { eq, sql } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import { declareMemberResult, keyedMemberRead } from "../member-reads";
-import { profiles, users } from "../db/schema";
+import { profiles, profileTableWithoutMirror, users } from "../db/schema";
 import type { ProfileAttrs } from "./validation";
+
+const profilesBeforeMirror = profileTableWithoutMirror();
+
+export async function writeProfile(db: Pick<Db, "insert">, id: string, attrs: ProfileAttrs) {
+  // An absent switch preserves the stored choice: only a named value moves
+  // the column, so older clients can never silently opt a member back in.
+  const changes = {
+    bio: attrs.bio,
+    games: attrs.games,
+    timezone: attrs.timezone,
+    leaderboardOptOut: attrs.leaderboardOptOut,
+  };
+  await db
+    .insert(profilesBeforeMirror)
+    .values({ userId: id, ...changes })
+    .onConflictDoUpdate({
+      target: profilesBeforeMirror.userId,
+      set: { ...changes, updatedAt: sql`now()` },
+    });
+}
 
 export type MemberView = {
   id: string;
@@ -50,31 +70,7 @@ export function createDbProfileStore(connection: Db): ProfileStore {
         ? { ...r, games: r.games ?? [], leaderboardOptOut: r.leaderboardOptOut ?? false }
         : null;
     },
-    async save(id, attrs) {
-      // An absent switch preserves the stored choice: only a named value moves
-      // the column, so older clients can never silently opt a member back in.
-      const optOut =
-        attrs.leaderboardOptOut === undefined ? {} : { leaderboardOptOut: attrs.leaderboardOptOut };
-      await db
-        .insert(profiles)
-        .values({
-          userId: id,
-          bio: attrs.bio,
-          games: attrs.games,
-          timezone: attrs.timezone,
-          ...optOut,
-        })
-        .onConflictDoUpdate({
-          target: profiles.userId,
-          set: {
-            bio: attrs.bio,
-            games: attrs.games,
-            timezone: attrs.timezone,
-            updatedAt: sql`now()`,
-            ...optOut,
-          },
-        });
-    },
+    save: (id, attrs) => writeProfile(db, id, attrs),
   };
 }
 

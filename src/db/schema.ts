@@ -190,7 +190,8 @@ export const agentEventHits = pgTable(
 // written by the member and must survive that sync. user_id is the Discord
 // snowflake, plain text with no FK (same reasoning as rsvps.user_id: the roster
 // upsert is best-effort, so an FK would reject a legitimate save).
-export const profiles = pgTable("profiles", {
+export const profileTableWithoutMirror = () => pgTable("profiles", profileColumns());
+const profileColumns = () => ({
   userId: text("user_id").primaryKey(),
   bio: text("bio"),
   games: jsonb("games").notNull().$type<string[]>().default([]),
@@ -200,6 +201,16 @@ export const profiles = pgTable("profiles", {
   leaderboardOptOut: boolean("leaderboard_opt_out").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const profiles = pgTable("profiles", {
+  ...profileColumns(),
+  leaderboardSync: jsonb("leaderboard_sync").$type<{
+    key: string;
+    optedOut: boolean;
+    expiresAt: number;
+    parked?: true;
+  }>(),
 });
 
 export type ProfileRow = typeof profiles.$inferSelect;

@@ -176,6 +176,7 @@ export function ledgerPrefixes(journal) {
     "1036_event-sync-claim-started",
     "1037_waitlist-offers",
     "1038_announcement-send-claims",
+    "1039_profile-leaderboard-sync",
   ];
   const start = journal.findIndex((entry) => entry?.tag === expectedTail[0]);
   assert.ok(start > 0, "cutover prefix missing");
@@ -189,7 +190,7 @@ export function ledgerPrefixes(journal) {
     timestamps.every((when, i) => Number.isSafeInteger(when) && when > (timestamps[i - 1] ?? 0)),
     "invalid canonical ledger timestamps",
   );
-  // Pin the ordered Drizzle entries through 1038. The rehearsal and the
+  // Pin the ordered Drizzle entries through 1039. The rehearsal and the
   // readiness contract otherwise both take their history from the same input.
   const canonicalEntries = journal.map(({ idx, version, when, tag, breakpoints }) => ({
     idx,
@@ -200,12 +201,12 @@ export function ledgerPrefixes(journal) {
   }));
   assert.equal(
     sha256(JSON.stringify(canonicalEntries)),
-    "77c3066bd536ab24c020ca57296533985a724a1a17bd11ba9bf18fc1c88a257d",
+    "de62aef40d647f3a128c68b747cf8d43dca76b5deeec5fbc07d70e6d50476eb5",
     "noncanonical cutover migration journal",
   );
   return {
     1033: timestamps.slice(0, start + 1),
-    1037: timestamps.slice(0, -1),
+    1037: timestamps.slice(0, start + 5),
   };
 }
 

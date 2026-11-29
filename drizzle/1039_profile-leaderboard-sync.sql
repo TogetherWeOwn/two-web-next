@@ -1,0 +1,1 @@
+ALTER TABLE "profiles" ADD COLUMN "leaderboard_sync" jsonb;

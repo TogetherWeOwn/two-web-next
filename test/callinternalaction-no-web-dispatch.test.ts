@@ -27,6 +27,7 @@ import { env as baseEnv } from "./helpers/member-data";
 const read = (path: string): string => readFileSync(path, "utf8");
 const VOICE_PROBE_FILE = "src/probes/staging-voice-move.ts";
 const VOICE_MOVE = "voice.move_member";
+const PREFERENCE_FILE = "src/profiles/leaderboard-preference.ts";
 
 // Web entry surface: the card's named files plus the sibling families a
 // future route could hide dispatch in. src/env.ts is deliberately excluded:
@@ -101,6 +102,7 @@ const DISPATCH_TOKENS = [
   "announcement.post",
   "role.assign",
   VOICE_MOVE,
+  'action: "leaderboard_opt_out"',
   "/internal/actions",
   "postAnnouncement",
   "assignRole",
@@ -157,12 +159,15 @@ describe("CallInternalAction is never web-dispatched (TOG-12678)", () => {
     expect(problems).toEqual([]);
   });
 
-  it("only the staging probe references the transport and the dedicated session-bound action", () => {
+  it("admits only the staging voice move and Kit leaderboard preference actions", () => {
     const hits = scanFiles(webFiles(), DISPATCH_TOKENS);
     expect(hits.map(({ file, line }) => `${file}: ${line}`)).toEqual([
       `${VOICE_PROBE_FILE}: import { send } from "../bot/client-transport";`,
       `${VOICE_PROBE_FILE}: { action: "voice.move_member", discord_id: session.id, channel_id: body.channel_id },`,
+      `${PREFERENCE_FILE}: import { send } from "../bot/client-transport";`,
+      `${PREFERENCE_FILE}: action: "leaderboard_opt_out",`,
     ]);
+    expect(read(PREFERENCE_FILE).match(/\bsend\s*\(/g)).toHaveLength(1);
   });
 
   it("INTERNAL_ACTION_QUEUE is sent only by the staging alert probe, as alert-probe only", () => {

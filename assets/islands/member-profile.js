@@ -184,7 +184,7 @@
       expiredNotice();
     });
 
-  function accepted(body) {
+  function accepted(body, stayOpen) {
     // Match the server's normalization; success returns no profile fields.
     var games = [];
     body.games_text.split(/\r\n|\r|\n/).forEach(function (line) {
@@ -248,7 +248,7 @@
       list.appendChild(content);
     }
     // A newer draft or any member action in the editor keeps it open.
-    form.hidden = unchanged && !editing && !!edit && !!editControl;
+    form.hidden = !stayOpen && unchanged && !editing && !!edit && !!editControl;
     if (editControl) editControl.hidden = !form.hidden;
     // A successful accept clears obsolete field errors; called only while
     // the request still owns feedback (generation guard at the call site).
@@ -593,11 +593,15 @@
   // A settled 503 is either definitely failed (safe to retry) or a cancelled
   // write that may still have committed: only the profile_save_uncertain code
   // owns the uncertain notice, everything else keeps the failed-safe alert.
-  function settledUnavailable(res, request) {
+  function settledUnavailable(res, request, body) {
     var settle = function (j) {
       if (request !== generation) return;
       if (j && typeof j === "object" && !Array.isArray(j) && j.error === "profile_save_uncertain") {
         notice("profile-uncertain", "status", SAVE_UNCERTAIN_COPY, false, hasMovedOn());
+      } else if (j && j.error === "leaderboard_sync_pending" && typeof j.message === "string") {
+        var movedOn = hasMovedOn();
+        var unchanged = accepted(body, true);
+        notice("profile-uncertain", "status", boundError(j.message), false, movedOn || !unchanged);
       } else {
         saveFailed(hasMovedOn());
       }
@@ -911,7 +915,7 @@
           return expiredNotice();
         }
         if (res.status === 429) return saveThrottled(res, request);
-        if (res.status === 503) return settledUnavailable(res, request);
+        if (res.status === 503) return settledUnavailable(res, request, body);
         saveFailed(hasMovedOn());
       })
       .catch(function (err) {

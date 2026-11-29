@@ -156,6 +156,10 @@
     {
       "path": "drizzle/1038_announcement-send-claims.sql",
       "sha256": "ba4c448a3d1b2a56823d843b6b268324f6dadf6fc8e8310b9fbd44455d130285"
+    },
+    {
+      "path": "drizzle/1039_profile-leaderboard-sync.sql",
+      "sha256": "43888b1ff24d5cc6af7cc2f65e950c162edc57e507a7f1739c9dae4b516e3e6d"
     }
   ]
 }

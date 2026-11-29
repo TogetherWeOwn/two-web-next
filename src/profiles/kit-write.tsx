@@ -1,5 +1,6 @@
 import { Context } from "hono";
 import { getPath, tryDecodeURIComponent } from "hono/utils/url";
+import { dbFor } from "../admin/db";
 import { admissionExceptionClass, warnAdmissionStoreFailure } from "../admission-diagnostics";
 import { alertRequestError } from "../alerts";
 import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
@@ -27,6 +28,11 @@ import { safeRequestId } from "../request-log";
 import { readContextSession } from "../session-hono";
 import { expiredWriteBounce } from "../write-recovery";
 import { KIT_PROFILE_WRITE_PATH } from "./kit-write-route";
+import {
+  createMirroredProfileStore,
+  leaderboardPreferenceMirror,
+  LeaderboardSyncPending,
+} from "./leaderboard-preference";
 import {
   admitProfilePatch,
   type ProfileMemberAdmission,
@@ -176,7 +182,11 @@ export async function writeKitProfile(
 
   const { storeFor, statsFor } = profileStores(deps);
   try {
-    const store = await storeFor(c);
+    const mirror = deps.store ? undefined : leaderboardPreferenceMirror(env);
+    const db = mirror ? await dbFor(c) : null;
+    const store = mirror
+      ? db && createMirroredProfileStore(db, mirror, safeRequestId(c.get("requestId")))
+      : await storeFor(c);
     if (!store) return databaseUnavailable(c);
     const member = await store.find(admission.id);
     if (!member || member.id !== admission.id) return await notFoundHandler(c);
@@ -197,9 +207,10 @@ export async function writeKitProfile(
     const draft = async (
       status: KitProfileWriteDraft["status"],
       errors: Record<string, string>,
+      baseline = member,
     ): Promise<KitProfileWriteDraft> => ({
       status,
-      member,
+      member: baseline,
       stats: await statsFor(c, member.id),
       isModerator,
       errors,
@@ -209,22 +220,30 @@ export async function writeKitProfile(
     const outcome = await saveProfilePatch(admission.id, input, store);
     if (outcome.kind === "saveFailed") {
       const { error } = outcome;
-      alertWriteError(c);
-      console.error("profile save failed", failureFields(c, error));
-      if (isDatabaseUnavailable(error)) {
+      const pending = error instanceof LeaderboardSyncPending;
+      if (!pending) {
+        alertWriteError(c);
+        console.error("profile save failed", failureFields(c, error));
+      }
+      if (pending || isDatabaseUnavailable(error)) {
         const uncertain = isDatabaseQueryCancellation(error);
+        const message = pending
+          ? error.message
+          : PROFILE_COPY[uncertain ? "saveUncertain" : "saveFailed"];
         if (!json)
-          return await draft(503, {
-            save: uncertain ? PROFILE_COPY.saveUncertain : PROFILE_COPY.saveFailed,
-          });
-        if (!uncertain) return databaseUnavailable(c);
+          return await draft(
+            503,
+            { save: message },
+            pending ? ((await store.find(admission.id)) ?? member) : member,
+          );
+        if (!pending && !uncertain) return databaseUnavailable(c);
         c.header("cache-control", "no-store, private");
         varyAccept(c);
         const id = safeRequestId(c.get("requestId"));
         return c.json(
           {
-            error: "profile_save_uncertain",
-            message: PROFILE_COPY.saveUncertain,
+            error: pending ? "leaderboard_sync_pending" : "profile_save_uncertain",
+            message,
             ...(id ? { request_id: id } : {}),
           },
           503,

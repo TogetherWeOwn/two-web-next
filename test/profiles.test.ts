@@ -14,6 +14,7 @@
 // - Live (agent-testdb, skipped without DATABASE_URL): real users/profiles/
 //   member_data_access_logs rows through the drizzle store.
 
+import { sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -23,9 +24,11 @@ import type { Db } from "../src/db/index";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { profiles, users } from "../src/db/schema";
 import type { Env } from "../src/env";
+import { LEADERBOARD_SYNC_COPY } from "../src/profiles/leaderboard-preference";
 import { sameOrigin } from "../src/same-origin";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { recordAccess } from "../src/admin/store";
+import { writeKitProfile } from "../src/profiles/kit-write";
 import { profilesApp, PROFILE_WRITE_THROTTLE_PER_MINUTE } from "../src/profiles/routes";
 import {
   createDbProfileStore,
@@ -802,6 +805,105 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
     expect((await db.select().from(profiles)).filter((p) => p.userId === BOB.userId)).toHaveLength(
       1,
     );
+  });
+
+  it("retries the pending receipt before sending a newer leaderboard preference", async ({
+    onTestFinished,
+  }) => {
+    const { sessions } = await setup();
+    const bindings = {
+      ...env,
+      ADMIN_DB: db,
+      SESSION_STORE: sessions,
+      BOT_ENDPOINT_URL: "https://bot.example.test",
+      BOT_KEY_ID: "profile-fixture",
+      BOT_SHARED_SECRET: "fixture-only-profile-bot-signing-key",
+      LEADERBOARD_SYNC_ENABLED: "1",
+    };
+    const send = vi
+      .fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("upstream transport failed"))
+      .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: true } }))
+      .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: false } }));
+    vi.stubGlobal("fetch", send);
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const headers = {
+      cookie: await cookieFor(sessions, ALICE),
+      origin: APP_URL,
+      accept: "application/json",
+    };
+    const kit = (body: unknown, config = bindings) => {
+      const form = body instanceof URLSearchParams;
+      return writeKitProfile(
+        new Request(`${APP_URL}/members/${ALICE.userId}`, {
+          method: form ? "POST" : "PATCH",
+          headers: form ? headers : { ...headers, "content-type": "application/json" },
+          body: form ? body : JSON.stringify(body),
+        }),
+        config,
+        undefined,
+        { throttle: async () => ({ limited: false }) },
+      );
+    };
+    await db.execute(sql`alter table profiles drop column leaderboard_sync`);
+    try {
+      const disabled = { ...bindings, LEADERBOARD_SYNC_ENABLED: "" };
+      for (const choice of [true, false]) {
+        const result = await kit({ games: [], leaderboard_opt_out: choice }, disabled);
+        expect(result).toMatchObject({ status: 200 });
+      }
+    } finally {
+      await db.execute(sql`alter table profiles add column leaderboard_sync jsonb`);
+    }
+    expect(send).not.toHaveBeenCalled();
+    const hide = { games: [], leaderboard_opt_out: true };
+    const expectSyncStatus = async (message: string) => {
+      const result = await kit(hide);
+      expect(result).toMatchObject({ status: 503 });
+      expect(await (result as Response).json()).toMatchObject({
+        error: "leaderboard_sync_pending",
+        message,
+      });
+    };
+    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncPending);
+    expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(true);
+    const show = new URLSearchParams({
+      _method: "PATCH",
+      games_text: "",
+      leaderboard_opt_out: "0",
+    });
+    expect(await kit(show)).toMatchObject({ status: 200 });
+    expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(false);
+    const requests = send.mock.calls.map(([url, init], index) => {
+      expect(url).toBe("https://bot.example.test/internal/actions");
+      const body = String(init?.body);
+      expect(JSON.parse(body)).toEqual({
+        action: "leaderboard_opt_out",
+        guild_id: bindings.DISCORD_GUILD_ID,
+        discord_id: ALICE.userId,
+        opted_out: index < 2,
+      });
+      const signed = new Headers(init?.headers);
+      return { body, nonce: signed.get("X-TWO-Nonce"), key: signed.get("Idempotency-Key") };
+    });
+    expect(requests[0]?.key).toMatch(/^[\da-f-]{36}$/);
+    expect(requests[1]).toMatchObject({ body: requests[0]?.body, key: requests[0]?.key });
+    expect(requests[1]?.nonce).not.toBe(requests[0]?.nonce);
+    expect(requests[2]?.key).not.toBe(requests[1]?.key);
+
+    send.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, error: { code: "action_not_allowed", message: "Disabled", retryable: false } },
+        { status: 403 },
+      ),
+    );
+    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncDiscordRequired);
+    await expectSyncStatus(LEADERBOARD_SYNC_COPY.leaderboardSyncDiscordRequired);
+    await db.update(profiles).set({
+      leaderboardSync: { optedOut: false, key: crypto.randomUUID(), expiresAt: 0 },
+    });
+    expect(await kit(hide)).toMatchObject({ status: 200 });
+    expect(send).toHaveBeenCalledTimes(4);
   });
 
   it("a throwing sink with real profile rows refuses the read (503)", async () => {
