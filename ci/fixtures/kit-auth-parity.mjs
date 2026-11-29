@@ -253,6 +253,14 @@ export async function assertAuthParity(origin, secret, browser) {
   const [first, sibling, other, expired] = await (await post("/__fixture/auth-sessions")).json();
   await assertStatusParity({ origin, request, hits, bearer, statusKey, expired, pending });
   for (const path of ["/logout", "/logout/everywhere"]) {
+    const foreignHost = await post(path, {
+      cookies: first,
+      headers: { "x-fixture-foreign-host": "1" },
+    });
+    owns(foreignHost, 404, false);
+    assert.equal(foreignHost.headers.has("set-cookie"), false);
+    assert.equal(hits(foreignHost, "logout"), 0);
+
     // Native form requests get the same branded refusal. JSON callers keep
     // the correlated envelope and neither caller spends a logout hit.
     for (const accept of ["text/html", "application/json"]) {
@@ -295,14 +303,21 @@ export async function assertAuthParity(origin, secret, browser) {
   await status(first, true);
   await status(sibling, true);
   const outage = await post("/logout/everywhere", {
-    cookies: sibling,
+    cookies: `${sibling}; ${pending}`,
     headers: { accept: "text/html", "x-fixture-revoke-outage": "1" },
   });
   owns(outage, 503, true);
   assert.match(outage.headers.get("content-type") ?? "", /text\/html/i);
+  assert.equal(outage.headers.get("cache-control"), "no-store, private");
+  assert.equal(outage.headers.get("vary"), "Accept");
+  assert.equal(outage.headers.get("retry-after"), "60");
   assert.equal(outage.headers.has("set-cookie"), false);
+  assert.equal(location(outage), null);
   await status(sibling, true);
-  const all = await post("/logout/everywhere", { cookies: sibling });
+  const all = await post("/logout/everywhere", {
+    cookies: `${sibling}; ${pending}`,
+    body: new URLSearchParams({ next: "/profile", padding: "" }).toString().padEnd(4096, "x"),
+  });
   owns(all, 303, true);
   clear(all);
   assert.equal(hits(all, "logout"), 3);
@@ -389,6 +404,26 @@ export async function assertAuthParity(origin, secret, browser) {
   assert.equal(limited.headers.get("retry-after"), "30");
   assert.equal(limited.headers.has("set-cookie"), false);
   assert.deepEqual(await limited.json(), await spent.json());
+  for (const path of ["/logout", "/logout/everywhere"]) {
+    const large = await post(path, {
+      cookies: other,
+      headers: { accept: "application/json" },
+      duplex: "half",
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("field=".padEnd(4096, "x")));
+          controller.enqueue(new Uint8Array([120]));
+          controller.close();
+        },
+      }),
+    });
+    owns(large, 413, true);
+    assert.equal(large.headers.has("set-cookie"), false);
+    assert.equal(hits(large, "logout"), 30);
+    assert.equal((await large.json()).reason, "payload_too_large");
+  }
+  await status(other, true);
+  console.log("PASS installed Kit logout admission, revocation and shared throttle");
   await assertJoinParity(origin, secret, request, hits, location);
   await assertJoinAdmissionFailures(secret, request, hits);
   await assertQaParity(request, post, hits);
