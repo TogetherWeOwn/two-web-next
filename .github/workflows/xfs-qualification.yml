@@ -26,6 +26,7 @@ on:
       - "ci/xfs-qualification-fixture*"
       - "ci/kit-archive-delta.mjs"
       - "ci/kit-cutover-*"
+      - "ci/fixtures/kit-auth-cutover.mjs"
       - "ci/kit-live-socket.mjs"
       - "ci/kit-lock-xfs.test.mjs"
       - "ci/kit-parity-gates.mjs"
@@ -74,7 +75,7 @@ on:
       cutover_profile:
         description: "Runtime profile to qualify on isolated staging when retaining a packet"
         type: choice
-        options: [all-off, ember, admin]
+        options: [all-off, ember, admin, auth]
         default: all-off
       moderator_rsvp_only:
         description: "On a PR branch, run focused moderator RSVP installed parity without cutover qualification"

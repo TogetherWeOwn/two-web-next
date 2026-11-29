@@ -12,18 +12,18 @@ on:
         type: string
         default: ""
       cutover_mode:
-        description: "Explicit staged artifact selection. hono prepares undo, kit selects all-off, ember selects Ember documents, admin adds Kit admin"
+        description: "Explicit staged artifact selection. hono prepares undo, kit selects all-off, ember selects Ember documents, admin adds Kit admin, auth adds Kit Auth"
         type: choice
-        options: [ordinary, hono, kit, ember, admin]
+        options: [ordinary, hono, kit, ember, admin, auth]
         default: ordinary
       cutover_pin:
         description: "Successful isolated staging run:attempt:manifest SHA-256 from its proof"
         type: string
       cutover_undo_version:
-        description: "Exact serving rollback UUID. Hono for kit or ember, Ember with admin off for admin"
+        description: "Exact serving rollback UUID. Hono for kit or ember, Ember for admin, Ember and Admin for auth"
         type: string
       cutover_undo_digest:
-        description: "For admin mode, the manifest SHA-256 of the separately approved Ember qualification packet"
+        description: "For admin or auth mode, manifest SHA-256 of the separately approved live rollback version"
         type: string
       migrations_applied:
         description: "Set to true only after db-migrate.yml (target production) applied the target's migrations out of band. Audited manual continuation past a ledger-unproven stop (ledger lacks target entries, ledger read failed, unusable target timestamp, or unknown live commit after 3 /up reads); automatic runs ignore it and halt on those stops unless the live ledger already proves every target web migration applied. The first promotion after the ledger signal ships needs one manual dispatch because the live Worker predates it"
@@ -541,7 +541,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       - name: Install the locked Kit Wrangler upload tool
-        if: env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin'
+        if: env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.CUTOVER_MODE == 'auth'
         run: npm ci --prefix web --include=dev --ignore-scripts --no-audit --no-fund
       - name: Deploy production alert Tail Worker first
         # The app's env.production.tail_consumers binding needs the consumer to exist first.
@@ -606,12 +606,14 @@ jobs:
         env:
           SMOKE_FAILED_BASELINE: ${{ steps.dead-letter-baseline.outputs.failed }}
           SMOKE_ALLOW_MISSING_BASELINE: "1"
-          SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
+          SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.CUTOVER_MODE == 'auth' && 'auth' || env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
         uses: TogetherWeOwn/.github/actions/gradual-promote@8059ac2b121b63443db656b1e10e927b8af8133c
         with:
           worker-name: two-web-next-production
           version-tag: ${{ needs.preflight.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           domain: togetherweown.com
+          error-rate-threshold: ${{ env.CUTOVER_MODE == 'auth' && '0' || '0.05' }}
+          error-rate-min-requests: ${{ env.CUTOVER_MODE == 'auth' && '1' || '20' }}
           api-token: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify public routes on the promoted version
@@ -660,7 +662,7 @@ jobs:
         env:
           SMOKE_FAILED_BASELINE: ${{ steps.dead-letter-baseline.outputs.failed }}
           SMOKE_ALLOW_MISSING_BASELINE: "1"
-          SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
+          SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.CUTOVER_MODE == 'auth' && 'auth' || env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
           PROMOTED_VERSION_ID: ${{ steps.gradual.outputs.promoted-version-id }}
           PREV_VERSION: ${{ steps.gradual.outputs.rollback-version-id }}
           CUTOVER_UPLOADED_VERSION: ${{ steps.cutover-upload.outputs.version_id }}
@@ -765,6 +767,7 @@ jobs:
         env:
           PROMOTED_VERSION_ID: ${{ needs.deploy-production.outputs.promoted_version_id }}
           WORKER_NAME: two-web-next-production
+          WATCH_REQUIRE_ZERO_ERRORS: ${{ needs.preflight.outputs.cutover_mode == 'auth' && 'true' || 'false' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_ANALYTICS_READ_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_RUM_ACCOUNT_ID }}
 

@@ -1746,6 +1746,22 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   );
   assert.throws(() => verifyStagingProof({ ...admin, adminChecks: [] }, adminPin));
   assert.throws(() => verifyStagingProof({ ...admin, checks: admin.checks.slice(0, 2) }, adminPin));
+  const auth = {
+    ...admin,
+    admin: hono,
+    configs: { kit: digest, admin: digest },
+    bindingCheck: "isolated-and-auth",
+    checks: admin.checks.map((row) => ({
+      ...row,
+      step: row.step === "ember" ? "admin" : row.step,
+    })),
+    authChecks: ["session-continuity", "one-shot-oauth-both-directions", "logout-after-undo"],
+  };
+  const authPin = { ...identity, mode: "auth" };
+  verifyStagingProof(auth, authPin);
+  assert.throws(() => verifyStagingProof(auth, adminPin));
+  assert.throws(() => verifyStagingProof({ ...auth, authChecks: [] }, authPin));
+  assert.throws(() => verifyStagingProof({ ...auth, checks: admin.checks }, authPin));
 });
 
 test("Ember cutover configuration opts in only the Ember documents", () => {
@@ -1766,6 +1782,10 @@ test("Ember cutover configuration opts in only the Ember documents", () => {
   assert.deepEqual(productionUploadConfig("kit", inputs, "admin"), {
     ...allOff,
     vars: { ...vars, KIT_ROUTE_ADMIN: "true" },
+  });
+  assert.deepEqual(productionUploadConfig("kit", inputs, "auth"), {
+    ...allOff,
+    vars: { ...vars, KIT_ROUTE_ADMIN: "true", KIT_ROUTE_AUTH: "true" },
   });
 });
 

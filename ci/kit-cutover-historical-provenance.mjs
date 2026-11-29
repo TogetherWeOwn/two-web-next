@@ -82,7 +82,10 @@ export async function verifyHistoricalCutover({
   }
   if (sourceSha !== selectedSha) throw new Error("Selected source differs from dispatch input");
   const profile = dispatch.cutover_profile;
-  if (dispatch.qualify_cutover !== "true" || !["all-off", "ember", "admin"].includes(profile)) {
+  if (
+    dispatch.qualify_cutover !== "true" ||
+    !["all-off", "ember", "admin", "auth"].includes(profile)
+  ) {
     throw new Error("Protected dispatch lacks an isolated cutover profile");
   }
   if (!matches(manifestDigest, digest)) throw new Error("Invalid attempt manifest digest");

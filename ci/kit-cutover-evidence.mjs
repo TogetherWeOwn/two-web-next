@@ -21,6 +21,11 @@ export const EMBER_CUTOVER_VARS = Object.freeze({
   DISCORD_LIVE_SOCKET_ENABLED: "false",
 });
 export const ADMIN_STAGING_CHECKS = ["default-denied", "credential-separation", "ownership-undo"];
+export const AUTH_STAGING_CHECKS = [
+  "session-continuity",
+  "one-shot-oauth-both-directions",
+  "logout-after-undo",
+];
 const maxFileBytes = 32 * 1024 * 1024;
 const maxPacketBytes = 128 * 1024 * 1024;
 const maxReadinessBytes = 16 * 1024;
@@ -277,8 +282,9 @@ export function verifyStagingProof(proof, pin) {
   );
   assert.equal(proof.schema, 1);
   assert.equal(proof.worker, `${STAGING_WORKER}-${runId}-${runAttempt}`);
-  const admin = pin.mode === "admin";
-  const baseline = admin ? "ember" : "hono";
+  const auth = pin.mode === "auth";
+  const admin = pin.mode === "admin" || auth;
+  const baseline = auth ? "admin" : admin ? "ember" : "hono";
   assertRollbackVersionId(proof[baseline]);
   assertRollbackVersionId(proof.kit);
   assert.notEqual(proof[baseline], proof.kit, "staging requires distinct versions on one Worker");
@@ -313,18 +319,20 @@ export function verifyStagingProof(proof, pin) {
     "staging must prove the required ledger states and exact undos",
   );
   if (admin) assert.deepEqual(proof.adminChecks, ADMIN_STAGING_CHECKS);
+  if (auth) assert.deepEqual(proof.authChecks, AUTH_STAGING_CHECKS);
 }
 
 export function productionUploadConfig(profile, { root, kit }, mode = "all-off") {
   assert.ok(PROFILES.includes(profile));
-  assert.ok(["all-off", "ember", "admin"].includes(mode), "invalid cutover config mode");
+  assert.ok(["all-off", "ember", "admin", "auth"].includes(mode), "invalid cutover config mode");
   assert.ok(mode === "all-off" || profile === "kit", "Ember requires the Kit artifact");
   const { $schema, env, routes, triggers, ...hono } = { ...root, ...root.env.production };
   const config = profile === "hono" ? hono : { ...kit };
   delete config.$schema;
   delete config.triggers;
   if (mode !== "all-off") config.vars = { ...config.vars, ...EMBER_CUTOVER_VARS };
-  if (mode === "admin") config.vars.KIT_ROUTE_ADMIN = "true";
+  if (mode === "admin" || mode === "auth") config.vars.KIT_ROUTE_ADMIN = "true";
+  if (mode === "auth") config.vars.KIT_ROUTE_AUTH = "true";
   return {
     ...config,
     main: profile === "kit" ? "modules/_worker.js" : "modules/worker.js",

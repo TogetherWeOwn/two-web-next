@@ -19,6 +19,7 @@ import {
   selection,
   undoMessage,
   uploadCutover,
+  verifyAuthVersion,
   verifyEmberUndoVersion,
   verifyOperatorDenial,
   verifyProducer,
@@ -382,6 +383,12 @@ test("cutover requires explicit protected selection and the paired Hono UUID", (
   assert.throws(() => selection(admin), /undo digest/);
   const selected = selection({ ...admin, CUTOVER_UNDO_DIGEST: undoDigest });
   assert.deepEqual(selected, { ...identity, mode: "admin", undo: kit, undoDigest });
+  const auth = { ...admin, CUTOVER_MODE: "auth" };
+  assert.throws(() => selection(auth), /undo digest/);
+  assert.deepEqual(selection({ ...auth, CUTOVER_UNDO_DIGEST: undoDigest }), {
+    ...selected,
+    mode: "auth",
+  });
   const prepare = selection({ ...active, CUTOVER_MODE: "hono", CUTOVER_UNDO_VERSION: "" });
   assert.deepEqual(prepare, { ...identity, mode: "hono", undo: "" });
   for (const change of [
@@ -423,6 +430,38 @@ test("protected Hono undo verifies the pinned Worker version metadata", () => {
     const mismatched = { ...version, annotations: { ...version.annotations, "workers/tag": tag } };
     assert.throws(() => verifyUndoVersion(mismatched, pin), /Hono undo artifact/, reason);
   }
+});
+
+test("Auth verifies exact production Kit versions and preserves Ember and Admin", () => {
+  const text = (name, value) => ({ name, text: value, type: "plain_text" });
+  const bindings = [
+    text("APP_URL", "https://togetherweown.com"),
+    text("KIT_ROUTE_EMBER_PAGES", "true"),
+    text("KIT_ROUTE_ADMIN", "true"),
+    text("KIT_ROUTE_AUTH", "false"),
+    text("DISCORD_LIVE_SOCKET_ENABLED", "false"),
+  ];
+  const observed = (rows) => ({ ...emberUndoVersion, resources: { bindings: rows } });
+  const spec = { id: kit, commit: sourceSha, digest: undoDigest, auth: false };
+  verifyAuthVersion(observed(bindings), spec);
+  for (const [name, value] of [
+    ["KIT_ROUTE_EMBER_PAGES", "false"],
+    ["KIT_ROUTE_ADMIN", "false"],
+    ["KIT_ROUTE_AUTH", "true"],
+    ["DISCORD_LIVE_SOCKET_ENABLED", "true"],
+    ["KIT_ROUTE_PUBLIC_API", "true"],
+  ]) {
+    const changed = observed([
+      ...bindings.filter((binding) => binding.name !== name),
+      text(name, value),
+    ]);
+    assert.throws(() => verifyAuthVersion(changed, spec));
+    if (name === "KIT_ROUTE_AUTH") verifyAuthVersion(changed, { ...spec, auth: true });
+  }
+  assert.throws(() =>
+    verifyAuthVersion(observed(bindings.filter((b) => b.name !== "KIT_ROUTE_AUTH")), spec),
+  );
+  assert.throws(() => verifyAuthVersion(observed(bindings), { ...spec, digest }));
 });
 
 test("admin rollback admits only the recorded production Ember version with admin off", () => {

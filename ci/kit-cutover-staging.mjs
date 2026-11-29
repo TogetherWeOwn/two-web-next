@@ -15,8 +15,10 @@ import {
 import { smoke } from "../bin/smoke.mjs";
 import { REQUIRED_PRODUCTION_SECRETS } from "./check-production-secrets.mjs";
 import { assertStagedAdminServing } from "./fixtures/kit-admin-serving.mjs";
+import { stagedAuthJourney } from "./fixtures/kit-auth-cutover.mjs";
 import {
   ADMIN_STAGING_CHECKS,
+  AUTH_STAGING_CHECKS,
   EMBER_CUTOVER_VARS,
   LEDGER_STATES,
   STAGING_WORKER,
@@ -34,10 +36,12 @@ import { liveVersion, rollbackAction } from "./rollback-target.mjs";
 import { sha256 } from "./worker-bundle-evidence.mjs";
 
 const cutoverProfile = process.env.CUTOVER_PROFILE || "all-off";
-const ember = cutoverProfile === "ember";
-const admin = cutoverProfile === "admin";
-const baseline = admin ? "ember" : "hono";
 const MAX_WORKERS_RESPONSE_BYTES = 1024 * 1024;
+
+const baselineFor = (profile) =>
+  profile === "auth" ? "admin" : profile === "admin" ? "ember" : "hono";
+const configFor = (profile) =>
+  profile === "kit" || profile === "hono" ? "wrangler.json" : `wrangler.${profile}.json`;
 
 function cancelBody(stream) {
   // Disposal can fail after an abort. Keep the status or reader error authoritative.
@@ -198,7 +202,10 @@ function context(env) {
   );
   const runId = env.GITHUB_RUN_ID;
   const runAttempt = env.GITHUB_RUN_ATTEMPT;
-  assert.ok(cutoverProfile === "all-off" || ember || admin, "invalid isolated cutover profile");
+  assert.ok(
+    ["all-off", "ember", "admin", "auth"].includes(cutoverProfile),
+    "invalid isolated cutover profile",
+  );
   const names = fixtureNames(runId, runAttempt);
   return {
     identity: {
@@ -257,9 +264,10 @@ export async function cleanup(
   });
 }
 
-async function deployPacket(dir, scratch, proof, origin, inputs, api, credentials) {
+async function deployPacket(dir, scratch, proof, origin, inputs, api, credentials, cutoverProfile) {
   const { runtimeUrl, SESSION_SECRET, OPS_CONTROL_TOKEN } = credentials;
   const { worker, identity, configs } = proof;
+  const baseline = baselineFor(cutoverProfile);
   const tag = `${identity.sourceSha}-${identity.runId}-${identity.runAttempt}`;
   const secretsFile = join(scratch, "synthetic-bindings.json");
   const secretBindings = {
@@ -271,14 +279,17 @@ async function deployPacket(dir, scratch, proof, origin, inputs, api, credential
   const writeSecrets = (path, values) =>
     writeFile(path, JSON.stringify(values), { flag: "wx", mode: 0o600 });
   await writeSecrets(secretsFile, secretBindings);
+  const operatorSecrets = join(scratch, "admin-bindings.json");
+  if (OPS_CONTROL_TOKEN)
+    await writeSecrets(operatorSecrets, { ...secretBindings, OPS_CONTROL_TOKEN });
   delete process.env.KIT_CUTOVER_TEST_DATABASE_URL;
   for (const profile of [baseline, "kit"]) {
-    const artifact = profile === "ember" ? "kit" : profile;
+    const artifact = profile === "hono" ? "hono" : "kit";
     const directory = join(dir, artifact);
-    const mode = profile === "kit" ? cutoverProfile : admin ? "ember" : "all-off";
+    const mode = profile === "kit" ? cutoverProfile : profile === "hono" ? "all-off" : profile;
     const config = stagingConfig(artifact, inputs, worker, origin, mode);
-    const filename = profile === "ember" ? "wrangler.ember.json" : "wrangler.json";
-    const configPath = join(directory, filename);
+    const configPath = join(directory, configFor(profile));
+    const credentialsPath = config.vars.KIT_ROUTE_ADMIN === "true" ? operatorSecrets : secretsFile;
     const configText = JSON.stringify(config);
     configs[profile] = sha256(configText);
     await writeFile(configPath, configText, { flag: "wx" });
@@ -293,16 +304,14 @@ async function deployPacket(dir, scratch, proof, origin, inputs, api, credential
         "--tag",
         tag,
         "--secrets-file",
-        secretsFile,
+        credentialsPath,
       ]);
       proof[baseline] = liveVersion(
         JSON.parse(wrangler(artifact, ["deployments", "list", "--config", configPath, "--json"])),
       );
     } else {
-      const kitSecrets = admin ? join(scratch, "admin-bindings.json") : secretsFile;
-      if (admin) await writeSecrets(kitSecrets, { ...secretBindings, OPS_CONTROL_TOKEN });
       proof.kit = uploadVersion(profile, directory, config, tag, {
-        secretsFile: kitSecrets,
+        secretsFile: credentialsPath,
         output: join(scratch, "kit.jsonl"),
       });
     }
@@ -329,26 +338,33 @@ export async function exercise(
     serve = verifyServed,
     ready = readReady,
     wait = delay,
+    checkAdmin = assertStagedAdminServing,
+    authJourney = stagedAuthJourney,
   } = {},
 ) {
-  const admin = profile === "admin";
+  const auth = profile === "auth";
+  const admin = profile === "admin" || auth;
   const ember = profile === "ember";
-  const baseline = admin ? "ember" : "hono";
+  const baseline = baselineFor(profile);
   const { identity, kit, checks } = proof;
   const fallback = proof[baseline];
-  const config = join(dir, admin ? "kit/wrangler.ember.json" : "hono/wrangler.json");
-  const run = (...args) => runWrangler(admin ? "kit" : "hono", [...args, "--config", config]);
+  const artifact = admin ? "kit" : "hono";
+  const config = join(dir, artifact, configFor(baseline));
+  const run = (...args) => runWrangler(artifact, [...args, "--config", config]);
   const deployments = () => JSON.parse(run("deployments", "list", "--json"));
+  const authCheck = auth ? authJourney({ origin, owner, secrets }) : undefined;
   const capture = async (state, step, version) => {
     assert.equal(liveVersion(deployments()), version);
     let renderer = admin || (ember && step === "kit") ? "kit" : "hono";
-    if (admin && step === "kit") renderer = "admin";
+    if (auth) renderer = step === "kit" ? "auth" : "auth-undo";
+    else if (admin && step === "kit") renderer = "admin";
     const routes = await serve(origin, prefixes, identity, version, state, renderer);
     proof.routeCount ??= routes;
     assert.equal(routes, proof.routeCount, "staged smoke route coverage changed");
     checks.push({ state, step, version, status: 200, pending: 0, smoke: "passed" });
     console.info(`Isolated ${state} ${step}: ${version} passed ${routes} routes and readiness`);
-    if (admin) await assertStagedAdminServing({ origin, owner, secrets, enabled: step === "kit" });
+    if (admin) await checkAdmin({ origin, owner, secrets, enabled: auth || step === "kit" });
+    await authCheck?.(step);
   };
   for (const state of admin ? ["1037"] : LEDGER_STATES) {
     if (!admin && state === "1037") {
@@ -371,6 +387,7 @@ export async function exercise(
     await capture(state, "undo", fallback);
   }
   if (admin) proof.adminChecks = ADMIN_STAGING_CHECKS;
+  if (auth) proof.authChecks = AUTH_STAGING_CHECKS;
 }
 
 export async function finalizeIsolatedCutover(owner, scratch, publishProof) {
@@ -421,8 +438,8 @@ export async function rehearseIsolatedCutover(
   { inputs, prefixes, database, api, origin, runnerTemp, profile },
   { allocate, advance, deploy, runChecks },
 ) {
-  const admin = profile === "admin";
-  const baseline = admin ? "ember" : "hono";
+  const admin = profile === "admin" || profile === "auth";
+  const baseline = baselineFor(profile);
   const scratch = await mkdtemp(join(runnerTemp, "kit-cutover-staging-"));
   const proof = {
     schema: 1,
@@ -448,9 +465,9 @@ export async function rehearseIsolatedCutover(
       ...(admin ? { OPS_CONTROL_TOKEN: randomUUID() } : {}),
     };
     phase = "same-script staged uploads";
-    await deploy(dir, scratch, proof, origin, inputs, api, secrets);
+    await deploy(dir, scratch, proof, origin, inputs, api, secrets, profile);
     phase = "exact readiness, route smoke and guarded undo";
-    await runChecks(proof, prefixes, owner, names, origin, dir, secrets);
+    await runChecks(proof, prefixes, owner, names, origin, dir, secrets, { profile });
     publishProof = async () => {
       verifyStagingProof(proof, { ...identity, mode: profile === "all-off" ? "kit" : profile });
       await writeFile(proofPath, JSON.stringify(proof), { flag: "wx" });

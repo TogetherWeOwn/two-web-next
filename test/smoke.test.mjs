@@ -947,6 +947,8 @@ test("Home smoke accepts only the guest headings on Kit responses", async (t) =>
 test("Ember cutover smoke requires Kit documents and Hono fallback", async (t) => {
   let missingAttribute = "";
   let admin = false;
+  let auth = false;
+  const authPath = "/auth/discord/redirect";
   const render = (path, response) => {
     if (["/", "/events", "/events?view=calendar", "/join"].includes(path))
       response.headers["x-two-renderer"] = "kit";
@@ -960,8 +962,18 @@ test("Ember cutover smoke requires Kit documents and Hono fallback", async (t) =
     }
     if ((admin || missingAttribute) && path === "/admin")
       response.headers["x-two-renderer"] = "kit";
+    if (path === authPath) {
+      if (auth) response.headers["x-two-renderer"] = "kit";
+      response.headers["cache-control"] = "private, no-store";
+      delete response.headers["set-cookie"];
+    }
   };
-  const good = await stub(t, render, calendarFixtures);
+  const good = await stub(t, render, {
+    ...calendarFixtures,
+    [authPath]: [302, null, "", "/auth/discord"],
+    "/members": [404, null, ""],
+    "/members/": [404, null, ""],
+  });
   const override = 'two-web-next-production="22345678-1234-1234-1234-123456789abc"';
   const options = { expectedCutoverRenderer: "kit", versionOverride: override };
   assert.equal((await run(good.url, options)).ok, true);
@@ -987,6 +999,13 @@ test("Ember cutover smoke requires Kit documents and Hono fallback", async (t) =
   );
   admin = true;
   assert.equal((await run(good.url, adminOptions)).ok, true);
+  const authOptions = { ...options, expectedCutoverRenderer: "auth" };
+  const undoOptions = { ...options, expectedCutoverRenderer: "auth-undo" };
+  assert.equal((await run(good.url, undoOptions)).ok, true);
+  assert.match((await run(good.url, authOptions)).output, /FAIL \/auth\/discord\/redirect/);
+  auth = true;
+  assert.equal((await run(good.url, authOptions)).ok, true);
+  assert.match((await run(good.url, undoOptions)).output, /FAIL \/auth\/discord\/redirect/);
 });
 
 test("CLI enforces the selected staging Join renderer and its public action", async (t) => {
