@@ -39,6 +39,10 @@
 // and never guess a URL — report an unreachable target instead of publishing
 // it. Keep entries newest-first; the stable id is always `v${version}`.
 
+// Place the active policy by the FAQ and rules in the Worker bundle so gzip
+// can reuse their shared text within its compression window.
+import "./privacy-content";
+
 export type PublishedPolicyVersion = {
   readonly id: string;
   readonly version: number;
