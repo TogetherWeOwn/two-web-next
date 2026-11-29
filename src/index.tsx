@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { adminApp } from "./admin/routes";
 import { registerAuthRoutes } from "./auth/routes";
-import { authHooks } from "./auth/session-hooks";
+import { authHooks, issueSession, storeFor } from "./auth/session-hooks";
 import { registerAgentEventsRoute } from "./agent-events/route";
 import { registerAlertProbe } from "./alert-probe";
 import { readCounts } from "./counts";
@@ -314,7 +314,7 @@ registerAiFriendlyRoutes(app);
 // set; without it the journey degrades to no persistence (never a 500).
 registerJoinRoutes(
   app,
-  authHooks,
+  { storeFor, issueSession },
   {
     joinPage: async (c, props) => {
       // Carrying the join-result flash makes the response viewer-specific:

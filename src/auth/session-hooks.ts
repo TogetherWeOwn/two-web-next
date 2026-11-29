@@ -16,7 +16,8 @@ import {
 } from "../sessions";
 import type { AuthHooks } from "./routes";
 
-export const authHooks: AuthHooks = { storeFor: (c) => storeForEnv(c.env), issueSession };
+export const storeFor: AuthHooks["storeFor"] = (c) => storeForEnv(c.env);
+export const authHooks: AuthHooks = { storeFor, issueSession };
 
 type EnvWithRoster = Env & { ROSTER_STORE?: Sql };
 
@@ -37,7 +38,7 @@ function rosterSqlFor(c: Context<{ Bindings: Env }>): {
   };
 }
 
-async function issueSession(
+export async function issueSession(
   c: Context<{ Bindings: Env }>,
   store: SessionStore,
   row: DbSessionRow,
