@@ -1,4 +1,5 @@
 import type { JobsEnv } from "./env";
+import { handleIgdbScheduled } from "./games/igdb-job";
 import { handleQueue, handleScheduled } from "./jobs/worker";
 
 // Jobs-only Worker entry (two-web-jobs, wrangler.jobs.jsonc).
@@ -9,5 +10,9 @@ import { handleQueue, handleScheduled } from "./jobs/worker";
 // only produces and owns no cron.
 export default {
   queue: handleQueue,
-  scheduled: handleScheduled,
+  scheduled(controller, env, ctx) {
+    // An IGDB outage must not cancel reconciliation or enter its paging path.
+    ctx.waitUntil(handleIgdbScheduled(controller, env));
+    return handleScheduled(controller, env);
+  },
 } satisfies ExportedHandler<JobsEnv>;

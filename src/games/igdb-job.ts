@@ -1,0 +1,34 @@
+import postgres from "postgres";
+import { databaseOptions, databaseUrl } from "../db/connection";
+import type { JobsEnv } from "../env";
+import { RECONCILE_CRON } from "../jobs/constants";
+import { createIgdbClient } from "./igdb";
+import { drainIgdbQueue } from "./igdb-queue";
+
+let igdbClient:
+  | {
+      id: string;
+      secret: string;
+      fetchBatch: ReturnType<typeof createIgdbClient>;
+    }
+  | undefined;
+
+async function syncGameCatalog(env: JobsEnv) {
+  if (env.IGDB_GAMES_ENABLED !== "true") return;
+  const { TWITCH_CLIENT_ID: id, TWITCH_CLIENT_SECRET: secret } = env;
+  if (!id || !secret) throw new Error("IGDB sync is missing Twitch configuration");
+  if (igdbClient?.id !== id || igdbClient.secret !== secret)
+    igdbClient = { id, secret, fetchBatch: createIgdbClient(id, secret) };
+  const url = databaseUrl(env) || env.HYPERDRIVE?.connectionString;
+  if (!url) throw new Error("IGDB sync is missing DB configuration");
+  const sql = postgres(url, databaseOptions);
+  try {
+    await drainIgdbQueue(sql, igdbClient.fetchBatch);
+  } finally {
+    await sql.end({ timeout: 1 });
+  }
+}
+
+export async function handleIgdbScheduled(controller: ScheduledController, env: JobsEnv) {
+  if (controller.cron === RECONCILE_CRON) await syncGameCatalog(env);
+}

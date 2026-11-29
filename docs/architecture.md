@@ -318,6 +318,7 @@ exactly once.
 | `src/featured.ts` | content |
 | `src/fixture-origin.ts` | http-guard |
 | `src/freeze-banner.ts` | http-guard |
+| `src/games/` | jobs |
 | `src/render-clock-build.d.ts` | content |
 | `src/render-clock.ts` | content |
 | `src/headers.ts` | http-guard |

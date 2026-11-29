@@ -1,3 +1,4 @@
+import { drainIgdbQueue } from "../src/games/igdb-queue";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pgReconciliationReads } from "../src/admin/reconciliation-reads";
@@ -52,6 +53,56 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`select min(price_minor) as low from game_price_history
       where deal_id = ${deal!.id}`,
     ).toEqual([{ low: 999 }]);
+  });
+
+  it("batches verified games with durable pacing and rate-limit backoff", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at) values
+      (9000001, 'verified-catalog', true, 'Old Name', now() - interval '2 days', now() - interval '1 day'),
+      (9000002, 'pending-catalog', true, null, null, null),
+      (9000003, 'unverified-catalog', false, null, null, null)`;
+    await sql`insert into igdb_sync_queue (igdb_id) values (9000001), (9000002), (9000003)`;
+    const rateLimited = vi.fn(async () => ({ retryAfter: "100" }));
+    const drain = () => drainIgdbQueue(sql, rateLimited, () => 0.5);
+    expect(await Promise.all([drain(), drain()])).toEqual([0, 0]);
+    expect(rateLimited).toHaveBeenCalledExactlyOnceWith([9000001, 9000002]);
+    expect(await drain()).toBe(0);
+    expect(rateLimited).toHaveBeenCalledTimes(1);
+    const state =
+      () => sql`select consecutive_limits, (request_after - now() > interval '95 seconds') as delayed
+      from igdb_sync_state`;
+    expect(await state()).toEqual([{ consecutive_limits: 1, delayed: true }]);
+    const makeDue = () =>
+      sql`update igdb_sync_state set request_after = now() - interval '1 second'`;
+    await makeDue();
+    expect(await drain()).toBe(0);
+    expect(await state()).toEqual([{ consecutive_limits: 2, delayed: true }]);
+    await makeDue();
+    expect(
+      await drainIgdbQueue(sql, async () => ({
+        games: [
+          {
+            igdb_id: 9000001,
+            name: "Current Name",
+            summary: null,
+            cover_url: null,
+            platforms: ["PC"],
+            genres: [],
+            release_date: "2023-11-14",
+          },
+        ],
+      })),
+    ).toBe(1);
+    expect(
+      await sql`select name, stale_at - fetched_at = interval '24 hours' as fresh
+      from games where igdb_id = 9000001`,
+    ).toEqual([{ name: "Current Name", fresh: true }]);
+    expect(
+      await sql`select igdb_id, available_at > now() + interval '23 hours' as delayed
+      from igdb_sync_queue where igdb_id <> 9000003`,
+    ).toEqual([{ igdb_id: 9000002, delayed: true }]);
+    expect(await sql`select fetched_at from games where igdb_id = 9000003`).toEqual([
+      { fetched_at: null },
+    ]);
   });
 
   it("serializes concurrent announcement claims and counts only acquired sends", async () => {
