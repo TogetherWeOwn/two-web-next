@@ -1,0 +1,72 @@
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { botDatabaseUrl, databaseOptions, installPerRequestStatementBound } from "../db/connection";
+import type { Db } from "../db/index";
+import { memberReadDb } from "../db/member-reads";
+import { profiles, users } from "../db/schema";
+import type { Env } from "../env";
+import { keyedMemberRead } from "../member-reads";
+import { OVERALL_CAP } from "./captions";
+import type { RankedMember } from "./members";
+
+const CANDIDATE_CAP = 1000;
+
+export async function readSparksRanking(
+  web: Db,
+  bot: Pick<Db, "execute">,
+): Promise<RankedMember[]> {
+  // The guild-scoped bot view applies Discord privacy controls.
+  const candidates = await keyedMemberRead(() =>
+    bot.execute<{ member_id: string; count: string }>(sql`
+      select board.member_id, board.rooms_sparked as count
+      from web_v1.voice_seeding_leaderboard board
+      where board.season_id = 'all' and board.rooms_sparked > 0
+      order by board.rooms_sparked desc, board.member_id asc
+      limit ${sql.raw(String(CANDIDATE_CAP))}
+    `),
+  );
+  if (candidates.length === 0) return [];
+
+  // The website opt-out takes effect even if the signed sync is still pending.
+  const visible = await keyedMemberRead(() =>
+    web
+      .select({ id: users.id, username: users.username })
+      .from(users)
+      .leftJoin(profiles, eq(profiles.userId, users.id))
+      .where(
+        and(
+          inArray(
+            users.id,
+            candidates.map((row) => row.member_id),
+          ),
+          eq(users.member, true),
+          or(isNull(profiles.leaderboardOptOut), eq(profiles.leaderboardOptOut, false)),
+        ),
+      ),
+  );
+  const names = new Map(visible.map((row) => [row.id, row.username]));
+  const ranked: RankedMember[] = [];
+  for (const row of candidates) {
+    const username = names.get(row.member_id);
+    if (username === undefined) continue;
+    const count = Number(row.count);
+    if (!Number.isSafeInteger(count) || count <= 0) throw new Error("Invalid Rooms Sparked total");
+    ranked.push({ userId: row.member_id, username, count });
+    if (ranked.length === OVERALL_CAP) return ranked;
+  }
+  // A full candidate batch may hide eligible members below the cutoff.
+  if (candidates.length === CANDIDATE_CAP) throw new Error("Rooms Sparked candidate limit reached");
+  return ranked;
+}
+
+export async function loadSparksRanking(env: Env, web: Db | null): Promise<RankedMember[] | null> {
+  const url = botDatabaseUrl(env);
+  if (!url || !web) return null;
+  const client = installPerRequestStatementBound(postgres(url, databaseOptions));
+  try {
+    return await readSparksRanking(web, memberReadDb(drizzle(client) as unknown as Db));
+  } finally {
+    await client.end({ timeout: 0 });
+  }
+}

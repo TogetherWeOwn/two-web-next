@@ -14,6 +14,7 @@ import {
 } from "./hotzones/board-log";
 import { parseSeasonParam, type SeasonWindow } from "./hotzones/season";
 import { safeNext } from "./join/service";
+import { SPARKS_FILTER_ERROR } from "./leaderboards/captions";
 import {
   boardRows,
   loadMemberRanking,
@@ -22,6 +23,7 @@ import {
   type BoardRow,
   type RankedMember,
 } from "./leaderboards/members";
+import { loadSparksRanking } from "./leaderboards/sparks";
 import { JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "./return-journey";
 
 // Framework-free core of the Kit member-board load
@@ -85,12 +87,14 @@ export async function recordQueuedMembersBoardView(
 export interface MembersBoardArgs {
   env: Env;
   session: MembersBoardSession;
+  boardParam?: string | null;
   seasonParam: string | null;
   scopeParam: string | null;
   activityParam: string | null;
   setHeaders: (headers: Record<string, string>) => void;
   dbForFn: (c: { env: Env }) => Promise<Db | null>;
   loadRankingFn?: LoadRanking;
+  loadSparksRankingFn?: typeof loadSparksRanking;
   queueBoardViewFn?: QueueBoardView;
   /** Full request URL (url.href from the binding): the guest bounce records
    * its pathname+search as the signed return destination. Optional: a legacy
@@ -238,6 +242,7 @@ function refuseWithNoStore(args: MembersBoardArgs, err: Error & { status: number
 export type MembersBoardRow = Omit<BoardRow, "userId"> & { isViewer: boolean };
 
 export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
+  sparks: boolean;
   season: string;
   scope: "overall" | "relative";
   activity: string | null;
@@ -260,30 +265,40 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
   if (!scope.ok) refuseWithNoStore(args, branded(scope.message, 400));
   const activity = parseActivityParam(args.activityParam);
   if (!activity.ok) refuseWithNoStore(args, branded(activity.message, 400));
+  const sparks = args.boardParam === "sparks";
+  if (sparks && (season.kind !== "all" || scope.scope !== "overall" || activity.game !== null)) {
+    refuseWithNoStore(args, branded(SPARKS_FILTER_ERROR, 400));
+  }
   let db: Db | null;
-  let ranked: RankedMember[];
+  let ranked: RankedMember[] | null;
   try {
     db = await args.dbForFn({ env: args.env });
-    ranked = await (args.loadRankingFn ?? loadMemberRanking)(
-      db,
-      season,
-      activity.game,
-      scope.scope,
-      args.session.userId,
-    );
+    ranked = sparks
+      ? await (args.loadSparksRankingFn ?? loadSparksRanking)(args.env, db)
+      : await (args.loadRankingFn ?? loadMemberRanking)(
+          db,
+          season,
+          activity.game,
+          scope.scope,
+          args.session.userId,
+        );
   } catch (err) {
     reportBoardFailure(err, args);
   }
   // The relative read already returns its SQL-numbered window (BoardRow):
   // only the overall ranking still needs numbering from the full list.
   const windowed: BoardRow[] =
-    scope.scope === "relative"
-      ? (ranked as BoardRow[])
-      : boardRows(ranked, scope.scope, args.session.userId);
+    ranked === null
+      ? []
+      : scope.scope === "relative"
+        ? (ranked as BoardRow[])
+        : boardRows(ranked, scope.scope, args.session.userId);
   // Strip every Discord ID here: mark the viewer's own row server-side so
   // neither the HTML props nor the __data.json payload carry an ID.
-  const rows: MembersBoardRow[] = windowed.map(({ userId, ...row }) => ({
-    ...row,
+  const rows: MembersBoardRow[] = windowed.map(({ userId, rank, username, count }) => ({
+    rank,
+    username,
+    count,
     isViewer: userId === args.session.userId,
   }));
   // Queue only (see the header): the write itself runs after the member-read
@@ -293,7 +308,7 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
     args.queueBoardViewFn?.(
       db,
       {
-        boardKey: "members",
+        boardKey: sparks ? "members/sparks" : "members",
         scope: scope.scope,
         season: season.label,
         resultCount: rows.length,
@@ -305,6 +320,7 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
   }
   args.setHeaders({ "cache-control": "private, no-store" });
   return {
+    sparks,
     season: season.label,
     scope: scope.scope,
     activity: activity.game,
@@ -312,7 +328,7 @@ export async function loadMembersBoardData(args: MembersBoardArgs): Promise<{
     // The board only serves authenticated members (gate above), so the page
     // renders member chrome with this name, mirroring Hono's session header.
     viewerUsername: args.session.username ?? "",
-    available: db !== null,
+    available: db !== null && ranked !== null,
     appUrl: args.env.APP_URL,
   };
 }

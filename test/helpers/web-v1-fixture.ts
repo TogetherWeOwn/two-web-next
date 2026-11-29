@@ -2,6 +2,7 @@
 // fixture. Own the schema inside a single reserved connection's transaction
 // instead: rollback removes only our uncommitted objects. CREATE (without
 // IF NOT EXISTS) refuses an existing schema; never replace a caller's view.
+import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { testDatabaseUrl } from "./member-data-db";
 
@@ -55,7 +56,9 @@ export async function createWebV1Fixture(raw: string) {
     await dispose();
     throw error;
   }
-  return { sql, dispose };
+  // Drizzle needs the pool's parser options while its reads stay on the reservation.
+  const readDb = () => drizzle({ client: { ...pool, unsafe: sql.unsafe } as typeof pool });
+  return { sql, dispose, readDb };
 }
 
 export type WebV1Fixture = Awaited<ReturnType<typeof createWebV1Fixture>>;

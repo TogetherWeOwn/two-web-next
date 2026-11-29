@@ -15,6 +15,7 @@ import {
   memberBoardStatus,
 } from "../../ci/kit-parity-gates.mjs";
 import { normalizeSection, sectionOf } from "../../ci/kit-section-contract.mjs";
+import { parseRenderedPage, renderedElements, renderedText } from "../../ci/rendered-page.mjs";
 import { QA_IDENTITIES } from "../../src/qa";
 import { BODY_LIMIT_BYTES } from "../../src/http/body-limit";
 import {
@@ -828,6 +829,12 @@ for (const target of targets) {
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).not.toContain("Member leaderboard");
+      const sparks = await api(target).get("/leaderboards/members?board=sparks", {
+        maxRedirects: 0,
+      });
+      expect(sparks.status()).toBe(302);
+      expect(sparks.headers()["location"]).toContain("/auth/discord");
+      expect(await sparks.text()).not.toContain("Rooms Sparked");
     });
 
     test("member board serves overall, relative, season and activity views privately", async () => {
@@ -909,6 +916,18 @@ for (const target of targets) {
           normalized.not.toContain(KIT_LABELED_VIEWER_CELLS);
         }
       }
+      if (target.name === "kit") {
+        const sparks = await api(target).get("/leaderboards/members?board=sparks", {
+          headers: { cookie },
+        });
+        expect(sparks.status()).toBe(200);
+        expect(sparks.headers()["cache-control"]).toBe("private, no-store");
+        expect(sparks.headers()["x-two-renderer"]).toBe(expectedMarker);
+        const sparksHtml = await sparks.text();
+        const headings = renderedElements(parseRenderedPage(sparksHtml), { tag: "h1" });
+        expect(Array.from(headings, renderedText)).toEqual(["Rooms Sparked"]);
+        expect(sparksHtml).not.toContain(QA_IDENTITIES["qa-member"]!.discordId);
+      }
     });
 
     test("member board data request carries no Discord IDs", async () => {
@@ -939,6 +958,7 @@ for (const target of targets) {
     test("bad season, scope and activity answer 400 before any board", async () => {
       const cookie = await memberCookie(target);
       for (const path of [
+        ...(target.name === "kit" ? ["/leaderboards/members?board=sparks&scope=relative"] : []),
         "/leaderboards/members?season=bogus",
         "/leaderboards/members?scope=friends",
         "/leaderboards/members?scope=bogus",

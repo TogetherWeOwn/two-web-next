@@ -1,5 +1,6 @@
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { parseDiscordWidgetJson, toPublicWidgetSnapshot } from "../src/discord-widget";
 import { HOME_JOIN_RESULT_COPY, JOIN_INTRO } from "../src/home-copy";
 import { applyJoinPageResponsePolicy } from "../src/join/kit-page";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
@@ -105,20 +106,23 @@ describe("Kit join SSR", () => {
 
   it("renders small presence counts literally without member names", () => {
     for (const presenceCount of [0, 1, 2]) {
-      const html = renderPage(
-        joinData({
-          widgetSnapshot: {
-            name: "Together We Own",
-            presenceCount,
-            inviteUrl: null,
-            channels: [],
-            members: [{ username: "Private Member Name" }],
-          },
-        }),
-      );
+      const rawSnapshot = parseDiscordWidgetJson("123456789012345678", {
+        name: "Together We Own",
+        presence_count: presenceCount,
+        channels: [],
+        members: [{ id: "100000000000000101", username: "Private Member Name", status: "online" }],
+      });
+      expect(toPublicWidgetSnapshot(rawSnapshot)).toEqual({
+        name: "Together We Own",
+        presenceCount,
+        inviteUrl: null,
+        channels: [],
+      });
+      const html = renderPage(joinData({ widgetSnapshot: rawSnapshot }));
       expect(html).toContain(`<strong>${presenceCount}</strong>`);
       expect(html).toContain(presenceCount === 1 ? "member online" : "members online");
       expect(html).not.toContain("Private Member Name");
+      expect(html).not.toContain("100000000000000101");
     }
   });
 });

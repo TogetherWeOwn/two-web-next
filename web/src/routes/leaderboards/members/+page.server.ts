@@ -14,7 +14,7 @@ export const csr = false;
 // the gate order, grammar and ranking read; this binding owns the branded
 // status mapping (302 OAuth bounce, 403 non-member, 400 grammar, 503
 // unreadable session), mirroring web/src/routes/hotzones/+page.server.ts.
-// Same behaviour as the Hono handler (src/leaderboards/routes.tsx): scope is
+// For Events, same behaviour as the Hono handler: scope is
 // overall (default) or relative; season is the shared window grammar;
 // activity is one normalized game. The board-view log is only queued here
 // (into locals): this load runs inside the member-read capture, where the
@@ -32,6 +32,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies, setHeaders })
         username: locals.session?.username ?? null,
         member: locals.session?.member ?? false,
       },
+      boardParam: url.searchParams.get("board"),
       seasonParam: url.searchParams.get("season"),
       scopeParam: url.searchParams.get("scope"),
       activityParam: url.searchParams.get("activity"),
