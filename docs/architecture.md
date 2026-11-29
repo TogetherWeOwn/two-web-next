@@ -407,6 +407,7 @@ exactly once.
 | `src/up-database.ts` | observability |
 | `src/up-migrations.ts` | observability |
 | `src/up-queue.ts` | observability |
+| `src/up-response.ts` | observability |
 | `src/up-revision.ts` | observability |
 | `src/up-timeout.ts` | observability |
 | `src/up.ts` | observability |

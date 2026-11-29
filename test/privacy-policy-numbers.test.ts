@@ -706,7 +706,7 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     ).toBe(true);
     const legit = rogue.replace(
       "const STATE_TTL_SECONDS = 31536000;",
-      'import { STATE_TTL_SECONDS } from "./index";',
+      'import { STATE_TTL_SECONDS } from "./auth/state";',
     );
     expect(cookieLifetimeOffenders(rogueFile, legit)).toEqual([]);
   });

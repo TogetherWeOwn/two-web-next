@@ -45,8 +45,6 @@ import { registerStagingVoiceMove } from "./probes/staging-voice-move";
 export { faqLastReviewed } from "./faq-last-reviewed";
 export { rulesLastUpdated } from "./rules-last-updated";
 
-export { STATE_TTL_SECONDS } from "./auth/state";
-
 const app = new Hono<{ Bindings: Env }>();
 
 // Wire encoding, outermost (TWO-7591): staged edge probes showed every HTML
