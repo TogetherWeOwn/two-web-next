@@ -574,15 +574,16 @@ replayed/invalid-state branch stays silent and unchanged. Correlate by the
 validated `request_id`, which joins to the `http.request` line.
 
 A matching-state `journeys.consume` rejection classified by
-`isDatabaseUnavailable` is not a stray: the catch rethrows
-(`src/auth/routes.ts:157-164`) to the shared branded maintenance 503
-(`internalErrorHandler` → `databaseUnavailable` in `src/error-responses.tsx`). No `signin_failed`/`signin_denied`
+`isDatabaseUnavailable` reaches the shared branded maintenance 503. The
+callback rethrows to `internalErrorHandler`, which calls `databaseUnavailable`.
+See the [auth callback](../src/auth/routes.ts) and
+[error responses](../src/error-responses.tsx). No `signin_failed`/`signin_denied`
 redirect or callback warning is emitted, and no Discord exchange, guild join
 or session issuance runs. The failed admission leaves auth state and return
 cookies intact. Correlate `http.request` 503 on `/auth/discord/callback` with
 the shared rate-limited, class-only `error.alert` when eligible
 (`src/alerts.ts:100-123`), then check database health via the
-[alert runbook](runbook-alerts.md). Failed store acquisition (`:153-156`) and
+[alert runbook](runbook-alerts.md). Failed store acquisition and
 unclassified consume rejections retain the existing stray fallback. Never
 request callback URLs, state, code or cookies to investigate.
 

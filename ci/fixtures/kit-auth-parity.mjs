@@ -328,6 +328,20 @@ export async function assertAuthParity(origin, secret, browser) {
   );
   console.log("PASS signed session and one-shot OAuth continuity across both auth owner flips");
 
+  // Manual cutover runs the installed fixture without a browser.
+  const getStart = await start("true");
+  const getDenial = new URLSearchParams({ state: getStart.state, error: "access_denied" });
+  const cancelled = await request(`${callback}?${getDenial}`, {
+    flag: "false",
+    cookies: getStart.cookies,
+  });
+  owns(cancelled, 302, false);
+  assert.equal(location(cancelled), "/?n=signin_denied");
+  cookie(cancelled, stateName, 0);
+  cookie(cancelled, nextName, 0);
+  assert.equal(exchanges(cancelled), getStart.exchanges);
+  console.log("PASS installed Kit GET login initiation and Hono callback without a browser");
+
   if (browser) {
     await assertNoJavaScript(origin);
     console.log(
