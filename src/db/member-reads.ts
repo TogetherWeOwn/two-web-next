@@ -4,6 +4,7 @@ import { Column, getTableName, is } from "drizzle-orm";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { PgDialect, PgSession } from "drizzle-orm/pg-core";
 import {
+  abortableQuery,
   captureMemberKeys,
   memberQueryPermit,
   memberReadActive,
@@ -139,7 +140,14 @@ export function observeMemberReads(db: Db): Db {
                     capture && !fields?.length ? rawMemberOwner(statement) : undefined;
                   const projection =
                     capture && !rawOwner ? ownerProjection(statement, fields) : undefined;
-                  const rows: unknown = await Reflect.apply(original, query, values);
+                  const signal = permit?.signal;
+                  signal?.throwIfAborted();
+                  const execution = Reflect.apply(original, query, values);
+                  // Reject inside observation so the permit can settle without
+                  // consuming rows or recording owners from an abandoned read.
+                  const rows: unknown = await (signal
+                    ? abortableQuery(signal, execution)
+                    : execution);
                   if (capture) {
                     if (!Array.isArray(rows)) refuseMemberRead();
                     const keys = rawOwner

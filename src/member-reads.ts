@@ -34,7 +34,12 @@ export type NonSensitiveRead =
   | "roster-count"
   | "search-widget"
   | "timeouts";
-type ReadPermit = { capture: Capture; queries: number; classification?: NonSensitiveRead };
+type ReadPermit = {
+  capture: Capture;
+  queries: number;
+  classification?: NonSensitiveRead;
+  signal?: AbortSignal;
+};
 const captures = new AsyncLocalStorage<Capture>();
 const permits = new AsyncLocalStorage<ReadPermit>();
 
@@ -53,8 +58,8 @@ export function refuseMemberRead(): never {
 }
 
 /** Only one observed query can consume this permit, including nested reads. */
-export function keyedMemberRead<T>(read: () => PromiseLike<T>): Promise<T> {
-  return permittedRead(read);
+export function keyedMemberRead<T>(read: () => PromiseLike<T>, signal?: AbortSignal): Promise<T> {
+  return permittedRead(read, undefined, signal);
 }
 
 /** The DB adapter checks this classification; it is not a blanket exemption. */
@@ -68,12 +73,14 @@ export function nonSensitiveRead<T>(
 async function permittedRead<T>(
   read: () => PromiseLike<T>,
   classification?: NonSensitiveRead,
+  signal?: AbortSignal,
 ): Promise<T> {
+  signal?.throwIfAborted();
   const capture = captures.getStore();
-  if (!capture) return read();
+  if (!capture) return signal ? abortableQuery(signal, read()) : read();
   capture.pending++;
   try {
-    const permit: ReadPermit = { capture, queries: 0, classification };
+    const permit: ReadPermit = { capture, queries: 0, classification, signal };
     // Drizzle builders are lazy thenables: consume them inside the permit.
     const result = await permits.run(permit, async () => await read());
     if (permit.queries !== 1) refuseMemberRead();
@@ -81,6 +88,25 @@ async function permittedRead<T>(
   } finally {
     capture.pending--;
   }
+}
+
+/** Once aborted, a late driver result cannot reach the owner projection or caller. */
+export function abortableQuery<T>(signal: AbortSignal, query: PromiseLike<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const aborted = () => reject(signal.reason);
+    if (signal.aborted) aborted();
+    else signal.addEventListener("abort", aborted, { once: true });
+    Promise.resolve(query).then(
+      (rows) => {
+        signal.removeEventListener("abort", aborted);
+        resolve(rows);
+      },
+      (error) => {
+        signal.removeEventListener("abort", aborted);
+        reject(error);
+      },
+    );
+  });
 }
 
 /** The DB adapter calls this BEFORE executing a statement, not at declaration. */

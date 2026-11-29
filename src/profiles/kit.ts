@@ -26,6 +26,7 @@ import {
   memberStatsWithBudget,
   readMemberStats,
   readOwnedMemberStats,
+  visibleProfileStats,
   type MemberStats,
 } from "./stats";
 import { findSharedGames } from "./shared-games";
@@ -135,7 +136,10 @@ export async function resolveKitProfile(
     declareMemberResult([]);
     return { kind: "notFound" };
   }
-  const stats = deps.stats ? await deps.stats(member.id) : null;
+  const stats = visibleProfileStats(
+    deps.stats ? await deps.stats(member.id) : null,
+    member.leaderboardOptOut,
+  );
   const isOwner = viewer.userId === member.id;
   // Another member's page marks the games the viewer also plays: at most one
   // extra keyed read of the viewer's own stored row, bounded by the stored
