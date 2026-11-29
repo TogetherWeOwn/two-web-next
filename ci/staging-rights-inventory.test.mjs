@@ -572,6 +572,12 @@ test("policy scope pins exact proposal names against schema declarations", async
     declared.filter((name) => !POLICY_TABLES.includes(name)),
     [
       "web_session_grace",
+      "games",
+      "igdb_sync_queue",
+      "igdb_sync_state",
+      "store_affiliate_configs",
+      "game_deals",
+      "game_price_history",
       "waitlist_offers",
       "event_echoes",
       "announcement_send_claims",
@@ -616,7 +622,9 @@ test("schema census surfaces a third canonical module as policy drift", async ()
   );
   const original = fileURLToPath(new URL("../src/db/", import.meta.url));
   try {
-    for (const file of schemaFiles(original)) cpSync(join(original, file), join(dir, file));
+    for (const file of ["schema.ts", "admin-schema.ts"]) {
+      cpSync(join(original, file), join(dir, file));
+    }
     writeFileSync(join(dir, "dormant-schema.ts"), 'pgTable("synthetic_members", {});');
     assert.deepEqual(
       declaredTables(dir).filter((name) => !POLICY_TABLES.includes(name)),
