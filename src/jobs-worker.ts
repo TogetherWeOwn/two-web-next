@@ -1,4 +1,5 @@
 import type { JobsEnv } from "./env";
+import { handleDealsScheduled } from "./games/deals-job";
 import { handleIgdbScheduled } from "./games/igdb-job";
 import { handleQueue, handleScheduled } from "./jobs/worker";
 
@@ -13,6 +14,7 @@ export default {
   scheduled(controller, env, ctx) {
     // An IGDB outage must not cancel reconciliation or enter its paging path.
     ctx.waitUntil(handleIgdbScheduled(controller, env));
+    ctx.waitUntil(handleDealsScheduled(controller, env));
     return handleScheduled(controller, env);
   },
 } satisfies ExportedHandler<JobsEnv>;

@@ -38,6 +38,7 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
     expect(jobsEntry).toMatch(/queue:\s*handleQueue/);
     expect(jobsEntry).toMatch(/return handleScheduled\(controller, env\)/);
     expect(jobsEntry).toMatch(/ctx\.waitUntil\(handleIgdbScheduled\(controller, env\)\)/);
+    expect(jobsEntry).toMatch(/ctx\.waitUntil\(handleDealsScheduled\(controller, env\)\)/);
     expect(jobsEntry).not.toMatch(/^\s*fetch\s*:/m);
   });
 

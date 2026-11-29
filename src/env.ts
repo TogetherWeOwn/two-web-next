@@ -186,6 +186,12 @@ export type JobsEnv = Env & {
   BOT_ENDPOINT_URL?: string;
   BOT_KEY_ID?: string;
   BOT_SHARED_SECRET?: string;
+  DEALS_PRODUCT_MAP?: string;
+  IMPACT_ACCOUNT_SID?: string;
+  IMPACT_AUTH_TOKEN?: string;
+  IMPACT_HUMBLE_CATALOG_ID?: string;
+  IMPACT_HUMBLE_CAMPAIGN_ID?: string;
+  TWO_GAME_FEED_URL?: string;
 };
 
 export type Session = {
