@@ -35,9 +35,10 @@ import { STAGING_APP_URL } from "../src/qa";
 
 const APP_URL = "https://example.com";
 
-it("keeps the checker Hono-owned in the all-off production candidate", () => {
+it("keeps the checker Hono-owned on the all-off apex and rehearsal origins", () => {
   const apex = "https://togetherweown.com";
-  expect(kitCrossplayFamily(apex, undefined).flag).toBeUndefined();
+  const rehearsal = "https://two-web-kit-cutover-proof-1-1.team.workers.dev";
+  expect(kitCrossplayFamily(rehearsal, "false").flag).toBe("false");
   expect(kitCrossplayFamily(apex, "false").flag).toBe("false");
   expect(kitCrossplayFamily(apex, "true").flag).toBe("true");
   expect(kitCrossplayFamily(STAGING_APP_URL, "false").flag).toBe("true");

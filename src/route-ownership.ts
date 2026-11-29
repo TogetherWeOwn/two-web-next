@@ -1773,9 +1773,9 @@ interface KitApiRoute extends OwnedRoute {
 }
 
 export function kitCrossplayFamily(appUrl: string, staticFlag: string | undefined): KitApiFamily {
+  const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
   return {
-    // The all-off production candidate uses Hono for the checker.
-    flag: appUrl === PRODUCTION_APP_URL ? staticFlag : "true",
+    flag: production ? staticFlag : "true",
     routes: [{ method: "GET", path: CROSSPLAY_PATH, enabled: true, reads: "public" }],
   };
 }
