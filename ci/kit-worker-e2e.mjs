@@ -450,9 +450,10 @@ export default opsFixtureWorker(inner, ${JSON.stringify(opsProbePath)});\n`,
     alerts: 1,
     outbound: 0,
     queued: 2,
+    voice: { throttleReads: 10, sessionReads: 8, outbound: 4 },
   });
   console.log(
-    "PASS Kit ops ownership, health and version, CSP bounds and sampling, and alert admission",
+    "PASS Kit ops ownership, health and version, CSP bounds and sampling, alert admission and staging voice probes",
   );
 
   if (args.length) {

@@ -1293,11 +1293,7 @@
       "auth": "staging-member",
       "kind": "endpoint",
       "scope": "api",
-      "target": {
-        "state": "unresolved",
-        "decisionSource": "staging-only Hono probe",
-        "alternatives": ["preserve the staging gate on migration or retire with the probe"]
-      },
+      "target": "web/src/routes/__probe/voice-move/+server.ts",
       "slice": "API-3",
       "family": "ops",
       "hono405": false,
@@ -1311,11 +1307,7 @@
       "auth": "staging-member",
       "kind": "endpoint",
       "scope": "api",
-      "target": {
-        "state": "unresolved",
-        "decisionSource": "staging-only Hono probe",
-        "alternatives": ["preserve the staging gate on migration or retire with the probe"]
-      },
+      "target": "web/src/routes/__probe/voice-move/session/+server.ts",
       "slice": "API-3",
       "family": "ops",
       "hono405": false,

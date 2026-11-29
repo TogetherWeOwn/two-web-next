@@ -5,11 +5,18 @@ import { registerAlertProbe } from "../../../../src/alert-probe";
 import type { Env } from "../../../../src/env";
 import { internalErrorHandler, notFoundHandler } from "../../../../src/error-responses";
 import { safeRequestId } from "../../../../src/http/request-log";
+import {
+  fetchKitStagingVoiceProbe,
+  STAGING_VOICE_MOVE_PATH,
+  STAGING_VOICE_SESSION_PATH,
+} from "../../../../src/probes/staging-voice-move";
 import { crossOriginRefusal } from "../../../../src/same-origin";
 
 const routes = [
   { method: "POST", path: "/csp-reports" },
   { method: "POST", path: "/__probe/alert" },
+  { method: "POST", path: STAGING_VOICE_MOVE_PATH },
+  { method: "POST", path: STAGING_VOICE_SESSION_PATH },
   { method: "GET", path: "/up" },
   { method: "GET", path: "/version" },
 ].map((route) => ({ ...route, enabled: true, reads: "public" }) as const);
@@ -45,4 +52,11 @@ export function kitOpsFamily() {
 // The hook admits the exact routes and supplies host, origin and global headers.
 export function respondToAlertProbe({ request, locals }: Pick<RequestEvent, "request" | "locals">) {
   return ops.fetch(request, env, requestContext(locals.requestId));
+}
+
+export function respondToStagingVoiceProbe({
+  request,
+  locals,
+}: Pick<RequestEvent, "request" | "locals">) {
+  return fetchKitStagingVoiceProbe(request, env, locals.requestId);
 }
