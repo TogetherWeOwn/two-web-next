@@ -4,13 +4,19 @@ import { alertRequestError, exceptionClass } from "../alerts";
 import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import { declareMemberResult, keyedMemberRead } from "../member-reads";
-import { profileColumns, profiles, users } from "../db/schema";
+import { profileColumns, profiles, type ProfileRow, users } from "../db/schema";
 import { PROFILE_COPY } from "../islands/contracts-member-profile";
 import { BotTerminalError } from "../jobs/types";
 import { LeaderboardSyncPending, type LeaderboardPreferenceMirror } from "./leaderboard-preference";
 import type { ProfileAttrs } from "./validation";
 
 const profilesBeforeMirror = pgTable("profiles", profileColumns());
+function intentFor(
+  optedOut: boolean,
+  expiresAt = Date.now() + 120_000,
+): NonNullable<ProfileRow["leaderboardSync"]> {
+  return { optedOut, key: crypto.randomUUID(), expiresAt };
+}
 
 export type MemberView = {
   id: string;
@@ -85,27 +91,15 @@ export function createDbProfileStore(
           });
       };
       const optedOut = attrs.leaderboardOptOut;
-      if (!mirror || optedOut === undefined) {
-        await persist(db);
-        return;
-      }
+      if (!mirror || optedOut === undefined) return void (await persist(db));
 
-      const lockedPreference = async (tx: Pick<Db, "select">) => {
-        const [row] = await tx
+      const lockedPreference = (tx: Pick<Db, "select">) =>
+        tx
           .select({ optedOut: profiles.leaderboardOptOut, intent: profiles.leaderboardSync })
           .from(profiles)
           .where(eq(profiles.userId, id))
-          .for("update");
-        return row;
-      };
-      const intentFor = (
-        optedOut: boolean,
-        expiresAt = Date.now() + 120_000,
-      ): NonNullable<typeof profiles.$inferSelect.leaderboardSync> => ({
-        optedOut,
-        key: crypto.randomUUID(),
-        expiresAt,
-      });
+          .for("update")
+          .then(([row]) => row);
       const pending = await db.transaction(async (tx) => {
         // Establish a row to lock for first saves too. The Web default is opted in.
         await tx.insert(profiles).values({ userId: id }).onConflictDoNothing();

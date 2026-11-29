@@ -4,7 +4,6 @@ import type { Env } from "../env";
 import { BotTerminalError, BotTransportError } from "../jobs/types";
 
 declare const __TWO_WEB_1033_COMPAT__: boolean;
-
 export class LeaderboardSyncPending extends Error {}
 export type LeaderboardPreferenceMirror = (
   id: string,
