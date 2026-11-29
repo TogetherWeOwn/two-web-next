@@ -11,8 +11,6 @@ export const KIT_ADMIN_OPS_ROUTES = ["GET", "POST", "PUT", "PATCH", "DELETE", "O
   (method) => ({ method, path: "/admin/ops-overrides", enabled: true, reads: "public" as const }),
 );
 
-export const KIT_FEATURED_UNPUBLISH_PATH = "/admin/featured/:id/unpublish";
-
 const rsvpFormPaths = [
   ["/admin/events/:key/rsvp-pause", "/admin/events/[key]/rsvp-pause"],
   ["/admin/events/:key/rsvp-reopen", "/admin/events/[key]/rsvp-reopen"],
@@ -33,7 +31,7 @@ const formPaths = [
     (action) => [`/admin/events/:key/${action}`, "/admin/[...action]"] as const,
   ),
   ["/admin/featured/:id/delete", "/admin/[...action]"],
-  [KIT_FEATURED_UNPUBLISH_PATH, "/admin/[...action]"],
+  ["/admin/featured/:id/unpublish", "/admin/[...action]"],
 ] as const;
 
 export function adminFormPath(path: string, routeId?: string | null): string | undefined {

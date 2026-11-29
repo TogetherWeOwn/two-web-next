@@ -94,7 +94,7 @@ describe("featured list renderers expose unpublish only on published rows", () =
     expect(html).not.toContain("/unpublish");
   });
 
-  it("Kit list: the Svelte twin posts published rows to the same Hono unpublish endpoint", () => {
+  it("Kit list: the Svelte twin posts published rows to the shared unpublish URL", () => {
     const source = read("web/src/routes/admin/featured/+page.svelte");
     expect(source).toContain("unpublish");
     expect(source).toMatch(

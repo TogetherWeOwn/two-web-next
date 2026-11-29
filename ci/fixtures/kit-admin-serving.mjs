@@ -23,7 +23,6 @@ const editor = "/admin/events/new";
 const legacyCreate = "/admin/events/create";
 const operator = "/admin/ops-overrides";
 const html = { accept: "text/html" };
-const unpublishFallback = "x-fixture-featured-unpublish-fallback";
 
 export async function prepareAdminFixture(worker, entry) {
   const bot = "https://fixture-operator-bot.invalid";
@@ -57,12 +56,16 @@ const admin = withRecurringCreateProbe(worker);
 export default {
   ...admin,
   fetch(request, bindings, ctx) {
-    if (request.headers.get(${JSON.stringify(unpublishFallback)}) === "true") {
-      const fallback = { ...bindings, KIT_PARITY_FIXTURE_ADMIN_FEATURED_UNPUBLISH: "false" };
-      return withEnv(fallback, () => admin.fetch(request, fallback, ctx));
+    const path = new URL(request.url).pathname;
+    if (path === "/") {
+      const home = {
+        ...bindings,
+        DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
+      };
+      return withEnv(home, () => admin.fetch(request, home, ctx));
     }
     if (request.method !== "POST" ||
-        !/^\\/admin\\/events\\/[A-Za-z0-9_-]+\\/cancel$/.test(new URL(request.url).pathname)) {
+        !/^\\/admin\\/events\\/[A-Za-z0-9_-]+\\/cancel$/.test(path)) {
       return admin.fetch(request, bindings, ctx);
     }
     // Inject the same trap for the Kit form and for its default Hono handoff.
@@ -91,7 +94,6 @@ export default {
   return {
     KIT_ROUTE_ADMIN: "true",
     KIT_PARITY_FIXTURE_ADMIN_DASHBOARD: "true",
-    KIT_PARITY_FIXTURE_ADMIN_FEATURED_UNPUBLISH: "true",
     BOT_ENDPOINT_URL: bot,
     OPS_CONTROL_TOKEN: FIXTURE_SECRETS.OPS_CONTROL_TOKEN,
   };
@@ -150,6 +152,7 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
   const moderatorId = String(actor);
   const memberId = String(actor + 1n);
   const ip = "192.0.2.188";
+  const bucket = `admin-write:${ip}`;
   const title = `Fixture featured withdrawal ${moderatorId}`;
   const sql = postgres(databaseUrl, { max: 1 });
   try {
@@ -157,19 +160,13 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
     const member = await session(sql, memberId, false);
     const [{ id: kitId }, { id: fallbackId }, { id: honoId }] = await sql`
       insert into featured_contents (title, is_published, created_by, updated_at)
-      values (${title}, true, ${moderatorId}, '2020-01-01'),
-             (${title}, true, ${moderatorId}, '2020-01-01'),
-             (${title}, true, ${moderatorId}, '2020-01-01') returning id
+      values (${title + " Kit"}, true, ${moderatorId}, '2020-01-01'),
+             (${title + " fallback"}, true, ${moderatorId}, '2020-01-01'),
+             (${title + " Hono"}, true, ${moderatorId}, '2020-01-01') returning id
     `;
-    const featureOff = {
-      ...kit,
-      name: "installed Kit with unpublish ownership off",
-      headers: { ...kit.headers, [unpublishFallback]: "true" },
-    };
     const listPath = "/admin/featured";
     const action = (id) => `${listPath}/${id}/unpublish`;
-    // Keep the Admin pages on Kit while turning off only the unpublish POST.
-    const list = await visit(featureOff, `${listPath}?q=${encodeURIComponent(title)}`, 200, {
+    const list = await visit(kit, `${listPath}?q=${encodeURIComponent(title)}`, 200, {
       headers: { ...html, cookie: moderator },
     });
     assert.ok(list.text.includes(`method="post" action="${action(kitId)}"`));
@@ -192,9 +189,23 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
       return { row, receipts: [...receipts] };
     }
 
+    async function throttleHits() {
+      const [row] =
+        await sql`select count(*)::int as hits from web_throttle_hits where bucket = ${bucket}`;
+      return row.hits;
+    }
+
+    const homepage = () => visit(kit, "/", 200, { headers: html });
+    const warm = await homepage();
+    assert.ok(warm.text.includes(title + " Kit"), "the homepage caches the published Kit slot");
+    assert.ok(warm.text.includes(title + " fallback"));
+    // Change a second slot through SQL so only a cache refresh reveals its new body.
+    const witness = `Refreshed homepage fixture ${moderatorId}`;
+    await sql`update featured_contents set body = ${witness} where id = ${fallbackId}`;
+
     for (const [target, id] of [
       [kit, kitId],
-      [featureOff, fallbackId],
+      [off, fallbackId],
       [hono, honoId],
     ]) {
       const owned = target === kit;
@@ -227,18 +238,47 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
         owned,
         headers: { ...form.headers, origin: "https://fixture-cross-origin.invalid" },
       });
-      await visit(target, path, 413, { ...form, owned, body: "x".repeat(4097) });
+      const hits = await throttleHits();
+      await visit(target, path, 413, {
+        ...form,
+        owned,
+        body: new URLSearchParams({ pad: "x".repeat(4093) }),
+      });
+      assert.equal(await throttleHits(), hits, "an oversized form does not spend throttle");
+
+      for (const invalidId of [`0${id}`, "2147483648"]) {
+        const invalid = await visit(target, action(invalidId), 404, { ...form, owned });
+        assert.match(invalid.text, /Featured content not found/);
+      }
+
+      if (owned) {
+        await sql.begin(async (tx) => {
+          await tx`select id from featured_contents where id = ${id} for update`;
+          const busy = await visit(target, path, 503, { ...form, owned });
+          assert.equal(busy.headers.get("location"), null);
+          assert.doesNotMatch(busy.text, /55P03|57014|select.+featured_contents/i);
+        });
+        const held = await homepage();
+        assert.ok(held.text.includes(before.row.title), "a failed write leaves the slot visible");
+        assert.ok(!held.text.includes(witness), "a failed write leaves the warm cache intact");
+      }
       assert.deepEqual(
         await snapshot(id),
         before,
         "refused requests leave the row and audit untouched",
       );
 
-      const saved = await visit(target, path, 303, { ...form, owned });
+      const hitsBeforeSave = await throttleHits();
+      const saved = await visit(target, path, 303, {
+        ...form,
+        owned,
+        body: new URLSearchParams({ pad: "x".repeat(4092) }),
+      });
       assert.equal(saved.headers.get("location"), listPath);
       assert.equal(saved.headers.getSetCookie().length, 0);
+      assert.equal(await throttleHits(), hitsBeforeSave + 1, "an accepted form spends throttle");
       const after = await snapshot(id);
-      assert.equal(after.row.title, title);
+      assert.equal(after.row.title, before.row.title);
       assert.equal(after.row.is_published, false);
       assert.notEqual(after.row.updated_at, before.row.updated_at);
       assert.deepEqual(
@@ -246,11 +286,16 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
         [
           {
             causer_id: moderatorId,
-            description: `unpublished featured content ${title}`,
+            description: `unpublished featured content ${before.row.title}`,
             properties: { isPublished: { before: true, after: false } },
           },
         ],
       );
+      if (owned) {
+        const refreshed = await homepage();
+        assert.ok(!refreshed.text.includes(before.row.title), "commit retires the cached slot");
+        assert.ok(refreshed.text.includes(witness), "the cache refresh reads the other slot");
+      }
       const repeated = await visit(target, path, 303, { ...form, owned });
       assert.equal(repeated.headers.get("location"), listPath);
       assert.deepEqual(
@@ -272,7 +317,7 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
     await sql`delete from featured_contents where id = ${honoId} and created_by = ${moderatorId}`;
     const missing = await snapshot(honoId);
     assert.equal(missing.row, undefined);
-    for (const target of [kit, featureOff, off, hono]) {
+    for (const target of [kit, off, hono]) {
       const refused = await visit(target, action(honoId), 404, { ...form, owned: target === kit });
       assert.match(refused.text, /Featured content not found/);
       assert.equal(refused.headers.get("location"), null);
@@ -283,13 +328,13 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
       // Audit rows are append-only. The hosted job discards the disposable database.
       await sql`delete from featured_contents where created_by = ${moderatorId}`;
       await sql`delete from web_sessions where user_id in (${moderatorId}, ${memberId})`;
-      await sql`delete from web_throttle_hits where bucket = ${`admin-write:${ip}`}`;
+      await sql`delete from web_throttle_hits where bucket = ${bucket}`;
     } finally {
       await sql.end({ timeout: 1 });
     }
   }
   console.log(
-    "PASS installed Worker featured unpublish admission, write audit, replay, and Hono fallback",
+    "PASS installed Worker featured unpublish ownership, cap, bounded write, audit, cache retirement, replay, and Hono fallback",
   );
 }
 
