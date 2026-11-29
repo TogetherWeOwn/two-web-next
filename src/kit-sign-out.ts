@@ -2,13 +2,15 @@ import { Context } from "hono";
 import { signOut, signOutEverywhere } from "./auth/sign-out";
 import type { Env } from "./env";
 import { internalErrorHandler } from "./error-responses";
+import { badRequest, payloadTooLarge } from "./errors";
+import { limitRequestBody } from "./http/body-limit";
 import { safeRequestId } from "./http/request-log";
 import { storeForEnv } from "./http/session";
+import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "./throttle";
 
 /**
- * Build a response for an admitted sign-out POST. The caller must first verify
- * the host and origin, enforce the action body cap and spend the shared logout
- * throttle budget. The caller also owns global security and request logging.
+ * Kit checks the host and origin before invoking this endpoint and owns
+ * global security and request logging.
  */
 export function fetchKitSignOut(
   request: Request,
@@ -19,8 +21,7 @@ export function fetchKitSignOut(
 }
 
 /**
- * Build a response for an admitted sign-out-everywhere POST. The caller owns
- * the same admission as fetchKitSignOut, including the shared logout throttle.
+ * Sign out everywhere after the same Kit host and origin admission.
  */
 export function fetchKitSignOutEverywhere(
   request: Request,
@@ -46,6 +47,14 @@ async function fetchAdmittedSignOut(
     c.header("x-request-id", id);
   }
   try {
+    // Neither logout uses form fields. Bound the upload before spending a hit.
+    const body = await limitRequestBody(request, "action");
+    if (!body.ok) return await (body.status === 413 ? payloadTooLarge(c) : badRequest(c));
+    c.req.raw = body.request;
+    // Switching endpoints or renderers uses the same per-client budget.
+    const limited = await throttleGuard(c, "logout", WRITE_THROTTLE_PER_MINUTE);
+    if (limited) return limited;
+
     return await respond(c, () => storeForEnv(env));
   } catch (err) {
     if (!(err instanceof Error)) throw err;

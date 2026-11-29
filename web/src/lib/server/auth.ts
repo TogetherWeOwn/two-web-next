@@ -1,7 +1,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { Context, Hono } from "hono";
-import { registerLogoutRoutes, registerQaAuthRoute } from "../../../../src/auth/routes";
+import { registerQaAuthRoute } from "../../../../src/auth/routes";
 import type { Env } from "../../../../src/env";
 import { internalErrorHandler, notFoundHandler } from "../../../../src/error-responses";
 import { safeRequestId } from "../../../../src/http/request-log";
@@ -45,7 +45,6 @@ auth.use("*", async (c, next) => {
 });
 auth.onError((err, c) => internalErrorHandler(err, c));
 auth.notFound(notFoundHandler);
-registerLogoutRoutes(auth, authHooks);
 registerQaAuthRoute(auth, authHooks);
 
 function requestContext(requestId?: string) {
@@ -53,7 +52,7 @@ function requestContext(requestId?: string) {
 }
 
 // Kit has admitted the exact route, checked host and origin and assigned an ID.
-// The shared endpoints own body limits, throttles, cookies and session effects.
+// The shared QA handler owns token admission, throttling and session issuance.
 export function respondToAuth({ request, locals }: Pick<RequestEvent, "request" | "locals">) {
   return auth.fetch(request, env, requestContext(locals.requestId));
 }
