@@ -160,6 +160,10 @@
     {
       "path": "drizzle/1039_profile-leaderboard-sync.sql",
       "sha256": "43888b1ff24d5cc6af7cc2f65e950c162edc57e507a7f1739c9dae4b516e3e6d"
+    },
+    {
+      "path": "drizzle/1040_game-catalog.sql",
+      "sha256": "d536ab6f38b9f7df07bdb85a623d6c48eacf51fd26d3f2e0615c62515fbf6192"
     }
   ]
 }

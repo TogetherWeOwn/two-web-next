@@ -281,6 +281,13 @@
       "when": 1795964289284,
       "tag": "1039_profile-leaderboard-sync",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795983197034,
+      "tag": "1040_game-catalog",
+      "breakpoints": true
     }
   ]
 }

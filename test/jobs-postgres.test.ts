@@ -32,6 +32,28 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await fixture?.dispose();
   });
 
+  it("seeds merchant settings and stores independent historical lows", async () => {
+    expect(
+      await sql`select store_key, enabled, affiliate_tag from store_affiliate_configs order by store_key`,
+    ).toEqual([
+      { store_key: "2game", enabled: false, affiliate_tag: null },
+      { store_key: "humble-bundle", enabled: true, affiliate_tag: null },
+    ]);
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
+      values (9000004, 'catalog-deal', true, 'Catalog Deal', now(), now() + interval '24 hours')`;
+    const [deal] = await sql<{ id: string }[]>`insert into game_deals
+      (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+      values (9000004, 'humble-bundle', 'catalog-deal', 'USD', 1999,
+        'https://www.humblebundle.com/store/catalog-deal', now(), now() + interval '1 hour')
+      returning id`;
+    await sql`insert into game_price_history (deal_id, observed_at, price_minor)
+      values (${deal!.id}, now() - interval '1 day', 999), (${deal!.id}, now(), 1999)`;
+    expect(
+      await sql`select min(price_minor) as low from game_price_history
+      where deal_id = ${deal!.id}`,
+    ).toEqual([{ low: 999 }]);
+  });
+
   it("serializes concurrent announcement claims and counts only acquired sends", async () => {
     const store = pgReconciliationStore(sql);
     const key = crypto.randomUUID();

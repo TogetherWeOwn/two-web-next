@@ -38,6 +38,22 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.announcement_send_claims": ["INSERT", "SELECT", "UPDATE"],
   // Dormant offers leave through the RSVP cascade, not direct runtime DELETE.
   "public.waitlist_offers": ["INSERT", "SELECT", "UPDATE"],
+  "public.games": [
+    "SELECT",
+    "UPDATE(name)",
+    "UPDATE(summary)",
+    "UPDATE(cover_url)",
+    "UPDATE(platforms)",
+    "UPDATE(genres)",
+    "UPDATE(release_date)",
+    "UPDATE(fetched_at)",
+    "UPDATE(stale_at)",
+  ],
+  "public.igdb_sync_queue": ["SELECT", "INSERT", "UPDATE", "DELETE"],
+  "public.igdb_sync_state": ["SELECT", "UPDATE"],
+  "public.store_affiliate_configs": ["SELECT"],
+  "public.game_deals": ["SELECT"],
+  "public.game_price_history": [],
 });
 
 export const SEQUENCE_RIGHTS = Object.freeze(
