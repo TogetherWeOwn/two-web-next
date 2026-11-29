@@ -1,12 +1,13 @@
 <script lang="ts">
 import Shell from "#lib/Shell.svelte";
-import { boardCaption } from "../../../../../src/leaderboards/captions";
+import { boardCaption, SPARKS_BOARD_PATH } from "../../../../../src/leaderboards/captions";
 import { canonicalUrl } from "../../../../../src/seo";
 import { utcPeriodShortcuts } from "../../../../../src/hotzones/season";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-const { season, scope, activity, rows, viewerUsername, available, appUrl } = $derived(data);
+const { sparks, season, scope, activity, rows, viewerUsername, available, appUrl } = $derived(data);
+const title = $derived(sparks ? "Rooms Sparked" : "Member leaderboard");
 const periods = utcPeriodShortcuts();
 const label = $derived(activity === null ? "every game" : activity);
 const destination = (
@@ -31,21 +32,7 @@ const destination = (
   </form>
 {/snippet}
 
-<Shell
-  restoredWrite={data.restoredWrite}
-  title="Member leaderboard"
-  canonical={canonicalUrl(appUrl, "/leaderboards/members")}
-  robots="noindex, nofollow"
-  description="Members ranked by events attended."
-  theme="schedule"
-  activeNav="leaderboard"
-  mainClass="events-page"
-  loginReturnTo={destination(scope)}
-  authenticated={true}
-  accountChrome={memberChrome}
->
-  <p class="strap">Members only</p>
-  <h1>Member leaderboard</h1>
+{#snippet eventControls()}
   <p>Members ranked by events they answered going to, for season {season} and {label}. Members can opt out of leaderboards; see the <a href="/privacy">privacy policy</a>.</p>
   <nav aria-label="Board scope">
     <ul>
@@ -70,10 +57,38 @@ const destination = (
     </p>
     <p><button class="btn" type="submit">Show board</button></p>
   </form>
+{/snippet}
+
+<Shell
+  restoredWrite={data.restoredWrite}
+  {title}
+  canonical={canonicalUrl(appUrl, "/leaderboards/members")}
+  robots="noindex, nofollow"
+  description={sparks ? "Members ranked by the voice rooms they sparked." : "Members ranked by events attended."}
+  theme="schedule"
+  activeNav="leaderboard"
+  mainClass="events-page"
+  loginReturnTo={sparks ? SPARKS_BOARD_PATH : destination(scope)}
+  authenticated={true}
+  accountChrome={memberChrome}
+>
+  <p class="strap">Members only</p>
+  <h1>{title}</h1>
+  <nav class="schedule-views" aria-label="Member boards">
+    <a href="/leaderboards/members" aria-current={sparks ? undefined : "page"}>Events</a>
+    <a href={SPARKS_BOARD_PATH} aria-current={sparks ? "page" : undefined}>Rooms Sparked</a>
+  </nav>
+  {#if sparks}
+    <p>Members ranked by how many open voice rooms they sparked, all time. Members can opt out of leaderboards; see the <a href="/privacy">privacy policy</a>.</p>
+  {:else}
+    {@render eventControls()}
+  {/if}
   {#if !available}
     <p role="status">Rankings are temporarily unavailable.</p>
   {:else if rows.length === 0}
-    {#if scope === "relative"}
+    {#if sparks}
+      <p role="status">Nobody is ranked for Rooms Sparked yet.</p>
+    {:else if scope === "relative"}
       <p role="status">You are not ranked for this season and game yet. See the <a href={destination("overall")}>overall board</a>, or answer going to get ranked at an upcoming <a href="/events">event</a>.</p>
     {:else if activity === null}
       <p role="status">Nobody is ranked for this season and game yet. Browse <a href="/events">events</a> to get ranked.</p>
@@ -82,8 +97,8 @@ const destination = (
     {/if}
   {:else}
     <table class="member-board-table">
-      <caption>{boardCaption({ season, scope, activity })}</caption>
-      <thead><tr><th scope="col">Rank</th><th scope="col">Member</th><th scope="col">Going</th></tr></thead>
+      <caption>{sparks ? "All-time Rooms Sparked rankings" : boardCaption({ season, scope, activity })}</caption>
+      <thead><tr><th scope="col">Rank</th><th scope="col">Member</th><th scope="col">{sparks ? "Rooms Sparked" : "Going"}</th></tr></thead>
       <tbody>
         {#each rows as row}
           <tr aria-current={row.isViewer ? "true" : undefined}>

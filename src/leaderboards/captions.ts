@@ -8,6 +8,8 @@ import type { MemberScope } from "./members";
 export const RELATIVE_NEIGHBORS = 5;
 /** Members shown on the overall board: ranks 1..100. */
 export const OVERALL_CAP = 100;
+export const SPARKS_BOARD_PATH = "/leaderboards/members?board=sparks";
+export const SPARKS_FILTER_ERROR = "Rooms Sparked shows only all-time, overall rankings";
 
 export type BoardCaptionQuery = {
   season: string;

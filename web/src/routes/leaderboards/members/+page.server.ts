@@ -32,6 +32,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies, setHeaders })
         username: locals.session?.username ?? null,
         member: locals.session?.member ?? false,
       },
+      boardParam: url.searchParams.get("board"),
       seasonParam: url.searchParams.get("season"),
       scopeParam: url.searchParams.get("scope"),
       activityParam: url.searchParams.get("activity"),

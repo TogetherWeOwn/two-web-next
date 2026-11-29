@@ -184,6 +184,21 @@ afterAll(() => {
 });
 
 describe("Kit member board render", () => {
+  it("renders Rooms Sparked counts with their own navigation and empty and unavailable states", () => {
+    const html = renderPage(baseData({ sparks: true }));
+    expect(html).toContain("<h1>Rooms Sparked</h1>");
+    expect(html).toContain('href="/leaderboards/members?board=sparks" aria-current="page"');
+    expect(html).toContain('<th scope="col">Rooms Sparked</th>');
+    expect(html).toContain('<td>1</td><th scope="row">Vic</th><td>3</td>');
+    expect(html).not.toMatch(/Board scope|Filter the leaderboard|href="\/members\//);
+    expect(renderPage(baseData({ sparks: true, rows: [] }))).toContain(
+      "Nobody is ranked for Rooms Sparked yet.",
+    );
+    expect(renderPage(baseData({ sparks: true, available: false, rows: [] }))).toContain(
+      "Rankings are temporarily unavailable.",
+    );
+  });
+
   it("serves member chrome (Signed in, viewer name, Sign out), never guest chrome", () => {
     const html = renderPage(baseData());
     expect(html).toContain('<form method="post" action="/logout">');

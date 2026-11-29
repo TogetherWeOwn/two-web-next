@@ -819,6 +819,12 @@ for (const target of targets) {
       const body = await response.text();
       expect(scrubSecrets(body)).toEqual([]);
       expect(body).not.toContain("Member leaderboard");
+      const sparks = await api(target).get("/leaderboards/members?board=sparks", {
+        maxRedirects: 0,
+      });
+      expect(sparks.status()).toBe(302);
+      expect(sparks.headers()["location"]).toContain("/auth/discord");
+      expect(await sparks.text()).not.toContain("Rooms Sparked");
     });
 
     test("member board serves overall, relative, season and activity views privately", async () => {
@@ -900,6 +906,14 @@ for (const target of targets) {
           normalized.not.toContain(KIT_LABELED_VIEWER_CELLS);
         }
       }
+      const sparks = await api(target).get("/leaderboards/members?board=sparks", {
+        headers: { cookie },
+      });
+      expect(sparks.status()).toBe(200);
+      expect(sparks.headers()["cache-control"]).toBe("private, no-store");
+      const sparksHtml = await sparks.text();
+      expect(sparksHtml).toContain("<h1>Rooms Sparked</h1>");
+      expect(sparksHtml).not.toContain(QA_IDENTITIES["qa-member"]!.discordId);
     });
 
     test("member board data request carries no Discord IDs", async () => {
@@ -930,6 +944,7 @@ for (const target of targets) {
     test("bad season, scope and activity answer 400 before any board", async () => {
       const cookie = await memberCookie(target);
       for (const path of [
+        "/leaderboards/members?board=sparks&scope=relative",
         "/leaderboards/members?season=bogus",
         "/leaderboards/members?scope=friends",
         "/leaderboards/members?scope=bogus",

@@ -7,7 +7,7 @@ import type { Session } from "../env";
 import { utcPeriodShortcuts } from "../hotzones/season";
 import { Layout, SiteFooter, SiteHeader } from "../pages";
 import { canonicalUrl } from "../seo";
-import { boardCaption } from "./captions";
+import { boardCaption, SPARKS_BOARD_PATH } from "./captions";
 import type { BoardRow, MemberScope } from "./members";
 
 export type BoardQuery = { season: string; scope: MemberScope; activity: string | null };
@@ -26,24 +26,17 @@ export const MemberLeaderboardPage: FC<{
   session: Session;
   query: BoardQuery;
   rows: BoardRow[];
+  sparks?: boolean;
   /** False when no database is configured: the empty board is not "nobody ranked". */
   available: boolean;
-}> = ({ appUrl, session, query, rows, available }) => {
-  const path = boardPath(query);
-  const label = query.activity === null ? "every game" : query.activity;
-  const periods = utcPeriodShortcuts();
-  return (
-    <Layout
-      title="Member leaderboard — Together We Own"
-      canonical={canonicalUrl(appUrl, "/leaderboards/members")}
-      shareDescription="Members ranked by events attended."
-      robots="noindex, nofollow"
-      theme="schedule"
-    >
-      <SiteHeader session={session} active="leaderboard" loginReturnTo={path} />
-      <main class="events-page" id="main" tabindex={-1}>
-        <p class="strap">Members only</p>
-        <h1>Member leaderboard</h1>
+}> = ({ appUrl, session, query, rows, available, sparks = false }) => {
+  const title = sparks ? "Rooms Sparked" : "Member leaderboard";
+  const path = sparks ? SPARKS_BOARD_PATH : boardPath(query);
+  const eventControls = () => {
+    const label = query.activity === null ? "every game" : query.activity;
+    const periods = utcPeriodShortcuts();
+    return (
+      <>
         <p>
           Members ranked by events they answered going to, for season {query.season} and {label}.
           Members can opt out of leaderboards; see the <a href="/privacy">privacy policy</a>.
@@ -106,10 +99,47 @@ export const MemberLeaderboardPage: FC<{
             </button>
           </p>
         </form>
+      </>
+    );
+  };
+  return (
+    <Layout
+      title={`${title} — Together We Own`}
+      canonical={canonicalUrl(appUrl, "/leaderboards/members")}
+      shareDescription={
+        sparks
+          ? "Members ranked by the voice rooms they sparked."
+          : "Members ranked by events attended."
+      }
+      robots="noindex, nofollow"
+      theme="schedule"
+    >
+      <SiteHeader session={session} active="leaderboard" loginReturnTo={path} />
+      <main class="events-page" id="main" tabindex={-1}>
+        <p class="strap">Members only</p>
+        <h1>{title}</h1>
+        <nav class="schedule-views" aria-label="Member boards">
+          <a href="/leaderboards/members" aria-current={sparks ? undefined : "page"}>
+            Events
+          </a>
+          <a href={SPARKS_BOARD_PATH} aria-current={sparks ? "page" : undefined}>
+            Rooms Sparked
+          </a>
+        </nav>
+        {sparks ? (
+          <p>
+            Members ranked by how many open voice rooms they sparked, all time. Members can opt out
+            of leaderboards; see the <a href="/privacy">privacy policy</a>.
+          </p>
+        ) : (
+          eventControls()
+        )}
         {!available ? (
           <p role="status">Rankings are temporarily unavailable.</p>
         ) : rows.length === 0 ? (
-          query.scope === "relative" ? (
+          sparks ? (
+            <p role="status">Nobody is ranked for Rooms Sparked yet.</p>
+          ) : query.scope === "relative" ? (
             <p role="status">
               You are not ranked for this season and game yet. See the{" "}
               <a href={boardPath({ ...query, scope: "overall" })}>overall board</a>, or answer going
@@ -128,12 +158,12 @@ export const MemberLeaderboardPage: FC<{
           )
         ) : (
           <table class="member-board-table">
-            <caption>{boardCaption(query)}</caption>
+            <caption>{sparks ? "All-time Rooms Sparked rankings" : boardCaption(query)}</caption>
             <thead>
               <tr>
                 <th scope="col">Rank</th>
                 <th scope="col">Member</th>
-                <th scope="col">Going</th>
+                <th scope="col">{sparks ? "Rooms Sparked" : "Going"}</th>
               </tr>
             </thead>
             <tbody>

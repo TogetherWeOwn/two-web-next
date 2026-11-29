@@ -1,16 +1,21 @@
+import { drizzle } from "drizzle-orm/postgres-js";
+import type { Sql } from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
 import { boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { observeMemberReads } from "../src/db/member-reads";
+import { profiles } from "../src/db/schema";
 import {
   loadMembersBoardData,
   queueMembersBoardView,
   recordQueuedMembersBoardView,
 } from "../src/kit-members";
+import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
-import { MEMBER, seed, SUBJECT } from "./helpers/member-data";
+import { MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import { createWebV1Fixture } from "./helpers/web-v1-fixture";
 
 // Real-Postgres proof for the review finding on the first version of this
 // slice: the board-view INSERT must not run inside the member-read capture.
@@ -81,6 +86,70 @@ describe.skipIf(!process.env.DATABASE_URL)(
           subjectUserIds: [SUBJECT.userId],
         },
       ]);
+    });
+
+    it("ranks all-time Sparks after website opt-outs and membership checks without serializing IDs", async () => {
+      const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+      const erased = "100000000000000109";
+      try {
+        await bot.sql`
+          create table web_v1.voice_seeding_leaderboard (
+            season_id text, member_id text, rooms_sparked bigint
+          )
+        `;
+        await bot.sql`
+          insert into web_v1.voice_seeding_leaderboard values
+            ('all', ${MEMBER.userId}, 5), ('all', ${SUBJECT.userId}, 5),
+            ('all', ${MODERATOR.userId}, 20), ('all', ${OUTSIDER.userId}, 15),
+            ('all', ${erased}, 12), ('2026-Q4', ${MEMBER.userId}, 999)
+        `;
+        await fixture.db
+          .insert(profiles)
+          .values({ userId: MODERATOR.userId, leaderboardOptOut: true });
+        const web = observeMemberReads(fixture.db);
+        const board = observeMemberReads(
+          drizzle(bot.sql as unknown as Sql) as unknown as typeof web,
+        );
+        const response = await memberReadResponse(
+          { method: "GET", route: "/leaderboards/members" },
+          {
+            resource: "leaderboard",
+            action: "list",
+            route: "leaderboards.members",
+            viewer: MEMBER.userId,
+          },
+          (entry) => recordAccess(fixture.db, entry),
+          async () =>
+            Response.json(
+              await loadMembersBoardData({
+                env: { APP_URL: "https://next.example.test" } as never,
+                session: { status: "authenticated", userId: MEMBER.userId, member: true },
+                boardParam: "sparks",
+                seasonParam: null,
+                scopeParam: null,
+                activityParam: null,
+                setHeaders: () => {},
+                dbForFn: async () => web,
+                loadSparksRankingFn: () => readSparksRanking(web, board),
+              }),
+            ),
+        );
+        expect(response.status).toBe(200);
+        const body = await response.text();
+        expect(body).not.toMatch(/10000000000000010[1-49]|userId/);
+        expect(JSON.parse(body)).toMatchObject({
+          sparks: true,
+          rows: [
+            { rank: 1, username: SUBJECT.username, count: 5, isViewer: false },
+            { rank: 2, username: MEMBER.username, count: 5, isViewer: true },
+          ],
+        });
+        expect(await fixture.db.select().from(memberDataAccessLogs)).toMatchObject([
+          { subjectUserIds: [SUBJECT.userId, MODERATOR.userId, OUTSIDER.userId, erased] },
+        ]);
+      } finally {
+        await bot.dispose();
+      }
     });
   },
 );
