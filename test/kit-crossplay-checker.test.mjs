@@ -23,6 +23,7 @@ it("renders the Kit checker title, metadata, filters, and selected answer before
   );
   expect(head).toContain('name="twitter:card" content="summary_large_image"');
   expect(head).toContain('property="og:image" content="https://togetherweown.com/og-1200x630.png"');
+  expect(head).toContain('href="/tools/crossplay-checker.md"');
   expect(body).toContain('name="platforms"');
   expect(body).toContain("Yes · Crossplay (PS5 · Xbox · PC)");
   expect(body).toContain('"@type":"WebApplication"');

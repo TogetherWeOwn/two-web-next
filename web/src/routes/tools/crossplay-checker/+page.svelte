@@ -3,6 +3,7 @@ import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
 import {
   CROSSPLAY_JOIN,
+  CROSSPLAY_MARKDOWN,
   CROSSPLAY_PATH,
   CROSSPLAY_STYLESHEET,
   CROSSPLAY_TITLE,
@@ -15,6 +16,7 @@ let { data }: PageProps = $props();
 
 <svelte:head>
   <meta name="referrer" content="no-referrer" />
+  <link rel="alternate" type="text/markdown" title="Markdown version" href={CROSSPLAY_MARKDOWN} />
   <link rel="stylesheet" href={CROSSPLAY_STYLESHEET} />
 </svelte:head>
 
@@ -59,8 +61,8 @@ let { data }: PageProps = $props();
               <p><strong>Party pools</strong> · {game.partyPools}</p>
               {#if game.sizeAnswer}<p>{game.sizeAnswer}</p>{/if}
               {#if game.modeAnswer}<p>{game.modeAnswer}</p>{/if}
-              <p>{game.note}{#each game.sources as source (source.href)}
-                {" "}<a href={source.href}>{source.label}<span class="crossplay-sr-only"> for {game.title}</span></a>
+              <p>{game.note}{#each game.sources as source, index (source.href)}
+                {index === 0 ? " " : " · "}<a href={source.href}>{source.label}<span class="crossplay-sr-only"> for {game.title}</span></a>
               {/each}</p>
             </li>
           {/each}

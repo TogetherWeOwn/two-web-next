@@ -7,12 +7,14 @@
 // routes; `src/index.tsx` only calls it.
 import type { Context, Hono } from "hono";
 import { AlertRateLimit, alertRequestError } from "./alerts";
+import { CROSSPLAY_PATH, crossplayCache, crossplayResults } from "./crossplay";
 import type { Env } from "./env";
 import { InviteConfigError, inviteDestination, isInviteConfigUsable } from "./invite";
 import { safeNext } from "./join/service";
 import { About, Faq, Rules } from "./pages";
 import { faqLastReviewed } from "./faq-last-reviewed";
 import { rulesLastUpdated } from "./rules-last-updated";
+import { CrossplayChecker } from "./screens/crossplay-checker";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -53,6 +55,11 @@ export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
   app.get("/discord", vanityRedirects["/discord"]);
   app.get("/login", vanityRedirects["/login"]);
   app.get("/community", vanityRedirects["/community"]);
+  app.get(CROSSPLAY_PATH, (c) => {
+    const { searchParams } = new URL(c.req.url);
+    c.header("cache-control", crossplayCache(searchParams));
+    return c.html(<CrossplayChecker data={crossplayResults(searchParams)} />);
+  });
 
   // Static funnel leaf (ports two-web routes/funnel.php's `/about`): dependency-free,
   // no controller, no session, no database — it stays 200 during an app-DB outage. No cookies are
