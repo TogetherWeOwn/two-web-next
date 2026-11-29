@@ -287,7 +287,7 @@ test("missing or malformed revision metadata fails the expected-version check", 
     JSON.stringify({ ...healthy, revision: { version_id: "not-a-uuid", commit: null } }),
     JSON.stringify({
       ...healthy,
-      revision: { version_id: EXPECTED.toUpperCase().replace("ABC", "ABC"), commit: null },
+      revision: { version_id: EXPECTED.toUpperCase(), commit: null },
     }),
     JSON.stringify({ ...healthy, revision: { version_id: ` ${EXPECTED}`, commit: null } }),
     JSON.stringify({ ...healthy, revision: { commit: null } }),

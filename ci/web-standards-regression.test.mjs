@@ -51,13 +51,17 @@ globalThis.fetch = async (input) => {
   );
   const argv = ["--import", preload, script, "--origin", origin, "--format", "json"];
   // A real POSIX pipe with a delayed reader deterministically exercises stdout
-  // backpressure. Every argument is passed positionally, never shell-expanded.
+  // backpressure. Keep the fixed Bash program separate from the CLI arguments.
+  if (slowPipe) {
+    writeFileSync(join(cwd, "pipe-cli.sh"), '"$@" | (sleep 0.2; cat)\n');
+  }
   const result = slowPipe
-    ? spawnSync(
-        "bash",
-        ["-o", "pipefail", "-c", '"$@" | (sleep 0.2; cat)', "--", process.execPath, ...argv],
-        { cwd, encoding: "utf8", timeout: 15_000, maxBuffer: 4 * 1024 * 1024 },
-      )
+    ? spawnSync("bash", ["-o", "pipefail", "./pipe-cli.sh", process.execPath, ...argv], {
+        cwd,
+        encoding: "utf8",
+        timeout: 15_000,
+        maxBuffer: 4 * 1024 * 1024,
+      })
     : spawnSync(process.execPath, argv, {
         cwd,
         encoding: "utf8",
