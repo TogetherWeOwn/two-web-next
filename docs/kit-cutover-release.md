@@ -144,6 +144,17 @@ for each separate production operation. Approved PRs can keep merging to
    checks cover Ember, Admin, the legacy Auth redirect without following it,
    and both retired member directory paths. The watch requires a final
    measured zero-error result for the promoted version over the full window.
+6. Once Auth is live, select `cutover_mode: auth-refresh` for code refreshes.
+   Qualify the exact candidate with `cutover_profile: auth` and the shared
+   staging checks above. Set `cutover_undo_version` to the currently serving
+   Auth-on Kit UUID and `cutover_undo_digest` to that version's separately
+   approved manifest SHA-256. The candidate must be the serving commit or
+   descend from it. The protected job verifies the current allocation, route
+   bindings and canonical `1037` ledger, then verifies the uploaded Auth-on
+   bindings before sending it traffic. The Auth smoke and zero-error watch
+   apply to refreshes. Both privacy routes must agree on the live policy
+   before deployment. After promotion they must serve the candidate's
+   published version, which must be at least the previously served version.
 
 The protected workflow moves traffic through 5%, 50% and 100%, checking
 health and renderer ownership. Confirm the promoted UUID and commit in
@@ -167,6 +178,9 @@ Kit UUID and verify it with `SMOKE_EXPECT_CUTOVER_RENDERER=auth-undo` and
 `--expected-version-id` using the approved smoke checker. Verify the restored
 UUID and commit, database readiness, and fallback renderer ownership. The
 Auth undo returns Auth to Hono while keeping Ember pages and Admin on Kit.
+For an Auth refresh rollback, set `version_id` to the recorded Auth-on Kit
+UUID. Verify it with `SMOKE_EXPECT_CUTOVER_RENDERER=auth`, confirm the privacy
+version that served before the refresh, and retain the rollback result.
 
 ## Optional offline Ember input readback
 

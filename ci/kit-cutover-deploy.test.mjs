@@ -20,8 +20,10 @@ import {
   undoMessage,
   uploadCutover,
   verifyAuthVersion,
+  verifyCutoverUndo,
   verifyEmberUndoVersion,
   verifyOperatorDenial,
+  verifyPrivacyPolicy,
   verifyProducer,
   verifyUndoVersion,
 } from "./kit-cutover-deploy.mjs";
@@ -462,6 +464,126 @@ test("Auth verifies exact production Kit versions and preserves Ember and Admin"
     verifyAuthVersion(observed(bindings.filter((b) => b.name !== "KIT_ROUTE_AUTH")), spec),
   );
   assert.throws(() => verifyAuthVersion(observed(bindings), { ...spec, digest }));
+});
+
+test("Auth refresh requires protected selection and an Auth-on undo and upload", async (t) => {
+  const env = {
+    CUTOVER_MODE: "auth-refresh",
+    CUTOVER_PIN: `21:3:${digest}`,
+    CUTOVER_UNDO_VERSION: kit,
+    CUTOVER_UNDO_DIGEST: undoDigest,
+    INPUT_SHA: sourceSha,
+    DEPLOY_SHA: sourceSha,
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    PRODUCTION_AUTO_PROMOTE_DISABLED: "true",
+    GITHUB_RUN_ID: "99",
+    GITHUB_RUN_ATTEMPT: "1",
+  };
+  const pin = selection(env);
+  assert.deepEqual(pin, { ...identity, mode: "auth-refresh", undo: kit, undoDigest });
+  for (const change of [
+    { INPUT_SHA: "" },
+    { GITHUB_EVENT_NAME: "schedule" },
+    { GITHUB_REF: "refs/heads/topic" },
+    { CUTOVER_UNDO_DIGEST: "" },
+    { CUTOVER_UNDO_VERSION: "" },
+    { PRODUCTION_AUTO_PROMOTE_DISABLED: "false" },
+    { MIGRATIONS_APPLIED: "true" },
+  ]) {
+    assert.throws(() => selection({ ...env, ...change }));
+  }
+
+  const version = (id, digest, auth) => ({
+    ...emberUndoVersion,
+    id,
+    annotations: {
+      "workers/tag": `${sourceSha}-99-1`,
+      "workers/message": `two-web-cutover-kit:${digest}`,
+    },
+    resources: {
+      bindings: Object.entries({
+        APP_URL: "https://togetherweown.com",
+        KIT_ROUTE_EMBER_PAGES: "true",
+        KIT_ROUTE_ADMIN: "true",
+        KIT_ROUTE_AUTH: auth,
+      }).map(([name, text]) => ({ name, text, type: "plain_text" })),
+    },
+  });
+  verifyCutoverUndo(version(kit, undoDigest, "true"), pin, sourceSha);
+  assert.throws(() => verifyCutoverUndo(version(kit, undoDigest, "false"), pin, sourceSha));
+  assert.throws(() => verifyCutoverUndo(version(kit, digest, "true"), pin, sourceSha));
+  assert.throws(() => verifyCutoverUndo(version(hono, undoDigest, "true"), pin, sourceSha));
+
+  const scratch = await mkdtemp(join(tmpdir(), "auth-refresh-upload-"));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  env.GITHUB_OUTPUT = join(scratch, "step-output");
+  const dir = join(scratch, "kit");
+  await mkdir(dir);
+  const inputs = { root: { env: { production: {} } }, kit: { vars: {} } };
+  const upload = (_profile, _dir, config) => {
+    assert.deepEqual(config, productionUploadConfig("kit", inputs, "auth"));
+    return hono;
+  };
+  await assert.rejects(
+    uploadCutover(scratch, "kit", pin, inputs, env, upload, () => version(hono, digest, "false")),
+    /unexpected Auth rollout flag/,
+  );
+  await assert.rejects(readFile(env.GITHUB_OUTPUT), { code: "ENOENT" });
+  await rm(join(dir, "wrangler.json"));
+  await uploadCutover(scratch, "kit", pin, inputs, env, upload, (id) => {
+    assert.equal(id, hono);
+    return version(hono, digest, "true");
+  });
+  assert.equal(await readFile(env.GITHUB_OUTPUT, "utf8"), `version_id=${hono}\n`);
+});
+
+test("Auth refresh checks both current privacy policy representations", async () => {
+  const origin = "https://togetherweown.com";
+  function fixture(markdownVersion, htmlVersion = 9, markdownStatus = 200) {
+    return async (url, options) => {
+      assert.equal(url.origin, origin);
+      assert.equal(options.redirect, "manual");
+      if (url.pathname === "/privacy") {
+        return new Response(`<p>Version ${htmlVersion}, current policy</p>`, {
+          headers: { "content-type": "text/html; charset=UTF-8" },
+        });
+      }
+      assert.equal(url.pathname, "/privacy.md");
+      return new Response(`# Privacy policy\n\nVersion ${markdownVersion}\n`, {
+        status: markdownStatus,
+        headers: { "content-type": "text/markdown; charset=utf-8" },
+      });
+    };
+  }
+  assert.equal(await verifyPrivacyPolicy(origin, undefined, fixture(9)), 9);
+  assert.equal(await verifyPrivacyPolicy(origin, 10, fixture(10, 10)), 10);
+  await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(8, 8)), /unexpected privacy/);
+  await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(10)), /versions disagree/);
+  await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(9, 9, 302)), /did not return 200/);
+});
+
+test("protected workflow sends Auth refresh through Auth smoke, watch and forward ancestry", () => {
+  const workflow = parse(
+    readFileSync(new URL("../.github/workflows/deploy-production.yml", import.meta.url), "utf8"),
+  );
+  const { jobs } = workflow;
+  assert.ok(workflow.on.workflow_dispatch.inputs.cutover_mode.options.includes("auth-refresh"));
+  const deploy = jobs["deploy-production"];
+  const watch = jobs["post-deploy-watch"].steps.find((step) => step.env?.WATCH_REQUIRE_ZERO_ERRORS);
+  const ancestry = jobs.preflight.steps.find(
+    (step) => step.env?.LIVE_SHA === "${{ steps.rollback-target.outputs.commit }}",
+  );
+  assert.match(deploy.env.KIT_AUTH_ON, /\["auth","auth-refresh"\]/);
+  assert.match(watch.env.WATCH_REQUIRE_ZERO_ERRORS, /\["auth","auth-refresh"\]/);
+  assert.equal(
+    ancestry.env.INPUT_SHA,
+    "${{ steps.cutover.outputs.mode != 'auth-refresh' && inputs.sha || '' }}",
+  );
+  for (const id of ["gradual", "verify"]) {
+    const { env } = deploy.steps.find((step) => step.id === id);
+    assert.match(env.SMOKE_EXPECT_CUTOVER_RENDERER, /env\.KIT_AUTH_ON == 'true' && 'auth'/);
+  }
 });
 
 test("admin rollback admits only the recorded production Ember version with admin off", () => {

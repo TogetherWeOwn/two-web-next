@@ -20,20 +20,21 @@ import { fetchRouteEvidenceProducer } from "./route-evidence-jobs.mjs";
 export const STAGING_WORKFLOW = ".github/workflows/xfs-qualification.yml";
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const tagSuffix = /^[1-9]\d{0,14}-[1-9]\d{0,14}$/;
+const authModes = ["auth", "auth-refresh"];
 
 export function selection(env) {
   const mode = env.CUTOVER_MODE || "ordinary";
   const pin = env.CUTOVER_PIN || "";
   const undo = env.CUTOVER_UNDO_VERSION || "";
   const undoDigest = env.CUTOVER_UNDO_DIGEST || "";
-  if (mode === "admin" || mode === "auth")
+  if (mode === "admin" || authModes.includes(mode))
     assert.match(undoDigest, /^[a-f0-9]{64}$/, "invalid Kit undo digest");
-  else assert.equal(undoDigest, "", "Kit undo digest requires admin or auth mode");
+  else assert.equal(undoDigest, "", "Kit undo digest requires admin, auth or auth-refresh mode");
   if (mode === "ordinary") {
     assert.ok(!pin && !undo, "cutover inputs require an explicit cutover mode");
     return { mode };
   }
-  assert.ok(["kit", "ember", "hono", "admin", "auth"].includes(mode), "unknown cutover mode");
+  assert.ok(["kit", "ember", "hono", "admin", ...authModes].includes(mode), "unknown cutover mode");
   assert.equal(env.GITHUB_EVENT_NAME, "workflow_dispatch");
   assert.equal(env.GITHUB_REF, "refs/heads/main");
   assert.match(env.INPUT_SHA ?? "", /^[a-f0-9]{40}$/);
@@ -142,6 +143,18 @@ export function verifyAuthVersion(version, { id, commit, digest, auth }) {
   }
 }
 
+export function verifyCutoverUndo(version, pin, commit) {
+  if (authModes.includes(pin.mode)) {
+    verifyAuthVersion(version, {
+      id: pin.undo,
+      commit,
+      digest: pin.undoDigest,
+      auth: pin.mode === "auth-refresh",
+    });
+  } else if (pin.mode === "admin") verifyEmberUndoVersion(version, pin, commit);
+  else verifyUndoVersion(version, pin);
+}
+
 function productionVersion(id) {
   return JSON.parse(
     wrangler("hono", ["versions", "view", id, "--name", "two-web-next-production", "--json"]),
@@ -163,7 +176,7 @@ async function main() {
   assert.ok(pin.mode !== "ordinary", "cutover command requires an explicit selection");
   const inputs = await sourceInputs();
   const prefixes = ledgerPrefixes(inputs.journal);
-  const needs1037 = pin.mode === "admin" || pin.mode === "auth";
+  const needs1037 = pin.mode === "admin" || authModes.includes(pin.mode);
   if (command === "live") {
     const version = process.env.PROMOTED_VERSION_ID;
     assertRollbackVersionId(version);
@@ -175,6 +188,10 @@ async function main() {
     const state = needs1037 ? "1037" : undefined;
     await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
     if (needs1037) await verifyOperatorDenial(PRODUCTION_ORIGIN);
+    if (pin.mode === "auth-refresh") {
+      await verifyPrivacyPolicy(PRODUCTION_ORIGIN, await sourcePolicyVersion());
+      await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
+    }
     return;
   }
   const version = process.env.ROLLBACK_VERSION_ID;
@@ -195,21 +212,20 @@ async function main() {
   if (needs1037) assert.equal(state, "1037", `${pin.mode} requires the post-cutover ledger`);
   console.info(`Readiness verified at the canonical ${state} ledger`);
   if (profile === "kit") {
-    const rollback = productionVersion(pin.undo);
-    if (pin.mode === "auth") {
-      verifyAuthVersion(rollback, {
-        id: pin.undo,
-        commit: expected.commit,
-        digest: pin.undoDigest,
-        auth: false,
-      });
-    } else if (pin.mode === "admin") verifyEmberUndoVersion(rollback, pin, expected.commit);
-    else verifyUndoVersion(rollback, pin);
+    verifyCutoverUndo(productionVersion(pin.undo), pin, expected.commit);
   }
   if (command === "prepare") {
     const stat = await lstat(proofPath);
     assert.ok(stat.isFile() && stat.size <= 16 * 1024, "invalid staging proof");
     verifyStagingProof(JSON.parse(await readFile(proofPath, "utf8")), pin);
+    if (pin.mode === "auth-refresh") {
+      const live = await verifyPrivacyPolicy(PRODUCTION_ORIGIN);
+      assert.ok(
+        (await sourcePolicyVersion()) >= live,
+        "Auth refresh would downgrade privacy policy",
+      );
+      await readReady(PRODUCTION_ORIGIN, prefixes, { ...expected, state: "1037" });
+    }
     return;
   }
   assert.equal(command, "upload");
@@ -217,10 +233,22 @@ async function main() {
   console.info(`Uploaded staged ${pin.mode} version ${uploaded}, manifest ${pin.digest}`);
 }
 
-export async function uploadCutover(dir, profile, pin, inputs, env, upload = uploadVersion) {
+export async function uploadCutover(
+  dir,
+  profile,
+  pin,
+  inputs,
+  env,
+  upload = uploadVersion,
+  viewVersion = productionVersion,
+) {
   const { GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt } = env;
   assert.match(`${runId}-${attempt}`, tagSuffix, "invalid deployment attempt");
-  const mode = ["ember", "admin", "auth"].includes(pin.mode) ? pin.mode : "all-off";
+  const mode = authModes.includes(pin.mode)
+    ? "auth"
+    : ["ember", "admin"].includes(pin.mode)
+      ? pin.mode
+      : "all-off";
   const config = productionUploadConfig(profile, inputs, mode);
   const directory = join(dir, profile);
   await writeFile(join(directory, "wrangler.json"), JSON.stringify(config), { flag: "wx" });
@@ -229,7 +257,7 @@ export async function uploadCutover(dir, profile, pin, inputs, env, upload = upl
     output: env.WRANGLER_OUTPUT_FILE_PATH,
   });
   if (mode === "auth") {
-    verifyAuthVersion(productionVersion(uploaded), {
+    verifyAuthVersion(viewVersion(uploaded), {
       id: uploaded,
       commit: pin.sourceSha,
       digest: pin.digest,
@@ -238,6 +266,49 @@ export async function uploadCutover(dir, profile, pin, inputs, env, upload = upl
   }
   await appendFile(env.GITHUB_OUTPUT, `version_id=${uploaded}\n`);
   return uploaded;
+}
+
+async function sourcePolicyVersion() {
+  const source = await readFile("src/privacy.ts", "utf8");
+  const version = /^export const POLICY_VERSION = ([1-9]\d{0,5});$/m.exec(source)?.[1];
+  assert.ok(version, "candidate lacks a published privacy policy version");
+  return Number(version);
+}
+
+export async function verifyPrivacyPolicy(origin, expected, fetchImpl = fetch) {
+  const versions = await Promise.all(
+    [
+      ["/privacy", "text/html", />Version ([1-9]\d{0,5}), current policy\s*</g],
+      ["/privacy.md", "text/markdown", /^Version ([1-9]\d{0,5})\r?$/gm],
+    ].map(async ([path, type, pattern]) => {
+      const response = await fetchImpl(new URL(path, origin), {
+        redirect: "manual",
+        signal: AbortSignal.timeout(10_000),
+      });
+      assert.equal(response.status, 200, `${path} did not return 200`);
+      assert.equal(
+        response.headers.get("content-type")?.split(";", 1)[0],
+        type,
+        `${path} media type`,
+      );
+      assert.ok(response.body, `${path} response has no body`);
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      let body = "";
+      let bytes = 0;
+      for await (const chunk of response.body) {
+        bytes += chunk.byteLength;
+        assert.ok(bytes <= 256 * 1024, `${path} response exceeds 256 KiB`);
+        body += decoder.decode(chunk, { stream: true });
+      }
+      const matches = [...(body + decoder.decode()).matchAll(pattern)];
+      assert.equal(matches.length, 1, `${path} must report one published privacy policy version`);
+      return Number(matches[0][1]);
+    }),
+  );
+  assert.equal(versions[0], versions[1], "privacy policy versions disagree");
+  if (expected !== undefined)
+    assert.equal(versions[0], expected, "unexpected privacy policy version");
+  return versions[0];
 }
 
 export async function verifyOperatorDenial(origin, fetchImpl = fetch) {
