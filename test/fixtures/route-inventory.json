@@ -81,6 +81,11 @@
   },
   {
     "method": "GET",
+    "path": "/admin/affiliate-programs",
+    "auth": "moderator"
+  },
+  {
+    "method": "GET",
     "path": "/admin/events",
     "auth": "moderator"
   },

@@ -15,9 +15,9 @@ export const WRONG_QA_TOKEN = "parity-wrong-qa-token-same-length-as-the-real-one
 export const SESSION_COOKIE = "__Host-two_session";
 const FAR_FUTURE = "2099-12-31T00:00:00Z";
 const LONG_PAST = "2020-01-02T00:00:00Z";
-// Feeds publish updated_at (iCal DTSTAMP and SEQUENCE, RSS lastBuildDate,
-// sitemap lastmod), so a column default of now() would change the goldens on
-// every recording day. Pinned before the harness epoch.
+// Feeds and affiliate settings publish updated_at, so a column default of
+// now() would change the goldens on every recording day. Pinned before the
+// harness epoch.
 const SEEDED_AT = "2026-06-01T00:00:00Z";
 
 /** Minted bearer shape (`two_` + 43 base64url characters). */
@@ -107,6 +107,7 @@ export async function seedTemplate(sql) {
   await sql`
     insert into profiles (user_id, bio, games, timezone, created_at, updated_at)
     values (${MEMBER_ID}, 'Route-parity fixture', ${sql.json(["Valheim"])}, 'UTC', ${SEEDED_AT}, ${SEEDED_AT})`;
+  await sql`update store_affiliate_configs set updated_at = ${SEEDED_AT}`;
   await insertSessions(sql);
   await snapshotSeed(sql);
 }

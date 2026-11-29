@@ -32,7 +32,7 @@
 // the guard flushes before releasing buffered HTML (M5). Writes leave the
 // audit trail in the store (M7) and dispatch write-back where due (M3).
 
-import { eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { createMiddleware } from "hono/factory";
 import type { Db } from "../db";
 import { storeAffiliateConfigs as stores } from "../db/catalog-schema";
@@ -57,7 +57,12 @@ import {
 import { opsOverridesHandler, opsOverridesMethodRefused } from "./ops-overrides";
 import { dbFor, type EnvWithAdminDb } from "./db";
 import { audit, boundModeratorWrite, dirty } from "./store-shared";
-import { bufferedMemberHtml, bufferedMemberText } from "../member-reads";
+import {
+  bufferedMemberHtml,
+  bufferedMemberJson,
+  bufferedMemberText,
+  nonSensitiveRead,
+} from "../member-reads";
 import { badRequest, prefersHtmlError, varyAccept } from "../errors";
 import { EVENT_PAGE_SIZE, parseEventListQuery } from "./event-list";
 import { eventEditUrl } from "./event-edit-url";
@@ -1173,6 +1178,19 @@ function updateProgram(db: Db, store: DealStore, patch: Patch, actorId: string) 
 }
 
 function mountDealProgramRoutes(admin: Hono<Vars>) {
+  admin.get("/affiliate-programs", async (c) => {
+    c.set("access", {
+      resource: "store_affiliate_configs",
+      action: "list",
+      route: "admin.affiliate-programs.index",
+    });
+    const db = await dbFor(c);
+    if (!db) return bufferedMemberJson(c, { error: "unavailable" }, 503);
+    const programs = await nonSensitiveRead("affiliate-programs", () =>
+      db.select().from(stores).orderBy(asc(stores.storeKey)).limit(20),
+    );
+    return bufferedMemberJson(c, { programs });
+  });
   admin.patch(
     "/affiliate-programs/:store",
     requestBodyLimit("action"),
