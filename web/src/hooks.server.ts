@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { kitQueueRedispatchFamily } from "../../src/admin/kit-queue-redispatch";
 import { KIT_SOURCE_EVIDENCE_ROUTES } from "../../src/admin/kit-source-evidence-route";
 import { refuseSourceEvidenceOrigin } from "../../src/admin/source-evidence";
+import { CROSSPLAY_PATH } from "../../src/crossplay";
 import { renderNotFoundDocument } from "../../src/error-pages";
 import { recordBoardView, recordQueuedBoardView } from "../../src/hotzones/board-log";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "../../src/hotzones/kit-signal-route";
@@ -12,6 +13,7 @@ import { prepareKitHomePanels } from "../../src/kit-home-panels";
 import { KIT_SECURITY_TXT_ROUTE } from "../../src/kit-security-txt-route";
 import { KIT_SEO_ROUTES } from "../../src/kit-seo-routes";
 import { KIT_STATIC_TEXT_ROUTES } from "../../src/static-public";
+import { CROSSPLAY_ORIGIN } from "../../src/seo";
 import { kitAccessSink } from "../../src/kit-access-sink";
 import { preserveHonoDataResponse } from "../../src/kit-worker-facade";
 import { cachedNotFoundSuggestions } from "../../src/not-found-suggestions";
@@ -91,6 +93,11 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     // dispatcher returns the controller's native HTTP response in its place.
     admin: { env, completeForm: () => redirect(303, "/admin") },
     apiFamilies: [
+      {
+        // The all-off production candidate must still route the document to Hono.
+        flag: env.APP_URL === CROSSPLAY_ORIGIN ? env.KIT_ROUTE_STATIC : "true",
+        routes: [{ method: "GET", path: CROSSPLAY_PATH, enabled: true, reads: "public" }],
+      },
       {
         flag: env.KIT_ROUTE_AUTH,
         routes: kitAuthRoutes(env.APP_URL),
