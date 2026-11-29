@@ -2,7 +2,11 @@
   "schema": 1,
   "status": "planning-only",
   "live": false,
-  "completion": { "apiSlices": [], "sources": [], "api10": false },
+  "completion": {
+    "apiSlices": [],
+    "sources": [],
+    "api10": false
+  },
   "note": "Proposed Kit targets for a source-preparation snapshot; target files do not establish traffic ownership. Middleware and method fallbacks are classified separately.",
   "rows": [
     {
@@ -1166,6 +1170,36 @@
       "family": null,
       "source": "docs/url-freeze.md#current-mounted-registration-inventory",
       "owner": "Software Engineer 1",
+      "hono405": false,
+      "etag": true,
+      "pageAndEndpoint": false,
+      "multiSegmentParam": false
+    },
+    {
+      "method": "GET",
+      "path": "/tools/timezone-planner",
+      "auth": "public",
+      "kind": "endpoint",
+      "scope": "page-cutover",
+      "target": "web/src/routes/tools/timezone-planner/+page.svelte",
+      "slice": null,
+      "family": null,
+      "source": "src/timezone-planner-page.tsx",
+      "owner": "Software Engineer 1",
+      "hono405": false,
+      "etag": false,
+      "pageAndEndpoint": false,
+      "multiSegmentParam": false
+    },
+    {
+      "method": "GET",
+      "path": "/tools/timezone-planner.md",
+      "auth": "public",
+      "kind": "endpoint",
+      "scope": "api",
+      "target": "web/src/routes/tools/timezone-planner.md/+server.ts",
+      "slice": "API-3",
+      "family": "ops",
       "hono405": false,
       "etag": true,
       "pageAndEndpoint": false,

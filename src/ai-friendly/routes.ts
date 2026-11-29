@@ -15,6 +15,7 @@ import { publicReadGuard } from "../events/routes-shared";
 import { isDatabaseUnavailable } from "../db/errors";
 import { mdOk, staticMarkdown } from "../static-public";
 import { CROSSPLAY_MARKDOWN } from "../crossplay";
+import { PLANNER_MARKDOWN } from "../timezone-planner";
 import { EVENT_MARKDOWN_PATH, EVENTS_MARKDOWN_PATH } from "./kit-event-markdown-routes";
 import {
   FEED_MD_CACHE,
@@ -109,6 +110,7 @@ export function registerAiFriendlyRoutes(app: App): void {
   app.get("/privacy.md", staticMarkdown["/privacy.md"]);
   app.get("/join.md", staticMarkdown["/join.md"]);
   app.get(CROSSPLAY_MARKDOWN, (c) => mdOk(c, mdCrossplay(), STATIC_MD_CACHE));
+  app.get(PLANNER_MARKDOWN, staticMarkdown[PLANNER_MARKDOWN]);
 
   app.get(EVENTS_MARKDOWN_PATH, eventMarkdownHandlers.collection);
 

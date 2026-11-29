@@ -11,7 +11,7 @@ let {
   testid,
   json,
 }: {
-  testid: "catalog-jsonld" | "event-jsonld" | "site-jsonld" | "crossplay-jsonld";
+  testid: "catalog-jsonld" | "event-jsonld" | "site-jsonld" | "crossplay-jsonld" | "planner-jsonld";
   json: string;
 } = $props();
 const tag = $derived(

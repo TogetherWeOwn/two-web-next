@@ -15,6 +15,8 @@ import { About, Faq, Rules } from "./pages";
 import { faqLastReviewed } from "./faq-last-reviewed";
 import { rulesLastUpdated } from "./rules-last-updated";
 import { CrossplayChecker } from "./screens/crossplay-checker";
+import { PLANNER_CACHE, PLANNER_PATH, planSquad } from "./timezone-planner";
+import { TimezonePlannerPage } from "./timezone-planner-page";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -59,6 +61,11 @@ export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
     const { searchParams } = new URL(c.req.url);
     c.header("cache-control", crossplayCache(searchParams));
     return c.html(<CrossplayChecker data={crossplayResults(searchParams)} />);
+  });
+
+  app.get(PLANNER_PATH, (c) => {
+    c.header("cache-control", PLANNER_CACHE);
+    return c.html(<TimezonePlannerPage plan={planSquad(new URL(c.req.url).searchParams)} />);
   });
 
   // Static funnel leaf (ports two-web routes/funnel.php's `/about`): dependency-free,

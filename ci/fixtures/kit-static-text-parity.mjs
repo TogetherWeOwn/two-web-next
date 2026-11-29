@@ -80,6 +80,7 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/rules.md", "1 September 2026"],
     ["/privacy.md", "Version 11"],
     ["/join.md", invite],
+    ["/tools/timezone-planner.md", "20:00 UTC · 3:00 PM EST"],
   ];
   for (const [path, phrase] of text) {
     const { body, headers } = await pair(path, 200, { headers: { accept: "text/html" } });

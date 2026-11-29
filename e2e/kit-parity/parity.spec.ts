@@ -4488,3 +4488,32 @@ test("crossplay Markdown is available through the Kit origin and Hono serves the
     "No · PS5 + Xbox Series X|S",
   );
 });
+
+test("Kit SSR timezone planner preserves a shared start and enhances it under CSP", async ({
+  page,
+}) => {
+  const url = `${KIT_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=us-east&at=1799524800`;
+  const response = await page.goto(url);
+  expect(response?.status()).toBe(200);
+  expect(await response?.headerValue("x-two-renderer")).toBe("kit");
+  expect(await response?.headerValue("set-cookie")).toBeNull();
+  expect(await response?.headerValue("content-security-policy")).toContain("script-src 'self'");
+  const html = await response?.text();
+  expect(html).toContain('href="https://togetherweown.com/tools/timezone-planner"');
+  expect(html).toContain('"@type":"WebApplication"');
+  expect(html).toContain("Sat, 3:00 PM EST");
+  await expect(page.getByRole("button", { name: "Copy short time" })).toBeVisible();
+  await page.getByLabel("Player 2").selectOption("uk");
+  await expect(page.getByText("No shared evening on this date.", { exact: false })).toBeVisible();
+  await expect(page).toHaveURL(/region=uk/);
+  for (const [width, height] of [
+    [1280, 800],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await test.info().attach(`kit-review-timezone-planner-${width}`, {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+  }
+});

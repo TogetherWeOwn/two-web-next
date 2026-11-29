@@ -391,6 +391,16 @@
   },
   {
     "method": "GET",
+    "path": "/tools/timezone-planner",
+    "auth": "public"
+  },
+  {
+    "method": "GET",
+    "path": "/tools/timezone-planner.md",
+    "auth": "public"
+  },
+  {
+    "method": "GET",
     "path": "/up",
     "auth": "public"
   },
