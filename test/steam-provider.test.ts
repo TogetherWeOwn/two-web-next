@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   fetchSteamLibrary,
   parseSteamCallback,
@@ -86,5 +86,21 @@ describe("Steam provider", () => {
         async () => new Response("x".repeat(4_194_305)),
       ),
     ).toEqual({ kind: "unavailable" });
+  });
+
+  it("refuses a redirect with a valid library payload without following it", async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json(
+        { response: { game_count: 0 } },
+        { status: 307, headers: { location: "https://elsewhere.example.test/" } },
+      ),
+    );
+    expect(await fetchSteamLibrary(steamId, "fixture-key", fetcher)).toEqual({
+      kind: "unavailable",
+    });
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("https://api.steampowered.com/"),
+      expect.objectContaining({ redirect: "manual" }),
+    );
   });
 });

@@ -89,7 +89,7 @@ async function steamText(
 ): Promise<string | null> {
   const signal = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
   try {
-    const response = await fetcher(url, { ...options, redirect: "error", signal });
+    const response = await fetcher(url, { ...options, redirect: "manual", signal });
     if (!response.ok || !response.body || Number(response.headers.get("content-length")) > cap) {
       void response.body?.cancel().catch(() => undefined);
       return null;
