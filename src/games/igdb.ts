@@ -3,24 +3,21 @@ import { z } from "zod";
 export const IGDB_BATCH_SIZE = 500;
 const FETCH_TIMEOUT_MS = 5_000;
 const gameId = z.number().int().min(1).max(2_147_483_647);
-const names = z.array(z.object({ name: z.string().min(1).max(200) })).max(100);
+const pgText = z
+  .string()
+  .refine((value) => !value.includes("\0") && !/[\uD800-\uDFFF]/u.test(value));
+const names = z.array(z.object({ name: pgText.min(1).max(200) })).max(100);
+const recordId = z.object({ id: gameId });
+const metadata = z.object({
+  name: pgText.trim().min(1).max(500),
+  summary: pgText.max(25_000).optional(),
+  cover: z.object({ image_id: z.string().regex(/^[a-z0-9]{1,32}$/) }).optional(),
+  platforms: names.optional(),
+  genres: names.optional(),
+  first_release_date: z.number().int().min(-62_135_596_800).max(253_402_300_799).optional(),
+});
 const upstreamGames = z.tuple([
-  z.object({
-    name: z.literal("catalog"),
-    result: z
-      .array(
-        z.object({
-          id: gameId,
-          name: z.string().trim().min(1).max(500),
-          summary: z.string().max(25_000).optional(),
-          cover: z.object({ image_id: z.string().regex(/^[a-z0-9]{1,32}$/) }).optional(),
-          platforms: names.optional(),
-          genres: names.optional(),
-          first_release_date: z.number().int().min(-62_135_596_800).max(253_402_300_799).optional(),
-        }),
-      )
-      .max(IGDB_BATCH_SIZE),
-  }),
+  z.object({ name: z.literal("catalog"), result: z.array(z.unknown()).max(IGDB_BATCH_SIZE) }),
 ]);
 const appToken = z.object({
   access_token: z.string().regex(/^[a-zA-Z0-9._~-]{1,512}$/),
@@ -104,28 +101,31 @@ export function createIgdbClient(
     if (response.status === 429) return { retryAfter: response.headers.get("retry-after") };
     if (response.status === 401) token = undefined;
     if (!response.ok) throw new Error(`IGDB multiquery failed (${response.status})`);
-
     const parsed = upstreamGames.safeParse(await json(response));
     if (!parsed.success) throw new Error("Invalid IGDB multiquery response");
     const remaining = new Set(ids);
-    return {
-      games: parsed.data[0].result.map((game) => {
-        if (!remaining.delete(game.id)) throw new Error("Unexpected IGDB game identifier");
-        return {
-          igdb_id: game.id,
-          name: game.name,
-          summary: game.summary ?? null,
-          cover_url: game.cover
-            ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.cover.image_id}.jpg`
-            : null,
-          platforms: game.platforms?.map(({ name }) => name) ?? [],
-          genres: game.genres?.map(({ name }) => name) ?? [],
-          release_date:
-            game.first_release_date === undefined
-              ? null
-              : new Date(game.first_release_date * 1_000).toISOString().slice(0, 10),
-        };
-      }),
-    };
+    const games: IgdbGame[] = [];
+    for (const row of parsed.data[0].result) {
+      const id = recordId.safeParse(row);
+      if (!id.success) continue;
+      if (!remaining.delete(id.data.id)) throw new Error("Unexpected IGDB game identifier");
+      const { data: game } = metadata.safeParse(row);
+      if (!game) continue;
+      games.push({
+        igdb_id: id.data.id,
+        name: game.name,
+        summary: game.summary ?? null,
+        cover_url: game.cover
+          ? `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.cover.image_id}.jpg`
+          : null,
+        platforms: game.platforms?.map(({ name }) => name) ?? [],
+        genres: game.genres?.map(({ name }) => name) ?? [],
+        release_date:
+          game.first_release_date === undefined
+            ? null
+            : new Date(game.first_release_date * 1_000).toISOString().slice(0, 10),
+      });
+    }
+    return { games };
   };
 }

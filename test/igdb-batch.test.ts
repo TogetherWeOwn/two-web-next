@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { createIgdbClient, IGDB_BATCH_SIZE } from "../src/games/igdb";
-import { cachedGame, upstreamGame } from "./fixtures/igdb";
+import { cachedGame, upstreamResponse } from "./fixtures/igdb";
 
 describe("IGDB multiquery", () => {
-  it("posts up to 500 numeric IDs and returns normalized metadata or a 429 retry hint", async () => {
+  it("posts up to 500 IDs, retains healthy metadata and honors both endpoints’ 429s", async () => {
     const limited = () => new Response(null, { status: 429, headers: { "Retry-After": "80" } });
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(limited())
       .mockResolvedValueOnce(Response.json({ access_token: "fixture", expires_in: 1_000 }))
-      .mockResolvedValueOnce(Response.json([{ name: "catalog", result: [upstreamGame] }]))
+      .mockResolvedValueOnce(Response.json(upstreamResponse))
       .mockResolvedValueOnce(limited());
     const games = createIgdbClient("client", "fixture", fetcher);
     const ids = Array.from({ length: IGDB_BATCH_SIZE }, (_, index) => index + 1);
