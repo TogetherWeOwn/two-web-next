@@ -4,14 +4,10 @@ import { Context, Hono } from "hono";
 import { registerLogoutRoutes, registerQaAuthRoute } from "../../../../src/auth/routes";
 import type { Env } from "../../../../src/env";
 import { internalErrorHandler, notFoundHandler } from "../../../../src/error-responses";
-import { freezeBanner } from "../../../../src/freeze-banner";
 import { safeRequestId } from "../../../../src/http/request-log";
 import { authHooks } from "../../../../src/auth/session-hooks";
-import { registerJoinCallbackRoutes } from "../../../../src/join/route-callback";
 import { STAGING_APP_URL } from "../../../../src/qa";
-import { renderJoinRecovery } from "../../../../src/recovery-hono";
 import { crossOriginRefusal } from "../../../../src/same-origin";
-import { expiredWriteBanner } from "../../../../src/write-recovery";
 
 const KIT_AUTH_ROUTES = [
   { method: "GET", path: "/auth/status" },
@@ -50,8 +46,6 @@ auth.use("*", async (c, next) => {
 auth.onError((err, c) => internalErrorHandler(err, c));
 auth.notFound(notFoundHandler);
 registerLogoutRoutes(auth, authHooks);
-auth.use("/join/callback", expiredWriteBanner, freezeBanner);
-registerJoinCallbackRoutes(auth, authHooks, renderJoinRecovery);
 registerQaAuthRoute(auth, authHooks);
 
 function requestContext(requestId?: string) {

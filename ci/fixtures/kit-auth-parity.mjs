@@ -390,7 +390,7 @@ export async function assertAuthParity(origin, secret, browser) {
   assert.equal(limited.headers.has("set-cookie"), false);
   assert.deepEqual(await limited.json(), await spent.json());
   await assertJoinParity(origin, secret, request, hits, location);
-  await assertJoinStartFailures(request, hits);
+  await assertJoinAdmissionFailures(secret, request, hits);
   await assertQaParity(request, post, hits);
   await assertRecoveryParity(secret, request, hits);
   await assertStatusBudget(request, hits, statusKey);
@@ -847,7 +847,7 @@ async function assertJoinParity(origin, secret, request, hits, location) {
       jar.push(pair);
     }
     const cookies = jar.join("; ");
-    const callbackUrl = `${joinCallback}?${new URLSearchParams({ state, code: "fixture-code" })}`;
+    const callbackUrl = `${joinCallback}?st%61te=${state}&c%6fde=fixture-code&state=stale&code=${overlong}&error=&error=access_denied`;
     const oversized = await request(
       `${joinCallback}?${new URLSearchParams({
         state,
@@ -858,9 +858,25 @@ async function assertJoinParity(origin, secret, request, hits, location) {
     owns(oversized, 200, true);
     assert.equal(oversized.headers.has("set-cookie"), false);
     assert.equal(hits(oversized, "join"), hits(start, "join"));
-    assert.match(await oversized.text(), /Join link expired/);
+    assert.match(renderedText(parseRenderedPage(await oversized.text())), /Join link expired/);
+    if (flag === "unset") {
+      const outage = await request(callbackUrl, {
+        cookies,
+        headers: { accept: "application/json", "x-fixture-callback-fault": "outage" },
+      });
+      owns(outage, 503, true);
+      assert.equal(outage.headers.get("retry-after"), "60");
+      assert.equal(outage.headers.get("x-fixture-journey-calls"), "consume:join");
+      assert.equal(
+        outage.headers.get("x-fixture-exchanges"),
+        start.headers.get("x-fixture-exchanges"),
+      );
+      assert.equal(outage.headers.has("set-cookie"), false);
+      assert.equal((await outage.json()).error, "db_unavailable");
+    }
     const response = await request(callbackUrl, {
       flag: flag === "true" ? "false" : "true",
+      method: flag === "unset" ? "HEAD" : "GET",
       cookies,
     });
     owns(response, 302, flag !== "true");
@@ -870,6 +886,7 @@ async function assertJoinParity(origin, secret, request, hits, location) {
     cookie(response, SESSION_COOKIE, 7200);
     cookie(response, statusName, 7200);
     cookie(response, "__Host-two_join_result", 600);
+    assert.equal(await response.text(), "");
     assert.equal(
       Number(response.headers.get("x-fixture-exchanges")),
       Number(start.headers.get("x-fixture-exchanges")) + 1,
@@ -898,7 +915,7 @@ async function assertJoinParity(origin, secret, request, hits, location) {
   console.log("PASS Kit Join OAuth ownership, signed cookies, cross-owner handoff and replay");
 }
 
-async function assertJoinStartFailures(request, hits) {
+async function assertJoinAdmissionFailures(secret, request, hits) {
   let faultHits = 0;
   for (const flag of ["false", "true"]) {
     for (const [fault, calls] of [
@@ -931,10 +948,12 @@ async function assertJoinStartFailures(request, hits) {
   assert.equal(cookie(last, joinSourceName, 0), `${joinSourceName}=`);
   assert.equal(cookie(last, joinNextName, 0), `${joinNextName}=`);
   assert.equal(await last.text(), "");
+  const overlong = "x".repeat(OAUTH_CODE_STATE_MAX_LENGTH + 1);
   for (const [path, method, kit] of [
     [encodedJoinStart, "GET", false],
     [joinStart, "HEAD", true],
     [joinCallback, "GET", true],
+    [`${joinCallback}?code=${overlong}&error=access_denied`, "GET", true],
   ]) {
     const refused = await request(path, { method, headers: { accept: "application/json" } });
     owns(refused, 429, kit);
@@ -953,6 +972,41 @@ async function assertJoinStartFailures(request, hits) {
     }
   }
   console.log("PASS installed Join start caps the shared throttle before issuing cookies");
+
+  const restored = cookiePair(await signedCookieHeader(expiredName, "restored|/events", secret));
+  for (const flag of ["false", "true"]) {
+    for (const method of ["GET", "HEAD"]) {
+      const param = method === "GET" ? "code" : "state";
+      const recovery = await request(`${joinCallback}?${param}=${overlong}`, {
+        flag,
+        method,
+        cookies: restored,
+        headers: { "x-fixture-freeze": "true" },
+      });
+      owns(recovery, 200, flag === "true");
+      assert.equal(hits(recovery, "join"), 10);
+      assert.equal(recovery.headers.get("x-fixture-journey-calls"), "");
+      assert.equal(recovery.headers.get("cache-control"), "no-store, private");
+      const body = await recovery.text();
+      if (method === "HEAD") {
+        assert.equal(body, "");
+        assert.equal(recovery.headers.has("set-cookie"), false);
+      } else {
+        cookie(recovery, expiredName, 0);
+        assert.equal(recovery.headers.getSetCookie().length, 1);
+        assert.match(recovery.headers.get("vary") ?? "", /\bCookie\b/i);
+        const page = parseRenderedPage(body);
+        const notices = [...renderedElements(page, { role: "status" })]
+          .map((element) => renderedAttribute(element, "data-testid"))
+          .filter((id) => id === "auth-error" || id === "freeze-banner");
+        assert.deepEqual(notices, ["auth-error", "freeze-banner"]);
+        assert.match(renderedText(page), /Join link expired/);
+      }
+    }
+  }
+  console.log(
+    "PASS installed Join callback preserves oversized refusal and recovery banners at the shared cap",
+  );
 }
 
 async function assertQaParity(request, post, hits) {
