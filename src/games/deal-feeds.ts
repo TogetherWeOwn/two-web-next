@@ -61,7 +61,7 @@ async function fetchJson(fetcher: typeof fetch, url: URL, authorization?: string
     if (response.status === 404) return undefined;
     throw new Error(`Store feed request failed (${response.status})`);
   }
-  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   const reader = response.body.getReader();
   let text = "";
   let size = 0;
