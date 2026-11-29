@@ -166,10 +166,12 @@ default Kit Worker, and the opt-in worker for these boundaries.
 trailing slashes, Kit data URLs and other methods keep Hono's answer.
 The `/join` and `/auth/recover` documents have their own ownership policy.
 
-Both entry points register the same callback, use the same signed state and
-session cookies, and consume the same one-time `auth` journey before provider
-exchange. An in-flight sign-in can complete across a flag change. Kit checks
-host and origin before the shared handlers run. The logout body cap runs
+Kit calls the shared Discord callback controller directly after route admission.
+The full Hono app calls it for the fallback route. Both owners check the signed
+state and consume the same one-time `auth` journey before provider exchange.
+An in-flight sign-in can complete across a flag change. HEAD runs the callback
+with the same effects and headers and returns no body. Kit checks host and
+origin before the shared handlers run. The logout body cap runs
 before the shared logout throttle and session revocation. The Kit status
 endpoint calls the shared public-read guard and liveness check directly.
 Both owners return private, Cookie-varying JSON without issuing or clearing

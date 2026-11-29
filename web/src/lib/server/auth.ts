@@ -1,7 +1,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { Context, Hono } from "hono";
-import { registerBrowserAuthRoutes, registerQaAuthRoute } from "../../../../src/auth/routes";
+import { registerLogoutRoutes, registerQaAuthRoute } from "../../../../src/auth/routes";
 import type { Env } from "../../../../src/env";
 import { internalErrorHandler, notFoundHandler } from "../../../../src/error-responses";
 import { freezeBanner } from "../../../../src/freeze-banner";
@@ -49,7 +49,7 @@ auth.use("*", async (c, next) => {
 });
 auth.onError((err, c) => internalErrorHandler(err, c));
 auth.notFound(notFoundHandler);
-registerBrowserAuthRoutes(auth, authHooks);
+registerLogoutRoutes(auth, authHooks);
 auth.use("/join/callback", expiredWriteBanner, freezeBanner);
 registerJoinOAuthRoutes(auth, authHooks, renderJoinRecovery);
 registerQaAuthRoute(auth, authHooks);
