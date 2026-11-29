@@ -80,16 +80,6 @@ export type AuthHooks = {
 // Both HTTP entry points register these handlers, including the one Discord
 // callback that consumes the auth journey before exchange or session issuance.
 export function registerBrowserAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
-  // Session-adjacent reads share the one public-read budget with every other
-  // read: the guard runs before any session, cookie or store work, in the same
-  // in-handler form as the event pages. Admitted responses are unchanged; a
-  // limiter outage degrades to allow inside the guard.
-  app.get("/auth/status", async (c) => {
-    const limited = await publicReadGuard(c);
-    if (limited) return limited;
-    return authStatus(c, () => hooks.storeFor(c));
-  });
-
   // Legacy login links: retain only the existing guarded-next value, never OAuth input.
   app.get("/auth/discord/redirect", (c) => {
     const next = safeNext(c.req.query("next"));
@@ -340,6 +330,13 @@ export function registerBrowserAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: A
 }
 
 export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
+  // Keep the rollback route on the same public-read budget as the Kit binding.
+  app.get("/auth/status", async (c) => {
+    const limited = await publicReadGuard(c);
+    if (limited) return limited;
+    return authStatus(c, () => hooks.storeFor(c));
+  });
+
   registerBrowserAuthRoutes(app, hooks);
 
   app.get("/auth/recover", recoveryLanding);

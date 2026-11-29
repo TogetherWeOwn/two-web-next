@@ -170,9 +170,11 @@ Both entry points register the same callback, use the same signed state and
 session cookies, and consume the same one-time `auth` journey before provider
 exchange. An in-flight sign-in can complete across a flag change. Kit checks
 host and origin before the shared handlers run. The logout body cap runs
-before the shared logout throttle and session revocation. The legacy
-redirects, status probe and native HTML form submissions retain their
-existing response contracts. Join shares the `join` journey namespace and
+before the shared logout throttle and session revocation. The Kit status
+endpoint calls the shared public-read guard and liveness check directly.
+Both owners return private, Cookie-varying JSON without issuing or clearing
+cookies, and HEAD returns the same status and headers without a body.
+Join shares the `join` journey namespace and
 the same return cookies, redirect targets and HTML recovery. The native Join
 and retry links keep the safe `next` and `source` parameters across owners.
 The staging QA POST keeps the same identity and token gate before the action

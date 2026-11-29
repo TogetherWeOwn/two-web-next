@@ -42,6 +42,20 @@ function owns(response, status, kit) {
   assert.match(response.headers.get("content-security-policy") ?? "", /default-src 'self'/);
 }
 
+async function assertStatusResponse(response, authenticated, { status = 200, head = false } = {}) {
+  assert.equal(response.status, status);
+  assert.equal(response.headers.get("content-type"), "application/json");
+  assert.equal(response.headers.get("cache-control"), "no-store, private");
+  assert.equal(response.headers.get("vary"), "Cookie");
+  for (const name of ["set-cookie", "etag", "last-modified", "location"])
+    assert.equal(response.headers.has(name), false, name);
+  assert.equal(await response.text(), head ? "" : JSON.stringify({ authenticated }));
+}
+
+function assertSessionReads(response, count) {
+  assert.equal(response.headers.get("x-fixture-session-reads"), String(count));
+}
+
 async function assertNoJavaScript(origin) {
   const browser = await chromium.launch();
   try {
@@ -150,26 +164,11 @@ export async function assertAuthParity(origin, secret, browser) {
     assert.equal(location(response), "/auth/discord?next=%2Fevents");
     assert.equal(response.headers.has("set-cookie"), false);
   }
-  for (const [method, path] of [
-    ["HEAD", "/logout"],
-    ["GET", "/auth/status/"],
-    ["GET", "/auth/%73tatus"],
-    ["GET", "/auth/status/__data.json"],
-    ["POST", "/auth/status"],
-  ]) {
-    const init = { method, headers: { origin } };
-    const direct = await request(path, { ...init, flag: "false" });
-    const enabled = await request(path, init);
-    owns(enabled, direct.status, false);
-    assert.equal(location(enabled), location(direct));
-  }
-  const foreign = await request("/auth/status", { headers: { "x-fixture-foreign-host": "1" } });
-  owns(foreign, 404, false);
-  const head = await request("/auth/status", { method: "HEAD" });
-  owns(head, 200, true);
-  assert.equal(await head.text(), "");
-  assert.equal(head.headers.get("vary"), "Cookie");
-
+  const headLogout = { method: "HEAD", headers: { origin } };
+  const direct = await request("/logout", { ...headLogout, flag: "false" });
+  const enabled = await request("/logout", headLogout);
+  owns(enabled, direct.status, false);
+  assert.equal(location(enabled), location(direct));
   // The untrusted signer and oversized value preserve the journey. A handoff
   // from Kit to Hono spends it once, including when both owners see the retry.
   const issued = await start("true");
@@ -221,15 +220,11 @@ export async function assertAuthParity(origin, secret, browser) {
   const status = async (cookies, expected, flag = "true") => {
     const response = await request("/auth/status", { cookies, flag });
     owns(response, 200, flag === "true");
-    assert.equal(response.headers.get("cache-control"), "no-store, private");
-    assert.equal(response.headers.get("vary"), "Cookie");
-    assert.equal(response.headers.has("set-cookie"), false);
-    assert.deepEqual(await response.json(), { authenticated: expected });
+    await assertStatusResponse(response, expected);
   };
-  await status(bearer, true);
-  await status(statusKey, true, "false");
 
-  const [first, sibling, other] = await (await post("/__fixture/auth-sessions")).json();
+  const [first, sibling, other, expired] = await (await post("/__fixture/auth-sessions")).json();
+  await assertStatusParity({ origin, request, hits, bearer, statusKey, expired, pending });
   for (const path of ["/logout", "/logout/everywhere"]) {
     // Native form requests get the same branded refusal. JSON callers keep
     // the correlated envelope and neither caller spends a logout hit.
@@ -335,9 +330,115 @@ export async function assertAuthParity(origin, secret, browser) {
   await assertJoinParity(origin, secret, request, hits, location);
   await assertQaParity(request, post, hits);
   await assertRecoveryParity(secret, request, hits);
+  await assertStatusBudget(request, hits, statusKey);
   console.log(
     "PASS Kit auth ownership, OAuth handoff and replay, session status and logout refusals",
   );
+}
+
+async function assertStatusParity({ origin, request, hits, bearer, statusKey, expired, pending }) {
+  const path = "/auth/status";
+  const headers = { "if-none-match": "*", "if-modified-since": "Wed, 21 Oct 2015 07:28:00 GMT" };
+  let readHits;
+  for (const flag of ["unset", "TRUE"]) {
+    const guest = await request(path, { flag, headers });
+    owns(guest, 200, false);
+    await assertStatusResponse(guest, false);
+    assertSessionReads(guest, 0);
+    readHits = hits(guest, "events-read");
+  }
+  for (const flag of ["false", "true"]) {
+    for (const [cookies, expected, reads] of [
+      [pending, false, 0],
+      [expired, false, 1],
+      [bearer, true, 1],
+      [statusKey, true, 1],
+      [`${expired}; ${statusKey}`, true, 1],
+      [statusKey.replace(statusName, SESSION_COOKIE), false, 0],
+    ]) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await request(path, { method, flag, cookies, headers });
+        owns(response, 200, flag === "true");
+        await assertStatusResponse(response, expected, { head: method === "HEAD" });
+        assertSessionReads(response, reads);
+        assert.equal(hits(response, "events-read"), ++readHits);
+      }
+    }
+    // Status outages leave tabs in the unknown state and never clear a cookie.
+    for (const cookies of [bearer, statusKey]) {
+      const response = await request(path, {
+        flag,
+        cookies,
+        headers: { ...headers, "x-fixture-status-outage": "1" },
+      });
+      owns(response, 503, flag === "true");
+      await assertStatusResponse(response, false, { status: 503 });
+      assertSessionReads(response, 1);
+      assert.equal(hits(response, "events-read"), ++readHits);
+    }
+    for (const method of ["GET", "HEAD"]) {
+      const alias = await request("/auth/%73tatus", { method, flag, cookies: bearer, headers });
+      owns(alias, 200, false);
+      await assertStatusResponse(alias, true, { head: method === "HEAD" });
+      assertSessionReads(alias, 1);
+      assert.equal(hits(alias, "events-read"), ++readHits);
+    }
+    for (const [method, suffix, extraHeaders] of [
+      ["GET", path + "/"],
+      ["POST", path],
+      ["GET", "/auth/%2573tatus"],
+      ["GET", path + "/__data.json"],
+      ["HEAD", "/%61uth/status/__data.json"],
+      ["GET", path + "/%5F%5Fdata.json"],
+      ["GET", path, { "x-fixture-foreign-host": "1" }],
+    ]) {
+      const response = await request(suffix, {
+        method,
+        flag,
+        cookies: bearer,
+        headers: { origin, "sec-fetch-site": "same-origin", ...extraHeaders },
+      });
+      owns(response, 404, false);
+      assert.equal(response.headers.has("set-cookie"), false);
+      assertSessionReads(response, 0);
+      assert.equal(hits(response, "events-read"), readHits);
+    }
+  }
+  console.log("PASS installed auth status parity for exact routes, aliases and refused variants");
+}
+
+async function assertStatusBudget(request, hits, statusKey) {
+  for (const accept of ["application/json", "text/html"]) {
+    for (const method of ["GET", "HEAD"]) {
+      const init = { method, cookies: statusKey, headers: { accept } };
+      const hono = await request("/auth/status", {
+        ...init,
+        flag: "false",
+        headers: { ...init.headers, "x-fixture-fill-read-budget": "1" },
+      });
+      const kit = await request("/auth/status", init);
+      owns(hono, 429, false);
+      owns(kit, 429, true);
+      for (const response of [hono, kit]) {
+        assert.equal(response.headers.get("retry-after"), "30");
+        assert.equal(response.headers.get("cache-control"), "no-store, private");
+        assert.equal(response.headers.get("vary"), "Accept");
+        assert.equal(response.headers.has("set-cookie"), false);
+        assertSessionReads(response, 0);
+      }
+      assert.equal(hits(kit, "events-read"), hits(hono, "events-read"));
+      const body = await hono.text();
+      assert.equal(await kit.text(), body);
+      if (method === "HEAD") assert.equal(body, "");
+      else if (accept === "application/json") assert.equal(JSON.parse(body).request_id, ray);
+      else {
+        const support = recoveryElement(parseRenderedPage(body), "code", "error-support-reference");
+        assert.ok(support);
+        assert.equal(renderedText(support), ray);
+      }
+    }
+  }
+  console.log("PASS installed auth status uses the shared read budget before session access");
 }
 
 function recoveryElement(page, tag, testId) {
