@@ -1,13 +1,16 @@
 import { eq, sql } from "drizzle-orm";
+import { pgTable } from "drizzle-orm/pg-core";
 import { alertRequestError, exceptionClass } from "../alerts";
 import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import { declareMemberResult, keyedMemberRead } from "../member-reads";
-import { profiles, users } from "../db/schema";
+import { profileColumns, profiles, users } from "../db/schema";
 import { PROFILE_COPY } from "../islands/contracts-member-profile";
 import { BotTerminalError } from "../jobs/types";
 import { LeaderboardSyncPending, type LeaderboardPreferenceMirror } from "./leaderboard-preference";
 import type { ProfileAttrs } from "./validation";
+
+const profilesBeforeMirror = pgTable("profiles", profileColumns());
 
 export type MemberView = {
   id: string;
@@ -65,18 +68,19 @@ export function createDbProfileStore(
         writer: Pick<Db, "insert">,
         intent?: typeof profiles.$inferSelect.leaderboardSync,
       ) => {
+        const table = intent === undefined ? profilesBeforeMirror : profiles;
         const changes = {
           bio: attrs.bio,
           games: attrs.games,
           timezone: attrs.timezone,
           leaderboardOptOut: attrs.leaderboardOptOut,
-          leaderboardSync: intent,
+          ...(intent === undefined ? {} : { leaderboardSync: intent }),
         };
         return writer
-          .insert(profiles)
+          .insert(table)
           .values({ userId: id, ...changes })
           .onConflictDoUpdate({
-            target: profiles.userId,
+            target: table.userId,
             set: { ...changes, updatedAt: sql`now()` },
           });
       };

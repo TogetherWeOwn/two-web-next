@@ -18,6 +18,7 @@ const optionalCutoverTags = new Set([
   "1036_event-sync-claim-started",
   "1037_waitlist-offers",
   "1038_announcement-send-claims",
+  "1039_profile-leaderboard-sync",
 ]);
 
 export function appliedMigrationTimestamps(rows: readonly { created_at: unknown }[]): number[] {

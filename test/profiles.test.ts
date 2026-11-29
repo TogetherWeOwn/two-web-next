@@ -14,6 +14,7 @@
 // - Live (agent-testdb, skipped without DATABASE_URL): real users/profiles/
 //   member_data_access_logs rows through the drizzle store.
 
+import { sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -825,7 +826,7 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: true } }))
       .mockResolvedValueOnce(Response.json({ ok: true, result: { opted_out: false } }));
     vi.stubGlobal("fetch", send);
-    onTestFinished(() => vi.unstubAllGlobals());
+    onTestFinished(() => void vi.unstubAllGlobals());
     const headers = {
       cookie: await cookieFor(sessions, ALICE),
       origin: APP_URL,
@@ -844,11 +845,15 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
         undefined,
         { throttle },
       );
-    for (const choice of [true, false]) {
-      const config = { ...bindings, LEADERBOARD_SYNC_ENABLED: "" };
-      expect(await kit({ games: [], leaderboard_opt_out: choice }, config)).toMatchObject({
-        status: 200,
-      });
+    await db.execute(sql`alter table profiles drop column leaderboard_sync`);
+    try {
+      const disabled = { ...bindings, LEADERBOARD_SYNC_ENABLED: "" };
+      for (const choice of [true, false]) {
+        const result = await kit({ games: [], leaderboard_opt_out: choice }, disabled);
+        expect(result).toMatchObject({ status: 200 });
+      }
+    } finally {
+      await db.execute(sql`alter table profiles add column leaderboard_sync jsonb`);
     }
     expect(send).not.toHaveBeenCalled();
     const hide = { games: [], leaderboard_opt_out: true };
