@@ -20,6 +20,7 @@ import { safeNext } from "../join/service";
 import type { KitRequestSession } from "../kit-session";
 import { declareMemberResult } from "../member-reads";
 import { JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE, type JoinResult } from "../return-journey";
+import { readKitVoiceSeeding } from "./kit-voice-stats";
 import { SNOWFLAKE } from "./routes-shared";
 import {
   MEMBER_STATS_BUDGET_MS,
@@ -78,7 +79,7 @@ export function kitProfileDeps(env: Env) {
     memberStatsWithBudget(async (id, signal) => {
       // Injected fixtures/clients are borrowed, never shut down by this request.
       const injected = (env as EnvWithAdminDb).ADMIN_DB;
-      if (injected) return readMemberStats(injected, id, signal, undefined, true);
+      if (injected) return readMemberStats(injected, id, signal, undefined, readKitVoiceSeeding);
       // Bot-owned `web_v1` views live in the bot database, never the
       // web DB (same source rule as homepage counts): explicit
       // BOT_DATABASE_URL wins, else the BOT_DB Hyperdrive binding.
@@ -90,7 +91,7 @@ export function kitProfileDeps(env: Env) {
         ...databaseOptions,
         connection: { statement_timeout: MEMBER_STATS_BUDGET_MS },
       });
-      return readOwnedMemberStats(drizzle(client), id, signal, undefined, true);
+      return readOwnedMemberStats(drizzle(client), id, signal, undefined, readKitVoiceSeeding);
     }, memberId);
   return { storeFor, statsFor, sessionSecret: env.SESSION_SECRET };
 }

@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
 import { exceptionClass } from "../alerts";
 import type { Db } from "../db/index";
-import { utcPeriodShortcuts } from "../hotzones/season";
 import { abortableQuery, keyedMemberRead } from "../member-reads";
 import { memberReadDb } from "../db/member-reads";
 import { safeRequestId } from "../request-log";
@@ -25,6 +24,12 @@ export type MemberStats = {
   /** Milestones read failed: membership facts are valid; milestones read as unavailable. */
   milestonesUnavailable?: boolean;
 };
+type VoiceSeedingReader = (
+  db: Pick<Db, "execute">,
+  id: string,
+  signal: AbortSignal,
+  requestId: unknown,
+) => Promise<Pick<MemberStats, "voiceSeeding">>;
 export type MemberStatsSource = (id: string, signal: AbortSignal) => Promise<MemberStats | null>;
 // Re-exported from the import-clean limits module so server and test imports
 // of stats.ts keep working; the Kit twin imports the cap from there directly.
@@ -55,14 +60,13 @@ const statsUnavailable = (): MemberStats => ({
 
 const STATS_UNAVAILABLE_MESSAGE = "Member stats unavailable; showing the unavailable state.";
 const MILESTONES_UNAVAILABLE_MESSAGE = "Member milestones unavailable; keeping membership facts.";
-const SEEDING_UNAVAILABLE_MESSAGE = "Member voice seeding unavailable; keeping other stats.";
 
 // Class-only warn shared by the stats legs: the exception class tells slow
 // from down from broken, `aborted` tells a budget-trip settle from a live
 // failure, and the validated request_id joins Hono-served lines to
 // `http.request` (Kit callers have no request ID and omit it). Never a driver
 // message (it can carry a connection string) or a member id.
-const warnStatsUnavailable = (
+export const warnStatsUnavailable = (
   message: string,
   err: unknown,
   aborted: boolean,
@@ -106,7 +110,7 @@ export async function readOwnedMemberStats(
   id: string,
   signal: AbortSignal,
   requestId?: unknown,
-  includeVoiceSeeding = false,
+  readVoiceSeeding?: VoiceSeedingReader,
 ): Promise<MemberStats | null> {
   let closing: Promise<void> | undefined;
   const close = () => {
@@ -115,7 +119,7 @@ export async function readOwnedMemberStats(
   signal.addEventListener("abort", close, { once: true });
   try {
     signal.throwIfAborted();
-    return await readMemberStats(db, id, signal, requestId, includeVoiceSeeding);
+    return await readMemberStats(db, id, signal, requestId, readVoiceSeeding);
   } finally {
     signal.removeEventListener("abort", close);
     close();
@@ -130,51 +134,11 @@ const dateOrNull = (value: unknown): Date | null => {
   const date = value instanceof Date ? value : new Date(value);
   return Number.isFinite(date.getTime()) ? date : null;
 };
-const daysOrNull = (value: unknown): number | null => {
+export const daysOrNull = (value: unknown): number | null => {
   if (typeof value !== "number" && (typeof value !== "string" || value.trim() === "")) return null;
   const days = Number(value);
   return Number.isSafeInteger(days) && days >= 0 ? days : null;
 };
-
-function currentUtcQuarter(now = new Date()): string {
-  // The bot assigns each UTC week to the quarter containing its Monday.
-  const monday = new Date(now);
-  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-  return utcPeriodShortcuts(monday).quarter;
-}
-
-async function readVoiceSeeding(
-  connection: Pick<Db, "execute">,
-  id: string,
-  signal: AbortSignal,
-  requestId: unknown,
-): Promise<Pick<MemberStats, "voiceSeeding">> {
-  try {
-    const season = currentUtcQuarter();
-    const rows = await keyedMemberRead(
-      () =>
-        connection.execute(sql`
-          select member_id, rooms_sparked_season, current_streak_days, is_founding_regular
-          from web_v1.member_voice_seeding
-          where member_id = ${id} and season_id = ${season} limit 1
-        `),
-      signal,
-    );
-    const row = rows[0];
-    if (row) {
-      return {
-        voiceSeeding: {
-          roomsSparked: daysOrNull(row.rooms_sparked_season),
-          streakDays: daysOrNull(row.current_streak_days),
-          isFoundingRegular: row.is_founding_regular === true,
-        },
-      };
-    }
-  } catch (err) {
-    warnStatsUnavailable(SEEDING_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
-  }
-  return {};
-}
 
 // Bot-owned views are optional. Never include an exception message in logs:
 // database errors can carry connection strings or member data.
@@ -183,12 +147,12 @@ export async function readMemberStats(
   id: string,
   signal?: AbortSignal,
   requestId?: unknown,
-  includeVoiceSeeding = false,
+  readVoiceSeeding?: VoiceSeedingReader,
 ): Promise<MemberStats | null> {
   if (!db) return null;
   if (!signal)
     return memberStatsWithBudget(
-      (memberId, budget) => readMemberStats(db, memberId, budget, requestId, includeVoiceSeeding),
+      (memberId, budget) => readMemberStats(db, memberId, budget, requestId, readVoiceSeeding),
       id,
       requestId,
     );
@@ -261,7 +225,7 @@ export async function readMemberStats(
       };
     }
     const seeding =
-      includeVoiceSeeding && !signal.aborted
+      readVoiceSeeding && !signal.aborted
         ? await readVoiceSeeding(connection, id, signal, requestId)
         : {};
     return { ...membership, ...milestones, ...seeding };
