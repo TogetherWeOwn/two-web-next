@@ -13,7 +13,7 @@ The legacy `/auth/discord/redirect` alias remains database-free. The ordinary
 login start persists a one-use journey and retains its `/?n=signin_failed`
 redirect when persistence fails. A matching-state callback whose journey
 consume throws a classified database outage reaches the branded 503 before
-any Discord call. See the [auth callback](../src/auth/routes.ts) and
+any Discord call. See the [auth callback](../src/auth/discord-callback.ts) and
 [`internalErrorHandler`](../src/error-responses.tsx). Genuine strays keep
 `signin_failed`/`signin_denied`. Store acquisition
 and unclassified consume errors keep their existing fallback. Offline throwing

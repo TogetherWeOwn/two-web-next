@@ -91,7 +91,7 @@
     {
       "name": "__Host-two_login_intended",
       "signedIn": [
-        "src/auth/routes.ts",
+        "src/auth/discord-callback.ts",
         "src/profiles/kit.ts",
         "src/return-journey.ts",
         "src/write-recovery.tsx"

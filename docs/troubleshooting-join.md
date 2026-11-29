@@ -232,18 +232,18 @@ reset credentials, edit database rows, deploy or restart anything.
 ## Source-to-guide checklist
 
 - [x] **Notices:** [shared notice copy](../src/home-copy.ts) supplies all six exact
-  values; [auth routes](../src/auth/routes.ts) distinguish generic failure,
+  values; [Discord callback](../src/auth/discord-callback.ts) distinguish generic failure,
   cancelled consent and provider unavailability. Mapped in
   [Homepage notices](#homepage-notices), including the warning that `?n=` is
   not proof of authentication or membership.
 - [x] **Return precedence:** [return journey](../src/return-journey.ts) selects
   explicit `next`, then the gate-recorded intended page, then the caller's
-  default; [auth routes](../src/auth/routes.ts) preserve the safe retry target
+  default; [Discord callback](../src/auth/discord-callback.ts) preserve the safe retry target
   after failed auto-join. Mapped in
   [Sign-in returns and failed auto-join](#sign-in-returns-and-failed-auto-join).
 - [x] **Expired writes:** [write recovery](../src/write-recovery.tsx) defines
   JSON 401 versus native 303, safe GET destinations and the recovery copy;
-  [auth routes](../src/auth/routes.ts) carry the notice through a failed
+  [Discord callback](../src/auth/discord-callback.ts) carry the notice through a failed
   auto-join retry. Mapped in
   [Expired-write recovery](#expired-write-recovery).
 
@@ -260,9 +260,11 @@ This guide describes the implementation, not a live staging certification:
   destinations and their precedence.
 - [Write recovery](../src/write-recovery.tsx): expired-write redirects,
   recovery copy and one-shot notice behavior.
-- [Auth routes](../src/auth/routes.ts): `/auth/discord`, its callback, failed
-  auto-join retry and logout; [app routes](../src/index.tsx): `/discord`;
-  [page text](../src/pages.tsx): notices, join/recovery pages and FAQ.
+- The [Discord initiation](../src/auth/discord-login.ts) starts sign-in. The
+  [Discord callback](../src/auth/discord-callback.ts) handles sign-in and
+  failed auto-join. See [auth routes](../src/auth/routes.ts) for logout,
+  [app routes](../src/index.tsx) for `/discord`, and
+  [page text](../src/pages.tsx) for notices, join and recovery pages, and FAQ.
 - [Role lookup](../src/roles.ts) and [rate-limit response](../src/error-responses.tsx).
 - [Admin routes](../src/admin/routes.tsx), [admin pages](../src/admin/pages.tsx),
   [table queries](../src/admin/table-list.ts), [admin reads](../src/admin/reads.ts)

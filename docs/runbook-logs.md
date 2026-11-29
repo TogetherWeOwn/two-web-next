@@ -567,7 +567,7 @@ env -u DATABASE_URL -u AUDIT_IMPORT_TEST_DATABASE_URL \
 ### Auth sign-in warnings
 
 This section documents one auth-scoped `console.warn` line (the oversized
-code/state refusal in `src/auth/routes.ts`), not every auth-scoped line.
+code/state refusal in `src/auth/discord-callback.ts`).
 It never pages: the refusal keeps today's generic `/?n=signin_failed`
 redirect, so the member already sees the outcome. The
 replayed/invalid-state branch stays silent and unchanged. Correlate by the
@@ -576,7 +576,7 @@ validated `request_id`, which joins to the `http.request` line.
 A matching-state `journeys.consume` rejection classified by
 `isDatabaseUnavailable` reaches the shared branded maintenance 503. The
 callback rethrows to `internalErrorHandler`, which calls `databaseUnavailable`.
-See the [auth callback](../src/auth/routes.ts) and
+See the [Discord callback](../src/auth/discord-callback.ts) and
 [error responses](../src/error-responses.tsx). No `signin_failed`/`signin_denied`
 redirect or callback warning is emitted, and no Discord exchange, guild join
 or session issuance runs. The failed admission leaves auth state and return
@@ -611,7 +611,7 @@ burst means the budget was spent — it does not prove the input stopped.
 
 ### Discord sign-in and guild auto-join warnings
 
-Two `console.warn` lines in `src/auth/routes.ts` cover the ordinary-login
+Two `console.warn` lines in `src/auth/discord-callback.ts` cover the ordinary-login
 Discord round trip (`GET /auth/discord/callback`). Neither pages: the sign-in
 line always accompanies the member-visible failure redirect, and the auto-join
 line always accompanies the recovery page the member already sees. Correlate
@@ -622,13 +622,13 @@ secret or the live access token.
 
 | Message | Meaning | Member impact | First read-only check | Fields carried |
 | --- | --- | --- | --- | --- |
-| `discord sign-in failed` | The token exchange (`exchangeCode`) or user fetch (`fetchUser`) threw; the failure is classified by `failureMeta` in `src/discord.ts`. Read `kind` plus `status`, not volume alone: `expired_grant` (400 plus `invalid_grant`) is a spent, replayed or timed-out approval; `provider_reject` (any other 4xx, for example `invalid_client` after a secret rotation or `invalid_request` from a bad redirect URI) points at [`DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` and the registered redirect URI](config.md), not at Discord health; `rate_limited`, `provider_outage` and `transport_failure` point at Discord or wire health; `unknown` with a null status is an app-side throw. | Sign-in blocked. `rate_limited`, `provider_outage` and `transport_failure` (`isProviderOutage` in `src/discord.ts`) redirect to `/?n=signin_unavailable`; every other kind redirects to `/?n=signin_failed`. | Filter logs for the line and split by `kind` and `status`. A `provider_reject` burst with status 400/401 after a deploy or rotation points at the OAuth config above; `provider_outage`, `transport_failure` and `rate_limited` point at Discord or wire health; a lone `unknown` with a null status points at an app-side throw, so read the `exception` class. A `signin_failed` redirect on `GET /auth/discord` with no exchange line points at the login-start store: see [Login-start store failures and logout revocation](#login-start-store-failures-and-logout-revocation). On `GET /auth/discord/callback`, a store-acquisition or journey-consume failure stays silent (indistinguishable from a stray hit), so check database health directly via the [alert runbook](runbook-alerts.md). Never replay a member sign-in to investigate. | `exception` (class only, never the message, which can quote the secret), `kind`, `status`, validated `request_id` |
+| `discord sign-in failed` | The token exchange (`exchangeCode`) or user fetch (`fetchUser`) threw; the failure is classified by `failureMeta` in `src/discord.ts`. Read `kind` plus `status`, not volume alone: `expired_grant` (400 plus `invalid_grant`) is a spent, replayed or timed-out approval; `provider_reject` (any other 4xx, for example `invalid_client` after a secret rotation or `invalid_request` from a bad redirect URI) points at [`DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` and the registered redirect URI](config.md), not at Discord health; `rate_limited`, `provider_outage` and `transport_failure` point at Discord or wire health; `unknown` with a null status is an app-side throw. | Sign-in blocked. `rate_limited`, `provider_outage` and `transport_failure` (`isProviderOutage` in `src/discord.ts`) redirect to `/?n=signin_unavailable`; every other kind redirects to `/?n=signin_failed`. | Filter logs for the line and split by `kind` and `status`. A `provider_reject` burst with status 400/401 after a deploy or rotation points at the OAuth config above; `provider_outage`, `transport_failure` and `rate_limited` point at Discord or wire health; a lone `unknown` with a null status points at an app-side throw, so read the `exception` class. A `signin_failed` redirect on `GET /auth/discord` with no exchange line points at the login-start store: see [Login-start store failures and logout revocation](#login-start-store-failures-and-logout-revocation). On `GET /auth/discord/callback`, a store-acquisition or unclassified journey-consume failure stays silent (indistinguishable from a stray hit), so check database health directly via the [alert runbook](runbook-alerts.md). Never replay a member sign-in to investigate. | `exception` (class only, never the message, which can quote the secret), `kind`, `status`, validated `request_id` |
 | `guild auto-join failed` | Adding the fresh member to the guild (`addGuildMemberDetailed` in `src/discord.ts`) returned a non-member outcome. Read `kind`: `rate_limited` is Discord throttling (a usable backoff rides to the recovery response as a `Retry-After` header); `provider_outage` is a Discord 5xx; `transport_failure` is a fetch throw; `forbidden` (403) is a bot permission problem, not an outage; `failed` is the config-shaped outcome (blank bot token, malformed guild or user id, or any other non-429/403/5xx status), so a sustained `failed` run points at [`DISCORD_GUILD_ID` / `DISCORD_BOT_TOKEN`](config.md) and the bot's guild membership, not at Discord health. | None on sign-in: the session is still issued as a non-member session and the member lands on the `/?n=join_failed` recovery page with the invite fallback; the remembered destination is re-recorded for the retry. | Filter logs for the line and split by `kind`. A sustained `failed` run points at the guild/bot config above; `forbidden` points at the bot's guild role and permissions; `rate_limited`, `provider_outage` and `transport_failure` point at Discord or wire health. Never replay a member sign-in to investigate. | `request_id`, `guild_id` (the configured guild actually used, not a member identity), `kind` |
 
 ### Login-start store failures and logout revocation
 
-The Discord sign-in warnings and sign-out-everywhere errors come from
-`src/auth/routes.ts`. Ordinary sign-out errors come from `src/auth/sign-out.ts`.
+The login-start store warnings come from `src/auth/discord-login.ts`.
+Both logout handlers log revocation errors from `src/auth/sign-out.ts`.
 Each line accompanies a member-visible redirect or 503. Correlate by the
 validated `request_id`, which joins to the `http.request` line. Where a line
 carries an exception, it is the class name only, never the raw error text,
@@ -959,9 +959,9 @@ investigating an incident.
 
 Warning lines follow the same boundary. `roster upsert failed` and
 `prior session sweep failed` (`src/index.tsx`) and `guild auto-join failed`
-(`src/auth/routes.ts`) carry `request_id` and, where there is one, the exception
+(`src/auth/discord-callback.ts`) carry `request_id` and, where there is one, the exception
 class; they never carry a member's Discord ID. `discord sign-in failed`
-(`src/auth/routes.ts`) carries the exception class, kind/status and the
+(`src/auth/discord-callback.ts`) carries the exception class, kind/status and the
 validated `request_id`, and `guild auto-join failed` adds only the configured
 `guild_id`, never a member identity (see
 [Discord sign-in and guild auto-join warnings](#discord-sign-in-and-guild-auto-join-warnings)).
@@ -974,7 +974,7 @@ line carries no fields, and the session-fallback line carries only the fixed
 no member identity either: the prune line carries the exception class (never the message), the attempt line
 carries the exception class, `outcome` and validated `request_id`, and the token-exchange line carries
 the exception class, kind/status, sanitized `source`, `outcome` and validated `request_id` (see
-[Join journey warnings](#join-journey-warnings)). The login-start store warnings (`src/auth/routes.ts`)
+[Join journey warnings](#join-journey-warnings)). The login-start store warnings (`src/auth/discord-login.ts`)
 and the logout revocation error (`src/auth/sign-out.ts`) carry the exception class and the validated `request_id`
 only — never a token, cookie, message, or member identity (see
 [Login-start store failures and logout revocation](#login-start-store-failures-and-logout-revocation)).

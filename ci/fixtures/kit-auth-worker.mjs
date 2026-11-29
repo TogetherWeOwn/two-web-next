@@ -8,8 +8,10 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../../src/
 import { withThrottleTx } from "../../test/helpers/throttle-tx-double.ts";
 
 const member = "900000000000001397";
+const moderatorRole = "900000000000001398";
 const ip = "192.0.2.51";
 const loginFaultIp = "192.0.2.52";
+const callbackFaultIp = "192.0.2.53";
 const publicReadsPerMinute = 120; // One synthetic IP runs both owners' journeys.
 
 // Loaded only by the loopback test entry. Neither renderer can reach Discord
@@ -46,6 +48,8 @@ export function authFixtureWorker(inner) {
     }
     if (request.method === "PUT" && url.pathname.endsWith(`/members/${member}`))
       return new Response(null, { status: 204 });
+    if (request.method === "GET" && url.pathname.endsWith(`/members/${member}`))
+      return Response.json({ roles: [moderatorRole] });
     if (request.method === "GET" && url.pathname.endsWith("/widget.json"))
       return new Response(null, { status: 404 });
     throw new Error("Unexpected outbound auth fixture request");
@@ -95,7 +99,8 @@ export function authFixtureWorker(inner) {
       const request = new Request(url, incoming);
       request.headers.set("host", url.host);
       const loginFault = request.headers.get("x-fixture-login-fault");
-      const client = loginFault ? loginFaultIp : ip;
+      const callbackFault = request.headers.get("x-fixture-callback-fault");
+      const client = loginFault ? loginFaultIp : callbackFault ? callbackFaultIp : ip;
       request.headers.set("cf-connecting-ip", client);
       if (request.headers.has("x-fixture-fill-login-budget")) hits.set(`login-redirect:${ip}`, 9);
       if (request.headers.has("x-fixture-fill-logout-budget")) hits.set(`logout:${ip}`, 30);
@@ -115,6 +120,9 @@ export function authFixtureWorker(inner) {
         APP_URL: appUrl,
         DATABASE_URL: undefined,
         E2E_PUBLIC_READ_BUDGET: String(publicReadsPerMinute),
+        DISCORD_MODERATOR_ROLE_IDS: incoming.headers.has("x-fixture-callback-moderator")
+          ? moderatorRole
+          : env.DISCORD_MODERATOR_ROLE_IDS,
         QA_AUTH_TOKEN: incoming.headers.get("x-fixture-qa-config") ?? undefined,
         KIT_ROUTE_AUTH: flag === "unset" ? undefined : flag,
         THROTTLE_STORE: async () => sql,
@@ -133,6 +141,16 @@ export function authFixtureWorker(inner) {
               if (loginFault === "issue") return unavailable();
               if (loginFault === "refuse") return false;
               return store.journeys.issue(hash, kind);
+            },
+            async consume(hash, kind) {
+              journeyCalls.push(`consume:${kind}`);
+              if (callbackFault === "outage") {
+                throw Object.assign(new Error("Synthetic callback store outage"), {
+                  code: "ECONNREFUSED",
+                });
+              }
+              if (callbackFault === "unclassified") return unavailable();
+              return store.journeys.consume(hash, kind);
             },
           },
           async get(hash) {

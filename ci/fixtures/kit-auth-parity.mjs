@@ -20,6 +20,7 @@ const stateName = "__Host-two_oauth_state";
 const loginStart = "/auth/discord";
 const encodedLoginStart = "/%61uth/%64iscord";
 const callback = "/auth/discord/callback";
+const encodedCallback = "/%61uth/discord/%63allback";
 const joinStart = "/join/discord";
 const joinCallback = "/join/callback";
 const joinStateName = "__Host-two_join_state";
@@ -195,20 +196,26 @@ export async function assertAuthParity(origin, secret, browser) {
   owns(stray, 302, true);
   assert.equal(location(stray), "/?n=signin_failed");
   assert.equal(stray.headers.has("set-cookie"), false);
-  const oversized = await request(
-    `${callback}?${new URLSearchParams({
-      state: issued.state,
-      code: "x".repeat(OAUTH_CODE_STATE_MAX_LENGTH + 1),
-    })}`,
-    { cookies: issued.cookies },
-  );
-  assert.equal(location(oversized), "/?n=signin_failed");
-  assert.equal(oversized.headers.has("set-cookie"), false);
-  assert.equal(hits(oversized, "login-callback"), hits(stray, "login-callback"));
-  const success = await request(`${callback}?${query}`, { flag: "false", cookies: issued.cookies });
+  assert.equal(stray.headers.get("x-fixture-journey-calls"), "");
+  assert.equal(exchanges(stray), issued.exchanges);
+  for (const key of ["code", "state"]) {
+    const overBound = new URLSearchParams(query);
+    overBound.set(key, "x".repeat(OAUTH_CODE_STATE_MAX_LENGTH + 1));
+    const oversized = await request(`${callback}?${overBound}`, { cookies: issued.cookies });
+    owns(oversized, 302, true);
+    assert.equal(location(oversized), "/?n=signin_failed");
+    assert.equal(oversized.headers.has("set-cookie"), false);
+    assert.equal(oversized.headers.get("x-fixture-journey-calls"), "");
+    assert.equal(exchanges(oversized), issued.exchanges);
+    assert.equal(hits(oversized, "login-callback"), hits(stray, "login-callback"));
+  }
+  await assertDiscordCallbackFailures(request, query, issued, hits, exchanges);
+  const success = await request(`${encodedCallback}?${query}`, { cookies: issued.cookies });
   owns(success, 302, false);
   assert.equal(location(success), "/events");
   assert.equal(exchanges(success), issued.exchanges + 1);
+  assert.equal(hits(success, "login-callback"), hits(stray, "login-callback") + 1);
+  assert.equal(success.headers.get("x-fixture-journey-calls"), "consume:auth");
   cookie(success, stateName, 0);
   const bearer = cookie(success, SESSION_COOKIE, 7200);
   const statusKey = cookie(success, statusName, 7200);
@@ -217,7 +224,9 @@ export async function assertAuthParity(origin, secret, browser) {
   assert.equal(location(replay), "/?n=signin_failed");
   assert.equal(replay.headers.has("set-cookie"), false);
   assert.equal(replay.headers.has("x-fixture-issued"), false);
-  assert.equal(replay.headers.get("x-fixture-exchanges"), "1");
+  assert.equal(replay.headers.get("x-fixture-journey-calls"), "consume:auth");
+  assert.equal(exchanges(replay), exchanges(success));
+  assert.equal(hits(replay, "login-callback"), hits(success, "login-callback") + 1);
 
   const handoff = await start("unset");
   const denial = `${callback}?${new URLSearchParams({ state: handoff.state, error: "access_denied" })}`;
@@ -305,11 +314,28 @@ export async function assertAuthParity(origin, secret, browser) {
   const reverse = await start("true", { path: encodedLoginStart });
   assert.equal(reverse.exchanges, exchanges(replay));
   const reverseQuery = new URLSearchParams({ state: reverse.state, code: "fixture-code" });
-  const kitSignIn = await request(`${callback}?${reverseQuery}`, { cookies: reverse.cookies });
+  const kitSignIn = await request(`${callback}?${reverseQuery}`, {
+    method: "HEAD",
+    cookies: `${reverse.cookies}; ${pending}`,
+    headers: { "x-fixture-callback-moderator": "1" },
+  });
   owns(kitSignIn, 302, true);
   assert.equal(location(kitSignIn), "/events");
+  assert.equal(kitSignIn.headers.get("cache-control"), "no-store, private");
+  assert.equal(await kitSignIn.text(), "");
   cookie(kitSignIn, stateName, 0);
   cookie(kitSignIn, nextName, 0);
+  const [clearNotice, restoreNotice] = kitSignIn.headers
+    .getSetCookie()
+    .filter((line) => line.startsWith(`${expiredName}=`));
+  assert.match(clearNotice, /; Max-Age=0;/);
+  assert.match(restoreNotice, /; Max-Age=600;/);
+  assert.equal(
+    await verifySignedCookie(cookiePair(restoreNotice).slice(expiredName.length + 1), secret),
+    "restored|/events",
+  );
+  assert.equal(kitSignIn.headers.get("x-fixture-journey-calls"), "consume:auth");
+  assert.match(kitSignIn.headers.get("x-fixture-issued") ?? "", /^\d+:true:true$/);
   assert.equal(exchanges(kitSignIn), reverse.exchanges + 1);
   const honoReplay = await request(`${callback}?${reverseQuery}`, {
     flag: "false",
@@ -319,6 +345,7 @@ export async function assertAuthParity(origin, secret, browser) {
   assert.equal(location(honoReplay), "/?n=signin_failed");
   assert.equal(honoReplay.headers.has("set-cookie"), false);
   assert.equal(honoReplay.headers.has("x-fixture-issued"), false);
+  assert.equal(honoReplay.headers.get("x-fixture-journey-calls"), "consume:auth");
   assert.equal(exchanges(honoReplay), exchanges(kitSignIn));
   await logoutAcrossOwners(
     cookie(kitSignIn, SESSION_COOKIE, 7200),
@@ -368,6 +395,49 @@ export async function assertAuthParity(origin, secret, browser) {
   console.log(
     "PASS Kit auth ownership, OAuth handoff and replay, session status and logout refusals",
   );
+}
+
+async function assertDiscordCallbackFailures(request, query, issued, hits, exchanges) {
+  const cases = [
+    { flag: "false", method: "GET", fault: "outage", accept: "text/html" },
+    { flag: "true", method: "GET", fault: "outage", accept: "application/json" },
+    { flag: "true", method: "HEAD", fault: "outage", accept: "text/html" },
+    { flag: "true", method: "GET", fault: "unclassified", accept: "text/html" },
+  ];
+  for (const [index, { flag, method, fault, accept }] of cases.entries()) {
+    const response = await request(`${callback}?${query}`, {
+      flag,
+      method,
+      cookies: issued.cookies,
+      headers: { accept, "x-fixture-callback-fault": fault },
+    });
+    const outage = fault === "outage";
+    owns(response, outage ? 503 : 302, flag === "true");
+    assert.equal(response.headers.get("cache-control"), "no-store, private");
+    assert.equal(response.headers.has("set-cookie"), false);
+    assert.equal(response.headers.has("x-fixture-issued"), false);
+    assert.equal(response.headers.get("x-fixture-journey-calls"), "consume:auth");
+    assert.equal(hits(response, "login-callback"), index + 1);
+    assert.equal(exchanges(response), issued.exchanges);
+    if (!outage) {
+      assert.equal(response.headers.get("location"), "/?n=signin_failed");
+      continue;
+    }
+    assert.equal(response.headers.has("location"), false);
+    assert.equal(response.headers.get("vary"), "Accept");
+    assert.equal(response.headers.get("retry-after"), "60");
+    assert.ok(response.headers.get("content-type")?.startsWith(accept));
+    if (method === "HEAD") assert.equal(await response.text(), "");
+    else if (accept === "text/html") assert.match(await response.text(), /We will be right back/);
+    else {
+      assert.deepEqual(await response.json(), {
+        error: "db_unavailable",
+        message: "The service is temporarily unavailable. Try again shortly.",
+        request_id: ray,
+      });
+    }
+  }
+  console.log("PASS installed Discord callback consume failures preserve the journey");
 }
 
 async function assertDiscordLoginFailures(request, hits) {
