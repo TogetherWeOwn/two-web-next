@@ -145,7 +145,7 @@
       "name": "__Host-two_session",
       "signedIn": [
         "src/admin/guard.ts",
-        "src/index.tsx",
+        "src/auth/session-hooks.ts",
         "src/kit-session.ts",
         "src/profiles/routes-gate.ts",
         "src/session-hono.ts"
