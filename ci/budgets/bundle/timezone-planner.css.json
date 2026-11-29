@@ -1,0 +1,6 @@
+{
+  "$comment": "See ci/budgets/decisions/bundle/2026-11-29-timezone-planner.md.",
+  "budgets": {
+    "public/timezone-planner.css": { "maxRawBytes": 3584, "maxGzipBytes": 1280 }
+  }
+}

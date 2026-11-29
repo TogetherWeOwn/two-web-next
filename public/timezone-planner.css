@@ -1,0 +1,165 @@
+.timezone-planner {
+  max-inline-size: 66rem;
+  margin-inline: auto;
+  padding-block: clamp(2rem, 5vw, 4rem);
+  display: grid;
+  gap: 1rem;
+  color-scheme: dark;
+}
+.timezone-planner [hidden] {
+  display: none;
+}
+.planner-intro {
+  margin-block-end: 1rem;
+}
+.timezone-planner h1,
+.timezone-planner h2,
+.timezone-planner legend {
+  margin: 0;
+  font-family: var(--font-display, system-ui);
+  font-weight: 700;
+  line-height: 1.15;
+  text-transform: none;
+}
+.timezone-planner h1 {
+  max-inline-size: 23ch;
+  font-size: clamp(2rem, 4.5vw, 3.5rem);
+  text-wrap: balance;
+  letter-spacing: -0.035em;
+}
+.timezone-planner h2,
+.timezone-planner legend {
+  font-size: 1.35rem;
+}
+.timezone-planner p {
+  margin-block: 0.45rem 0.85rem;
+  max-inline-size: 62ch;
+}
+.timezone-planner small {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.planner-intro p {
+  font-size: 1.125rem;
+  color: var(--muted);
+}
+.planner-grid {
+  display: grid;
+  gap: 1rem;
+  align-items: stretch;
+}
+.timezone-planner .planner-panel {
+  min-inline-size: 0;
+  margin: 0;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.planner-panel legend {
+  padding: 0 0.35rem;
+  margin-inline-start: -0.35rem;
+}
+.timezone-planner .planner-overlap {
+  border-block-start: 3px solid var(--brand);
+}
+.planner-window {
+  padding: 0.7rem 0.8rem;
+  background: var(--page, var(--color-page));
+  border-inline-start: 3px solid var(--brand);
+  font-weight: 700;
+}
+.planner-regions {
+  display: grid;
+  gap: 0.65rem;
+}
+.timezone-planner label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 600;
+  margin-block-end: 0.65rem;
+}
+.timezone-planner select,
+.timezone-planner input,
+.timezone-planner button {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: 3rem;
+  border: 1px solid var(--muted);
+  border-radius: 0;
+  padding: 0.45rem 0.65rem;
+  color: var(--ink);
+  background: var(--page, var(--color-page));
+  font: inherit;
+}
+.timezone-planner button {
+  cursor: pointer;
+  font-weight: 600;
+}
+.timezone-planner button:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.timezone-planner :is(button, select, input, a):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.planner-local-times,
+.planner-timestamps {
+  margin: 0;
+  padding: 0;
+}
+.planner-local-times div,
+.planner-timestamps li,
+.planner-lobby,
+.planner-links {
+  display: flex;
+  gap: 0.55rem 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.planner-local-times div,
+.planner-timestamps li {
+  padding-block: 0.5rem;
+  border-block-start: 1px solid var(--line);
+}
+.planner-local-times dt {
+  font-weight: 600;
+}
+.planner-local-times dd {
+  margin: 0;
+}
+.planner-timestamps li {
+  list-style: none;
+}
+.planner-timestamps li > span {
+  min-inline-size: 11rem;
+}
+.planner-timestamps code {
+  color: var(--brand);
+  overflow-wrap: anywhere;
+}
+.planner-timestamps button {
+  margin-inline-start: auto;
+}
+.timezone-planner [data-copy-status] {
+  margin-block-end: 0;
+}
+.planner-lobby {
+  justify-content: space-between;
+}
+.planner-links a,
+.timezone-planner [data-example] {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 3rem;
+}
+@media (min-width: 44rem) {
+  .planner-grid {
+    grid-template-columns: 1fr 1.15fr;
+  }
+  .planner-regions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

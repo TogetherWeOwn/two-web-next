@@ -40,6 +40,7 @@ const AUTHORED_CSS = new Set([
   "public/profile-theme.css",
   "public/operator-overrides-theme.css",
   "public/schedule-theme.css",
+  "public/timezone-planner.css",
   "public/kit-events-controls.css",
   "public/kit-events-schedule.css",
 ]);
@@ -77,7 +78,8 @@ function minifyBytes(entry, root) {
     ? ["--loader:.css=css", "--minify", source]
     : entry === "public/islands/event-device-timezone.js" ||
         entry === "public/islands/kit-live-event-time.js" ||
-        entry === "public/islands/kit-public-voice.js"
+        entry === "public/islands/kit-public-voice.js" ||
+        entry === "public/islands/timezone-planner.js"
       ? ["--bundle", "--format=iife", "--minify", source]
       : ["--minify", source];
   return execFileSync(esbuild, args, { maxBuffer: 16 * 1024 * 1024 });
