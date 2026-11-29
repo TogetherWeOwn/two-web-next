@@ -19,6 +19,7 @@ import {
   EVENT_MARKDOWN_PATH,
 } from "./ai-friendly/kit-event-markdown-routes";
 import type { AccessSink } from "./access-log";
+import { CROSSPLAY_PATH } from "./crossplay";
 import {
   isContentLeafPath,
   isKitFallbackDocument,
@@ -1768,6 +1769,14 @@ interface KitApiRoute extends OwnedRoute {
     id: string;
     matches: (raw: string, decoded: string) => boolean;
     releaseReservedLiteral?: true;
+  };
+}
+
+export function kitCrossplayFamily(appUrl: string, staticFlag: string | undefined): KitApiFamily {
+  return {
+    // The all-off production candidate uses Hono for the checker.
+    flag: appUrl === PRODUCTION_APP_URL ? staticFlag : "true",
+    routes: [{ method: "GET", path: CROSSPLAY_PATH, enabled: true, reads: "public" }],
   };
 }
 
