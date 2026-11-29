@@ -51,6 +51,7 @@ then removes the run-owned Worker, database and expiring login.
 | `all-off` | Hono → all-off Kit → same Hono UUID on both `1033` and `1037` | Public smoke stays on Hono throughout. |
 | `ember` | Hono → Ember → same Hono UUID on both `1033` and `1037` | Kit serves Home, Events, Join and the same-origin Events calendar fragment on Ember. Admin and guest profile admission stay on Hono. |
 | `admin` | Admin-off Ember → admin-on Ember → same admin-off Ember UUID on `1037` | Ember pages stay on Kit. Admin ownership switches to Kit and back to Hono. The synthetic checks cover default denial, operator bearer and browser session separation, and ownership after undo. |
+| `auth` | Admin-on, Auth-off Kit → Auth-on Kit → same Admin-on, Auth-off UUID on `1037` | Ember and Admin stay on Kit. The Auth redirect and synthetic session probes follow ownership across both switches. A synthetic OAuth denial consumes state once in each direction without contacting Discord. The session stays valid across the switches and can be revoked after undo. |
 
 In the [route smoke](../bin/smoke.mjs), Kit sends `x-two-renderer: kit` and
 Hono omits the header. Guests must still get HTTP 404 for both `GET /members`
@@ -134,6 +135,15 @@ for each separate production operation. Approved PRs can keep merging to
    fallback's commit, tag, digest annotation, production `APP_URL` and Ember
    and admin bindings. The serving ledger must be `1037`. Use the UUIDs
    recorded from live production traffic for the undo inputs.
+5. For Auth, select `cutover_mode: auth` with its own approved `sha` and
+   auth-profile `cutover_pin`. Set `cutover_undo_version` to the live Kit
+   production UUID with Ember and Admin on and Auth off. Set
+   `cutover_undo_digest` to that Admin release's separately approved manifest
+   SHA-256. The workflow verifies both versions' origin, metadata and route
+   bindings and requires canonical ledger `1037`. The 5%, 50% and 100% smoke
+   checks cover Ember, Admin, the legacy Auth redirect without following it,
+   and both retired member directory paths. The watch requires a final
+   measured zero-error result for the promoted version over the full window.
 
 The protected workflow moves traffic through 5%, 50% and 100%, checking
 health and renderer ownership. Confirm the promoted UUID and commit in
@@ -152,9 +162,11 @@ scripts SHA with green main push CI, as described in the
 `expected_current_version_id` to the promoted production UUID being undone.
 For Ember or all-off Kit, set
 `version_id` to the paired Hono UUID. For admin, set it to the recorded
-admin-off Ember UUID. Verify the restored UUID and commit, database readiness,
-and the fallback renderer ownership. The admin undo returns Admin to Hono
-while keeping Ember's public pages on Kit.
+admin-off Ember UUID. For Auth, set it to the recorded Admin-on, Auth-off
+Kit UUID and verify it with `SMOKE_EXPECT_CUTOVER_RENDERER=auth-undo` and
+`--expected-version-id` using the approved smoke checker. Verify the restored
+UUID and commit, database readiness, and fallback renderer ownership. The
+Auth undo returns Auth to Hono while keeping Ember pages and Admin on Kit.
 
 ## Optional offline Ember input readback
 

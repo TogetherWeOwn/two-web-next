@@ -27,6 +27,12 @@ const eventsFragment = {
   type: "text/html",
   headers: { "x-two-island": "events-calendar", "sec-fetch-site": "same-origin" },
 };
+const authRedirect = { path: "/auth/discord/redirect", statuses: [302], redirect: "login" };
+const authCutoverRoutes = [
+  authRedirect,
+  { path: "/members", statuses: [404] },
+  { path: "/members/", statuses: [404] },
+];
 // HTML leaves that stay non-indexable even on the indexable apex: the archive
 // and the branded 404s carry their noindex in <meta>, so the deploy smoke
 // asserts the X-Robots-Tag header only on the indexable leaves.
@@ -332,10 +338,11 @@ export async function smoke(
   }
   if (
     expectedCutoverRenderer !== undefined &&
-    !["hono", "kit", "admin"].includes(expectedCutoverRenderer)
+    !["hono", "kit", "admin", "auth", "auth-undo"].includes(expectedCutoverRenderer)
   ) {
-    throw new Error("SMOKE_EXPECT_CUTOVER_RENDERER must be hono, kit or admin");
+    throw new Error("SMOKE_EXPECT_CUTOVER_RENDERER must be hono, kit, admin, auth or auth-undo");
   }
+  const authCutover = ["auth", "auth-undo"].includes(expectedCutoverRenderer);
   const baseline = failedBaseline === undefined ? undefined : assertFailedBaseline(failedBaseline);
   const overrideVersionId =
     versionOverride === undefined ? undefined : versionIdFromOverride(versionOverride);
@@ -346,7 +353,7 @@ export async function smoke(
   let failures = 0;
   for (const route of expectedCutoverRenderer === undefined
     ? routes
-    : [...routes, eventsFragment]) {
+    : [...routes, eventsFragment, ...(authCutover ? authCutoverRoutes : [])]) {
     let routeFailures = 0;
     const check = (valid, expected, actual) => {
       if (!valid) {
@@ -789,7 +796,8 @@ export async function smoke(
         const kitRoute =
           ((emberPages.has(route.path) || route === eventsFragment) &&
             expectedCutoverRenderer !== "hono") ||
-          (route.path === "/admin" && expectedCutoverRenderer === "admin");
+          (route.path === "/admin" && (expectedCutoverRenderer === "admin" || authCutover)) ||
+          (route === authRedirect && expectedCutoverRenderer === "auth");
         expectedRenderer = kitRoute ? "kit" : "hono";
       }
       if (expectedRenderer !== undefined) {
@@ -837,13 +845,23 @@ export async function smoke(
               !target.password &&
               ((target.hostname === "discord.gg" && /^\/[\w-]+$/.test(target.pathname)) ||
                 (target.hostname === "discord.com" && /^\/invite\/[\w-]+$/.test(target.pathname)))
-            : target?.origin === base.origin && target.pathname === "/auth/discord";
+            : target?.origin === base.origin &&
+              target.pathname === "/auth/discord" &&
+              (route !== authRedirect || (!target.search && !target.hash));
         // Do not print OAuth/query values or response bodies into deploy logs.
         check(
           Boolean(valid),
           `Location to ${route.redirect === "discord" ? "HTTPS Discord invite" : "same-origin /auth/discord"}`,
           location ? "unexpected Location" : "missing Location",
         );
+      }
+      if (route === authRedirect) {
+        check(
+          /\bno-store\b/.test(headers.get("cache-control") ?? ""),
+          "Cache-Control: no-store",
+          "missing no-store",
+        );
+        check(!headers.has("set-cookie"), "no Set-Cookie", "unexpected Set-Cookie");
       }
       if (!routeFailures) log(`PASS ${route.path}`);
     } catch (error) {

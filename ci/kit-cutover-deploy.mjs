@@ -26,13 +26,14 @@ export function selection(env) {
   const pin = env.CUTOVER_PIN || "";
   const undo = env.CUTOVER_UNDO_VERSION || "";
   const undoDigest = env.CUTOVER_UNDO_DIGEST || "";
-  if (mode === "admin") assert.match(undoDigest, /^[a-f0-9]{64}$/, "invalid Ember undo digest");
-  else assert.equal(undoDigest, "", "Ember undo digest requires admin mode");
+  if (mode === "admin" || mode === "auth")
+    assert.match(undoDigest, /^[a-f0-9]{64}$/, "invalid Kit undo digest");
+  else assert.equal(undoDigest, "", "Kit undo digest requires admin or auth mode");
   if (mode === "ordinary") {
     assert.ok(!pin && !undo, "cutover inputs require an explicit cutover mode");
     return { mode };
   }
-  assert.ok(["kit", "ember", "hono", "admin"].includes(mode), "unknown cutover mode");
+  assert.ok(["kit", "ember", "hono", "admin", "auth"].includes(mode), "unknown cutover mode");
   assert.equal(env.GITHUB_EVENT_NAME, "workflow_dispatch");
   assert.equal(env.GITHUB_REF, "refs/heads/main");
   assert.match(env.INPUT_SHA ?? "", /^[a-f0-9]{40}$/);
@@ -95,18 +96,18 @@ export function verifyUndoVersion(version, pin) {
   );
 }
 
-export function verifyEmberUndoVersion(version, { undo, undoDigest }, commit) {
+function kitVersionBindings(version, id, commit, digest) {
   const tag = version?.annotations?.["workers/tag"];
   const bindings = version?.resources?.bindings;
   assert.ok(
-    version?.id === undo &&
+    version?.id === id &&
       /^[a-f0-9]{40}$/.test(commit ?? "") &&
       typeof tag === "string" &&
       tag.startsWith(`${commit}-`) &&
       tagSuffix.test(tag.slice(commit.length + 1)) &&
-      version.annotations["workers/message"] === `two-web-cutover-kit:${undoDigest}` &&
+      version.annotations["workers/message"] === `two-web-cutover-kit:${digest}` &&
       Array.isArray(bindings),
-    "rollback target is not the recorded Ember release",
+    "Worker metadata does not match the recorded Kit release",
   );
   const lookup = (name) => {
     const matches = bindings.filter((binding) => binding.name === name);
@@ -115,9 +116,35 @@ export function verifyEmberUndoVersion(version, { undo, undoDigest }, commit) {
   };
   assert.equal(lookup("APP_URL"), PRODUCTION_ORIGIN, "rollback target lacks the production origin");
   assert.equal(lookup("KIT_ROUTE_EMBER_PAGES"), "true", "rollback target lacks Ember");
+  return lookup;
+}
+
+export function verifyEmberUndoVersion(version, { undo, undoDigest }, commit) {
+  const lookup = kitVersionBindings(version, undo, commit, undoDigest);
   assert.ok(
     [undefined, "false"].includes(lookup("KIT_ROUTE_ADMIN")),
     "rollback target already enables Kit admin",
+  );
+}
+
+export function verifyAuthVersion(version, { id, commit, digest, auth }) {
+  const lookup = kitVersionBindings(version, id, commit, digest);
+  assert.equal(lookup("KIT_ROUTE_ADMIN"), "true", "Auth cutover requires Kit Admin");
+  assert.equal(lookup("KIT_ROUTE_AUTH"), String(auth), "unexpected Auth rollout flag");
+  const active = new Set(["KIT_ROUTE_EMBER_PAGES", "KIT_ROUTE_ADMIN", "KIT_ROUTE_AUTH"]);
+  for (const { name } of version.resources.bindings) {
+    if (
+      (name.startsWith("KIT_ROUTE_") && !active.has(name)) ||
+      name === "DISCORD_LIVE_SOCKET_ENABLED"
+    ) {
+      assert.equal(lookup(name), "false", `unexpected active rollout binding ${name}`);
+    }
+  }
+}
+
+function productionVersion(id) {
+  return JSON.parse(
+    wrangler("hono", ["versions", "view", id, "--name", "two-web-next-production", "--json"]),
   );
 }
 
@@ -136,6 +163,7 @@ async function main() {
   assert.ok(pin.mode !== "ordinary", "cutover command requires an explicit selection");
   const inputs = await sourceInputs();
   const prefixes = ledgerPrefixes(inputs.journal);
+  const needs1037 = pin.mode === "admin" || pin.mode === "auth";
   if (command === "live") {
     const version = process.env.PROMOTED_VERSION_ID;
     assertRollbackVersionId(version);
@@ -144,9 +172,9 @@ async function main() {
         process.env.PREV_VERSION === process.env.CUTOVER_UNDO_TARGET,
       "cutover version pair changed",
     );
-    const state = pin.mode === "admin" ? "1037" : undefined;
+    const state = needs1037 ? "1037" : undefined;
     await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
-    if (pin.mode === "admin") await verifyOperatorDenial(PRODUCTION_ORIGIN);
+    if (needs1037) await verifyOperatorDenial(PRODUCTION_ORIGIN);
     return;
   }
   const version = process.env.ROLLBACK_VERSION_ID;
@@ -156,7 +184,7 @@ async function main() {
     assert.equal(version, pin.undo, "recorded rollback target is not the expected UUID");
   const expected =
     profile === "kit"
-      ? { version, commit: pin.mode === "admin" ? process.env.ROLLBACK_COMMIT : pin.sourceSha }
+      ? { version, commit: needs1037 ? process.env.ROLLBACK_COMMIT : pin.sourceSha }
       : { version, allowDeferred: true };
   assert.equal(
     execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
@@ -164,19 +192,18 @@ async function main() {
   );
   await verifyPackage(dir, pin, inputs);
   const state = await readReady(PRODUCTION_ORIGIN, prefixes, expected);
-  if (pin.mode === "admin") assert.equal(state, "1037", "admin requires the post-cutover ledger");
+  if (needs1037) assert.equal(state, "1037", `${pin.mode} requires the post-cutover ledger`);
   console.info(`Readiness verified at the canonical ${state} ledger`);
   if (profile === "kit") {
-    const view = wrangler("hono", [
-      "versions",
-      "view",
-      pin.undo,
-      "--name",
-      "two-web-next-production",
-      "--json",
-    ]);
-    const rollback = JSON.parse(view);
-    if (pin.mode === "admin") verifyEmberUndoVersion(rollback, pin, expected.commit);
+    const rollback = productionVersion(pin.undo);
+    if (pin.mode === "auth") {
+      verifyAuthVersion(rollback, {
+        id: pin.undo,
+        commit: expected.commit,
+        digest: pin.undoDigest,
+        auth: false,
+      });
+    } else if (pin.mode === "admin") verifyEmberUndoVersion(rollback, pin, expected.commit);
     else verifyUndoVersion(rollback, pin);
   }
   if (command === "prepare") {
@@ -193,7 +220,7 @@ async function main() {
 export async function uploadCutover(dir, profile, pin, inputs, env, upload = uploadVersion) {
   const { GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt } = env;
   assert.match(`${runId}-${attempt}`, tagSuffix, "invalid deployment attempt");
-  const mode = ["ember", "admin"].includes(pin.mode) ? pin.mode : "all-off";
+  const mode = ["ember", "admin", "auth"].includes(pin.mode) ? pin.mode : "all-off";
   const config = productionUploadConfig(profile, inputs, mode);
   const directory = join(dir, profile);
   await writeFile(join(directory, "wrangler.json"), JSON.stringify(config), { flag: "wx" });
@@ -201,6 +228,14 @@ export async function uploadCutover(dir, profile, pin, inputs, env, upload = upl
     message: pin.mode === "hono" ? undoMessage(pin.digest) : `two-web-cutover-kit:${pin.digest}`,
     output: env.WRANGLER_OUTPUT_FILE_PATH,
   });
+  if (mode === "auth") {
+    verifyAuthVersion(productionVersion(uploaded), {
+      id: uploaded,
+      commit: pin.sourceSha,
+      digest: pin.digest,
+      auth: true,
+    });
+  }
   await appendFile(env.GITHUB_OUTPUT, `version_id=${uploaded}\n`);
   return uploaded;
 }

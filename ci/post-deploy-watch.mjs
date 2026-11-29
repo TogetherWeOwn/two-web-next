@@ -113,6 +113,7 @@ export async function watchProduction(config, deps = {}) {
   let judged = 0;
   let handled = 0;
   let missed = 0;
+  let finalRatePassed = false;
   let nextProbeAt = 0;
   for (;;) {
     const before = elapsed();
@@ -169,6 +170,7 @@ export async function watchProduction(config, deps = {}) {
         log("::error::error-rate breach on the promoted version");
         return { verdict: "breach", reason: "error-rate", judged: judged + 1 };
       }
+      if (final) finalRatePassed = rate.verdict === "pass";
       if (rate.verdict === "error") {
         log("::warning::error-rate query failed; readiness still gates this watch");
       } else {
@@ -188,6 +190,10 @@ export async function watchProduction(config, deps = {}) {
     );
     return { verdict: "insufficient", judged, missed };
   }
+  if (settings.requireZeroErrors && !finalRatePassed) {
+    log("::error::final analytics did not measure zero errors for the full Auth watch");
+    return { verdict: "insufficient", judged, missed };
+  }
   if (judged === 0) {
     log("::warning::no error-rate judgment succeeded during the watch; readiness held throughout");
   }
@@ -196,12 +202,14 @@ export async function watchProduction(config, deps = {}) {
 }
 
 export function configFromEnv(env) {
+  const requireZeroErrors = env.WATCH_REQUIRE_ZERO_ERRORS === "true";
   return {
     origin: (env.WATCH_ORIGIN ?? "").trim() || APEX_ORIGIN,
     versionId: env.PROMOTED_VERSION_ID ?? "",
     workerName: env.WORKER_NAME ?? "two-web-next-production",
     accountId: env.CLOUDFLARE_ACCOUNT_ID ?? "",
     apiToken: env.CLOUDFLARE_API_TOKEN || undefined,
+    ...(requireZeroErrors ? { requireZeroErrors, threshold: 0, minRequests: 1 } : {}),
   };
 }
 
@@ -227,7 +235,10 @@ if (isMainModule()) {
         `verdict=${result.verdict}\nbreach=${result.verdict === "breach"}\n`,
       );
     }
-    process.exitCode = result.verdict === "breach" ? 1 : 0;
+    process.exitCode =
+      result.verdict === "breach" || (config.requireZeroErrors && result.verdict === "insufficient")
+        ? 1
+        : 0;
   } catch (error) {
     console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;

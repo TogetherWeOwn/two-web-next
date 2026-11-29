@@ -4,7 +4,12 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { WATCH_DEFAULTS, probeReadiness, watchProduction } from "./post-deploy-watch.mjs";
+import {
+  WATCH_DEFAULTS,
+  configFromEnv,
+  probeReadiness,
+  watchProduction,
+} from "./post-deploy-watch.mjs";
 
 const PROMOTED = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -363,6 +368,22 @@ test("analytics errors warn but never roll back; insufficient samples pass", asy
   assert.ok(errors.calls.log.some((line) => line.includes("no error-rate judgment succeeded")));
   const quiet = harness({ rates: () => ({ verdict: "insufficient" }) });
   assert.equal((await watchProduction(config, quiet.deps)).verdict, "pass");
+});
+
+test("the Auth watch requires a measured zero-error verdict over the full window", async () => {
+  const auth = {
+    ...config,
+    ...configFromEnv({ WATCH_REQUIRE_ZERO_ERRORS: "true", PROMOTED_VERSION_ID: PROMOTED }),
+  };
+  const good = harness();
+  assert.equal((await watchProduction(auth, good.deps)).verdict, "pass");
+  assert.equal(good.calls.rate.at(-1).threshold, 0);
+  assert.equal(good.calls.rate.at(-1).minRequests, 1);
+  for (const verdict of ["error", "insufficient", "fail"]) {
+    const watch = harness({ rates: (n) => ({ verdict: n === 6 ? verdict : "pass" }) });
+    const result = await watchProduction(auth, watch.deps);
+    assert.equal(result.verdict, verdict === "fail" ? "breach" : "insufficient");
+  }
 });
 
 test("a superseded release stands down without a verdict on it", async () => {
