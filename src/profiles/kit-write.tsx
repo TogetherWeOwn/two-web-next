@@ -229,9 +229,7 @@ export async function writeKitProfile(
         const uncertain = isDatabaseQueryCancellation(error);
         const message = pending
           ? error.message
-          : uncertain
-            ? PROFILE_COPY.saveUncertain
-            : PROFILE_COPY.saveFailed;
+          : PROFILE_COPY[uncertain ? "saveUncertain" : "saveFailed"];
         if (!json)
           return await draft(
             503,

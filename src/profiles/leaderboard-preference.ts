@@ -10,7 +10,6 @@ import { createDbProfileStore, type ProfileStore, writeProfile } from "./store";
 
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 export class LeaderboardSyncPending extends Error {}
-
 export const LEADERBOARD_SYNC_COPY = {
   leaderboardSyncPending:
     "Your profile was saved on Web. Save again within two minutes to retry, or update your leaderboard preference in Discord.",

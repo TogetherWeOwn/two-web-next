@@ -832,21 +832,17 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       origin: APP_URL,
       accept: "application/json",
     };
-    const throttle = async () => ({ limited: false as const });
     const kit = (body: unknown, config = bindings) => {
       const form = body instanceof URLSearchParams;
       return writeKitProfile(
         new Request(`${APP_URL}/members/${ALICE.userId}`, {
           method: form ? "POST" : "PATCH",
-          headers: {
-            ...headers,
-            "content-type": form ? "application/x-www-form-urlencoded" : "application/json",
-          },
+          headers: form ? headers : { ...headers, "content-type": "application/json" },
           body: form ? body : JSON.stringify(body),
         }),
         config,
         undefined,
-        { throttle },
+        { throttle: async () => ({ limited: false }) },
       );
     };
     await db.execute(sql`alter table profiles drop column leaderboard_sync`);
