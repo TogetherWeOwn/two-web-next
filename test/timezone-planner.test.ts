@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { OPEN_LOBBY_EXAMPLE, planSquad, plannerPath } from "../src/timezone-planner";
+
+import { TimezonePlanner } from "../src/timezone-planner-view";
+
+const origin = "https://next.example.test";
+const params = (query: string) => new URLSearchParams(query);
+
+describe("squad timezone calculations", () => {
+  it("finds a shared Saturday evening for four US regions", () => {
+    const plan = planSquad(
+      params("date=2027-01-09&region=us-central&region=us-west&region=us-mountain&region=us-east"),
+    );
+    expect(plan.windows).toEqual(["Sat, 8:00 PM CST – Sat, 11:00 PM CST"]);
+    expect(plan.localTimes).toEqual([
+      "Sat, 8:00 PM CST",
+      "Sat, 6:00 PM PST",
+      "Sat, 7:00 PM MST",
+      "Sat, 9:00 PM EST",
+    ]);
+    expect(planSquad(new URL(plannerPath(plan), origin).searchParams)).toEqual(plan);
+  });
+
+  it("keeps start instants distinct around daylight-saving transitions", () => {
+    const spring = planSquad(params("date=2027-03-14"));
+    expect(spring.slots).toHaveLength(46);
+    expect(spring.slots.some(({ label }) => label.includes(", 2:00 AM"))).toBe(false);
+    const fall = planSquad(params("date=2026-11-01"));
+    expect(fall.slots).toHaveLength(50);
+    expect(
+      fall.slots.filter(({ label }) => label.includes(", 1:30 AM")).map(({ label }) => label),
+    ).toEqual(["Sun, 1:30 AM CDT", "Sun, 1:30 AM CST"]);
+  });
+
+  it("handles a half-hour zone and the local day rollover when there is no shared evening", () => {
+    const plan = planSquad(params("date=2027-01-09&region=us-central&region=india"));
+    expect(plan.windows).toEqual([]);
+    expect(plan.localTimes).toEqual(["Sat, 2:00 PM CST", "Sun, 1:30 AM GMT+5:30"]);
+  });
+
+  it("defaults malformed dates and times and only reads four region slots", () => {
+    const junk = params(
+      "date=2027-02-31&at=NaN&region=__proto__&region=uk&region=&region=us-west&region=japan",
+    );
+    const plan = planSquad(junk, Date.UTC(2027, 0, 5, 12));
+    expect(plan.date).toBe("2027-01-09");
+    expect(plan.regions).toEqual(["uk", "us-west"]);
+    expect(plan.slots.some(({ at }) => at === plan.at)).toBe(true);
+  });
+
+  it("formats one winter lobby instant as all three Discord codes", () => {
+    const { searchParams } = new URL(plannerPath(OPEN_LOBBY_EXAMPLE), origin);
+    const plan = planSquad(searchParams);
+    expect(plan.localTimes).toEqual(["Sat, 2:00 PM CST", "Sat, 3:00 PM EST"]);
+    expect(plan.timestamps.map(({ code }) => code)).toEqual([
+      "<t:1799524800:F>",
+      "<t:1799524800:R>",
+      "<t:1799524800:t>",
+    ]);
+  });
+});
+
+it("renders the starter selections and Discord codes in the SSR component", async () => {
+  const plan = planSquad(new URL(plannerPath(OPEN_LOBBY_EXAMPLE), origin).searchParams);
+  const html = await TimezonePlanner({ plan }).toString();
+  expect(html).toContain('name="region"');
+  expect(html).toContain('value="1799524800" selected=""');
+  expect(html).toContain("Sat, 3:00 PM EST");
+  expect(html).toContain("&lt;t:1799524800:t&gt;");
+});
