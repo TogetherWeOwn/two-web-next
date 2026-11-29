@@ -293,8 +293,9 @@ describe.skipIf(process.env.CALENDAR_SEARCH_BROWSER_TESTS !== "true")(
           reply.writeHead(response.status, outHeaders);
           reply.end(body);
         } catch (error) {
+          console.error(error);
           reply.writeHead(500);
-          reply.end(String(error));
+          reply.end("fixture error");
         }
       });
       servers.push(server);
