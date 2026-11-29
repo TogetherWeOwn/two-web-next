@@ -329,11 +329,6 @@ These names are deliberately **not** extra rows in the marked inventory:
   `ADMIN_DB`, `AGENT_EVENT_SQL`, `THROTTLE_STORE`, `JOIN_DEPS`, `DISCORD_EVENTS` are in-process
   dependency/store objects, not Wrangler string vars or secrets. They are
   absent from normal deployment configuration; tests inject local fixtures.
-- **Games and deals:** Only `true` enables `IGDB_GAMES_ENABLED` or
-  `DEALS_HUB_ENABLED` on the Kit Worker. Enable after the catalog migration,
-  written IGDB commercial approval, Impact verification and the privacy update.
-  On the jobs Worker, set `IGDB_GAMES_ENABLED=true` and provision the separate
-  environment's `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` to drain every ten minutes.
 - **Alerts (app Worker):** [`src/alerts.ts`](../src/alerts.ts) uses a fixed five-minute
   per-isolate rate window. There are no alert environment variables in the
   app Worker `Env`/`JobsEnv` contract. Do not invent settings from proposed work.

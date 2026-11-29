@@ -95,6 +95,11 @@ const CHECK_MATCHERS = [
     describe: "Kit GET /events/past anonymous payload",
     testContains: null,
   },
+  ...["games", "deals"].map((route) => ({
+    id: `kit-payload-${route}`,
+    describe: "Kit catalog anonymous payloads",
+    testContains: `GET /${route}`,
+  })),
   {
     id: "kit-payload-about",
     describe: "Kit static-leaf anonymous payloads",
