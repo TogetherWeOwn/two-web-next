@@ -1,3 +1,4 @@
+import { catalogNamespace, catalogNotFound } from "./games/routes";
 import { captureRefusal, captureResponse } from "./render-clock";
 import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
@@ -155,6 +156,9 @@ app.use("*", (c, next) =>
 // before routing. Mounted after secureHeaders (refusals leave hardened) and
 // before every route; absolute URLs never derive from Host (all from APP_URL).
 app.use("*", trustHosts());
+app.use("*", async (c, next) =>
+  catalogNamespace(new URL(c.req.url).pathname) ? catalogNotFound(c.req.raw) : next(),
+);
 
 // Before throttles, session rotation, body parsing, or any mounted handler.
 app.use("*", sameOrigin);

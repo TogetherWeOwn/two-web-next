@@ -1,3 +1,4 @@
+import { catalogNamespace, catalogNotFound, gameSlugFromPath } from "./games/routes";
 // Exact route ownership for the SvelteKit strangler.
 //
 // One method-aware, server-controlled decision per request, made in the Kit
@@ -729,7 +730,10 @@ export interface KitResolveOptions {
   transformPageChunk?: (input: { html: string }) => string;
 }
 
+declare const __TWO_WEB_1033_COMPAT__: boolean;
+
 export interface HookDispatchDeps {
+  catalog?: { games?: string; deals?: string };
   appUrl: string;
   admin?: { env: Env; completeForm: () => never }; // Must share the preview endpoint's Worker env.
   // Signature-only notice peek, independent of the public route's session store.
@@ -1135,6 +1139,27 @@ async function dispatchOwnedRequest(
 ): Promise<Response> {
   if (!isTrustedHost(deps.appUrl, [event.request.headers.get("host"), event.url.host])) {
     return deps.honoFetch(event.request);
+  }
+  const path = new URL(event.request.url).pathname;
+  if (catalogNamespace(path)) {
+    const method = event.request.method;
+    const catalog =
+      typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__
+        ? undefined
+        : deps.catalog;
+    const enabled =
+      path === "/deals"
+        ? catalog?.deals === "true"
+        : catalog?.games === "true" && gameSlugFromPath(path);
+    const requestId = safeRequestId(event.request.headers.get("cf-ray")) ?? newRequestId();
+    if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
+      return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);
+    }
+    event.locals = { ...(event.locals as object), requestId };
+    const response = await finishKitResponse(await deps.resolve(event), event, deps, requestId);
+    response.headers.set("Cache-Control", "no-store");
+    if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return response;
   }
   const members = deps.membersNotFound;
   if (
