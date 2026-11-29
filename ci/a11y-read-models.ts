@@ -69,43 +69,20 @@ export function auditReadDatabase(db: Db, state: AuditFixtureState): Db {
             .trim()
             .toLowerCase();
           if (!/\bweb_v1\b/.test(statement)) return target.prepareQuery(...args);
-          // Strictly intercept the qualified profile queries and their bound keys.
+          // Strictly intercept BOTH qualified queries, including their bound ID.
           // Unknown bot-view reads fail before even preparing on the real client.
           const memberQuery =
             "select member_id, joined_at, tenure_days, rank_key, is_current_member from web_v1.members where member_id = $1 limit 1";
           const milestoneQuery =
             "select member_id, milestone, occurred_at, detail from web_v1.member_milestones where member_id = $1 order by occurred_at desc, milestone asc, detail asc nulls last limit 101";
-          const seedingQuery =
-            "select member_id, rooms_sparked_season, current_streak_days, is_founding_regular from web_v1.member_voice_seeding where member_id = $1 and season_id = $2 limit 1";
-          const [id, season] = parsed.params;
-          if (
-            statement === seedingQuery &&
-            parsed.params.length === 2 &&
-            typeof id === "string" &&
-            typeof season === "string" &&
-            /^\d{4}-Q[1-4]$/.test(season)
-          ) {
-            return {
-              execute: async () =>
-                state === "populated" && id === "100000000000000101"
-                  ? [
-                      {
-                        member_id: id,
-                        rooms_sparked_season: 12,
-                        current_streak_days: 4,
-                        is_founding_regular: true,
-                      },
-                    ]
-                  : [],
-            };
-          }
           if (
             ![memberQuery, milestoneQuery].includes(statement) ||
             parsed.params.length !== 1 ||
-            typeof id !== "string"
+            typeof parsed.params[0] !== "string"
           ) {
             throw new Error("Accessibility bot-view query has no isolated fixture");
           }
+          const id = parsed.params[0];
           return {
             execute: async () =>
               state === "unavailable" || !Object.hasOwn(members, id)

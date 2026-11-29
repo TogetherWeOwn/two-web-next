@@ -55,11 +55,7 @@ function fixture(
   memberRows: Record<string, unknown>[] = [fullMember],
   milestoneRows: Record<string, unknown>[] = milestones,
 ) {
-  const execute = vi
-    .fn()
-    .mockResolvedValue([])
-    .mockResolvedValueOnce(memberRows)
-    .mockResolvedValueOnce(milestoneRows);
+  const execute = vi.fn().mockResolvedValueOnce(memberRows).mockResolvedValueOnce(milestoneRows);
   // Local results still pass through Drizzle compilation/prepareQuery, so the
   // production observer verifies the exact SQL projection in route tests.
   const session = {
@@ -76,7 +72,7 @@ afterEach(() => {
 });
 
 describe("readMemberStats (local SQL-result fixtures)", () => {
-  it("reads the bot-owned views with a bound member id and newest-first milestones", async () => {
+  it("reads both bot-owned views with a bound member id and newest-first milestones", async () => {
     const { db, execute } = fixture();
     expect(await readMemberStats(db, MEMBER)).toEqual({
       joinedAt: new Date(fullMember.joined_at),
@@ -95,11 +91,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     );
     expect(queries[0]!.sql).toContain("from web_v1.members where member_id = $1 limit 1");
     expect(queries[1]!.sql).toContain("where member_id = $1 order by occurred_at desc");
-    expect(queries.map((query) => query.params)).toEqual([
-      [MEMBER],
-      [MEMBER],
-      [MEMBER, expect.stringMatching(/^\d{4}-Q[1-4]$/)],
-    ]);
+    expect(queries.map((query) => query.params)).toEqual([[MEMBER], [MEMBER]]);
   });
 
   it.each([
@@ -112,7 +104,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
     vi.setSystemTime(new Date(now));
     const { db, execute } = fixture();
     execute.mockResolvedValueOnce([seedingRow]);
-    const stats = await readMemberStats(db, MEMBER);
+    const stats = await readMemberStats(db, MEMBER, undefined, undefined, true);
     expect(execute.mock.calls[2]?.[0]).toMatchObject({
       sql: expect.stringContaining("where member_id = $1 and season_id = $2 limit 1"),
       params: [MEMBER, season],
@@ -130,7 +122,7 @@ describe("readMemberStats (local SQL-result fixtures)", () => {
       Object.assign(new Error("private driver detail"), { code: "42P01" }),
     );
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const stats = await readMemberStats(db, MEMBER);
+    const stats = await readMemberStats(db, MEMBER, undefined, undefined, true);
     expect(stats?.rankKey).toBe("community_regular");
     expect(stats?.milestones).toHaveLength(2);
     expect(stats).not.toHaveProperty("voiceSeeding");
@@ -465,7 +457,9 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
     const { db, execute } = fixture();
     execute.mockResolvedValueOnce([{ ...seedingRow, member_id: "invalid-owner" }]);
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { app, log, cookieFor, bindings } = await harness(db);
+    const { app, log, cookieFor, bindings } = await harness(db, {
+      stats: (id, signal) => readMemberStats(db, id, signal, undefined, true),
+    });
     const response = await app.request(
       `/members/${MEMBER}`,
       { headers: { cookie: await cookieFor() } },
@@ -489,7 +483,9 @@ describe("profile stats route wiring (local fixtures, no external DB)", () => {
         finish = resolve;
       });
     });
-    const { app, log, cookieFor, bindings } = await harness(db);
+    const { app, log, cookieFor, bindings } = await harness(db, {
+      stats: (id, signal) => readMemberStats(db, id, signal, undefined, true),
+    });
     const cookie = await cookieFor();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.useFakeTimers();

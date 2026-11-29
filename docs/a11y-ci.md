@@ -66,7 +66,7 @@ dynamic fixture, or failed negative control fails the `a11y` job and therefore
 - Bot-owned `web_v1` views are **never** read or created. `ci/a11y-build.mjs`
   narrowly substitutes only the homepage count reader in the temporary bundle;
   route discovery and Wrangler consume that same bundle. The audit-only
-  `ADMIN_DB.execute` adapter intercepts the three qualified profile stats queries,
+  `ADMIN_DB.execute` adapter intercepts the two qualified profile stats queries,
   returning keyed synthetic rows through the **real** stats normalizer. Unknown
   `web_v1` queries fail closed; other owned-schema DB operations remain real.
   The operator panel's exact synthetic bot GET and fixture bearer receive a

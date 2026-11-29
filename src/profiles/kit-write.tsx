@@ -37,7 +37,7 @@ import type { ProfileFormValues } from "./presentation";
 import { profileWriteThrottleFor } from "./routes-admission";
 import type { ProfileDeps } from "./routes-shared";
 import { profileStores } from "./routes-stores";
-import { type MemberStats, visibleProfileStats } from "./stats";
+import type { MemberStats } from "./stats";
 import type { MemberView } from "./store";
 
 type WriteContext = Context<{ Bindings: Env }>;
@@ -200,7 +200,7 @@ export async function writeKitProfile(
     ): Promise<KitProfileWriteDraft> => ({
       status,
       member,
-      stats: visibleProfileStats(await statsFor(c, member.id), member.leaderboardOptOut),
+      stats: await statsFor(c, member.id),
       isModerator,
       errors,
       values: profileDraftValues(input as Input, member),

@@ -78,7 +78,7 @@ export function kitProfileDeps(env: Env) {
     memberStatsWithBudget(async (id, signal) => {
       // Injected fixtures/clients are borrowed, never shut down by this request.
       const injected = (env as EnvWithAdminDb).ADMIN_DB;
-      if (injected) return readMemberStats(injected, id, signal);
+      if (injected) return readMemberStats(injected, id, signal, undefined, true);
       // Bot-owned `web_v1` views live in the bot database, never the
       // web DB (same source rule as homepage counts): explicit
       // BOT_DATABASE_URL wins, else the BOT_DB Hyperdrive binding.
@@ -90,7 +90,7 @@ export function kitProfileDeps(env: Env) {
         ...databaseOptions,
         connection: { statement_timeout: MEMBER_STATS_BUDGET_MS },
       });
-      return readOwnedMemberStats(drizzle(client), id, signal);
+      return readOwnedMemberStats(drizzle(client), id, signal, undefined, true);
     }, memberId);
   return { storeFor, statsFor, sessionSecret: env.SESSION_SECRET };
 }

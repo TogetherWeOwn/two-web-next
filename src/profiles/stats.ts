@@ -106,6 +106,7 @@ export async function readOwnedMemberStats(
   id: string,
   signal: AbortSignal,
   requestId?: unknown,
+  includeVoiceSeeding = false,
 ): Promise<MemberStats | null> {
   let closing: Promise<void> | undefined;
   const close = () => {
@@ -114,7 +115,7 @@ export async function readOwnedMemberStats(
   signal.addEventListener("abort", close, { once: true });
   try {
     signal.throwIfAborted();
-    return await readMemberStats(db, id, signal, requestId);
+    return await readMemberStats(db, id, signal, requestId, includeVoiceSeeding);
   } finally {
     signal.removeEventListener("abort", close);
     close();
@@ -142,55 +143,37 @@ function currentUtcQuarter(now = new Date()): string {
   return utcPeriodShortcuts(monday).quarter;
 }
 
-async function readMilestones(
+async function readVoiceSeeding(
   connection: Pick<Db, "execute">,
   id: string,
   signal: AbortSignal,
   requestId: unknown,
-): Promise<Pick<MemberStats, "milestones" | "milestonesTruncated" | "milestonesUnavailable">> {
+): Promise<Pick<MemberStats, "voiceSeeding">> {
   try {
-    signal.throwIfAborted();
-    // Read one row past the display cap: the extra row only detects
-    // truncation, so the count never silently reports the cap as a total.
-    const rows = await abortableQuery(
-      signal,
-      keyedMemberRead(() =>
+    const season = currentUtcQuarter();
+    const rows = await keyedMemberRead(
+      () =>
         connection.execute(sql`
-        select member_id, milestone, occurred_at, detail from web_v1.member_milestones
-        where member_id = ${id} order by occurred_at desc, milestone asc, detail asc nulls last
-        limit ${sql.raw(String(MEMBER_MILESTONES_CAP + 1))}
-      `),
-      ),
+          select member_id, rooms_sparked_season, current_streak_days, is_founding_regular
+          from web_v1.member_voice_seeding
+          where member_id = ${id} and season_id = ${season} limit 1
+        `),
+      signal,
     );
-    signal.throwIfAborted();
-    const truncated = rows.length > MEMBER_MILESTONES_CAP;
-    const capped = truncated ? rows.slice(0, MEMBER_MILESTONES_CAP) : rows;
-    return {
-      milestonesTruncated: truncated,
-      milestones: capped.flatMap((row) => {
-        const occurredAt = dateOrNull(row.occurred_at);
-        return occurredAt
-          ? [
-              {
-                type: stringOrNull(row.milestone) ?? "Milestone",
-                occurredAt,
-                detail: stringOrNull(row.detail),
-              },
-            ]
-          : [];
-      }),
-    };
+    const row = rows[0];
+    if (row) {
+      return {
+        voiceSeeding: {
+          roomsSparked: daysOrNull(row.rooms_sparked_season),
+          streakDays: daysOrNull(row.current_streak_days),
+          isFoundingRegular: row.is_founding_regular === true,
+        },
+      };
+    }
   } catch (err) {
-    // Milestones are optional: a missing view, a failed query, or a budget
-    // trip that destroys the owned client keeps the membership facts and
-    // reads the milestones as unavailable, never as an empty list.
-    warnStatsUnavailable(MILESTONES_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
-    return {
-      milestones: [],
-      milestonesTruncated: false,
-      milestonesUnavailable: true,
-    };
+    warnStatsUnavailable(SEEDING_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
   }
+  return {};
 }
 
 // Bot-owned views are optional. Never include an exception message in logs:
@@ -200,11 +183,12 @@ export async function readMemberStats(
   id: string,
   signal?: AbortSignal,
   requestId?: unknown,
+  includeVoiceSeeding = false,
 ): Promise<MemberStats | null> {
   if (!db) return null;
   if (!signal)
     return memberStatsWithBudget(
-      (memberId, budget) => readMemberStats(db, memberId, budget, requestId),
+      (memberId, budget) => readMemberStats(db, memberId, budget, requestId, includeVoiceSeeding),
       id,
       requestId,
     );
@@ -229,36 +213,58 @@ export async function readMemberStats(
       rankKey: stringOrNull(member.rank_key),
       isCurrentMember: member.is_current_member !== false,
     };
-    const milestones = await readMilestones(connection, id, signal, requestId);
-    const stats = { ...membership, ...milestones };
-    if (signal.aborted) return stats;
-
+    signal.throwIfAborted();
+    let milestones: Pick<
+      MemberStats,
+      "milestones" | "milestonesTruncated" | "milestonesUnavailable"
+    >;
     try {
-      const season = currentUtcQuarter();
-      const rows = await keyedMemberRead(
-        () =>
-          connection.execute(sql`
-            select member_id, rooms_sparked_season, current_streak_days, is_founding_regular
-            from web_v1.member_voice_seeding
-            where member_id = ${id} and season_id = ${season} limit 1
-          `),
+      // Read one row past the display cap: the extra row only detects
+      // truncation, so the count never silently reports the cap as a total.
+      const rows = await abortableQuery(
         signal,
+        keyedMemberRead(() =>
+          connection.execute(sql`
+          select member_id, milestone, occurred_at, detail from web_v1.member_milestones
+          where member_id = ${id} order by occurred_at desc, milestone asc, detail asc nulls last
+          limit ${sql.raw(String(MEMBER_MILESTONES_CAP + 1))}
+        `),
+        ),
       );
-      const row = rows[0];
-      if (row) {
-        return {
-          ...stats,
-          voiceSeeding: {
-            roomsSparked: daysOrNull(row.rooms_sparked_season),
-            streakDays: daysOrNull(row.current_streak_days),
-            isFoundingRegular: row.is_founding_regular === true,
-          },
-        };
-      }
+      signal.throwIfAborted();
+      const truncated = rows.length > MEMBER_MILESTONES_CAP;
+      const capped = truncated ? rows.slice(0, MEMBER_MILESTONES_CAP) : rows;
+      milestones = {
+        milestonesTruncated: truncated,
+        milestones: capped.flatMap((row) => {
+          const occurredAt = dateOrNull(row.occurred_at);
+          return occurredAt
+            ? [
+                {
+                  type: stringOrNull(row.milestone) ?? "Milestone",
+                  occurredAt,
+                  detail: stringOrNull(row.detail),
+                },
+              ]
+            : [];
+        }),
+      };
     } catch (err) {
-      warnStatsUnavailable(SEEDING_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
+      // Milestones are optional: a missing view, a failed query, or a budget
+      // trip that destroys the owned client keeps the membership facts and
+      // reads the milestones as unavailable, never as an empty list.
+      warnStatsUnavailable(MILESTONES_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
+      milestones = {
+        milestones: [],
+        milestonesTruncated: false,
+        milestonesUnavailable: true,
+      };
     }
-    return stats;
+    const seeding =
+      includeVoiceSeeding && !signal.aborted
+        ? await readVoiceSeeding(connection, id, signal, requestId)
+        : {};
+    return { ...membership, ...milestones, ...seeding };
   } catch (err) {
     warnStatsUnavailable(STATS_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
     return statsUnavailable();

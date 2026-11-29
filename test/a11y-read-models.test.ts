@@ -37,7 +37,7 @@ describe("isolated accessibility bot read models", () => {
     ).toEqual({ memberCount: null, onlineCount: null, ranks: [] });
   });
 
-  it("uses the real stats normalizer and keeps the qualified queries inside the fixture", async () => {
+  it("uses the real stats normalizer and never forwards either qualified query", async () => {
     const { db, execute } = fixture();
     const stats = await readMemberStats(auditReadDatabase(db, "populated"), subject);
     expect(stats).toEqual({
@@ -46,7 +46,6 @@ describe("isolated accessibility bot read models", () => {
       rankKey: "veteran",
       isCurrentMember: true,
       milestonesTruncated: false,
-      voiceSeeding: { roomsSparked: 12, streakDays: 4, isFoundingRegular: true },
       milestones: [
         {
           type: "first_event",
@@ -97,7 +96,7 @@ describe("isolated accessibility bot read models", () => {
     );
   });
 
-  it("retains the synthetic owner projections inside the actual read boundary", async () => {
+  it("retains both synthetic owner projections inside the actual read boundary", async () => {
     const { db, execute, prepareQuery } = fixture();
     const sink = vi.fn().mockResolvedValue(true);
     const app = new Hono();
@@ -109,7 +108,6 @@ describe("isolated accessibility bot read models", () => {
         async () => {
           const stats = await readMemberStats(auditReadDatabase(db, "populated"), subject);
           expect(stats?.milestones).toHaveLength(2);
-          expect(stats?.voiceSeeding?.isFoundingRegular).toBe(true);
           bufferedMemberText(c, JSON.stringify(stats));
         },
       );
