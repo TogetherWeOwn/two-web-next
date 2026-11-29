@@ -83,6 +83,8 @@ rollback, not manual cleanup.
 
 Run the healthy sweep first, then the forced-failure run. Wait for each
 run to finish (the workflow serializes itself with a concurrency group).
+To rehearse the Auth cutover's zero-error policy, pass
+`-f error_rate_profile=auth`. The default uses the ordinary release policy.
 
 ```sh
 gh workflow run gradual-promote-proof.yml --ref main \

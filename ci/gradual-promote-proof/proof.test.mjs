@@ -421,6 +421,11 @@ test("workflow pins the exact central action and keeps production unreachable", 
   assert.match(workflow, /id: gradual\n\s+uses: /);
   assert.match(workflow, /name: Independent readback and evidence record\n\s+if: always\(\)/);
   assert.match(workflow, /allow-indexable: "false"/);
+  assert.match(
+    workflow,
+    /error_rate_profile:[\s\S]*?options: \[ordinary, auth\]\n\s+default: ordinary/,
+  );
+  assert.ok(workflow.includes("CUTOVER_MODE: ${{ inputs.error_rate_profile }}"));
   // Candidate upload precedes the action; readback follows it.
   const uploadAt = workflow.indexOf('CANDIDATE_TAG="proof-candidate-');
   const actionAt = workflow.indexOf(PINNED_ACTION);

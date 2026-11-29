@@ -20,6 +20,11 @@ on:
         description: "Target lock: repeat the exact synthetic Worker name (two-gradual-promote-proof)"
         required: true
         type: string
+      error_rate_profile:
+        description: "Use the ordinary or Auth cutover error-rate policy on the synthetic Worker"
+        type: choice
+        options: [ordinary, auth]
+        default: ordinary
 
 permissions:
   contents: read
@@ -40,6 +45,8 @@ jobs:
     timeout-minutes: 30
     environment:
       name: staging
+    env:
+      CUTOVER_MODE: ${{ inputs.error_rate_profile }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -243,6 +250,8 @@ jobs:
           worker-name: two-gradual-promote-proof
           version-tag: ${{ steps.candidate.outputs.candidate_tag }}
           domain: ${{ steps.domain.outputs.domain }}
+          error-rate-threshold: ${{ env.CUTOVER_MODE == 'auth' && '0' || '0.05' }}
+          error-rate-min-requests: ${{ env.CUTOVER_MODE == 'auth' && '1' || '20' }}
           api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           allow-indexable: "false"
