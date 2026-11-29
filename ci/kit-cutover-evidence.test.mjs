@@ -43,7 +43,7 @@ const kit = "22222222-2222-2222-2222-222222222222";
 const identity = { sourceSha, runId: "21", runAttempt: "3", digest };
 const inputs = await sourceInputs();
 // Keep the offline rehearsal usable after the repository adds later migrations.
-const cutoverEnd = inputs.journal.findIndex(({ tag }) => tag === "1039_profile-leaderboard-sync");
+const cutoverEnd = inputs.journal.findIndex(({ tag }) => tag === "1040_game-catalog");
 const ledgerJournal = inputs.journal.slice(0, cutoverEnd + 1);
 
 test("isolated Worker settings and deletion readback uses bounded offline streams", async (t) => {
@@ -1138,7 +1138,7 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
   });
   const last = ledgerJournal.at(-1);
   assert.throws(
-    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1039_later", when: last.when + 1 }]),
+    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1041_later", when: last.when + 1 }]),
     /approved cutover window/,
   );
   const unorderedTail = structuredClone(ledgerJournal);

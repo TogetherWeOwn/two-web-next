@@ -148,7 +148,9 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
       // A future web migration outside the reviewed window requires the full
       // current journal, even when this historical fixture is a valid prefix.
       const hasNewRequirement = webTags.some(
-        (tag) => tag.slice(0, 4) > "1038" && tag !== "1039_profile-leaderboard-sync",
+        (tag) =>
+          tag.slice(0, 4) > "1038" &&
+          !["1039_profile-leaderboard-sync", "1040_game-catalog"].includes(tag),
       );
       const applied = new Set(expected?.map(({ tag }) => tag));
       const pending = expected
