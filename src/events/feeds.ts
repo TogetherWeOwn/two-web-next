@@ -250,15 +250,14 @@ export const eventsIcsCollection = (
   return calendar(inner, game);
 };
 
-export function latestWireUpdatedAt(rows: EventRow[]): Date {
-  const latest = rows.reduce<Date | undefined>(
+export function latestWireUpdatedAt(rows: EventRow[]): Date | undefined {
+  return rows.reduce<Date | undefined>(
     (selected, row) =>
       isWireInstant(row.updatedAt) && (!selected || row.updatedAt > selected)
         ? row.updatedAt
         : selected,
     undefined,
   );
-  return latest ?? new Date(0);
 }
 
 /** RSS marking for cancelled events: the title prefix plus the one-line
@@ -267,7 +266,7 @@ export function latestWireUpdatedAt(rows: EventRow[]): Date {
 export const RSS_CANCELLED_TITLE_PREFIX = "Cancelled: ";
 export const RSS_CANCELLED_NOTE = "This event has been cancelled.";
 
-export function eventsRss(rows: EventRow[], appUrl: string, lastBuild: Date): string {
+export function eventsRss(rows: EventRow[], appUrl: string, lastBuild: Date | undefined): string {
   const base = feedBase(appUrl);
   const renderable = rows.filter((e) => isWireInstant(e.startsAt) && isWireInstant(e.endsAt));
   const skipped = rows.length - renderable.length;
@@ -301,7 +300,8 @@ export function eventsRss(rows: EventRow[], appUrl: string, lastBuild: Date): st
     `<link>${xml(`${base}/events`)}</link>` +
     `<atom:link href="${xml(`${base}/events.rss`)}" rel="self" type="application/rss+xml" />` +
     `<description>${xml(`Upcoming events from ${SITE_NAME}`)}</description>` +
-    `<lastBuildDate>${rssDate(lastBuild)}</lastBuildDate>${items}</channel></rss>`
+    (lastBuild ? `<lastBuildDate>${rssDate(lastBuild)}</lastBuildDate>` : "") +
+    `${items}</channel></rss>`
   );
 }
 

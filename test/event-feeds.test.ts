@@ -301,12 +301,9 @@ describe("feed host CN normalization (RFC 5545 quoted-string)", () => {
 
 describe("latestWireUpdatedAt", () => {
   it.each([
-    ["empty", [], "1970-01-01T00:00:00Z"],
-    [
-      "all poison",
-      [Number.NaN, "+010000-01-01T00:00:00Z", "-000001-01-01T00:00:00Z"],
-      "1970-01-01T00:00:00Z",
-    ],
+    ["empty", [], undefined],
+    ["all poison", [Number.NaN, "+010000-01-01T00:00:00Z", "-000001-01-01T00:00:00Z"], undefined],
+    ["epoch only", ["1970-01-01T00:00:00Z"], "1970-01-01T00:00:00Z"],
     ["year zero only", ["0000-01-02T03:04:05Z"], "0000-01-02T03:04:05Z"],
     [
       "unsorted pre-epoch with poison",
@@ -326,7 +323,9 @@ describe("latestWireUpdatedAt", () => {
     ],
   ] as const)("selects the latest wire instant: %s", (_label, instants, expected) => {
     const rows = instants.map((instant) => row({ updatedAt: new Date(instant) }));
-    expect(latestWireUpdatedAt(rows)).toEqual(new Date(expected));
+    expect(latestWireUpdatedAt(rows)).toEqual(
+      expected === undefined ? undefined : new Date(expected),
+    );
     expect(rows.map((row) => row.updatedAt.getTime())).toEqual(
       instants.map((instant) => new Date(instant).getTime()),
     );

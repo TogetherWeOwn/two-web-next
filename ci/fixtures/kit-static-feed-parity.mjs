@@ -454,7 +454,7 @@ export async function assertStaticFeedParity({
       ["HEAD", "/robots.txt/", 404],
       ["GET", `${sitemap}/`, 404],
       ["GET", "/robots.txt/__data.json", 404],
-      ["GET", "/sitemap.xml", 404],
+      ["GET", "/sitemap.xml", 301],
       ["POST", "/robots.txt", 404],
       ["OPTIONS", sitemap, 404],
       ["POST", sitemap, 403, "https://example.invalid"],

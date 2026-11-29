@@ -371,6 +371,11 @@
   },
   {
     "method": "GET",
+    "path": "/sitemap.xml",
+    "auth": "public"
+  },
+  {
+    "method": "GET",
     "path": "/sitemap_index.xml",
     "auth": "public"
   },

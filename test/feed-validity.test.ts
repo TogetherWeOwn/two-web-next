@@ -274,11 +274,11 @@ describe("RSS feed structural validity (fixtures)", () => {
   });
 
   it("keeps an event-free feed well-formed with channel fields and no items", () => {
-    const rss = parseRss(eventsRss([], APP_URL, new Date(0)));
+    const rss = parseRss(eventsRss([], APP_URL, undefined));
     const channel = child(rss, "channel");
     expect(children(channel, "item")).toHaveLength(0);
     expect(child(channel, "title").text).toBe("Together We Own Events");
-    expect(child(channel, "lastBuildDate").text).toBe("Thu, 01 Jan 1970 00:00:00 +0000");
+    expect(children(channel, "lastBuildDate")).toHaveLength(0);
   });
 
   it("round-trips markup, quotes, ampersands and emoji through well-formed items", () => {

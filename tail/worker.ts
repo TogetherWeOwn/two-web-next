@@ -450,6 +450,7 @@ export const ALERT_ROUTES = new Set([
   "/robots.txt",
   "/rules",
   "/rules.md",
+  "/sitemap.xml",
   "/sitemap_index.xml",
   "/up",
   "/version",

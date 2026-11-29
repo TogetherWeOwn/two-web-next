@@ -35,6 +35,7 @@ export const coverage = {
   "/admin/featured-contents/:id/edit": skip(
     "Legacy admin alias redirects to the audited /admin/featured/:id form",
   ),
+  "/sitemap.xml": skip("Redirect to the XML sitemap"),
   "/sitemap_index.xml": skip("XML sitemap"),
   "/robots.txt": skip("Plain-text robots policy"),
   "/.well-known/security.txt": skip("Plain-text RFC 9116 security policy"),

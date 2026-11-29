@@ -48,7 +48,7 @@
 // `/join.md`, `/llms.txt`), `/robots.txt`, `/sitemap_index.xml`,
 // `/openapi.json`, `/hotzones`, `/hotzones/joins|voice|games`, the feeds
 // (`/events.rss`, `/events.ics`, `/events/:key.ics`), and the vanity
-// redirects (`/discord`, `/login`, `/community`).
+// redirects (`/discord`, `/login`, `/community`, `/sitemap.xml`).
 //
 // Notes on the enumeration:
 // - No `/e/:key.json` route exists (verified by grep): the public per-event
@@ -60,7 +60,7 @@
 // - Out of slice by design: `/up` (ops health, own DB client, no member
 //   bytes by construction) and the auth/session flow (`/auth/*`,
 //   `/join/discord`, `/join/callback`), which the auth suites own.
-// - Redirects carry no body: their rows pin 302 + Location allowlist.
+// - Redirect rows pin the status and allowed Location.
 //
 // Leak model notes (mirroring the twin):
 // - `events.created_by` holds the authoring moderator's Discord snowflake.
@@ -204,6 +204,7 @@ const PUBLIC_HONO_GETS: HonoPayloadRow[] = [
   { id: "hono-payload:discord-redirect", method: "GET", route: "/discord", kind: "redirect" },
   { id: "hono-payload:login-redirect", method: "GET", route: "/login", kind: "redirect" },
   { id: "hono-payload:community-redirect", method: "GET", route: "/community", kind: "redirect" },
+  { id: "hono-payload:sitemap-redirect", method: "GET", route: "/sitemap.xml", kind: "redirect" },
 ];
 
 const CHECK_ID_RE = /^hono-payload:[a-z0-9-]+$/;
@@ -1075,12 +1076,13 @@ describe("Hono static discovery anonymous payloads", () => {
 
 describe("Hono vanity-redirect anonymous GETs", () => {
   it.each([
-    { route: "/discord", location: "https://discord.gg/invite" },
-    { route: "/login", location: "/auth/discord" },
-    { route: "/community", location: "/" },
-  ])("GET $route redirects with no body bytes", async ({ route, location }) => {
+    { route: "/discord", location: "https://discord.gg/invite", status: 302 },
+    { route: "/login", location: "/auth/discord", status: 302 },
+    { route: "/community", location: "/", status: 302 },
+    { route: "/sitemap.xml", location: "/sitemap_index.xml", status: 301 },
+  ])("GET $route redirects with no member bytes", async ({ route, location, status }) => {
     const res = await app.request(route, {}, baseEnv());
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(status);
     expect(res.headers.get("location")).toBe(location);
     const body = await res.text();
 

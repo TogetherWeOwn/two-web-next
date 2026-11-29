@@ -12,8 +12,6 @@
   // made each one transatlantic. Live /up from this run's host took 1.32 s
   // under the old pin (2026-10-15); re-measure after the first deploy on
   // this placement before quoting a new figure.
-  // env.production opts out below: its database lives elsewhere and that
-  // placement is a cutover decision.
   "placement": { "region": "aws:us-east-1" },
   // Deploy the Tail Worker first; it has no public route and its own optional webhook secret.
   "tail_consumers": [{ "service": "two-web-next-alerts" }],
@@ -71,8 +69,8 @@
     "production": {
       "name": "two-web-next-production",
       "workers_dev": false,
-      // Not inherited from the staging placement above; unchanged until the cutover decision.
-      "placement": { "mode": "off" },
+      // Place the Worker near both production PlanetScale Hyperdrives in us-east-1.
+      "placement": { "region": "aws:us-east-1" },
       "preview_urls": false,
       // tail_consumers are not inherited from the top level: Wrangler needs
       // this repeated in every named environment that must page.

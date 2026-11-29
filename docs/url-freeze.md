@@ -262,6 +262,7 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `GET /robots.txt` | public | seo: frozen robots |
 | `GET /rules` | public | seo: frozen funnel leaf |
 | `GET /rules.md` | public | ai-friendly-md: curated Markdown alternate with last-updated stamp, static TTL, staging noindex |
+| `GET /sitemap.xml` | public | seo: permanent redirect to `/sitemap_index.xml` |
 | `GET /sitemap_index.xml` | public | seo: frozen sitemap |
 | `GET /up` | public | up: always-200 queue health |
 | `GET /version` | public | version: deploy commit and upload time from version metadata, no-store, DB-free |

@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 
-// Staging database is PlanetScale us-east-1 and each statement is a Hyperdrive
-// round trip, so the staging Worker runs beside it in aws:us-east-1 (the
-// pre-repoint eu-central-1 pin sat beside the retired Neon branch).
-// Production's database is elsewhere, so it must not inherit this pin.
+// The staging and production web Workers run near their PlanetScale databases
+// in us-east-1 to shorten Hyperdrive round trips.
 const main = readWranglerConfig(readFileSync("wrangler.jsonc", "utf8")) as {
   placement?: unknown;
   hyperdrive?: { binding: string; id: string }[];
@@ -16,6 +14,9 @@ const main = readWranglerConfig(readFileSync("wrangler.jsonc", "utf8")) as {
       hyperdrive?: { binding: string; id: string }[];
     };
   };
+};
+const kitProduction = readWranglerConfig(readFileSync("web/wrangler.production.jsonc", "utf8")) as {
+  placement?: unknown;
 };
 
 describe("Worker placement (wrangler.jsonc)", () => {
@@ -34,7 +35,8 @@ describe("Worker placement (wrangler.jsonc)", () => {
     expect(main.placement).toEqual({ region: "aws:us-east-1" });
   });
 
-  it("keeps production on default placement until its cutover decision", () => {
-    expect(main.env?.production?.placement).toEqual({ mode: "off" });
+  it("places both production web configs in the same AWS region as staging", () => {
+    expect(main.env?.production?.placement).toEqual({ region: "aws:us-east-1" });
+    expect(kitProduction.placement).toEqual(main.env?.production?.placement);
   });
 });
