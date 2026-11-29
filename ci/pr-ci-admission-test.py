@@ -9,6 +9,10 @@ from unittest.mock import patch
 yaml = Path(".github/workflows/pr-ci-admission.yml").read_text()
 scope = {"__name__": "admission_fixture"}
 exec(dedent(yaml.split("<<'PYTHON'\n")[1].rsplit("          PYTHON", 1)[0]), scope)
+gates = Path(".github/workflows/pr-gates.yml").read_text()
+scan_scope = {"__name__": "source_scan_fixture"}
+exec(dedent(gates.split("<<'VERIFY_SOURCE'\n")[1].split("          VERIFY_SOURCE", 1)[0]), scan_scope)
+source_scan = scan_scope["source_scan"]
 
 
 class AdmissionConcurrencyTest(TestCase):
@@ -122,6 +126,90 @@ class AdmissionTest(TestCase):
             "pr-size-gate / gate": (2, 1, 20),
         })
 
+    def test_metadata_checks_use_the_latest_source_scan(self):
+        pr, runs, add, api = self.actions_fixture()
+        merge_sha = "c" * 40
+        def steps(ref, number=4):
+            return [{"name": name, "conclusion": "success"}
+                    for name in ("Scan the full history", f"Scan PR {number} on 2:{ref} at {merge_sha}")]
+
+        source = add("pr-gates", "pr-lint", "gitleaks")[1]
+        source["steps"] = steps("main")
+        runs[0]["pull_requests"] = []  # GitHub omits associations for some fork runs.
+        lint, skipped = add("pr-gates", "pr-lint", "gitleaks")
+        lint["labels"] = ["ubuntu-24.04"]
+        skipped.update(labels=[], conclusion="skipped", runner_id=None, steps=[])
+        runs[-1]["conclusion"] = "cancelled"
+        current = add("pr-gates", "pr-lint", "gitleaks")[0]["run_id"]
+        pr["base"]["sha"] = "c" * 40
+        def lookup(retarget="", sha=merge_sha):
+            return source_scan(api, pr, current, retarget, sha)
+
+        self.assertEqual(lookup(), (runs[0]["created_at"], 11, "synthetic"))
+        def cancelled_without_jobs(path):
+            return {"total_count": 0, "jobs": []} if path.startswith("actions/runs/2/") else api(path)
+
+        self.assertEqual(source_scan(cancelled_without_jobs, pr, current, "", merge_sha), lookup())
+        with patch.dict(runs[1], run_attempt=2):
+            with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
+                source_scan(cancelled_without_jobs, pr, current, "", merge_sha)
+        self.assertIsNone(lookup(sha="d" * 40))
+        with patch.dict(runs[0], conclusion="cancelled"):
+            self.assertIsNone(lookup(runs[1]["created_at"]))
+        with patch.dict(source, steps=steps("main")[:1]):
+            self.assertIsNone(lookup())
+
+        newer = add("pr-gates", "pr-lint", "gitleaks")[1]
+        for reason in ("failure", "skipped", "cancelled", "success"):
+            with self.subTest(reason=reason), patch.dict(newer, conclusion=reason, steps=[]):
+                with self.assertRaisesRegex(ValueError, "latest source scan did not pass"):
+                    lookup()
+        with patch.dict(runs[-1], status="queued", conclusion=None):
+            self.assertIsNone(lookup())
+        for invalid in ({"conclusion": "cancelled"}, {"run_attempt": 2}):
+            with patch.dict(runs[-1], invalid), self.assertRaisesRegex(ValueError, "latest source run did not finish"):
+                lookup()
+
+        newer["steps"] = steps("main")
+        with patch.dict(runs[0], run_attempt=2, updated_at=runs[-1]["created_at"]):
+            with self.assertRaisesRegex(ValueError, "An older source run was retried"):
+                lookup()
+            later = "2026-01-01T00:00:10Z"
+            with patch.dict(runs[-1], run_attempt=2), patch.dict(newer, run_attempt=2, started_at=later):
+                self.assertEqual(lookup(), (later, 41, "synthetic"))
+
+        pr["base"]["ref"] = "release"
+        runs[-1]["pull_requests"] = [deepcopy(pr)]
+        self.assertIsNone(lookup())
+        retarget = add("pr-gates", "pr-lint", "gitleaks")[1]
+        retarget["steps"] = steps("release")
+        stamp = runs[-1]["created_at"]
+        self.assertEqual(lookup(stamp), (stamp, 51, "synthetic"))
+        with patch.dict(retarget, steps=retarget["steps"] + retarget["steps"][1:]):
+            self.assertIsNone(lookup(stamp))
+        self.assertIsNone(lookup(stamp, sha="d" * 40))
+        sibling = add("pr-gates", "pr-lint", "gitleaks")[1]
+        runs[-1]["pull_requests"] = []
+        sibling["steps"] = steps("release", 5)
+        self.assertEqual(lookup(stamp), (stamp, 51, "synthetic"))
+        with patch.dict(sibling["steps"][1], name=f"Scan PR 04 on 2:release at {merge_sha}"):
+            self.assertIsNone(lookup(stamp))
+
+        live = dict(pr, state="open", merge_commit_sha=merge_sha)
+        scan_scope["verify_current"](lambda _: live, pr, merge_sha)
+        live["merge_commit_sha"] = "d" * 40
+        with self.assertRaisesRegex(ValueError, "merge revision changed"):
+            scan_scope["verify_current"](lambda _: live, pr, merge_sha)
+
+        latest_retarget = scan_scope["latest_retarget"]
+        self.assertEqual(latest_retarget(lambda _: [], 4), "")
+        ignored_events = [{"event": "commented"}] * 100
+        change = {"event": "base_ref_changed", "created_at": stamp}
+        pages = lambda path: ignored_events if path.endswith("&page=1") else [change]
+        self.assertEqual(latest_retarget(pages, 4), stamp)
+        with self.assertRaisesRegex(ValueError, "Incomplete PR retarget history"):
+            latest_retarget(lambda _: ignored_events, 4)
+
     def test_evidence_rejects_mismatched_run_association(self):
         pr, runs, add, api = self.actions_fixture()
         add("pr-gates", "pr-lint", "gitleaks")
@@ -147,41 +235,6 @@ class AdmissionTest(TestCase):
                     with patch.dict(run, pull_requests=[candidate]):
                         self.assertIsNone(scope["evidence"](api, pr))
 
-    def test_edit_uses_current_lint_and_earlier_source_scan(self):
-        pr, runs, add, api = self.actions_fixture()
-        source = add("pr-gates", "pr-lint", "gitleaks")
-        add("pr-size", "pr-size-gate / gate")
-        gates = Path(".github/workflows/pr-gates.yml").read_text()
-        self.assertIn(f"&& '{scope['METADATA_RUN']}' ||", gates)
-        scan_name = re.search(r"(?m)^    name: \$\{\{ (.+pr-gates ignored edit.+) \}\}$", gates)
-        self.assertIsNotNone(scan_name)
-        add("pr-gates")
-        superseded = runs[-1]
-        superseded.update(conclusion="cancelled", display_title=scope["METADATA_RUN"])
-        lint, scan = add("pr-gates", "pr-lint", scan_name[1])
-        scan.update(conclusion="skipped", runner_id=None, steps=[])
-        evidence = lambda: scope["evidence"](api, pr)
-
-        self.assertEqual(evidence(), {
-            "pr-lint": (4, 1, 40),
-            "gitleaks": (1, 1, 11),
-            "pr-size-gate / gate": (2, 1, 20),
-        })
-        with patch.dict(superseded, display_title="pr-gates: retarget"):
-            self.assertIsNone(evidence())
-        with patch.dict(runs[-1], conclusion="cancelled", display_title=scope["METADATA_RUN"]):
-            self.assertIsNone(evidence())
-        with patch.dict(scan, runner_id=7):
-            self.assertIsNone(evidence())
-        with patch.dict(scan, name="unrecognized skipped check"):
-            self.assertIsNone(evidence())
-        with patch.dict(lint, conclusion="failure"):
-            with self.assertRaisesRegex(ValueError, "pr-lint concluded failure"):
-                evidence()
-        with patch.dict(source[1], conclusion="failure"):
-            with self.assertRaisesRegex(ValueError, "gitleaks concluded failure"):
-                evidence()
-
     def test_current_jobs_and_refusals(self):
         pr, runs, add, api = self.actions_fixture()
         evidence = lambda: scope["evidence"](api, pr)
@@ -192,7 +245,6 @@ class AdmissionTest(TestCase):
         ignored = dict(edit[0], id=31, name="pr-gates ignored edit (scan)", conclusion="skipped")
         edit.append(ignored)
         self.assertEqual(evidence()["gitleaks"], (1, 1, 11))
-        self.assertEqual(evidence()["pr-lint"], (3, 1, 30))
         runs[1].update(status="in_progress", conclusion=None)
         self.assertEqual(evidence()["pr-size-gate / gate"], (2, 1, 20))
         size["status"] = "queued"

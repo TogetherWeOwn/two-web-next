@@ -36,14 +36,10 @@ jobs:
           from pathlib import Path
 
           GATES = {"pr-gates": {"pr-lint", "gitleaks"}, "pr-size": {"pr-size-gate / gate"}}
-          METADATA_RUN = "pr-gates metadata edit"
-          # GitHub can publish the literal job-name expression for jobs skipped
-          # before a runner starts. Keep this expression aligned with pr-gates.yml.
-          IGNORED_SCANS = (
-              "pr-gates ignored edit (scan)",
-              "(github.event.action != 'edited' || github.event.changes.base) "
-              "&& 'gitleaks' || 'pr-gates ignored edit (scan)'",
-          )
+          IGNORED = {
+              "pr-lint": "pr-gates ignored edit (lint)",
+              "gitleaks": "pr-gates ignored edit (scan)",
+          }
 
           def current_identity(pr):
               """Bind a PR and its Actions evidence while allowing its base commit to advance."""
@@ -79,11 +75,6 @@ jobs:
                           continue
                       if current_identity(associations[0]) != current_identity(pr):
                           return None
-                      # An older metadata edit can be cancelled before creating jobs.
-                      # Once newer lint passed, only source runs can supply scan proof.
-                      if (workflow == "pr-gates" and run["conclusion"] == "cancelled"
-                              and run.get("display_title") == METADATA_RUN and "pr-lint" not in pending):
-                          continue
                       # The advisory labeler may outlive the size gate. On the first
                       # attempt there are no earlier job verdicts to confuse with it.
                       first_size_attempt = workflow == "pr-size" and run["run_attempt"] == 1
@@ -93,8 +84,7 @@ jobs:
                       run_id = run["id"]
                       jobs = collection(api, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
                       for name in tuple(pending):
-                          aliases = (name, *IGNORED_SCANS) if name == "gitleaks" else (name,)
-                          named = [job for job in jobs if job["name"] in aliases]
+                          named = [job for job in jobs if job["name"] in (name, IGNORED.get(name))]
                           if not named:
                               return None
                           attempt = max(job["run_attempt"] for job in named)
@@ -104,11 +94,9 @@ jobs:
                           job = latest[0]
                           if (job["head_sha"], job["run_id"]) != (head["sha"], run_id):
                               raise ValueError("Actions job identity mismatch")
-                          if job["name"] != name:
-                              if (job["status"] == "completed" and job["conclusion"] == "skipped"
-                                      and job.get("runner_id") in (None, 0) and not job.get("steps")):
-                                  continue
-                              return None
+                          if (job["name"] == IGNORED.get(name) and job["status"] == "completed"
+                                  and job["conclusion"] == "skipped"):
+                              continue
                           if (job["status"] != "completed" or job["conclusion"] == "cancelled"
                                   or (run["status"] != "completed" and job["conclusion"] != "success")):
                               return None

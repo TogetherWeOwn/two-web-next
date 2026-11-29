@@ -88,9 +88,7 @@ describe("required checks always report", () => {
     "%s is one job in a workflow with an unfiltered pull_request trigger",
     (context) => {
       const owners = workflows.filter(({ text }) =>
-        new RegExp(
-          `\\n    name: (?:${context}|\\$\\{\\{[^\\n]+&& '${context}' \\|\\| '[^']+' \\}\\})\\n`,
-        ).test(text),
+        new RegExp(`\\n    name: ${context}\\n`).test(text),
       );
       expect(owners.map(({ name }) => name)).toHaveLength(1);
       const text = owners[0]?.text ?? "";
@@ -128,7 +126,7 @@ describe("required checks always report", () => {
 
   it("gitleaks scans even when pr-lint failed", () => {
     const gitleaks = job(readFileSync(join(dir, "pr-gates.yml"), "utf8"), "gitleaks");
-    expect(gitleaks).toMatch(/\n    if: \$\{\{ !cancelled\(\)(?: && [^\n]+)? \}\}\n/);
+    expect(gitleaks).toMatch(/\n    if: \$\{\{ !cancelled\(\) \}\}\n/);
   });
 
   it("ci-ok aggregates the gated jobs", () => {

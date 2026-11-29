@@ -29,14 +29,12 @@ const groupPerSha = (text: string) =>
 const SCHEDULE_SHARES_MAIN_GROUP = new Set<string>();
 
 describe("workflow concurrency", () => {
-  it("refreshes required lint on metadata edits without starting a source scan", () => {
+  it("keeps metadata edits in their own lane and verifies, rather than reruns, the source scan", () => {
     const workflow = parse(readFileSync(join(dir, "pr-gates.yml"), "utf8"));
-    const metadata = "github.event.action == 'edited' && !github.event.changes.base";
-    const source = "(github.event.action != 'edited' || github.event.changes.base)";
+    const meta = "github.event.action == 'edited' && !github.event.changes.base";
     expect(workflow.concurrency.group).toBe(
-      `\${{ github.workflow }}-\${{ github.event_name == 'workflow_dispatch' && 'dispatch' || ${metadata} && 'metadata' || 'source' }}-\${{ github.event.pull_request.number || inputs.pr_number || github.sha }}`,
+      `\${{ github.workflow }}-\${{ github.event_name == 'workflow_dispatch' && 'dispatch' || ${meta} && 'metadata' || 'source' }}-\${{ github.event.pull_request.number || inputs.pr_number || github.sha }}`,
     );
-    expect(workflow["run-name"]).toContain(`${metadata} && 'pr-gates metadata edit' || `);
     expect(workflow.on.pull_request.types).toEqual([
       "opened",
       "edited",
@@ -44,21 +42,23 @@ describe("workflow concurrency", () => {
       "reopened",
       "ready_for_review",
     ]);
-    const lint = workflow.jobs["pr-lint"];
-    expect(lint.name).toBe("pr-lint");
-    expect(lint.if).toBeUndefined();
     const scan = workflow.jobs.gitleaks;
-    expect(scan.name).toBe(`\${{ ${source} && 'gitleaks' || 'pr-gates ignored edit (scan)' }}`);
-    expect(scan.if).toBe(`\${{ !cancelled() && ${source} }}`);
-    expect(scan.steps[0].with).toEqual({
+    expect(scan.name).toBe("gitleaks");
+    expect(scan.env.REUSE_SCAN).toBe(`\${{ ${meta} }}`);
+    expect(scan.steps.map((step: { if?: string }) => step.if)).toEqual([
+      "env.REUSE_SCAN == 'true'",
+      "env.REUSE_SCAN != 'true'",
+      "env.REUSE_SCAN != 'true'",
+      "env.REUSE_SCAN != 'true'",
+      "env.REUSE_SCAN != 'true'",
+      "env.REUSE_SCAN != 'true' && github.event_name == 'pull_request'",
+    ]);
+    expect(scan.steps[0].run).toContain("python3 - <<'VERIFY_SOURCE'");
+    expect(scan.steps[1].with).toEqual({
       ref: "${{ github.sha }}",
       "fetch-depth": 0,
       "persist-credentials": false,
     });
-    for (const file of ["ci.yml", "e2e.yml"]) {
-      const heavy = parse(readFileSync(join(dir, file), "utf8"));
-      expect(heavy.on.pull_request.types).not.toContain("edited");
-    }
   });
 
   it("cancels superseded runs of every pull_request workflow", () => {
@@ -260,7 +260,7 @@ describe("merge queue validation", () => {
     }
     expect(lint).toContain("if: github.event_name == 'merge_group'");
     expect(lint).toContain("pr-lint passes for merge_group");
-    expect(jobBlock(text, "gitleaks")).toContain("if: ${{ !cancelled() && ");
+    expect(jobBlock(text, "gitleaks")).toContain("if: ${{ !cancelled() }}");
   });
 
   it("runs full CI and browser smoke without PR API context", () => {
