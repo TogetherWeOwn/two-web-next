@@ -476,8 +476,6 @@
   // mid-write may still have committed, so this never claims it failed.
   var SAVE_UNCERTAIN_COPY =
     "Your save may still have gone through. Check your profile before trying again.";
-  var LEADERBOARD_SYNC_PENDING_COPY =
-    "Your profile was saved on Web. To sync the leaderboard preference, save again soon or update it in Discord.";
   var THROTTLED_PREFIX = "Too many requests. Your changes are still here — try again in ";
   var GENERIC_INVALID_COPY = "Could not save your profile. Check the form and try again.";
   var ERROR_BOUND = 500;
@@ -600,10 +598,10 @@
       if (request !== generation) return;
       if (j && typeof j === "object" && !Array.isArray(j) && j.error === "profile_save_uncertain") {
         notice("profile-uncertain", "status", SAVE_UNCERTAIN_COPY, false, hasMovedOn());
-      } else if (j && j.error === "leaderboard_sync_pending") {
+      } else if (j && j.error === "leaderboard_sync_pending" && typeof j.message === "string") {
         var movedOn = hasMovedOn();
         var unchanged = accepted(body, true);
-        notice("profile-uncertain", "status", LEADERBOARD_SYNC_PENDING_COPY, false, movedOn || !unchanged);
+        notice("profile-uncertain", "status", boundError(j.message), false, movedOn || !unchanged);
       } else {
         saveFailed(hasMovedOn());
       }

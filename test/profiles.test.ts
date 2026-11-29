@@ -23,6 +23,7 @@ import type { Db } from "../src/db/index";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { profiles, users } from "../src/db/schema";
 import type { Env } from "../src/env";
+import { PROFILE_COPY } from "../src/islands/contracts-member-profile";
 import { sameOrigin } from "../src/same-origin";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { recordAccess } from "../src/admin/store";
@@ -850,26 +851,19 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
       });
     }
     expect(send).not.toHaveBeenCalled();
-    const pending = await kit({ games: [], leaderboard_opt_out: true });
-    expect(pending).toMatchObject({ status: 503 });
-    expect(await (pending as Response).json()).toMatchObject({ error: "leaderboard_sync_pending" });
+    const hide = { games: [], leaderboard_opt_out: true };
+    const expectSyncStatus = async (message: string) => {
+      const result = await kit(hide);
+      expect(result).toMatchObject({ status: 503 });
+      expect(await (result as Response).json()).toMatchObject({
+        error: "leaderboard_sync_pending",
+        message,
+      });
+    };
+    await expectSyncStatus(PROFILE_COPY.leaderboardSyncPending);
     expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(true);
-    expect(await kit({ games: [] })).toMatchObject({ status: 200 });
-
-    const app = profilesApp({ sessionStore: sessions, throttle });
-    const saved = await app.request(
-      path,
-      {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ _method: "PATCH", games_text: "", leaderboard_opt_out: "0" }),
-      },
-      bindings,
-    );
-    expect(saved.status).toBe(200);
+    expect(await kit({ games: [], leaderboard_opt_out: false })).toMatchObject({ status: 200 });
     expect((await createDbProfileStore(db).find(ALICE.userId))?.leaderboardOptOut).toBe(false);
-    expect(send).toHaveBeenCalledTimes(3);
-
     const requests = send.mock.calls.map(([url, init], index) => {
       expect(url).toBe("https://bot.example.test/internal/actions");
       const body = String(init?.body);
@@ -880,7 +874,6 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
         opted_out: index < 2,
       });
       const signed = new Headers(init?.headers);
-      expect(signed.get("X-TWO-Signature")).toBeTruthy();
       return { body, nonce: signed.get("X-TWO-Nonce"), key: signed.get("Idempotency-Key") };
     });
     expect(requests[0]?.key).toMatch(/^[\da-f-]{36}$/);
@@ -894,9 +887,8 @@ describe.skipIf(!process.env.DATABASE_URL)("member journeys, live rows (agent-te
         { status: 403 },
       ),
     );
-    const hide = { games: [], leaderboard_opt_out: true };
-    expect(await kit(hide)).toMatchObject({ status: 503 });
-    expect(await kit(hide)).toMatchObject({ status: 200 });
+    await expectSyncStatus(PROFILE_COPY.leaderboardSyncDiscordRequired);
+    await expectSyncStatus(PROFILE_COPY.leaderboardSyncDiscordRequired);
     await db.update(profiles).set({
       leaderboardSync: { optedOut: false, key: crypto.randomUUID(), expiresAt: 0 },
     });

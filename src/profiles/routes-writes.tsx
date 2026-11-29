@@ -192,7 +192,7 @@ export function registerWriteRoutes(
       if (pending || isDatabaseUnavailable(err)) {
         const uncertain = isDatabaseQueryCancellation(err);
         const message = pending
-          ? PROFILE_COPY.leaderboardSyncPending
+          ? err.message
           : uncertain
             ? PROFILE_COPY.saveUncertain
             : PROFILE_COPY.saveFailed;

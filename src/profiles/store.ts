@@ -4,6 +4,7 @@ import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import { declareMemberResult, keyedMemberRead } from "../member-reads";
 import { profiles, users } from "../db/schema";
+import { PROFILE_COPY } from "../islands/contracts-member-profile";
 import { BotTerminalError } from "../jobs/types";
 import { LeaderboardSyncPending, type LeaderboardPreferenceMirror } from "./leaderboard-preference";
 import type { ProfileAttrs } from "./validation";
@@ -110,10 +111,11 @@ export function createDbProfileStore(
         const intent =
           prior && prior.expiresAt > Date.now() ? prior : changed ? intentFor(optedOut) : null;
         await persist(tx, intent);
-        return intent && (!intent.parked || changed);
+        return intent !== null;
       });
       if (!pending) return;
 
+      let message: string = PROFILE_COPY.leaderboardSyncPending;
       try {
         // Settle the outstanding key first, then the newest Web choice if
         // it differs. Each next key commits before anything can send it.
@@ -139,7 +141,10 @@ export function createDbProfileStore(
             return next ? "pending" : "confirmed";
           });
           if (delivery === "confirmed") return;
-          if (delivery === "parked") break;
+          if (delivery === "parked") {
+            message = PROFILE_COPY.leaderboardSyncDiscordRequired;
+            break;
+          }
         }
       } catch (error) {
         console.warn("Profile saved but leaderboard preference sync failed.", {
@@ -147,7 +152,7 @@ export function createDbProfileStore(
           request_id: requestId,
         });
       }
-      throw new LeaderboardSyncPending();
+      throw new LeaderboardSyncPending(message);
     },
   };
 }

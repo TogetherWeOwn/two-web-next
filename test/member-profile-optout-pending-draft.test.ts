@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
+import { PROFILE_COPY } from "../src/islands/contracts-member-profile";
 
 const binder = readFileSync("public/islands/member-profile.js", "utf8");
 
@@ -291,7 +292,10 @@ describe("member-profile leaderboard opt-out draft during a pending save", () =>
     f.requests[0]!.resolve({
       ok: false,
       status: 503,
-      json: async () => ({ error: "leaderboard_sync_pending" }),
+      json: async () => ({
+        error: "leaderboard_sync_pending",
+        message: PROFILE_COPY.leaderboardSyncPending,
+      }),
     });
     await flush();
     expect(f.optOut.defaultChecked).toBe(true);

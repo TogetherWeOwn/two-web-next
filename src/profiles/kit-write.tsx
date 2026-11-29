@@ -219,7 +219,7 @@ export async function writeKitProfile(
       if (pending || isDatabaseUnavailable(error)) {
         const uncertain = isDatabaseQueryCancellation(error);
         const message = pending
-          ? PROFILE_COPY.leaderboardSyncPending
+          ? error.message
           : uncertain
             ? PROFILE_COPY.saveUncertain
             : PROFILE_COPY.saveFailed;
