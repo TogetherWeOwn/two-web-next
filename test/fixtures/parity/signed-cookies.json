@@ -127,7 +127,7 @@
     },
     {
       "name": "__Host-two_oauth_state",
-      "signedIn": ["src/auth/routes.ts"],
+      "signedIn": ["src/auth/discord-login.ts"],
       "vectors": [
         {
           "value": "parity-oauth-state-0123456789abcdef",
