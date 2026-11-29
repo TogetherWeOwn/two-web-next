@@ -9,6 +9,7 @@ import { withThrottleTx } from "../../test/helpers/throttle-tx-double.ts";
 
 const member = "900000000000001397";
 const ip = "192.0.2.51";
+const publicReadsPerMinute = 120; // One synthetic IP runs both owners' journeys.
 
 // Loaded only by the loopback test entry. Neither renderer can reach Discord
 // or a database, and both see the same in-memory sessions and OAuth journeys.
@@ -55,7 +56,12 @@ export function authFixtureWorker(inner) {
       assert.equal(url.hostname, "127.0.0.1");
       if (incoming.method === "POST" && url.pathname === "/__fixture/auth-sessions") {
         const cookies = [];
-        for (const userId of [member, member, "900000000000001399"]) {
+        for (const [userId, remainingMs] of [
+          [member, 60_000],
+          [member, 60_000],
+          ["900000000000001399", 60_000],
+          [member, -60_000],
+        ]) {
           const token = newSessionToken();
           await store.create({
             userId,
@@ -64,7 +70,7 @@ export function authFixtureWorker(inner) {
             member: true,
             moderator: false,
             tokenHash: await hashToken(token),
-            expiresAt: new Date(Date.now() + 60_000),
+            expiresAt: new Date(Date.now() + remainingMs),
           });
           const header = await signedCookieHeader(SESSION_COOKIE, token, env.SESSION_SECRET);
           cookies.push(header.split(";", 1)[0]);
@@ -91,20 +97,33 @@ export function authFixtureWorker(inner) {
       if (request.headers.has("x-fixture-fill-logout-budget")) hits.set(`logout:${ip}`, 30);
       if (request.headers.has("x-fixture-fill-recovery-budget"))
         hits.set(`login-recover:${ip}`, 10);
+      if (request.headers.has("x-fixture-fill-read-budget"))
+        hits.set(`events-read:${ip}`, publicReadsPerMinute);
       const unavailable = async () => {
-        throw new Error("Synthetic revocation outage");
+        throw new Error("Synthetic session store outage");
       };
       let issued;
+      let sessionReads = 0;
+      const statusOutage = request.headers.has("x-fixture-status-outage");
       const bindings = {
         ...env,
         APP_URL: appUrl,
         DATABASE_URL: undefined,
+        E2E_PUBLIC_READ_BUDGET: String(publicReadsPerMinute),
         QA_AUTH_TOKEN: incoming.headers.get("x-fixture-qa-config") ?? undefined,
         KIT_ROUTE_AUTH: flag === "unset" ? undefined : flag,
         THROTTLE_STORE: async () => sql,
         JOIN_DEPS: { store: async () => sql },
         SESSION_STORE: {
           ...store,
+          async get(hash) {
+            sessionReads++;
+            return statusOutage ? unavailable() : store.get(hash);
+          },
+          async isActive(hash) {
+            sessionReads++;
+            return statusOutage ? unavailable() : store.isActive(hash);
+          },
           revokeUserSessions: request.headers.has("x-fixture-revoke-outage")
             ? unavailable
             : store.revokeUserSessions,
@@ -119,6 +138,7 @@ export function authFixtureWorker(inner) {
       const headers = new Headers(response.headers);
       headers.set("x-fixture-exchanges", String(exchanges));
       headers.set("x-fixture-join-attempts", String(joinAttempts));
+      headers.set("x-fixture-session-reads", String(sessionReads));
       if (issued) headers.set("x-fixture-issued", issued);
       for (const bucket of [
         "login-callback",
