@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "scope": "kit-immutable-route-closure-v1",
+  "routes": {
+    "/__probe/voice-move": {
+      "js": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 },
+      "css": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 }
+    },
+    "/__probe/voice-move/session": {
+      "js": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 },
+      "css": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 }
+    }
+  }
+}

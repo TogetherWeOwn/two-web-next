@@ -512,6 +512,16 @@
       "reason": "POST-only staging QA probe. The installed Worker ops fixture checks gate refusals and intercepted effects."
     },
     {
+      "route": "POST /__probe/voice-move",
+      "binding": "web/src/routes/__probe/voice-move/+server.ts",
+      "reason": "POST-only staging probe for the configured member. The installed Worker ops fixture checks gate refusals and an intercepted Bot request."
+    },
+    {
+      "route": "POST /__probe/voice-move/session",
+      "binding": "web/src/routes/__probe/voice-move/session/+server.ts",
+      "reason": "POST-only staging membership check. The installed Worker ops fixture checks admission and the revision receipt without a Kit data payload."
+    },
+    {
       "route": "*",
       "binding": "web/src/routes/[...path]/+server.ts",
       "reason": "Strangler catch-all: unrouted paths go to the Hono app unchanged (Hono surface)."

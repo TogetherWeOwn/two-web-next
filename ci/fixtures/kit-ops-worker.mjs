@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { withEnv } from "cloudflare:workers";
+import { signedCookieHeader } from "../../src/http/signed-cookie.ts";
 import { STAGING_APP_URL } from "../../src/qa.ts";
+import { SESSION_COOKIE } from "../../src/session-cookie.ts";
+import {
+  createMemorySessionStore,
+  hashToken,
+  newSessionToken,
+  SESSION_ROLE_RECHECK_SECONDS,
+} from "../../src/sessions.ts";
 import { withThrottleTx } from "../../test/helpers/throttle-tx-double.ts";
 import { healthSql } from "../../test/helpers/up.ts";
 
 const csp = "/csp-reports";
 const alert = "/__probe/alert";
+const move = "/__probe/voice-move";
+const session = `${move}/session`;
 const requestId = "0123456789abcdef-IAD";
 const probeId = "12345678-1234-4234-8234-123456789abc";
 const token = "ops-fixture-only-".repeat(2);
@@ -71,17 +81,20 @@ async function verifyOps(inner, env, ctx) {
   };
 
   const send = async (path, method, flag, status, kit, options = {}) => {
-    const url = new URL(path, STAGING_APP_URL);
+    const base = options.bindings?.APP_URL ?? STAGING_APP_URL;
+    const url = new URL(path, base);
+    const headers = new Headers({
+      "cf-ray": requestId,
+      "cf-connecting-ip": ip,
+      host: url.host,
+      accept: "application/json",
+      origin: base,
+      ...options.headers,
+    });
+    if (options.omitOrigin) headers.delete("origin");
     const request = new Request(url, {
       method,
-      headers: {
-        "cf-ray": requestId,
-        "cf-connecting-ip": ip,
-        host: url.host,
-        accept: "application/json",
-        origin: STAGING_APP_URL,
-        ...options.headers,
-      },
+      headers,
       body: options.body?.(),
       duplex: "half",
     });
@@ -288,7 +301,9 @@ async function verifyOps(inner, env, ctx) {
       alerts: 1,
       outbound: 0,
     });
-    return { ...counts, queued };
+    const voice = await verifyVoice({ send, pair, stream, unread, ip });
+    assert.equal(pulls, 0, "voice admission refusals leave the upload unread");
+    return { ...counts, queued, voice };
   } finally {
     console.warn = original.warn;
     console.error = original.error;
@@ -296,6 +311,168 @@ async function verifyOps(inner, env, ctx) {
     globalThis.fetch = original.fetch;
     Math.random = original.random;
   }
+}
+
+async function verifyVoice({ send, pair, stream, unread, ip }) {
+  const memberId = "100000000000000121";
+  const target = "100000000000000122";
+  const source = "100000000000000123";
+  const botOrigin = "https://two-bot-next-staging.5150.workers.dev";
+  const sessionSecret = "fixture-only-staging-voice-session-key";
+  const id = "12345678-1234-4321-8123-123456789abc";
+  const sha = "a".repeat(40);
+  let now = Date.now();
+  let throttleReads = 0;
+  let sessionReads = 0;
+  let outbound = 0;
+  let hits = 0;
+  const store = createMemorySessionStore(() => now);
+  const token = newSessionToken();
+  await store.create({
+    tokenHash: await hashToken(token),
+    userId: memberId,
+    username: "synthetic-voice-fixture",
+    avatar: null,
+    member: true,
+    moderator: false,
+    expiresAt: new Date(now + 3600_000),
+  });
+  const cookie = (await signedCookieHeader(SESSION_COOKIE, token, sessionSecret)).split(";")[0];
+  const sql = withThrottleTx(async (strings, bucket) => {
+    if (strings.join("?").includes("SELECT count(*)")) {
+      assert.equal(bucket, `staging-voice-move:${ip}`);
+      throttleReads++;
+      return [{ n: hits, wait: 30 }];
+    }
+    return [];
+  });
+  const bindings = {
+    STAGING_VOICE_MOVE_ENABLED: "true",
+    STAGING_VOICE_MOVE_MEMBER_ID: memberId,
+    STAGING_VOICE_MOVE_CHANNEL_IDS: `${target},${source}`,
+    BOT_ENDPOINT_URL: botOrigin,
+    BOT_KEY_ID: "synthetic-key-id",
+    BOT_SHARED_SECRET: "fixture-only-staging-voice-bot-key",
+    CF_VERSION_METADATA: { id, tag: sha },
+    SESSION_SECRET: sessionSecret,
+    SESSION_STORE: {
+      ...store,
+      get: (hash) => {
+        sessionReads++;
+        return store.get(hash);
+      },
+    },
+    THROTTLE_STORE: async () => sql,
+  };
+  const headers = { cookie, "content-type": "application/json" };
+  const moveInput = { channel_id: target };
+  const sessionInput = { discord_id: memberId, channel_ids: [target, source] };
+  const receipt = {
+    ok: true,
+    request_id: "00000000000000000000000002",
+    result: { outcome: "moved", from_channel_id: source },
+  };
+  let validReceipt = true;
+  globalThis.fetch = async (url, init) => {
+    outbound++;
+    assert.equal(url, `${botOrigin}/internal/actions`);
+    assert.equal(init.method, "POST");
+    assert.equal(init.redirect, "manual");
+    const botHeaders = new Headers(init.headers);
+    assert.equal(botHeaders.has("cookie"), false);
+    assert.equal(botHeaders.has("idempotency-key"), false);
+    assert.deepEqual(JSON.parse(init.body), {
+      action: "voice.move_member",
+      discord_id: memberId,
+      channel_id: target,
+    });
+    return Response.json(validReceipt ? receipt : { ...receipt, request_id: "invalid" });
+  };
+
+  for (const path of [move, session]) {
+    await pair(`${path}/`, "POST", 404, false);
+    await pair(path.replace("voice", "%76oice"), "POST", 404, false);
+    await pair(`${path}/__data.json`, "GET", 404, false);
+    await pair(path, "HEAD", 404, false);
+    await pair(path, "POST", 404, false, { headers: { host: "foreign.example.test" } });
+    const dark = await pair(path, "POST", 404, true, {
+      body: unread,
+      bindings: { ...bindings, STAGING_VOICE_MOVE_ENABLED: "false" },
+    });
+    assert.deepEqual(JSON.parse(dark), { error: "not_found", request_id: requestId });
+    await pair(path, "POST", 404, true, {
+      body: unread,
+      bindings: { ...bindings, APP_URL: "https://togetherweown.com" },
+    });
+    await pair(path, "POST", 403, true, {
+      body: unread,
+      headers: { origin: "https://foreign.example.test" },
+      bindings,
+    });
+    await pair(path, "POST", 403, true, {
+      body: unread,
+      omitOrigin: true,
+      headers: { "sec-fetch-site": "same-origin" },
+      bindings,
+    });
+    await pair(path, "POST", 413, true, {
+      body: () => stream("x".repeat(4097), true),
+      headers: { ...headers, "content-length": "1" },
+      bindings,
+    });
+  }
+  assert.deepEqual(
+    { throttleReads, sessionReads, outbound },
+    { throttleReads: 0, sessionReads: 0, outbound: 0 },
+  );
+
+  const attempt = (path, status, input, overrides = {}) =>
+    pair(path, "POST", status, true, {
+      bindings,
+      body: () => JSON.stringify(input),
+      headers: { ...headers, ...overrides },
+    });
+  await attempt(move, 403, moveInput, { cookie: "" });
+  await attempt(move, 400, { ...moveInput, discord_id: memberId });
+  hits = 10;
+  await attempt(move, 429, moveInput);
+  hits = 0;
+  await attempt(session, 403, { ...sessionInput, channel_ids: [source, target] });
+  assert.deepEqual(
+    { throttleReads, sessionReads, outbound },
+    { throttleReads: 6, sessionReads: 0, outbound: 0 },
+  );
+
+  for (const flag of ["true", undefined]) {
+    const response = await send(session, "POST", flag, 200, flag === "true", {
+      bindings,
+      headers,
+      body: () => JSON.stringify(sessionInput),
+    });
+    const { observed_at, ...proof } = JSON.parse(response.body);
+    assert.equal(new Date(observed_at).toISOString(), observed_at);
+    assert.deepEqual(proof, { matched: true, revision: { version_id: id, commit: sha } });
+    assert.equal(
+      response.headers.find(([name]) => name === "cache-control")[1],
+      "no-store, private",
+    );
+  }
+  assert.deepEqual(
+    { throttleReads, sessionReads, outbound },
+    { throttleReads: 6, sessionReads: 2, outbound: 0 },
+  );
+  const moved = await attempt(move, 200, moveInput);
+  assert.deepEqual(JSON.parse(moved), receipt);
+  validReceipt = false;
+  const unconfirmed = await attempt(move, 502, moveInput);
+  assert.deepEqual(JSON.parse(unconfirmed), { error: "bot_unavailable" });
+  now += SESSION_ROLE_RECHECK_SECONDS * 1000;
+  await attempt(session, 403, sessionInput);
+  assert.deepEqual(
+    { throttleReads, sessionReads, outbound },
+    { throttleReads: 10, sessionReads: 8, outbound: 4 },
+  );
+  return { throttleReads, sessionReads, outbound };
 }
 
 export function opsFixtureWorker(inner, probePath) {

@@ -351,14 +351,18 @@ are private-cacheable.
 
 ### Operational endpoints
 
-`KIT_ROUTE_OPS=true` selects Kit for exact POST `/csp-reports` and
-`/__probe/alert`, and GET and HEAD `/up` and `/version`. Hono owns the
+`KIT_ROUTE_OPS=true` selects Kit for exact POST `/csp-reports`,
+`/__probe/alert`, `/__probe/voice-move` and `/__probe/voice-move/session`, and
+GET and HEAD `/up` and `/version`. Hono owns the
 routes by default and handles other methods, path aliases and Kit data URLs.
 The CSP sink keeps its exact origin exemption and returns 204 on oversize or
 timeout. The Kit CSP endpoint uses the shared bounded processor without a
 Hono runtime dependency. The alert probe keeps the origin and staging QA gates,
 then the body cap and throttle. The existing queue and request alert run only
-after admission.
+after admission. The voice endpoints keep the separate staging enable flag,
+exact staging origin and 4 KiB cap. The move still requires the configured
+current member and shares its throttle bucket with Hono. The session probe
+checks live, fresh membership without a throttle, cookie renewal or Bot call.
 The built and installed Worker fixture uses synthetic inputs, counts diagnostics
 and intercepts the queue and outbound network.
 
