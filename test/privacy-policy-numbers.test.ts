@@ -208,22 +208,47 @@ const CLAIMS: Claim[] = [
   },
 ];
 
-// Bot-owned: the transcripts live in Discord and the support bot deletes them, outside this repository.
+// Retention and timing commitments owned by the bot or service providers.
 const OUT_OF_SCOPE = [
-  {
-    anchor: "Support-ticket transcripts are the one narrow exception",
-    claim: "kept for 90 days",
-    reason: "bot-owned, retention runs in Discord",
-  },
-  {
-    anchor: "Private support-ticket transcripts live in Discord",
-    claim: "kept for 90 days",
-    reason: "bot-owned, retention runs in Discord",
-  },
   {
     anchor: "Your event RSVPs",
     claim: "15 minutes",
     reason: "bot-owned, Discord reminder scheduler in two-bot-next",
+  },
+  {
+    anchor: "Community submissions, support tickets",
+    claim: "90 days",
+    reason: "bot-owned, retention runs in Discord",
+  },
+  {
+    anchor: "- **Discord server, voice, Join-to-Create",
+    claim: "30 days",
+    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
+  },
+  {
+    anchor: "- **Discord server, voice, Join-to-Create",
+    claim: "45 days",
+    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
+  },
+  {
+    anchor: "- **Discord server, voice, Join-to-Create",
+    claim: "90 days",
+    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
+  },
+  {
+    anchor: "Optional Steam and external account linking",
+    claim: "7 days",
+    reason: "external Cloudflare Workers Logs retention",
+  },
+  {
+    anchor: "Cookieless go.two.gg click counters",
+    claim: "3 months",
+    reason: "external Cloudflare Workers Analytics Engine retention",
+  },
+  {
+    anchor: "Private support-ticket transcripts live in Discord, not",
+    claim: "90 days",
+    reason: "bot-owned, retention runs in Discord",
   },
   {
     anchor: "Cloudflare retains unsampled Web Analytics data",
@@ -234,6 +259,16 @@ const OUT_OF_SCOPE = [
     anchor: "Cloudflare retains unsampled Web Analytics data",
     claim: "6 months",
     reason: "external Cloudflare Web Analytics retention",
+  },
+  {
+    anchor: "Similarly, Steam sync diagnostic logs",
+    claim: "7 days",
+    reason: "external Cloudflare Workers Logs retention",
+  },
+  {
+    anchor: "You also have direct self-service opt-out",
+    claim: "72 hours",
+    reason: "bot-owned, DELETION_SLA_HOURS in two-bot-cutover::retention",
   },
   {
     anchor: "Version 8 names togetherweown.com",
@@ -251,14 +286,39 @@ const OUT_OF_SCOPE = [
     reason: "bot-owned, Discord reminder scheduler in two-bot-next",
   },
   {
-    anchor: "Voice-lobby seeding, Rooms Sparked",
+    anchor: "Version 9 discloses TWO Bot",
     claim: "90 days",
     reason: "bot-owned, retention pruning in two-bot-cutover::retention",
   },
   {
-    anchor: "Version 9 discloses TWO Bot",
+    anchor: "Version 10 replaces hyper-specific legacy restrictions",
+    claim: "30 days",
+    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
+  },
+  {
+    anchor: "Version 10 replaces hyper-specific legacy restrictions",
+    claim: "45 days",
+    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
+  },
+  {
+    anchor: "Version 10 replaces hyper-specific legacy restrictions",
     claim: "90 days",
     reason: "bot-owned, retention pruning in two-bot-cutover::retention",
+  },
+  {
+    anchor: "Version 10 replaces hyper-specific legacy restrictions",
+    claim: "7 days",
+    reason: "external Cloudflare Workers Logs retention",
+  },
+  {
+    anchor: "Version 10 replaces hyper-specific legacy restrictions",
+    claim: "3 months",
+    reason: "external Cloudflare Workers Analytics Engine retention",
+  },
+  {
+    anchor: "Version 10 replaces hyper-specific legacy restrictions",
+    claim: "72 hours",
+    reason: "bot-owned, DELETION_SLA_HOURS in two-bot-cutover::retention",
   },
 ];
 
