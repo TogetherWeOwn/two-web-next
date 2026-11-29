@@ -42,8 +42,7 @@ export function humbleImpactUrl(raw: unknown, productUrl: string, campaign?: str
   const landing = merchantProductUrl("humble-bundle", productUrl);
   if (!landing) return null;
   const deepLink = url.searchParams.get("u");
-  if (deepLink && merchantProductUrl("humble-bundle", deepLink)?.href !== landing.href)
-    return null;
+  if (deepLink && merchantProductUrl("humble-bundle", deepLink)?.href !== landing.href) return null;
   const clean = new URL(url.pathname, url.origin);
   clean.searchParams.set("prodsku", product);
   clean.searchParams.set("u", landing.href);
