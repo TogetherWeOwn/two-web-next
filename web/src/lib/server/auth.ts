@@ -6,7 +6,7 @@ import type { Env } from "../../../../src/env";
 import { internalErrorHandler, notFoundHandler } from "../../../../src/error-responses";
 import { freezeBanner } from "../../../../src/freeze-banner";
 import { safeRequestId } from "../../../../src/http/request-log";
-import { authHooks } from "../../../../src/index";
+import { authHooks } from "../../../../src/auth/session-hooks";
 import { registerJoinOAuthRoutes } from "../../../../src/join/route";
 import { STAGING_APP_URL } from "../../../../src/qa";
 import { renderJoinRecovery } from "../../../../src/recovery-hono";

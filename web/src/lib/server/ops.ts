@@ -5,7 +5,6 @@ import { registerAlertProbe } from "../../../../src/alert-probe";
 import type { Env } from "../../../../src/env";
 import { internalErrorHandler, notFoundHandler } from "../../../../src/error-responses";
 import { safeRequestId } from "../../../../src/http/request-log";
-import { upRoute, versionRoute } from "../../../../src/index";
 import { crossOriginRefusal } from "../../../../src/same-origin";
 
 const routes = [
@@ -27,8 +26,6 @@ ops.use("*", async (c, next) => {
 });
 ops.notFound(notFoundHandler);
 ops.onError((err, c) => internalErrorHandler(err, c));
-ops.get("/up", upRoute);
-ops.get("/version", versionRoute);
 registerAlertProbe(ops);
 
 function opsOriginRefusal(request: Request, requestId: string) {
@@ -46,6 +43,6 @@ export function kitOpsFamily() {
 }
 
 // The hook admits the exact routes and supplies host, origin and global headers.
-export function respondToOps({ request, locals }: Pick<RequestEvent, "request" | "locals">) {
+export function respondToAlertProbe({ request, locals }: Pick<RequestEvent, "request" | "locals">) {
   return ops.fetch(request, env, requestContext(locals.requestId));
 }

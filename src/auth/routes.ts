@@ -3,10 +3,8 @@
 // GET /auth/discord, GET /auth/discord/callback, POST /logout and
 // POST /auth/qa/:identity.
 //
-// Session + issue helpers live in the app module (it owns the Postgres store
-// selection and the roster write). They are passed in at mount time to keep
-// this module free of the import cycle — the same pattern as the join router's
-// JoinSessionHooks.
+// The caller supplies session storage and issuance at mount time, as it
+// does for the join router.
 import { type Context, Hono } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { exceptionClass } from "../alerts";
@@ -23,7 +21,6 @@ import {
   isProviderOutage,
 } from "../discord";
 import type { Env } from "../env";
-import { STATE_TTL_SECONDS } from "../index";
 import { safeNext } from "../join/service";
 import { safeRequestId } from "../request-log";
 import {
@@ -59,6 +56,7 @@ import {
 } from "../write-recovery";
 import { SESSION_COOKIE } from "../session-cookie";
 import { signOut, signOutEverywhere } from "./sign-out";
+import { STATE_TTL_SECONDS } from "./state";
 
 export { SESSION_COOKIE };
 const STATE_COOKIE = "__Host-two_oauth_state";
