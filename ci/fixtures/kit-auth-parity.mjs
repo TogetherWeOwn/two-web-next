@@ -5,6 +5,12 @@ import { signedCookieHeader, verifySignedCookie } from "../../src/http/signed-co
 import { OAUTH_CODE_STATE_MAX_LENGTH } from "../../src/oauth-code-state-length.ts";
 import { QA_HEADER, STAGING_APP_URL } from "../../src/qa.ts";
 import { SESSION_COOKIE } from "../../src/session-cookie.ts";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../rendered-page.mjs";
 
 const statusName = "__Host-two_session_status";
 const nextName = "__Host-two_login_next";
@@ -334,6 +340,16 @@ export async function assertAuthParity(origin, secret, browser) {
   );
 }
 
+function recoveryElement(page, tag, testId) {
+  return [...renderedElements(page, { tag })].find(
+    (element) => renderedAttribute(element, "data-testid") === testId,
+  );
+}
+
+function hasScript(node) {
+  return node.nodeName === "script" || node.childNodes?.some(hasScript) === true;
+}
+
 async function assertRecoveryParity(secret, request, hits) {
   const path = "/auth/recover";
   const next = "/profile?edit=1";
@@ -364,9 +380,13 @@ async function assertRecoveryParity(secret, request, hits) {
     const html = await response.text();
     if (method === "HEAD") assert.equal(html, "");
     else {
-      assert.match(html, /Your earlier changes were not saved/);
-      assert.ok(html.includes(`href="/auth/discord${query}"`));
-      assert.doesNotMatch(html, /data-testid="auth-error"|<script\b/);
+      const page = parseRenderedPage(html);
+      const retry = recoveryElement(page, "a", "recovery-retry");
+      assert.match(renderedText(page), /Your earlier changes were not saved/);
+      assert.ok(retry, "the recovery retry link is visible");
+      assert.equal(renderedAttribute(retry, "href"), `/auth/discord${query}`);
+      assert.equal(recoveryElement(page, undefined, "auth-error"), undefined);
+      assert.equal(hasScript(page), false);
     }
   }
 
@@ -388,7 +408,9 @@ async function assertRecoveryParity(secret, request, hits) {
     assert.equal(response.headers.has("set-cookie"), false);
     for (const bucket of ["events-read", "login-recover"])
       assert.equal(hits(response, bucket), hits(before, bucket), `${suffix}: ${bucket} untouched`);
-    assert.doesNotMatch(await response.text(), /data-testid="recovery-retry"|"type":"data"/);
+    assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
+    const page = parseRenderedPage(await response.text());
+    assert.equal(recoveryElement(page, "a", "recovery-retry"), undefined);
   }
 
   for (const headers of [{}, production]) {
@@ -400,9 +422,10 @@ async function assertRecoveryParity(secret, request, hits) {
     assert.equal(refused.headers.get("cache-control"), "no-store, private");
     assert.equal(refused.headers.get("vary"), "Accept");
     assert.equal(refused.headers.has("set-cookie"), false);
-    assert.ok(
-      (await refused.text()).includes(`data-testid="error-support-reference">${ray}</code>`),
-    );
+    const page = parseRenderedPage(await refused.text());
+    const support = recoveryElement(page, "code", "error-support-reference");
+    assert.ok(support, "the rate-limit support reference is visible");
+    assert.equal(renderedText(support), ray);
   }
   console.log(
     "PASS installed recovery document, throttling and rollback with no data representation",
