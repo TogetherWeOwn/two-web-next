@@ -31,13 +31,12 @@ describe("direct store feeds", () => {
 
   it("reads Humble's Impact catalog and checks the campaign and the tracked SKU", async () => {
     const tracked = "https://humblebundle.sjv.io/c/10/20/20?prodsku=sample";
-    const link = `${tracked}&u=${encodeURIComponent(humble)}&intsrc=CATF_01`;
     const item = {
       Id: "product_10_sample",
       CatalogId: "10",
       CampaignId: "20",
       CatalogItemId: "sample",
-      Url: link,
+      Url: `${tracked}&u=${encodeURIComponent(humble)}&intsrc=CATF_01`,
       StockAvailability: "InStock",
       Currency: "USD",
       CurrentPrice: "9.99",

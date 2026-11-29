@@ -49,10 +49,8 @@ function products(raw: string | undefined, store: DealStore): Product[] {
 }
 
 async function fetchJson(fetcher: typeof fetch, url: URL, authorization?: string) {
-  const headers = new Headers({ accept: "application/json" });
-  if (authorization) headers.set("authorization", authorization);
   const response = await fetcher(url, {
-    headers,
+    headers: { accept: "application/json", ...(authorization ? { authorization } : {}) },
     redirect: "manual",
     signal: AbortSignal.timeout(5000),
   });
