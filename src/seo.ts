@@ -52,6 +52,8 @@ export const canonicalUrl = (appUrl: string, path: string): string =>
 
 export const SITE_DESCRIPTION = "Together We Own: a close-knit adult gaming community.";
 
+export const CROSSPLAY_ORIGIN = `https://${PRODUCTION_APEX}`;
+
 export const PAGE_DESCRIPTIONS = {
   about:
     "Together We Own is an 18+ voice-first adult gaming community. No application or interview — turn up in voice and play.",
@@ -59,6 +61,8 @@ export const PAGE_DESCRIPTIONS = {
   rules:
     "Five house rules for Together We Own (18+): adults only, respect the room, voice-first, play fair, and moderators have the last word.",
   privacy: `Plain-English privacy policy for ${PRODUCTION_APEX}: Discord sign-in only, no ads or ad trackers, cookieless speed metrics, and how deletion works.`,
+  crossplay:
+    "Check which games let PS5, Xbox Series X|S and PC players squad up. Search by game, platform pair, squad size and co-op mode before your next session.",
 } as const;
 
 // Brand share image (rich unfurls): one approved static asset reused as the

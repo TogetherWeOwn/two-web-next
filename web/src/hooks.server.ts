@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { kitQueueRedispatchFamily } from "../../src/admin/kit-queue-redispatch";
 import { KIT_SOURCE_EVIDENCE_ROUTES } from "../../src/admin/kit-source-evidence-route";
 import { refuseSourceEvidenceOrigin } from "../../src/admin/source-evidence";
+import { KIT_CROSSPLAY_ROUTES } from "../../src/crossplay";
 import { renderNotFoundDocument } from "../../src/error-pages";
 import { recordBoardView, recordQueuedBoardView } from "../../src/hotzones/board-log";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "../../src/hotzones/kit-signal-route";
@@ -91,6 +92,8 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     // dispatcher returns the controller's native HTTP response in its place.
     admin: { env, completeForm: () => redirect(303, "/admin") },
     apiFamilies: [
+      // The checker and its Markdown alternate are public, stateless documents.
+      { flag: "true", routes: KIT_CROSSPLAY_ROUTES },
       {
         flag: env.KIT_ROUTE_AUTH,
         routes: kitAuthRoutes(env.APP_URL),

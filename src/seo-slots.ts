@@ -5,6 +5,8 @@
 // Event detail (/e/:key) sits outside this list: the sitemap admits only
 // published keys (crawlableEvents in seo.ts).
 
+import { CROSSPLAY_PATH } from "./crossplay";
+
 export type SitemapSlot = { changefreq: string; priority: string };
 
 export const PUBLIC_ROUTE_SLOTS = {
@@ -15,6 +17,7 @@ export const PUBLIC_ROUTE_SLOTS = {
   "/faq": { changefreq: "monthly", priority: "0.7" },
   "/rules": { changefreq: "monthly", priority: "0.7" },
   "/privacy": { changefreq: "monthly", priority: "0.7" },
+  [CROSSPLAY_PATH]: { changefreq: "monthly", priority: "0.7" },
 } as const satisfies Record<string, SitemapSlot>;
 
 export type PublicRoutePath = keyof typeof PUBLIC_ROUTE_SLOTS;

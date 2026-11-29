@@ -48,6 +48,7 @@ describe("public route slots", () => {
       "/faq",
       "/rules",
       "/privacy",
+      "/tools/crossplay-checker",
     ]);
   });
 
@@ -61,6 +62,7 @@ describe("public route slots", () => {
       `${APP_URL}/faq`,
       `${APP_URL}/rules`,
       `${APP_URL}/privacy`,
+      `${APP_URL}/tools/crossplay-checker`,
     ]);
   });
 

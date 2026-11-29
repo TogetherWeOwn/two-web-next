@@ -1,5 +1,5 @@
 import { raw } from "hono/html";
-import type { FC, PropsWithChildren } from "hono/jsx";
+import type { Child, FC, PropsWithChildren } from "hono/jsx";
 import type { HeaderSession, Session } from "./env";
 import { HOME_JOIN_RESULT_COPY, HOME_NOTICES } from "./home-copy";
 import { LEAF_CRITICAL_CSS } from "./leaf-critical-css";
@@ -24,6 +24,7 @@ export const Layout: FC<
     theme?: "home" | "event" | "content" | "join" | "profile" | "schedule";
     /** Rooted path of the curated Markdown alternate (A2), e.g. `/about.md`. */
     markdownAlternate?: string;
+    head?: Child;
     /**
      * Inline the shared critical-CSS bundle instead of linking it. Only the
      * homepage sets this: it reuses the exact leaf bundle (styles.css +
@@ -42,6 +43,7 @@ export const Layout: FC<
   robots,
   theme,
   markdownAlternate,
+  head,
   inlineCriticalCss,
   children,
 }) => (
@@ -137,6 +139,7 @@ export const Layout: FC<
             {theme === "schedule" ? <link rel="stylesheet" href="/schedule-theme.css" /> : null}
           </>
         ) : null}
+        {head}
       </head>
       <body
         class={

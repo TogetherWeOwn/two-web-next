@@ -264,6 +264,8 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `GET /rules.md` | public | ai-friendly-md: curated Markdown alternate with last-updated stamp, static TTL, staging noindex |
 | `GET /sitemap.xml` | public | seo: permanent redirect to `/sitemap_index.xml` |
 | `GET /sitemap_index.xml` | public | seo: frozen sitemap |
+| `GET /tools/crossplay-checker` | public | Server-rendered checker with shareable game and filter state |
+| `GET /tools/crossplay-checker.md` | public | Crossplay catalog in Markdown with an ETag |
 | `GET /up` | public | up: always-200 queue health |
 | `GET /version` | public | version: deploy commit and upload time from version metadata, no-store, DB-free |
 | `OPTIONS /admin/ops-overrides` | ops-control-bearer | dashboard-operator-override-panel-acceptance: writes refuse locally |

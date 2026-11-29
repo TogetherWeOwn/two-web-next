@@ -4392,3 +4392,88 @@ test("Kit event writes preserve RSVP admission, scoped rank and native refusals"
     });
   }
 });
+
+test("native Kit crossplay checker shares and restores a party selection without JavaScript", async ({
+  browser,
+  request,
+}) => {
+  const path = "/tools/crossplay-checker";
+  const context = await browser.newContext({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
+  const page = await context.newPage();
+  async function capture(state: string) {
+    for (const { name, size } of PARITY_VIEWPORTS) {
+      await page.setViewportSize(size);
+      const label = `kit-review-crossplay-${state}-${name}`;
+      const screenshot = test.info().outputPath(`${label}.png`);
+      await page.screenshot({
+        path: screenshot,
+        animations: "disabled",
+        scale: "css",
+        fullPage: true,
+      });
+      await test.info().attach(label, { path: screenshot, contentType: "image/png" });
+    }
+  }
+
+  try {
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()["x-two-renderer"]).toBe("kit");
+    expect(response?.headers()["set-cookie"]).toBeUndefined();
+    await expect(
+      page.getByRole("heading", { name: "PS5, Xbox & PC Crossplay Checker" }),
+    ).toBeVisible();
+    await capture("catalog");
+
+    await page.getByLabel("Game title").fill("galactic");
+    await page.getByLabel("Platforms playing together").selectOption("xbox-pc");
+    await page.getByLabel("Squad size").selectOption("4");
+    await page.getByLabel("Play mode").selectOption("coop");
+    await page.getByRole("button", { name: "Check crossplay" }).click();
+    await expect(page.getByRole("heading", { name: "1 game found" })).toBeVisible();
+    expect(new URL(page.url()).searchParams.get("platforms")).toBe("xbox-pc");
+    await capture("filtered");
+
+    await page.getByRole("link", { name: "Deep Rock Galactic", exact: true }).click();
+    expect(new URL(page.url()).searchParams.get("game")).toBe("deep-rock-galactic");
+    await page.reload();
+    await expect(page.getByLabel("Platforms playing together")).toHaveValue("xbox-pc");
+    await expect(page.getByText("Yes · Xbox Series X|S + PC", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Join TWO Discord" })).toHaveAttribute(
+      "href",
+      "/join?source=seo_tool_crossplay",
+    );
+    await expect(page.getByRole("link", { name: "Browse events" })).toHaveAttribute(
+      "href",
+      "/events",
+    );
+    await capture("selected");
+
+    await page.getByLabel("Platforms playing together").selectOption("ps5-xbox");
+    await page.getByRole("button", { name: "Check crossplay" }).click();
+    await expect(page.getByText("No · PS5 + Xbox Series X|S", { exact: true })).toBeVisible();
+    await capture("incompatible");
+
+    await page.getByLabel("Game title").fill("Unknown game");
+    await page.getByRole("button", { name: "Check crossplay" }).click();
+    await expect(page.getByRole("heading", { name: "0 games found" })).toBeVisible();
+    await capture("empty");
+    await page.getByRole("link", { name: "Clear filters" }).click();
+    await expect(page).toHaveURL(`${KIT_ORIGIN}${path}`);
+
+    const markdown = await request.get(`${KIT_ORIGIN}${path}.md`);
+    expect(markdown.status()).toBe(200);
+    expect(markdown.headers()["x-two-renderer"]).toBe("kit");
+    expect(markdown.headers()["content-type"]).toContain("text/markdown");
+    expect(await markdown.text()).toContain("Deep Rock Galactic");
+
+    const hono = await request.get(
+      `${HONO_ORIGIN}${path}?game=deep-rock-galactic&platforms=ps5-xbox`,
+      { ignoreHTTPSErrors: true },
+    );
+    expect(hono.status()).toBe(200);
+    expect(await hono.text()).toContain("No · PS5 + Xbox Series X|S");
+  } finally {
+    await context.close();
+  }
+});

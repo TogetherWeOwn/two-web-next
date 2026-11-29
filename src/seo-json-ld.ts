@@ -14,7 +14,8 @@
 // Attendee names stay in the visible HTML gated by membership; JSON-LD only
 // repeats the public title, dates, venue text, description and canonical URL.
 
-import { SITE_DESCRIPTION, canonicalUrl, stripTrailingSlash } from "./seo";
+import { CROSSPLAY_PATH, CROSSPLAY_TITLE } from "./crossplay";
+import { PAGE_DESCRIPTIONS, SITE_DESCRIPTION, canonicalUrl, stripTrailingSlash } from "./seo";
 
 export const ORGANIZATION_ID_SUFFIX = "/#organization";
 export const WEBSITE_ID_SUFFIX = "/#website";
@@ -78,6 +79,22 @@ export function buildSiteGraph(appUrl: string): {
     "@context": "https://schema.org",
     "@graph": [buildOrganization(appUrl), buildWebSite(appUrl)],
   };
+}
+
+export function crossplayJsonLd(appUrl: string): string {
+  const url = canonicalUrl(appUrl, CROSSPLAY_PATH);
+  return safeJsonLd({
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "@id": `${url}#application`,
+    name: CROSSPLAY_TITLE,
+    url,
+    description: PAGE_DESCRIPTIONS.crossplay,
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "Any",
+    isAccessibleForFree: true,
+    publisher: { "@id": organizationId(appUrl) },
+  });
 }
 
 function eventLocation(location: string | null, base: string): Record<string, unknown> {
