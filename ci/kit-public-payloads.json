@@ -157,6 +157,12 @@
       "tests": ["Kit GET /join anonymous payload"]
     },
     {
+      "id": "kit-payload-crossplay",
+      "route": "GET /tools/crossplay-checker",
+      "binding": "web/src/routes/tools/crossplay-checker/+page.server.ts",
+      "tests": ["Kit static-leaf anonymous payloads"]
+    },
+    {
       "id": "kit-payload-hotzones",
       "route": "GET /hotzones",
       "binding": "web/src/routes/hotzones/+page.server.ts",

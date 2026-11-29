@@ -6,9 +6,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const { compile } = createRequire(new URL("../web/package.json", import.meta.url))(
-  "svelte/compiler",
-);
+const requireWeb = createRequire(new URL("../web/package.json", import.meta.url));
+const { compile } = requireWeb("svelte/compiler");
 
 // Compile a trusted Svelte fixture without starting a server. The client bundle
 // hydrates the server-rendered body inside #fixture.
