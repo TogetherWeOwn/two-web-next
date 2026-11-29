@@ -250,6 +250,16 @@ const OUT_OF_SCOPE = [
     claim: "15-minute",
     reason: "bot-owned, Discord reminder scheduler in two-bot-next",
   },
+  {
+    anchor: "Voice-lobby seeding, Rooms Sparked",
+    claim: "90 days",
+    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
+  },
+  {
+    anchor: "Version 9 discloses TWO Bot",
+    claim: "90 days",
+    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
+  },
 ];
 
 // Every cookie lifetime in src must be one of these; each is pinned by a CLAIMS row above.
