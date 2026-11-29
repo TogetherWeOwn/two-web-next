@@ -357,7 +357,9 @@ merge SHA. Use commit-scoped ignore fingerprints to limit an exception to one
 occurrence. A fingerprint scoped to the original commit does not also exempt
 the merge occurrence.
 
-Base retargets rerun both gates. Title and body edits are skipped under ignored check names so recording reviews or bot summaries never resets required checks; record post-open review approvals and CI links as PR comments, and re-run `pr-lint` after fixing a failing title or body via close+reopen or `workflow_dispatch`.
+Base retargets rerun both gates. Title and body edits rerun `pr-lint` to check the
+current metadata. These edits skip the full-history scan, heavy CI and E2E.
+Record post-open review approvals and CI links as PR comments.
 
 On a pull request the job applies the merge commit's first parent's
 `.gitleaks.toml` and `.gitleaksignore` and ignores inline `gitleaks:allow`

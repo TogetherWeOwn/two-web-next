@@ -29,13 +29,14 @@ const groupPerSha = (text: string) =>
 const SCHEDULE_SHARES_MAIN_GROUP = new Set<string>();
 
 describe("workflow concurrency", () => {
-  it("isolates non-retarget edits and skips pr-gates under ignored check names", () => {
+  it("refreshes required lint on metadata edits without starting a source scan", () => {
     const workflow = parse(readFileSync(join(dir, "pr-gates.yml"), "utf8"));
-    const retarget =
-      "(github.event.action != 'edited' || (startsWith(toJSON(github.event.changes.base.ref.from), '\"') && github.event.changes.base.ref.from != '' && startsWith(toJSON(github.event.pull_request.base.ref), '\"') && github.event.pull_request.base.ref != ''))";
+    const metadata = "github.event.action == 'edited' && !github.event.changes.base";
+    const source = "(github.event.action != 'edited' || github.event.changes.base)";
     expect(workflow.concurrency.group).toBe(
-      `\${{ github.workflow }}-\${{ !${retarget} && format('noop-{0}', github.run_id) || github.event.pull_request.number || inputs.pr_number || github.sha }}`,
+      `\${{ github.workflow }}-\${{ github.event_name == 'workflow_dispatch' && 'dispatch' || ${metadata} && 'metadata' || 'source' }}-\${{ github.event.pull_request.number || inputs.pr_number || github.sha }}`,
     );
+    expect(workflow["run-name"]).toContain(`${metadata} && 'pr-gates metadata edit' || `);
     expect(workflow.on.pull_request.types).toEqual([
       "opened",
       "edited",
@@ -44,16 +45,20 @@ describe("workflow concurrency", () => {
       "ready_for_review",
     ]);
     const lint = workflow.jobs["pr-lint"];
-    expect(lint.name).toBe(`\${{ ${retarget} && 'pr-lint' || 'pr-gates ignored edit (lint)' }}`);
-    expect(lint.if).toBe(`\${{ ${retarget} }}`);
+    expect(lint.name).toBe("pr-lint");
+    expect(lint.if).toBeUndefined();
     const scan = workflow.jobs.gitleaks;
-    expect(scan.name).toBe(`\${{ ${retarget} && 'gitleaks' || 'pr-gates ignored edit (scan)' }}`);
-    expect(scan.if).toBe(`\${{ !cancelled() && ${retarget} }}`);
+    expect(scan.name).toBe(`\${{ ${source} && 'gitleaks' || 'pr-gates ignored edit (scan)' }}`);
+    expect(scan.if).toBe(`\${{ !cancelled() && ${source} }}`);
     expect(scan.steps[0].with).toEqual({
       ref: "${{ github.sha }}",
       "fetch-depth": 0,
       "persist-credentials": false,
     });
+    for (const file of ["ci.yml", "e2e.yml"]) {
+      const heavy = parse(readFileSync(join(dir, file), "utf8"));
+      expect(heavy.on.pull_request.types).not.toContain("edited");
+    }
   });
 
   it("cancels superseded runs of every pull_request workflow", () => {

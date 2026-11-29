@@ -1,5 +1,7 @@
 # guards: release: exact-main commit lint and full-history scan (required on PRs: pr-lint, gitleaks)
+# guards: metadata-edit: pr-lint
 name: pr-gates
+run-name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'pr-gates metadata edit' || format('pr-gates / {0}', github.event.pull_request.title || github.ref_name) }}
 
 # Lightweight PR gates: PR-title lint + full-history secret scan in ONE
 # workflow with sequential jobs, so a PR push occupies one runner slot at a
@@ -31,7 +33,7 @@ permissions:
   pull-requests: read # Read PR metadata and commit subjects for pr-lint.
 
 concurrency:
-  group: ${{ github.workflow }}-${{ !(github.event.action != 'edited' || (startsWith(toJSON(github.event.changes.base.ref.from), '"') && github.event.changes.base.ref.from != '' && startsWith(toJSON(github.event.pull_request.base.ref), '"') && github.event.pull_request.base.ref != '')) && format('noop-{0}', github.run_id) || github.event.pull_request.number || inputs.pr_number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'dispatch' || github.event.action == 'edited' && !github.event.changes.base && 'metadata' || 'source' }}-${{ github.event.pull_request.number || inputs.pr_number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -66,8 +68,7 @@ jobs:
   #     (for example a merge call that passes its own commit_title).
   #
   pr-lint:
-    name: ${{ (github.event.action != 'edited' || (startsWith(toJSON(github.event.changes.base.ref.from), '"') && github.event.changes.base.ref.from != '' && startsWith(toJSON(github.event.pull_request.base.ref), '"') && github.event.pull_request.base.ref != '')) && 'pr-lint' || 'pr-gates ignored edit (lint)' }}
-    if: ${{ (github.event.action != 'edited' || (startsWith(toJSON(github.event.changes.base.ref.from), '"') && github.event.changes.base.ref.from != '' && startsWith(toJSON(github.event.pull_request.base.ref), '"') && github.event.pull_request.base.ref != '')) }}
+    name: pr-lint
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -320,10 +321,11 @@ jobs:
   #
   # Sequential after pr-lint: one runner slot at a time. Runs even
   # when pr-lint fails, so a non-conventional push to main is still scanned.
+  # A metadata edit cannot replace the required source-scan check.
   gitleaks:
-    name: ${{ (github.event.action != 'edited' || (startsWith(toJSON(github.event.changes.base.ref.from), '"') && github.event.changes.base.ref.from != '' && startsWith(toJSON(github.event.pull_request.base.ref), '"') && github.event.pull_request.base.ref != '')) && 'gitleaks' || 'pr-gates ignored edit (scan)' }}
+    name: ${{ (github.event.action != 'edited' || github.event.changes.base) && 'gitleaks' || 'pr-gates ignored edit (scan)' }}
     needs: pr-lint
-    if: ${{ !cancelled() && (github.event.action != 'edited' || (startsWith(toJSON(github.event.changes.base.ref.from), '"') && github.event.changes.base.ref.from != '' && startsWith(toJSON(github.event.pull_request.base.ref), '"') && github.event.pull_request.base.ref != '')) }}
+    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base) }}
     permissions: { contents: read }
     runs-on: >-
       ${{ github.event_name == 'pull_request'

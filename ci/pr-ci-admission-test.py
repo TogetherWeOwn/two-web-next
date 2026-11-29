@@ -147,30 +147,40 @@ class AdmissionTest(TestCase):
                     with patch.dict(run, pull_requests=[candidate]):
                         self.assertIsNone(scope["evidence"](api, pr))
 
-    def test_skipped_edit_uses_githubs_unevaluated_job_names(self):
+    def test_edit_uses_current_lint_and_earlier_source_scan(self):
         pr, runs, add, api = self.actions_fixture()
         source = add("pr-gates", "pr-lint", "gitleaks")
         add("pr-size", "pr-size-gate / gate")
         gates = Path(".github/workflows/pr-gates.yml").read_text()
-        display_names = re.findall(r"(?m)^    name: \$\{\{ (.+pr-gates ignored edit.+) \}\}$", gates)
-        self.assertEqual(len(display_names), 2)
-        edit = add("pr-gates", *display_names)
-        runs[-1]["conclusion"] = "skipped"
-        for job in edit:
-            job.update(conclusion="skipped", runner_id=None, steps=[])
+        self.assertIn(f"&& '{scope['METADATA_RUN']}' ||", gates)
+        scan_name = re.search(r"(?m)^    name: \$\{\{ (.+pr-gates ignored edit.+) \}\}$", gates)
+        self.assertIsNotNone(scan_name)
+        add("pr-gates")
+        superseded = runs[-1]
+        superseded.update(conclusion="cancelled", display_title=scope["METADATA_RUN"])
+        lint, scan = add("pr-gates", "pr-lint", scan_name[1])
+        scan.update(conclusion="skipped", runner_id=None, steps=[])
+        evidence = lambda: scope["evidence"](api, pr)
 
-        self.assertEqual(scope["evidence"](api, pr), {
-            "pr-lint": (1, 1, 10),
+        self.assertEqual(evidence(), {
+            "pr-lint": (4, 1, 40),
             "gitleaks": (1, 1, 11),
             "pr-size-gate / gate": (2, 1, 20),
         })
-        with patch.dict(edit[0], runner_id=7):
-            self.assertIsNone(scope["evidence"](api, pr))
-        with patch.dict(edit[0], name="unrecognized skipped check"):
-            self.assertIsNone(scope["evidence"](api, pr))
+        with patch.dict(superseded, display_title="pr-gates: retarget"):
+            self.assertIsNone(evidence())
+        with patch.dict(runs[-1], conclusion="cancelled", display_title=scope["METADATA_RUN"]):
+            self.assertIsNone(evidence())
+        with patch.dict(scan, runner_id=7):
+            self.assertIsNone(evidence())
+        with patch.dict(scan, name="unrecognized skipped check"):
+            self.assertIsNone(evidence())
+        with patch.dict(lint, conclusion="failure"):
+            with self.assertRaisesRegex(ValueError, "pr-lint concluded failure"):
+                evidence()
         with patch.dict(source[1], conclusion="failure"):
             with self.assertRaisesRegex(ValueError, "gitleaks concluded failure"):
-                scope["evidence"](api, pr)
+                evidence()
 
     def test_current_jobs_and_refusals(self):
         pr, runs, add, api = self.actions_fixture()
@@ -182,10 +192,7 @@ class AdmissionTest(TestCase):
         ignored = dict(edit[0], id=31, name="pr-gates ignored edit (scan)", conclusion="skipped")
         edit.append(ignored)
         self.assertEqual(evidence()["gitleaks"], (1, 1, 11))
-        ignored_both = add("pr-gates", "pr-gates ignored edit (lint)", "pr-gates ignored edit (scan)")
-        for j in ignored_both:
-            j["conclusion"] = "skipped"
-        self.assertEqual((evidence()["pr-lint"], evidence()["gitleaks"]), ((3, 1, 30), (1, 1, 11)))
+        self.assertEqual(evidence()["pr-lint"], (3, 1, 30))
         runs[1].update(status="in_progress", conclusion=None)
         self.assertEqual(evidence()["pr-size-gate / gate"], (2, 1, 20))
         size["status"] = "queued"

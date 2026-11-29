@@ -36,16 +36,13 @@ jobs:
           from pathlib import Path
 
           GATES = {"pr-gates": {"pr-lint", "gitleaks"}, "pr-size": {"pr-size-gate / gate"}}
-          IGNORED = {
-              "pr-lint": "pr-gates ignored edit (lint)",
-              "gitleaks": "pr-gates ignored edit (scan)",
-          }
+          METADATA_RUN = "pr-gates metadata edit"
           # GitHub can publish the literal job-name expression for jobs skipped
           # before a runner starts. Keep this expression aligned with pr-gates.yml.
-          RETARGET = (
-              "(github.event.action != 'edited' || (startsWith(toJSON(github.event.changes.base.ref.from), '\"') "
-              "&& github.event.changes.base.ref.from != '' && startsWith(toJSON(github.event.pull_request.base.ref), '\"') "
-              "&& github.event.pull_request.base.ref != ''))"
+          IGNORED_SCANS = (
+              "pr-gates ignored edit (scan)",
+              "(github.event.action != 'edited' || github.event.changes.base) "
+              "&& 'gitleaks' || 'pr-gates ignored edit (scan)'",
           )
 
           def current_identity(pr):
@@ -82,6 +79,11 @@ jobs:
                           continue
                       if current_identity(associations[0]) != current_identity(pr):
                           return None
+                      # An older metadata edit can be cancelled before creating jobs.
+                      # Once newer lint passed, only source runs can supply scan proof.
+                      if (workflow == "pr-gates" and run["conclusion"] == "cancelled"
+                              and run.get("display_title") == METADATA_RUN and "pr-lint" not in pending):
+                          continue
                       # The advisory labeler may outlive the size gate. On the first
                       # attempt there are no earlier job verdicts to confuse with it.
                       first_size_attempt = workflow == "pr-size" and run["run_attempt"] == 1
@@ -91,9 +93,7 @@ jobs:
                       run_id = run["id"]
                       jobs = collection(api, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
                       for name in tuple(pending):
-                          aliases = (name,)
-                          if ignored := IGNORED.get(name):
-                              aliases += (ignored, f"{RETARGET} && '{name}' || '{ignored}'")
+                          aliases = (name, *IGNORED_SCANS) if name == "gitleaks" else (name,)
                           named = [job for job in jobs if job["name"] in aliases]
                           if not named:
                               return None
