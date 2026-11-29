@@ -324,7 +324,7 @@ describe("throttle bucket inventory", () => {
       "login-redirect",
     ]);
     expect(found.get("admin-write")).toEqual(["src/admin/kit-reconciliation-write.ts"]);
-    expect(found.get("login-redirect")).toEqual(["src/auth/routes.ts"]);
+    expect(found.get("login-redirect")).toEqual(["src/auth/discord-login.ts"]);
     expect(found.get("login-callback")).toEqual(["src/auth/routes.ts"]);
     expect(found.get("login-recover")).toEqual(["src/write-recovery.tsx"]);
     expect(found.get("events-read")).toEqual(["src/events/routes-shared.ts"]);
@@ -454,10 +454,11 @@ describe("throttle bucket inventory", () => {
       }
     }
     // Multi-bucket rows need clause-level pins: the Auth and Write rows each
-    // name two registration files, so row scope alone cannot say which bucket
+    // name multiple registration files, so row scope alone cannot say which bucket
     // belongs to which file.
     for (const clause of [
-      "`login-redirect` (`GET /auth/discord`), `login-callback` (`GET /auth/discord/callback`), `qa-login` (`POST /auth/qa/:identity`) in [`src/auth/routes.ts`](../src/auth/routes.ts)",
+      "`login-redirect` (`GET /auth/discord`) in [`src/auth/discord-login.ts`](../src/auth/discord-login.ts)",
+      "`login-callback` (`GET /auth/discord/callback`), `qa-login` (`POST /auth/qa/:identity`) in [`src/auth/routes.ts`](../src/auth/routes.ts)",
       "`alert-probe` in [`src/alert-probe.ts`](../src/alert-probe.ts)",
       "`logout` (`POST /logout`) in [`src/auth/routes.ts`](../src/auth/routes.ts)",
       "`event-write` on `POST /events`, `PATCH /events/:key` and `POST /events/:key/{publish,cancel,duplicate,rsvp-pause,rsvp-reopen}` in [`src/events/routes-writes.ts`](../src/events/routes-writes.ts)",

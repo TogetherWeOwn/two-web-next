@@ -533,7 +533,7 @@ describe("retention ledger doc rows", () => {
       "src/oauth-journeys.ts",
       "drizzle/1022_web-sessions-oauth-journeys.sql",
       "src/db/schema.ts",
-      "src/auth/routes.ts",
+      "src/auth/discord-login.ts",
       "src/join/route-start.ts",
     ]) {
       expect(row, `journey row must pin: ${claim}`).toContain(claim);
@@ -560,7 +560,7 @@ describe("retention ledger doc rows", () => {
     // Both starts sweep inline before issue() inside their own start handler:
     // a swap that still contains both strings must fail here.
     for (const [path, route, flow] of [
-      ["src/auth/routes.ts", 'app.get("/auth/discord"', "auth"],
+      ["src/auth/discord-login.ts", "export async function startDiscordLogin(", "auth"],
       ["src/join/route-start.ts", 'app.get("/join/discord"', "join"],
     ] as const) {
       const body = read(path);
@@ -1664,7 +1664,7 @@ describe("retention ledger L8b core member tables", () => {
       "delete from web_oauth_journeys where state_hash in ( select state_hash from web_oauth_journeys where expires_at <= now() order by expires_at, state_hash limit ${OAUTH_JOURNEY_SWEEP_BATCH_SIZE} for update skip locked ) returning state_hash",
     );
     // Request-path sweep on auth/join starts, never the daily model:prune.
-    expect(read("src/auth/routes.ts")).toContain("await store.journeys.sweepExpired();");
+    expect(read("src/auth/discord-login.ts")).toContain("await store.journeys.sweepExpired();");
     expect(read("src/join/route-start.ts")).toContain("await store.journeys.sweepExpired();");
     const offenders = listTsFiles(join(root, "src"))
       .filter((file) => deleteWindows(readFileSync(file, "utf8"), "web_oauth_journeys").length > 0)

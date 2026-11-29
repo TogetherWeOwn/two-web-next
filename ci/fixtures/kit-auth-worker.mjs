@@ -9,6 +9,7 @@ import { withThrottleTx } from "../../test/helpers/throttle-tx-double.ts";
 
 const member = "900000000000001397";
 const ip = "192.0.2.51";
+const loginFaultIp = "192.0.2.52";
 const publicReadsPerMinute = 120; // One synthetic IP runs both owners' journeys.
 
 // Loaded only by the loopback test entry. Neither renderer can reach Discord
@@ -93,7 +94,10 @@ export function authFixtureWorker(inner) {
       if (incoming.headers.has("x-fixture-foreign-host")) url.hostname = "foreign.example.test";
       const request = new Request(url, incoming);
       request.headers.set("host", url.host);
-      request.headers.set("cf-connecting-ip", ip);
+      const loginFault = request.headers.get("x-fixture-login-fault");
+      const client = loginFault ? loginFaultIp : ip;
+      request.headers.set("cf-connecting-ip", client);
+      if (request.headers.has("x-fixture-fill-login-budget")) hits.set(`login-redirect:${ip}`, 9);
       if (request.headers.has("x-fixture-fill-logout-budget")) hits.set(`logout:${ip}`, 30);
       if (request.headers.has("x-fixture-fill-recovery-budget"))
         hits.set(`login-recover:${ip}`, 10);
@@ -104,6 +108,7 @@ export function authFixtureWorker(inner) {
       };
       let issued;
       let sessionReads = 0;
+      const journeyCalls = [];
       const statusOutage = request.headers.has("x-fixture-status-outage");
       const bindings = {
         ...env,
@@ -116,6 +121,20 @@ export function authFixtureWorker(inner) {
         JOIN_DEPS: { store: async () => sql },
         SESSION_STORE: {
           ...store,
+          journeys: {
+            ...store.journeys,
+            async sweepExpired() {
+              journeyCalls.push("sweep");
+              if (loginFault === "sweep") return unavailable();
+              return store.journeys.sweepExpired();
+            },
+            async issue(hash, kind) {
+              journeyCalls.push("issue");
+              if (loginFault === "issue") return unavailable();
+              if (loginFault === "refuse") return false;
+              return store.journeys.issue(hash, kind);
+            },
+          },
           async get(hash) {
             sessionReads++;
             return statusOutage ? unavailable() : store.get(hash);
@@ -134,13 +153,23 @@ export function authFixtureWorker(inner) {
         },
         DISCORD_EVENTS: { upcoming: async () => [] },
       };
+      if (loginFault === "store") {
+        Object.defineProperty(bindings, "SESSION_STORE", {
+          enumerable: true,
+          get() {
+            throw new Error("Synthetic store acquisition outage");
+          },
+        });
+      }
       const response = await withEnv(bindings, () => inner.fetch(request, bindings, ctx));
       const headers = new Headers(response.headers);
       headers.set("x-fixture-exchanges", String(exchanges));
       headers.set("x-fixture-join-attempts", String(joinAttempts));
       headers.set("x-fixture-session-reads", String(sessionReads));
+      headers.set("x-fixture-journey-calls", journeyCalls.join(","));
       if (issued) headers.set("x-fixture-issued", issued);
       for (const bucket of [
+        "login-redirect",
         "login-callback",
         "login-recover",
         "events-read",
@@ -148,7 +177,7 @@ export function authFixtureWorker(inner) {
         "join",
         "qa-login",
       ])
-        headers.set(`x-fixture-${bucket}-hits`, String(hits.get(`${bucket}:${ip}`) ?? 0));
+        headers.set(`x-fixture-${bucket}-hits`, String(hits.get(`${bucket}:${client}`) ?? 0));
       return new Response(response.body, {
         status: response.status,
         statusText: response.statusText,

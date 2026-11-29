@@ -12,9 +12,10 @@ join-attempt detail and both admin/API RSVP pause/reopen routes are covered.
 The legacy `/auth/discord/redirect` alias remains database-free. The ordinary
 login start persists a one-use journey and retains its `/?n=signin_failed`
 redirect when persistence fails. A matching-state callback whose journey
-consume throws a classified database outage instead reaches the branded 503
-(`src/auth/routes.ts:157-164`, `src/error-responses.tsx:65`), before any Discord
-call. Genuine strays keep `signin_failed`/`signin_denied`; store acquisition
+consume throws a classified database outage reaches the branded 503 before
+any Discord call. See the [auth callback](../src/auth/routes.ts) and
+[`internalErrorHandler`](../src/error-responses.tsx). Genuine strays keep
+`signin_failed`/`signin_denied`. Store acquisition
 and unclassified consume errors keep their existing fallback. Offline throwing
 store and replay controls live in `test/callback-journey-outage.test.ts`.
 Four static admin aliases

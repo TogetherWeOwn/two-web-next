@@ -177,6 +177,11 @@ cookies, and HEAD returns the same status and headers without a body.
 Kit serves the legacy login redirect directly. Both owners use the first
 decoded `next` value, apply the shared return-path guard and respond with a
 bodyless, private no-store 302 to `/auth/discord`.
+The Kit login initiation endpoint calls the same controller as the Hono
+rollback route. Both spend the `login-redirect` budget before sweeping and
+issuing the `auth` journey. Both set the signed state and guarded return
+cookies before sending the Discord authorization redirect. HEAD runs the
+same initiation and returns no body.
 Join shares the `join` journey namespace and
 the same return cookies, redirect targets and HTML recovery. The native Join
 and retry links keep the safe `next` and `source` parameters across owners.
