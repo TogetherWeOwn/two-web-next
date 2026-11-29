@@ -164,6 +164,10 @@
     {
       "path": "drizzle/1040_game-catalog.sql",
       "sha256": "d536ab6f38b9f7df07bdb85a623d6c48eacf51fd26d3f2e0615c62515fbf6192"
+    },
+    {
+      "path": "drizzle/1041_deal-price-tracking.sql",
+      "sha256": "829961536886f89921a2ab2b527c1d02ecc34f4fc97207cde51a99bd8ce96758"
     }
   ]
 }

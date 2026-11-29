@@ -1,4 +1,5 @@
 import { drainIgdbQueue } from "../src/games/igdb-queue";
+import { recordStorePrices } from "../src/games/deal-prices";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pgReconciliationReads } from "../src/admin/reconciliation-reads";
@@ -40,6 +41,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     ).toEqual([
       { store_key: "2game", enabled: false, affiliate_tag: null },
       { store_key: "humble-bundle", enabled: true, affiliate_tag: null },
+      { store_key: "steam", enabled: true, affiliate_tag: null },
     ]);
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
       values (9000004, 'catalog-deal', true, 'Catalog Deal', now(), now() + interval '24 hours')`;
@@ -54,6 +56,49 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`select min(price_minor) as low from game_price_history
       where deal_id = ${deal!.id}`,
     ).toEqual([{ low: 999 }]);
+  });
+
+  it("records a store's accepted prices once and carries its low across SKUs", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted) values
+      (9000005, 'priced-catalog', true), (9000006, 'unverified-price', false)`;
+    const now = Date.now() + 1000;
+    const price = {
+      igdbId: 9000005,
+      offerKey: "101",
+      priceMinor: 300,
+      productUrl: "https://store.steampowered.com/app/101",
+      discounted: true,
+      validUntil: new Date(now + 600_000),
+    };
+    const first = new Date(now);
+    const second = new Date(now + 10_000);
+    expect(
+      (
+        await Promise.all([
+          recordStorePrices(sql, "steam", first, [price]),
+          recordStorePrices(sql, "steam", first, [price]),
+        ])
+      ).sort(),
+    ).toEqual([0, 1]);
+    expect(await recordStorePrices(sql, "2game", second, [price])).toBe(0);
+    expect(
+      await recordStorePrices(sql, "steam", second, [
+        { ...price, offerKey: "102", priceMinor: 500 },
+        { ...price, igdbId: 9000006, offerKey: "103" },
+      ]),
+    ).toBe(1);
+    expect(await recordStorePrices(sql, "steam", first, [{ ...price, priceMinor: 100 }])).toBe(0);
+    expect(
+      await sql`select offer_key, historical_low_cents, is_historical_low
+        from game_deals where igdb_id = 9000005 order by offer_key`,
+    ).toEqual([
+      { offer_key: "101", historical_low_cents: 300, is_historical_low: true },
+      { offer_key: "102", historical_low_cents: 300, is_historical_low: false },
+    ]);
+    expect(
+      await sql`select h.price_minor from game_price_history h join game_deals d on h.deal_id = d.id
+        where d.igdb_id = 9000005 order by h.observed_at`,
+    ).toEqual([{ price_minor: 300 }, { price_minor: 500 }]);
   });
 
   it("batches verified games with durable pacing and rate-limit backoff", async () => {

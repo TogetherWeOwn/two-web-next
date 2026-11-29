@@ -1,10 +1,31 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url));
 const runtimeRole = "two_web_app";
+
+const DEAL_PRICE_RIGHTS = {
+  "public.store_affiliate_configs": [
+    "UPDATE(enabled)",
+    "UPDATE(affiliate_tag)",
+    "UPDATE(utm_template)",
+    "UPDATE(updated_at)",
+  ],
+  "public.game_deals": [
+    "INSERT",
+    "UPDATE(price_minor)",
+    "UPDATE(product_url)",
+    "UPDATE(affiliate_url)",
+    "UPDATE(is_discounted)",
+    "UPDATE(observed_at)",
+    "UPDATE(valid_until)",
+    "UPDATE(historical_low_cents)",
+    "UPDATE(is_historical_low)",
+  ],
+  "public.game_price_history": ["INSERT"],
+};
 
 // Candidate ceiling from the narrowed CISO proposal; it is not execution
 // authority. A newly-created object without an entry fails closed until its
@@ -784,6 +805,14 @@ export function validateMigrationSql(fileName, source) {
 
   const objects = createdObjects(sql, errors);
   const grants = grantStatements(sql, errors);
+  // Only this migration may extend these existing tables' rights.
+  const additional = basename(fileName) === "1041_deal-price-tracking.sql" ? DEAL_PRICE_RIGHTS : {};
+  for (const name of Object.keys(additional)) {
+    if (objects.some((object) => object.kind === "table" && object.name === name)) {
+      errors.push(`runtime rights extension must target an existing table: ${name}`);
+    }
+    objects.push({ kind: "table", name });
+  }
   const objectKeys = new Set(objects.map((object) => `${object.kind}:${object.name}`));
   for (const grant of grants) {
     if (!objectKeys.has(`${grant.kind}:${grant.name}`)) {
@@ -798,7 +827,7 @@ export function validateMigrationSql(fileName, source) {
       object.kind === "sequence"
         ? SEQUENCE_RIGHTS[object.name]
         : object.kind === "table"
-          ? TABLE_RIGHTS[object.name]
+          ? (additional[object.name] ?? TABLE_RIGHTS[object.name])
           : undefined;
     if (!rights) {
       errors.push(`no reviewed runtime-rights entry for created ${object.kind}: ${object.name}`);

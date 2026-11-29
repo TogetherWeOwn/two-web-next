@@ -150,7 +150,11 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
       const hasNewRequirement = webTags.some(
         (tag) =>
           tag.slice(0, 4) > "1038" &&
-          !["1039_profile-leaderboard-sync", "1040_game-catalog"].includes(tag),
+          ![
+            "1039_profile-leaderboard-sync",
+            "1040_game-catalog",
+            "1041_deal-price-tracking",
+          ].includes(tag),
       );
       const applied = new Set(expected?.map(({ tag }) => tag));
       const pending = expected

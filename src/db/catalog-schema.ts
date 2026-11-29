@@ -105,6 +105,10 @@ export const gameDeals = pgTable(
     currency: varchar("currency", { length: 3 }).notNull(),
     priceMinor: integer("price_minor").notNull(),
     productUrl: text("product_url").notNull(),
+    affiliateUrl: text("affiliate_url"),
+    isDiscounted: boolean("is_discounted").notNull().default(false),
+    historicalLowCents: integer("historical_low_cents"),
+    isHistoricalLow: boolean("is_historical_low").notNull().default(false),
     observedAt: instant("observed_at").notNull(),
     validUntil: instant("valid_until").notNull(),
   },
@@ -114,6 +118,13 @@ export const gameDeals = pgTable(
     index("game_deals_valid_until").on(t.validUntil),
     check("game_deals_money", sql`${t.priceMinor} >= 0 AND ${t.currency} ~ '^[A-Z]{3}$'`),
     check("game_deals_valid_window", sql`${t.validUntil} > ${t.observedAt}`),
+    check(
+      "game_deals_low_valid",
+      sql`(${t.historicalLowCents} IS NULL AND NOT ${t.isHistoricalLow}) OR
+        (${t.historicalLowCents} IS NOT NULL
+         AND ${t.historicalLowCents} BETWEEN 0 AND ${t.priceMinor}
+         AND ${t.isHistoricalLow} = (${t.priceMinor} = ${t.historicalLowCents}))`,
+    ),
   ],
 );
 
