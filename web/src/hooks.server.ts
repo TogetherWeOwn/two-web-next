@@ -40,12 +40,13 @@ import { dispatchEventsRequest } from "../../src/kit-events";
 import { dispatchHotzonesRequest } from "../../src/kit-hotzones";
 import { dispatchPastArchiveRequest } from "../../src/kit-past-events";
 import { KIT_PROFILE_WRITE_ROUTES } from "../../src/profiles/kit-write-route";
+import { dispatchKitRecovery } from "../../src/auth/kit-recovery";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
 import { authOriginRefusal, kitAuthRoutes } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
 import { kitOpsFamily } from "#lib/server/ops.ts";
 import { kitMcpFamily } from "#lib/server/mcp.ts";
-import { honoFetch, honoRecoveryFetch } from "#lib/server/hono.ts";
+import { honoFetch } from "#lib/server/hono.ts";
 import { resolveProfileWrite } from "#lib/server/profile-write.ts";
 
 // Pure env binding: trust, ownership, decoration, the read-only session
@@ -151,7 +152,8 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         ? resolveProfileWrite(owned, render, env)
         : render();
     },
-    recoveryPage: honoRecoveryFetch,
+    recoveryPage: (request, render, requestId) =>
+      dispatchKitRecovery(request, env, render, requestId),
     pastArchive: (request, render, requestId) =>
       dispatchPastArchiveRequest(request, env, render, undefined, undefined, requestId),
     eventsPage: (request, render, requestId) =>

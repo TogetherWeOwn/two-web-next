@@ -1,17 +1,18 @@
 // route-inventory: GET /auth/recover
-// The recovery outcome tests exercise the existing Hono renderer and callback
-// contracts. The Kit source checks below do not render Kit or connect its
-// component to the callback; route ownership remains disabled pending review.
+// Exercise the Kit recovery dispatch, the Hono rollback and the existing
+// callback outcomes. The installed Worker fixture renders the Kit document.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { Hono } from "hono";
 import { getSignedCookie } from "hono/cookie";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
+import { dispatchKitRecovery } from "../src/auth/kit-recovery";
 import type { Env } from "../src/env";
 import { renderHtmlOutcome } from "../src/html-outcome";
 import { honoRecoveryRenderer } from "../src/recovery-hono";
-import { RECOVERY_RENDER, recoveryOutcome, type RecoveryModel } from "../src/recovery-outcome";
+import { recoveryOutcome, type RecoveryModel } from "../src/recovery-outcome";
+import { dispatchHookRequest, type HookEventLike } from "../src/route-ownership";
 import { createMemorySessionStore, type Sql } from "../src/sessions";
 import { recoveryLanding } from "../src/write-recovery";
 
@@ -78,6 +79,58 @@ function fakeSql() {
     run,
   ) => run(sql);
   return { sql, attempts, throttle };
+}
+
+const recoveryPath = "/auth/recover";
+const requestId = "0123456789abcdef-LHR";
+
+function kitRecoveryFixture(publicBudget = "60") {
+  const fake = fakeSql();
+  const bindings = {
+    ...env,
+    THROTTLE_STORE: async () => fake.sql,
+    E2E_PUBLIC_READ_BUDGET: publicBudget,
+  };
+  const resolve = vi.fn(async ({ locals }: HookEventLike) => {
+    expect(locals).toMatchObject({ requestId, recovery: { title: "Your session expired" } });
+    return new Response("Kit document", {
+      headers: {
+        "content-type": "text/html",
+        "set-cookie": "renderer=discarded",
+        etag: '"private"',
+        "last-modified": "Sat, 01 Jan 2000 00:00:00 GMT",
+      },
+    });
+  });
+  const honoFetch = vi.fn(async (request: Request) => app.request(request, undefined, bindings));
+  const sessionFor = vi.fn();
+  const send = (query = "", method = "GET", accept = "text/html", isDataRequest = false) => {
+    const url = new URL(recoveryPath + query, env.APP_URL);
+    const requestUrl = isDataRequest ? new URL(`${recoveryPath}/__data.json${query}`, url) : url;
+    const request = new Request(requestUrl, {
+      method,
+      headers: { accept, "cf-ray": requestId, "x-request-id": "untrusted" },
+    });
+    return dispatchHookRequest(
+      { request, url, route: { id: recoveryPath }, isDataRequest },
+      {
+        appUrl: env.APP_URL,
+        honoFetch,
+        resolve,
+        sessionFor,
+        recoveryPage: (input, render, id) => dispatchKitRecovery(input, bindings, render, id),
+      },
+    );
+  };
+  return { fake, honoFetch, resolve, sessionFor, send };
+}
+
+async function readIntendedCookie(response: Response): Promise<unknown> {
+  const probe = new Hono();
+  probe.get("/", async (c) =>
+    c.json(await getSignedCookie(c, SECRET, "__Host-two_login_intended")),
+  );
+  return (await probe.request("/", { headers: { cookie: cookiesFrom(response) } })).json();
 }
 
 function isolated() {
@@ -255,78 +308,130 @@ describe("recovery outcomes through the injected renderer", () => {
   });
 
   it.each(["GET", "HEAD"])(
-    "%s lets Hono admit and sign recovery before Kit renders",
+    "%s admits and signs recovery before Kit renders without running the Hono app",
     async (method) => {
-      const fake = fakeSql();
-      const bindings = {
-        ...env,
-        THROTTLE_STORE: async () => fake.sql,
-        E2E_PUBLIC_READ_BUDGET: "1",
-      };
-      const render = vi.fn(
-        async (_model: RecoveryModel, _requestId: string) =>
-          new Response("Kit document", {
-            headers: { "content-type": "text/html", etag: '"private"' },
-          }),
-      );
-      const ctx = {
-        props: {},
-        waitUntil() {},
-        passThroughOnException() {},
-        [RECOVERY_RENDER]: render,
-      };
-      const url = "/auth/recover?next=%2Fprofile%3Fedit%3D1";
-      const res = await app.request(url, { method }, bindings, ctx);
+      const { fake, honoFetch, resolve, sessionFor, send } = kitRecoveryFixture("1");
+      const query = "?next=%2Fprofile%3Fedit%3D1";
+      const res = await send(query, method);
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-store, private");
       expect(res.headers.get("vary")).toBe("Cookie");
       expect(res.headers.get("etag")).toBeNull();
-      expect(render).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ retryUrl: "/auth/discord?next=%2Fprofile%3Fedit%3D1" }),
-        res.headers.get("x-request-id"),
+      expect(res.headers.get("last-modified")).toBeNull();
+      expect(res.headers.get("content-type")).toBe("text/html; charset=UTF-8");
+      expect(res.headers.get("x-two-renderer")).toBe("kit");
+      expect(res.headers.get("x-request-id")).toBe(requestId);
+      expect(resolve).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          locals: {
+            requestId,
+            recovery: expect.objectContaining({
+              retryUrl: "/auth/discord?next=%2Fprofile%3Fedit%3D1",
+            }),
+          },
+        }),
       );
       expect(await res.text()).toBe(method === "HEAD" ? "" : "Kit document");
       expect(fake.throttle.map(({ bucket }) => bucket)).toEqual([
         "events-read:anon",
         "login-recover:anon",
       ]);
-      const probe = new Hono();
-      probe.get("/", async (c) =>
-        c.json(await getSignedCookie(c, SECRET, "__Host-two_login_intended")),
-      );
-      const cookie = await probe.request("/", { headers: { cookie: cookiesFrom(res) } });
-      expect(await cookie.json()).toBe("/profile?edit=1");
+      expect(await readIntendedCookie(res)).toBe("/profile?edit=1");
+      expect(res.headers.getSetCookie()).toHaveLength(1);
       expect(cookiesFrom(res)).not.toContain("__Host-two_expired_write=");
 
-      const refused = await app.request(url, { method }, bindings, ctx);
+      const refused = await send(query, method, "application/json");
       expect(refused.status).toBe(429);
+      expect(refused.headers.get("cache-control")).toBe("no-store, private");
+      expect(refused.headers.get("vary")).toBe("Accept");
+      expect(refused.headers.get("x-request-id")).toBe(requestId);
+      expect(refused.headers.has("x-two-renderer")).toBe(false);
       expect(refused.headers.has("set-cookie")).toBe(false);
-      expect(render).toHaveBeenCalledTimes(1);
+      if (method === "HEAD") expect(await refused.text()).toBe("");
+      else
+        expect(await refused.json()).toMatchObject({ code: "rate_limited", request_id: requestId });
+      expect(fake.throttle.map(({ bucket }) => bucket)).toEqual([
+        "events-read:anon",
+        "login-recover:anon",
+      ]);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(sessionFor).not.toHaveBeenCalled();
+      expect(honoFetch).not.toHaveBeenCalled();
     },
   );
 
+  it.each([
+    [
+      "the first decoded key",
+      "?%6eext=%2Fhome%3Fsearch%3Da%252Bb&next=%2Fignored",
+      "/home?search=a%2Bb",
+      true,
+    ],
+    ["a foreign destination", "?next=%2F%2Fexample.invalid", "/profile", true],
+    [
+      "a destination over the byte cap",
+      `?next=${encodeURIComponent(`/${"雪".repeat(171)}`)}`,
+      "/profile",
+      false,
+    ],
+  ])(
+    "applies the shared next policy to %s",
+    async (_label, query, expected, spendsRecoveryBudget) => {
+      const { fake, resolve, send } = kitRecoveryFixture();
+      const res = await send(query);
+      expect(res.status).toBe(200);
+      expect(await readIntendedCookie(res)).toBe(expected);
+      expect(resolve.mock.calls[0]?.[0].locals).toMatchObject({
+        recovery: { retryUrl: `/auth/discord?next=${encodeURIComponent(expected)}` },
+      });
+      expect(fake.throttle.map(({ bucket }) => bucket)).toEqual(
+        spendsRecoveryBudget ? ["events-read:anon", "login-recover:anon"] : ["events-read:anon"],
+      );
+      await res.text();
+    },
+  );
+
+  it("leaves the data URL to Hono without issuing recovery state or spending either budget", async () => {
+    const { fake, honoFetch, resolve, sessionFor, send } = kitRecoveryFixture();
+    const response = await send("?next=%2Fprofile", "GET", "application/json", true);
+    expect(response.status).toBe(404);
+    expect(response.headers.has("set-cookie")).toBe(false);
+    expect(response.headers.has("x-two-renderer")).toBe(false);
+    expect(await response.text()).not.toContain('data-testid="recovery-retry"');
+    expect(fake.throttle).toEqual([]);
+    expect(honoFetch).toHaveBeenCalledTimes(1);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(sessionFor).not.toHaveBeenCalled();
+  });
+
   it("recovery throttle refuses before setting a cookie or rendering", async () => {
-    const fake = fakeSql();
+    const { fake, honoFetch, resolve, send } = kitRecoveryFixture();
     for (let hit = 0; hit < 10; hit++) {
       fake.throttle.push({ bucket: "login-recover:anon", at: Date.now() });
     }
-    const render = vi.fn(async () => new Response("not admitted"));
-    const ctx = {
-      props: {},
-      waitUntil() {},
-      passThroughOnException() {},
-      [RECOVERY_RENDER]: render,
-    };
-    const res = await app.request(
-      "/auth/recover",
-      {},
-      { ...env, THROTTLE_STORE: async () => fake.sql },
-      ctx,
-    );
+    const res = await send();
     expect(res.status).toBe(429);
+    expect(res.headers.get("cache-control")).toBe("no-store, private");
+    expect(res.headers.get("vary")).toBe("Accept");
+    expect(res.headers.get("x-request-id")).toBe(requestId);
     expect(res.headers.has("set-cookie")).toBe(false);
     expect(res.headers.has("retry-after")).toBe(true);
-    expect(render).not.toHaveBeenCalled();
+    expect(await res.text()).toContain(`data-testid="error-support-reference">${requestId}</code>`);
+    expect(fake.throttle.at(-1)?.bucket).toBe("events-read:anon");
+    expect(resolve).not.toHaveBeenCalled();
+    expect(honoFetch).not.toHaveBeenCalled();
+  });
+
+  it("returns the correlated private error when the recovery render throws", async () => {
+    const { honoFetch, resolve, send } = kitRecoveryFixture();
+    resolve.mockRejectedValueOnce(new Error("synthetic recovery render failure"));
+    const res = await send();
+    expect(res.status).toBe(500);
+    expect(res.headers.get("cache-control")).toBe("no-store, private");
+    expect(res.headers.get("x-request-id")).toBe(requestId);
+    expect(await res.text()).toContain(`data-testid="error-support-reference">${requestId}</code>`);
+    expect(cookiesFrom(res)).not.toContain("__Host-two_expired_write=");
+    expect(honoFetch).not.toHaveBeenCalled();
   });
 
   it("join denial renders the shared shell at 200 with no echo, no exchange and cleared journey cookies", async () => {
@@ -563,7 +668,7 @@ describe("Kit GET /auth/recover markup contract (Recovery shell parity)", () => 
     expect(page).not.toContain("<iframe");
   });
 
-  it("the load stays server-rendered and only accepts the admitted Hono display model", () => {
+  it("the load stays server-rendered and only accepts the admitted display model", () => {
     expect(load).toContain("csr = false");
     expect(load).toContain("if (!locals.recovery) error(404)");
     expect(load).toContain("return locals.recovery");
