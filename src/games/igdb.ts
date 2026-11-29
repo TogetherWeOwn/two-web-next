@@ -86,6 +86,7 @@ export function createIgdbClient(
           grant_type: "client_credentials",
         }),
       );
+      if (response.status === 429) return { retryAfter: response.headers.get("retry-after") };
       if (!response.ok) throw new Error(`Twitch token request failed (${response.status})`);
       const parsed = appToken.safeParse(await json(response));
       if (!parsed.success) throw new Error("Invalid Twitch token response");

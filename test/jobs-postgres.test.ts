@@ -11,6 +11,7 @@ import { consume } from "../src/jobs/consumer";
 import { pgPruneStores, pgQueueLedger, pgSingleFlight, pgUniqueLock } from "../src/jobs/postgres";
 import { pgReconciliationStore } from "../src/jobs/reconciliation";
 import type { BotClient, BotFailure, EventStore } from "../src/jobs/types";
+import { cachedGame } from "./fixtures/igdb";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 import { registerJobsServerTimeoutsAcceptance } from "./helpers/jobs-server-timeouts-acceptance";
 import { env } from "./helpers/member-data";
@@ -77,21 +78,25 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await drain()).toBe(0);
     expect(await state()).toEqual([{ consecutive_limits: 2, delayed: true }]);
     await makeDue();
-    expect(
-      await drainIgdbQueue(sql, async () => ({
-        games: [
-          {
-            igdb_id: 9000001,
-            name: "Current Name",
-            summary: null,
-            cover_url: null,
-            platforms: ["PC"],
-            genres: [],
-            release_date: "2023-11-14",
-          },
-        ],
-      })),
-    ).toBe(1);
+    const failed = vi.fn(async () => {
+      throw new Error("Upstream fixture failed");
+    });
+    await expect(drainIgdbQueue(sql, failed)).rejects.toThrow(
+      "IGDB batch refresh failed and was deferred",
+    );
+    await makeDue();
+    expect(await drainIgdbQueue(sql, failed)).toBe(0);
+    expect(failed).toHaveBeenCalledExactlyOnceWith([9000001, 9000002]);
+    const reopen = () =>
+      sql`update igdb_sync_queue set available_at = now() where igdb_id in (9000001, 9000002)`;
+    await reopen();
+    const game = { ...cachedGame, igdb_id: 9000001, name: "Current Name" };
+    await expect(
+      drainIgdbQueue(sql, async () => ({ games: [{ ...game, name: "" }] })),
+    ).rejects.toThrow("was deferred");
+    await makeDue();
+    await reopen();
+    expect(await drainIgdbQueue(sql, async () => ({ games: [game] }))).toBe(1);
     expect(
       await sql`select name, stale_at - fetched_at = interval '24 hours' as fresh
       from games where igdb_id = 9000001`,
