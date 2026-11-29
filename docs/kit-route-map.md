@@ -184,9 +184,11 @@ rollback route. Both spend the `login-redirect` budget before sweeping and
 issuing the `auth` journey. Both set the signed state and guarded return
 cookies before sending the Discord authorization redirect. HEAD runs the
 same initiation and returns no body.
-Join shares the `join` journey namespace and
-the same return cookies, redirect targets and HTML recovery. The native Join
-and retry links keep the safe `next` and `source` parameters across owners.
+Kit runs the shared Join initiation controller directly. GET and HEAD spend
+the same per-client budget as the callback before sweeping and issuing the
+one-time `join` journey. Both owners sign the same state, source and return
+cookies. The callback can consume the journey across an ownership change,
+and retry links keep the safe `next` and `source` parameters.
 The staging QA POST keeps the same identity and token gate before the action
 body cap, throttle and session issuance. Production refuses QA sign-in even
 if an auth flag and QA token are present.

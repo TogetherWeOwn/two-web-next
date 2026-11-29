@@ -10,7 +10,7 @@ import { withThrottleTx } from "../../test/helpers/throttle-tx-double.ts";
 const member = "900000000000001397";
 const moderatorRole = "900000000000001398";
 const ip = "192.0.2.51";
-const loginFaultIp = "192.0.2.52";
+const startFaultIp = "192.0.2.52";
 const callbackFaultIp = "192.0.2.53";
 const publicReadsPerMinute = 120; // One synthetic IP runs both owners' journeys.
 
@@ -98,11 +98,12 @@ export function authFixtureWorker(inner) {
       if (incoming.headers.has("x-fixture-foreign-host")) url.hostname = "foreign.example.test";
       const request = new Request(url, incoming);
       request.headers.set("host", url.host);
-      const loginFault = request.headers.get("x-fixture-login-fault");
+      const startFault = request.headers.get("x-fixture-oauth-start-fault");
       const callbackFault = request.headers.get("x-fixture-callback-fault");
-      const client = loginFault ? loginFaultIp : callbackFault ? callbackFaultIp : ip;
+      const client = startFault ? startFaultIp : callbackFault ? callbackFaultIp : ip;
       request.headers.set("cf-connecting-ip", client);
       if (request.headers.has("x-fixture-fill-login-budget")) hits.set(`login-redirect:${ip}`, 9);
+      if (request.headers.has("x-fixture-fill-join-budget")) hits.set(`join:${ip}`, 9);
       if (request.headers.has("x-fixture-fill-logout-budget")) hits.set(`logout:${ip}`, 30);
       if (request.headers.has("x-fixture-fill-recovery-budget"))
         hits.set(`login-recover:${ip}`, 10);
@@ -133,13 +134,13 @@ export function authFixtureWorker(inner) {
             ...store.journeys,
             async sweepExpired() {
               journeyCalls.push("sweep");
-              if (loginFault === "sweep") return unavailable();
+              if (startFault === "sweep") return unavailable();
               return store.journeys.sweepExpired();
             },
             async issue(hash, kind) {
               journeyCalls.push("issue");
-              if (loginFault === "issue") return unavailable();
-              if (loginFault === "refuse") return false;
+              if (startFault === "issue") return unavailable();
+              if (startFault === "refuse") return false;
               return store.journeys.issue(hash, kind);
             },
             async consume(hash, kind) {
@@ -171,7 +172,7 @@ export function authFixtureWorker(inner) {
         },
         DISCORD_EVENTS: { upcoming: async () => [] },
       };
-      if (loginFault === "store") {
+      if (startFault === "store") {
         Object.defineProperty(bindings, "SESSION_STORE", {
           enumerable: true,
           get() {
