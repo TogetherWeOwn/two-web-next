@@ -15,6 +15,7 @@ import {
   memberBoardStatus,
 } from "../../ci/kit-parity-gates.mjs";
 import { normalizeSection, sectionOf } from "../../ci/kit-section-contract.mjs";
+import { parseRenderedPage, renderedElements, renderedText } from "../../ci/rendered-page.mjs";
 import { QA_IDENTITIES } from "../../src/qa";
 import { BODY_LIMIT_BYTES } from "../../src/http/body-limit";
 import {
@@ -912,7 +913,8 @@ for (const target of targets) {
       expect(sparks.status()).toBe(200);
       expect(sparks.headers()["cache-control"]).toBe("private, no-store");
       const sparksHtml = await sparks.text();
-      expect(sparksHtml).toContain("<h1>Rooms Sparked</h1>");
+      const headings = renderedElements(parseRenderedPage(sparksHtml), { tag: "h1" });
+      expect(Array.from(headings, renderedText)).toEqual(["Rooms Sparked"]);
       expect(sparksHtml).not.toContain(QA_IDENTITIES["qa-member"]!.discordId);
     });
 

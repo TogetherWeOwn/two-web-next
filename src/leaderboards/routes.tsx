@@ -61,11 +61,9 @@ export function registerMemberLeaderboardRoutes(
     // The relative read already returns its SQL-numbered window (BoardRow):
     // only the overall ranking still needs numbering from the full list.
     const rows =
-      ranked === null
-        ? []
-        : scope.scope === "relative"
-          ? (ranked as BoardRow[])
-          : boardRows(ranked, scope.scope, viewer.id);
+      ranked && scope.scope === "relative"
+        ? (ranked as BoardRow[])
+        : boardRows(ranked ?? [], scope.scope, viewer.id);
     const season = window.label;
     c.set("boardView", {
       db,
