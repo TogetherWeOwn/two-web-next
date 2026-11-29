@@ -44,6 +44,8 @@ const MEMBER_ROW =
   "select member_id, joined_at, tenure_days, rank_key, is_current_member from web_v1.members where member_id = $1 limit 1";
 const MILESTONE_ROW =
   "select member_id, milestone, occurred_at, detail from web_v1.member_milestones where member_id = $1 order by occurred_at desc, milestone asc, detail asc nulls last limit 101";
+const SEEDING_ROW =
+  "select member_id, rooms_sparked_season, current_streak_days, is_founding_regular from web_v1.member_voice_seeding where member_id = $1 and season_id = $2 limit 1";
 const SELF_POSITION =
   "select event_id, user_id, position from ( select event_id, user_id, row_number() over (partition by event_id order by created_at, coalesce(legacy_id, id), id)::int as position from rsvps where event_id in ($1, $2) and status = 'waitlisted' ) line where user_id = $3";
 // Relative-scope member board (src/leaderboards/members.ts): exact normalized
@@ -214,6 +216,15 @@ describe("rawMemberOwner", () => {
   it("returns the owner column for the fixed member-row shapes", () => {
     expect(rawMemberOwner(MEMBER_ROW)).toBe("member_id");
     expect(rawMemberOwner(MILESTONE_ROW)).toBe("member_id");
+  });
+
+  it("permits only the exact bounded member and season query for voice seeding", () => {
+    expect(rawMemberOwner(SEEDING_ROW)).toBe("member_id");
+    expect(rawMemberOwner(SEEDING_ROW.replace(" and season_id = $2", ""))).toBeUndefined();
+    expect(rawMemberOwner(SEEDING_ROW.replace("member_id = $1 and ", ""))).toBeUndefined();
+    expect(rawMemberOwner(SEEDING_ROW.replace("limit 1", "limit 2"))).toBeUndefined();
+    expect(rawMemberOwner(`${SEEDING_ROW}; select 1`)).toBeUndefined();
+    expect(rawMemberOwner(`with stats as (${SEEDING_ROW}) select * from stats`)).toBeUndefined();
   });
 
   it("returns user_id for the waitlisted self-position shape", () => {

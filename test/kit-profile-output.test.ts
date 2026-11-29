@@ -10,6 +10,7 @@ import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 import { resolveKitProfile } from "../src/profiles/kit";
 import { ProfilePage } from "../src/profiles/pages";
+import type { MemberStats } from "../src/profiles/stats";
 import { createMemoryProfileStore, type MemberView } from "../src/profiles/store";
 
 const APP_URL = "https://next.example.test";
@@ -124,6 +125,55 @@ function leaksViewerIdentity(html: string): boolean {
 }
 
 describe("Kit authenticated public-member profile output", () => {
+  it.each([
+    { optedOut: false, founding: true, visible: true },
+    { optedOut: false, founding: false, visible: true },
+    { optedOut: true, founding: true, visible: false },
+  ])(
+    "renders only visible voice seeding stats (opt-out $optedOut, founding $founding)",
+    async ({ optedOut, founding, visible }) => {
+      const stats: MemberStats = {
+        joinedAt: null,
+        tenureDays: null,
+        rankKey: null,
+        isCurrentMember: true,
+        milestones: [],
+        milestonesTruncated: false,
+        voiceSeeding: { roomsSparked: 0, streakDays: 1, isFoundingRegular: founding },
+      };
+      const outcome = await resolveKitProfile(
+        {
+          session: {
+            status: "authenticated",
+            session: {
+              userId: "100000000000000202",
+              username: "Another member",
+              avatar: null,
+              member: true,
+              moderator: false,
+            },
+          },
+          requestedId: member.id,
+          joinResult: null,
+        },
+        {
+          store: createMemoryProfileStore([{ ...member, leaderboardOptOut: optedOut }]),
+          stats: async () => stats,
+        },
+      );
+      expect(outcome.kind).toBe("ok");
+      if (outcome.kind !== "ok") return;
+      expect(Boolean(outcome.stats?.voiceSeeding)).toBe(visible);
+      const { html, head } = renderView({ ...outcome, appUrl: APP_URL });
+      const grid = html.match(/<dl class="profile-stats-grid[^"]*">([\s\S]*?)<\/dl>/)?.[1];
+      expect(grid).toBeDefined();
+      expect(head).toContain('name="robots" content="noindex, nofollow"');
+      expect(/<dt>Rooms Sparked<\/dt>\s*<dd>0<\/dd>/.test(grid ?? "")).toBe(visible);
+      expect(/<dt>Lobby Starter streak<\/dt>\s*<dd>1 day<\/dd>/.test(grid ?? "")).toBe(visible);
+      expect(grid?.includes("Founding Regular")).toBe(visible && founding);
+    },
+  );
+
   it("matches Hono's visible fields without exposing opt-out or viewer identity", async () => {
     const viewerId = "100000000000000202";
     const session = {
