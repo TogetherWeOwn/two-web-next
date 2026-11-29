@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 import {
   MEMBER_PROFILE_ISLAND,
   PROFILE_AVATAR_TESTID,
@@ -72,6 +73,7 @@ let {
   statsDraftWarning = false,
   sharedGames = undefined,
   restoredWrite = false,
+  ownerSettings,
 }: {
   member: MemberView;
   stats?: MemberStats | null;
@@ -88,6 +90,7 @@ let {
   sharedGames?: string[];
   /** Trusted root-layout display bit for the restored-write notice. */
   restoredWrite?: boolean;
+  ownerSettings?: Snippet;
 } = $props();
 
 const img = $derived(profileAvatarSrcset(member.id, member.avatar));
@@ -521,6 +524,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
         </form>
         {@html editorIsland}
       </section>
+      {@render ownerSettings?.()}
     {/if}
   </main>
 </div>

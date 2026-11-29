@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { chromium } from "playwright";
+
+const steamId = "76561197960265729";
+const ns = "http://specs.openid.net/auth/2.0";
+export const fixtureSteamVars = {
+  STEAM_LINKING_ENABLED: "true",
+  STEAM_WEB_API_KEY: "fixture-steam-transport",
+};
+
+export async function prepareKitSteamFixture(worker, entry) {
+  await writeFile(
+    entry,
+    `
+import worker from ${JSON.stringify(worker)};
+globalThis.fetch = async (input, options) => {
+  const request = new Request(input, options);
+  const url = new URL(request.url);
+  if (url.href === "https://steamcommunity.com/openid/login" && request.method === "POST") {
+    const fields = new URLSearchParams(await request.text());
+    if (fields.get("openid.mode") === "check_authentication" &&
+        fields.get("openid.sig") === "fixture-signature") {
+      return new Response("ns:${ns}\\nis_valid:true\\n");
+    }
+  }
+  if (url.origin === "https://api.steampowered.com" &&
+      url.pathname === "/IPlayerService/GetOwnedGames/v0001/" &&
+      url.searchParams.get("steamid") === "${steamId}" && !url.searchParams.has("key") &&
+      request.headers.get("x-webapi-key") === "${fixtureSteamVars.STEAM_WEB_API_KEY}") {
+    return Response.json({ response: { game_count: 1, games: [{ appid: 440, playtime_forever: 42 }] } });
+  }
+  throw new Error("Unexpected outbound request in the Steam fixture");
+};
+export default worker;
+`,
+  );
+  return entry;
+}
+
+export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) {
+  const output = process.env.KIT_PROFILE_WRITE_EVIDENCE_DIR;
+  if (output) await mkdir(output, { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 390, height: 844 },
+    ]) {
+      const context = await browser.newContext({ viewport, javaScriptEnabled: false });
+      try {
+        await context.route("**/*", (route) =>
+          [steam, off].includes(new URL(route.request().url()).origin)
+            ? route.continue()
+            : route.abort(),
+        );
+        const [name, value] = (await newCookie()).split(/=(.*)/s);
+        await context.addCookies([
+          {
+            name,
+            value,
+            domain: new URL(steam).hostname,
+            path: "/",
+            secure: true,
+            httpOnly: true,
+            sameSite: "Lax",
+          },
+        ]);
+        const page = await context.newPage();
+        const panel = page.getByRole("region", { name: "Steam", exact: true });
+        const notice = panel.getByRole("status");
+        const capture = async (state, locator) => {
+          if (!output) return;
+          await locator?.scrollIntoViewIfNeeded();
+          await page.screenshot({
+            path: join(output, `steam-${state}-${viewport.width}.png`),
+            animations: "disabled",
+          });
+        };
+
+        assert.equal((await page.goto(off + "/profile")).status(), 200);
+        assert.equal(await panel.count(), 0);
+        await capture("off", page.getByRole("heading", { name: "Edit your profile" }));
+        for (const [verb, endpoint] of [
+          ["GET", "login"],
+          ["GET", "callback"],
+          ["POST", "unlink"],
+          ["POST", "consent"],
+          ["POST", "sync"],
+        ]) {
+          const disabled = await context.request.fetch(off + "/auth/steam/" + endpoint, {
+            method: verb,
+            headers: { origin: off },
+          });
+          assert.equal(disabled.status(), 404);
+          await disabled.dispose();
+        }
+        const profile = await page.goto(steam + "/profile");
+        assert.equal(profile.status(), 200);
+        assert.equal(profile.headers()["x-two-renderer"], "kit");
+        await panel.waitFor();
+        await capture("unlinked", panel);
+
+        const returnTo = async () => {
+          const link = await panel
+            .getByRole("link", { name: "Link Steam account" })
+            .getAttribute("href");
+          assert.equal(link, "/auth/steam/login");
+          const login = await context.request.get(steam + link, {
+            maxRedirects: 0,
+            headers: { "sec-fetch-site": "same-origin" },
+          });
+          assert.equal(login.status(), 303);
+          const provider = new URL(login.headers().location);
+          assert.equal(provider.origin, "https://steamcommunity.com");
+          await login.dispose();
+          return new URL(provider.searchParams.get("openid.return_to"));
+        };
+
+        const cancel = await returnTo();
+        cancel.searchParams.set("openid.mode", "cancel");
+        await page.goto(cancel.href);
+        assert.match(await notice.textContent(), /cancelled/);
+        await capture("cancelled", panel);
+
+        const assertion = await returnTo();
+        const identity = "https://steamcommunity.com/openid/id/" + steamId;
+        for (const [key, value] of Object.entries({
+          ns,
+          mode: "id_res",
+          identity,
+          claimed_id: identity,
+          op_endpoint: "https://steamcommunity.com/openid/login",
+          return_to: assertion.href,
+          response_nonce: new Date().toISOString().replace(/\.\d+Z$/, "Z") + "fixture",
+          assoc_handle: "fixture-association",
+          sig: "fixture-signature",
+          signed: "op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle",
+        }))
+          assertion.searchParams.set("openid." + key, value);
+        await page.goto(assertion.href);
+        const consent = panel.getByRole("checkbox", {
+          name: "Allow Steam library and playtime sync",
+        });
+        assert.equal(await consent.isChecked(), false);
+        assert.ok(!(await page.content()).includes(steamId));
+        assert.deepEqual(
+          await sql`select app_id from member_steam_games where member_id = ${owner}`,
+          [],
+        );
+        await capture("linked", panel);
+
+        const save = panel.getByRole("button", { name: "Save sync preference" });
+        await consent.check();
+        await save.click();
+        assert.equal(await consent.isChecked(), true);
+        await capture("opted-in", panel);
+        await panel.getByRole("button", { name: "Sync now" }).click();
+        assert.match(await notice.textContent(), /library and playtime synced/);
+        assert.deepEqual(
+          await sql`select app_id::int, playtime_minutes from member_steam_games where member_id = ${owner}`,
+          [{ app_id: 440, playtime_minutes: 42 }],
+        );
+        await capture("synced", panel);
+
+        await consent.uncheck();
+        await save.click();
+        assert.match(await notice.textContent(), /sync is off/);
+        assert.deepEqual(
+          await sql`select app_id from member_steam_games where member_id = ${owner}`,
+          [],
+        );
+        await capture("opted-out", panel);
+        await panel.getByRole("button", { name: "Unlink Steam" }).click();
+        assert.match(await notice.textContent(), /unlinked/);
+        assert.deepEqual(
+          await sql`select member_id from member_steam_links where member_id = ${owner}`,
+          [],
+        );
+        await capture("unlinked-result", panel);
+      } finally {
+        await context.close();
+      }
+    }
+    console.log("PASS Steam link, consent, import, opt-out, unlink and flag-off browser states");
+  } finally {
+    await browser.close();
+  }
+}
