@@ -1,5 +1,3 @@
-import { drizzle } from "drizzle-orm/postgres-js";
-import type { Sql } from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
@@ -107,9 +105,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           .insert(profiles)
           .values({ userId: MODERATOR.userId, leaderboardOptOut: true });
         const web = observeMemberReads(fixture.db);
-        const board = observeMemberReads(
-          drizzle(bot.sql as unknown as Sql) as unknown as typeof web,
-        );
+        const board = observeMemberReads(bot.readDb() as unknown as typeof web);
         const response = await memberReadResponse(
           { method: "GET", route: "/leaderboards/members" },
           {
