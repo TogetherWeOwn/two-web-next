@@ -41,6 +41,8 @@ export default worker;
 
 export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) {
   const output = process.env.KIT_PROFILE_WRITE_EVIDENCE_DIR;
+  const gamesForOwner = () => sql`select 1 from member_steam_games where member_id = ${owner}`;
+  const linksForOwner = () => sql`select 1 from member_steam_links where member_id = ${owner}`;
   if (output) await mkdir(output, { recursive: true });
   const browser = await chromium.launch();
   try {
@@ -146,10 +148,7 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         assert.equal(await consent.isChecked(), false);
         assert.equal(await panel.getByText("Steam account linked.", { exact: true }).count(), 1);
         assert.ok(!(await page.content()).includes(steamId));
-        assert.equal(
-          (await sql`select 1 from member_steam_games where member_id = ${owner}`).length,
-          0,
-        );
+        assert.equal((await gamesForOwner()).length, 0);
         await capture("linked", panel);
 
         const save = panel.getByRole("button", { name: "Save sync preference" });
@@ -167,10 +166,7 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         await consent.uncheck();
         await save.click();
         assert.match(await notice.textContent(), /sync is off/);
-        assert.equal(
-          (await sql`select 1 from member_steam_games where member_id = ${owner}`).length,
-          0,
-        );
+        assert.equal((await gamesForOwner()).length, 0);
         await capture("opted-out", panel);
         await consent.check();
         await save.click();
@@ -181,10 +177,7 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         await limited.dispose();
         await panel.getByRole("button", { name: "Unlink Steam" }).click();
         assert.match(await notice.textContent(), /unlinked/);
-        assert.equal(
-          (await sql`select 1 from member_steam_links where member_id = ${owner}`).length,
-          0,
-        );
+        assert.equal((await linksForOwner()).length, 0);
         await capture("unlinked-result", panel);
         await sql`insert into member_steam_links (member_id, steam_id64) values (${owner}, ${steamId})`;
         await sql`update web_sessions set member = false where user_id = ${owner}`;
@@ -194,10 +187,7 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         });
         assert.equal(formerMember.status(), 303, "a signed-in former member can unlink");
         await formerMember.dispose();
-        assert.equal(
-          (await sql`select 1 from member_steam_links where member_id = ${owner}`).length,
-          0,
-        );
+        assert.equal((await linksForOwner()).length, 0);
       } finally {
         await context.close();
         await sql`delete from web_throttle_hits where bucket = ${`steam-sync-member:${owner}`}`;

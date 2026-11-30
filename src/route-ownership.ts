@@ -259,9 +259,9 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
     reads: { resource: "join_attempts", action: "view", route: "admin.join-attempts.show" },
   },
   { method: "GET", path: "/auth/recover", enabled: true, reads: "public" },
-  // Profile reads: one Svelte view/model behind both Hono handlers. Native
-  // rendering stays off until edit parity reviews enablement. The retired
-  // directory's terminal 404s are handled separately from these reads.
+  // Profile reads default to Hono. Steam linking selects Kit for GET and HEAD
+  // /profile on the configured origin. Other member reads and the retired
+  // directory's terminal 404s follow their own route rules.
   PROFILE_READ,
   {
     method: "GET",
