@@ -112,6 +112,16 @@ export function validateBudget(budget, fail) {
         continue;
       }
     }
+    if (
+      entry.publicPlannerTimestamps !== undefined &&
+      (entry.publicPlannerTimestamps !== true ||
+        pluginId !== "10096" ||
+        entry.uriPrefix !== undefined ||
+        entry.getUri !== undefined)
+    ) {
+      fail("invalid_budget", `invalid budget: ignore entry ${i} has invalid public planner scope`);
+      continue;
+    }
     if (!ignoreByPlugin.has(pluginId)) ignoreByPlugin.set(pluginId, []);
     ignoreByPlugin.get(pluginId).push(entry);
   }

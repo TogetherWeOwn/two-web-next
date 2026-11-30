@@ -68,6 +68,47 @@ function runCli(input: unknown) {
   }
 }
 
+describe("ZAP public planner timestamp evidence", () => {
+  const staging = "https://next.togetherweown.com";
+  const planner = `${staging}/tools/timezone-planner?date=2027-01-10&region=us-central`;
+  const slot = String(Date.parse("2027-01-10T09:30:00Z") / 1000);
+  const bodyHit = { uri: planner, method: "GET", param: "", evidence: slot };
+  const summarizePlanner = (hits: unknown[], risk = "1", scanBudget = budget) =>
+    summarize(
+      { site: [{ "@name": staging, alerts: [finding(hits, String(hits.length), risk)] }] },
+      scanBudget,
+    );
+
+  it("accepts only generated public timestamps on the staging planner GET", () => {
+    expect(summarizePlanner([bodyHit, { ...bodyHit, evidence: "1799524800" }]).failures).toEqual(
+      [],
+    );
+    expectBlocked(summarizePlanner([bodyHit, { ...bodyHit, evidence: "1799524801" }]));
+  });
+
+  it.each([
+    ["another route", { uri: `${staging}/tools/timezone-planner.md?date=2027-01-10` }],
+    ["another origin", { uri: planner.replace("next.", "") }],
+    ["another method", { method: "POST" }],
+    ["a response header", { param: "X-Generated-At" }],
+    ["missing body scope", { param: undefined }],
+    ["missing evidence", { evidence: undefined }],
+  ])("retains planner hits on %s", (_label, fields) => {
+    expectBlocked(summarizePlanner([{ ...bodyHit, ...fields }]));
+  });
+
+  it("retains higher-risk hits and rejects mismatched exception configuration", () => {
+    expectBlocked(summarizePlanner([bodyHit], "2"));
+    expectBlocked(summarizePlanner([bodyHit], "3"));
+    expectBlocked(
+      summarizePlanner([bodyHit], "1", {
+        ...budget,
+        ignore: [{ pluginId: "10038", publicPlannerTimestamps: true, why: "invalid fixture" }],
+      }),
+    );
+  });
+});
+
 describe("ZAP scoped exemption requires complete target-path evidence", () => {
   it.each(["/cdn-cgi/", "/cdn-cgi/challenge-platform/scripts/jsd/main.js?cache=1#part"])(
     "allows a complete same-origin edge pathname: %s",
