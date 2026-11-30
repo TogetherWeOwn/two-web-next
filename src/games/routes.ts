@@ -1,0 +1,24 @@
+const catalogPrefix = /^\/(?:deals|games(?:[./]|$))/;
+export function catalogNamespace(path: string): boolean {
+  if (catalogPrefix.test(path)) return true;
+  if (!path.includes("%")) return false;
+  // Encoded aliases are rejected too. Canonical matches always use the literal path.
+  try {
+    return catalogPrefix.test(decodeURIComponent(path));
+  } catch {
+    return false;
+  }
+}
+
+export function gameSlugFromPath(path: string): string | undefined {
+  if (!path.startsWith("/games/")) return;
+  const slug = path.slice("/games/".length);
+  if (slug.length <= 55 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return slug;
+}
+
+export function catalogNotFound(request: Request): Response {
+  return new Response(request.method === "HEAD" ? null : "Not found", {
+    status: 404,
+    headers: { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" },
+  });
+}

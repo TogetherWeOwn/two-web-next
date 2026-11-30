@@ -57,6 +57,7 @@ import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
+import { catalogPayloads } from "./fixtures/catalog";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -366,6 +367,8 @@ type BundleLoads = {
   homeLoad: AnyLoad;
   pastLoad: AnyLoad;
   joinLoad: AnyLoad;
+  gameLoad: AnyLoad;
+  dealsLoad: AnyLoad;
   aboutLoad: AnyLoad;
   faqLoad: AnyLoad;
   rulesLoad: AnyLoad;
@@ -443,6 +446,8 @@ beforeAll(async () => {
         `export const homeLoad = async (args) => routeLoad({ ...args, locals: { ...args.locals, homePanels: await prepareKitHomePanels(env, args.request) } });`,
         `export { load as pastLoad } from ${JSON.stringify(route("web/src/routes/events/past/+page.server.ts"))};`,
         `export { load as joinLoad } from ${JSON.stringify(route("web/src/routes/join/+page.server.ts"))};`,
+        `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
+        `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
@@ -932,6 +937,23 @@ describe("Kit GET /events anonymous payload", () => {
     );
     expect(source).toContain("new Response(rendered.body");
   });
+});
+
+describe("Kit catalog anonymous payloads", () => {
+  for (const { load, path, flag, row, expected } of catalogPayloads) {
+    it(`GET ${path} exposes only the public catalog projection`, async () => {
+      const canonical = `https://next.example.test${path}`;
+      const session = { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME, token: PROBE_SESSION };
+      useEnv(baseEnv({ [flag]: "true", ADMIN_DB: { execute: async () => [{ ...row, session }] } }));
+      const data = await loads[load]({
+        ...guestArgs(canonical),
+        params: { slug: "example-game" },
+        locals: { session },
+      });
+      expect(data).toEqual({ ...expected, canonical });
+      assertNoMemberBytes(serializePayload(data), path);
+    });
+  }
 });
 
 describe("Kit static-leaf anonymous payloads", () => {

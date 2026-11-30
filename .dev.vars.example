@@ -27,3 +27,6 @@ BOT_PRODUCTION_URL=
 # Unset or unparseable = 1.0 (log everything). Lower it if report volume
 # ever outweighs the signal.
 # CSP_REPORT_SAMPLE_RATE=1.0
+
+IGDB_GAMES_ENABLED=false
+DEALS_HUB_ENABLED=false

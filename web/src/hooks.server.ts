@@ -76,6 +76,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
   let honoOwned = false;
   const response = await dispatchHookRequest(event, {
     appUrl: env.APP_URL,
+    catalog: { games: env.IGDB_GAMES_ENABLED, deals: env.DEALS_HUB_ENABLED },
     sessionSecret: env.SESSION_SECRET,
     kitRouteArchive: env.KIT_ROUTE_ARCHIVE,
     kitRouteStatic: env.KIT_ROUTE_STATIC,

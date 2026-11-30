@@ -127,6 +127,18 @@
       "tests": ["Kit public API anonymous payloads"]
     },
     {
+      "id": "kit-payload-games",
+      "route": "GET /games/:slug",
+      "binding": "web/src/routes/games/[slug]/+page.server.ts",
+      "tests": ["Kit catalog anonymous payloads"]
+    },
+    {
+      "id": "kit-payload-deals",
+      "route": "GET /deals",
+      "binding": "web/src/routes/deals/+page.server.ts",
+      "tests": ["Kit catalog anonymous payloads"]
+    },
+    {
       "id": "kit-payload-about",
       "route": "GET /about",
       "binding": "web/src/routes/about/+page.server.ts",

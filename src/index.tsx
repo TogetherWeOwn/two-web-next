@@ -1,5 +1,7 @@
+import { catalogNamespace, catalogNotFound } from "./games/routes";
 import { captureRefusal, captureResponse } from "./render-clock";
 import { Hono } from "hono";
+import { every } from "hono/combine";
 import { secureHeaders } from "hono/secure-headers";
 import { adminApp } from "./admin/routes";
 import { registerAuthRoutes } from "./auth/routes";
@@ -154,7 +156,12 @@ app.use("*", (c, next) =>
 // TrustHosts re-expression (W16: TOG-10110): refuse foreign Host values
 // before routing. Mounted after secureHeaders (refusals leave hardened) and
 // before every route; absolute URLs never derive from Host (all from APP_URL).
-app.use("*", trustHosts());
+app.use(
+  "*",
+  every(trustHosts(), async (c, next) =>
+    catalogNamespace(new URL(c.req.url).pathname) ? catalogNotFound(c.req.raw) : next(),
+  ),
+);
 
 // Before throttles, session rotation, body parsing, or any mounted handler.
 app.use("*", sameOrigin);
