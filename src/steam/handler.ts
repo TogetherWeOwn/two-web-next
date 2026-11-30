@@ -1,7 +1,9 @@
+import { generateCookie } from "hono/cookie";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { signedCookieHeader, signedCookiePairs, verifySignedCookie } from "../http/signed-cookie";
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../oauth-journeys";
+import { deleteOpts } from "../return-journey";
 import { hashToken, isValidSessionToken, newSessionToken } from "../sessions";
 import {
   fetchSteamLibrary,
@@ -14,6 +16,7 @@ import type { steamStore } from "./store";
 
 export const STEAM_STATE_COOKIE = "__Host-two_steam_state";
 export const STEAM_NOTICE_COOKIE = "__Host-two_steam_notice";
+export const STEAM_NOTICE_TTL_SECONDS = 60;
 const steamCookies = new Set([STEAM_STATE_COOKIE, STEAM_NOTICE_COOKIE]);
 
 export async function readSteamNotice(request: Request, secret: string, memberId: string) {
@@ -48,12 +51,17 @@ async function profile(secret: string, memberId: string, notice: SteamNotice, cl
   });
   response.headers.append(
     "set-cookie",
-    await signedCookieHeader(STEAM_NOTICE_COOKIE, `${memberId}:${notice}`, secret, 60),
+    await signedCookieHeader(
+      STEAM_NOTICE_COOKIE,
+      `${memberId}:${notice}`,
+      secret,
+      STEAM_NOTICE_TTL_SECONDS,
+    ),
   );
   if (clearState)
     response.headers.append(
       "set-cookie",
-      `${STEAM_STATE_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`,
+      generateCookie(STEAM_STATE_COOKIE, "", { ...deleteOpts, maxAge: 0 }),
     );
   return response;
 }

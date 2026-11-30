@@ -24,6 +24,7 @@ import { POLICY_MARKDOWN } from "../src/privacy-content";
 import { SESSION_ABSOLUTE_MAX_AGE_SECONDS, SESSION_TTL_SECONDS } from "../src/sessions";
 import { STATE_TTL_SECONDS as OAUTH_STATE_TTL_SECONDS } from "../src/auth/state";
 import { JOURNEY_TTL_SECONDS as RETURN_JOURNEY_TTL_SECONDS } from "../src/return-journey";
+import { STEAM_NOTICE_TTL_SECONDS } from "../src/steam/handler";
 import { WRITE_RECOVERY_TTL_SECONDS } from "../src/write-recovery";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -322,11 +323,13 @@ const OUT_OF_SCOPE = [
   },
 ];
 
-// Every cookie lifetime in src must be one of these; each is pinned by a CLAIMS row above.
+// Every cookie lifetime in src must have a policy pin or a shorter bound below.
 const PINNED_COOKIE_LIFETIMES = [
   "SESSION_TTL_SECONDS",
   "STATE_TTL_SECONDS",
   "JOURNEY_TTL_SECONDS",
+  "OAUTH_JOURNEY_TTL_SECONDS",
+  "STEAM_NOTICE_TTL_SECONDS",
   "WRITE_RECOVERY_TTL_SECONDS",
 ];
 
@@ -354,6 +357,8 @@ const PINNED_COOKIE_ORIGINS: Record<string, string[]> = {
   SESSION_TTL_SECONDS: ["src/sessions.ts"],
   STATE_TTL_SECONDS: ["src/auth/state.ts", "src/join/route.ts", "src/join/route-shared.ts"],
   JOURNEY_TTL_SECONDS: ["src/join/route.ts", "src/join/route-shared.ts", "src/return-journey.ts"],
+  OAUTH_JOURNEY_TTL_SECONDS: ["src/oauth-journeys.ts"],
+  STEAM_NOTICE_TTL_SECONDS: ["src/steam/handler.ts"],
   WRITE_RECOVERY_TTL_SECONDS: ["src/write-recovery.tsx"],
 };
 
@@ -616,6 +621,8 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
   });
 
   it("gives every cookie lifetime in src a pinned constant", () => {
+    expect(STEAM_NOTICE_TTL_SECONDS).toBe(60);
+    expect(STEAM_NOTICE_TTL_SECONDS).toBeLessThanOrEqual(RETURN_JOURNEY_TTL_SECONDS);
     const offenders = sourceFiles(resolve(root, "src")).flatMap((file) =>
       cookieLifetimeOffenders(file, readFileSync(file, "utf8")),
     );

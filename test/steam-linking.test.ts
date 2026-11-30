@@ -61,6 +61,9 @@ describe("Steam OpenID", () => {
     expect(result.headers.get("location")).toBe("/profile#steam");
     expect(result.headers.get("cache-control")).toContain("no-store");
     expect(result.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(
+      result.headers.getSetCookie().find((header) => header.startsWith(STEAM_STATE_COOKIE)),
+    ).toContain("Max-Age=0");
     f.store.claim.mockResolvedValueOnce(false);
     await handleSteamRequest("callback", request, env, f.deps);
     expect(f.fetcher).toHaveBeenCalledTimes(1);
