@@ -4419,7 +4419,10 @@ test("native Kit crossplay checker shares and restores a party selection without
     expect(response?.status()).toBe(200);
     expect(response?.headers()["x-two-renderer"]).toBe("kit");
     expect(response?.headers()["set-cookie"]).toBeUndefined();
-    expect(await response?.text()).toContain('href="/tools/crossplay-checker.md"');
+    await expect(page.locator('head link[rel="alternate"][type="text/markdown"]')).toHaveAttribute(
+      "href",
+      "/tools/crossplay-checker.md",
+    );
     await expect(
       page.getByRole("heading", { name: "PS5, Xbox & PC Crossplay Checker" }),
     ).toBeVisible();
@@ -4481,5 +4484,7 @@ test("crossplay Markdown is available through the Kit origin and Hono serves the
     { ignoreHTTPSErrors: true },
   );
   expect(hono.status()).toBe(200);
-  expect(await hono.text()).toContain("No · PS5 + Xbox Series X|S");
+  expect(renderedText(parseRenderedPage(await hono.text()))).toContain(
+    "No · PS5 + Xbox Series X|S",
+  );
 });
