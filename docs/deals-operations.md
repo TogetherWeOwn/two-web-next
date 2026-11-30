@@ -40,7 +40,7 @@ merchant export before enabling the program.
 
 A signed-in moderator can read `GET /admin/affiliate-programs` and submit a
 same-origin JSON `PATCH /admin/affiliate-programs/<store-key>` after migration
-`1043` has been applied. Pass any of
+`1044` has been applied. Pass any of
 `enabled`, `affiliate_tag` and `utm_template`. Use `null` to clear a tag or
 template. Templates accept the five standard `utm_` keys with literal values.
 Each changed setting is written in the same transaction as its audit entry.
