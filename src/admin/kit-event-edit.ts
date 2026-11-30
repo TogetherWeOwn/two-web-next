@@ -19,13 +19,10 @@
 // admission (publish only from draft, cancel from draft/published, RSVP
 // pause/reopen only on a live published event) and the same series note. The
 // fresh GET carries the Hono 422 values/errors/draft shape empty, exactly
-// like the create port, so the Svelte page renders the identical error DOM
-// when the write slice migrates. POST /admin/events/:key, the
-// publish/cancel/RSVP-pause/RSVP-reopen siblings and the guarded
-// /admin/events/:key/edit legacy redirect stay Hono-owned, so the UTC
-// carriers across DST, future recurrence propagation and postcommit writeback
-// keep one authority — this model carries no write, and there is deliberately
-// no event delete anywhere on this resource.
+// like the create port, so the Svelte page renders the same validation errors.
+// Shared controllers handle form writes and preserve UTC carriers across DST,
+// future recurrence propagation and postcommit writeback. This model is
+// read-only. Events have no delete action.
 import type { Db } from "../db/index";
 import { isDatabaseUnavailable } from "../db/errors";
 import { alertRequestError } from "../alerts";
