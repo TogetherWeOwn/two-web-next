@@ -358,7 +358,7 @@ The hosted built-Worker fixture checks the compiled Kit manifest against the
 mounted Hono inventory, then compares feed bytes, validators, success and
 refusal headers, and shared budget charges across absent, off and on bindings.
 It exercises trailing slashes, encoded and data URL variants, wrong methods,
-an existing Kit page and the reserved Hono `/version` read. Per-event cases
+an existing Kit page and the reserved `/version` read with loopback ops off. Per-event cases
 cover published, cancelled, missing and draft rows with anonymous, member and
 moderator requests.
 
@@ -373,7 +373,7 @@ are private-cacheable.
 
 `KIT_ROUTE_OPS=true` selects Kit for exact POST `/csp-reports`,
 `/__probe/alert`, `/__probe/voice-move` and `/__probe/voice-move/session`, and
-GET and HEAD `/up` and `/version`. Hono owns the
+GET and HEAD `/up`. Hono owns these
 routes by default and handles other methods, path aliases and Kit data URLs.
 The CSP sink keeps its exact origin exemption and returns 204 on oversize or
 timeout. The Kit CSP endpoint uses the shared bounded processor without a
@@ -385,6 +385,15 @@ current member and shares its throttle bucket with Hono. The session probe
 checks live, fresh membership without a throttle, cookie renewal or Bot call.
 The built and installed Worker fixture uses synthetic inputs, counts diagnostics
 and intercepts the queue and outbound network.
+
+Kit serves literal GET and HEAD `/version` on canonical staging unless
+`KIT_ROUTE_OPS` is set to a value other than `true`. HTTP loopback requires
+`KIT_ROUTE_OPS=true`. The canonical apex and isolated cutover origins require
+`KIT_ROUTE_EMBER_PAGES=true`. The request origin must match `APP_URL`. Hono
+handles other origins, methods, aliases and data requests. Both owners return
+`sha` and `deployedAt` from the serving Worker's version metadata, with `no-store`
+and a bodyless HEAD. The installed Worker compares valid, missing and invalid
+metadata across both ownership modes.
 
 ### Agent event ingress
 

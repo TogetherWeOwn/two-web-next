@@ -18,7 +18,6 @@ const routes = [
   { method: "POST", path: STAGING_VOICE_MOVE_PATH },
   { method: "POST", path: STAGING_VOICE_SESSION_PATH },
   { method: "GET", path: "/up" },
-  { method: "GET", path: "/version" },
 ].map((route) => ({ ...route, enabled: true, reads: "public" }) as const);
 
 function requestContext(requestId?: string) {
