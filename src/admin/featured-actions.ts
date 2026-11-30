@@ -9,8 +9,7 @@ import { adminFormPath, kitFeaturedAction } from "./kit-serving";
 import { featuredNotFound } from "./legacy-bookmarks";
 import type { QueuePreviewVars } from "./queue-preview";
 import { parseRecordId } from "./record-id";
-import { deleteFeatured, unpublishFeatured } from "./store-featured";
-import { type Actor, NotFoundError } from "./store-shared";
+import { type Actor, deleteFeatured, NotFoundError, unpublishFeatured } from "./store";
 
 export async function submitFeaturedAction(
   c: Context<QueuePreviewVars>,
