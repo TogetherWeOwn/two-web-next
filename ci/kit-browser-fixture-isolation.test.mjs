@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -21,6 +31,9 @@ test("Kit browser fixture copies safely and cleans up on success and failure", a
       mkdir(bin),
     ]);
     await writeFile(join(source, "tracked.txt"), "original");
+    await writeFile(join(source, "node_modules/dependency.txt"), "original dependency");
+    await symlink("dependency.txt", join(source, "node_modules/dependency-link"));
+    await writeFile(join(source, "web/node_modules/dependency.txt"), "original Kit dependency");
     execFileSync("git", ["init", "-q", source]);
     execFileSync("git", ["add", "tracked.txt"], { cwd: source });
     await writeFile(
@@ -39,8 +52,23 @@ test("Kit browser fixture copies safely and cleans up on success and failure", a
         await readFile(join(root, "web/src/routes/__browser_fixture__/+page.svelte"), "utf8"),
         "<p>fixture</p>",
       );
+      assert.equal(await readlink(join(root, "node_modules/dependency-link")), "dependency.txt");
+      assert.equal(
+        await readFile(join(root, "node_modules/dependency-link"), "utf8"),
+        "original dependency",
+      );
+      await writeFile(join(root, "node_modules/dependency.txt"), "fixture dependency");
+      await writeFile(join(root, "web/node_modules/dependency.txt"), "fixture Kit dependency");
     });
     assert.deepEqual(await readdir(scratch), [], "success removes scratch copy");
+    assert.equal(
+      await readFile(join(source, "node_modules/dependency.txt"), "utf8"),
+      "original dependency",
+    );
+    assert.equal(
+      await readFile(join(source, "web/node_modules/dependency.txt"), "utf8"),
+      "original Kit dependency",
+    );
     await assert.rejects(
       withKitBrowserFixture({ source, page: "test" }, async () => {
         throw new Error("callback failed");

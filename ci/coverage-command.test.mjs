@@ -9,6 +9,10 @@ import { parse } from "yaml";
 
 const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 const workflow = await readFile(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+const fixtureWorkflow = await readFile(
+  new URL("../.github/workflows/kit-browser-fixture.yml", import.meta.url),
+  "utf8",
+);
 const check = workflow.slice(workflow.indexOf("\n  check:\n"));
 const job = (id) => workflow.split(`\n  ${id}:\n`)[1]?.split(/\n  [\w-]+:\n/)[0];
 const mergeJob = job("coverage-merge");
@@ -57,13 +61,52 @@ test("Kit browser shards partition the fixture workload and fail closed in ci-ok
     assert.deepEqual(shard.steps.slice(0, 6), fixture.steps.slice(0, 6));
     assert.equal(shard.steps[6].run, testCommand);
     assert(!jobs.check.steps.some((step) => step.run?.includes(testCommand)));
-    for (const step of shard.steps) assert.equal(step.if, undefined);
+    for (const step of shard.steps.slice(0, 7)) assert.equal(step.if, undefined);
     for (const part of [shard, ...shard.steps]) assert.equal(part["continue-on-error"], undefined);
     assert(ok.needs.includes(id));
     assert.equal(env[variable], `\${{ needs.${id}.result }}`);
   }
 
+  for (const [id, artifact] of [
+    ["kit-browser-fixture", "kit-admin-event-fixture"],
+    ["kit-browser-calendar", "kit-calendar-fixture"],
+  ]) {
+    const [, , , , , , testStep, evidence] = jobs[id].steps;
+    assert.equal(jobs[id].steps.length, 8);
+    assert.deepEqual(testStep.env, { KIT_CALENDAR_EVIDENCE_DIR: "artifacts/kit-calendar" });
+    assert.match(evidence.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/);
+    assert.equal(evidence.if, "${{ !cancelled() }}");
+    assert.deepEqual(evidence.with, {
+      name: artifact,
+      path: "artifacts/kit-calendar/",
+      "if-no-files-found": "error",
+      overwrite: true,
+      "retention-days": 14,
+    });
+  }
+  const auxiliary = parse(fixtureWorkflow).jobs["fixture-browser"].steps;
+  const duplicate = auxiliary.filter((step) =>
+    /ci\/kit-browser-fixture(?:-isolation)?\.test\.mjs/.test(step.run ?? ""),
+  );
+  assert.equal(duplicate.length, 1);
+  assert.equal(duplicate[0].if, "github.event_name == 'workflow_dispatch'");
+  assert.equal(
+    duplicate[0].run,
+    "node --test ci/kit-browser-fixture.test.mjs ci/kit-browser-fixture-isolation.test.mjs",
+  );
+  assert.equal(
+    auxiliary.find((step) => step.with?.name === "kit-calendar-fixture").if,
+    "${{ !cancelled() && github.event_name == 'workflow_dispatch' }}",
+  );
+  assert(
+    auxiliary.some(
+      (step) =>
+        step.run === "node --test ci/kit-hydration-harness.test.mjs ci/kit-tag-browser.test.mjs",
+    ),
+  );
+
   const upload = lifeline.steps.at(-1);
+  for (const step of lifeline.steps) assert.equal(step.if, undefined);
   assert.equal(upload.id, "lifeline-upload");
   assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/);
   assert.deepEqual(upload.with, {

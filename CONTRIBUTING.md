@@ -259,7 +259,9 @@ shared fixture cases named `calendar …`; `kit-browser-fixture` runs the rest
 and the isolation test. `kit-browser-lifeline` runs the Lifeline test and
 uploads its eight screenshots. `ci-ok` requires every selected job's success
 and a Lifeline upload ID. Failure, cancellation or an unexpected skip fails
-the gate.
+the gate. The fixture and calendar jobs retain their screenshots in
+`kit-admin-event-fixture` and `kit-calendar-fixture`. The standalone Kit browser
+workflow runs the same fixture suite only on manual dispatch.
 The Node 22.23.0 `engines` floor is asserted in each of three `node22-shard`
 jobs. The first shard also runs lint and typecheck. Each runs its share of the
 unit suite serially against its own Postgres service. For a selected run,
