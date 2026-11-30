@@ -452,6 +452,8 @@ export const ALERT_ROUTES = new Set([
   "/rules.md",
   "/sitemap.xml",
   "/sitemap_index.xml",
+  "/tools/crossplay-checker",
+  "/tools/crossplay-checker.md",
   "/up",
   "/version",
 ]);

@@ -3,14 +3,12 @@ import {
   llmsTxt,
   MARKDOWN_MIME,
   mdAbout,
-  mdCrossplay,
   mdFaq,
   mdJoin,
   mdPrivacy,
   mdRules,
   STATIC_MD_CACHE,
 } from "./ai-friendly/md";
-import { CROSSPLAY_MARKDOWN } from "./crossplay";
 import type { Env } from "./env";
 import { internalErrorHandler } from "./errors";
 import { stagingRobots } from "./headers";
@@ -42,7 +40,6 @@ export async function mdOk(
 export const staticMarkdown = {
   "/llms.txt": (c: Ctx) => mdOk(c, llmsTxt(c.env.APP_URL), STATIC_MD_CACHE),
   "/about.md": (c: Ctx) => mdOk(c, mdAbout(c.env.APP_URL), STATIC_MD_CACHE),
-  [CROSSPLAY_MARKDOWN]: (c: Ctx) => mdOk(c, mdCrossplay(), STATIC_MD_CACHE),
   "/faq.md": (c: Ctx) => mdOk(c, mdFaq(c.env.APP_URL), STATIC_MD_CACHE),
   "/rules.md": (c: Ctx) =>
     mdOk(c, mdRules(c.env.APP_URL, rulesLastUpdated(c.env.RULES_LAST_UPDATED)), STATIC_MD_CACHE),

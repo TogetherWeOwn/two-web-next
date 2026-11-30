@@ -19,6 +19,7 @@ export const HTML_READS = [
   "/rules",
   "/privacy",
   "/join",
+  "/tools/crossplay-checker",
   "/join/callback",
   "/auth/recover",
   "/events",
@@ -83,6 +84,7 @@ export const NON_HTML_READS = [
   "/rules.md",
   "/privacy.md",
   "/join.md",
+  "/tools/crossplay-checker.md",
   "/events.md",
   "/e/:file{.+\\.md}", // Per-event Markdown alternate; cancelled 410, draft 403, never HTML.
   "/api/public/events", // Bounded session-free JSON, never an HTML page.

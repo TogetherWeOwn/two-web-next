@@ -16,7 +16,16 @@ import { isDatabaseUnavailable } from "../db/errors";
 import { mdOk, staticMarkdown } from "../static-public";
 import { CROSSPLAY_MARKDOWN } from "../crossplay";
 import { EVENT_MARKDOWN_PATH, EVENTS_MARKDOWN_PATH } from "./kit-event-markdown-routes";
-import { FEED_MD_CACHE, MARKDOWN_MIME, mdEvent, mdEventGone, mdEvents, type MdEvent } from "./md";
+import {
+  FEED_MD_CACHE,
+  MARKDOWN_MIME,
+  STATIC_MD_CACHE,
+  mdCrossplay,
+  mdEvent,
+  mdEventGone,
+  mdEvents,
+  type MdEvent,
+} from "./md";
 
 type App = Hono<{ Bindings: Env }>;
 
@@ -99,7 +108,7 @@ export function registerAiFriendlyRoutes(app: App): void {
   app.get("/rules.md", staticMarkdown["/rules.md"]);
   app.get("/privacy.md", staticMarkdown["/privacy.md"]);
   app.get("/join.md", staticMarkdown["/join.md"]);
-  app.get(CROSSPLAY_MARKDOWN, staticMarkdown[CROSSPLAY_MARKDOWN]);
+  app.get(CROSSPLAY_MARKDOWN, (c) => mdOk(c, mdCrossplay(), STATIC_MD_CACHE));
 
   app.get(EVENTS_MARKDOWN_PATH, eventMarkdownHandlers.collection);
 

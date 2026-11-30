@@ -4419,6 +4419,7 @@ test("native Kit crossplay checker shares and restores a party selection without
     expect(response?.status()).toBe(200);
     expect(response?.headers()["x-two-renderer"]).toBe("kit");
     expect(response?.headers()["set-cookie"]).toBeUndefined();
+    expect(await response?.text()).toContain('href="/tools/crossplay-checker.md"');
     await expect(
       page.getByRole("heading", { name: "PS5, Xbox & PC Crossplay Checker" }),
     ).toBeVisible();

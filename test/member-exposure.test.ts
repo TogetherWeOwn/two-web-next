@@ -71,6 +71,7 @@ const OTHER_READS = [
   "/rules",
   "/privacy",
   "/join",
+  "/tools/crossplay-checker",
   "/join/discord",
   "/join/callback",
   "/sitemap.xml", // Constant redirect, no member access.
@@ -105,6 +106,7 @@ const OTHER_READS = [
   "/rules.md",
   "/privacy.md",
   "/join.md",
+  "/tools/crossplay-checker.md",
   "/events.md",
   "/e/:file{.+\\.md}",
   "/api/public/events", // Bounded session-free JSON: published-only, no member access.
