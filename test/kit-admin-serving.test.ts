@@ -21,6 +21,7 @@ import { createMemorySessionStore } from "../src/sessions";
 import { MEMBER, MODERATOR, cookieFor, env as baseEnv } from "./helpers/member-data";
 
 const loopback = "http://127.0.0.1:8787";
+const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
 const operator = "/admin/ops-overrides";
 const events = "/admin/events";
 const env = { ...baseEnv, APP_URL: loopback };
@@ -328,28 +329,36 @@ it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (a
 });
 
 it.each([
-  { origin: loopback, fixture: undefined, owned: false },
-  { origin: loopback, fixture: "TRUE", owned: false },
-  { origin: loopback, fixture: "true", owned: true },
-  { origin: loopback, fixture: "true", family: "false", owned: false },
-  { origin: loopback, fixture: "true", method: "GET", owned: false },
-  { origin: loopback, fixture: "true", isDataRequest: true, owned: false },
-  { origin: loopback, fixture: "true", routeId: null, owned: false },
-  { origin: STAGING_APP_URL, fixture: "true", owned: false },
-  { origin: "https://togetherweown.com", fixture: "true", owned: false },
+  { origin: loopback, owned: true },
+  { origin: STAGING_APP_URL, owned: true },
+  { origin: STAGING_APP_URL, family: "false", owned: false },
+  { origin: loopback, family: "TRUE", owned: false },
+  { origin: loopback, method: "GET", owned: false },
+  { origin: loopback, path: "/admin/featured/12/unpublish/", owned: false },
+  { origin: loopback, path: "/admin/featured/%31/unpublish", owned: false },
+  { origin: loopback, host: "untrusted.example", owned: false },
+  { origin: loopback, isDataRequest: true, owned: false },
+  { origin: loopback, routeId: null, owned: false },
+  { origin: "https://togetherweown.com", ember: "false", owned: false },
+  { origin: "https://togetherweown.com", ember: "true", owned: true },
+  { origin: cutover, ember: "false", owned: false },
+  { origin: cutover, ember: "true", owned: true },
+  { origin: "https://untrusted.example", ember: "true", owned: false },
 ])(
-  "keeps featured unpublish dormant outside the admitted fixture (%j)",
+  "routes featured unpublish through the existing Admin ownership gate (%j)",
   async ({
     origin,
-    fixture,
     family = "true",
+    ember,
+    path = "/admin/featured/12/unpublish",
+    host,
     method = "POST",
     isDataRequest = false,
     routeId = "/admin/[...action]",
     owned,
   }) => {
-    const url = new URL("/admin/featured/12/unpublish", origin);
-    const request = new Request(url, { method, headers: { origin } });
+    const url = new URL(path, origin);
+    const request = new Request(url, { method, headers: { origin, host: host ?? url.host } });
     const sessionFor = vi.fn(async () => ({
       status: "guest" as const,
       session: null,
@@ -363,13 +372,12 @@ it.each([
       { request, url, route: { id: routeId }, isDataRequest },
       {
         appUrl: origin,
-        kitRouteEmberPages: "true",
+        kitRouteEmberPages: ember,
         admin: {
           env: {
             ...baseEnv,
             APP_URL: origin,
             KIT_ROUTE_ADMIN: family,
-            KIT_PARITY_FIXTURE_ADMIN_FEATURED_UNPUBLISH: fixture,
           },
           completeForm: () => {
             throw new Error("Guest reached the admin form");

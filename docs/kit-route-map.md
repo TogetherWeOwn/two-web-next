@@ -217,12 +217,13 @@ missing-item response and transactional deletion audit.
 The operator endpoint uses its bearer independently of the moderator cookie. The
 existing Hono guard serves legacy redirects and other unowned admin paths.
 
-`POST /admin/featured/:id/unpublish` stays on Hono when Admin ownership is
-enabled. The installed Worker fixture opts in on HTTP loopback with
-`KIT_PARITY_FIXTURE_ADMIN_FEATURED_UNPUBLISH=true`. It submits the existing
-Kit form to the shared Hono controller and checks moderator admission, the
-action body cap, the list redirect, the saved state and its activity receipt,
-and replay or a missing target through both owners.
+`POST /admin/featured/:id/unpublish` follows `KIT_ROUTE_ADMIN`, including
+the Ember requirement on production cutover origins. Clearing Admin ownership
+returns the POST to Hono. After moderator admission, both owners use the
+shared action with a 4 KiB cap before the admin-write throttle, canonical
+record ID validation and the 303 list redirect. A changed withdrawal writes
+one audit receipt and retires the guest homepage cache after commit. A repeat
+returns the same redirect without changing the row or audit.
 
 On canonical staging, `KIT_ROUTE_ADMIN_QUEUE_REDISPATCH=true` selects Kit
 for `POST /admin/queue/failed/:id/redispatch` with a literal path and a single
