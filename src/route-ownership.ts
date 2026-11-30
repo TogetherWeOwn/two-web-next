@@ -1266,11 +1266,11 @@ async function dispatchOwnedRequest(
   );
 }
 
-// The admin family opts into audited GET pages. Each legacy redirect keeps
-// its own switch. The static create entry wins even when disabled.
+// The admin family opts into audited GET pages. The fixture-only static
+// create entry wins over the edit form even when disabled.
 const KIT_ADMIN_READS = ROUTE_MANIFEST.filter(({ path }) => isInNamespace(path, "/admin")).map(
   (entry) =>
-    entry.path === ADMIN_EVENT_CREATE_REDIRECT || entry.path === ADMIN_EVENT_EDIT_REDIRECT
+    entry.path === ADMIN_EVENT_CREATE_REDIRECT
       ? entry
       : { ...entry, enabled: entry.method === "GET" && typeof entry.reads === "object" },
 );
@@ -1278,9 +1278,6 @@ const KIT_ADMIN_EVENT_CREATE_FIXTURE_READS = KIT_ADMIN_READS.map((entry) =>
   entry.method === "GET" && entry.path === ADMIN_EVENT_CREATE_REDIRECT
     ? { ...entry, enabled: true }
     : entry,
-);
-const KIT_ADMIN_EVENT_EDIT_FIXTURE_READS = KIT_ADMIN_READS.map((entry) =>
-  entry.path === ADMIN_EVENT_EDIT_REDIRECT ? { ...entry, enabled: true } : entry,
 );
 
 async function dispatchKitAdminRequest(
@@ -1308,12 +1305,6 @@ async function dispatchKitAdminRequest(
     fixtureRequest(request, deps.appUrl)
   ) {
     reads = KIT_ADMIN_EVENT_CREATE_FIXTURE_READS;
-  } else if (
-    routeId === ADMIN_EVENT_EDIT_REDIRECT_ID &&
-    env.KIT_PARITY_FIXTURE_ADMIN_EVENT_EDIT_REDIRECT === "true" &&
-    fixtureRequest(request, deps.appUrl)
-  ) {
-    reads = KIT_ADMIN_EVENT_EDIT_FIXTURE_READS;
   }
   const page = decideRoute(request, reads, url);
   const read = page && routeId === page.path.replace(/:(\w+)/g, "[$1]") ? page : undefined;

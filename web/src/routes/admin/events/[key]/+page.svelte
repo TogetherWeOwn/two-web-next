@@ -11,15 +11,9 @@ import type { PageProps } from "./$types";
 // are shared, so the existing admin edit E2E selectors still apply when this
 // route owns traffic. Values and field errors arrive from the load in the
 // Hono eventValues shape (retained input, per-field messages, empty on a
-// fresh GET). No island and no event handlers of its own: the edit, status
-// and status-change forms post to the Hono-owned POST /admin/events/:key,
-// .../publish, .../cancel, .../duplicate, .../rsvp-pause and .../rsvp-reopen
-// endpoints, so
-// the page works with JavaScript disabled, exactly like the Hono panel. The
-// text-limit and editor islands enhance it when JavaScript runs. There is
-// deliberately no removal affordance anywhere on this resource, and this
-// port adds none: the guarded /admin/events/:key/edit legacy redirect stays
-// Hono-owned too. The pause review and read-only roster arrive as escaped
+// fresh GET). The edit and transition forms submit to the shared controllers
+// with or without JavaScript. The text-limit and editor islands enhance them
+// when JavaScript runs. The pause review and read-only roster arrive as escaped
 // server HTML via load data, using the same renderers as Hono. Injecting them
 // via {@html} avoids duplicating their markup in the Kit bundles. Native GET
 // roster controls need no client handlers; the parity test fails on drift.

@@ -1373,18 +1373,10 @@ async function assertEventEditFallback({
   assert.deepEqual(await snapshot(), committed, "the stale save leaves the event and audit intact");
 }
 
-async function assertKitEventEditRedirectServing({
-  kit,
-  nativeEdit,
-  off,
-  hono,
-  cookie,
-  member,
-  eventPath,
-}) {
+async function assertKitEventEditRedirectServing({ on, off, hono, cookie, member, eventPath }) {
   const alias = `${eventPath}/edit?ignored=1&ignored=2&next=%2F%2Fexample.invalid`;
-  for (const target of [kit, nativeEdit, off, hono]) {
-    const owned = target === nativeEdit;
+  for (const target of [on, off, hono]) {
+    const owned = target === on;
     for (const method of ["HEAD", "GET"]) {
       const guest = await visit(target, alias, 302, { method, owned });
       assert.equal(guest.headers.get("location"), "/auth/discord");
@@ -1425,8 +1417,8 @@ async function assertKitEventEditRedirectServing({
     /\/([^/])([^/]*)$/,
     (_segment, first, rest) => `/%${first.charCodeAt(0).toString(16)}${rest}`,
   );
-  for (const target of [nativeEdit, hono]) {
-    const owned = target === nativeEdit;
+  for (const target of [on, off, hono]) {
+    const owned = target === on;
     const missing = await visit(target, `${unknown}/edit?ignored=1`, 301, {
       owned,
       headers: { cookie: await cookie() },
@@ -1468,7 +1460,7 @@ async function assertKitEventEditRedirectServing({
 export async function assertKitAdminServing({
   kit,
   nativeCreate,
-  nativeEdit,
+  bookmarks,
   off,
   hono,
   databaseUrl,
@@ -1603,8 +1595,7 @@ export async function assertKitAdminServing({
     // The missing-route probes can cache public suggestions, so they also
     // need to run before the duplication and publish fixtures seed public events.
     await assertKitEventEditRedirectServing({
-      kit,
-      nativeEdit,
+      on: bookmarks,
       off,
       hono,
       cookie: () => session(sql, moderatorId, true),
@@ -1797,7 +1788,7 @@ export async function assertKitAdminServing({
       assert.match(legacy.headers.get("content-type") ?? "", /^text\/plain\b/);
       const renewed = renewedModerator(legacy.headers);
       const legacyEdit = await visit(target, `${eventPath}/edit?ignored=1`, 301, {
-        owned: false,
+        owned,
         headers: { cookie: renewed },
       });
       assert.equal(legacyEdit.headers.get("location"), eventPath);

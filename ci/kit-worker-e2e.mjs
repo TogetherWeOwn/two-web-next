@@ -1038,17 +1038,16 @@ export default {
       ...vars,
       KIT_PARITY_FIXTURE_ADMIN_EVENT_CREATE_REDIRECT: "true",
     });
-    const editStart = startWorker("kit-admin-native-edit", worker, assets, secret, {
+    const bookmarksStart = startKit("kit-admin-bookmarks", {
       KIT_ROUTE_ADMIN: "true",
-      KIT_PARITY_FIXTURE_ADMIN_EVENT_EDIT_REDIRECT: "true",
     });
-    const [admin, nativeCreate, nativeEdit] = await Promise.all([
+    const [admin, nativeCreate, bookmarks] = await Promise.all([
       adminStart,
       createStart,
-      editStart,
+      bookmarksStart,
     ]);
     await Promise.all(
-      [admin, nativeCreate, nativeEdit].map((instance) =>
+      [admin, nativeCreate].map((instance) =>
         listen(instance.child, instance.origin, () => instance.log),
       ),
     );
@@ -1063,7 +1062,7 @@ export default {
     await assertKitAdminServing({
       kit: admin,
       nativeCreate,
-      nativeEdit,
+      bookmarks,
       off: kitWithSession,
       hono: honoWithSession,
       databaseUrl,
@@ -1114,11 +1113,8 @@ export default {
     });
     await runAdminRsvpControls();
 
-    const featuredAdmin = await startKit("kit-admin-featured-bookmarks", {
-      KIT_ROUTE_ADMIN: "true",
-    });
     await assertFeaturedLegacyRedirects({
-      on: featuredAdmin,
+      on: bookmarks,
       off: kitWithSession,
       hono: honoWithSession,
       databaseUrl,

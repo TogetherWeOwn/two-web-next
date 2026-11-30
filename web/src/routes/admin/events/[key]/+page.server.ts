@@ -27,12 +27,9 @@ import type { PageServerLoad } from "./$types";
 // error page instead. Any other failure rethrows, like the Hono boundary's
 // 500. Exactly one setHeaders call on the success path: SvelteKit throws
 // `header_already_set` on a double-set.
-// POST /admin/events/:key, the publish/cancel/RSVP-pause/RSVP-reopen siblings
-// and the guarded /admin/events/:key/edit legacy redirect stay Hono-owned:
-// the ported edit, status and roster forms keep submitting to the unchanged
-// Hono controllers (UTC carriers, future recurrence propagation, 422
-// re-render / 303 redirect, postcommit writeback) during mixed mode, and
-// there is no event delete anywhere on this resource.
+// The Admin dispatcher hands the edit and transition submissions to their
+// shared controllers. It admits moderators before resolving the legacy
+// /admin/events/:key/edit redirect.
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, params, url, setHeaders }) => {
