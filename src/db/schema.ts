@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   bigserial,
   boolean,
   check,
@@ -7,6 +8,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   smallint,
   text,
   timestamp,
@@ -27,6 +29,62 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const memberSteamLinkRequests = pgTable("member_steam_link_requests", {
+  memberId: text("member_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  stateHash: text("state_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  claimed: boolean("claimed").notNull().default(false),
+});
+
+export const memberSteamLinks = pgTable(
+  "member_steam_links",
+  {
+    memberId: text("member_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    steamId64: text("steam_id64").notNull().unique(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull().defaultNow(),
+    syncOptIn: boolean("sync_opt_in").notNull().default(false),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    syncStartedAt: timestamp("sync_started_at", { withTimezone: true }),
+    syncToken: uuid("sync_token"),
+  },
+  (t) => [
+    check(
+      "member_steam_links_steam_id64_check",
+      sql`${t.steamId64} ~ '^76[0-9]{15}$' AND
+      ${t.steamId64} COLLATE "C" BETWEEN '76561197960265729' AND '76561202255233023'`,
+    ),
+    check(
+      "member_steam_links_consent_check",
+      sql`${t.syncOptIn} OR
+      (${t.lastSyncedAt} IS NULL AND ${t.syncStartedAt} IS NULL AND ${t.syncToken} IS NULL)`,
+    ),
+    check(
+      "member_steam_links_sync_token_check",
+      sql`${t.syncToken} IS NULL OR ${t.syncStartedAt} IS NOT NULL`,
+    ),
+  ],
+);
+
+export const memberSteamGames = pgTable(
+  "member_steam_games",
+  {
+    memberId: text("member_id")
+      .notNull()
+      .references(() => memberSteamLinks.memberId, { onDelete: "cascade" }),
+    appId: bigint("app_id", { mode: "number" }).notNull(),
+    playtimeMinutes: integer("playtime_minutes").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.memberId, t.appId] }),
+    check("member_steam_games_app_id_check", sql`${t.appId} BETWEEN 1 AND 4294967295`),
+    check("member_steam_games_playtime_check", sql`${t.playtimeMinutes} >= 0`),
+  ],
+);
 
 // Expiring Discord display cache, not canonical events, RSVP or reconciliation input.
 export const discordEventSnapshots = pgTable(

@@ -28,6 +28,9 @@ const DEAL_PRICE_RIGHTS = {
 export const TABLE_RIGHTS = Object.freeze({
   "public.users": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.profiles": ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  "public.member_steam_link_requests": ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  "public.member_steam_links": ["DELETE", "INSERT", "SELECT", "UPDATE"],
+  "public.member_steam_games": ["DELETE", "INSERT", "SELECT"],
   "public.discord_event_snapshots": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.agent_event_idempotency_keys": ["DELETE", "INSERT", "SELECT"],
   "public.agent_event_audits": ["DELETE", "INSERT", "SELECT"],

@@ -3,7 +3,14 @@ import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
 import { boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { observeMemberReads } from "../src/db/member-reads";
-import { profiles } from "../src/db/schema";
+import { eq } from "drizzle-orm";
+import {
+  memberSteamGames,
+  memberSteamLinkRequests,
+  memberSteamLinks,
+  profiles,
+  users,
+} from "../src/db/schema";
 import {
   loadMembersBoardData,
   queueMembersBoardView,
@@ -11,6 +18,7 @@ import {
 } from "../src/kit-members";
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
+import { steamStore } from "../src/steam/store";
 import { MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { createWebV1Fixture } from "./helpers/web-v1-fixture";
@@ -40,6 +48,60 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return fixture?.reset();
     });
     afterAll(() => fixture?.dispose());
+
+    it("keeps Steam links unique and revokes pending proof and imports on withdrawal", async () => {
+      const db = fixture.db;
+      const store = steamStore(db);
+      const owner = MEMBER.userId;
+      const other = SUBJECT.userId;
+      const steamId = "76561197960265729";
+      const game = { appId: 440, playtimeMinutes: 50 };
+      await expect(
+        db.insert(memberSteamLinks).values({ memberId: owner, steamId64: "not-an-id" }),
+      ).rejects.toThrow();
+      expect(await store.start(owner, "first")).toBe(true);
+      expect(await store.claim(owner, "first")).toBe(true);
+      expect(await store.claim(owner, "first")).toBe(false);
+      await store.unlink(owner);
+      expect(await store.complete(owner, "first", steamId)).toBe(false);
+      expect(await store.start(owner, "second")).toBe(true);
+      expect(await store.start(owner, "latest")).toBe(true);
+      expect(await store.claim(owner, "second")).toBe(false);
+      expect(await store.claim(owner, "latest")).toBe(true);
+      expect(await store.complete(owner, "latest", steamId)).toBe(true);
+      expect(await store.start(owner, "replacement")).toBe(false);
+      expect(await store.start(other, "separate")).toBe(true);
+      expect(await store.claim(other, "separate")).toBe(true);
+      expect(await store.complete(other, "separate", steamId)).toBe(false);
+      expect(await store.profile(other)).toBeNull();
+      expect(await store.profile(owner)).toEqual({ syncOptIn: false, lastSyncedAt: null });
+
+      const first = crypto.randomUUID();
+      const stale = crypto.randomUUID();
+      const current = crypto.randomUUID();
+      expect(await store.startSync(owner, first)).toBeNull();
+      expect(await store.setConsent(owner, true)).toBe(true);
+      expect(await store.startSync(owner, first)).toBe(steamId);
+      expect(await store.startSync(owner, stale)).toBeNull();
+      expect(await store.finishSync(owner, first, [game])).toBe(true);
+      expect(await db.select().from(memberSteamGames)).toEqual([{ memberId: owner, ...game }]);
+      expect(await store.setConsent(owner, false)).toBe(true);
+      expect(await db.select().from(memberSteamGames)).toEqual([]);
+      expect(await store.profile(owner)).toEqual({ syncOptIn: false, lastSyncedAt: null });
+      await store.setConsent(owner, true);
+      expect(await store.startSync(owner, stale)).toBe(steamId);
+      await store.setConsent(owner, false);
+      await store.setConsent(owner, true);
+      expect(await store.startSync(owner, current)).toBe(steamId);
+      expect(await store.finishSync(owner, stale, [game])).toBe(false);
+      expect(await store.finishSync(owner, current, [game])).toBe(true);
+      await db.delete(users).where(eq(users.id, owner));
+      expect(await store.profile(owner)).toBeNull();
+      expect(await db.select().from(memberSteamGames)).toEqual([]);
+      expect(await store.start(other, "abandoned")).toBe(true);
+      await db.delete(users).where(eq(users.id, other));
+      expect(await db.select().from(memberSteamLinkRequests)).toEqual([]);
+    });
 
     it("serves 200, writes one audit row and one anonymous board-view row", async () => {
       const connection = observeMemberReads(fixture.db);

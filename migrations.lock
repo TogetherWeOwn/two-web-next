@@ -168,6 +168,10 @@
     {
       "path": "drizzle/1041_deal-price-tracking.sql",
       "sha256": "c506905ac397b336e068e2f7c5c8db606cc9944eca1aad5912771441de6c766b"
+    },
+    {
+      "path": "drizzle/1042_member-steam.sql",
+      "sha256": "f93c6bf7e282959fbddfe567933327cae5fc605fc7a7ac1fb3aef26a7176fbca"
     }
   ]
 }

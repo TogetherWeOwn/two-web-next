@@ -154,6 +154,7 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
             "1039_profile-leaderboard-sync",
             "1040_game-catalog",
             "1041_deal-price-tracking",
+            "1042_member-steam",
           ].includes(tag),
       );
       const applied = new Set(expected?.map(({ tag }) => tag));
