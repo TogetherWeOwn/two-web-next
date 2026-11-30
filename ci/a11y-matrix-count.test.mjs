@@ -7,13 +7,13 @@ import { loadAuditWorkerRoutes } from "./a11y-test-worker.mjs";
 // Pinned matrix: docs/a11y-ci.md states these same numbers. Any route, case,
 // or viewport add/remove changes the derived total and fails the pin; update
 // the docs and this pin together in one PR.
-const EXPECTED_CASES = 82;
+const EXPECTED_CASES = 83;
 const EXPECTED_EXPLICIT_CASES = 72;
-const EXPECTED_AUTO_CASES = 10;
+const EXPECTED_AUTO_CASES = 11;
 const EXPECTED_VIEWPORTS = 2;
 const EXPECTED_SCANS = EXPECTED_CASES * EXPECTED_VIEWPORTS;
 
-assert.equal(EXPECTED_SCANS, 164);
+assert.equal(EXPECTED_SCANS, 166);
 
 const worker = await loadAuditWorkerRoutes();
 
