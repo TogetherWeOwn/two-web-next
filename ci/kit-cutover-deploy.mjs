@@ -189,15 +189,14 @@ const assertStillServing = (expected) =>
     "Production allocation changed",
   );
 
-async function uploadPreservingSecrets(dir, profile, pin, inputs) {
+async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates) {
   const previous = productionVersion(pin.reissue);
   let secrets;
   try {
-    secrets = JSON.parse(process.env.REISSUE_SECRETS || "{}");
+    secrets = JSON.parse(secretUpdates || "{}");
   } catch {
     throw new Error("Invalid production Worker secret JSON");
   }
-  delete process.env.REISSUE_SECRETS;
   assert.ok(
     secrets &&
       Object.getPrototypeOf(secrets) === Object.prototype &&
@@ -255,6 +254,8 @@ function requireInheritedSecrets(previous, candidate) {
 }
 
 async function main() {
+  const secretUpdates = process.env.REISSUE_SECRETS;
+  delete process.env.REISSUE_SECRETS;
   const [command, dir, proofPath] = process.argv.slice(2);
   const pin = selection(process.env);
   if (command === "select") {
@@ -365,7 +366,7 @@ async function main() {
   }
   assert.equal(command, "upload");
   const uploaded = pin.reissue
-    ? await uploadPreservingSecrets(dir, profile, pin, inputs)
+    ? await uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
     : await uploadCutover(dir, profile, pin, inputs, process.env, uploadVersion, (id) => {
         const candidate = productionVersion(id);
         if (pin.mode === "auth-refresh")
