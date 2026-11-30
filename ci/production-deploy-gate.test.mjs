@@ -908,8 +908,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 7,
-    CLOUDFLARE_ACCOUNT_ID: 8,
+    CLOUDFLARE_API_TOKEN: 8,
+    CLOUDFLARE_ACCOUNT_ID: 9,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,
@@ -1061,7 +1061,7 @@ test("protected deploy admission requires the recovery pins for the selected mod
 
   // Exercise the checked-in expression with successful dependencies. Actions
   // resolves a missing job output to an empty string.
-  const admit = new Function("needs", `return (${deploy.if})`);
+  const admit = new Function("needs", "inputs", "cancelled", `return (${deploy.if})`);
   const receipt = {
     sha: enabled.DEPLOY_SHA,
     already_live: "",
@@ -1071,8 +1071,17 @@ test("protected deploy admission requires the recovery pins for the selected mod
     cutover_run: "21",
     cutover_attempt: "3",
   };
-  const starts = (outputs) => admit({ preflight: { outputs } });
+  const starts = (outputs, regression = "success", reissue_version = "", result = "success") =>
+    admit(
+      { preflight: { outputs, result }, regression: { result: regression } },
+      { reissue_version },
+      () => false,
+    );
   assert.equal(starts(receipt), true);
+  assert.equal(starts(receipt, "skipped"), false);
+  assert.equal(starts(receipt, "failure", receipt.rollback_version_id), false);
+  assert.equal(starts(receipt, "skipped", receipt.rollback_version_id), true);
+  assert.equal(starts(receipt, "skipped", receipt.rollback_version_id, "failure"), false);
   for (const field of Object.keys(receipt).filter((field) => field !== "already_live")) {
     assert.equal(starts({ ...receipt, [field]: "" }), false, `missing ${field}`);
   }
@@ -2794,6 +2803,7 @@ test("ordinary renderer guard runs from workflow policy before preflight checkou
   );
 
   assert.ok(deploy.needs.includes("preflight"));
+  assert.match(deploy.if, /needs\.preflight\.result == 'success'/);
   assert.equal(deploy.concurrency.group, "production-worker-mutation");
   const recheck = deploy.steps.findIndex(
     (step) => step.run === "node workflow-tip/ci/production-deploy-gate.mjs --ordinary-renderer",

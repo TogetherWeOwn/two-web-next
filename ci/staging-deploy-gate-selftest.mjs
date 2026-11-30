@@ -1449,6 +1449,7 @@ function stagingReads({
   deployments = [stagedDeployment],
   deploymentResponse,
   compareResponse,
+  versions = {},
 } = {}) {
   return async (url, options) => {
     switch (String(url)) {
@@ -1463,10 +1464,40 @@ function stagingReads({
         assert.notEqual(compare, null, "Equal SHA or a mismatched version must avoid comparing");
         return compareResponse ?? Response.json(compare);
       default:
+        if (String(url).includes("/workers/scripts/two-web-next/versions/")) {
+          const id = String(url).split("/").at(-1);
+          return Response.json({ success: true, result: versions[id] });
+        }
         assert.fail(`Unexpected request ${url}`);
     }
   };
 }
+
+test("staging derives forward ancestry from a tagged, code-equivalent secret predecessor", async () => {
+  const previous = "23456789-2345-2345-2345-23456789abcd";
+  const deployments = [
+    stagedDeployment,
+    {
+      created_on: "2026-11-25T05:59:00Z",
+      versions: [{ version_id: previous, percentage: 100 }],
+    },
+  ];
+  const resources = { script: { etag: "same" }, script_runtime: {}, bindings: [] };
+  const versions = {
+    [previous]: { id: previous, resources, annotations: { "workers/tag": otherSha } },
+    [activeVersion]: {
+      id: activeVersion,
+      resources: structuredClone(resources),
+      annotations: { "workers/triggered_by": "secret" },
+    },
+  };
+  versions[activeVersion].resources.bindings.push({ name: "TG_SECRET", type: "secret_text" });
+  const check = () =>
+    requireForwardStaging(stagingGuardEnv, stagingReads({ live: null, deployments, versions }));
+  assert.equal(await check(), otherSha);
+  versions[activeVersion].resources.script = { etag: "different" };
+  await assert.rejects(check(), /ETags differ/);
+});
 
 function stagingProviderStream(chunks, { abandon = false, cancel } = {}) {
   let index = 0;

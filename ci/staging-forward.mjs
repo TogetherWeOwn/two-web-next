@@ -8,6 +8,7 @@ import {
   rollbackEnvironment,
 } from "./rollback-target.mjs";
 import { isSha } from "./staging-provenance.mjs";
+import { verifySecretSuccessor } from "./worker-version-equivalence.mjs";
 
 // Cloudflare's deployments API allows up to 100 rows per page, each with a
 // message of up to 1,000 bytes. Allow for JSON escaping and version metadata.
@@ -79,8 +80,9 @@ export async function requireForwardStaging(env, fetchImpl = fetch) {
   }
 
   const { worker, origin } = rollbackEnvironment("staging");
+  const provider = `https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/${worker}`;
   const deployment = await get(
-    `https://api.cloudflare.com/client/v4/accounts/${account}/workers/scripts/${worker}/deployments`,
+    `${provider}/deployments`,
     env.CLOUDFLARE_API_TOKEN,
     "Cloudflare deployment state",
     DEPLOYMENT_RESPONSE_BYTES,
@@ -97,10 +99,36 @@ export async function requireForwardStaging(env, fetchImpl = fetch) {
   }
   const active = liveVersion([ordered[0]]);
   const revision = await readLiveRevision({ origin, fetchImpl }).catch(() => null);
-  if (revision?.versionId !== active || !isSha(revision.commit)) {
+  if (revision?.versionId !== active) {
     throw new Error("Staging /up does not identify the active Cloudflare version");
   }
-  const live = revision.commit;
+  let live = revision.commit;
+  if (!live) {
+    async function readVersion(id) {
+      const version = await get(
+        `${provider}/versions/${id}`,
+        env.CLOUDFLARE_API_TOKEN,
+        "Cloudflare version metadata",
+        DEPLOYMENT_RESPONSE_BYTES,
+      );
+      if (version?.success !== true || version.result?.id !== id) {
+        throw new Error("Missing staging version metadata");
+      }
+      return version.result;
+    }
+    let successor = await readVersion(active);
+    for (const allocation of ordered.slice(1, 10)) {
+      const previous = await readVersion(liveVersion([allocation]));
+      verifySecretSuccessor(previous, successor);
+      const tag = previous.annotations?.["workers/tag"];
+      if (isSha(tag)) {
+        live = tag;
+        break;
+      }
+      successor = previous;
+    }
+    if (!live) throw new Error("Staging secret history has no verified tagged predecessor");
+  }
   // Same-SHA dispatch can still change staging route flags or repair a partial
   // rollout. The exact CI and all other admission gates still apply.
   if (target === live) return live;

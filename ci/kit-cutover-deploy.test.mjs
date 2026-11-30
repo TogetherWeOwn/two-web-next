@@ -482,6 +482,12 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   };
   const pin = selection(env);
   assert.deepEqual(pin, { ...identity, mode: "auth-refresh", undo: kit, undoDigest });
+  assert.throws(() => selection({ ...env, REISSUE_VERSION: hono }), /original release packet/);
+  assert.throws(() => selection({ ...env, PROVISION_SECRETS: "true" }), /require version reissue/);
+  assert.equal(
+    selection({ ...env, CUTOVER_UNDO_DIGEST: digest, REISSUE_VERSION: hono }).reissue,
+    hono,
+  );
   for (const change of [
     { INPUT_SHA: "" },
     { GITHUB_EVENT_NAME: "schedule" },
@@ -575,6 +581,10 @@ test("protected workflow sends Auth refresh through Auth smoke, watch and forwar
     (step) => step.env?.LIVE_SHA === "${{ steps.rollback-target.outputs.commit }}",
   );
   assert.match(deploy.env.KIT_AUTH_ON, /\["auth","auth-refresh"\]/);
+  assert.equal(
+    deploy.steps.find(({ name }) => name === "Install the locked Kit Wrangler upload tool").if,
+    "env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true'",
+  );
   assert.match(watch.env.WATCH_REQUIRE_ZERO_ERRORS, /\["auth","auth-refresh"\]/);
   assert.equal(
     ancestry.env.INPUT_SHA,

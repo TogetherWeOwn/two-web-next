@@ -429,7 +429,7 @@ test("deploy-production watches for 30 minutes and rolls back on a breach or fai
   const deploy = job("deploy-production", "post-deploy-watch");
   assert.match(
     deploy,
-    /promoted_version_id: \$\{\{ steps\.gradual\.outputs\.promoted-version-id \}\}/,
+    /promoted_version_id: \$\{\{ steps\.reissue\.outputs\.version_id \|\| steps\.gradual\.outputs\.promoted-version-id \}\}/,
   );
   assert.match(deploy, /verify_outcome: \$\{\{ steps\.verify\.outcome \}\}/);
   assert.match(deploy, /- name: Verify public routes on the promoted version\n {8}id: verify\n/);
@@ -465,6 +465,7 @@ test("deploy-production watches for 30 minutes and rolls back on a breach or fai
     /expected_current_version_id: \$\{\{ needs\.deploy-production\.outputs\.promoted_version_id \}\}/,
   );
   assert.match(rollback, /needs\.deploy-production\.outputs\.verify_outcome == 'failure'/);
+  assert.match(rollback, /needs\.deploy-production\.outputs\.reissue_outcome == 'failure'/);
   assert.match(rollback, /needs\.post-deploy-watch\.outputs\.breach == 'true'/);
   assert.match(rollback, /!cancelled\(\)/);
   // Explicit least-privilege map, never `secrets: inherit`: the two

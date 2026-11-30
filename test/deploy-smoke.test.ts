@@ -837,14 +837,16 @@ describe("production post-promotion verification (offline)", () => {
     const workflow = readFileSync(".github/workflows/deploy-production.yml", "utf8");
     const stepAt = workflow.indexOf("- name: Verify public routes on the promoted version");
     expect(stepAt).toBeGreaterThan(-1);
-    const section = workflow.slice(stepAt, workflow.indexOf("\n  release:\n"));
+    const section = workflow.slice(stepAt, workflow.indexOf("\n      - name:", stepAt + 1));
     // PREV_VERSION comes from the gradual action's recorded pre-promote
     // target, the same id its own rollback steps restore.
-    expect(section).toContain("PREV_VERSION: ${{ steps.gradual.outputs.rollback-version-id }}");
+    expect(section).toContain(
+      "PREV_VERSION: ${{ inputs.reissue_version || steps.gradual.outputs.rollback-version-id }}",
+    );
     // The promoted identity travels steps.gradual.outputs.promoted-version-id
     // via env into the smoke's --expected-version-id on every attempt.
     expect(section).toContain(
-      "PROMOTED_VERSION_ID: ${{ steps.gradual.outputs.promoted-version-id }}",
+      "PROMOTED_VERSION_ID: ${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}",
     );
     expect(section).toContain('--expected-version-id "$PROMOTED_VERSION_ID"');
     expect(section).toContain("promoted-version-id missing or malformed");

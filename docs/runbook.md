@@ -2560,20 +2560,10 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 ## Secret rotation pointer (procedure only)
 
-Inventory names/kinds in [README configuration](../README.md#configuration)
-and [wrangler.jsonc](../wrangler.jsonc). Use the official
-[Workers secrets procedure](https://developers.cloudflare.com/workers/configuration/secrets/)
-for the approved mechanism. `wrangler secret put` creates a new deployed version;
-it is not a harmless configuration preview. This runbook performs no rotation
-and supplies no secret values or rotation commands.
-
-Escalate suspected compromise immediately through the custody procedure below.
-For production, apply the [release gate](../CONTRIBUTING.md#production-release-gate)
-and retain custody approvals. Hold Worker secret rotation until a
-protected deployment path can apply the change. `wrangler secret put` deploys
-immediately. The [production deploy workflow](../.github/workflows/deploy-production.yml)
-uploads and promotes its own build and cannot deploy a prepared secret-only
-version. The staging rehearsal is documented in [Configuration](config.md#session_secret-strength-and-rotation).
+For Auth-on Kit, follow the [production release gate](../CONTRIBUTING.md#production-release-gate) and dispatch `deploy-production` with `auth-refresh`.
+Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
+For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
+Clear the Environment secret after use. Direct secret writes strip the commit tag.
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.

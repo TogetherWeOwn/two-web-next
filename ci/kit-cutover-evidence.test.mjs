@@ -1136,6 +1136,14 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1033: timestamps.slice(0, 34),
     1037: timestamps.slice(0, 38),
   });
+  for (const [mode, omit] of [
+    ["reissue", 2],
+    ["auth-refresh", 1],
+  ]) {
+    const prior = ledgerJournal.slice(0, -omit);
+    assert.deepEqual(ledgerPrefixes(prior, mode), ledgerPrefixes(ledgerJournal));
+    assert.throws(() => ledgerPrefixes(prior), /approved cutover window/);
+  }
   const last = ledgerJournal.at(-1);
   assert.throws(
     () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1041_later", when: last.when + 1 }]),

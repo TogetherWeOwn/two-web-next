@@ -498,6 +498,9 @@ test("refuses a promotion proof ZIP that disagrees with its artifact digest", (t
 // A receipt is not trusted merely because JSON claims it came from this job.
 // The workflow graph must produce it *after* identity-aware post-smoke, in the
 // existing successful deploy job; release depends on that job, not vice versa.
+const smokeVersion =
+  "${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}";
+
 test("workflow publishes the attempt-bound receipt only after successful identity-aware smoke", () => {
   const { parse } = require("yaml");
   const workflow = parse(
@@ -506,8 +509,7 @@ test("workflow publishes the attempt-bound receipt only after successful identit
   const deploy = workflow.jobs["deploy-production"];
   const smokeAt = deploy.steps.findIndex(
     (step) =>
-      step.env?.PROMOTED_VERSION_ID === "${{ steps.gradual.outputs.promoted-version-id }}" &&
-      step.run?.includes("--expected-version-id"),
+      step.env?.PROMOTED_VERSION_ID === smokeVersion && step.run?.includes("--expected-version-id"),
   );
   assert.ok(smokeAt >= 0, "successful identity-aware post-promotion smoke remains required");
   const proofAt = deploy.steps.findIndex(
@@ -551,7 +553,7 @@ test("workflow proof API names identify the unique semantic producers in order",
     [
       "Verify public routes on the promoted version",
       (step) =>
-        step.env?.PROMOTED_VERSION_ID === "${{ steps.gradual.outputs.promoted-version-id }}" &&
+        step.env?.PROMOTED_VERSION_ID === smokeVersion &&
         step.run?.includes("--expected-version-id"),
     ],
     [
@@ -594,8 +596,7 @@ test("workflow receipt binds the selected SHA, version and producing attempt at 
   const steps = workflow.jobs["deploy-production"].steps;
   const smokeAt = steps.findIndex(
     (step) =>
-      step.env?.PROMOTED_VERSION_ID === "${{ steps.gradual.outputs.promoted-version-id }}" &&
-      step.run?.includes("--expected-version-id"),
+      step.env?.PROMOTED_VERSION_ID === smokeVersion && step.run?.includes("--expected-version-id"),
   );
   const uploadAt = steps.findIndex(
     (step) =>
