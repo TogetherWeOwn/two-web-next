@@ -11,12 +11,22 @@ import { CROSSPLAY_PATH, crossplayCache, crossplayResults } from "./crossplay";
 import type { Env } from "./env";
 import { InviteConfigError, inviteDestination, isInviteConfigUsable } from "./invite";
 import { safeNext } from "./join/service";
+import { Layout, SiteFooter, SiteHeader } from "./page-shell";
 import { About, Faq, Rules } from "./pages";
 import { faqLastReviewed } from "./faq-last-reviewed";
 import { rulesLastUpdated } from "./rules-last-updated";
 import { CrossplayChecker } from "./screens/crossplay-checker";
-import { PLANNER_CACHE, PLANNER_PATH, planSquad } from "./timezone-planner";
-import { TimezonePlannerPage } from "./timezone-planner-page";
+import { PAGE_DESCRIPTIONS, PLANNER_CANONICAL } from "./seo";
+import { plannerJsonLd } from "./seo-json-ld";
+import {
+  PLANNER_CACHE,
+  PLANNER_MARKDOWN,
+  PLANNER_PATH,
+  PLANNER_STYLES,
+  PLANNER_TITLE,
+  planSquad,
+} from "./timezone-planner";
+import { TimezonePlanner } from "./timezone-planner-view";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -65,7 +75,27 @@ export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
 
   app.get(PLANNER_PATH, (c) => {
     c.header("cache-control", PLANNER_CACHE);
-    return c.html(<TimezonePlannerPage plan={planSquad(new URL(c.req.url).searchParams)} />);
+    const plan = planSquad(new URL(c.req.url).searchParams);
+    return c.html(
+      <Layout
+        title={`${PLANNER_TITLE} — Together We Own`}
+        shareDescription={PAGE_DESCRIPTIONS.timezonePlanner}
+        canonical={PLANNER_CANONICAL}
+        markdownAlternate={PLANNER_MARKDOWN}
+        head={<link rel="stylesheet" href={PLANNER_STYLES} />}
+        theme="home"
+      >
+        <SiteHeader account={false} />
+        <main id="main" tabindex={-1}>
+          <TimezonePlanner plan={plan} />
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: plannerJsonLd() }}
+          />
+        </main>
+        <SiteFooter />
+      </Layout>,
+    );
   });
 
   // Static funnel leaf (ports two-web routes/funnel.php's `/about`): dependency-free,

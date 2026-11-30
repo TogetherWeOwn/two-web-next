@@ -37,8 +37,8 @@ dynamic fixture, or failed negative control fails the `a11y` job and therefore
   alert, another member's profile, moderator admin pages and missing records are
   scanned at 360×780 and 1280×900. The matrix has 83 cases / 166 scans
   (72 explicit cases plus 11 auto-derived static GETs). Coverage includes
-  the crossplay checker and timezone planner, seeded and missing moderator join-attempt details,
-  populated counts and profile stats/milestones, and explicit
+  the crossplay checker and timezone planner, seeded and missing moderator
+  join-attempt details, populated counts and profile stats/milestones, and explicit
   unavailable-counts/stats cases.
   Saved-event coverage adds the draft save notice and moderator review of
   corrections-needed drafts, published events and cancelled events.
