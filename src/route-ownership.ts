@@ -65,6 +65,7 @@ import { fetchKitAdminForm } from "./admin/kit-form-fetch";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
 import { PLANNER_PATH } from "./timezone-planner";
+import { KIT_VERSION_ROUTE } from "./version";
 
 export type RouteOwner = "kit" | "hono";
 
@@ -1782,7 +1783,7 @@ export function kitVersionFamily(
   return {
     flag,
     origin: appUrl,
-    routes: [{ method: "GET", path: "/version", enabled: true, reads: "public" }],
+    routes: [KIT_VERSION_ROUTE],
   };
 }
 

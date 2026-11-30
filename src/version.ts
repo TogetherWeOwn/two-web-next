@@ -8,6 +8,14 @@
 // always describes the code that answered. No database read, no member data.
 import { buildShaFromTag } from "./release-tag";
 
+// Admitted by the Kit API family and exercised by the installed Worker ops fixture.
+export const KIT_VERSION_ROUTE = {
+  method: "GET",
+  path: "/version",
+  enabled: true,
+  reads: "public",
+} as const;
+
 export type VersionBody = { sha: string | null; deployedAt: string | null };
 
 export function versionBody({
