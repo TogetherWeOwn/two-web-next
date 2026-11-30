@@ -5,7 +5,7 @@ import { JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "../../../../src/retu
 import type { PageServerLoad } from "./$types";
 import { kitProfileDeps, resolveKitProfile } from "../../../../src/profiles/kit";
 import { dbFor } from "../../../../src/admin/db";
-import { readSteamNotice, STEAM_NOTICE_COOKIE } from "../../../../src/steam/handler";
+import { readSteamNotice } from "../../../../src/steam/handler";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import { steamStore } from "../../../../src/steam/store";
 
@@ -17,7 +17,7 @@ export const csr = false;
 // Same reads and cache policy as the Hono GET /profile handler
 // (src/profiles/routes-reads.tsx): the viewer's own record, member-gated,
 // audited by the hook's member-read boundary before any bytes leave.
-export const load: PageServerLoad = async ({ locals, request, url, cookies, setHeaders }) => {
+export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders }) => {
   const { storeFor, statsFor, sessionSecret } = kitProfileDeps(env);
   const outcome = await resolveKitProfile(
     {
@@ -52,18 +52,10 @@ export const load: PageServerLoad = async ({ locals, request, url, cookies, setH
   if (outcome.isOwner && steamLinkingOrigin(env) === url.origin) {
     const db = await dbFor({ env });
     if (!db) error(503, "Member data is temporarily unavailable.");
-    const notice = await readSteamNotice(request, env.SESSION_SECRET, outcome.member.id);
-    if (notice)
-      cookies.delete(STEAM_NOTICE_COOKIE, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "lax",
-      });
     steam = {
       link: await steamStore(db).profile(outcome.member.id),
       canSync: Boolean(env.STEAM_WEB_API_KEY),
-      notice,
+      notice: await readSteamNotice(url, env.SESSION_SECRET, outcome.member.id),
     };
   }
   return {
