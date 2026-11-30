@@ -258,6 +258,24 @@
     },
     {
       "method": "GET",
+      "path": "/admin/affiliate-programs",
+      "auth": "moderator",
+      "kind": "endpoint",
+      "scope": "api",
+      "target": {
+        "state": "unresolved",
+        "decisionSource": "moderator JSON read and access-audit parity",
+        "alternatives": ["Kit endpoint at the existing URL"]
+      },
+      "slice": "API-5",
+      "family": "admin",
+      "hono405": false,
+      "etag": false,
+      "pageAndEndpoint": false,
+      "multiSegmentParam": false
+    },
+    {
+      "method": "GET",
       "path": "/admin/events",
       "auth": "moderator",
       "kind": "endpoint",
@@ -1272,6 +1290,24 @@
       "target": "web/src/routes/mcp/+server.ts",
       "slice": "API-9",
       "family": "machine",
+      "hono405": false,
+      "etag": false,
+      "pageAndEndpoint": false,
+      "multiSegmentParam": false
+    },
+    {
+      "method": "PATCH",
+      "path": "/admin/affiliate-programs/:store",
+      "auth": "moderator",
+      "kind": "endpoint",
+      "scope": "api",
+      "target": {
+        "state": "unresolved",
+        "decisionSource": "moderator JSON write and transactional audit parity",
+        "alternatives": ["Kit endpoint at the existing URL"]
+      },
+      "slice": "API-5",
+      "family": "admin",
       "hono405": false,
       "etag": false,
       "pageAndEndpoint": false,

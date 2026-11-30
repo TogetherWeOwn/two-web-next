@@ -1034,23 +1034,11 @@ export default {
     const vars = await prepareAdminFixture(worker, entry);
     const publishEntry = await prepareAdminPublishFixture(entry, join(scratch, "kit-publish.mjs"));
     const adminStart = startAdminProbe("kit-admin", publishEntry, assets, vars);
-    const createStart = startWorker("kit-admin-native-create", entry, assets, secret, {
-      ...vars,
-      KIT_PARITY_FIXTURE_ADMIN_EVENT_CREATE_REDIRECT: "true",
-    });
     const bookmarksStart = startKit("kit-admin-bookmarks", {
       KIT_ROUTE_ADMIN: "true",
     });
-    const [admin, nativeCreate, bookmarks] = await Promise.all([
-      adminStart,
-      createStart,
-      bookmarksStart,
-    ]);
-    await Promise.all(
-      [admin, nativeCreate].map((instance) =>
-        listen(instance.child, instance.origin, () => instance.log),
-      ),
-    );
+    const [admin, bookmarks] = await Promise.all([adminStart, bookmarksStart]);
+    await listen(admin.child, admin.origin, () => admin.log);
     await assertFeaturedUnpublishParity({
       kit: admin,
       off: kitWithSession,
@@ -1061,7 +1049,6 @@ export default {
     await assertAdminEventRosterParity({ kit: admin, fallback: kitWithSession, databaseUrl });
     await assertKitAdminServing({
       kit: admin,
-      nativeCreate,
       bookmarks,
       off: kitWithSession,
       hono: honoWithSession,

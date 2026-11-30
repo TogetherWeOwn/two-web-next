@@ -40,6 +40,7 @@ import { dispatchEventsRequest } from "../../src/kit-events";
 import { dispatchHotzonesRequest } from "../../src/kit-hotzones";
 import { dispatchPastArchiveRequest } from "../../src/kit-past-events";
 import { KIT_PROFILE_WRITE_ROUTES } from "../../src/profiles/kit-write-route";
+import { KIT_STEAM_ROUTES, steamLinkingOrigin } from "../../src/steam/routes";
 import { dispatchKitRecovery } from "../../src/auth/kit-recovery";
 import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
@@ -99,6 +100,10 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         flag: env.KIT_ROUTE_AUTH,
         routes: kitAuthRoutes(env.APP_URL),
         crossOriginRefusal: authOriginRefusal,
+      },
+      {
+        flag: steamLinkingOrigin(env) ? "true" : undefined,
+        routes: KIT_STEAM_ROUTES,
       },
       {
         flag: env.KIT_ROUTE_FEEDS,

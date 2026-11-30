@@ -242,9 +242,10 @@ Scope below.
 
 ## Throttle buckets (ephemeral, self-deleting)
 
-`web_throttle_hits.bucket` embeds a Discord id in two write budgets:
-`rsvp-write:<discord id>` (`src/events/rsvp.ts`) and
-`profile-write:<discord id>` (`src/profiles/routes-admission.ts`). These rows are not
+`web_throttle_hits.bucket` embeds a Discord id in these budgets:
+`rsvp-write:<discord id>` (`src/events/rsvp.ts`),
+`profile-write:<discord id>` (`src/profiles/routes-admission.ts`) and
+`steam-sync-member:<discord id>` (`src/steam/sync.ts`). These rows are not
 deleted by `eraseMember`. Five minutes is an age cutoff, not a physical
 deletion deadline: an expired row survives until a later cleanup deletes it,
 so a quiet site can hold expired rows past the five-minute mark — there is no

@@ -33,7 +33,7 @@ const sharedRoutes = [
   ),
 ];
 
-// Moderator event writes, admin event forms, admin lifecycle actions, and the
+// Moderator event writes, admin forms and actions, affiliate settings, and the
 // staging probes refuse oversized bodies before the shared throttle (and
 // before any session read): cap-first. Each probe's outer gate still runs
 // before its cap. Every other shared-throttle route keeps the
@@ -53,6 +53,7 @@ const CAP_FIRST_ROUTES = new Set([
   "POST /admin/events/:key/duplicate",
   "POST /admin/events/:key/rsvp-pause",
   "POST /admin/events/:key/rsvp-reopen",
+  "PATCH /admin/affiliate-programs/:store",
   "POST /admin/queue/failed/:id/redispatch",
   "POST /__probe/alert",
   "POST /__probe/voice-move",
@@ -89,12 +90,14 @@ function routeInfo(key: string) {
   const path = pattern!
     .replace(":identity", "qa-member")
     .replace(":key", "test-event")
-    .replace(":id", "1");
+    .replace(":id", "1")
+    .replace(":store", "humble-bundle");
+  const jsonBody = pattern === "/admin/affiliate-programs/:store" ? '{"enabled":true}' : undefined;
   const budget =
     path.startsWith("/auth/qa/") || path === "/__probe/alert" || path === "/__probe/voice-move"
       ? AUTH_THROTTLE_PER_MINUTE
       : WRITE_THROTTLE_PER_MINUTE;
-  return { method: method!, path, max: BODY_LIMIT_BYTES[kind], budget };
+  return { method: method!, path, max: BODY_LIMIT_BYTES[kind], budget, jsonBody };
 }
 
 function throttleFixture(initial: number) {
@@ -172,26 +175,28 @@ function upload(
 
 describe("shared throttles admit before buffering", () => {
   it.each(sharedRoutes)("%s rejects exhausted buckets without pulling any upload", async (key) => {
-    const { method, path, max, budget } = routeInfo(key);
+    const { method, path, max, budget, jsonBody } = routeInfo(key);
     const capFirst =
       CAP_FIRST_ROUTES.has(key) || FEATURED_WRITE_CAP_FIRST.has(key) || AUTH_CAP_FIRST.has(key);
     const { sql, count } = throttleFixture(budget);
     const { env, cookie } = await sessionEnv(sql as unknown as Sql);
-    const empty = await app.request(
+    const admitted = await app.request(
       path,
       {
         method,
+        body: jsonBody,
         headers: {
           cookie,
           origin: env.APP_URL,
           accept: "application/json",
+          ...(jsonBody ? { "content-type": "application/json" } : {}),
           ...(path === "/__probe/alert" ? { [QA_HEADER]: env.QA_AUTH_TOKEN! } : {}),
           ...(path.startsWith("/auth/qa/") ? { [QA_HEADER]: env.QA_AUTH_TOKEN! } : {}),
         },
       },
       env,
     );
-    expect(empty.status).toBe(429);
+    expect(admitted.status).toBe(429);
     for (const advertised of [false, true]) {
       const { request, pull } = upload(path, method, cookie, max, advertised);
       const response = await app.request(request, undefined, env);
@@ -212,7 +217,7 @@ describe("shared throttles admit before buffering", () => {
       await request.body?.cancel().catch(() => {});
     }
     if (capFirst) {
-      // Empty refusal spends the usual select + age-only prune; the two
+      // The under-cap refusal does the usual select and age-only prune; the two
       // oversized refusals spend nothing.
       expect(sql).toHaveBeenCalledTimes(2);
     } else {

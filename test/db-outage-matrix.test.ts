@@ -251,6 +251,22 @@ const MATRIX: Case[] = [
     contentType: "application/x-www-form-urlencoded",
   },
   { method: "GET", route: "/admin", status: 503, actor: "moderator", format: "html" },
+  {
+    method: "GET",
+    route: "/admin/affiliate-programs",
+    status: 503,
+    actor: "moderator",
+    format: "json",
+  },
+  {
+    method: "PATCH",
+    route: "/admin/affiliate-programs/:store",
+    path: "/admin/affiliate-programs/humble-bundle",
+    status: 503,
+    actor: "moderator",
+    format: "json",
+    body: '{"enabled":true}',
+  },
   // Operational admission is disabled before any session/source/audit lookup.
   { method: "GET", route: "/admin/ops-overrides", status: 404 },
   ...["POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map((method) => ({

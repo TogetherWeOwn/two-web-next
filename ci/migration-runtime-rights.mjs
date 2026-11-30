@@ -21,6 +21,16 @@ const DEAL_PRICE_RIGHTS = {
   ],
   "public.game_price_history": ["INSERT"],
 };
+const RIGHTS_EXTENSIONS = {
+  "drizzle/1041_deal-price-tracking.sql": DEAL_PRICE_RIGHTS,
+  "drizzle/1044_affiliate-program-writes.sql": {
+    "public.store_affiliate_configs": [
+      "UPDATE(enabled)",
+      "UPDATE(affiliate_tag)",
+      "UPDATE(utm_template)",
+    ],
+  },
+};
 
 // Candidate ceiling from the narrowed CISO proposal; it is not execution
 // authority. A newly-created object without an entry fails closed until its
@@ -804,8 +814,8 @@ export function validateMigrationSql(fileName, source) {
 
   const objects = createdObjects(sql, errors);
   const grants = grantStatements(sql, errors);
-  // Only this migration may extend these existing tables' rights.
-  const additional = fileName === "drizzle/1041_deal-price-tracking.sql" ? DEAL_PRICE_RIGHTS : {};
+  // Each reviewed extension belongs to its exact migration path.
+  const additional = Object.hasOwn(RIGHTS_EXTENSIONS, fileName) ? RIGHTS_EXTENSIONS[fileName] : {};
   for (const name of Object.keys(additional)) {
     if (objects.some((object) => object.kind === "table" && object.name === name)) {
       errors.push(`runtime rights extension must target an existing table: ${name}`);

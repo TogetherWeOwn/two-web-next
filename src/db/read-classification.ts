@@ -8,6 +8,8 @@ export type SelectedField = { path: string[]; field: unknown };
 export const normalizedStatement = (statement: string) => statement.trim().replace(/\s+/g, " ");
 
 const fixedStatements = {
+  "affiliate-programs":
+    'select "store_key", "name", "network", "affiliate_tag", "utm_template", "enabled", "updated_at" from "store_affiliate_configs" order by "store_affiliate_configs"."store_key" asc limit $1',
   "join-funnel":
     'select "outcome", count(*) from "join_attempts" where "join_attempts"."created_at" >= $1 group by "join_attempts"."outcome"',
   "search-widget":
@@ -111,7 +113,12 @@ export function validateNonSensitiveRead(
   // may use member tables in a non-sensitive record read, even as a subquery.
   const checked =
     classification === "events" ? query.replace(fillCount, "fixed_going_count") : query;
-  if (/\b(?:users|profiles|rsvps|join_attempts)\b/i.test(checked)) refuseMemberRead();
+  if (
+    /\b(?:users|profiles|rsvps|join_attempts|member_steam_(?:games|link_requests|links))\b/i.test(
+      checked,
+    )
+  )
+    refuseMemberRead();
 }
 
 /** Fixed self-position projection also returns its actual RSVP owner. */

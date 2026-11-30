@@ -25,6 +25,16 @@ test("limits the deal migration to its reviewed extension of catalog privileges"
   );
 });
 
+test("limits the affiliate admin migration to its three writable settings", () => {
+  const path = "drizzle/1044_affiliate-program-writes.sql";
+  const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  assert.deepEqual(validateMigrationSql(path, source), []);
+  assert.match(
+    validateMigrationSql(path, source.replace("utm_template", "network")).join("\n"),
+    /unreviewed runtime privilege/,
+  );
+});
+
 test("reconciliation migration requires the precise reviewed runtime rights", () => {
   const sql = readFileSync(
     new URL("../drizzle/1035_bot-reconciliation-intents.sql", import.meta.url),

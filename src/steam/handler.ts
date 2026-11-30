@@ -47,7 +47,7 @@ type Dependencies = {
       | "backOff"
     >
   >;
-  limitRequest: () => Promise<Response | null>;
+  limitRequest: (memberId: string) => Promise<Response | null>;
   fetcher?: typeof fetch;
 };
 
@@ -110,6 +110,7 @@ export async function handleSteamRequest(
   // Require an exact Origin for Steam form mutations. The kit-wide gate also
   // rejects cross-origin requests before session resolution.
   if (request.method === "POST" && request.headers.get("origin") !== origin) return reply(403);
+  if (!env.SESSION_SECRET) return reply(503);
   let owner: string | undefined;
   try {
     const principal = await deps.principal();
@@ -137,7 +138,7 @@ export async function handleSteamRequest(
 
     // Keep withdrawal available even when the start/sync throttle is spent.
     if (action === "login" || action === "sync") {
-      const limited = await deps.limitRequest();
+      const limited = await deps.limitRequest(memberId);
       if (limited) return limited;
     }
     const store = await deps.store();

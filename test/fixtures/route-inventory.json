@@ -81,6 +81,11 @@
   },
   {
     "method": "GET",
+    "path": "/admin/affiliate-programs",
+    "auth": "moderator"
+  },
+  {
+    "method": "GET",
     "path": "/admin/events",
     "auth": "moderator"
   },
@@ -423,6 +428,11 @@
     "method": "OPTIONS",
     "path": "/mcp",
     "auth": "public"
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/affiliate-programs/:store",
+    "auth": "moderator"
   },
   {
     "method": "PATCH",

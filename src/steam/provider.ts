@@ -19,10 +19,19 @@ const SIGNED_FIELDS = [
   "assoc_handle",
 ];
 const NONCE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z[\x21-\x7e]{0,100}$/;
-const MAX_LIBRARY_SIZE = 10_000;
+export const MAX_STEAM_LIBRARY_SIZE = 10_000;
 const UPSTREAM_TIMEOUT_MS = 5_000;
 
 export const STEAM_CALLBACK_PATH = "/auth/steam/callback";
+
+export function isSteamId64(id: unknown): id is string {
+  return (
+    typeof id === "string" &&
+    /^76[0-9]{15}$/.test(id) &&
+    id >= "76561197960265729" &&
+    id <= "76561202255233023"
+  );
+}
 
 function returnTo(origin: string, state: string) {
   const url = new URL(STEAM_CALLBACK_PATH, origin);
@@ -68,9 +77,7 @@ export function parseSteamCallback(url: URL, origin: string, state: string, now 
     fields.get("openid.op_endpoint") !== OPENID ||
     fields.get("openid.claimed_id") !== identity ||
     fields.get("openid.return_to") !== returnTo(origin, state) ||
-    !steamId ||
-    steamId < "76561197960265729" ||
-    steamId > "76561202255233023" ||
+    !isSteamId64(steamId) ||
     !NONCE_TIME.test(nonce) ||
     !Number.isFinite(time) ||
     new Date(time).toISOString().replace(".000Z", "Z") !== nonce.slice(0, 20) ||
@@ -154,6 +161,12 @@ function retrySeconds(header: string | null) {
   return Math.min(86_400, Math.max(60, Number.isNaN(seconds) ? 600 : seconds));
 }
 
+export function steamGame(appId: unknown, playtimeMinutes: unknown): SteamGame | null {
+  return integer(appId, 1, 4_294_967_295) && integer(playtimeMinutes, 0, 2_147_483_647)
+    ? { appId, playtimeMinutes }
+    : null;
+}
+
 export async function fetchSteamLibrary(
   steamId: string,
   key: string,
@@ -184,7 +197,7 @@ export async function fetchSteamLibrary(
   if (Object.keys(doc.response).length === 0) return { kind: "private" };
   if (game_count === 0 && games === undefined) return { kind: "ok", games: [] };
   if (
-    !integer(game_count, 0, MAX_LIBRARY_SIZE) ||
+    !integer(game_count, 0, MAX_STEAM_LIBRARY_SIZE) ||
     !Array.isArray(games) ||
     games.length !== game_count
   )
@@ -193,17 +206,16 @@ export async function fetchSteamLibrary(
   for (const game of games) {
     if (!record(game)) return { kind: "unavailable" };
     const { appid, playtime_forever, playtime_2weeks, rtime_last_played } = game;
+    const parsed = steamGame(appid, playtime_forever);
     if (
-      !integer(appid, 1, 4_294_967_295) ||
-      !integer(playtime_forever, 0, 2_147_483_647) ||
+      !parsed ||
       (playtime_2weeks != null && !integer(playtime_2weeks, 0, 2_147_483_647)) ||
       (rtime_last_played != null && !integer(rtime_last_played, 0, 4_294_967_295)) ||
-      result.has(appid)
+      result.has(parsed.appId)
     )
       return { kind: "unavailable" };
-    result.set(appid, {
-      appId: appid,
-      playtimeMinutes: playtime_forever,
+    result.set(parsed.appId, {
+      ...parsed,
       playtime2wMinutes: playtime_2weeks ?? null,
       lastPlayedAt: rtime_last_played ? new Date(rtime_last_played * 1_000) : null,
     });

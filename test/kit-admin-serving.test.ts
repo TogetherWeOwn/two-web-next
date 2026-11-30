@@ -180,27 +180,49 @@ it.each([
   if (!owned) expect(honoFetch).toHaveBeenCalledWith(request);
 });
 
+const legacyCreate = `${events}/create`;
+
 it.each([
-  { appUrl: loopback, flag: "true", native: false },
-  { appUrl: loopback, flag: "true", fixture: "true", native: true },
-  { appUrl: loopback, fixture: "true", native: false },
-  { appUrl: STAGING_APP_URL, flag: "true", fixture: "true", native: false },
-])("admits the legacy event-create redirect only in its enabled admin lane (%j)", async (mode) => {
-  const path = "/admin/events/create";
-  const request = new Request(`${mode.appUrl}${path}?ignored=1`);
+  { origin: loopback, owned: true },
+  { origin: STAGING_APP_URL, method: "HEAD", owned: true },
+  { origin: "https://togetherweown.com", owned: false },
+  { origin: "https://togetherweown.com", ember: "true", owned: true },
+  { origin: cutover, ember: "True", owned: false },
+  { origin: cutover, ember: "true", owned: true },
+  { origin: "https://other.example", ember: "true", owned: false },
+  { origin: loopback, requestOrigin: "http://127.0.0.1:8788", owned: false },
+  { origin: loopback, flag: null, owned: false },
+  { origin: loopback, flag: "True", owned: false },
+  { origin: STAGING_APP_URL, flag: "false", owned: false },
+  { origin: loopback, path: `${events}/%63reate`, owned: false },
+  { origin: loopback, path: `${events}/cre%ZZate`, owned: false },
+  { origin: loopback, path: `${legacyCreate}/`, owned: false },
+  { origin: loopback, path: `${legacyCreate}/__data.json`, owned: false },
+  { origin: loopback, isDataRequest: true, owned: false },
+  { origin: loopback, routeId: `${events}/[key]`, owned: false },
+  { origin: loopback, method: "PUT", owned: false },
+])("routes the literal legacy event create redirect through Admin admission (%j)", async (mode) => {
+  const {
+    origin,
+    requestOrigin = origin,
+    path = legacyCreate,
+    routeId = legacyCreate,
+    method = "GET",
+    flag = "true",
+    ember,
+    isDataRequest = false,
+    owned,
+  } = mode;
+  const request = new Request(`${requestOrigin}${path}?ignored=1`, { method });
   const resolve = vi.fn(async () => new Response("", { status: 301 }));
-  const honoFetch = vi.fn(async () => new Response("fallback"));
+  const honoFetch = vi.fn(async () => new Response("fallback", { status: 404 }));
   const result = await dispatchHookRequest(
-    { request, url: new URL(request.url), route: { id: path } },
+    { request, url: new URL(request.url), route: { id: routeId }, isDataRequest },
     {
-      appUrl: mode.appUrl,
+      appUrl: origin,
+      kitRouteEmberPages: ember,
       admin: {
-        env: {
-          ...env,
-          APP_URL: mode.appUrl,
-          KIT_ROUTE_ADMIN: mode.flag,
-          KIT_PARITY_FIXTURE_ADMIN_EVENT_CREATE_REDIRECT: mode.fixture,
-        },
+        env: { ...env, APP_URL: origin, KIT_ROUTE_ADMIN: flag ?? undefined },
         completeForm: () => {
           throw new Error("unexpected form submission");
         },
@@ -216,30 +238,34 @@ it.each([
       honoFetch,
     },
   );
-  expect(result.headers.get("x-two-renderer")).toBe(mode.native ? "kit" : null);
-  expect(resolve).toHaveBeenCalledTimes(mode.native ? 1 : 0);
-  expect(honoFetch).toHaveBeenCalledTimes(mode.native ? 0 : 1);
+  expect(result.status).toBe(owned ? 301 : 404);
+  expect(result.headers.get(KIT_RENDERER_HEADER)).toBe(owned ? "kit" : null);
+  expect(resolve).toHaveBeenCalledTimes(owned ? 1 : 0);
+  expect(honoFetch).toHaveBeenCalledTimes(owned ? 0 : 1);
+  if (!owned) expect(honoFetch).toHaveBeenCalledWith(request);
 });
 
-it("keeps the legacy event-create endpoint behind admin admission when its manifest entry is enabled", async () => {
-  const path = "/admin/events/create";
-  const request = new Request(`${loopback}${path}`);
-  const resolve = vi.fn(async () => new Response());
-  const honoFetch = vi.fn(async () => new Response());
-  await dispatchHookRequest(
-    { request, url: new URL(request.url), route: { id: path } },
-    {
-      appUrl: loopback,
-      manifest: ROUTE_MANIFEST.map((entry) =>
-        entry.method === "GET" && entry.path === path ? { ...entry, enabled: true } : entry,
-      ),
-      resolve,
-      honoFetch,
-    },
-  );
-  expect(honoFetch).toHaveBeenCalledExactlyOnceWith(request);
-  expect(resolve).not.toHaveBeenCalled();
-});
+it.each([legacyCreate, `${events}/:key`])(
+  "keeps the legacy event create endpoint behind Admin admission when %s is enabled",
+  async (path) => {
+    const request = new Request(`${loopback}${legacyCreate}`);
+    const resolve = vi.fn(async () => new Response());
+    const honoFetch = vi.fn(async () => new Response());
+    await dispatchHookRequest(
+      { request, url: new URL(request.url), route: { id: legacyCreate } },
+      {
+        appUrl: loopback,
+        manifest: ROUTE_MANIFEST.filter(
+          (entry) => entry.method === "GET" && entry.path === path,
+        ).map((entry) => ({ ...entry, enabled: true })),
+        resolve,
+        honoFetch,
+      },
+    );
+    expect(honoFetch).toHaveBeenCalledExactlyOnceWith(request);
+    expect(resolve).not.toHaveBeenCalled();
+  },
+);
 
 it("registers the exact event duplication path on the shared action route", () => {
   const path = `${events}/seed-calendar-01/duplicate`;
