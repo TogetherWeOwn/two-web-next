@@ -33,7 +33,6 @@
   ],
   "vars": {
     "APP_URL": "https://togetherweown.com",
-    "STEAM_LINKING_ENABLED": "false",
     "FEATURED_IMAGE_HOSTS": "",
     "DISCORD_CLIENT_ID": "1539711683898118154",
     "DISCORD_GUILD_ID": "326474832151838730",

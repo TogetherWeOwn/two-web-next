@@ -35,7 +35,7 @@ export function setup() {
     fetcher,
     principal,
     throttle,
-    deps: { store: async () => store, principal, fetcher, throttle },
+    deps: { store: async () => store, principal, fetcher, limitRequest: throttle },
   };
 }
 

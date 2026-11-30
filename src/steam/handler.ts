@@ -47,7 +47,7 @@ type Dependencies = {
       | "backOff"
     >
   >;
-  throttle: () => Promise<Response | null>;
+  limitRequest: () => Promise<Response | null>;
   fetcher?: typeof fetch;
 };
 
@@ -137,7 +137,7 @@ export async function handleSteamRequest(
 
     // Keep withdrawal available even when the start/sync throttle is spent.
     if (action === "login" || action === "sync") {
-      const limited = await deps.throttle();
+      const limited = await deps.limitRequest();
       if (limited) return limited;
     }
     const store = await deps.store();
