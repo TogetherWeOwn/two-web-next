@@ -1700,28 +1700,29 @@ describe("retention ledger provisional profile rows", () => {
   // dropping its Provisional mark early) fails here instead of going green.
   // The schema/moderation changes replace these with mechanism pins when
   // their tables land.
-  it("stages linked_accounts deletion promises as Provisional until the schema change merges", () => {
+  it.each([
+    ["member_steam_link_requests", "10 minutes", "new start replaces it", "Expiry alone"],
+    ["member_steam_links", "No age window", "Unlink deletes", "cascades from `users.id`"],
+    ["member_steam_games", "replacement sync", "Opt-out deletes", "Unlink and erasure cascade"],
+  ])("pins retention for the dormant %s table", (table, ...claims) => {
     const doc = read("docs/retention-ledger.md");
-    const rows = doc.split("\n").filter((line) => /^\| `linked_accounts`(?:\s|\|)/.test(line));
-    expect(rows, "one dedicated linked_accounts row").toHaveLength(1);
+    const prefix = `| \`${table}\` (dormant)`;
+    const rows = doc.split("\n").filter((line) => line.startsWith(prefix));
+    expect(rows, `one dedicated ${table} row`).toHaveLength(1);
     const row = rows[0]!;
     for (const claim of [
-      "`linked_accounts` (Provisional",
-      "lands with the profiles schema change",
-      "No age window",
-      "until the member unlinks or member erasure",
-      "Unlink deletes the member's rows immediately",
-      "erasure deletes them in the same transaction",
-      "Neither path exists yet",
-      "stays Provisional until that change merges",
+      ...claims,
+      "in the same transaction",
+      "src/steam/store.ts",
+      "drizzle/1042_member-steam.sql",
       "member-erasure.md#what-is-deleted",
     ]) {
-      expect(row, `linked_accounts row must pin: ${claim}`).toContain(claim);
+      expect(row, `${table} row must pin: ${claim}`).toContain(claim);
     }
     // The row must render inside the GFM table: no blank line may sit between
     // table rows, or the row drops out as a literal pipe paragraph.
     const lines = doc.split("\n");
-    const idx = lines.findIndex((line) => /^\| `linked_accounts`(?:\s|\|)/.test(line));
+    const idx = lines.findIndex((line) => line.startsWith(prefix));
     expect(idx).toBeGreaterThan(0);
     expect(lines[idx - 1]!.trim()).not.toBe("");
     expect(lines[idx - 1]!.startsWith("| ")).toBe(true);
@@ -1766,8 +1767,6 @@ describe("retention ledger provisional profile rows", () => {
     const section = docs.slice(start, end).replace(/\s+/g, " ");
     for (const claim of [
       "### Provisional: profile rows (not yet enforced)",
-      "`linked_accounts`",
-      "Unlink deletes the member's rows immediately; erasure deletes them in the same transaction.",
       "Banner image object (R2)",
       "Deleted with erasure.",
       "`profile_reports` (planned)",
@@ -1785,7 +1784,7 @@ describe("retention ledger provisional profile rows", () => {
       "rows marked Provisional, which publish the decided retention for profile tables not yet landed; each turns landed when its change merges",
     );
     expect(doc).toContain(
-      "(`linked_accounts`, `profile_reports`) are published as Provisional rows above; they turn landed when each change merges",
+      "`profile_reports` remains Provisional until the moderation change merges",
     );
   });
 });

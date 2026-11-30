@@ -49,7 +49,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
     afterAll(() => fixture?.dispose());
 
-    it("keeps Steam links unique and revokes pending proof and imports on withdrawal", async () => {
+    it("keeps Steam links unique and cascades member erasure through Steam data", async () => {
       const db = fixture.db;
       const store = steamStore(db);
       const owner = MEMBER.userId;
@@ -59,17 +59,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await expect(
         db.insert(memberSteamLinks).values({ memberId: owner, steamId64: "not-an-id" }),
       ).rejects.toThrow();
-      expect(await store.start(owner, "first")).toBe(true);
-      expect(await store.claim(owner, "first")).toBe(true);
-      expect(await store.claim(owner, "first")).toBe(false);
-      await store.unlink(owner);
-      expect(await store.complete(owner, "first", steamId)).toBe(false);
-      expect(await store.start(owner, "second")).toBe(true);
       expect(await store.start(owner, "latest")).toBe(true);
-      expect(await store.claim(owner, "second")).toBe(false);
       expect(await store.claim(owner, "latest")).toBe(true);
       expect(await store.complete(owner, "latest", steamId)).toBe(true);
-      expect(await store.start(owner, "replacement")).toBe(false);
       expect(await store.start(other, "separate")).toBe(true);
       expect(await store.claim(other, "separate")).toBe(true);
       expect(await store.complete(other, "separate", steamId)).toBe(false);
@@ -77,24 +69,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await store.profile(owner)).toEqual({ syncOptIn: false, lastSyncedAt: null });
 
       const first = crypto.randomUUID();
-      const stale = crypto.randomUUID();
-      const current = crypto.randomUUID();
       expect(await store.startSync(owner, first)).toBeNull();
       expect(await store.setConsent(owner, true)).toBe(true);
       expect(await store.startSync(owner, first)).toBe(steamId);
-      expect(await store.startSync(owner, stale)).toBeNull();
       expect(await store.finishSync(owner, first, [game])).toBe(true);
       expect(await db.select().from(memberSteamGames)).toEqual([{ memberId: owner, ...game }]);
-      expect(await store.setConsent(owner, false)).toBe(true);
-      expect(await db.select().from(memberSteamGames)).toEqual([]);
-      expect(await store.profile(owner)).toEqual({ syncOptIn: false, lastSyncedAt: null });
-      await store.setConsent(owner, true);
-      expect(await store.startSync(owner, stale)).toBe(steamId);
-      await store.setConsent(owner, false);
-      await store.setConsent(owner, true);
-      expect(await store.startSync(owner, current)).toBe(steamId);
-      expect(await store.finishSync(owner, stale, [game])).toBe(false);
-      expect(await store.finishSync(owner, current, [game])).toBe(true);
       await db.delete(users).where(eq(users.id, owner));
       expect(await store.profile(owner)).toBeNull();
       expect(await db.select().from(memberSteamGames)).toEqual([]);

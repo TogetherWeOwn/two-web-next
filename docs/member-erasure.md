@@ -116,8 +116,12 @@ For ONE Discord id, in one transaction:
 | `web_session_grace` | `user_id` (retired predecessor identity and bearer hashes) |
 | `join_attempts` | `discord_id` |
 | `event_echo_members` | `user_id` (the aggregate event echo remains) |
+| `member_steam_link_requests` | `member_id` (cascades from `users`; unlink also removes pending proof) |
+| `member_steam_links` | `member_id` (cascades from `users`; unlink also removes the link) |
+| `member_steam_games` | `member_id` (cascades from the link; opt-out also deletes imports immediately) |
 
-The output counts carry one key per table: `web_sessions` counts live
+The output counts the direct deletes only. The three Steam tables cascade in
+the same transaction. `web_sessions` counts live
 session rows and `web_session_grace` counts retired predecessor records, so a
 rotated member shows 1 under each key. Dry-run includes those same rows. The
 disposable-Postgres proofs in `test/session-predecessor-grace-postgres.test.ts`
@@ -142,16 +146,11 @@ no one.
 
 ### Provisional: profile rows (not yet enforced)
 
-These rows land with the profiles changes: per-field visibility, handles
-and linked accounts (Steam first) with the schema change, and profile
-reports with the moderation change. Until each change merges,
-`eraseMember` does not delete them — today there is nothing to delete,
-because the tables, the new `profiles` columns and the banner store do not
-exist yet.
+Per-field visibility, handles and profile reports follow separate profile and
+moderation changes. The table below describes their planned erasure.
 
 | Table or store | Key | End of life |
 | --- | --- | --- |
-| `linked_accounts` | `user_id` | Unlink deletes the member's rows immediately; erasure deletes them in the same transaction. |
 | `profiles` new columns (handle, visibility map, index opt-in, accent, banner key, links, featured games) | `user_id` | Ride the existing `profiles` row delete; no new key. |
 | Banner image object (R2) | `profiles.banner_key` | Deleted with erasure. |
 | `profile_reports` (planned) | subject and reporter member ids | 90-day rows; erasure deletes reports about the member and reports they filed. |
