@@ -23,6 +23,12 @@ const gradualPromoteHashesByRef: Record<
     gate: "629091bf134d50211759bca63b7b6fe7c812187c2858c9b369be237514d7b7bf",
     prePromotion: "9d61c85f02c461fdd002a6c09ea2a0da6fe220f8ca6f27d7357b7b1413074bce",
   },
+  "649943c1ed8a1af8f8760e075f3923237dd72e50": {
+    helper: "8f87a83d79cc24dacdb5a7247eb1ad67afa0dde71ce3d210980927fe681a320a",
+    manifest: "e2f34a41d902be69371342c1fbc37f6cabf07ddc697fe60c3ebf4278cd2ae92a",
+    gate: "629091bf134d50211759bca63b7b6fe7c812187c2858c9b369be237514d7b7bf",
+    prePromotion: "9d61c85f02c461fdd002a6c09ea2a0da6fe220f8ca6f27d7357b7b1413074bce",
+  },
   d427f7212f478ea3823a605edb394b0722e152b5: {
     helper: "8f87a83d79cc24dacdb5a7247eb1ad67afa0dde71ce3d210980927fe681a320a",
     manifest: "a3ba59bdb2cd2a533a42e7b88df3e51feb6d757769c25f3a1b1b75ee450ec1b6",
@@ -617,7 +623,7 @@ describe("production deploy smoke (offline)", () => {
   it("probes the apex origin with the indexable posture, never staging", () => {
     const workflow = readFileSync(".github/workflows/deploy-production.yml", "utf8");
     expect(workflow).toContain(
-      "uses: TogetherWeOwn/.github/actions/gradual-promote@8059ac2b121b63443db656b1e10e927b8af8133c",
+      "uses: TogetherWeOwn/.github/actions/gradual-promote@649943c1ed8a1af8f8760e075f3923237dd72e50",
     );
     const centralActionRef = workflow.match(
       /uses: TogetherWeOwn\/\.github\/actions\/gradual-promote@([0-9a-f]{40})/,
