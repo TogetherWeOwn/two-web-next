@@ -220,6 +220,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
       - run: npm ci --include=dev --no-audit --no-fund
       - name: Prepare first-party generated inputs
         run: npm run generate:first-party
@@ -278,8 +281,10 @@ jobs:
       # Kit visuals run against the freshly seeded state before browser
       # journeys create disposable events and RSVPs (docs/kit-parity-gates.md).
       - name: Install Kit workspace dependencies
+        id: kit-dependencies
         run: npm ci --prefix web --include=dev --no-audit --no-fund
       - name: Build Kit worker
+        id: kit-build
         run: npm run build --prefix web
       - name: Schedule and archive before/after evidence
         if: github.event_name == 'workflow_dispatch' && inputs.authored_breaks_capture_base != ''
@@ -379,8 +384,10 @@ jobs:
         run: sleep 70
       # Kit journey parity (docs/kit-parity-gates.md): these parity journeys
       # run against Hono and the built Kit Worker on the same seeded disposable
-      # Postgres after the browser suite. The Kit workspace is rebuilt here
-      # for the parity run. Read-only apart from the parity step's one QA
+      # Postgres after the browser suite. Reuse the successful Kit build from
+      # the visual steps. Recover failed or skipped setup for parity diagnostics,
+      # and rebuild the head after an authored-breaks capture swaps source files.
+      # Read-only apart from the parity step's one QA
       # login (the shared member — renewal is DB-minted, pinned by
       # e2e/qa-login-budget.test.mjs) and its one going RSVP (withdrawn in
       # afterAll) and the archive journey's 24 seeded rows (swept in afterAll),
@@ -388,11 +395,11 @@ jobs:
       # sweep. The visual spec above stays pinned to its
       # file: the parity run below must not re-run it after the mutating
       # journeys.
-      - name: Install Kit workspace dependencies
-        if: ${{ !cancelled() }}
+      - name: Recover Kit workspace dependencies for parity
+        if: ${{ !cancelled() && steps.kit-dependencies.outcome != 'success' }}
         run: npm ci --prefix web --include=dev --no-audit --no-fund
-      - name: Build Kit worker
-        if: ${{ !cancelled() }}
+      - name: Rebuild Kit worker when setup or manual capture requires it
+        if: ${{ !cancelled() && (steps.kit-build.outcome != 'success' || (github.event_name == 'workflow_dispatch' && inputs.authored_breaks_capture_base != '')) }}
         run: npm run build --prefix web
       - name: Kit journey parity (Hono vs built Kit Worker)
         if: ${{ !cancelled() }}
