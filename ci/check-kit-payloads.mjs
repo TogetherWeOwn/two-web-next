@@ -125,6 +125,11 @@ const CHECK_MATCHERS = [
     describe: "Kit static-leaf anonymous payloads",
     testContains: "GET /tools/crossplay-checker",
   },
+  {
+    id: "kit-payload-timezone-planner",
+    describe: "Kit static-leaf anonymous payloads",
+    testContains: "GET /tools/timezone-planner",
+  },
   { id: "kit-payload-join", describe: "Kit GET /join anonymous payload", testContains: null },
   {
     id: "kit-payload-hotzones",

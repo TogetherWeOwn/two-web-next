@@ -65,6 +65,7 @@ import { fetchKitAdminForm } from "./admin/kit-form-fetch";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
 import { fixtureRequest } from "./fixture-origin";
+import { PLANNER_PATH } from "./timezone-planner";
 
 export type RouteOwner = "kit" | "hono";
 
@@ -1773,11 +1774,16 @@ interface KitApiRoute extends OwnedRoute {
   };
 }
 
-export function kitCrossplayFamily(appUrl: string, staticFlag: string | undefined): KitApiFamily {
+export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefined): KitApiFamily {
   const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
   return {
     flag: production ? staticFlag : "true",
-    routes: [{ method: "GET", path: CROSSPLAY_PATH, enabled: true, reads: "public" }],
+    routes: [CROSSPLAY_PATH, PLANNER_PATH].map((path) => ({
+      method: "GET",
+      path,
+      enabled: true,
+      reads: "public",
+    })),
   };
 }
 

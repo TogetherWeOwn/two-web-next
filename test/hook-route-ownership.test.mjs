@@ -22,7 +22,7 @@ import {
   KIT_RENDERER_VALUE,
   ROUTE_MANIFEST,
   dispatchHookRequest,
-  kitCrossplayFamily,
+  kitPublicToolsFamily,
   resolveRouteOwner,
 } from "../src/route-ownership";
 import { KIT_STATIC_FEED_ROUTES } from "../src/events/kit-static-feed-routes";
@@ -35,13 +35,19 @@ import { STAGING_APP_URL } from "../src/qa";
 
 const APP_URL = "https://example.com";
 
-it("keeps the checker Hono-owned on the all-off apex and rehearsal origins", () => {
+it("keeps the public tools Hono-owned on the all-off apex and rehearsal origins", () => {
   const apex = "https://togetherweown.com";
   const rehearsal = "https://two-web-kit-cutover-proof-1-1.team.workers.dev";
-  expect(kitCrossplayFamily(rehearsal, "false").flag).toBe("false");
-  expect(kitCrossplayFamily(apex, "false").flag).toBe("false");
-  expect(kitCrossplayFamily(apex, "true").flag).toBe("true");
-  expect(kitCrossplayFamily(STAGING_APP_URL, "false").flag).toBe("true");
+  expect(kitPublicToolsFamily(rehearsal, "false").flag).toBe("false");
+  expect(kitPublicToolsFamily(apex, "false").flag).toBe("false");
+  expect(kitPublicToolsFamily(apex, "true").flag).toBe("true");
+  expect(kitPublicToolsFamily(STAGING_APP_URL, "false").flag).toBe("true");
+  expect(kitPublicToolsFamily(apex, "true").routes).toContainEqual({
+    method: "GET",
+    path: "/tools/timezone-planner",
+    enabled: true,
+    reads: "public",
+  });
 });
 // Explicit Kit-owned view of the archive page for tests: the shipped manifest
 // now assigns it to Kit, but these cases pass an override so they pin the

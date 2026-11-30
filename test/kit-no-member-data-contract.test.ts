@@ -374,6 +374,7 @@ type BundleLoads = {
   rulesLoad: AnyLoad;
   privacyLoad: AnyLoad;
   crossplayLoad: AnyLoad;
+  plannerLoad: AnyLoad;
   hotzonesLoad: AnyLoad;
   signalLoad: AnyLoad;
   resetHomeGuestCache: () => void;
@@ -453,6 +454,7 @@ beforeAll(async () => {
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
         `export { load as privacyLoad } from ${JSON.stringify(route("web/src/routes/privacy/+page.server.ts"))};`,
         `export { load as crossplayLoad } from ${JSON.stringify(route("web/src/routes/tools/crossplay-checker/+page.server.ts"))};`,
+        `export { load as plannerLoad } from ${JSON.stringify(route("web/src/routes/tools/timezone-planner/+page.server.ts"))};`,
         `export { load as hotzonesLoad } from ${JSON.stringify(route("web/src/routes/hotzones/+page.server.ts"))};`,
         `export { load as signalLoad } from ${JSON.stringify(route("web/src/routes/hotzones/[signal]/+page.server.ts"))};`,
         `export { __resetHomeGuestCacheForTests as resetHomeGuestCache } from ${JSON.stringify(route("src/home-cache.ts"))};`,
@@ -983,6 +985,20 @@ describe("Kit static-leaf anonymous payloads", () => {
     const data = await loads.privacyLoad({ setHeaders: () => {} });
     expect(serializePayload(data)).toContain("next.example.test");
     assertNoMemberBytes(serializePayload(data), "GET /privacy");
+  });
+
+  it("GET /tools/timezone-planner omits identity locals and rejected regions", async () => {
+    const url = new URL("/tools/timezone-planner", "https://next.example.test");
+    url.searchParams.set("region", PROBE_EMAIL);
+    const payload = serializePayload(
+      await loads.plannerLoad({
+        url,
+        locals: { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } },
+        setHeaders: vi.fn(),
+      }),
+    );
+    expect(payload).toContain("data-timezone-planner");
+    assertNoMemberBytes(payload, `GET ${url.pathname}`);
   });
 
   it("GET /tools/crossplay-checker omits identity locals and unmatched search text", async () => {
