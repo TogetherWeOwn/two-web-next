@@ -215,7 +215,9 @@ existing Hono guard serves unowned admin paths.
 `POST /admin/featured/:id/delete` and `POST /admin/featured/:id/unpublish`
 follow `KIT_ROUTE_ADMIN`, including the Ember requirement on production
 cutover origins. Clearing Admin ownership returns both POSTs to Hono. The
-shared actions require moderator admission, cap the body at 4 KiB before the
+Kit hook invokes the shared handlers directly for both the browser's default
+form action and direct POST submissions. The shared actions require moderator
+admission, cap the body at 4 KiB before the
 admin-write throttle, validate canonical record IDs and redirect to the list
 with 303 on success. A committed change writes one audit receipt and retires
 the guest homepage cache. A repeated withdrawal redirects to the list. A

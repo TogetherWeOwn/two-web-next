@@ -96,7 +96,9 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
       const hitsBeforeDelete = await throttleHits();
       const deleted = await visit(target, path, 303, {
         ...admitted,
-        body: new URLSearchParams({ pad: "x".repeat(4092) }),
+        // The installed admin journey also submits the browser's default form.
+        headers: { ...admitted.headers, "content-type": "application/json" },
+        body: JSON.stringify({ pad: "x".repeat(4086) }),
       });
       assert.equal(deleted.headers.get("location"), list);
       assert.equal(deleted.headers.getSetCookie().length, 0);
@@ -142,6 +144,6 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
     }
   }
   console.log(
-    "PASS installed Worker featured delete admission, transaction audit, and Hono fallback",
+    "PASS installed Worker featured delete admission, direct submission, transaction audit, and Hono fallback",
   );
 }

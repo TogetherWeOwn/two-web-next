@@ -20,6 +20,15 @@ export function isKitAdminRsvpForm(path: string | undefined): boolean {
   return rsvpFormPaths.some(([pattern]) => pattern === path);
 }
 
+const featuredActionForms = (["delete", "unpublish"] as const).map((action) => ({
+  action,
+  path: `/admin/featured/:id/${action}`,
+}));
+
+export function kitFeaturedAction(path: string | undefined) {
+  return featuredActionForms.find((form) => form.path === path);
+}
+
 const formPaths = [
   ["/admin/events", "/admin/events"],
   ["/admin/featured", "/admin/featured"],
@@ -30,8 +39,7 @@ const formPaths = [
   ...["publish", "cancel"].map(
     (action) => [`/admin/events/:key/${action}`, "/admin/[...action]"] as const,
   ),
-  ["/admin/featured/:id/delete", "/admin/[...action]"],
-  ["/admin/featured/:id/unpublish", "/admin/[...action]"],
+  ...featuredActionForms.map(({ path }) => [path, "/admin/[...action]"] as const),
 ] as const;
 
 export function adminFormPath(path: string, routeId?: string | null): string | undefined {

@@ -153,9 +153,9 @@ describe("featured write surface (DB-free source allowlist)", () => {
     ]);
   });
 
-  it("deleteFeatured is defined once and called only from the admin delete route", () => {
+  it("deleteFeatured is defined once and called only from the shared admin action", () => {
     expect(filesMatching(/deleteFeatured\(/)).toEqual([
-      "src/admin/routes.tsx",
+      "src/admin/featured-actions.ts",
       "src/admin/store-featured.ts",
     ]);
   });
