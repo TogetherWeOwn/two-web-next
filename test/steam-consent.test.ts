@@ -1,12 +1,45 @@
 import { describe, expect, it, vi } from "vitest";
 import { POLICY_VERSION } from "../src/privacy";
 import { dispatchHookRequest } from "../src/route-ownership";
-import { handleSteamRequest } from "../src/steam/handler";
+import { handleSteamRequest, readSteamNotice } from "../src/steam/handler";
 import { KIT_STEAM_ROUTES, STEAM_LOGIN_PATH, steamLinkingOrigin } from "../src/steam/routes";
 import { origin, steamId } from "./helpers/steam-assertion";
 import { env, memberId, post, setup, startRequest } from "./helpers/steam-handler-fixture";
 
 describe("Steam route and consent guardrails", () => {
+  it("refuses speculative links and missing signing configuration before reading the session", async () => {
+    const f = setup();
+    for (const request of [
+      startRequest({ "sec-fetch-site": "same-origin", "sec-purpose": "prefetch" }),
+      startRequest({}),
+    ]) {
+      expect((await handleSteamRequest("login", request, env, f.deps)).status).toBe(403);
+    }
+    const res = await handleSteamRequest(
+      "unlink",
+      post("unlink"),
+      { ...env, SESSION_SECRET: "" },
+      f.deps,
+    );
+    expect(res.status).toBe(503);
+    expect(f.principal).not.toHaveBeenCalled();
+    expect(f.store.unlink).not.toHaveBeenCalled();
+  });
+
+  it("ignores a forged outcome code or expiry in the owner profile notice", async () => {
+    const f = setup();
+    const result = await handleSteamRequest("unlink", post("unlink"), env, f.deps);
+    const url = new URL(result.headers.get("location")!, origin);
+    const read = (destination: URL) => readSteamNotice(destination, env.SESSION_SECRET, memberId);
+    expect(await read(url)).toMatch(/unlinked/);
+    for (const tampered of [
+      url.href.replace("unlinked.", "linked."),
+      url.href.replace(/\.\d{13}\./, `.${Date.now() + 30_000}.`),
+    ]) {
+      expect(await read(new URL(tampered))).toBeNull();
+    }
+  });
+
   it("rejects cross-site starts and writes, HEAD starts, guest and outsider requests before provider work", async () => {
     const f = setup();
     const crossSite = startRequest({ "sec-fetch-site": "cross-site" });

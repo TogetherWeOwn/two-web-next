@@ -186,6 +186,18 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
           [],
         );
         await capture("unlinked-result", panel);
+        await sql`insert into member_steam_links (member_id, steam_id64) values (${owner}, ${steamId})`;
+        await sql`update web_sessions set member = false where user_id = ${owner}`;
+        const formerMember = await context.request.post(steam + "/auth/steam/unlink", {
+          headers: { origin: steam },
+          maxRedirects: 0,
+        });
+        assert.equal(formerMember.status(), 303, "a signed-in former member can unlink");
+        await formerMember.dispose();
+        assert.deepEqual(
+          await sql`select member_id from member_steam_links where member_id = ${owner}`,
+          [],
+        );
       } finally {
         await context.close();
         await sql`delete from web_throttle_hits where bucket = ${`steam-sync-member:${owner}`}`;
