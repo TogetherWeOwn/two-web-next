@@ -72,6 +72,31 @@ describe("catalog route and affiliate boundaries", () => {
     for (const [url, config] of catalogFixtures.affiliateRefusals) {
       expect(affiliateProductUrl(url, config)).toBeNull();
     }
+    expect(
+      affiliateProductUrl(
+        "https://www.cheapshark.com/store/example-game",
+        catalogFixtures.humbleAffiliateConfig,
+      ),
+    ).toBeNull();
+  });
+
+  it("uses the approved Impact product landing page and a direct Steam URL", () => {
+    const config = catalogFixtures.humbleAffiliateConfig;
+    const product = "https://humblebundle.com/store/example-game";
+    const tracking = "https://humblebundle.sjv.io/c/10/20/30?prodsku=example";
+    const result = affiliateProductUrl(product, config, tracking);
+    const destination = new URL(result!);
+    expect(destination.origin).toBe("https://humblebundle.sjv.io");
+    expect(destination.searchParams.get("subId1")).toBe("two-store");
+    expect(destination.searchParams.get("u")).toBe(`${product}?utm_source=two`);
+    expect(affiliateProductUrl(product, config, `${tracking}&u=https://itad.link/deal`)).toBeNull();
+    expect(
+      affiliateProductUrl("https://store.steampowered.com/app/123?redirect=bad", {
+        ...config,
+        storeKey: "steam",
+        network: "steam",
+      }),
+    ).toBe("https://store.steampowered.com/app/123?utm_source=two");
   });
 
   it("serves mapped Steam offers and excludes other stores and unexpected cover hosts", async () => {
@@ -94,7 +119,7 @@ describe("catalog route and affiliate boundaries", () => {
     const rows = await loadCatalogDeals({ execute } as unknown as Db, steam.slug);
     expect(rows).toEqual([
       expect.objectContaining({
-        href: "https://store.steampowered.com/app/400/",
+        href: "https://store.steampowered.com/app/400/?utm_source=two",
         sponsored: false,
         coverUrl: null,
         historicalLow: "USD\u00a09.99",

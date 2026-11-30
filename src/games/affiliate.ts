@@ -1,36 +1,38 @@
 import type { storeAffiliateConfigs } from "../db/catalog-schema";
+import { utmParameters, validAffiliateTag, validUtmValue } from "./affiliate-options";
+import { humbleImpactUrl, merchantProductUrl } from "./deal-links";
+import { DEAL_STORES } from "./deal-prices";
 
 export type AffiliateConfig = Pick<
   typeof storeAffiliateConfigs.$inferSelect,
   "storeKey" | "network" | "enabled" | "affiliateTag" | "utmTemplate"
 >;
-
 export const HUMBLE_STORE_KEY = "humble-bundle";
-const humbleOrigins = new Set(["https://www.humblebundle.com", "https://humblebundle.com"]);
-const utmParameters = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"];
 
-export function affiliateProductUrl(productUrl: string, config: AffiliateConfig): string | null {
+export function affiliateProductUrl(
+  productUrl: string,
+  config: AffiliateConfig,
+  affiliateUrl?: string | null,
+): string | null {
   const { storeKey, network, enabled, affiliateTag, utmTemplate } = config;
-  if (!enabled || storeKey !== HUMBLE_STORE_KEY || network !== "humble") return null;
-  if (!affiliateTag || !/^[a-zA-Z0-9_-]{1,100}$/.test(affiliateTag)) return null;
-  if (productUrl.length > 2_048 || !URL.canParse(productUrl)) return null;
-  const source = new URL(productUrl);
-  // Rebuild approved product URLs without incoming query strings or fragments.
-  if (
-    !humbleOrigins.has(source.origin) ||
-    source.username ||
-    source.password ||
-    !/^\/store\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/.test(source.pathname)
-  )
+  const store = DEAL_STORES.find((key) => key === storeKey);
+  if (!enabled || !store || network !== (store === HUMBLE_STORE_KEY ? "humble" : store))
     return null;
-
-  const url = new URL(source.pathname, source.origin);
-  url.searchParams.set("partner", affiliateTag);
+  const url = merchantProductUrl(store, productUrl);
+  if (!url) return null;
+  // Existing Humble rows can use the merchant's direct partner link.
+  if (store === HUMBLE_STORE_KEY && !affiliateUrl) {
+    if (!validAffiliateTag(affiliateTag)) return null;
+    url.searchParams.set("partner", affiliateTag);
+  }
   for (const key of utmParameters) {
     const value = utmTemplate?.[key];
-    if (typeof value === "string" && /^[a-zA-Z0-9._ -]{1,100}$/.test(value)) {
-      url.searchParams.set(key, value);
-    }
+    if (validUtmValue(value)) url.searchParams.set(key, value);
   }
-  return url.href;
+  if (store !== HUMBLE_STORE_KEY || !affiliateUrl) return url.href;
+  const impact = humbleImpactUrl(affiliateUrl, productUrl);
+  if (!impact) return null;
+  impact.searchParams.set("u", url.href);
+  if (validAffiliateTag(affiliateTag)) impact.searchParams.set("subId1", affiliateTag);
+  return impact.href;
 }

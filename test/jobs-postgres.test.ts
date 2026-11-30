@@ -63,11 +63,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await sql`with steam_game as (
       insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
       values (9000009, 'earlier-steam', true, 'A Steam Game', now(), now() + interval '24 hours') returning igdb_id
-    ) insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
-      select igdb_id, 'steam', n::text, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour'
+    ) insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
+      select igdb_id, 'steam', n::text, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
       from steam_game cross join generate_series(1, 100) as offers(n)`;
     expect(await loadCatalogDeals(fixture!.db, "catalog-deal")).toEqual([]);
     await sql`update store_affiliate_configs set affiliate_tag = 'fixture' where store_key = 'humble-bundle'`;
+    await sql`update game_deals set is_discounted = true where id = ${deal!.id}`;
     const hubOffers = await loadCatalogDeals(fixture!.db);
     expect(hubOffers).toHaveLength(100);
     expect(hubOffers).toContainEqual(
@@ -80,6 +81,20 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(hubOffers).toContainEqual(
       expect.objectContaining({ href: "https://store.steampowered.com/app/1", sponsored: false }),
     );
+
+    await sql`update game_deals set is_discounted = false where igdb_id in (9000004, 9000009)`;
+    expect(await loadCatalogDeals(fixture!.db)).toEqual([]);
+    expect(await loadCatalogDeals(fixture!.db, "earlier-steam")).toHaveLength(100);
+
+    await sql`update store_affiliate_configs set affiliate_tag = null where store_key = 'humble-bundle'`;
+    await sql`update game_deals set is_discounted = true,
+      affiliate_url = 'https://humblebundle.sjv.io/c/10/20/30?prodsku=catalog-deal'
+      where id = ${deal!.id}`;
+    const [tracked] = await loadCatalogDeals(fixture!.db);
+    expect(tracked?.sponsored).toBe(true);
+    const link = new URL(tracked!.href);
+    expect(link.origin).toBe("https://humblebundle.sjv.io");
+    expect(link.searchParams.get("u")).toBe("https://www.humblebundle.com/store/catalog-deal");
   });
 
   it("records a store's accepted prices once and carries its low across SKUs", async () => {
