@@ -172,6 +172,13 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
           [],
         );
         await capture("opted-out", panel);
+        await consent.check();
+        await save.click();
+        const limited = await context.request.post(steam + "/auth/steam/sync", {
+          headers: { origin: steam },
+        });
+        assert.equal(limited.status(), 429, "changing consent keeps the per-member sync limit");
+        await limited.dispose();
         await panel.getByRole("button", { name: "Unlink Steam" }).click();
         assert.match(await notice.textContent(), /unlinked/);
         assert.deepEqual(
@@ -181,6 +188,7 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         await capture("unlinked-result", panel);
       } finally {
         await context.close();
+        await sql`delete from web_throttle_hits where bucket = ${`steam-sync-member:${owner}`}`;
       }
     }
     console.log("PASS Steam link, consent, import, opt-out, unlink and flag-off browser states");
