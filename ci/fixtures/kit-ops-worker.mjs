@@ -614,7 +614,8 @@ async function verifyVoice({ send, pair, stream, unread, ip }) {
     });
   }
   const invalidRevision = await post(session, 404, {
-    body: unread,
+    body: () => JSON.stringify(sessionInput),
+    headers,
     bindings: { ...bindings, CF_VERSION_METADATA: { id: "invalid", tag: sha } },
   });
   assert.deepEqual(JSON.parse(invalidRevision), notFound);
