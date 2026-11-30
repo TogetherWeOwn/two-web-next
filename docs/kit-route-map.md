@@ -110,6 +110,8 @@ Other manifest page entries include disabled admin, profile and event-detail
 reads. The Admin dispatcher gates ownership for moderator pages and legacy
 bookmarks separately from the default manifest. Exact static entries take
 precedence over parameter patterns, and HEAD follows GET.
+`STEAM_LINKING_ENABLED=true` selects Kit for GET and HEAD `/profile` on the
+configured origin through a separate dispatch decision.
 
 In particular, `GET /events` is enabled in the shipped manifest while the
 separately registered `POST /events` has no matching POST ownership entry and

@@ -4,6 +4,10 @@ import { parse } from "hono/utils/cookie";
 import { JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "../../../../src/return-journey";
 import type { PageServerLoad } from "./$types";
 import { kitProfileDeps, resolveKitProfile } from "../../../../src/profiles/kit";
+import { dbFor } from "../../../../src/admin/db";
+import { readSteamNotice } from "../../../../src/steam/handler";
+import { steamLinkingOrigin } from "../../../../src/steam/routes";
+import { steamStore } from "../../../../src/steam/store";
 
 // Server-rendered only: the Hono page ships no Svelte hydration bundle (its
 // interactivity is the existing /islands/*.js), so the Kit page carries none
@@ -44,6 +48,16 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
   if (outcome.kind === "forbidden") error(403, "Forbidden");
   if (outcome.kind === "notFound") error(404, "Not found");
   setHeaders({ "cache-control": "private, no-store" });
+  let steam;
+  if (outcome.isOwner && steamLinkingOrigin(env) === url.origin) {
+    const db = await dbFor({ env });
+    if (!db) error(503, "Member data is temporarily unavailable.");
+    steam = {
+      link: await steamStore(db).profile(outcome.member.id),
+      canSync: Boolean(env.STEAM_WEB_API_KEY),
+      notice: await readSteamNotice(url, env.SESSION_SECRET, outcome.member.id),
+    };
+  }
   return {
     member: outcome.member,
     stats: outcome.stats,
@@ -52,5 +66,6 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
     appUrl: env.APP_URL,
     joinResult: outcome.joinResult,
     sharedGames: outcome.sharedGames,
+    steam,
   };
 };
