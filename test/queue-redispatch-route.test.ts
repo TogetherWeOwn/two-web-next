@@ -235,6 +235,36 @@ describe("staging one-row guarded re-dispatch admission", () => {
     }
   });
 
+  it("rejects requests outside the literal Kit POST before the moderator or write guards", async () => {
+    const store = createMemorySessionStore();
+    const bearer = await cookie(store);
+    const get = vi.spyOn(store, "get");
+    const loadCandidate = vi.fn();
+    const bindings = {
+      ...env,
+      SESSION_STORE: store,
+      THROTTLE_STORE: throttleStore,
+      REDISPATCH_DEPS: { loadCandidate },
+    };
+    for (const [method, suffix] of [
+      ["GET", "7/redispatch"],
+      ["POST", "%37/redispatch"],
+      ["POST", "7/extra/redispatch"],
+      ["POST", "7/redispatch/"],
+    ]) {
+      const input = new Request(`${STAGING_APP_URL}/admin/queue/failed/${suffix}`, {
+        method,
+        headers: { cookie: bearer, origin: STAGING_APP_URL },
+      });
+      const response = await fetchKitQueueRedispatch(input, bindings, "0123456789abcdef");
+      expect(response.status).toBe(404);
+    }
+    expect(get).not.toHaveBeenCalled();
+    expect(throttleStore).not.toHaveBeenCalled();
+    expect(loadCandidate).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
   it.each([undefined, "false", "1", "TRUE", "true "])(
     "flag %s is off before any session/source/audit read",
     async (flag) => {

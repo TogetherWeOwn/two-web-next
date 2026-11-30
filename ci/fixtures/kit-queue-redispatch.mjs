@@ -115,6 +115,7 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       assert.equal(response.headers.get("x-two-renderer"), owned ? "kit" : null, label);
       assert.match(response.headers.get("cache-control") ?? "", /\bno-store\b/, label);
       assert.ok(response.headers.get("x-request-id"), label);
+      assert.equal(response.headers.get("set-cookie"), null, label);
       const outbox = JSON.parse(response.headers.get("x-fixture-outbox"));
       assert.equal(outbox.length, dispatched ? 1 : 0, label);
       return { response, body: data === null ? null : JSON.parse(data), outbox };
@@ -137,6 +138,11 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
     const receipts = () => sql`select log_name, description, subject_type, subject_id,
       causer_type, causer_id, event, properties from activity_log
       where causer_id = ${operatorId} order by id`;
+    const throttleHits = async () => {
+      const [row] =
+        await sql`select count(*)::int as hits from web_throttle_hits where bucket = ${bucket}`;
+      return row.hits;
+    };
     const pathFor = (id) => `/admin/queue/failed/${id}/redispatch`;
 
     for (const owner of ["hono", "kit"]) {
@@ -167,13 +173,16 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       await refuse(413, { body: "x".repeat(4097) }, "reason", "payload_too_large");
       await refuse(422, {}, "error", "invalid_failure_id", pathFor(`0${dead.id}`));
       await refuse(422, {}, "error", "invalid_failure_id", `${path}?eventKey=override`);
+      assert.equal(await throttleHits(), 0, `${owner} early refusals spend no throttle hits`);
       await refuse(404, {}, "error", "failure_not_found", pathFor("9007199254740991"));
 
-      await sql`insert into web_throttle_hits (bucket)
-        select ${bucket} from generate_series(1, 30)`;
+      assert.equal(await throttleHits(), 1, `${owner} admitted lookup spends one throttle hit`);
+      await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 29)`;
       await refuse(429, {}, "reason", "rate_limited");
       await refuse(403, { cookie: moderator }, "error", "operator_required");
       await refuse(413, { body: "x".repeat(4097) }, "reason", "payload_too_large");
+      await refuse(422, {}, "error", "invalid_failure_id", `${path}?eventKey=override`);
+      assert.equal(await throttleHits(), 30, `${owner} denied requests keep an exhausted bucket`);
       await sql`delete from web_throttle_hits where bucket = ${bucket}`;
 
       // Force the append to fail on the disposable DB while the source is
@@ -195,6 +204,7 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
 
       if (owner === "kit") {
         await refuse(404, { disabled: true }, "error", "redispatch_disabled", path, "unset");
+        await refuse(403, { cookie: moderator }, "error", "operator_required", path, "unset");
         await refuse(404, {}, "error", "redispatch_disabled", path, "wrong-stage");
         const get = await visit(owner, path, 405, { method: "GET", owned: false });
         assert.equal(get.response.headers.get("allow"), "POST");
@@ -204,6 +214,20 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
           "error",
           "redispatch_disabled",
           path.replace("/failed/", "/%66ailed/"),
+        );
+        await refuse(
+          404,
+          { disabled: true, owned: false },
+          "error",
+          "redispatch_disabled",
+          pathFor(String(dead.id).replace(/^\d/, (digit) => `%3${digit}`)),
+        );
+        await refuse(
+          404,
+          { disabled: true, owned: false },
+          "error",
+          "redispatch_disabled",
+          pathFor(`${dead.id}/extra`),
         );
         await refuse(
           404,
@@ -240,7 +264,7 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       assert.deepEqual(await locks(), before.locks);
 
       const result = await visit(owner, path, 200, {
-        body: JSON.stringify({ eventKey: "body-cannot-select-the-source" }),
+        body: JSON.stringify({ eventKey: "body-cannot-select-the-source" }).padEnd(4096),
         dispatched: true,
       });
       assert.equal(new Date(result.body.observedAt).toISOString(), result.body.observedAt);
@@ -311,6 +335,7 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       assert.deepEqual(storedSource, source);
       assert.deepEqual(storedDead, dead);
       assert.deepEqual(storedRefusal, missingSource);
+      await sql`delete from web_throttle_hits where bucket = ${bucket}`;
       console.log(
         `PASS installed Worker queue redispatch ${owner} ownership, zero denied sends, one audited stub intent`,
       );

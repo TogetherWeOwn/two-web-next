@@ -8,9 +8,11 @@ export { BODY_LIMIT_BYTES, type BodyClass };
 
 const LIMITED = Symbol("body-limited");
 
-export function requestBodyLimit(kind: BodyClass): MiddlewareHandler<{ Bindings: Env }> {
+export function requestBodyLimit<E extends { Bindings: Env } = { Bindings: Env }>(
+  kind: BodyClass,
+): MiddlewareHandler<E> {
   const maxSize = BODY_LIMIT_BYTES[kind];
-  const middleware: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+  const middleware: MiddlewareHandler<E> = async (c, next) => {
     const length = c.req.header("content-length");
     if (length !== undefined && Number(length) > maxSize) {
       // Request-owned cancellation must never hold the already-decided

@@ -319,9 +319,8 @@ function refusedFeaturedSave(
   );
 }
 
-// Both owners install this chain after staging and moderator admission. The
-// cap and I/O-free refusals precede the shared admin-write throttle.
-export const queueRedispatchAction = [
+// The Hono fallback runs the cap and I/O-free refusals before the throttle.
+const queueRedispatchAction = [
   requestBodyLimit("action"),
   queueRedispatchPreThrottleRefusal,
   throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),

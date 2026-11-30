@@ -227,8 +227,9 @@ selector segment. Clearing the flag returns the POST to Hono. Each owner
 requires the existing queue operational flag, an explicit same-origin
 header and the configured moderator operator. Both use the same 4 KiB
 action cap, admin-write throttle, one-row source reconciliation and
-audit-before-dispatch contract. The installed Worker fixture checks both
-owners with disposable Postgres and a stub queue.
+audit-before-dispatch contract. The Kit endpoint calls the shared guards and
+redispatch handler directly. The installed Worker fixture checks both owners
+with disposable Postgres, synthetic moderator sessions and a stub queue.
 
 `KIT_ROUTE_ADMIN=true` selects Kit for literal GET and HEAD on the legacy
 event bookmarks `/admin/events/create` and `/admin/events/:key/edit` on

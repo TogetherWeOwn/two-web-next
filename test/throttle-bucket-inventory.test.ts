@@ -325,7 +325,10 @@ describe("throttle bucket inventory", () => {
       "logout",
       "qa-login",
     ]);
-    expect(found.get("admin-write")).toEqual(["src/admin/kit-reconciliation-write.ts"]);
+    expect(found.get("admin-write")).toEqual([
+      "src/admin/kit-queue-redispatch.ts",
+      "src/admin/kit-reconciliation-write.ts",
+    ]);
     expect(found.get("login-redirect")).toEqual(["src/auth/discord-login.ts"]);
     expect(found.get("login-callback")).toEqual(["src/auth/routes.ts"]);
     expect(found.get("login-recover")).toEqual(["src/write-recovery.tsx"]);
