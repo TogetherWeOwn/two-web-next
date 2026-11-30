@@ -359,6 +359,45 @@ describe("homepage Discord rendering", () => {
     expect(html).not.toContain("(UTC)");
   });
 
+  it("reads past timezones on a separate client during the canonical transaction", async () => {
+    vi.useFakeTimers();
+    const canonicalDb = fixture().db;
+    const pastDb = fixture([
+      canonical(99, {
+        startsAt: new Date(NOW.getTime() - 7200_000),
+        endsAt: new Date(NOW.getTime() - 3600_000),
+        timezone: "Europe/London",
+      }),
+    ]).db;
+    let releaseTransaction!: () => void;
+    const heldTransaction = new Promise<void>((resolve) => {
+      releaseTransaction = resolve;
+    });
+    const runTransaction = canonicalDb.transaction.bind(canonicalDb);
+    const transaction = vi.spyOn(canonicalDb, "transaction").mockImplementation(async (run) => {
+      await heldTransaction;
+      return runTransaction(run);
+    });
+    const readPast = vi.spyOn(pastDb, "select");
+    const openDb = vi.fn().mockResolvedValueOnce(canonicalDb).mockResolvedValueOnce(pastDb);
+    const pending = loadHomeUpcomingMerged(
+      openDb,
+      () => ({ upcoming: async () => [transient("d1", 5)], lastReadFailed: () => false }),
+      NOW,
+    );
+
+    await vi.advanceTimersByTimeAsync(0);
+    const transactionsStarted = transaction.mock.calls.length;
+    const pastReadsStarted = readPast.mock.calls.length;
+    releaseTransaction();
+    const merged = await pending;
+    expect(transactionsStarted).toBe(1);
+    expect(pastReadsStarted).toBe(1);
+    expect(merged.items).toEqual([
+      expect.objectContaining({ source: "discord", timezone: "Europe/London" }),
+    ]);
+  });
+
   it("loader returns unavailable on DB outage without leaking driver text", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const merged = await loadHomeUpcomingMerged(

@@ -1,6 +1,5 @@
-// Homepage DB-client regression: the upcoming and featured reads must not
-// share one max:1 web-DB client. Each gets its own dbFor(c) client so the two
-// transactions run on parallel connections like pre-#856.
+// Homepage DB-client regression: the upcoming, featured, and past-timezone
+// reads use separate max:1 web-DB clients so their transactions can overlap.
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -109,24 +108,22 @@ afterEach(() => {
 });
 
 describe("homepage db clients", () => {
-  it("gives the upcoming and featured reads distinct web-DB clients", async () => {
+  it("gives the three homepage reads distinct web-DB clients on a cache miss", async () => {
     const f = fixture();
     __resetHomeGuestCacheForTests();
     const spy = vi.spyOn(adminDb, "dbFor");
     const response = await app.request("/", {}, f.env);
     expect(response.status).toBe(200);
     await response.text();
-    // One client per homepage read: upcoming + featured open in parallel like
-    // pre-#856, never one shared max:1 client serializing both transactions.
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(3);
     const clients = await Promise.all(spy.mock.results.map((result) => result.value));
-    expect(clients).toHaveLength(2);
-    expect(clients[0]).not.toBe(clients[1]);
+    expect(clients).not.toContain(null);
+    expect(new Set(clients).size).toBe(3);
 
     const warmResponse = await app.request("/", {}, f.env);
     expect(warmResponse.status).toBe(200);
     await warmResponse.text();
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 
   it("opens the upcoming and featured DB clients before either read resolves", async () => {

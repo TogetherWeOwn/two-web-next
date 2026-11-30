@@ -561,7 +561,12 @@ export async function loadHomeUpcomingMerged(
     // Canonical, past-zone and Discord reads start together: a slow Discord
     // refresh must never hold the canonical rows past the deadline.
     const canonicalPromise = listHomeUpcoming(db, now);
-    const pastZonesPromise = listHomePastTimezones(db, now).catch(() => [] as string[]);
+    // The canonical transaction reserves its single connection. Give the
+    // optional past-zone read its own client so it can run alongside it.
+    const pastZonesPromise = Promise.resolve()
+      .then(openDb)
+      .then((pastDb) => (pastDb ? listHomePastTimezones(pastDb, now) : []))
+      .catch(() => []);
     let discordTimer: ReturnType<typeof setTimeout> | undefined;
     const discordTimeout = new Promise<null>((resolve) => {
       discordTimer = setTimeout(() => resolve(null), HOME_DISCORD_TIMEOUT_MS);
