@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { fetchKitAdminForm } from "../src/admin/kit-form-fetch";
+import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import { STAGING_APP_URL } from "../src/qa";
 import { type HookDispatchDeps, dispatchHookRequest } from "../src/route-ownership";
 import { env as baseEnv, MODERATOR } from "./helpers/member-data";
@@ -28,6 +29,7 @@ it.each([
   { name: "encoded ID", routePath: "/admin/featured/%34%32/delete" },
   { name: "trailing slash", routePath: path + "/" },
   { name: "Kit data request", isDataRequest: true },
+  { name: "sibling create", routePath: "/admin/featured", routeId: "/admin/featured", owned: true },
   {
     name: "sibling update",
     routePath: "/admin/featured/42",
@@ -90,9 +92,20 @@ it.each([
   }
 });
 
-it.each(["delete", "unpublish"])("keeps both Kit submission paths for %s", async (action) => {
-  const env = { ...baseEnv, APP_URL: loopback, KIT_ROUTE_ADMIN: "true" };
-  const url = `${loopback}/admin/featured/42/${action}`;
+it.each([
+  ["/admin/featured", "/admin/featured", "featured"],
+  ["/admin/featured/42", "/admin/featured/[id]", "featured"],
+  ["/admin/featured/42/delete", actionRoute, "action"],
+  ["/admin/featured/42/unpublish", actionRoute, "action"],
+] as const)("keeps both Kit submission paths for %s", async (path, routeId, bodyClass) => {
+  const throttleStore = vi.fn(async () => null);
+  const env = {
+    ...baseEnv,
+    APP_URL: loopback,
+    KIT_ROUTE_ADMIN: "true",
+    THROTTLE_STORE: throttleStore,
+  };
+  const url = loopback + path;
   const requestId = "0123456789abcdef";
   const actor = { id: MODERATOR.userId, username: MODERATOR.username };
   const form = (body: BodyInit, query = "") =>
@@ -126,13 +139,23 @@ it.each(["delete", "unpublish"])("keeps both Kit submission paths for %s", async
       expiredWrite: null,
     }),
   };
+  const oversized = form(new URLSearchParams({ pad: "x".repeat(BODY_LIMIT_BYTES[bodyClass]) }));
+  const capped = await dispatchHookRequest(
+    { request: oversized, url: new URL(url), route: { id: routeId }, locals: {} },
+    deps,
+  );
+  expect(capped.status).toBe(413);
+  expect(throttleStore).not.toHaveBeenCalled();
+  resolve.mockClear();
+  completeForm.mockClear();
+
   for (const request of [
     form(new URLSearchParams()),
     form(new Blob(["{}"], { type: "application/json" })),
     form(new URLSearchParams(), "?/unsupported"),
   ]) {
     const response = await dispatchHookRequest(
-      { request, url: new URL(request.url), route: { id: actionRoute }, locals: {} },
+      { request, url: new URL(request.url), route: { id: routeId }, locals: {} },
       deps,
     );
     expect(response.status).toBe(503);
@@ -143,5 +166,6 @@ it.each(["delete", "unpublish"])("keeps both Kit submission paths for %s", async
   }
   expect(resolve).toHaveBeenCalledOnce();
   expect(completeForm).toHaveBeenCalledOnce();
+  expect(throttleStore).toHaveBeenCalledTimes(3);
   expect(honoFetch).not.toHaveBeenCalled();
 });

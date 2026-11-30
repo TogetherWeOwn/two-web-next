@@ -20,26 +20,29 @@ export function isKitAdminRsvpForm(path: string | undefined): boolean {
   return rsvpFormPaths.some(([pattern]) => pattern === path);
 }
 
-const featuredActionForms = (["delete", "unpublish"] as const).map((action) => ({
-  action,
-  path: `/admin/featured/:id/${action}`,
-}));
+const featuredForms = [
+  { action: "create", path: "/admin/featured", routeId: "/admin/featured" },
+  { action: "update", path: "/admin/featured/:id", routeId: "/admin/featured/[id]" },
+  ...(["delete", "unpublish"] as const).map((action) => ({
+    action,
+    path: `/admin/featured/:id/${action}`,
+    routeId: "/admin/[...action]",
+  })),
+] as const;
 
 export function kitFeaturedAction(path: string | undefined) {
-  return featuredActionForms.find((form) => form.path === path);
+  return featuredForms.find((form) => form.path === path);
 }
 
 const formPaths = [
   ["/admin/events", "/admin/events"],
-  ["/admin/featured", "/admin/featured"],
   ["/admin/events/:key", "/admin/events/[key]"],
-  ["/admin/featured/:id", "/admin/featured/[id]"],
   ...rsvpFormPaths,
   ["/admin/events/:key/duplicate", "/admin/[...action]"],
   ...["publish", "cancel"].map(
     (action) => [`/admin/events/:key/${action}`, "/admin/[...action]"] as const,
   ),
-  ...featuredActionForms.map(({ path }) => [path, "/admin/[...action]"] as const),
+  ...featuredForms.map(({ path, routeId }) => [path, routeId] as const),
 ] as const;
 
 export function adminFormPath(path: string, routeId?: string | null): string | undefined {

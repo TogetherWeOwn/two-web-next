@@ -29,9 +29,8 @@ function sortHeader(query: FeaturedListQuery, sort: FeaturedListQuery["sort"], l
 // src/admin/kit-featured.ts); an uncaught load rejection would render
 // SvelteKit's 500 error page instead. Authorization stays in the layout
 // guard; the hook's member-read boundary owns classification and the audit.
-// New/edit links stay on the existing /admin/featured/* paths, which Hono
-// serves until the form slice migrates, so every link works during mixed
-// mode. No new queries: the list read is the shared store helper.
+// The new/edit links and default create action keep the same paths in
+// either ownership mode.
 export const load: PageServerLoad = async ({ parent, setHeaders, url }) => {
   // Layout and page loads can run concurrently; authorize before acquiring the database.
   await parent();

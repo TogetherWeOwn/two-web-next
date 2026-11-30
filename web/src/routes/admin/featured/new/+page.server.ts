@@ -13,10 +13,8 @@ import type { PageServerLoad } from "./$types";
 // else to fail. Exactly one setHeaders call on the success path: SvelteKit
 // throws `header_already_set` on a double-set.
 //
-// POST /admin/featured stays Hono-owned: the manifest lists only this GET,
-// so the ported form keeps submitting to the unchanged Hono create handler
-// (parseFeaturedForm + createFeatured, 422 re-render / 303 redirect) during
-// mixed mode.
+// The form posts to /admin/featured. The list route's default action invokes
+// the shared create controller when Kit owns the request.
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, setHeaders }) => {

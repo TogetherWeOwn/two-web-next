@@ -67,6 +67,8 @@ import {
 import { badRequest } from "../errors";
 import { errorPage, writeUnavailable } from "./error-pages";
 import { submitFeaturedAction } from "./featured-actions";
+import { submitFeaturedCreate, submitFeaturedUpdate } from "./featured-write";
+import { formError, parsedForm } from "./form";
 import { EVENT_PAGE_SIZE, parseEventListQuery } from "./event-list";
 import { eventEditUrl } from "./event-edit-url";
 import { eventKeyAllowed } from "../events/keys";
@@ -92,7 +94,6 @@ import {
   type EventRow,
   type FeaturedEditRow,
   createEvent,
-  createFeatured,
   duplicateEvent,
   getEvent,
   getFeatured,
@@ -102,7 +103,6 @@ import {
   setRsvpOpen,
   transitionEvent,
   updateEvent,
-  updateFeatured,
 } from "./store";
 import { topZeroResultSearches } from "../events/search-log";
 import { JOIN_OUTCOMES } from "../join/service";
@@ -116,7 +116,6 @@ import { parseRecurrenceForm } from "./recurrence";
 import {
   isKnownTimezone,
   parseHumanEventForm,
-  parseFeaturedForm,
   utcToWall,
   ValidationError,
   wallToUtc,
@@ -144,24 +143,6 @@ type Vars = QueuePreviewVars;
 
 const SESSION_GUEST_REDIRECT = "/auth/discord";
 
-function formData(body: Record<string, string | File>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(body)) {
-    if (typeof v === "string") out[k] = v;
-  }
-  return out;
-}
-
-// A malformed multipart body rejects the parse: answer 400 instead of throwing
-// into the alerting 500 path. Null means the caller must refuse the write.
-async function parsedForm(c: Context<Vars>): Promise<Record<string, unknown> | null> {
-  try {
-    return formData(await c.req.parseBody());
-  } catch {
-    return null;
-  }
-}
-
 function declareAccess(c: Context<Vars>, decl: AccessDecl): void {
   c.set("access", decl);
 }
@@ -178,20 +159,6 @@ function adminUnavailable(c: Context<Vars>) {
 
 function eventNotFound(c: Context<Vars>) {
   return errorPage(c, 404, "Event not found");
-}
-
-/** Validation errors re-render the form (422). */
-function formError(
-  c: Context<Vars>,
-  err: ValidationError,
-  render: (
-    errors: Record<string, string>,
-    values: Record<string, unknown>,
-  ) => Response | Promise<Response>,
-  values: Record<string, unknown>,
-): Response | Promise<Response> {
-  c.status(422);
-  return render(err.fields, values);
 }
 
 // A carrier-less reparse of a refused draft loses two things the saved
@@ -258,33 +225,6 @@ function refusedEventSave(
       values={values}
       errors={errors}
       rosterHiddenNotice
-      saveRefused={status === 409 ? "stale" : "unverified"}
-    />,
-  );
-}
-
-function refusedFeaturedSave(
-  c: Context<Vars>,
-  row: FeaturedEditRow,
-  values: Record<string, unknown>,
-  status: 400 | 409,
-) {
-  let errors: Record<string, string> = {};
-  try {
-    parseFeaturedForm(values, c.env.FEATURED_IMAGE_HOSTS);
-  } catch (err) {
-    if (!(err instanceof ValidationError)) throw err;
-    errors = err.fields;
-  }
-  c.status(status);
-  return c.html(
-    <FeaturedFormPage
-      appUrl={c.env.APP_URL}
-      imageHosts={c.env.FEATURED_IMAGE_HOSTS}
-      mode="edit"
-      row={row}
-      values={values}
-      errors={errors}
       saveRefused={status === 409 ? "stale" : "unverified"}
     />,
   );
@@ -829,37 +769,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     // Cap first: refuse an oversized editorial body before spending admin-write throttle.
     requestBodyLimit("featured"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    async (c) => {
-      const db = await dbOr503(c);
-      if (!db) return writeUnavailable(c);
-      const values = await parsedForm(c);
-      if (!values) return badRequest(c);
-      let input;
-      try {
-        input = parseFeaturedForm(values, c.env.FEATURED_IMAGE_HOSTS);
-      } catch (err) {
-        if (err instanceof ValidationError) {
-          return formError(
-            c,
-            err,
-            (errors, v) =>
-              c.html(
-                <FeaturedFormPage
-                  appUrl={c.env.APP_URL}
-                  imageHosts={c.env.FEATURED_IMAGE_HOSTS}
-                  mode="new"
-                  values={v}
-                  errors={errors}
-                />,
-              ),
-            values,
-          );
-        }
-        throw err;
-      }
-      const row = await createFeatured(db, c.get("adminActor"), input);
-      return c.redirect(`/admin/featured/${row.id}`, 303);
-    },
+    submitFeaturedCreate,
   );
 
   admin.get("/featured/:id", async (c) => {
@@ -892,55 +802,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     // Cap first: refuse an oversized editorial body before spending admin-write throttle.
     requestBodyLimit("featured"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    async (c) => {
-      const id = parseRecordId(c.req.param("id"));
-      if (id === null) return featuredNotFound(c);
-      const db = await dbOr503(c);
-      if (!db) return writeUnavailable(c);
-      const existing = await getFeatured(db, id);
-      if (!existing) return featuredNotFound(c);
-      const values = await parsedForm(c);
-      if (!values) return badRequest(c);
-      const baseline = values[SAVE_BASELINE_FIELD];
-      if (!isSaveBaseline(baseline)) return refusedFeaturedSave(c, existing, values, 400);
-      if (baseline !== (await featuredSaveBaseline(existing))) {
-        return refusedFeaturedSave(c, existing, values, 409);
-      }
-      let input;
-      try {
-        input = parseFeaturedForm(values, c.env.FEATURED_IMAGE_HOSTS);
-      } catch (err) {
-        if (err instanceof ValidationError) {
-          return formError(
-            c,
-            err,
-            (errors, v) =>
-              c.html(
-                <FeaturedFormPage
-                  appUrl={c.env.APP_URL}
-                  imageHosts={c.env.FEATURED_IMAGE_HOSTS}
-                  mode="edit"
-                  row={existing}
-                  values={v}
-                  errors={errors}
-                />,
-              ),
-            values,
-          );
-        }
-        throw err;
-      }
-      try {
-        const row = await updateFeatured(db, c.get("adminActor"), id, input, baseline);
-        return c.redirect(`/admin/featured/${row.id}`, 303);
-      } catch (err) {
-        if (err instanceof NotFoundError) return featuredNotFound(c);
-        if (err instanceof StaleSaveError) {
-          return refusedFeaturedSave(c, err.current as FeaturedEditRow, values, 409);
-        }
-        throw err;
-      }
-    },
+    (c) => submitFeaturedUpdate(c, c.req.param("id")),
   );
 
   admin.post(

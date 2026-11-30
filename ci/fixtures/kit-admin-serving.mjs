@@ -1645,8 +1645,29 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     form.headers.cookie = moderator;
     const baseline = edit.text.match(/name="saved_baseline" value="([0-9a-f]{64})"/)?.[1];
     assert.ok(baseline, "Kit renders the saved version in the native form");
+    const probeHeaders = { ...form.headers, "cf-connecting-ip": "192.0.2.185" };
+    const directCreate = await visit(kit, "/admin/featured", 422, {
+      ...form,
+      headers: { ...probeHeaders, "content-type": "application/json" },
+      body: "{}",
+    });
+    assert.match(directCreate.text, /Give it a headline\./);
+    assert.equal(directCreate.headers.getSetCookie().length, 0);
+    const unverified = await visit(kit, `${featuredPath}?/unsupported`, 400, {
+      ...form,
+      headers: probeHeaders,
+      body: new URLSearchParams({ saved_baseline: "invalid", title: "Keep an unverified draft" }),
+    });
+    assert.match(unverified.text, /saved version could not be verified/);
+    assert.match(unverified.text, /Keep an unverified draft/);
     for (const target of [kit, off]) {
       for (const path of ["/admin/featured", featuredPath]) {
+        await visit(target, path, 400, {
+          ...form,
+          headers: { ...probeHeaders, "content-type": "multipart/form-data; boundary=broken" },
+          body: "--broken\r\n",
+          owned: target === kit,
+        });
         const body = new URLSearchParams({ body: "Keep this featured draft" });
         if (path === featuredPath) body.set("saved_baseline", baseline);
         const rejected = await visit(target, path, 422, { ...form, body, owned: target === kit });
@@ -1700,7 +1721,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       "only the accepted creation adds a featured audit row",
     );
     console.log(
-      "PASS installed featured create and edit retain invalid drafts through Kit and Hono",
+      "PASS installed featured create and edit preserve native and direct form responses",
     );
     await visit(hono, featuredPath, 303, {
       ...form,
@@ -1886,6 +1907,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       await sql.begin(async (tx) => {
         await tx`delete from featured_contents where created_by in (${moderatorId}, ${memberId})`;
         await tx`delete from events where created_by = ${moderatorId}`;
+        await tx`delete from web_throttle_hits where bucket = 'admin-write:192.0.2.185'`;
         await tx`delete from web_session_grace where user_id in (${moderatorId}, ${memberId})`;
         await tx`delete from web_sessions where user_id in (${moderatorId}, ${memberId})`;
         const [remaining] = await tx`select
