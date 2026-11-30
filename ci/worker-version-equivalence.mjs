@@ -9,7 +9,6 @@ export function versionBindings(version) {
   return byName;
 }
 
-// Compare Cloudflare metadata without printing binding values.
 export function verifyEquivalentVersion(reference, candidate, { addedSecrets = [] } = {}) {
   const before = reference?.resources;
   const after = candidate?.resources;

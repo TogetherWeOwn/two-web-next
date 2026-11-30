@@ -902,8 +902,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 7,
-    CLOUDFLARE_ACCOUNT_ID: 8,
+    CLOUDFLARE_API_TOKEN: 8,
+    CLOUDFLARE_ACCOUNT_ID: 9,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,
