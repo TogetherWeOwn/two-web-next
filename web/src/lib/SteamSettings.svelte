@@ -1,5 +1,9 @@
 <script lang="ts">
-let { link, canSync, notice }: {
+let {
+  link,
+  canSync,
+  notice,
+}: {
   link: { syncOptIn: boolean; lastSyncedAt: string | null } | null;
   canSync: boolean;
   notice: string | null;
