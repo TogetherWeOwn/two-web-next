@@ -168,7 +168,7 @@ export async function verifyPackage(dir, pin, inputs) {
   return manifest;
 }
 
-export function ledgerPrefixes(journal) {
+export function ledgerPrefixes(journal, { minimumTag = "1040_game-catalog" } = {}) {
   const expectedTail = [
     "1033_session-roles-checked-at",
     "1034_event-echoes",
@@ -179,11 +179,17 @@ export function ledgerPrefixes(journal) {
     "1039_profile-leaderboard-sync",
     "1040_game-catalog",
   ];
+  const minimum = expectedTail.indexOf(minimumTag);
+  const end = expectedTail.indexOf(journal.at(-1)?.tag);
+  assert.ok(
+    minimum >= 0 && end >= minimum,
+    "unexpected migration beyond the approved cutover window",
+  );
   const start = journal.findIndex((entry) => entry?.tag === expectedTail[0]);
   assert.ok(start > 0, "cutover prefix missing");
   assert.deepEqual(
     journal.slice(start).map(({ tag }) => tag),
-    expectedTail,
+    expectedTail.slice(0, end + 1),
     "unexpected migration beyond the approved cutover window",
   );
   const timestamps = journal.map((entry) => entry?.when);
@@ -200,9 +206,16 @@ export function ledgerPrefixes(journal) {
     tag,
     breakpoints,
   }));
+  const digests = {
+    "1038_announcement-send-claims":
+      "77c3066bd536ab24c020ca57296533985a724a1a17bd11ba9bf18fc1c88a257d",
+    "1039_profile-leaderboard-sync":
+      "de62aef40d647f3a128c68b747cf8d43dca76b5deeec5fbc07d70e6d50476eb5",
+    "1040_game-catalog": "76e796fd70efe59481b22065496471ca251956d55c83e76751d18f05853ed09d",
+  };
   assert.equal(
     sha256(JSON.stringify(canonicalEntries)),
-    "76e796fd70efe59481b22065496471ca251956d55c83e76751d18f05853ed09d",
+    digests[expectedTail[end]],
     "noncanonical cutover migration journal",
   );
   return {

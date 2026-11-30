@@ -388,6 +388,7 @@ jobs:
     outputs:
       promoted_version_id: ${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}
       verify_outcome: ${{ steps.verify.outcome }}
+      reissue_outcome: ${{ steps.reissue.outcome }}
     runs-on: ubuntu-latest
     # 30 minutes: the gradual stages now also soak and judge the new
     # version's live error rate (worst case about 4 extra minutes a stage).
@@ -565,9 +566,10 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       - name: Install the locked Kit Wrangler upload tool
-        if: inputs.reissue_version == '' && (env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true')
+        if: env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true'
         run: npm ci --prefix web --include=dev --ignore-scripts --no-audit --no-fund
       - name: Deploy production alert Tail Worker first
+        if: inputs.reissue_version == ''
         # The app's env.production.tail_consumers binding needs the consumer to exist first.
         run: npx wrangler deploy --config tail/wrangler.jsonc --env production
         env:
@@ -645,10 +647,7 @@ jobs:
       - name: Promote the verified code-identical reissue at 100%
         id: reissue
         if: inputs.reissue_version != ''
-        run: |
-          set -euo pipefail
-          node workflow-tip/ci/kit-cutover-deploy.mjs reissue-promote
-          echo "version_id=$CUTOVER_UPLOADED_VERSION" >> "$GITHUB_OUTPUT"
+        run: node workflow-tip/ci/kit-cutover-deploy.mjs reissue-promote
         env:
           CUTOVER_UPLOADED_VERSION: ${{ steps.cutover-upload.outputs.version_id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
@@ -705,7 +704,6 @@ jobs:
           CUTOVER_UPLOADED_VERSION: ${{ steps.cutover-upload.outputs.version_id }}
           CUTOVER_UNDO_TARGET: ${{ needs.preflight.outputs.rollback_version_id }}
       - name: Record successful production promotion
-        if: inputs.reissue_version == ''
         # Success-only and after identity-aware smoke. Write inline because the
         # selected deployment checkout can predate this receipt protocol.
         run: |
@@ -732,9 +730,9 @@ jobs:
           NODE
         env:
           DEPLOY_SHA: ${{ needs.preflight.outputs.sha }}
-          PROMOTED_VERSION_ID: ${{ steps.gradual.outputs.promoted-version-id }}
+          PROMOTED_VERSION_ID: ${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}
       - name: Upload production promotion proof
-        if: env.CUTOVER_MODE != 'hono' && inputs.reissue_version == ''
+        if: env.CUTOVER_MODE != 'hono'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: production-promotion-${{ needs.preflight.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -820,7 +818,8 @@ jobs:
     needs: [preflight, deploy-production, post-deploy-watch]
     if: >-
       !cancelled() && needs.deploy-production.outputs.promoted_version_id != '' &&
-      (needs.deploy-production.outputs.verify_outcome == 'failure' ||
+      (needs.deploy-production.outputs.reissue_outcome == 'failure' ||
+       needs.deploy-production.outputs.verify_outcome == 'failure' ||
        needs.post-deploy-watch.outputs.breach == 'true')
     uses: TogetherWeOwn/two-web-next/.github/workflows/rollback-production.yml@38581ef492f5c972969f5dfada396a9f0e2ee989
     with:
@@ -828,7 +827,7 @@ jobs:
       version_id: ${{ needs.preflight.outputs.rollback_version_id }}
       ref: ${{ needs.preflight.outputs.sha }}
       expected_current_version_id: ${{ needs.deploy-production.outputs.promoted_version_id }}
-      reason: ${{ needs.deploy-production.outputs.verify_outcome == 'failure' && 'post-promotion public-route smoke failed after 100%' || 'post-deploy watch breach (readiness or error rate)' }}
+      reason: ${{ needs.deploy-production.outputs.reissue_outcome == 'failure' && 'reissue rollout returned an error' || needs.deploy-production.outputs.verify_outcome == 'failure' && 'post-promotion public-route smoke failed after 100%' || 'post-deploy watch breach (readiness or error rate)' }}
       rollback_commit: ${{ needs.preflight.outputs.rollback_commit }}
     # Explicit least-privilege map: the two production Environment secrets
     # this leg needs are passed by name, and the called job's own
@@ -879,7 +878,7 @@ jobs:
         auto-rollback,
         release,
       ]
-    if: ${{ always() && needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' && !inputs.reissue_version }}
+    if: ${{ always() && needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

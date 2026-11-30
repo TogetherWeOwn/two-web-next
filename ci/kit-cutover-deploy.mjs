@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { appendFile, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { verifyVersion } from "../bin/version-check.mjs";
 import { fetchPureHonoRecoveryRun } from "./pure-hono-recovery-run.mjs";
 import { PRODUCTION_ORIGIN, assertRollbackVersionId } from "./production-deploy-gate.mjs";
 import {
@@ -170,11 +171,10 @@ export function verifyCutoverUndo(version, pin, commit) {
   else verifyUndoVersion(version, pin);
 }
 
-function productionVersion(id) {
-  return JSON.parse(
-    wrangler("hono", ["versions", "view", id, "--name", "two-web-next-production", "--json"]),
-  );
-}
+const productionWorker = "two-web-next-production";
+const metadata = (...args) =>
+  JSON.parse(wrangler("hono", [...args, "--name", productionWorker, "--json"]));
+const productionVersion = (id) => metadata("versions", "view", id);
 
 export function verifyReissueSource(reference, live, pin) {
   verifyCutoverUndo(reference, pin, pin.sourceSha);
@@ -182,16 +182,12 @@ export function verifyReissueSource(reference, live, pin) {
   if (live.id !== reference.id) verifySecretSuccessor(reference, live);
 }
 
-function assertStillServing(expected) {
-  const output = wrangler("hono", [
-    "deployments",
-    "list",
-    "--name",
-    "two-web-next-production",
-    "--json",
-  ]);
-  assert.equal(liveVersion(JSON.parse(output)), expected, "Production allocation changed");
-}
+const assertStillServing = (expected) =>
+  assert.equal(
+    liveVersion(metadata("deployments", "list")),
+    expected,
+    "Production allocation changed",
+  );
 
 async function uploadPreservingSecrets(dir, profile, pin, inputs) {
   const previous = productionVersion(pin.reissue);
@@ -224,6 +220,12 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs) {
     if (secretsFile)
       await writeFile(secretsFile, JSON.stringify(secrets), { mode: 0o600, flag: "wx" });
     assertStillServing(pin.reissue);
+    // Wrangler lists the most recent versions in ascending creation order.
+    assert.equal(
+      metadata("versions", "list").at(-1)?.id,
+      pin.reissue,
+      "Latest secret source is not serving",
+    );
     return await uploadCutover(
       dir,
       profile,
@@ -270,10 +272,8 @@ async function main() {
     const { versionId, commit } = await readLiveRevision({ origin: PRODUCTION_ORIGIN });
     assert.equal(versionId, pin.reissue, "Unexpected live Worker revision");
     assert.ok(commit === null || commit === pin.sourceSha, "Unexpected live Worker commit");
-    await appendFile(
-      process.env.GITHUB_OUTPUT,
-      `version_id=${versionId}\ncommit=${pin.sourceSha}\n`,
-    );
+    const target = `version_id=${versionId}\ncommit=${pin.sourceSha}\n`;
+    await appendFile(process.env.GITHUB_OUTPUT, target);
     return;
   }
   if (command === "reissue-promote") {
@@ -287,20 +287,20 @@ async function main() {
       auth: true,
     });
     assertStillServing(pin.reissue);
+    await appendFile(process.env.GITHUB_OUTPUT, `version_id=${version}\n`);
     // An uploaded, byte-equivalent version can be assigned 100% without a
     // split. The ordinary smoke, watch and rollback jobs still apply.
-    wrangler("hono", [
-      "versions",
-      "deploy",
-      `${version}@100%`,
-      "--name",
-      "two-web-next-production",
-      "--yes",
-    ]);
+    const allocation = `${version}@100%`;
+    wrangler("hono", ["versions", "deploy", allocation, "--name", productionWorker, "--yes"]);
     return;
   }
   const inputs = await sourceInputs();
-  const prefixes = ledgerPrefixes(inputs.journal);
+  const minimumTag = pin.reissue
+    ? "1038_announcement-send-claims"
+    : pin.mode === "auth-refresh"
+      ? "1039_profile-leaderboard-sync"
+      : undefined;
+  const prefixes = ledgerPrefixes(inputs.journal, { minimumTag });
   const needs1037 = pin.mode === "admin" || authModes.includes(pin.mode);
   if (command === "live") {
     const version = process.env.PROMOTED_VERSION_ID;
@@ -314,6 +314,7 @@ async function main() {
     await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
     if (needs1037) await verifyOperatorDenial(PRODUCTION_ORIGIN);
     if (pin.mode === "auth-refresh") {
+      await verifyVersion(PRODUCTION_ORIGIN, pin.sourceSha, { attempts: 1 });
       await verifyPrivacyPolicy(PRODUCTION_ORIGIN, await sourcePolicyVersion());
       await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
     }

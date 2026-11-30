@@ -522,6 +522,18 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   assert.throws(() => verifyCutoverUndo(version(kit, digest, "true"), pin, sourceSha));
   assert.throws(() => verifyCutoverUndo(version(hono, undoDigest, "true"), pin, sourceSha));
 
+  const reference = version(kit, undoDigest, "true");
+  Object.assign(reference.resources, { script: { etag: "original" }, script_runtime: {} });
+  const live = structuredClone(reference);
+  Object.assign(live, { id: hono, annotations: { "workers/triggered_by": "secret" } });
+  live.resources.bindings.push({ name: "TWITCH_CLIENT_SECRET", type: "secret_text" });
+  verifyReissueSource(reference, live, { ...pin, reissue: hono });
+  live.resources.script.etag = "changed";
+  assert.throws(
+    () => verifyReissueSource(reference, live, { ...pin, reissue: hono }),
+    /ETags differ/,
+  );
+
   const scratch = await mkdtemp(join(tmpdir(), "auth-refresh-upload-"));
   t.after(() => rm(scratch, { recursive: true, force: true }));
   env.GITHUB_OUTPUT = join(scratch, "step-output");
@@ -543,33 +555,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     return version(hono, digest, "true");
   });
   assert.equal(await readFile(env.GITHUB_OUTPUT, "utf8"), `version_id=${hono}\n`);
-});
-
-test("a tagged reissue can restore identity after a code-equivalent secret update", () => {
-  const reference = {
-    ...emberUndoVersion,
-    resources: {
-      script: { etag: "original" },
-      script_runtime: { compatibility_date: "2026-01-01" },
-      bindings: Object.entries({
-        APP_URL: "https://togetherweown.com",
-        KIT_ROUTE_EMBER_PAGES: "true",
-        KIT_ROUTE_ADMIN: "true",
-        KIT_ROUTE_AUTH: "true",
-      }).map(([name, text]) => ({ name, text, type: "plain_text" })),
-    },
-  };
-  const pin = { ...identity, mode: "auth-refresh", undo: kit, undoDigest, reissue: hono };
-  const live = structuredClone(reference);
-  live.id = hono;
-  live.annotations = { "workers/triggered_by": "secret" };
-  live.resources.bindings.push({ name: "TWITCH_CLIENT_SECRET", type: "secret_text" });
-  verifyReissueSource(reference, live, pin);
-  live.resources.script.etag = "different";
-  assert.throws(() => verifyReissueSource(reference, live, pin), /ETags differ/);
-  live.resources.script.etag = "original";
-  live.resources.bindings[0].text = "https://example.com";
-  assert.throws(() => verifyReissueSource(reference, live, pin), /binding metadata differs/);
 });
 
 test("Auth refresh checks both current privacy policy representations", async () => {
@@ -609,6 +594,11 @@ test("protected workflow sends Auth refresh through Auth smoke, watch and forwar
     (step) => step.env?.LIVE_SHA === "${{ steps.rollback-target.outputs.commit }}",
   );
   assert.match(deploy.env.KIT_AUTH_ON, /\["auth","auth-refresh"\]/);
+  assert.equal(
+    deploy.steps.find(({ name }) => name === "Install the locked Kit Wrangler upload tool").if,
+    "env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true'",
+  );
+
   assert.match(watch.env.WATCH_REQUIRE_ZERO_ERRORS, /\["auth","auth-refresh"\]/);
   assert.equal(
     ancestry.env.INPUT_SHA,

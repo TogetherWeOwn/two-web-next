@@ -2556,18 +2556,15 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 ## Secret rotation pointer (procedure only)
 
-Direct secret writes such as `wrangler secret put` deploy an untagged version.
-On the Auth-on Kit Worker, use the [production release gate](../CONTRIBUTING.md#production-release-gate)
-and dispatch `deploy-production` with `cutover_mode=auth-refresh`, the original
-`sha` and staging `cutover_pin`, its tagged UUID and manifest digest as
-`cutover_undo_version` and `cutover_undo_digest`, and the serving UUID as
-`reissue_version`. The workflow checks code and bindings before serving the
-new tagged version. Record its UUID after the smoke and 30-minute watch pass.
+Direct secret writes deploy an untagged version. For Auth-on Kit, follow the
+[production release gate](../CONTRIBUTING.md#production-release-gate) and
+dispatch `deploy-production` with `auth-refresh`, the original release packet
+and its tagged UUID and digest as the undo inputs. Set `reissue_version` to
+the serving UUID. Record the replacement after smoke and the 30-minute watch.
 
-For secret updates, the custodian supplies JSON in the production Environment
-secret `WORKER_SECRET_UPDATES`, selects `provision_secrets`, and clears it after
-use. Retain the [rotation rehearsal](config.md#session_secret-strength-and-rotation)
-and custody approvals.
+To update secrets, provide a JSON object in the production Environment secret
+`WORKER_SECRET_UPDATES`, select `provision_secrets`, and clear the secret after use.
+Retain custody approvals and [rotation rehearsal](config.md#session_secret-strength-and-rotation).
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.
