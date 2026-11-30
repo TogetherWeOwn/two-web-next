@@ -68,7 +68,7 @@ import { badRequest } from "../errors";
 import { errorPage, writeUnavailable } from "./error-pages";
 import { submitFeaturedAction } from "./featured-actions";
 import { submitFeaturedCreate, submitFeaturedUpdate } from "./featured-write";
-import { formError, parsedForm } from "./form";
+import { parsedForm } from "./form";
 import { EVENT_PAGE_SIZE, parseEventListQuery } from "./event-list";
 import { eventEditUrl } from "./event-edit-url";
 import { eventKeyAllowed } from "../events/keys";
@@ -159,6 +159,20 @@ function adminUnavailable(c: Context<Vars>) {
 
 function eventNotFound(c: Context<Vars>) {
   return errorPage(c, 404, "Event not found");
+}
+
+/** Validation errors re-render the form (422). */
+function formError(
+  c: Context<Vars>,
+  err: ValidationError,
+  render: (
+    errors: Record<string, string>,
+    values: Record<string, unknown>,
+  ) => Response | Promise<Response>,
+  values: Record<string, unknown>,
+): Response | Promise<Response> {
+  c.status(422);
+  return render(err.fields, values);
 }
 
 // A carrier-less reparse of a refused draft loses two things the saved

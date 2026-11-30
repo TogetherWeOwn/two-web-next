@@ -1,6 +1,5 @@
 import type { Context } from "hono";
 import type { QueuePreviewVars } from "./queue-preview";
-import type { ValidationError } from "./validation";
 
 function formData(body: Record<string, string | File>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -20,18 +19,4 @@ export async function parsedForm(
   } catch {
     return null;
   }
-}
-
-/** Validation errors re-render the form (422). */
-export function formError(
-  c: Context<QueuePreviewVars>,
-  err: ValidationError,
-  render: (
-    errors: Record<string, string>,
-    values: Record<string, unknown>,
-  ) => Response | Promise<Response>,
-  values: Record<string, unknown>,
-): Response | Promise<Response> {
-  c.status(422);
-  return render(err.fields, values);
 }

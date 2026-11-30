@@ -2,7 +2,7 @@ import type { Context } from "hono";
 import { badRequest } from "../errors";
 import { dbFor } from "./db";
 import { writeUnavailable } from "./error-pages";
-import { formError, parsedForm } from "./form";
+import { parsedForm } from "./form";
 import { featuredNotFound } from "./legacy-bookmarks";
 import { FeaturedFormPage } from "./pages";
 import type { QueuePreviewVars } from "./queue-preview";
@@ -31,23 +31,7 @@ export async function submitFeaturedCreate(c: Context<QueuePreviewVars>) {
   try {
     input = parseFeaturedForm(values, c.env.FEATURED_IMAGE_HOSTS);
   } catch (err) {
-    if (err instanceof ValidationError) {
-      return formError(
-        c,
-        err,
-        (errors, v) =>
-          c.html(
-            <FeaturedFormPage
-              appUrl={c.env.APP_URL}
-              imageHosts={c.env.FEATURED_IMAGE_HOSTS}
-              mode="new"
-              values={v}
-              errors={errors}
-            />,
-          ),
-        values,
-      );
-    }
+    if (err instanceof ValidationError) return featuredDraft(c, values, err.fields, 422);
     throw err;
   }
   const row = await createFeatured(db, c.get("adminActor"), input);
@@ -72,24 +56,7 @@ export async function submitFeaturedUpdate(c: Context<QueuePreviewVars>, rawId: 
   try {
     input = parseFeaturedForm(values, c.env.FEATURED_IMAGE_HOSTS);
   } catch (err) {
-    if (err instanceof ValidationError) {
-      return formError(
-        c,
-        err,
-        (errors, v) =>
-          c.html(
-            <FeaturedFormPage
-              appUrl={c.env.APP_URL}
-              imageHosts={c.env.FEATURED_IMAGE_HOSTS}
-              mode="edit"
-              row={existing}
-              values={v}
-              errors={errors}
-            />,
-          ),
-        values,
-      );
-    }
+    if (err instanceof ValidationError) return featuredDraft(c, values, err.fields, 422, existing);
     throw err;
   }
   try {
@@ -117,16 +84,26 @@ function refusedFeaturedSave(
     if (!(err instanceof ValidationError)) throw err;
     errors = err.fields;
   }
+  return featuredDraft(c, values, errors, status, row);
+}
+
+function featuredDraft(
+  c: Context<QueuePreviewVars>,
+  values: Record<string, unknown>,
+  errors: Record<string, string>,
+  status: 400 | 409 | 422,
+  row?: FeaturedEditRow,
+) {
   c.status(status);
   return c.html(
     <FeaturedFormPage
       appUrl={c.env.APP_URL}
       imageHosts={c.env.FEATURED_IMAGE_HOSTS}
-      mode="edit"
+      mode={row ? "edit" : "new"}
       row={row}
       values={values}
       errors={errors}
-      saveRefused={status === 409 ? "stale" : "unverified"}
+      saveRefused={status === 422 ? undefined : status === 409 ? "stale" : "unverified"}
     />,
   );
 }
