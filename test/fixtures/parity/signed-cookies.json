@@ -178,6 +178,38 @@
           "header": "__Host-two_session_status=%2Fevents%3Fq%3Da%20b%26x%3D%7C%3B%2C%25%C3%BC.fUT3cQ3Iukd6St3b7WXFQ4zrgjDxmF7AuQh1BOtlndc%3D; Path=/; HttpOnly; Secure; SameSite=Lax"
         }
       ]
+    },
+    {
+      "name": "__Host-two_steam_notice",
+      "signedIn": ["src/steam/handler.ts"],
+      "vectors": [
+        {
+          "value": "100000000000000001:linked",
+          "cookieValue": "100000000000000001%3Alinked.hlpK0RqKVO5kvhIbnphMpFIXcewfV5EVArxVGN2GiW0%3D",
+          "header": "__Host-two_steam_notice=100000000000000001%3Alinked.hlpK0RqKVO5kvhIbnphMpFIXcewfV5EVArxVGN2GiW0%3D; Path=/; HttpOnly; Secure; SameSite=Lax"
+        },
+        {
+          "value": "/events?q=a b&x=|;,%ü",
+          "cookieValue": "%2Fevents%3Fq%3Da%20b%26x%3D%7C%3B%2C%25%C3%BC.fUT3cQ3Iukd6St3b7WXFQ4zrgjDxmF7AuQh1BOtlndc%3D",
+          "header": "__Host-two_steam_notice=%2Fevents%3Fq%3Da%20b%26x%3D%7C%3B%2C%25%C3%BC.fUT3cQ3Iukd6St3b7WXFQ4zrgjDxmF7AuQh1BOtlndc%3D; Path=/; HttpOnly; Secure; SameSite=Lax"
+        }
+      ]
+    },
+    {
+      "name": "__Host-two_steam_state",
+      "signedIn": ["src/steam/handler.ts"],
+      "vectors": [
+        {
+          "value": "two_parityVectorSteamState000000000000000000000",
+          "cookieValue": "two_parityVectorSteamState000000000000000000000.GY5%2BPOEKXtKCzy8I%2BxZuKJUC1%2F3z34re7XGjt7JVt%2Bw%3D",
+          "header": "__Host-two_steam_state=two_parityVectorSteamState000000000000000000000.GY5%2BPOEKXtKCzy8I%2BxZuKJUC1%2F3z34re7XGjt7JVt%2Bw%3D; Path=/; HttpOnly; Secure; SameSite=Lax"
+        },
+        {
+          "value": "/events?q=a b&x=|;,%ü",
+          "cookieValue": "%2Fevents%3Fq%3Da%20b%26x%3D%7C%3B%2C%25%C3%BC.fUT3cQ3Iukd6St3b7WXFQ4zrgjDxmF7AuQh1BOtlndc%3D",
+          "header": "__Host-two_steam_state=%2Fevents%3Fq%3Da%20b%26x%3D%7C%3B%2C%25%C3%BC.fUT3cQ3Iukd6St3b7WXFQ4zrgjDxmF7AuQh1BOtlndc%3D; Path=/; HttpOnly; Secure; SameSite=Lax"
+        }
+      ]
     }
   ]
 }
