@@ -120,8 +120,7 @@ For ONE Discord id, in one transaction:
 | `member_steam_links` | `member_id` (cascades from `users`; unlink also removes the link) |
 | `member_steam_games` | `member_id` (cascades from the link; opt-out also deletes imports immediately) |
 
-The output counts the direct deletes only. The three Steam tables cascade in
-the same transaction. `web_sessions` counts live
+The receipt counts direct deletes. Steam rows cascade. `web_sessions` counts live
 session rows and `web_session_grace` counts retired predecessor records, so a
 rotated member shows 1 under each key. Dry-run includes those same rows. The
 disposable-Postgres proofs in `test/session-predecessor-grace-postgres.test.ts`
@@ -146,8 +145,12 @@ no one.
 
 ### Provisional: profile rows (not yet enforced)
 
-Per-field visibility, handles and profile reports follow separate profile and
-moderation changes. The table below describes their planned erasure.
+These rows land with the profiles changes: per-field visibility and handles
+with the schema change, and profile
+reports with the moderation change. Until each change merges,
+`eraseMember` does not delete them — today there is nothing to delete,
+because the tables, the new `profiles` columns and the banner store do not
+exist yet.
 
 | Table or store | Key | End of life |
 | --- | --- | --- |

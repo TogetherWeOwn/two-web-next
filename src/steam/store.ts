@@ -1,10 +1,8 @@
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { memberSteamGames, memberSteamLinkRequests, memberSteamLinks, users } from "../db/schema";
-import { keyedMemberRead } from "../member-reads";
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../oauth-journeys";
-
-export type SteamGame = { appId: number; playtimeMinutes: number };
+import type { SteamGame } from "./provider";
 
 const pending = memberSteamLinkRequests;
 const links = memberSteamLinks;
@@ -29,21 +27,6 @@ function lockMember(tx: Tx, memberId: string) {
 
 export function steamStore(db: Db) {
   return {
-    async profile(memberId: string) {
-      const [row] = await keyedMemberRead(() =>
-        db
-          .select({
-            memberId: links.memberId,
-            syncOptIn: links.syncOptIn,
-            lastSyncedAt: links.lastSyncedAt,
-          })
-          .from(links)
-          .where(eq(links.memberId, memberId)),
-      );
-      return row
-        ? { syncOptIn: row.syncOptIn, lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null }
-        : null;
-    },
     async start(memberId: string, stateHash: string) {
       return db.transaction(async (tx) => {
         if (!(await lockMember(tx, memberId)).length) return false;
