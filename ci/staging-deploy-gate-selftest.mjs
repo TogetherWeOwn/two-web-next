@@ -1293,21 +1293,19 @@ test("workflow wires the tested gate before both mutations and preserves staging
     /environment:\n      name: staging\n      url: https:\/\/next.togetherweown.com/,
   );
   assert.match(workflow, /name: Smoke test staging/);
-  assert.equal(gateCommand, "node ci/staging-deploy-gate.mjs");
+  const selectedGate = 'GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs';
+  assert.equal(gateCommand, selectedGate);
   const gateOffset = workflow.indexOf("- name: Require successful exact-SHA full CI");
   assert.ok(gateOffset < workflow.indexOf("- name: Ensure queues exist"));
   assert.ok(gateOffset < workflow.indexOf("- name: Deploy to Cloudflare Workers"));
-  assert.equal(deployGateCommand, "node ci/staging-deploy-gate.mjs --retry-ci-timeout");
+  assert.equal(deployGateCommand, `${selectedGate} --retry-ci-timeout`);
   assert.equal(workflow.match(/--retry-ci-timeout\b/g)?.length, 1);
   assert.match(
     workflow,
     /- name: Re-verify exact-SHA full CI before Worker deploy\n(?:(?!      - ).*\n)*      - name: Deploy to Cloudflare Workers\n/,
     "Deploy gate must be the step immediately before the deploy",
   );
-  assert.equal(
-    step("Re-verify exact-SHA full CI before Tail Worker deploy"),
-    "node ci/staging-deploy-gate.mjs",
-  );
+  assert.equal(step("Re-verify exact-SHA full CI before Tail Worker deploy"), selectedGate);
   assert.match(
     workflow,
     /- name: Re-verify exact-SHA full CI before Tail Worker deploy\n(?:(?!      - ).*\n)*      - name: Deploy alert Tail Worker before attaching the app\n(?:(?!      - ).*\n)*      - name: Re-verify exact-SHA full CI before Worker deploy\n/,
@@ -1418,7 +1416,7 @@ test("staging guard runs from the workflow revision inside the existing lane bef
   assert.equal(step("Require a forward staging rollout"), "node ci/staging-forward.mjs");
   assert.match(
     workflow,
-    /ref: \$\{\{ github\.workflow_sha \}\}[\s\S]*?- name: Staging admission hold[\s\S]*?- name: Require a forward staging rollout[\s\S]*?CANDIDATE_SHA: (\$\{\{ github\.event_name == 'workflow_run' && github\.event\.workflow_run\.head_sha \|\| github\.sha \}\})[\s\S]*?ref: \1/,
+    /CANDIDATE_SHA: (\$\{\{ github\.event_name == 'workflow_run' && github\.event\.workflow_run\.head_sha \|\| inputs\.sha \|\| github\.sha \}\})[\s\S]*?ref: \$\{\{ github\.workflow_sha \}\}[\s\S]*?- name: Staging admission hold[\s\S]*?- name: Require a forward staging rollout[\s\S]*?ref: \1/,
   );
 });
 
@@ -1449,6 +1447,7 @@ function stagingReads({
   deployments = [stagedDeployment],
   deploymentResponse,
   compareResponse,
+  versions = {},
 } = {}) {
   return async (url, options) => {
     switch (String(url)) {
@@ -1463,10 +1462,43 @@ function stagingReads({
         assert.notEqual(compare, null, "Equal SHA or a mismatched version must avoid comparing");
         return compareResponse ?? Response.json(compare);
       default:
+        if (String(url).includes("/workers/scripts/two-web-next/versions/")) {
+          const id = String(url).split("/").at(-1);
+          return Response.json({ success: true, result: versions[id] });
+        }
         assert.fail(`Unexpected request ${url}`);
     }
   };
 }
+
+test("staging derives forward ancestry from a tagged, code-equivalent secret predecessor", async () => {
+  const previous = "23456789-2345-2345-2345-23456789abcd";
+  const deployments = [
+    stagedDeployment,
+    {
+      ...stagedDeployment,
+      created_on: "2026-11-25T05:59:00Z",
+      versions: [{ version_id: previous, percentage: 100 }],
+    },
+  ];
+  const resources = { script: { etag: "same" }, script_runtime: {}, bindings: [] };
+  const versions = {
+    [previous]: { id: previous, resources, annotations: { "workers/tag": otherSha } },
+    [activeVersion]: {
+      id: activeVersion,
+      resources: {
+        ...resources,
+        bindings: [{ name: "TG_SECRET", type: "secret_text" }],
+      },
+      annotations: { "workers/triggered_by": "secret" },
+    },
+  };
+  const check = () =>
+    requireForwardStaging(stagingGuardEnv, stagingReads({ live: null, deployments, versions }));
+  assert.equal(await check(), otherSha);
+  versions[activeVersion].resources.script = { etag: "different" };
+  await assert.rejects(check(), /ETags differ/);
+});
 
 function stagingProviderStream(chunks, { abandon = false, cancel } = {}) {
   let index = 0;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFile, lstat, readFile, writeFile } from "node:fs/promises";
+import { appendFile, lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fetchPureHonoRecoveryRun } from "./pure-hono-recovery-run.mjs";
 import { PRODUCTION_ORIGIN, assertRollbackVersionId } from "./production-deploy-gate.mjs";
@@ -16,6 +17,12 @@ import {
 } from "./kit-cutover-evidence.mjs";
 import { createRouteEvidenceRequest } from "./route-evidence-github.mjs";
 import { fetchRouteEvidenceProducer } from "./route-evidence-jobs.mjs";
+import { liveVersion, readLiveRevision } from "./rollback-target.mjs";
+import {
+  verifyEquivalentVersion,
+  verifySecretSuccessor,
+  versionBindings,
+} from "./worker-version-equivalence.mjs";
 
 export const STAGING_WORKFLOW = ".github/workflows/xfs-qualification.yml";
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -27,6 +34,12 @@ export function selection(env) {
   const pin = env.CUTOVER_PIN || "";
   const undo = env.CUTOVER_UNDO_VERSION || "";
   const undoDigest = env.CUTOVER_UNDO_DIGEST || "";
+  const reissue = env.REISSUE_VERSION || "";
+  assert.ok(env.PROVISION_SECRETS !== "true" || reissue, "Secret updates require version reissue");
+  if (reissue) {
+    assert.equal(mode, "auth-refresh", "Version reissue requires Auth refresh");
+    assertRollbackVersionId(reissue, "reissue_version");
+  }
   if (mode === "admin" || authModes.includes(mode))
     assert.match(undoDigest, /^[a-f0-9]{64}$/, "invalid Kit undo digest");
   else assert.equal(undoDigest, "", "Kit undo digest requires admin, auth or auth-refresh mode");
@@ -49,7 +62,9 @@ export function selection(env) {
   assert.ok(parsed, "expected cutover run:attempt:manifest SHA-256");
   assert.ok(mode === "hono" ? undo === "" : uuid.test(undo), "invalid expected undo version");
   const [, runId, runAttempt, digest] = parsed;
+  if (reissue) assert.equal(undoDigest, digest, "Reissue must use the original release packet");
   const selected = { mode, sourceSha: env.DEPLOY_SHA, runId, runAttempt, digest, undo };
+  if (reissue) return { ...selected, undoDigest, reissue };
   return undoDigest ? { ...selected, undoDigest } : selected;
 }
 
@@ -161,6 +176,87 @@ function productionVersion(id) {
   );
 }
 
+export function verifyReissueSource(reference, live, pin) {
+  verifyCutoverUndo(reference, pin, pin.sourceSha);
+  assert.equal(live.id, pin.reissue, "Unexpected live Worker version");
+  if (live.id !== reference.id) verifySecretSuccessor(reference, live);
+}
+
+function assertStillServing(expected) {
+  const output = wrangler("hono", [
+    "deployments",
+    "list",
+    "--name",
+    "two-web-next-production",
+    "--json",
+  ]);
+  assert.equal(liveVersion(JSON.parse(output)), expected, "Production allocation changed");
+}
+
+async function uploadPreservingSecrets(dir, profile, pin, inputs) {
+  const previous = productionVersion(pin.reissue);
+  let secrets;
+  try {
+    secrets = JSON.parse(process.env.REISSUE_SECRETS || "{}");
+  } catch {
+    throw new Error("Invalid production Worker secret JSON");
+  }
+  delete process.env.REISSUE_SECRETS;
+  assert.ok(
+    secrets &&
+      Object.getPrototypeOf(secrets) === Object.prototype &&
+      Object.entries(secrets).every(
+        ([name, value]) =>
+          /^[A-Z][A-Z0-9_]{0,127}$/.test(name) && typeof value === "string" && value.length > 0,
+      ),
+    "Invalid production Worker secret file",
+  );
+  const names = Object.keys(secrets);
+  assert.ok(
+    process.env.PROVISION_SECRETS !== "true" || names.length > 0,
+    "The production secret update set is empty",
+  );
+  const currentBindings = versionBindings(previous);
+  for (const name of names) {
+    assert.ok(
+      !currentBindings.has(name) || currentBindings.get(name).type === "secret_text",
+      "Secret would replace a non-secret binding",
+    );
+  }
+  const scratch = await mkdtemp(join(tmpdir(), "worker-reissue-"));
+  try {
+    const secretsFile = names.length ? join(scratch, "secrets.json") : undefined;
+    if (secretsFile)
+      await writeFile(secretsFile, JSON.stringify(secrets), { mode: 0o600, flag: "wx" });
+    assertStillServing(pin.reissue);
+    return await uploadCutover(
+      dir,
+      profile,
+      pin,
+      inputs,
+      process.env,
+      uploadVersion,
+      (id) => {
+        const version = productionVersion(id);
+        verifyEquivalentVersion(previous, version, { addedSecrets: names });
+        return version;
+      },
+      secretsFile,
+    );
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+function requireInheritedSecrets(previous, candidate) {
+  const bindings = versionBindings(candidate);
+  for (const [name, binding] of versionBindings(previous)) {
+    if (binding.type === "secret_text") {
+      assert.ok(bindings.get(name)?.type === "secret_text", "An existing secret binding was lost");
+    }
+  }
+}
+
 async function main() {
   const [command, dir, proofPath] = process.argv.slice(2);
   const pin = selection(process.env);
@@ -174,6 +270,40 @@ async function main() {
     return;
   }
   assert.ok(pin.mode !== "ordinary", "cutover command requires an explicit selection");
+  if (command === "reissue-target") {
+    assert.ok(pin.reissue, "Missing reissue selection");
+    const { versionId, commit } = await readLiveRevision({ origin: PRODUCTION_ORIGIN });
+    assert.equal(versionId, pin.reissue, "Unexpected live Worker revision");
+    assert.ok(commit === null || commit === pin.sourceSha, "Unexpected live Worker commit");
+    await appendFile(
+      process.env.GITHUB_OUTPUT,
+      `version_id=${versionId}\ncommit=${pin.sourceSha}\n`,
+    );
+    return;
+  }
+  if (command === "reissue-promote") {
+    assert.ok(pin.reissue, "Missing reissue selection");
+    const version = process.env.CUTOVER_UPLOADED_VERSION;
+    assertRollbackVersionId(version);
+    verifyAuthVersion(productionVersion(version), {
+      id: version,
+      commit: pin.sourceSha,
+      digest: pin.digest,
+      auth: true,
+    });
+    assertStillServing(pin.reissue);
+    // An uploaded, byte-equivalent version can be assigned 100% without a
+    // split. The ordinary smoke, watch and rollback jobs still apply.
+    wrangler("hono", [
+      "versions",
+      "deploy",
+      `${version}@100%`,
+      "--name",
+      "two-web-next-production",
+      "--yes",
+    ]);
+    return;
+  }
   const inputs = await sourceInputs();
   const prefixes = ledgerPrefixes(inputs.journal);
   const needs1037 = pin.mode === "admin" || authModes.includes(pin.mode);
@@ -198,10 +328,17 @@ async function main() {
   assertRollbackVersionId(version);
   const profile = pin.mode === "hono" ? "hono" : "kit";
   if (profile === "kit")
-    assert.equal(version, pin.undo, "recorded rollback target is not the expected UUID");
+    assert.equal(
+      version,
+      pin.reissue || pin.undo,
+      "recorded rollback target is not the expected UUID",
+    );
   const expected =
     profile === "kit"
-      ? { version, commit: needs1037 ? process.env.ROLLBACK_COMMIT : pin.sourceSha }
+      ? {
+          version,
+          commit: pin.reissue ? undefined : needs1037 ? process.env.ROLLBACK_COMMIT : pin.sourceSha,
+        }
       : { version, allowDeferred: true };
   assert.equal(
     execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
@@ -211,7 +348,9 @@ async function main() {
   const state = await readReady(PRODUCTION_ORIGIN, prefixes, expected);
   if (needs1037) assert.equal(state, "1037", `${pin.mode} requires the post-cutover ledger`);
   console.info(`Readiness verified at the canonical ${state} ledger`);
-  if (profile === "kit") {
+  if (pin.reissue) {
+    verifyReissueSource(productionVersion(pin.undo), productionVersion(pin.reissue), pin);
+  } else if (profile === "kit") {
     verifyCutoverUndo(productionVersion(pin.undo), pin, expected.commit);
   }
   if (command === "prepare") {
@@ -229,7 +368,14 @@ async function main() {
     return;
   }
   assert.equal(command, "upload");
-  const uploaded = await uploadCutover(dir, profile, pin, inputs, process.env);
+  const uploaded = pin.reissue
+    ? await uploadPreservingSecrets(dir, profile, pin, inputs)
+    : await uploadCutover(dir, profile, pin, inputs, process.env, uploadVersion, (id) => {
+        const candidate = productionVersion(id);
+        if (pin.mode === "auth-refresh")
+          requireInheritedSecrets(productionVersion(version), candidate);
+        return candidate;
+      });
   console.info(`Uploaded staged ${pin.mode} version ${uploaded}, manifest ${pin.digest}`);
 }
 
@@ -241,6 +387,7 @@ export async function uploadCutover(
   env,
   upload = uploadVersion,
   viewVersion = productionVersion,
+  secretsFile,
 ) {
   const { GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt } = env;
   assert.match(`${runId}-${attempt}`, tagSuffix, "invalid deployment attempt");
@@ -255,6 +402,7 @@ export async function uploadCutover(
   const uploaded = upload(profile, directory, config, `${pin.sourceSha}-${runId}-${attempt}`, {
     message: pin.mode === "hono" ? undoMessage(pin.digest) : `two-web-cutover-kit:${pin.digest}`,
     output: env.WRANGLER_OUTPUT_FILE_PATH,
+    ...(secretsFile ? { secretsFile } : {}),
   });
   if (mode === "auth") {
     verifyAuthVersion(viewVersion(uploaded), {

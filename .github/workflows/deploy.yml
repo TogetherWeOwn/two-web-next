@@ -7,7 +7,7 @@ run-name: >-
        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_repository.full_name == github.repository)) &&
-      format('deploy {0}', github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha) || 'staging deploy not admitted' }}
+      format('deploy {0}', github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.sha || github.sha) || 'staging deploy not admitted' }}
 
 # Staging deploy after successful full CI on main. Production (togetherweown.com) is only
 # switched at cutover (plan TOG-9671, W16): there is deliberately no prod job here.
@@ -18,6 +18,9 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      sha:
+        description: Full main commit for an explicit forward staging deployment
+        type: string
       kit_route_family:
         description: Kit staging route family; the default keeps all routes on Hono
         type: choice
@@ -70,6 +73,8 @@ jobs:
       # `docker buildx imagetools inspect node:24-bookworm`, then update the
       # image line and this note together.
       image: node:24-bookworm@sha256:e7add2a490bb17d97b485b8641bd88455fff7839ade0f5eba493c3508124d413
+    env:
+      CANDIDATE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.sha || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,17 +104,16 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CANDIDATE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # workflow_run's github.sha is main's tip, not the successful CI SHA.
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.sha || github.sha }}
           # Two commits of history: the smoke-scope step below diffs the
           # deployed HEAD against its parent.
           fetch-depth: 2
           persist-credentials: false
       - name: Require successful exact-SHA full CI
-        run: node ci/staging-deploy-gate.mjs
+        run: GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -168,24 +172,22 @@ jobs:
       # lock, PITR timestamp, zero-pending post-check). Staging only: production
       # is never migrated from this workflow.
       - name: Plan staging web migrations (read-only journal diff)
-        run: node ci/db-migrate.mjs plan
+        run: GITHUB_SHA="$CANDIDATE_SHA" node ci/db-migrate.mjs plan
         env: &staging-migration-env
           MIGRATION_TARGET: staging
           STAGING_MIGRATION_HOLD: ${{ vars.STAGING_MIGRATION_HOLD }}
           # `staging` Environment secret of this job; no DATABASE_URL fallback.
           PLANETSCALE_STAGING_DATABASE_URL: ${{ secrets.PLANETSCALE_STAGING_DATABASE_URL }}
-          # workflow_run's GITHUB_SHA is main's tip; the receipt must name the CI-verified checkout.
-          GITHUB_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
       - name: Re-verify exact-SHA full CI before staging migration
         # DDL is a remote mutation too; the checks above may outlive the accepted CI attempt.
-        run: node ci/staging-deploy-gate.mjs
+        run: GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Apply staging web migrations (advisory lock, PITR timestamp)
-        run: node ci/db-migrate.mjs apply
+        run: GITHUB_SHA="$CANDIDATE_SHA" node ci/db-migrate.mjs apply
         env: *staging-migration-env
       - name: Verify zero pending staging web migrations
-        run: node ci/db-migrate.mjs verify
+        run: GITHUB_SHA="$CANDIDATE_SHA" node ci/db-migrate.mjs verify
         env: *staging-migration-env
       # Rollback pointer, read from the live Worker before any Cloudflare
       # mutation. /up reports the Worker Version ID that `wrangler rollback`
@@ -210,7 +212,7 @@ jobs:
         run: |
           for q in two-sync-event two-internal-action; do
             # Preparation or an earlier mutation may outlive the accepted CI attempt.
-            node ci/staging-deploy-gate.mjs || exit 1
+            GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs || exit 1
             npx wrangler queues create "$q" || true
           done
         env:
@@ -219,7 +221,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Re-verify exact-SHA full CI before Tail Worker deploy
         # The Tail Worker is a Cloudflare mutation too; queue creation may outlive the accepted CI attempt.
-        run: node ci/staging-deploy-gate.mjs
+        run: GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Deploy alert Tail Worker before attaching the app
@@ -233,7 +235,7 @@ jobs:
         # Queue creation or the Tail deploy may outlive the accepted CI attempt; this step runs directly before the deploy.
         # One fresh automatic recheck after a read timeout adds at most 30 seconds to this job.
         # Older candidate checkouts ignore the flag and keep their single-pass gate.
-        run: node ci/staging-deploy-gate.mjs --retry-ci-timeout
+        run: GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs --retry-ci-timeout
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Deploy to Cloudflare Workers
@@ -256,10 +258,10 @@ jobs:
           KIT_ROUTE_HOME: ${{ steps.kit-route-flags.outputs.home || 'false' }}
           KIT_ROUTE_JOIN: ${{ steps.kit-route-flags.outputs.join || 'false' }}
           # workflow_run's github.sha is main's tip; tag the CI-verified checkout.
-          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.sha || github.sha }}
       - name: Re-verify exact-SHA full CI before detaching web consumers
         # The web deploy may outlive the accepted CI attempt; this step runs directly before the detach.
-        run: node ci/staging-deploy-gate.mjs
+        run: GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Detach staging web queue consumers (idempotent)
@@ -271,7 +273,7 @@ jobs:
         run: |
           for q in two-sync-event two-internal-action; do
             # Preparation or an earlier mutation may outlive the accepted CI attempt.
-            node ci/staging-deploy-gate.mjs || exit 1
+            GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs || exit 1
             # The step shell is dash without pipefail: a failed list piped
             # into grep reads as "no consumer" and the jobs deploy then
             # collides with the still-attached web consumer. Capture first so
@@ -289,7 +291,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Re-verify exact-SHA full CI before jobs Worker deploy
         # The web deploy may outlive the accepted CI attempt; this step runs directly before the jobs deploy.
-        run: node ci/staging-deploy-gate.mjs
+        run: GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
       - name: Deploy staging jobs Worker (queues + cron owner)
@@ -301,7 +303,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.sha || github.sha }}
       # Runs on every deploy (the smoke steps below skip docs-only ones): the
       # live Worker must report the commit this job just deployed, with the
       # Version ID it will be rolled back from. Retries while the old Version
@@ -309,7 +311,7 @@ jobs:
       - name: Verify deployed revision
         run: node bin/revision-check.mjs https://next.togetherweown.com "$DEPLOY_SHA"
         env:
-          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.sha || github.sha }}
       # The owner-facing marker (src/version.ts) must agree once the step above
       # proved the new Version serves. Kept out of bin/smoke.mjs on purpose: a
       # rollback to a Version that predates /version must still pass the
@@ -320,7 +322,7 @@ jobs:
         if: hashFiles('bin/version-check.mjs') != ''
         run: node bin/version-check.mjs https://next.togetherweown.com "$DEPLOY_SHA"
         env:
-          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || inputs.sha || github.sha }}
       - name: Verify staging Kit events renderer
         # Runs after revision verification even when unchanged files would skip
         # normal smoke. The explicit route opt-in needs its own live evidence.

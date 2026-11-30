@@ -25,6 +25,7 @@ import {
   verifyOperatorDenial,
   verifyPrivacyPolicy,
   verifyProducer,
+  verifyReissueSource,
   verifyUndoVersion,
 } from "./kit-cutover-deploy.mjs";
 import { packageCutover } from "./kit-cutover-package.mjs";
@@ -482,6 +483,12 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   };
   const pin = selection(env);
   assert.deepEqual(pin, { ...identity, mode: "auth-refresh", undo: kit, undoDigest });
+  assert.throws(() => selection({ ...env, REISSUE_VERSION: hono }), /original release packet/);
+  assert.throws(() => selection({ ...env, PROVISION_SECRETS: "true" }), /require version reissue/);
+  assert.equal(
+    selection({ ...env, CUTOVER_UNDO_DIGEST: digest, REISSUE_VERSION: hono }).reissue,
+    hono,
+  );
   for (const change of [
     { INPUT_SHA: "" },
     { GITHUB_EVENT_NAME: "schedule" },
@@ -536,6 +543,47 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     return version(hono, digest, "true");
   });
   assert.equal(await readFile(env.GITHUB_OUTPUT, "utf8"), `version_id=${hono}\n`);
+});
+
+test("a tagged reissue can restore identity after a code-equivalent secret update", () => {
+  const reference = {
+    ...emberUndoVersion,
+    resources: {
+      script: { etag: "original" },
+      script_runtime: { compatibility_date: "2026-01-01" },
+      bindings: Object.entries({
+        APP_URL: "https://togetherweown.com",
+        KIT_ROUTE_EMBER_PAGES: "true",
+        KIT_ROUTE_ADMIN: "true",
+        KIT_ROUTE_AUTH: "true",
+      }).map(([name, text]) => ({ name, text, type: "plain_text" })),
+    },
+  };
+  const pin = { ...identity, mode: "auth-refresh", undo: kit, undoDigest, reissue: hono };
+  const live = {
+    id: hono,
+    annotations: { "workers/triggered_by": "secret" },
+    resources: {
+      ...reference.resources,
+      bindings: [
+        ...reference.resources.bindings,
+        { name: "TWITCH_CLIENT_ID", type: "secret_text" },
+        { name: "TWITCH_CLIENT_SECRET", type: "secret_text" },
+      ],
+    },
+  };
+  verifyReissueSource(reference, live, pin);
+  verifyReissueSource(reference, reference, { ...pin, reissue: kit });
+  const changed = structuredClone(live);
+  changed.resources.script.etag = "different";
+  assert.throws(() => verifyReissueSource(reference, changed, pin), /ETags differ/);
+  const rebound = structuredClone(live);
+  rebound.resources.bindings[0].text = "https://example.com";
+  assert.throws(() => verifyReissueSource(reference, rebound, pin), /binding metadata differs/);
+  assert.throws(
+    () => verifyReissueSource(reference, { ...live, annotations: {} }, pin),
+    /not an untagged secret update/,
+  );
 });
 
 test("Auth refresh checks both current privacy policy representations", async () => {

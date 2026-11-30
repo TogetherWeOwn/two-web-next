@@ -2557,19 +2557,33 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 ## Secret rotation pointer (procedure only)
 
 Inventory names/kinds in [README configuration](../README.md#configuration)
-and [wrangler.jsonc](../wrangler.jsonc). Use the official
-[Workers secrets procedure](https://developers.cloudflare.com/workers/configuration/secrets/)
-for the approved mechanism. `wrangler secret put` creates a new deployed version;
-it is not a harmless configuration preview. This runbook performs no rotation
-and supplies no secret values or rotation commands.
+and [wrangler.jsonc](../wrangler.jsonc). Direct Worker secret writes such as
+`wrangler secret put` immediately create an untagged serving version. Use the
+protected production version reissue for secret updates on the Auth-on Kit Worker.
 
-Escalate suspected compromise immediately through the custody procedure below.
-For production, apply the [release gate](../CONTRIBUTING.md#production-release-gate)
-and retain custody approvals. Hold Worker secret rotation until a
-protected deployment path can apply the change. `wrangler secret put` deploys
-immediately. The [production deploy workflow](../.github/workflows/deploy-production.yml)
-uploads and promotes its own build and cannot deploy a prepared secret-only
-version. The staging rehearsal is documented in [Configuration](config.md#session_secret-strength-and-rotation).
+Use the [production release gate](../CONTRIBUTING.md#production-release-gate).
+Dispatch [deploy-production](../.github/workflows/deploy-production.yml) on
+protected `main` with `cutover_mode=auth-refresh`, the release's exact `sha` and
+original isolated staging `cutover_pin`, and the serving version ID as
+`reissue_version`. Supply the tagged reference UUID as `cutover_undo_version`
+and the original packet digest as `cutover_undo_digest`. If the serving
+version is already tagged, use its UUID for both inputs. If a direct secret
+update stripped the tag, use the prior tagged version as the reference. The
+workflow requires matching code, runtime and bindings apart from added
+secrets before that reference can qualify.
+
+To provision secrets, have their custodian set the production Environment's
+`WORKER_SECRET_UPDATES` secret to a JSON object of names and values. Select
+`provision_secrets` on dispatch. Leave it off for tag recovery. The workflow
+uploads from the original packet, preserves its commit and manifest
+annotations, and verifies the new version before moving traffic. The
+existing production smoke and 30-minute watch verify the reissued version.
+Remove the temporary Environment secret after the run and record the new
+version ID for rollback.
+
+Escalate suspected compromise immediately through the custody procedure below
+and retain custody approvals. The staging rehearsal is documented in
+[Configuration](config.md#session_secret-strength-and-rotation).
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.

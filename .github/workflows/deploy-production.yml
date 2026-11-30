@@ -25,6 +25,13 @@ on:
       cutover_undo_digest:
         description: "For admin, auth or auth-refresh, manifest SHA-256 of the separately approved live rollback version"
         type: string
+      reissue_version:
+        description: "Auth refresh only. Re-upload the original packet for this exact serving version"
+        type: string
+      provision_secrets:
+        description: "Apply the production Environment's WORKER_SECRET_UPDATES during a version reissue"
+        type: boolean
+        default: false
       migrations_applied:
         description: "Set to true only after db-migrate.yml (target production) applied the target's migrations out of band. Audited manual continuation past a ledger-unproven stop (ledger lacks target entries, ledger read failed, unusable target timestamp, or unknown live commit after 3 /up reads); automatic runs ignore it and halt on those stops unless the live ledger already proves every target web migration applied. The first promotion after the ledger signal ships needs one manual dispatch because the live Worker predates it"
         required: false
@@ -77,6 +84,8 @@ jobs:
       INPUT_SHA: ${{ inputs.sha }}
       PRODUCTION_AUTO_PROMOTE_DISABLED: ${{ vars.PRODUCTION_AUTO_PROMOTE_DISABLED }}
       MIGRATIONS_APPLIED: ${{ inputs.migrations_applied }}
+      REISSUE_VERSION: ${{ inputs.reissue_version }}
+      PROVISION_SECRETS: ${{ inputs.provision_secrets }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -178,7 +187,12 @@ jobs:
         # checkout, like the checks above.
         id: rollback-target
         if: steps.target.outputs.sha != '' && steps.live.outputs.already_live != 'true'
-        run: node ci/rollback-target.mjs --check-target
+        run: |
+          if [ -n "$REISSUE_VERSION" ]; then
+            node ci/kit-cutover-deploy.mjs reissue-target
+          else
+            node ci/rollback-target.mjs --check-target
+          fi
         env:
           ROLLBACK_ENVIRONMENT: production
           GITHUB_TOKEN: ${{ github.token }}
@@ -220,7 +234,9 @@ jobs:
     name: staging-soak
     # Read executed E2E, active staging allocation and version-tagged analytics.
     needs: preflight
-    if: needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true'
+    # For a code-identical reissue the previous exact staging evidence still
+    # applies. The production gate independently rechecks it.
+    if: needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' && !inputs.reissue_version
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Secrets preflight: any job reading staging Cloudflare secrets must bind
@@ -358,6 +374,9 @@ jobs:
     # down so the run stays green without deploying.
     # Require the recovery pins before entering the production Environment.
     if: >-
+      !cancelled() && needs.preflight.result == 'success' &&
+      (needs.regression.result == 'success' ||
+       (inputs.reissue_version != '' && needs.regression.result == 'skipped')) &&
       needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' &&
       needs.preflight.outputs.rollback_version_id != '' && needs.preflight.outputs.rollback_commit != '' &&
       needs.preflight.outputs.cutover_mode != '' &&
@@ -367,7 +386,7 @@ jobs:
     # the gradual action resolves the upload, and verify_outcome says whether
     # the post-100% smoke failed.
     outputs:
-      promoted_version_id: ${{ steps.gradual.outputs.promoted-version-id }}
+      promoted_version_id: ${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}
       verify_outcome: ${{ steps.verify.outcome }}
     runs-on: ubuntu-latest
     # 30 minutes: the gradual stages now also soak and judge the new
@@ -384,6 +403,8 @@ jobs:
       DEPLOY_SHA: ${{ needs.preflight.outputs.sha }}
       PRODUCTION_AUTO_PROMOTE_DISABLED: ${{ vars.PRODUCTION_AUTO_PROMOTE_DISABLED }}
       MIGRATIONS_APPLIED: ${{ inputs.migrations_applied }}
+      REISSUE_VERSION: ${{ inputs.reissue_version }}
+      PROVISION_SECRETS: ${{ inputs.provision_secrets }}
     # Shared production Worker mutation lock with the manual rollback job:
     # one static non-cancelling group serializes promotion and rollback
     # mutations to the same Worker. Workflow-level groups stay distinct so
@@ -402,6 +423,7 @@ jobs:
       url: https://togetherweown.com
     steps:
       - name: Require staging soak evidence from this attempt
+        if: inputs.reissue_version == ''
         env:
           SOAK_ATTEMPT: ${{ needs.regression.outputs.soak_attempt }}
         run: |
@@ -543,7 +565,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       - name: Install the locked Kit Wrangler upload tool
-        if: env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true'
+        if: inputs.reissue_version == '' && (env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true')
         run: npm ci --prefix web --include=dev --ignore-scripts --no-audit --no-fund
       - name: Deploy production alert Tail Worker first
         # The app's env.production.tail_consumers binding needs the consumer to exist first.
@@ -579,6 +601,7 @@ jobs:
           ROLLBACK_VERSION_ID: ${{ needs.preflight.outputs.rollback_version_id }}
           ROLLBACK_COMMIT: ${{ needs.preflight.outputs.rollback_commit }}
           BUILD_SHA: ${{ needs.preflight.outputs.sha }}
+          REISSUE_SECRETS: ${{ inputs.provision_secrets && secrets.WORKER_SECRET_UPDATES || '' }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/worker-version-upload.jsonl
       - name: Capture pre-promote dead-letter baseline
         id: dead-letter-baseline
@@ -605,6 +628,7 @@ jobs:
       # stays above.
       - name: Gradual promotion 5-50-100 with automatic rollback
         id: gradual
+        if: inputs.reissue_version == ''
         env:
           SMOKE_FAILED_BASELINE: ${{ steps.dead-letter-baseline.outputs.failed }}
           SMOKE_ALLOW_MISSING_BASELINE: "1"
@@ -618,6 +642,17 @@ jobs:
           error-rate-min-requests: ${{ env.KIT_AUTH_ON == 'true' && '1' || '20' }}
           api-token: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           account-id: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+      - name: Promote the verified code-identical reissue at 100%
+        id: reissue
+        if: inputs.reissue_version != ''
+        run: |
+          set -euo pipefail
+          node workflow-tip/ci/kit-cutover-deploy.mjs reissue-promote
+          echo "version_id=$CUTOVER_UPLOADED_VERSION" >> "$GITHUB_OUTPUT"
+        env:
+          CUTOVER_UPLOADED_VERSION: ${{ steps.cutover-upload.outputs.version_id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify public routes on the promoted version
         id: verify
         # Post-promotion verification: after the gradual promotion reaches
@@ -665,11 +700,12 @@ jobs:
           SMOKE_FAILED_BASELINE: ${{ steps.dead-letter-baseline.outputs.failed }}
           SMOKE_ALLOW_MISSING_BASELINE: "1"
           SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.KIT_AUTH_ON == 'true' && 'auth' || env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
-          PROMOTED_VERSION_ID: ${{ steps.gradual.outputs.promoted-version-id }}
-          PREV_VERSION: ${{ steps.gradual.outputs.rollback-version-id }}
+          PROMOTED_VERSION_ID: ${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}
+          PREV_VERSION: ${{ inputs.reissue_version || steps.gradual.outputs.rollback-version-id }}
           CUTOVER_UPLOADED_VERSION: ${{ steps.cutover-upload.outputs.version_id }}
           CUTOVER_UNDO_TARGET: ${{ needs.preflight.outputs.rollback_version_id }}
       - name: Record successful production promotion
+        if: inputs.reissue_version == ''
         # Success-only and after identity-aware smoke. Write inline because the
         # selected deployment checkout can predate this receipt protocol.
         run: |
@@ -698,7 +734,7 @@ jobs:
           DEPLOY_SHA: ${{ needs.preflight.outputs.sha }}
           PROMOTED_VERSION_ID: ${{ steps.gradual.outputs.promoted-version-id }}
       - name: Upload production promotion proof
-        if: env.CUTOVER_MODE != 'hono'
+        if: env.CUTOVER_MODE != 'hono' && inputs.reissue_version == ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: production-promotion-${{ needs.preflight.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -817,7 +853,7 @@ jobs:
     # an explicit pass: a displaced commit is never tagged.
     # preflight.outputs.sha is the promoted commit (DEPLOY_SHA), never main's tip.
     needs: [preflight, deploy-production, post-deploy-watch]
-    if: ${{ needs.post-deploy-watch.outputs.verdict == 'pass' && needs.preflight.outputs.cutover_mode != 'hono' }}
+    if: ${{ needs.post-deploy-watch.outputs.verdict == 'pass' && needs.preflight.outputs.cutover_mode != 'hono' && !inputs.reissue_version }}
     permissions:
       actions: read # Read only this repository's promotion evidence.
       contents: write # Create the tag and its GitHub Release.
@@ -843,7 +879,7 @@ jobs:
         auto-rollback,
         release,
       ]
-    if: ${{ always() && needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' }}
+    if: ${{ always() && needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' && !inputs.reissue_version }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

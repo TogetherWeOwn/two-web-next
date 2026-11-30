@@ -1055,7 +1055,7 @@ test("protected deploy admission requires the recovery pins for the selected mod
 
   // Exercise the checked-in expression with successful dependencies. Actions
   // resolves a missing job output to an empty string.
-  const admit = new Function("needs", `return (${deploy.if})`);
+  const admit = new Function("needs", "inputs", "cancelled", `return (${deploy.if})`);
   const receipt = {
     sha: enabled.DEPLOY_SHA,
     already_live: "",
@@ -1065,8 +1065,16 @@ test("protected deploy admission requires the recovery pins for the selected mod
     cutover_run: "21",
     cutover_attempt: "3",
   };
-  const starts = (outputs) => admit({ preflight: { outputs } });
+  const starts = (outputs, regression = "success", reissue_version = "") =>
+    admit(
+      { preflight: { outputs, result: "success" }, regression: { result: regression } },
+      { reissue_version },
+      () => false,
+    );
   assert.equal(starts(receipt), true);
+  assert.equal(starts(receipt, "skipped"), false);
+  assert.equal(starts(receipt, "failure", receipt.rollback_version_id), false);
+  assert.equal(starts(receipt, "skipped", receipt.rollback_version_id), true);
   for (const field of Object.keys(receipt).filter((field) => field !== "already_live")) {
     assert.equal(starts({ ...receipt, [field]: "" }), false, `missing ${field}`);
   }
