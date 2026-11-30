@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { llmsTxt } from "../src/ai-friendly/md";
+import type { Db } from "../src/db";
 import { affiliateProductUrl } from "../src/games/affiliate";
+import { loadCatalogDeals } from "../src/games/catalog";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { buildSitemapUrls } from "../src/seo";
@@ -70,5 +72,33 @@ describe("catalog route and affiliate boundaries", () => {
     for (const [url, config] of catalogFixtures.affiliateRefusals) {
       expect(affiliateProductUrl(url, config)).toBeNull();
     }
+  });
+
+  it("serves mapped Steam offers and excludes other stores and unexpected cover hosts", async () => {
+    const offer = catalogFixtures.catalogPayloads[1].row;
+    const steam = {
+      ...offer,
+      storeKey: "steam",
+      network: "steam",
+      name: "Steam",
+      cover_url: "https://example.org/cover.jpg",
+      product_url: "https://store.steampowered.com/app/400/?partner=old",
+    };
+    const execute = vi
+      .fn()
+      .mockResolvedValue([
+        steam,
+        { ...steam, product_url: "https://www.cheapshark.com/redirect?dealID=anything" },
+        { ...offer, product_url: "https://itad.link/free" },
+      ]);
+    const rows = await loadCatalogDeals({ execute } as unknown as Db, steam.slug);
+    expect(rows).toEqual([
+      expect.objectContaining({
+        href: "https://store.steampowered.com/app/400/",
+        sponsored: false,
+        coverUrl: null,
+        historicalLow: "USD\u00a09.99",
+      }),
+    ]);
   });
 });
