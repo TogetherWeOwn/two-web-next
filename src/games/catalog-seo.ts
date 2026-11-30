@@ -1,6 +1,7 @@
 import { safeJsonLd } from "../seo-json-ld";
-import type { CatalogDeal } from "./catalog";
+import type { CatalogDeal, loadCatalogGame } from "./catalog";
 
+type CatalogGame = NonNullable<Awaited<ReturnType<typeof loadCatalogGame>>>;
 const context = "https://schema.org";
 
 function offerNode(offer: CatalogDeal) {
@@ -14,18 +15,7 @@ function offerNode(offer: CatalogDeal) {
   };
 }
 
-export function gameJsonLd(
-  canonical: string,
-  game: {
-    name: string;
-    summary: string | null;
-    coverUrl: string | null;
-    genres: string[];
-    platforms: string[];
-    releaseDate: string | null;
-  },
-  offers: CatalogDeal[],
-) {
+export function gameJsonLd(canonical: string, game: CatalogGame, offers: CatalogDeal[]) {
   const currency = offers[0]?.currency;
   const priced = offers.filter((offer) => offer.currency === currency);
   return safeJsonLd({
