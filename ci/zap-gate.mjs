@@ -5,6 +5,7 @@
 // Only validated structured evidence decides the gate and one-rescan eligibility.
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { OPEN_LOBBY_EXAMPLE, PLANNER_PATH, planSquad } from "../src/timezone-planner.ts";
 import {
   budgetBreaches,
   canonicalInteger,
@@ -19,11 +20,44 @@ import {
 } from "./zap-verdict.mjs";
 
 const RISK = { 3: "High", 2: "Medium", 1: "Low", 0: "Informational" };
+const STAGING_ORIGIN = "https://next.togetherweown.com";
+// Cover the staging scan job's 20-minute limit and the planner's five-minute cache.
+const PLANNER_SCAN_WINDOW_MS = 25 * 60_000;
+const MAX_PLANNER_QUERIES = 128;
+
+function publicPlannerTimestamp(instance, uri, cache, observedAt) {
+  if (
+    uri.origin !== STAGING_ORIGIN ||
+    uri.pathname !== PLANNER_PATH ||
+    uri.hash ||
+    instance.method !== "GET" ||
+    instance.param !== "" ||
+    typeof instance.evidence !== "string" ||
+    !/^[1-2]\d{9}$/.test(instance.evidence)
+  ) {
+    return false;
+  }
+  const timestamp = Number(instance.evidence) * 1000;
+  if (timestamp === OPEN_LOBBY_EXAMPLE.at) return true;
+  let times = cache.get(uri.search);
+  if (!times) {
+    if (cache.size >= MAX_PLANNER_QUERIES) return false;
+    times = new Set(
+      [observedAt, observedAt - PLANNER_SCAN_WINDOW_MS].flatMap((now) =>
+        planSquad(uri.searchParams, now).slots.map(({ at }) => at),
+      ),
+    );
+    cache.set(uri.search, times);
+  }
+  return times.has(timestamp);
+}
 
 export function summarize(report, budget) {
   const failures = [];
   const errors = [];
   const alerts = [];
+  const plannerTimes = new Map();
+  const observedAt = Date.now();
   let siteCount = 0;
   let errorsTruncated = false;
   const fail = (code, message, site_index, alert_index) => {
@@ -125,7 +159,10 @@ export function summarize(report, budget) {
         continue;
       }
       const entries = ignoreByPlugin.get(pluginId) ?? [];
-      if (entries.some((entry) => !entry.uriPrefix && !entry.getUri)) continue;
+      if (
+        entries.some((entry) => !entry.uriPrefix && !entry.getUri && !entry.publicPlannerTimestamps)
+      )
+        continue;
       // Preserve the same-origin, pathname and complete declared-count proofs.
       if (entries.length > 0 && instances?.length > 0) {
         if (count !== instances.length) {
@@ -142,11 +179,14 @@ export function summarize(report, budget) {
             siteUri &&
             uri &&
             uri.origin === siteUri.origin &&
-            entries.some((entry) =>
-              entry.getUri
-                ? instance.method === "GET" && instance.uri === entry.getUri
-                : uri.pathname.startsWith(entry.uriPrefix),
-            )
+            entries.some((entry) => {
+              if (entry.getUri) return instance.method === "GET" && instance.uri === entry.getUri;
+              if (entry.publicPlannerTimestamps)
+                return (
+                  risk === 1 && publicPlannerTimestamp(instance, uri, plannerTimes, observedAt)
+                );
+              return uri.pathname.startsWith(entry.uriPrefix);
+            })
           );
         });
         if (remaining.length === 0) continue;

@@ -64,8 +64,11 @@ any other host.
   The committed exceptions cover plugin 10096 under `/cdn-cgi/` and plugins
   10038 and 10063 for `GET https://next.togetherweown.com/cdn-cgi/rum`. The
   latter response is a Cloudflare-managed HTML 404 without CSP or
-  Permissions-Policy. Cloudflare serves the endpoint independently of the
-  Worker. Medium and Low budgets remain zero. High is still non-exemptible.
+  Permissions-Policy. The timezone planner exception covers Low plugin 10096
+  response-body evidence on the exact staging planner GET when the timestamp
+  matches a time generated for the URL's date and regions or its fixed example.
+  The default date calculation accounts for the scan time and cache lifetime.
+  Medium and Low budgets remain zero. High is still non-exemptible.
   Structurally valid empty scans, including `site: []`, still pass.
 
 ## Scalar and structured-verdict contract
