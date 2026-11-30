@@ -29,8 +29,6 @@ const SAMPLES = {
   "__Host-two_login_intended": "/admin/events?page=2",
   "__Host-two_join_result": "joined",
   "__Host-two_expired_write": "pending|/events/01J00000000000000000000001",
-  "__Host-two_steam_notice": "100000000000000001:linked",
-  "__Host-two_steam_state": `two_${"parityVectorSteamState".padEnd(43, "0")}`,
 };
 const SPECIAL = "/events?q=a b&x=|;,%ü";
 

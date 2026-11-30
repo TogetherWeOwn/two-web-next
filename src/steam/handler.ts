@@ -1,9 +1,7 @@
-import { generateCookie } from "hono/cookie";
+import { timingSafeEqualHex } from "../agent-events/payload";
+import { hmacSha256Hex } from "../bot/signer";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
-import { signedCookieHeader, signedCookiePairs, verifySignedCookie } from "../http/signed-cookie";
-import { OAUTH_JOURNEY_TTL_SECONDS } from "../oauth-journeys";
-import { deleteOpts } from "../return-journey";
 import { hashToken, isValidSessionToken, newSessionToken } from "../sessions";
 import {
   fetchSteamLibrary,
@@ -14,20 +12,27 @@ import {
 import { steamLinkingOrigin, steamNotices, type SteamNotice } from "./routes";
 import type { steamStore } from "./store";
 
-export const STEAM_STATE_COOKIE = "__Host-two_steam_state";
-export const STEAM_NOTICE_COOKIE = "__Host-two_steam_notice";
-export const STEAM_NOTICE_TTL_SECONDS = 60;
-const steamCookies = new Set([STEAM_STATE_COOKIE, STEAM_NOTICE_COOKIE]);
+const NOTICE_TTL_MS = 60_000;
 
-export async function readSteamNotice(request: Request, secret: string, memberId: string) {
-  const wire = signedCookiePairs(request.headers.get("cookie"), steamCookies).get(
-    STEAM_NOTICE_COOKIE,
-  );
-  const value = await verifySignedCookie(wire, secret);
-  const [owner, notice] = value?.split(":") ?? [];
-  return owner === memberId && notice && Object.hasOwn(steamNotices, notice)
-    ? steamNotices[notice as SteamNotice]
-    : null;
+function signNotice(secret: string, memberId: string, notice: string, expires: string) {
+  return hmacSha256Hex(secret, JSON.stringify(["steam-profile-notice", memberId, notice, expires]));
+}
+
+export async function readSteamNotice(
+  url: URL,
+  secret: string,
+  memberId: string,
+  now = Date.now(),
+) {
+  const wire = url.searchParams.get("steam_notice");
+  if (!secret || !wire || wire.length > 104) return null;
+  const [notice, expires, mac, extra] = wire.split(".");
+  if (!notice || !Object.hasOwn(steamNotices, notice) || !expires || !mac || extra !== undefined)
+    return null;
+  const remaining = Number(expires) - now;
+  if (!/^\d{13}$/.test(expires) || remaining <= 0 || remaining > NOTICE_TTL_MS) return null;
+  const expected = await signNotice(secret, memberId, notice, expires);
+  return timingSafeEqualHex(mac, expected) ? steamNotices[notice as SteamNotice] : null;
 }
 type SteamPrincipal = { memberId: string; lineage: string; isActive: () => Promise<boolean> };
 type Action = "login" | "callback" | "unlink" | "consent" | "sync";
@@ -44,26 +49,13 @@ function reply(status: number) {
   return new Response(null, { status, headers });
 }
 
-async function profile(secret: string, memberId: string, notice: SteamNotice, clearState: boolean) {
-  const response = new Response(null, {
+async function profile(secret: string, memberId: string, notice: SteamNotice) {
+  const expires = String(Date.now() + NOTICE_TTL_MS);
+  const mac = await signNotice(secret, memberId, notice, expires);
+  return new Response(null, {
     status: 303,
-    headers: { ...headers, location: "/profile#steam" },
+    headers: { ...headers, location: `/profile?steam_notice=${notice}.${expires}.${mac}#steam` },
   });
-  response.headers.append(
-    "set-cookie",
-    await signedCookieHeader(
-      STEAM_NOTICE_COOKIE,
-      `${memberId}:${notice}`,
-      secret,
-      STEAM_NOTICE_TTL_SECONDS,
-    ),
-  );
-  if (clearState)
-    response.headers.append(
-      "set-cookie",
-      generateCookie(STEAM_STATE_COOKIE, "", { ...deleteOpts, maxAge: 0 }),
-    );
-  return response;
 }
 
 function startedFromProfile(request: Request, origin: string) {
@@ -116,27 +108,23 @@ export async function handleSteamRequest(
     if (typeof principal === "number") return reply(principal);
     const { memberId } = principal;
     owner = memberId;
-    const show = (notice: SteamNotice, clearState = false) =>
-      profile(env.SESSION_SECRET, memberId, notice, clearState);
+    const show = (notice: SteamNotice) => profile(env.SESSION_SECRET, memberId, notice);
 
     if (action === "callback") {
-      const wire = signedCookiePairs(request.headers.get("cookie"), steamCookies).get(
-        STEAM_STATE_COOKIE,
-      );
-      const state = await verifySignedCookie(wire, env.SESSION_SECRET);
+      const state = url.search.length <= 8_192 ? url.searchParams.get("state") : null;
       const assertion = isValidSessionToken(state) ? parseSteamCallback(url, origin, state) : null;
       if (!assertion || !state) return show("link_failed");
       const store = await deps.store();
       const hash = await requestHash(state, principal);
       if (!(await store.claim(memberId, hash))) return show("link_failed");
       if (assertion.kind === "cancel") {
-        const finished = await store.complete(memberId, hash, null);
-        return show("cancelled", finished);
+        await store.complete(memberId, hash, null);
+        return show("cancelled");
       }
       const verified = await verifySteamAssertion(assertion.fields, deps.fetcher);
       const active = verified === true && (await principal.isActive());
       const finished = await store.complete(memberId, hash, active ? assertion.steamId : null);
-      return show(active && finished ? "linked" : "link_failed", finished);
+      return show(active && finished ? "linked" : "link_failed");
     }
 
     // Keep withdrawal available even when the start/sync throttle is spent.
@@ -149,20 +137,14 @@ export async function handleSteamRequest(
       const state = newSessionToken();
       if (!(await store.start(memberId, await requestHash(state, principal))))
         return show("link_failed");
-      const cookie = await signedCookieHeader(
-        STEAM_STATE_COOKIE,
-        state,
-        env.SESSION_SECRET,
-        OAUTH_JOURNEY_TTL_SECONDS,
-      );
       return new Response(null, {
         status: 303,
-        headers: { ...headers, location: steamLoginUrl(origin, state), "set-cookie": cookie },
+        headers: { ...headers, location: steamLoginUrl(origin, state) },
       });
     }
     if (action === "unlink") {
       await store.unlink(memberId);
-      return show("unlinked", true);
+      return show("unlinked");
     }
     if (action === "consent") {
       const optedIn = await consentValue(request);
@@ -182,6 +164,6 @@ export async function handleSteamRequest(
   } catch {
     // Database/HTTP errors can contain identifiers or request headers.
     console.warn("Steam account request failed", { action });
-    return owner ? profile(env.SESSION_SECRET, owner, "unavailable", false) : reply(503);
+    return owner ? profile(env.SESSION_SECRET, owner, "unavailable") : reply(503);
   }
 }
