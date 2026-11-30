@@ -1,6 +1,5 @@
-// Featured create outcomes: the Hono POST /admin/featured
-// controller stays the single write authority while the Kit GET
-// /admin/featured/new form migrates. These pins prove the exact HTTPS
+// Featured create outcomes through the Hono route and shared write
+// controller. These pins prove the exact HTTPS
 // image-host policy, window rules, preserved-values 422s, no-JS 303s,
 // moderator denial and the guarded legacy 301 all survive the slice with
 // server validation unchanged (parseFeaturedForm + createFeatured).

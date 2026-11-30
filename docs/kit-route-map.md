@@ -212,16 +212,21 @@ the operator overrides endpoint on canonical staging or HTTP loopback.
 The operator endpoint uses its bearer independently of the moderator cookie. The
 existing Hono guard serves unowned admin paths.
 
-`POST /admin/featured/:id/delete` and `POST /admin/featured/:id/unpublish`
-follow `KIT_ROUTE_ADMIN`, including the Ember requirement on production
-cutover origins. Clearing Admin ownership returns both POSTs to Hono. The
-Kit hook invokes the shared handlers directly for both the browser's default
-form action and direct POST submissions. The shared actions require moderator
-admission, cap the body at 4 KiB before the
-admin-write throttle, validate canonical record IDs and redirect to the list
-with 303 on success. A committed change writes one audit receipt and retires
-the guest homepage cache. A repeated withdrawal redirects to the list. A
-repeated deletion returns the branded 404. Neither repeat adds an audit row.
+The featured create, update, delete and unpublish POSTs follow
+`KIT_ROUTE_ADMIN`, including the Ember requirement on production cutover
+origins. Clearing Admin ownership returns those POSTs to Hono. The Kit hook
+invokes the shared controllers for the browser's default form action and
+direct submissions. Same-origin and moderator admission precede the
+body cap, which runs before the admin-write throttle.
+
+`POST /admin/featured` and `POST /admin/featured/:id` use the 256 KiB
+editorial cap. They preserve form values on validation or baseline refusal and
+redirect to the saved record with 303. Update checks a canonical ID and
+rechecks the save baseline in the transaction. Delete and unpublish use a
+4 KiB cap and redirect to the list with 303. A committed change writes one
+audit receipt and retires the guest homepage cache. A repeated withdrawal
+redirects to the list. A repeated deletion returns the branded 404. Neither
+repeat adds an audit row.
 
 On canonical staging, `KIT_ROUTE_ADMIN_QUEUE_REDISPATCH=true` selects Kit
 for `POST /admin/queue/failed/:id/redispatch` with a literal path and a single

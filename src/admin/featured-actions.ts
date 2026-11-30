@@ -5,6 +5,7 @@ import { internalErrorHandler } from "../errors";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { dbFor } from "./db";
 import { writeUnavailable } from "./error-pages";
+import { submitFeaturedCreate, submitFeaturedUpdate } from "./featured-write";
 import { adminFormPath, kitFeaturedAction } from "./kit-serving";
 import { featuredNotFound } from "./legacy-bookmarks";
 import type { QueuePreviewVars } from "./queue-preview";
@@ -32,6 +33,7 @@ export async function submitFeaturedAction(
 }
 
 const capAction = requestBodyLimit<QueuePreviewVars>("action");
+const capEditorial = requestBodyLimit<QueuePreviewVars>("featured");
 
 // The Kit hook has already admitted the origin and moderator.
 export async function fetchKitFeaturedAction(
@@ -48,11 +50,15 @@ export async function fetchKitFeaturedAction(
   c.set("requestId", requestId);
   c.set("adminActor", actor);
   try {
-    const overCap = await capAction(c, async () => {});
+    const cap = form.action === "create" || form.action === "update" ? capEditorial : capAction;
+    const overCap = await cap(c, async () => {});
     if (overCap) return overCap;
     const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
     if (limited) return limited;
-    return await submitFeaturedAction(c, pathname.split("/")[3] ?? "", form.action);
+    if (form.action === "create") return await submitFeaturedCreate(c);
+    const rawId = pathname.split("/")[3] ?? "";
+    if (form.action === "update") return await submitFeaturedUpdate(c, rawId);
+    return await submitFeaturedAction(c, rawId, form.action);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     return internalErrorHandler(error, c, form.path);

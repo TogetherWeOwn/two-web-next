@@ -158,10 +158,8 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   // Moderator featured create form: member data, so the Kit branch renders
   // inside the member-read boundary with this declaration and the bridged
   // viewer. Same declaration as the Hono handler (admin.featured.create,
-  // src/admin/routes.tsx). Only this GET migrates: POST /admin/featured
-  // stays Hono-owned, so the ported form keeps submitting to the unchanged
-  // create handler (parseFeaturedForm + createFeatured, 422/303) during
-  // mixed mode. Off until the enablement review.
+  // src/admin/routes.tsx). The create POST follows the Admin form ownership
+  // gate below and invokes the shared create controller.
   {
     method: "GET",
     path: "/admin/featured/new",
@@ -171,8 +169,8 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   // Moderator featured edit form: member data, so the Kit branch renders
   // inside the member-read boundary with this declaration and the bridged
   // viewer. Same declaration as the Hono handler (admin.featured.edit,
-  // src/admin/routes.tsx). The edit form POST and the separate delete POST
-  // follow the same Admin ownership gate and use shared controllers.
+  // src/admin/routes.tsx). The edit, delete and unpublish POSTs follow the
+  // Admin form ownership gate and invoke shared controllers.
   {
     method: "GET",
     path: "/admin/featured/:id",
