@@ -9,52 +9,20 @@ import { env, memberId, post, setup, startRequest } from "./helpers/steam-handle
 describe("Steam route and consent guardrails", () => {
   it("rejects cross-site starts and writes, HEAD starts, guest and outsider requests before provider work", async () => {
     const f = setup();
-    expect(
-      (
-        await handleSteamRequest(
-          "login",
-          startRequest({ "sec-fetch-site": "cross-site" }),
-          env,
-          f.deps,
-        )
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await handleSteamRequest(
-          "login",
-          new Request(origin + STEAM_LOGIN_PATH, { method: "HEAD" }),
-          env,
-          f.deps,
-        )
-      ).status,
-    ).toBe(405);
-    expect(
-      (
-        await handleSteamRequest(
-          "unlink",
-          post("unlink", undefined, "https://elsewhere.example.test"),
-          env,
-          f.deps,
-        )
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await handleSteamRequest("sync", post("sync"), env, {
-          ...f.deps,
-          principal: async () => 401,
-        })
-      ).status,
-    ).toBe(401);
-    expect(
-      (
-        await handleSteamRequest("sync", post("sync"), env, {
-          ...f.deps,
-          principal: async () => 403,
-        })
-      ).status,
-    ).toBe(403);
+    const crossSite = startRequest({ "sec-fetch-site": "cross-site" });
+    const head = new Request(origin + STEAM_LOGIN_PATH, { method: "HEAD" });
+    const crossOrigin = post("unlink", undefined, "https://elsewhere.example.test");
+    expect((await handleSteamRequest("login", crossSite, env, f.deps)).status).toBe(403);
+    expect((await handleSteamRequest("login", head, env, f.deps)).status).toBe(405);
+    expect((await handleSteamRequest("unlink", crossOrigin, env, f.deps)).status).toBe(403);
+
+    const syncWithoutMember = (denial: 401 | 403) =>
+      handleSteamRequest("sync", post("sync"), env, {
+        ...f.deps,
+        principal: async () => denial,
+      });
+    expect((await syncWithoutMember(401)).status).toBe(401);
+    expect((await syncWithoutMember(403)).status).toBe(403);
     expect(f.principal).not.toHaveBeenCalled();
     expect(f.fetcher).not.toHaveBeenCalled();
   });
