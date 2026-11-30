@@ -1763,6 +1763,17 @@ jobs:
       # matches the file ancestor and can run all of its descendants.
       - name: Kit disposable browser fixture (non-calendar)
         run: node --test --test-timeout=300000 --test-skip-pattern='^calendar ' ci/kit-browser-fixture-isolation.test.mjs ci/kit-browser-fixture.test.mjs
+        env:
+          KIT_CALENDAR_EVIDENCE_DIR: artifacts/kit-calendar
+      - name: Retain admin event fixture evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit-admin-event-fixture
+          path: artifacts/kit-calendar/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
   kit-browser-calendar:
     name: kit-browser-calendar
@@ -1798,6 +1809,17 @@ jobs:
         run: npx playwright install --with-deps --only-shell chromium
       - name: Kit disposable browser fixture (calendar)
         run: node --test --test-timeout=300000 --test-name-pattern='^calendar ' ci/kit-browser-fixture.test.mjs
+        env:
+          KIT_CALENDAR_EVIDENCE_DIR: artifacts/kit-calendar
+      - name: Retain calendar fixture evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit-calendar-fixture
+          path: artifacts/kit-calendar/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
 
   kit-browser-lifeline:
     name: kit-browser-lifeline
