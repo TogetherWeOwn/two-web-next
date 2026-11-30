@@ -554,7 +554,7 @@ direct Hono with the installed Kit Worker on loopback. It checks the static
 create form and seeded edit form alongside the exact `/admin/events/create`
 redirect in both ownership modes. The loopback-only override exercises the
 native 301, query dropping, moderator admission and session renewal. The fixture
-also checks the legacy edit redirect, the existing POST controller, and the
+also checks the existing POST controller and the
 trailing-slash, data suffix, percent-encoded, malformed and case-variant paths.
 
 For `POST /admin/events/:key/publish`, the fixture also compares direct Hono,
@@ -562,10 +562,11 @@ installed Kit ownership and installed Hono fallback. It checks no-JS success
 and refusals with synthetic drafts, and verifies that the committed event and
 its audit row are visible before the stubbed write-back queue receives the job.
 
-The separate `/admin/events/:key/edit` fixture enables the dormant Kit redirect for
-literal keys, checks the same query and moderator contract against direct Hono, and
-follows the redirect to the seeded Kit edit form. With the fixture switch off,
-encoded key spellings, or methods other than GET and HEAD, Hono handles the request.
+The installed Worker checks the `/admin/events/:key/edit` bookmark with
+`KIT_ROUTE_ADMIN` on and off and against direct Hono. It verifies moderator
+admission, query dropping, bodyless HEAD and GET renewal, then follows the
+redirect to the seeded Kit edit form. Encoded paths, trailing slashes, data
+requests and methods other than GET and HEAD still go to Hono.
 
 For API-5, the fallback fixture compares the disabled Hono queue preview guard
 with Hono's earlier source-evidence handler. The two JSON refusals identify

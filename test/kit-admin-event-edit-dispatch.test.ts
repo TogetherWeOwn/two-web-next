@@ -235,22 +235,25 @@ describe("Kit admin event-edit dispatch: privileged boundary releases and routin
 
 describe("legacy event edit alias dispatch", () => {
   const loopback = "http://127.0.0.1:8787";
+  const apex = "https://togetherweown.com";
+  const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
   const alias = "/admin/events/EVT1/edit?next=%2Felsewhere";
   const routeId = "/admin/events/[key]/edit";
 
   function dispatchAlias({
     appUrl = loopback,
     path = alias,
+    requestPath = undefined as string | undefined,
     method = "GET",
     adminFlag = "true",
-    fixtureFlag = "true",
+    emberFlag = "false",
     manifest = ROUTE_MANIFEST,
     id = routeId,
     isDataRequest = false,
     locals = localsFor("authenticated", MOD_ID),
   } = {}) {
-    const request = new Request(appUrl + path, { method });
-    const event = { request, url: new URL(request.url), route: { id }, isDataRequest };
+    const request = new Request(appUrl + (requestPath ?? path), { method });
+    const event = { request, url: new URL(path, appUrl), route: { id }, isDataRequest };
     const resolve = vi.fn(
       async () => new Response(null, { status: 301, headers: { location: eventEditUrl("EVT1") } }),
     );
@@ -260,13 +263,13 @@ describe("legacy event edit alias dispatch", () => {
     const honoFetch = vi.fn(async () => new Response("hono"));
     const response = dispatchHookRequest(event, {
       appUrl,
+      kitRouteEmberPages: emberFlag,
       manifest,
       admin: {
         env: {
           ...fixtureEnv,
           APP_URL: appUrl,
           KIT_ROUTE_ADMIN: adminFlag,
-          KIT_PARITY_FIXTURE_ADMIN_EVENT_EDIT_REDIRECT: fixtureFlag,
         },
         completeForm: () => {
           throw new Error("unexpected form submission");
@@ -296,6 +299,19 @@ describe("legacy event edit alias dispatch", () => {
   });
 
   it.each([
+    [STAGING_APP_URL, "false"],
+    [apex, "true"],
+    [cutover, "true"],
+  ])("releases the bookmark on %s with Ember ownership set to %s", async (appUrl, emberFlag) => {
+    const result = dispatchAlias({ appUrl, emberFlag });
+    const response = await result.response;
+    expect(response.status).toBe(301);
+    expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
+    expect(result.resolve).toHaveBeenCalledOnce();
+    expect(result.honoFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
     [localsFor("guest"), 302],
     [localsFor("authenticated", SUBJECT), 403],
     [localsFor("unknown"), 503],
@@ -313,12 +329,17 @@ describe("legacy event edit alias dispatch", () => {
   );
 
   it.each([
-    ["fixture off", { fixtureFlag: "false" }],
     ["admin off", { adminFlag: "false" }],
-    ["deployed origin", { appUrl: STAGING_APP_URL }],
+    ["nonliteral Admin flag", { adminFlag: "True" }],
+    ["noncanonical origin", { appUrl: APP_URL, emberFlag: "true" }],
+    ["apex without Ember ownership", { appUrl: apex }],
+    ["cutover without exact Ember ownership", { appUrl: cutover, emberFlag: "True" }],
     ["wrong mounted endpoint", { id: "/admin/[...action]" }],
     ["data request", { isDataRequest: true }],
+    ["data suffix on the original request", { requestPath: "/admin/events/EVT1/edit/__data.json" }],
+    ["trailing slash", { path: "/admin/events/EVT1/edit/" }],
     ["encoded key", { path: "/admin/events/EV%54/edit" }],
+    ["encoded key on the original request", { requestPath: "/admin/events/EV%54/edit" }],
     ["malformed key", { path: "/admin/events/%ZZ/edit" }],
     ["POST", { method: "POST" }],
     [
