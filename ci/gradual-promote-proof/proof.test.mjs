@@ -402,9 +402,9 @@ test("workflow pins the exact central action and keeps production unreachable", 
     new URL("../../.github/workflows/gradual-promote-proof.yml", import.meta.url),
     "utf8",
   );
-  // The unchanged pinned action, invoked exactly once.
+  // The pinned action is invoked exactly once.
   assert.equal(workflow.split(PINNED_ACTION).length - 1, 1);
-  assert.match(PINNED_ACTION, /@8059ac2b121b63443db656b1e10e927b8af8133c$/);
+  assert.match(PINNED_ACTION, /@649943c1ed8a1af8f8760e075f3923237dd72e50$/);
   // Manual dispatch from main only: no other trigger keys in the on: block.
   const onBlock = workflow.match(/^on:\n([\s\S]*?)\n\npermissions:/m)?.[1] ?? "";
   assert.match(onBlock, /workflow_dispatch:/);

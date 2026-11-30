@@ -100,8 +100,8 @@ const verifiedLocalRefs = new Map([
 // These pins were checked for defaults and runner inputs. A repin needs
 // another source review; a full SHA alone doesn't establish runner selection.
 const verifiedHostedOrgReusables = new Map([
-  ["review-rules.yml@8059ac2b121b63443db656b1e10e927b8af8133c", "runs-on-json"],
-  ["test-guard.yml@8059ac2b121b63443db656b1e10e927b8af8133c", "runs-on-json"],
+  ["review-rules.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on-json"],
+  ["test-guard.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on-json"],
   ["pr-size-gate.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on"],
   ["pr-size-weekly.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on"],
 ]);
@@ -198,7 +198,7 @@ describe("workflow runner labels", () => {
     expect(calls).toHaveLength(4);
     expect(new Set(calls)).toEqual(
       new Set([
-        "        uses: TogetherWeOwn/.github/actions/calver@1e3c0c04b15a31baf498398417d98e44d0d8cbdb # shared CalVer releaser",
+        "        uses: TogetherWeOwn/.github/actions/calver@19e51f274929d590e7bf9cd56dbcdff9c0c4965b # shared CalVer releaser",
       ]),
     );
     expect(release.match(/^          runs-on-json: '"ubuntu-latest"'$/gm)).toHaveLength(4);
@@ -425,7 +425,7 @@ describe("workflow runner labels", () => {
 
   it("rejects unassessed reusable pins and non-hosted runner overrides", () => {
     const uses =
-      "TogetherWeOwn/.github/.github/workflows/test-guard.yml@8059ac2b121b63443db656b1e10e927b8af8133c";
+      "TogetherWeOwn/.github/.github/workflows/test-guard.yml@649943c1ed8a1af8f8760e075f3923237dd72e50";
     const reviewRules = uses.replace("test-guard.yml", "review-rules.yml");
     expect(() => expectHostedJob("fixture.yml", "call", { uses })).not.toThrow();
     expect(() => expectHostedJob("fixture.yml", "call", { uses: reviewRules })).toThrow(

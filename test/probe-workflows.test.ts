@@ -525,7 +525,7 @@ describe("production deployment preserves configured triggers", () => {
       'npx wrangler versions upload --env production --tag "${DEPLOY_SHA:?}-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"',
     );
     const gradual = workflow.indexOf(
-      "uses: TogetherWeOwn/.github/actions/gradual-promote@8059ac2b121b63443db656b1e10e927b8af8133c",
+      "uses: TogetherWeOwn/.github/actions/gradual-promote@649943c1ed8a1af8f8760e075f3923237dd72e50",
     );
 
     expect(upload).toBeGreaterThan(-1);
