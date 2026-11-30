@@ -1,16 +1,25 @@
+import { Context } from "hono";
 import { dbFor } from "../admin/db";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
 import { readSession, storeForEnv } from "../http/session";
 import { signedCookiePairs, verifySignedCookie } from "../http/signed-cookie";
+import { checkWebThrottle } from "../http/throttle";
 import { POLICY_VERSION } from "../privacy";
 import { SESSION_COOKIE } from "../session-cookie";
 import { hashToken, isValidSessionToken } from "../sessions";
+import { throttleStore } from "../throttle";
 import { fetchSteamLibrary } from "./provider";
 import { steamStore } from "./store";
 
 type SyncStore = Pick<ReturnType<typeof steamStore>, "claimSync" | "finishSync" | "backOff">;
 const concurrency = 5;
+
+export async function steamManualSyncThrottle(request: Request, env: Env, memberId: string) {
+  const sql = await throttleStore(new Context(request, { env }));
+  if (!sql) throw new Error("Steam sync throttle unavailable");
+  return checkWebThrottle(sql, `steam-sync-member:${memberId}`, 1);
+}
 
 export function steamSyncEnabled(env: Pick<Env, "STEAM_LINKING_ENABLED">) {
   return env.STEAM_LINKING_ENABLED === "true" && POLICY_VERSION >= 10;
@@ -106,6 +115,12 @@ export async function respondToSteamSync(request: Request, env: Env) {
     if (!auth.row.member) return reply(403);
     const lineage = await auth.store.statusHash(await hashToken(token));
     if (!lineage) return reply(401);
+    const limit = await steamManualSyncThrottle(request, env, auth.row.userId);
+    if (limit.limited) {
+      const response = reply(429);
+      response.headers.set("retry-after", String(limit.retryAfter));
+      return response;
+    }
 
     const db = await dbFor({ env });
     if (!db) return reply(503);

@@ -2,6 +2,7 @@ import type { RequestEvent } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
 import { Context } from "hono";
 import { dbFor } from "../../../../src/admin/db";
+import { rateLimitExceeded } from "../../../../src/errors";
 import { storeForEnv } from "../../../../src/http/session";
 import { signedCookiePairs, verifySignedCookie } from "../../../../src/http/signed-cookie";
 import { resolveRequestSession } from "../../../../src/kit-session";
@@ -10,6 +11,7 @@ import { roleRecheckConfigFor } from "../../../../src/session-role-refresh";
 import { hashToken, isValidSessionToken } from "../../../../src/sessions";
 import { handleSteamRequest } from "../../../../src/steam/handler";
 import { steamStore } from "../../../../src/steam/store";
+import { steamManualSyncThrottle } from "../../../../src/steam/sync";
 import { AUTH_THROTTLE_PER_MINUTE, throttleGuard } from "../../../../src/throttle";
 
 const sessionCookie = new Set([SESSION_COOKIE]);
@@ -43,7 +45,13 @@ export function steamEndpoint(action: Parameters<typeof handleSteamRequest>[0]) 
         if (!db) throw new Error("Steam store unavailable");
         return steamStore(db);
       },
-      throttle: () =>
-        throttleGuard(new Context(request, { env }), `steam-${action}`, AUTH_THROTTLE_PER_MINUTE),
+      limitRequest: async (memberId) => {
+        const c = new Context(request, { env });
+        if (action === "login") return throttleGuard(c, "steam-login", AUTH_THROTTLE_PER_MINUTE);
+        const limited = await throttleGuard(c, "steam-sync", AUTH_THROTTLE_PER_MINUTE);
+        if (limited) return limited;
+        const verdict = await steamManualSyncThrottle(request, env, memberId);
+        return verdict.limited ? rateLimitExceeded(c, verdict.retryAfter) : null;
+      },
     });
 }

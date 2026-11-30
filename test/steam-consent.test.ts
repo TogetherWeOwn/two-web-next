@@ -132,6 +132,10 @@ describe("Steam route and consent guardrails", () => {
 
   it("imports only on manual sync after consent, with the key in a server-side header", async () => {
     const f = setup();
+    f.throttle.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    expect((await handleSteamRequest("sync", post("sync"), env, f.deps)).status).toBe(429);
+    expect(f.throttle).toHaveBeenCalledExactlyOnceWith(memberId);
+    expect(f.store.claimSync).not.toHaveBeenCalled();
     const save = (value: string) =>
       handleSteamRequest("consent", post("consent", new URLSearchParams(value)), env, f.deps);
     expect((await save("preference=steam&sync=1&sync=0")).status).toBe(400);
@@ -143,7 +147,7 @@ describe("Steam route and consent guardrails", () => {
       [memberId, false],
     ]);
     expect(f.store.unlink).toHaveBeenCalledExactlyOnceWith(memberId);
-    f.store.startSync.mockResolvedValueOnce(null);
+    f.store.claimSync.mockResolvedValueOnce({ kind: "skipped" });
     await handleSteamRequest("sync", post("sync"), env, f.deps);
     await handleSteamRequest(
       "sync",
@@ -171,19 +175,20 @@ describe("Steam route and consent guardrails", () => {
       }),
     );
     expect(f.store.finishSync).toHaveBeenCalledExactlyOnceWith(memberId, expect.any(String), [
-      { appId: 440, playtimeMinutes: 12 },
+      { appId: 440, playtimeMinutes: 12, playtime2wMinutes: null, lastPlayedAt: null },
     ]);
   });
 
-  it("does not commit private or malformed libraries or data from a revoked session", async () => {
+  it("clears a private library without committing malformed or revoked-session results", async () => {
     const f = setup();
     f.fetcher.mockResolvedValueOnce(Response.json({ response: {} }));
     await handleSteamRequest("sync", post("sync"), env, f.deps);
+    expect(f.store.finishSync).toHaveBeenCalledExactlyOnceWith(memberId, expect.any(String), []);
     f.fetcher.mockResolvedValueOnce(new Response("{"));
     await handleSteamRequest("sync", post("sync"), env, f.deps);
     f.fetcher.mockResolvedValueOnce(Response.json({ response: { game_count: 0 } }));
     f.isActive.mockResolvedValueOnce(false);
     expect((await handleSteamRequest("sync", post("sync"), env, f.deps)).status).toBe(401);
-    expect(f.store.finishSync).not.toHaveBeenCalled();
+    expect(f.store.finishSync).toHaveBeenCalledTimes(1);
   });
 });
