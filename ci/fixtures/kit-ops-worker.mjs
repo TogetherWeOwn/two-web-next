@@ -55,6 +55,7 @@ async function verifyOps(inner, env, ctx) {
   let queued = 0;
   let hits = 0;
   let reads = 0;
+  let cspCompletions = 0;
   const ip = "192.0.2.68";
   const sql = withThrottleTx(async (strings, bucket) => {
     const query = strings.join("?");
@@ -100,6 +101,7 @@ async function verifyOps(inner, env, ctx) {
       duplex: "half",
     });
     const active = { ...bindings, KIT_ROUTE_OPS: flag, ...options.bindings };
+    const previousCompletions = cspCompletions;
     const response = await withEnv(active, () => inner.fetch(request, active, ctx));
     const label = `${method} ${path} (${options.label ?? flag ?? "unset"})`;
     assert.equal(response.status, status, label);
@@ -112,6 +114,10 @@ async function verifyOps(inner, env, ctx) {
       assert.equal(response.headers.get("content-type"), "application/json", label);
     }
     if (readiness) assert.equal(response.headers.get("x-two-origin"), "two-web-next", label);
+    if (url.pathname === csp && status === 204) {
+      assert.equal(response.headers.get("cache-control"), "no-store", label);
+      assert.equal(cspCompletions, previousCompletions + 1, label);
+    }
     const body = await response.text();
     if (method === "HEAD" || status === 204) assert.equal(body.length, 0, label);
     return { body, headers: wireHeaders.map((name) => [name, response.headers.get(name)]) };
@@ -135,7 +141,17 @@ async function verifyOps(inner, env, ctx) {
     counts.outbound++;
     throw new Error("Unexpected outbound ops fixture request");
   };
-  console.log = () => {};
+  console.log = (line) => {
+    if (typeof line !== "string" || !line.startsWith('{"event":"http.request",')) return;
+    const entry = JSON.parse(line);
+    if (
+      entry.route === csp &&
+      entry.method === "POST" &&
+      entry.status === 204 &&
+      entry.request_id === requestId
+    )
+      cspCompletions++;
+  };
   console.warn = (event, fields) => {
     if (event === "csp.report.violation") {
       assert.ok(
@@ -195,7 +211,7 @@ async function verifyOps(inner, env, ctx) {
     const id = "bafcfaba-e9a0-4230-a02a-a5273b07706b";
     const tagged = { bindings: { CF_VERSION_METADATA: { id, tag: `${sha}-123-1`, timestamp } } };
     const ledger = WEB_MIGRATIONS.map(({ when }) => when).sort((a, b) => a - b);
-    const stagingReadFlags = [undefined, "false"];
+    const stagingFlags = [undefined, "false"];
     let closeCalls = 0;
     for (const [status, pending, applied] of [
       [200, 0, ledger],
@@ -210,7 +226,7 @@ async function verifyOps(inner, env, ctx) {
       };
       const options = { bindings: { ...tagged.bindings, QUEUE_DEPTH_STORE: store } };
       const health = JSON.parse(
-        await pair("/up?fixture=1", "GET", status, true, options, stagingReadFlags),
+        await pair("/up?fixture=1", "GET", status, true, options, stagingFlags),
       );
       assert.equal(health.db, "ok");
       assert.equal(health.status, status === 200 ? "healthy" : "degraded");
@@ -220,17 +236,17 @@ async function verifyOps(inner, env, ctx) {
       assert.equal(health.queue.status, "healthy");
       for (const [field, value] of Object.entries(queueDepth))
         assert.equal(health.queue[field], value, field);
-      await pair("/up", "HEAD", status, true, options, stagingReadFlags);
+      await pair("/up", "HEAD", status, true, options, stagingFlags);
     }
     assert.equal(closeCalls, 0, "both owners leave injected clients open");
-    const unavailable = JSON.parse(await pair("/up", "GET", 503, true, tagged, stagingReadFlags));
+    const unavailable = JSON.parse(await pair("/up", "GET", 503, true, tagged, stagingFlags));
     assert.equal(unavailable.db, "error");
     assert.equal(unavailable.status, "degraded");
     assert.equal(unavailable.pending_migrations, null);
     assert.equal(unavailable.migration_ledger, null);
     assert.equal(unavailable.queue.status, "unknown");
     assert.deepEqual(unavailable.revision, { version_id: id, commit: sha });
-    await pair("/up", "HEAD", 503, true, tagged, stagingReadFlags);
+    await pair("/up", "HEAD", 503, true, tagged, stagingFlags);
     const versionCases = [
       [tagged.bindings.CF_VERSION_METADATA, { sha, deployedAt: timestamp }],
       [undefined, { sha: null, deployedAt: null }],
@@ -241,15 +257,28 @@ async function verifyOps(inner, env, ctx) {
     ];
     for (const [metadata, expected] of versionCases) {
       const options = { bindings: { CF_VERSION_METADATA: metadata } };
-      const version = await pair("/version?fixture=1", "GET", 200, true, options, stagingReadFlags);
+      const version = await pair("/version?fixture=1", "GET", 200, true, options, stagingFlags);
       assert.deepEqual(JSON.parse(version), expected);
-      await pair("/version", "HEAD", 200, true, options, stagingReadFlags);
+      await pair("/version", "HEAD", 200, true, options, stagingFlags);
     }
     await send("/version", "GET", "TRUE", 200, false, tagged);
+    await pair(`${csp}?fixture=1`, "POST", 204, true, { omitOrigin: true }, stagingFlags);
+    await send(csp, "POST", "TRUE", 204, false, { omitOrigin: true });
     for (const APP_URL of [
       "https://togetherweown.com",
       "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev",
     ]) {
+      const off = await send(csp, "POST", "true", 204, false, {
+        bindings: { APP_URL, KIT_ROUTE_EMBER_PAGES: "false" },
+        omitOrigin: true,
+        label: "Ember off, ops on",
+      });
+      const on = await send(csp, "POST", undefined, 204, true, {
+        bindings: { APP_URL, KIT_ROUTE_EMBER_PAGES: "true" },
+        omitOrigin: true,
+        label: "Ember on, ops unset",
+      });
+      assert.deepEqual(on, off, "POST /csp-reports Ember cutover parity");
       for (const method of ["GET", "HEAD"]) {
         for (const [path, status] of [
           ["/version", 200],
@@ -295,16 +324,23 @@ async function verifyOps(inner, env, ctx) {
         { highWaterMark: 0 },
       );
     const cspCase = (label, body, rate, headers = {}) =>
-      pair(csp, "POST", 204, true, {
-        label,
-        body,
-        bindings: { CSP_REPORT_SAMPLE_RATE: rate },
-        headers: {
-          origin: "https://foreign.example.test",
-          "content-type": "application/csp-report",
-          ...headers,
+      pair(
+        csp,
+        "POST",
+        204,
+        true,
+        {
+          label,
+          body,
+          bindings: { CSP_REPORT_SAMPLE_RATE: rate },
+          headers: {
+            origin: "https://foreign.example.test",
+            "content-type": "application/csp-report",
+            ...headers,
+          },
         },
-      });
+        stagingFlags,
+      );
     await cspCase("sample at boundary", () => report, "0.5");
     assert.equal(counts.violations, 2);
     draw = 0.51;

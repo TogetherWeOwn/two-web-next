@@ -11,7 +11,7 @@ import {
   KIT_RENDERER_VALUE,
   ROUTE_MANIFEST,
   dispatchHookRequest,
-  kitOpsReadFamily,
+  kitCoreOpsFamily,
   productionManifestFor,
   resolveRouteOwner,
   stagingManifestFor,
@@ -89,9 +89,10 @@ async function dispatchAt(
 }
 
 describe.each([
-  ["/version", "/%76ersion"],
-  ["/up", "/%75p"],
-] as const)("Kit %s rollout", (path, encodedPath) => {
+  ["/version", "/%76ersion", ["GET", "HEAD"], ["POST", "OPTIONS"]],
+  ["/up", "/%75p", ["GET", "HEAD"], ["POST", "OPTIONS"]],
+  ["/csp-reports", "/%63sp-reports", ["POST"], ["GET", "HEAD", "PATCH", "OPTIONS"]],
+] as const)("Kit %s rollout", (path, encodedPath, methods, otherMethods) => {
   const apex = "https://togetherweown.com";
   const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
   const loopback = "http://127.0.0.1:8787";
@@ -101,13 +102,14 @@ describe.each([
     origin = appUrl,
     ember,
     ops,
-    method = "GET",
+    method = methods[0],
     requestPath = `${path}?verify=1`,
     eventPath = path,
     eventOrigin = appUrl,
     routeId = path,
     isDataRequest = false,
     host = new URL(appUrl).host,
+    reportOrigin,
     kit = false,
   }: {
     appUrl?: string;
@@ -121,11 +123,16 @@ describe.each([
     routeId?: string;
     isDataRequest?: boolean;
     host?: string;
+    reportOrigin?: string;
     kit?: boolean;
   }) {
     const request = new Request(new URL(requestPath, origin), {
       method,
-      headers: { host, "cf-ray": "0123456789abcdef-IAD" },
+      headers: {
+        host,
+        "cf-ray": "0123456789abcdef-IAD",
+        ...(reportOrigin === undefined ? {} : { origin: reportOrigin }),
+      },
     });
     const event = {
       request,
@@ -136,8 +143,12 @@ describe.each([
     const deps = {
       ...stagingDeps({ emberPages: ember }),
       appUrl,
-      apiFamilies: [kitOpsReadFamily(appUrl, ember, ops)],
-      resolve: vi.fn(async () => deployVersionResponse()),
+      apiFamilies: [kitCoreOpsFamily(appUrl, ember, ops)],
+      resolve: vi.fn(async () =>
+        path === "/csp-reports"
+          ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } })
+          : deployVersionResponse(),
+      ),
     };
     const response = await dispatchHookRequest(event, deps);
     expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(kit ? KIT_RENDERER_VALUE : null);
@@ -173,14 +184,12 @@ describe.each([
   ] as const)(
     "uses the configured gate for %s (Ember %s, Ops %s)",
     async (appUrl, ember, ops, kit) => {
-      await serve({ appUrl, ember, ops, kit });
-      await serve({ appUrl, ember, ops, kit, method: "HEAD" });
+      for (const method of methods) await serve({ appUrl, ember, ops, kit, method });
     },
   );
 
   it.each([
-    { method: "POST" },
-    { method: "OPTIONS" },
+    ...otherMethods.map((method) => ({ method })),
     { requestPath: `${path}/` },
     { requestPath: encodedPath },
     { requestPath: `${path}%FF` },
@@ -193,9 +202,15 @@ describe.each([
     { eventOrigin: "http://next.togetherweown.com" },
     { host: "foreign.example.test" },
   ])("keeps the original request on Hono for %j", async (options) => {
-    await serve(options);
-    if (!("method" in options)) await serve({ ...options, method: "HEAD" });
+    for (const method of "method" in options ? [options.method] : methods)
+      await serve({ ...options, method });
   });
+
+  if (path === "/csp-reports") {
+    it("accepts a report from a foreign Origin on the exact staging endpoint", async () => {
+      await serve({ reportOrigin: "https://foreign.example.test", kit: true });
+    });
+  }
 });
 
 describe("Kit staging route rollout", () => {

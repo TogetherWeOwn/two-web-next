@@ -2,7 +2,8 @@ import { SMOKE_PROBE_KEY } from "../../bin/smoke.mjs";
 
 export const joinAction =
   '<a href="/join/discord" data-testid="join-oneclick">Join with Discord</a>';
-export const calendarFixtures = {
+export const cutoverFixtures = {
+  "/csp-reports": [204, null, ""],
   "/events?view=calendar": [
     200,
     "text/html",

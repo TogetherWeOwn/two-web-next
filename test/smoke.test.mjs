@@ -17,7 +17,7 @@ import {
   writeSmokeLedger,
 } from "../bin/smoke.mjs";
 import {
-  calendarFixtures,
+  cutoverFixtures,
   joinAction,
   smokeFixtures as fixtures,
 } from "./fixtures/smoke-routes.mjs";
@@ -944,9 +944,10 @@ test("Home smoke accepts only the guest headings on Kit responses", async (t) =>
   }
 });
 
-test("Ember cutover smoke requires Kit documents, readiness and Hono fallback", async (t) => {
+test("Ember cutover smoke requires Kit documents, readiness, CSP and Hono fallback", async (t) => {
   let missingAttribute = "";
   let kitReadiness = true;
+  let kitCsp = true;
   let admin = false;
   let auth = false;
   const authPath = "/auth/discord/redirect";
@@ -954,6 +955,7 @@ test("Ember cutover smoke requires Kit documents, readiness and Hono fallback", 
     if (["/", "/events", "/events?view=calendar", "/join"].includes(path))
       response.headers["x-two-renderer"] = "kit";
     if (path === "/up" && kitReadiness) response.headers["x-two-renderer"] = "kit";
+    if (path === "/csp-reports" && kitCsp) response.headers["x-two-renderer"] = "kit";
     if (path === "/") response.body = '<h1 id="home-heading">The lobby is open.</h1>';
     if (path === "/join") {
       response.body = '<h2 id="join-card-heading">Join with one sign-in</h2>' + joinAction;
@@ -971,7 +973,7 @@ test("Ember cutover smoke requires Kit documents, readiness and Hono fallback", 
     }
   };
   const good = await stub(t, render, {
-    ...calendarFixtures,
+    ...cutoverFixtures,
     [authPath]: [302, null, "", "/auth/discord"],
     "/members": [404, null, ""],
     "/members/": [404, null, ""],
@@ -980,6 +982,10 @@ test("Ember cutover smoke requires Kit documents, readiness and Hono fallback", 
   const options = { expectedCutoverRenderer: "kit", versionOverride: override };
   const kit = await run(good.url, options);
   assert.equal(kit.ok, true, kit.output);
+  const sink = good.requests.find(({ path }) => path === "/csp-reports");
+  assert.equal(sink?.method, "POST");
+  assert.equal(sink.override, override);
+  assert.equal(sink.cookie, undefined);
   const documents = good.requests.filter(({ path }) => ["/", "/events", "/join"].includes(path));
   assert.equal(documents.length, 3);
   for (const request of documents) {
@@ -990,6 +996,11 @@ test("Ember cutover smoke requires Kit documents, readiness and Hono fallback", 
   kitReadiness = false;
   assert.match((await run(good.url, options)).output, /FAIL \/up: expected x-two-renderer: kit/);
   kitReadiness = true;
+  kitCsp = false;
+  const wrongCspOwner = await run(good.url, options);
+  assert.equal(wrongCspOwner.ok, false);
+  assert.match(wrongCspOwner.output, /FAIL \/csp-reports: expected x-two-renderer: kit/);
+  kitCsp = true;
   for (missingAttribute of ['rel="canonical"', 'data-cal-zone="content"']) {
     const result = await run(good.url, options);
     assert.equal(result.ok, false);
@@ -1014,24 +1025,40 @@ test("Ember cutover smoke requires Kit documents, readiness and Hono fallback", 
   assert.match((await run(good.url, undoOptions)).output, /FAIL \/auth\/discord\/redirect/);
 });
 
-test("Hono cutover smoke requires Hono readiness", async (t) => {
-  let kitReadiness = false;
+test("Hono cutover smoke requires Hono readiness and a quiet CSP sink", async (t) => {
+  let kitOps = false;
+  let badCsp = false;
   const { url } = await stub(
     t,
     (path, response) => {
       if (path === "/join") response.body += joinAction;
-      if (path === "/up" && kitReadiness) response.headers["x-two-renderer"] = "kit";
+      if (kitOps && ["/up", "/csp-reports"].includes(path))
+        response.headers["x-two-renderer"] = "kit";
+      if (badCsp && path === "/csp-reports") {
+        response.status = 200;
+        response.headers["cache-control"] = "public, max-age=60";
+        response.headers["set-cookie"] = "fixture=unexpected";
+      }
     },
-    calendarFixtures,
+    cutoverFixtures,
   );
   const options = { expectedCutoverRenderer: "hono" };
   const hono = await run(url, options);
   assert.equal(hono.ok, true, hono.output);
   assert.match(hono.output, /^PASS \/up$/m);
-  kitReadiness = true;
+  assert.match(hono.output, /^PASS \/csp-reports$/m);
+  kitOps = true;
   const kit = await run(url, options);
   assert.equal(kit.ok, false);
   assert.match(kit.output, /FAIL \/up: expected no x-two-renderer/);
+  assert.match(kit.output, /FAIL \/csp-reports: expected no x-two-renderer/);
+  kitOps = false;
+  badCsp = true;
+  const bad = await run(url, options);
+  assert.equal(bad.ok, false);
+  assert.match(bad.output, /FAIL \/csp-reports: expected HTTP 204/);
+  assert.match(bad.output, /FAIL \/csp-reports: expected Cache-Control no-store/);
+  assert.match(bad.output, /FAIL \/csp-reports: expected no Set-Cookie/);
 });
 
 test("CLI enforces the selected staging Join renderer and its public action", async (t) => {
