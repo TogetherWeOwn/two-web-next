@@ -72,7 +72,6 @@ it.each([
   const bindings = {
     ...env,
     KIT_ROUTE_ADMIN: "true",
-    KIT_PARITY_FIXTURE_ADMIN_FEATURED_REDIRECTS: "true",
     SESSION_STORE: store,
     ADMIN_DB: drizzle(query),
   };
@@ -120,6 +119,65 @@ it.each([
       ["91"],
     ]);
   } else expect(query).not.toHaveBeenCalled();
+});
+
+it.each([
+  { origin: loopback, owned: true },
+  { origin: STAGING_APP_URL, owned: true },
+  { origin: "https://togetherweown.com", owned: false },
+  { origin: "https://togetherweown.com", ember: "true", owned: true },
+  { origin: cutover, ember: "True", owned: false },
+  { origin: cutover, ember: "true", owned: true },
+  { origin: "https://other.example", ember: "true", owned: false },
+  { origin: loopback, requestOrigin: "http://127.0.0.1:8788", owned: false },
+  { origin: loopback, host: "untrusted.example", owned: false },
+  { origin: loopback, flag: null, owned: false },
+  { origin: STAGING_APP_URL, flag: "false", owned: false },
+  { origin: loopback, flag: "True", owned: false },
+  { origin: loopback, method: "POST", owned: false },
+  { origin: loopback, path: `${featuredBookmarks}/%39/edit`, owned: false },
+  { origin: loopback, path: `${featuredBookmarks}/%ZZ/edit`, owned: false },
+  { origin: loopback, path: `${featuredBookmarks}/91/edit/`, owned: false },
+  { origin: loopback, isDataRequest: true, owned: false },
+  { origin: loopback, path: `${featuredBookmarks}/91/edit/__data.json`, owned: false },
+  { origin: loopback, routeId: "/admin/[...action]", owned: false },
+])("routes literal featured bookmarks through Admin admission (%j)", async (mode) => {
+  const {
+    origin,
+    requestOrigin = origin,
+    host,
+    path = `${featuredBookmarks}/91/edit`,
+    method = "HEAD",
+    routeId = featuredEditRoute,
+    flag = "true",
+    ember,
+    isDataRequest = false,
+    owned,
+  } = mode;
+  const url = new URL(path, requestOrigin);
+  const request = new Request(url, { method, headers: { host: host ?? url.host } });
+  const resolve = vi.fn(async () => new Response(null, { status: 301 }));
+  const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+  const response = await dispatchHookRequest(
+    { request, url, route: { id: routeId }, isDataRequest },
+    {
+      appUrl: origin,
+      kitRouteEmberPages: ember,
+      admin: {
+        env: { ...env, APP_URL: origin, KIT_ROUTE_ADMIN: flag ?? undefined },
+        completeForm: () => {
+          throw new Error("unexpected form submission");
+        },
+      },
+      resolve,
+      honoFetch,
+    },
+  );
+  expect(response.status).toBe(owned ? 301 : 404);
+  expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(owned ? "kit" : null);
+  expect(resolve).toHaveBeenCalledTimes(owned ? 1 : 0);
+  expect(honoFetch).toHaveBeenCalledTimes(owned ? 0 : 1);
+  if (!owned) expect(honoFetch).toHaveBeenCalledWith(request);
 });
 
 it.each([

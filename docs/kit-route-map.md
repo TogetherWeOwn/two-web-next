@@ -209,7 +209,7 @@ qualifies through the [production release gate](../CONTRIBUTING.md#production-re
 the operator overrides endpoint on canonical staging or HTTP loopback.
 
 The operator endpoint uses its bearer independently of the moderator cookie. The
-existing Hono guard serves legacy redirects and other unowned admin paths.
+existing Hono guard serves unowned admin paths.
 
 `POST /admin/featured/:id/delete` and `POST /admin/featured/:id/unpublish`
 follow `KIT_ROUTE_ADMIN`, including the Ember requirement on production
@@ -246,12 +246,13 @@ Admin ownership off, the Hono app serves both POSTs directly.
 
 #### Legacy featured-content bookmarks
 
-The installed Worker fixture can opt in to the three legacy featured-content
-bookmarks with `KIT_PARITY_FIXTURE_ADMIN_FEATURED_REDIRECTS=true` alongside
-`KIT_ROUTE_ADMIN=true` on the exact HTTP loopback origin. Both runtimes use
-the same moderator guard and redirect handlers. The fixture matches literal
-GET and HEAD paths. Encoded and malformed segments, trailing slashes, Kit data
-requests and other methods retain Hono ownership.
+`KIT_ROUTE_ADMIN=true` selects Kit for literal `GET` and `HEAD` requests to
+`/admin/featured-contents`, `/admin/featured-contents/create` and
+`/admin/featured-contents/:id/edit` on canonical staging and HTTP loopback. The
+apex and isolated cutover origins also require `KIT_ROUTE_EMBER_PAGES=true`.
+Both owners use the same moderator guard and redirect handlers. Clearing Admin
+ownership sends the bookmarks to Hono. Encoded and malformed segments, trailing
+slashes, Kit data requests and other methods also go to Hono.
 
 ### Admin queue preview
 
