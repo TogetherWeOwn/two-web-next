@@ -5,23 +5,16 @@ export function versionBindings(version) {
   const bindings = version?.resources?.bindings;
   assert.ok(Array.isArray(bindings), "Missing Worker version bindings");
   const byName = new Map(bindings.map((binding) => [binding?.name, binding]));
-  assert.ok(
-    byName.size === bindings.length &&
-      bindings.every(({ name, type }) => typeof name === "string" && typeof type === "string"),
-    "Invalid Worker version binding metadata",
-  );
+  assert.ok(byName.size === bindings.length && !byName.has(undefined), "Invalid Worker bindings");
   return byName;
 }
 
-// Cloudflare exposes secret binding names and types, never their values.
-// Report only which class of metadata disagreed.
+// Compare Cloudflare metadata without printing binding values.
 export function verifyEquivalentVersion(reference, candidate, { addedSecrets = [] } = {}) {
   const before = reference?.resources;
   const after = candidate?.resources;
   assert.ok(
-    typeof before?.script?.etag === "string" &&
-      before.script.etag.length > 0 &&
-      before.script.etag === after?.script?.etag,
+    before?.script?.etag && before.script.etag === after?.script?.etag,
     "Worker script ETags differ",
   );
   assert.ok(

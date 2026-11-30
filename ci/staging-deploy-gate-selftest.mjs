@@ -1293,19 +1293,21 @@ test("workflow wires the tested gate before both mutations and preserves staging
     /environment:\n      name: staging\n      url: https:\/\/next.togetherweown.com/,
   );
   assert.match(workflow, /name: Smoke test staging/);
-  const selectedGate = 'GITHUB_SHA="$CANDIDATE_SHA" node ci/staging-deploy-gate.mjs';
-  assert.equal(gateCommand, selectedGate);
+  assert.equal(gateCommand, "node ci/staging-deploy-gate.mjs");
   const gateOffset = workflow.indexOf("- name: Require successful exact-SHA full CI");
   assert.ok(gateOffset < workflow.indexOf("- name: Ensure queues exist"));
   assert.ok(gateOffset < workflow.indexOf("- name: Deploy to Cloudflare Workers"));
-  assert.equal(deployGateCommand, `${selectedGate} --retry-ci-timeout`);
+  assert.equal(deployGateCommand, "node ci/staging-deploy-gate.mjs --retry-ci-timeout");
   assert.equal(workflow.match(/--retry-ci-timeout\b/g)?.length, 1);
   assert.match(
     workflow,
     /- name: Re-verify exact-SHA full CI before Worker deploy\n(?:(?!      - ).*\n)*      - name: Deploy to Cloudflare Workers\n/,
     "Deploy gate must be the step immediately before the deploy",
   );
-  assert.equal(step("Re-verify exact-SHA full CI before Tail Worker deploy"), selectedGate);
+  assert.equal(
+    step("Re-verify exact-SHA full CI before Tail Worker deploy"),
+    "node ci/staging-deploy-gate.mjs",
+  );
   assert.match(
     workflow,
     /- name: Re-verify exact-SHA full CI before Tail Worker deploy\n(?:(?!      - ).*\n)*      - name: Deploy alert Tail Worker before attaching the app\n(?:(?!      - ).*\n)*      - name: Re-verify exact-SHA full CI before Worker deploy\n/,
@@ -1416,7 +1418,7 @@ test("staging guard runs from the workflow revision inside the existing lane bef
   assert.equal(step("Require a forward staging rollout"), "node ci/staging-forward.mjs");
   assert.match(
     workflow,
-    /CANDIDATE_SHA: (\$\{\{ github\.event_name == 'workflow_run' && github\.event\.workflow_run\.head_sha \|\| inputs\.sha \|\| github\.sha \}\})[\s\S]*?ref: \$\{\{ github\.workflow_sha \}\}[\s\S]*?- name: Staging admission hold[\s\S]*?- name: Require a forward staging rollout[\s\S]*?ref: \1/,
+    /ref: \$\{\{ github\.workflow_sha \}\}[\s\S]*?- name: Staging admission hold[\s\S]*?- name: Require a forward staging rollout[\s\S]*?CANDIDATE_SHA: (\$\{\{ github\.event_name == 'workflow_run' && github\.event\.workflow_run\.head_sha \|\| github\.sha \}\})[\s\S]*?ref: \1/,
   );
 });
 
@@ -1476,7 +1478,6 @@ test("staging derives forward ancestry from a tagged, code-equivalent secret pre
   const deployments = [
     stagedDeployment,
     {
-      ...stagedDeployment,
       created_on: "2026-11-25T05:59:00Z",
       versions: [{ version_id: previous, percentage: 100 }],
     },
@@ -1486,13 +1487,11 @@ test("staging derives forward ancestry from a tagged, code-equivalent secret pre
     [previous]: { id: previous, resources, annotations: { "workers/tag": otherSha } },
     [activeVersion]: {
       id: activeVersion,
-      resources: {
-        ...resources,
-        bindings: [{ name: "TG_SECRET", type: "secret_text" }],
-      },
+      resources: structuredClone(resources),
       annotations: { "workers/triggered_by": "secret" },
     },
   };
+  versions[activeVersion].resources.bindings.push({ name: "TG_SECRET", type: "secret_text" });
   const check = () =>
     requireForwardStaging(stagingGuardEnv, stagingReads({ live: null, deployments, versions }));
   assert.equal(await check(), otherSha);

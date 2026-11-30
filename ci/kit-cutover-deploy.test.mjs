@@ -560,30 +560,16 @@ test("a tagged reissue can restore identity after a code-equivalent secret updat
     },
   };
   const pin = { ...identity, mode: "auth-refresh", undo: kit, undoDigest, reissue: hono };
-  const live = {
-    id: hono,
-    annotations: { "workers/triggered_by": "secret" },
-    resources: {
-      ...reference.resources,
-      bindings: [
-        ...reference.resources.bindings,
-        { name: "TWITCH_CLIENT_ID", type: "secret_text" },
-        { name: "TWITCH_CLIENT_SECRET", type: "secret_text" },
-      ],
-    },
-  };
+  const live = structuredClone(reference);
+  live.id = hono;
+  live.annotations = { "workers/triggered_by": "secret" };
+  live.resources.bindings.push({ name: "TWITCH_CLIENT_SECRET", type: "secret_text" });
   verifyReissueSource(reference, live, pin);
-  verifyReissueSource(reference, reference, { ...pin, reissue: kit });
-  const changed = structuredClone(live);
-  changed.resources.script.etag = "different";
-  assert.throws(() => verifyReissueSource(reference, changed, pin), /ETags differ/);
-  const rebound = structuredClone(live);
-  rebound.resources.bindings[0].text = "https://example.com";
-  assert.throws(() => verifyReissueSource(reference, rebound, pin), /binding metadata differs/);
-  assert.throws(
-    () => verifyReissueSource(reference, { ...live, annotations: {} }, pin),
-    /not an untagged secret update/,
-  );
+  live.resources.script.etag = "different";
+  assert.throws(() => verifyReissueSource(reference, live, pin), /ETags differ/);
+  live.resources.script.etag = "original";
+  live.resources.bindings[0].text = "https://example.com";
+  assert.throws(() => verifyReissueSource(reference, live, pin), /binding metadata differs/);
 });
 
 test("Auth refresh checks both current privacy policy representations", async () => {

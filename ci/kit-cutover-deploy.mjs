@@ -212,17 +212,12 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs) {
     "Invalid production Worker secret file",
   );
   const names = Object.keys(secrets);
-  assert.ok(
-    process.env.PROVISION_SECRETS !== "true" || names.length > 0,
-    "The production secret update set is empty",
-  );
+  if (process.env.PROVISION_SECRETS === "true") assert.ok(names.length, "Missing secret updates");
   const currentBindings = versionBindings(previous);
-  for (const name of names) {
-    assert.ok(
-      !currentBindings.has(name) || currentBindings.get(name).type === "secret_text",
-      "Secret would replace a non-secret binding",
-    );
-  }
+  assert.ok(
+    names.every((name) => (currentBindings.get(name)?.type ?? "secret_text") === "secret_text"),
+    "Secret would replace a non-secret binding",
+  );
   const scratch = await mkdtemp(join(tmpdir(), "worker-reissue-"));
   try {
     const secretsFile = names.length ? join(scratch, "secrets.json") : undefined;
