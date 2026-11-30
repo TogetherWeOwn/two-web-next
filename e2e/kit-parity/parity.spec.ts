@@ -4419,6 +4419,10 @@ test("native Kit crossplay checker shares and restores a party selection without
     expect(response?.status()).toBe(200);
     expect(response?.headers()["x-two-renderer"]).toBe("kit");
     expect(response?.headers()["set-cookie"]).toBeUndefined();
+    await expect(page.locator('head link[rel="alternate"][type="text/markdown"]')).toHaveAttribute(
+      "href",
+      "/tools/crossplay-checker.md",
+    );
     await expect(
       page.getByRole("heading", { name: "PS5, Xbox & PC Crossplay Checker" }),
     ).toBeVisible();
@@ -4464,4 +4468,23 @@ test("native Kit crossplay checker shares and restores a party selection without
   } finally {
     await context.close();
   }
+});
+
+test("crossplay Markdown is available through the Kit origin and Hono serves the same compatibility answer", async ({
+  request,
+}) => {
+  const path = "/tools/crossplay-checker";
+  const markdown = await request.get(`${KIT_ORIGIN}${path}.md`);
+  expect(markdown.status()).toBe(200);
+  expect(markdown.headers()["content-type"]).toContain("text/markdown");
+  expect(await markdown.text()).toContain("Deep Rock Galactic");
+
+  const hono = await request.get(
+    `${HONO_ORIGIN}${path}?game=deep-rock-galactic&platforms=ps5-xbox`,
+    { ignoreHTTPSErrors: true },
+  );
+  expect(hono.status()).toBe(200);
+  expect(renderedText(parseRenderedPage(await hono.text()))).toContain(
+    "No · PS5 + Xbox Series X|S",
+  );
 });

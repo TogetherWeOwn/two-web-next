@@ -4,7 +4,15 @@
 // exact source arrays the HTML screens render, so copy cannot drift; the
 // routes in ./routes.ts only add headers and reads. Public fields only —
 // never attendee identities, RSVP records, waitlist state, or raw Discord ids.
-import { canonicalUrl } from "../seo";
+import {
+  CROSSPLAY_GAMES,
+  CROSSPLAY_JOIN,
+  CROSSPLAY_MARKDOWN,
+  CROSSPLAY_PATH,
+  CROSSPLAY_TITLE,
+  formatPool,
+} from "../crossplay";
+import { CROSSPLAY_ORIGIN, PAGE_DESCRIPTIONS, canonicalUrl } from "../seo";
 import { effectiveZone, formatEventWhen as mdDetailInstant } from "../events/date-format";
 import { fmt } from "../events/pages-shared";
 import { POLICY_VERSION } from "../privacy";
@@ -131,6 +139,26 @@ const sourceLine = (appUrl: string, path: string): string =>
 
 const leafFooter = (appUrl: string): string =>
   `[Join with Discord](${canonicalUrl(appUrl, "/join")}) · [Back to the homepage](${canonicalUrl(appUrl, "/")})`;
+
+export function mdCrossplay(): string {
+  return [
+    `# ${CROSSPLAY_TITLE}`,
+    "",
+    sourceLine(CROSSPLAY_ORIGIN, CROSSPLAY_PATH),
+    "",
+    PAGE_DESCRIPTIONS.crossplay,
+    "",
+    "Each party pool lists the platforms that can play together in the named mode.",
+    "",
+    ...CROSSPLAY_GAMES.map(
+      (game) =>
+        `- [${mdInlineText(game.title)}](${canonicalUrl(CROSSPLAY_ORIGIN, CROSSPLAY_PATH)}?game=${encodeURIComponent(game.slug)}) — ${mdInlineText(game.activity)}, up to ${game.maxSquad} players. Party pools: ${game.pools.map(formatPool).join(" / ")}. ${mdInlineText(game.note)}`,
+    ),
+    "",
+    `[Join TWO Discord](${canonicalUrl(CROSSPLAY_ORIGIN, CROSSPLAY_JOIN)}) · [Browse events](${canonicalUrl(CROSSPLAY_ORIGIN, "/events")})`,
+    "",
+  ].join("\n");
+}
 
 export function mdAbout(appUrl: string): string {
   return [
@@ -357,13 +385,19 @@ const MD_PAGES: Array<{ path: string; md: string; label: string; blurb: string }
     label: "Join",
     blurb: "Join via the Discord handoff: one-click approve or an invite link.",
   },
+  {
+    path: CROSSPLAY_PATH,
+    md: CROSSPLAY_MARKDOWN,
+    label: "Crossplay checker",
+    blurb: "Check which PS5, Xbox Series X|S and PC games support your squad.",
+  },
 ];
 
 export function llmsTxt(appUrl: string): string {
   const out = [
     "# Together We Own",
     "",
-    "> An adult gaming community, founded 1998. Public pages below are open to search engines and AI assistants answering from public content; link back to the canonical page.",
+    "> An adult gaming community. Public pages below are open to search engines and AI assistants answering from public content; link back to the canonical page.",
     "",
     "## Pages",
     "",

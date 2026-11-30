@@ -161,7 +161,16 @@ it("serves only bounded published event URLs in the existing sitemap URL set", a
   expect(get.body).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
   expect(get.body).toContain(`<lastmod>${updated}</lastmod>`);
   const locations = [...get.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  const staticPaths = ["/", "/join", "/events", "/about", "/faq", "/rules", "/privacy"];
+  const staticPaths = [
+    "/",
+    "/join",
+    "/events",
+    "/about",
+    "/faq",
+    "/rules",
+    "/privacy",
+    "/tools/crossplay-checker",
+  ];
   const boundedPaths = Array.from({ length: 997 }, (_, index) => `/e/bounded-${index}`);
   expect(locations).toEqual(
     [...staticPaths, "/e/public&amp;key", ...boundedPaths].map((path) => `${env.APP_URL}${path}`),

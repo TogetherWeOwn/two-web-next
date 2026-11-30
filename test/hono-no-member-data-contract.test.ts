@@ -171,6 +171,18 @@ const PUBLIC_HONO_GETS: HonoPayloadRow[] = [
   { id: "hono-payload:privacy-md", method: "GET", route: "/privacy.md", kind: "payload" },
   { id: "hono-payload:join-md", method: "GET", route: "/join.md", kind: "payload" },
   { id: "hono-payload:llms", method: "GET", route: "/llms.txt", kind: "payload" },
+  {
+    id: "hono-payload:crossplay",
+    method: "GET",
+    route: "/tools/crossplay-checker",
+    kind: "payload",
+  },
+  {
+    id: "hono-payload:crossplay-md",
+    method: "GET",
+    route: "/tools/crossplay-checker.md",
+    kind: "payload",
+  },
   { id: "hono-payload:robots", method: "GET", route: "/robots.txt", kind: "payload" },
   { id: "hono-payload:sitemap", method: "GET", route: "/sitemap_index.xml", kind: "payload" },
   { id: "hono-payload:openapi", method: "GET", route: "/openapi.json", kind: "payload" },
@@ -895,6 +907,7 @@ describe("Hono static-leaf anonymous payloads", () => {
     { route: "/faq", marker: "next.example.test" },
     { route: "/rules", marker: "next.example.test" },
     { route: "/privacy", marker: "__Host-two_" },
+    { route: "/tools/crossplay-checker", marker: "Deep Rock Galactic" },
   ])("GET $route serves its leaf with no member bytes", async ({ route, marker }) => {
     const res = await app.request(route, {}, baseEnv());
     expect(res.status).toBe(200);
@@ -1043,6 +1056,7 @@ describe("Hono static discovery anonymous payloads", () => {
     { route: "/rules.md", marker: "next.example.test" },
     { route: "/privacy.md", marker: "next.example.test" },
     { route: "/join.md", marker: "discord.gg/invite" },
+    { route: "/tools/crossplay-checker.md", marker: "Deep Rock Galactic" },
   ])("GET $route serves static bytes with no member data", async ({ route, marker }) => {
     const res = await app.request(route, {}, baseEnv());
     expect(res.status).toBe(200);
