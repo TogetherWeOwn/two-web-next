@@ -762,7 +762,13 @@ test("help CLI prints usage without running the gate or touching GITHUB_OUTPUT",
   });
   assert.equal(result.status, 0);
   assert.match(result.stdout, /Usage: node ci\/production-deploy-gate\.mjs/);
-  for (const flag of ["--credentials", "--version-id", "--already-live", "--check-migrations"]) {
+  for (const flag of [
+    "--credentials",
+    "--version-id",
+    "--already-live",
+    "--check-migrations",
+    "--ordinary-renderer",
+  ]) {
     assert.ok(result.stdout.includes(flag), flag);
   }
   assert.equal(result.stderr, "");
@@ -2747,6 +2753,72 @@ function spawnGateCli(args, env, stub) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("ordinary renderer CLI admits a Hono homepage and refuses Kit or unproven responses", () => {
+  const html = { "content-type": "text/html; charset=UTF-8" };
+  const apex = `${PRODUCTION_ORIGIN}/`;
+  const run = (response) =>
+    spawnGateCli(["--ordinary-renderer"], {}, [{ match: apex, ...response }]);
+  const hono = run({ headers: html });
+  assert.equal(hono.status, 0, hono.stderr);
+  assert.match(hono.stdout, /passed the ordinary Hono renderer check/);
+
+  for (const marker of [{ "x-two-renderer": "kit" }, { "x-sveltekit-page": "true" }]) {
+    const kit = run({ headers: { ...html, ...marker } });
+    assert.equal(kit.status, 1);
+    assert.match(kit.stderr, /Production serves Kit\. Ordinary promotion would upload Hono/);
+  }
+
+  for (const response of [
+    { headers: { ...html, "x-two-renderer": "unknown" } },
+    { status: 302, headers: { ...html, location: apex } },
+    { status: 503, headers: html },
+    {},
+    { fail: true },
+  ]) {
+    const unproven = run(response);
+    assert.equal(unproven.status, 1);
+    assert.match(unproven.stderr, /requires a successful production homepage renderer check/);
+  }
+});
+
+test("ordinary renderer guard runs from workflow policy before preflight checkout and mutation", () => {
+  const workflow = parse(
+    readFileSync(new URL("../.github/workflows/deploy-production.yml", import.meta.url), "utf8"),
+  );
+  const { preflight, "deploy-production": deploy } = workflow.jobs;
+  const guard = preflight.steps.findIndex(
+    (step) => step.run === "node ci/production-deploy-gate.mjs --ordinary-renderer",
+  );
+  assert.ok(guard > preflight.steps.findIndex((step) => step.id === "cutover"));
+  assert.ok(guard < preflight.steps.findIndex((step) => step.id === "live"));
+  assert.equal(
+    preflight.steps[guard].if,
+    "steps.target.outputs.sha != '' && steps.cutover.outputs.mode == 'ordinary'",
+  );
+  assert.ok(!preflight.steps[guard]["continue-on-error"]);
+  assert.equal(
+    preflight.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with.ref,
+    "${{ github.sha }}",
+  );
+
+  assert.ok(deploy.needs.includes("preflight"));
+  assert.match(deploy.if, /needs\.preflight\.result == 'success'/);
+  assert.equal(deploy.concurrency.group, "production-worker-mutation");
+  const recheck = deploy.steps.findIndex(
+    (step) => step.run === "node workflow-tip/ci/production-deploy-gate.mjs --ordinary-renderer",
+  );
+  const workflowTip = deploy.steps.findIndex((step) => step.with?.path === "workflow-tip");
+  assert.ok(workflowTip >= 0 && recheck > workflowTip);
+  assert.equal(deploy.steps[workflowTip].with.ref, "${{ github.sha }}");
+  assert.equal(deploy.steps[recheck].if, "env.CUTOVER_MODE == 'ordinary'");
+  assert.ok(!deploy.steps[recheck]["continue-on-error"]);
+  assert.ok(
+    recheck <
+      deploy.steps.findIndex((step) => step.name === "Deploy production alert Tail Worker first"),
+  );
+  assert.ok(recheck < deploy.steps.findIndex((step) => step.id === "cutover-upload"));
+});
 
 const journalBody = (tags) => ({
   content: Buffer.from(JSON.stringify({ entries: tags.map((tag) => ({ tag })) })).toString(

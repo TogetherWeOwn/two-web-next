@@ -1051,7 +1051,7 @@ After capture, `deploy-production` runs
 **workflow-head** checkout, before candidate checkout, migration checks or any
 promotion side effects. For `workflow_run`, `schedule`, and manual dispatch
 with an empty `sha`, live production must name a full 40-hex commit. Equality
-retains the existing clean no-op. Otherwise GitHub's exact-SHA
+retains the clean no-op once the renderer check passes. Otherwise GitHub's exact-SHA
 `compare/<live>...<candidate>` must positively prove a forward descendant:
 `ahead`, positive integral `ahead_by`, zero `behind_by`, matching total count,
 and both base and merge-base equal to live. A behind or divergent candidate
@@ -1075,6 +1075,10 @@ candidate selects the separate explicit redeploy/recovery route. Apply the
 independent exact-candidate approval, tier review, exact-SHA CI and incident and
 rollback requirements. `migrations_applied=true` does not bypass
 default ancestry admission, and neither does an empty-SHA manual dispatch.
+Ordinary mode also checks the production homepage in preflight and again under
+the production mutation lock. A Kit response or an inconclusive renderer check
+blocks the Hono upload even with an explicit SHA. Kit releases use the explicit
+staged cutover path.
 If the ordinary recovery route still cannot read the live commit after the
 migration gate's retries, including when `/up` keeps returning 503 with a
 revision, restore the successful `/up` response or use the audited

@@ -1,6 +1,6 @@
 name: deploy-production
 
-# Cutover only. Never runs on a push or PR. Automatic promotion runs when
+# Production promotion never runs on a push or PR. Automatic promotion runs when
 # e2e-staging completes and daily as a backstop (14:17 UTC); manual dispatch
 # stays for explicit redeploys and recovery.
 on:
@@ -124,6 +124,9 @@ jobs:
       # Clean skip when automatic promotion has nothing soaked and green to
       # promote: the resolver exits 0 with an empty sha, and every step below
       # stands down so the run stays green without deploying.
+      - name: Refuse ordinary Hono promotion when production serves Kit
+        if: steps.target.outputs.sha != '' && steps.cutover.outputs.mode == 'ordinary'
+        run: node ci/production-deploy-gate.mjs --ordinary-renderer
       - name: Check if production already serves the target
         id: live
         if: steps.target.outputs.sha != '' && steps.cutover.outputs.mode == 'ordinary'
@@ -565,6 +568,9 @@ jobs:
       - name: Install the locked Kit Wrangler upload tool
         if: env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true'
         run: npm ci --prefix web --include=dev --ignore-scripts --no-audit --no-fund
+      - name: Recheck the ordinary renderer under the production mutation lock
+        if: env.CUTOVER_MODE == 'ordinary'
+        run: node workflow-tip/ci/production-deploy-gate.mjs --ordinary-renderer
       - name: Deploy production alert Tail Worker first
         if: inputs.reissue_version == ''
         # The app's env.production.tail_consumers binding needs the consumer to exist first.

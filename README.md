@@ -471,10 +471,12 @@ artifact names, schemas, conservative package findings and consumer validation.
 CI dry-run inventories alone are not deployment evidence.
 
 [`web/wrangler.production.jsonc`](web/wrangler.production.jsonc) is a source-only
-Kit contract. Do not invoke it for deployment. Only a CI dry-run selects it;
-production still uploads the Hono bundle using the root config. Its entry path
-names the generated adapter output and does not prove facade installation or
-qualify Kit for production.
+Kit contract. The ordinary production path builds it only for dry-run evidence.
+Ordinary mode uploads the root Hono bundle only after a successful production
+homepage check allows Hono promotion. A Kit response or a failed renderer check
+stops ordinary promotion in preflight, and the deploy job repeats the check
+under the production mutation lock. Kit releases use explicit staged cutover
+artifacts.
 
 Cutover decision state is recorded in `docs/cutover-gates.md` and the release
 contract in `docs/releases.md`; this section describes the deployment contract,
@@ -489,9 +491,9 @@ PR or release. Default selection (both automatic triggers and an empty-SHA
 manual dispatch) requires a known live `/up` commit and verified forward
 ancestry from that commit to the candidate. A behind or divergent selection,
 or unreadable/malformed ancestry evidence, fails closed before candidate
-checkout or promotion side effects. Equality keeps the clean no-op. The
-workflow-head guard cannot be omitted by an older candidate. Only an explicit,
-matching dispatch SHA selects the existing separately authorized recovery
+checkout or promotion side effects. After the renderer check passes, equality
+keeps the clean no-op. The guard runs from the workflow head for every
+candidate. Only an explicit, matching dispatch SHA selects the separately authorized recovery
 route; `migrations_applied` never bypasses default ancestry admission. See the
 [ancestry contract](docs/runbook.md#default-promotion-ancestry-admission).
 
@@ -500,15 +502,15 @@ The authorized executor sets `PRODUCTION_ACCEPTED_SHA` to the approved release
 SHA in full lowercase and can clear it to hold promotion. The resolver skips
 unless the value matches the selected candidate exactly. The variable is
 a job-time snapshot; clearing it does not revoke a run that already started.
-Manual dispatch is unchanged, and all existing promotion and release gates remain
-in force. See the [deployment procedure](docs/runbook.md#deploy-and-record-the-rollback-pointer).
+The renderer check applies to manual ordinary dispatch too. See the
+[deployment procedure](docs/runbook.md#deploy-and-record-the-rollback-pointer).
 
 Automatic runs promote only a first-attempt staging green that soaked 30
 minutes, with no red or re-run staging run on that commit or a newer one
 (a red staging gate is fixed forward on a new commit, never re-run until
-green), skip cleanly when production already serves the target
-(`/up` revision marker) or there is nothing soaked and green, and read the live
-production ledger via `/up` when the target journal has
+green), skip cleanly when there is nothing soaked and green or when the renderer
+check passes and production already serves the target (`/up` revision marker),
+and read the live production ledger via `/up` when the target journal has
 entries production lacks: when the ledger holds every target web entry (set
 inclusion), the run clears automatically; otherwise it stops with a clear
 error (ledger lacks entries, ledger read failed, unusable target timestamp,
