@@ -107,9 +107,8 @@ ownership entry. Shipped manifest entries marked enabled include GET `/events`,
 `/leaderboards/members`. With the generic Hotzones flag unset, the Hono
 `GET /hotzones/:signal` registration overlaps only the concrete signal paths.
 Other manifest page entries include disabled admin, profile and event-detail
-reads; these remain prospective overlaps, not enabled Kit ownership. Legacy
-admin redirect entries are explicitly Hono-owned in the current manifest, even
-where a future migration target is proposed. Exact static entries take
+reads. The Admin dispatcher gates ownership for moderator pages and legacy
+bookmarks separately from the default manifest. Exact static entries take
 precedence over parameter patterns, and HEAD follows GET.
 
 In particular, `GET /events` is enabled in the shipped manifest while the
@@ -229,11 +228,17 @@ action cap, admin-write throttle, one-row source reconciliation and
 audit-before-dispatch contract. The installed Worker fixture checks both
 owners with disposable Postgres and a stub queue.
 
-The exact `GET /admin/events/create` endpoint also has a disabled manifest
-entry. When enabled within the admin dispatcher, it requires a moderator and
-returns `301 Location: /admin/events/new` with no query. HEAD uses the same
-redirect without rotating the session. The disabled entry still takes
-precedence over the parameterized edit form.
+`KIT_ROUTE_ADMIN=true` selects Kit for literal GET and HEAD on the legacy
+event bookmarks `/admin/events/create` and `/admin/events/:key/edit` on
+canonical staging and HTTP loopback. The apex and isolated cutover origins
+also require `KIT_ROUTE_EMBER_PAGES=true`. The dispatcher admits moderators
+before returning a 301 with no query. The create bookmark leads to
+`/admin/events/new` and the edit bookmark leads to `/admin/events/:key`.
+Eligible GETs renew the session. HEAD has no body and skips renewal. With
+Admin ownership off, or for encoded or malformed paths, trailing slashes
+and Kit data requests, Hono handles the bookmarks. POST to the literal
+create path follows the parameterized event form controller under the
+same Admin gate.
 
 The event editor's `POST /admin/events/:key/duplicate` has an exact dispatcher
 entry gated by `KIT_ROUTE_ADMIN`. With that flag enabled, Kit invokes the
@@ -550,12 +555,12 @@ and 11 method fallbacks. Six middleware registrations, matcher behavior, assets,
 content negotiation and error handling need separate built-Worker parity evidence.
 
 The [installed Worker admin fixture](../ci/fixtures/kit-admin-serving.mjs) compares
-direct Hono with the installed Kit Worker on loopback. It checks the static
-create form and seeded edit form alongside the exact `/admin/events/create`
-redirect in both ownership modes. The loopback-only override exercises the
-native 301, query dropping, moderator admission and session renewal. The fixture
-also checks the existing POST controller and the
-trailing-slash, data suffix, percent-encoded, malformed and case-variant paths.
+direct Hono with the installed Kit Worker on loopback, with `KIT_ROUTE_ADMIN`
+on and off. It checks the static create form, the seeded edit form and the
+exact `/admin/events/create` redirect. It verifies moderator admission,
+guest recovery with the original query, the query-free 301, bodyless HEAD
+and GET renewal. It also checks the POST controller and trailing-slash,
+data suffix, percent-encoded, malformed and case-variant paths.
 
 For `POST /admin/events/:key/publish`, the fixture also compares direct Hono,
 installed Kit ownership and installed Hono fallback. It checks no-JS success
