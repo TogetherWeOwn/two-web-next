@@ -22,6 +22,7 @@ import {
   MARKDOWN_MIME,
   STATIC_MD_CACHE,
   mdCrossplay,
+  mdTimezonePlanner,
   mdEvent,
   mdEventGone,
   mdEvents,
@@ -110,7 +111,7 @@ export function registerAiFriendlyRoutes(app: App): void {
   app.get("/privacy.md", staticMarkdown["/privacy.md"]);
   app.get("/join.md", staticMarkdown["/join.md"]);
   app.get(CROSSPLAY_MARKDOWN, (c) => mdOk(c, mdCrossplay(), STATIC_MD_CACHE));
-  app.get(PLANNER_MARKDOWN, staticMarkdown[PLANNER_MARKDOWN]);
+  app.get(PLANNER_MARKDOWN, (c) => mdOk(c, mdTimezonePlanner(c.env.APP_URL), STATIC_MD_CACHE));
 
   app.get(EVENTS_MARKDOWN_PATH, eventMarkdownHandlers.collection);
 

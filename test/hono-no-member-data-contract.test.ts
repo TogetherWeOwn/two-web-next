@@ -18,6 +18,8 @@
 // route-inventory: GET /rules.md
 // route-inventory: GET /privacy.md
 // route-inventory: GET /join.md
+// route-inventory: GET /tools/timezone-planner
+// route-inventory: GET /tools/timezone-planner.md
 // route-inventory: GET /llms.txt
 // route-inventory: GET /robots.txt
 // route-inventory: GET /sitemap_index.xml
@@ -93,6 +95,13 @@
 //   added to the public DTO fails the api-events-item test on the
 //   authorship needle, and an X- header carrying `createdBy` added to the
 //   ICS builder fails the feed-ics test on the same needle.
+import { PLANNER_CANONICAL } from "../src/seo-json-ld";
+import {
+  OPEN_LOBBY_EXAMPLE,
+  PLANNER_MARKDOWN,
+  PLANNER_PATH,
+  plannerPath,
+} from "../src/timezone-planner";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -181,6 +190,18 @@ const PUBLIC_HONO_GETS: HonoPayloadRow[] = [
     id: "hono-payload:crossplay-md",
     method: "GET",
     route: "/tools/crossplay-checker.md",
+    kind: "payload",
+  },
+  {
+    id: "hono-payload:timezone-planner",
+    method: "GET",
+    route: "/tools/timezone-planner",
+    kind: "payload",
+  },
+  {
+    id: "hono-payload:timezone-planner-md",
+    method: "GET",
+    route: "/tools/timezone-planner.md",
     kind: "payload",
   },
   { id: "hono-payload:robots", method: "GET", route: "/robots.txt", kind: "payload" },
@@ -902,6 +923,37 @@ describe("Hono GET /join anonymous payload", () => {
 });
 
 describe("Hono static-leaf anonymous payloads", () => {
+  it("GET /tools/timezone-planner renders a shared plan and public metadata without cookies", async () => {
+    const env = baseEnv();
+    const response = await app.request(
+      new URL(plannerPath(OPEN_LOBBY_EXAMPLE), env.APP_URL),
+      {},
+      env,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(response.headers.get("content-security-policy")).toContain("script-src 'self'");
+    const html = await response.text();
+    expect(html).toContain(`rel="canonical" href="${PLANNER_CANONICAL}"`);
+    expect(html).toContain('name="twitter:card" content="summary_large_image"');
+    expect(html).toContain('href="/join?source=seo_tool_timezone"');
+    expect(html).toContain(`href="${PLANNER_MARKDOWN}"`);
+    expect(html).toContain("Sat, 3:00 PM EST");
+    expect(html).not.toMatch(/1998|Sunday Squad/);
+    const schema = /<script type="application\/ld\+json">([^<]+)<\/script>/.exec(html)?.[1];
+    expect(JSON.parse(schema ?? "null")).toMatchObject({
+      "@type": "WebApplication",
+      applicationCategory: "UtilitiesApplication",
+      operatingSystem: "Any",
+      isAccessibleForFree: true,
+      publisher: { "@id": "https://togetherweown.com/#organization" },
+    });
+    const description = /name="description" content="([^"]+)"/.exec(html)?.[1] ?? "";
+    expect(description.length).toBeGreaterThanOrEqual(120);
+    expect(description.length).toBeLessThanOrEqual(155);
+    assertNoMemberBytes(html, `GET ${PLANNER_PATH}`);
+  });
+
   it.each([
     { route: "/about", marker: "next.example.test" },
     { route: "/faq", marker: "next.example.test" },
@@ -1047,6 +1099,22 @@ describe("Hono feed anonymous payloads", () => {
 });
 
 describe("Hono static discovery anonymous payloads", () => {
+  it("GET /tools/timezone-planner.md serves the alternate with a validator and llms.txt entry", async () => {
+    const env = baseEnv();
+    const response = await app.request(env.APP_URL + PLANNER_MARKDOWN, {}, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("text/markdown");
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(response.headers.get("etag")).toBeTruthy();
+    const markdown = await response.text();
+    expect(markdown).toContain("20:00 UTC · 3:00 PM EST");
+    assertNoMemberBytes(markdown, `GET ${PLANNER_MARKDOWN}`);
+    const llms = await app.request(`${env.APP_URL}/llms.txt`, {}, env);
+    expect(await llms.text()).toContain(
+      `(${env.APP_URL}${PLANNER_PATH}): Compare two to four gaming time zones and copy Discord timestamps. Markdown: ${env.APP_URL}${PLANNER_MARKDOWN}`,
+    );
+  });
+
   it.each([
     { route: "/llms.txt", marker: "next.example.test" },
     { route: "/robots.txt", marker: "next.example.test" },

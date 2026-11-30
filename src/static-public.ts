@@ -7,7 +7,6 @@ import {
   mdJoin,
   mdPrivacy,
   mdRules,
-  mdTimezonePlanner,
   STATIC_MD_CACHE,
 } from "./ai-friendly/md";
 import type { Env } from "./env";
@@ -18,7 +17,6 @@ import { safeRequestId } from "./http/request-log";
 import { inviteDestination } from "./invite";
 import { rulesLastUpdated } from "./rules-last-updated";
 import { vanityRedirects } from "./static-leaves";
-import { PLANNER_MARKDOWN } from "./timezone-planner";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -42,7 +40,6 @@ export async function mdOk(
 export const staticMarkdown = {
   "/llms.txt": (c: Ctx) => mdOk(c, llmsTxt(c.env.APP_URL), STATIC_MD_CACHE),
   "/about.md": (c: Ctx) => mdOk(c, mdAbout(c.env.APP_URL), STATIC_MD_CACHE),
-  [PLANNER_MARKDOWN]: (c: Ctx) => mdOk(c, mdTimezonePlanner(c.env.APP_URL), STATIC_MD_CACHE),
   "/faq.md": (c: Ctx) => mdOk(c, mdFaq(c.env.APP_URL), STATIC_MD_CACHE),
   "/rules.md": (c: Ctx) =>
     mdOk(c, mdRules(c.env.APP_URL, rulesLastUpdated(c.env.RULES_LAST_UPDATED)), STATIC_MD_CACHE),

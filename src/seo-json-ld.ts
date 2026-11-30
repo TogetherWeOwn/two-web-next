@@ -15,15 +15,9 @@
 // repeats the public title, dates, venue text, description and canonical URL.
 
 import { CROSSPLAY_PATH, CROSSPLAY_TITLE } from "./crossplay";
-import {
-  PAGE_DESCRIPTIONS,
-  PLANNER_CANONICAL,
-  SITE_DESCRIPTION,
-  canonicalUrl,
-  stripTrailingSlash,
-} from "./seo";
+import { PAGE_DESCRIPTIONS, SITE_DESCRIPTION, canonicalUrl, stripTrailingSlash } from "./seo";
 import { PRODUCTION_APEX } from "./http/robots";
-import { PLANNER_DESCRIPTION, PLANNER_TITLE } from "./timezone-planner";
+import { PLANNER_DESCRIPTION, PLANNER_PATH, PLANNER_TITLE } from "./timezone-planner";
 
 export const ORGANIZATION_ID_SUFFIX = "/#organization";
 export const WEBSITE_ID_SUFFIX = "/#website";
@@ -136,6 +130,8 @@ export function buildEventNode(e: JsonLdEventInput, appUrl: string): Record<stri
     organizer: { "@id": organizationId(appUrl) },
   };
 }
+
+export const PLANNER_CANONICAL = canonicalUrl(`https://${PRODUCTION_APEX}`, PLANNER_PATH);
 
 export function plannerJsonLd(): string {
   return safeJsonLd({

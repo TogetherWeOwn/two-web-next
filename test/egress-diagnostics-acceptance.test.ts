@@ -217,6 +217,7 @@ async function expectSitemap(response: Response, eventKeys: string[] = []) {
     `${APP_URL}/rules`,
     `${APP_URL}/privacy`,
     `${APP_URL}/tools/crossplay-checker`,
+    `${APP_URL}/tools/timezone-planner`,
     ...eventKeys.map((eventKey) => `${APP_URL}/e/${eventKey}`),
   ]);
   expect(xml).not.toContain(PRIVATE_TEXT);

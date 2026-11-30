@@ -16,10 +16,10 @@ import { About, Faq, Rules } from "./pages";
 import { faqLastReviewed } from "./faq-last-reviewed";
 import { rulesLastUpdated } from "./rules-last-updated";
 import { CrossplayChecker } from "./screens/crossplay-checker";
-import { PAGE_DESCRIPTIONS, PLANNER_CANONICAL } from "./seo";
-import { plannerJsonLd } from "./seo-json-ld";
+import { PLANNER_CANONICAL, plannerJsonLd } from "./seo-json-ld";
 import {
   PLANNER_CACHE,
+  PLANNER_DESCRIPTION,
   PLANNER_MARKDOWN,
   PLANNER_PATH,
   PLANNER_STYLES,
@@ -79,7 +79,7 @@ export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
     return c.html(
       <Layout
         title={`${PLANNER_TITLE} — Together We Own`}
-        shareDescription={PAGE_DESCRIPTIONS.timezonePlanner}
+        shareDescription={PLANNER_DESCRIPTION}
         canonical={PLANNER_CANONICAL}
         markdownAlternate={PLANNER_MARKDOWN}
         head={<link rel="stylesheet" href={PLANNER_STYLES} />}

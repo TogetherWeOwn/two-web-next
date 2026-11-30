@@ -194,6 +194,7 @@ it("serves only bounded published event URLs in the existing sitemap URL set", a
     "/rules",
     "/privacy",
     "/tools/crossplay-checker",
+    "/tools/timezone-planner",
   ];
   const boundedPaths = Array.from({ length: 997 }, (_, index) => `/e/bounded-${index}`);
   expect(locations).toEqual(

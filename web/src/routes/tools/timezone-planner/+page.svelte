@@ -1,9 +1,9 @@
 <script lang="ts">
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
-import { plannerJsonLd } from "../../../../../src/seo-json-ld";
-import { PAGE_DESCRIPTIONS, PLANNER_CANONICAL } from "../../../../../src/seo";
+import { PLANNER_CANONICAL, plannerJsonLd } from "../../../../../src/seo-json-ld";
 import {
+  PLANNER_DESCRIPTION,
   PLANNER_MARKDOWN,
   PLANNER_STYLES,
   PLANNER_TITLE,
@@ -18,7 +18,7 @@ let { data }: PageProps = $props();
   <link rel="stylesheet" href={PLANNER_STYLES} />
 </svelte:head>
 
-<Shell title={PLANNER_TITLE} description={PAGE_DESCRIPTIONS.timezonePlanner} canonical={PLANNER_CANONICAL} theme="home" hideAccount>
+<Shell title={PLANNER_TITLE} description={PLANNER_DESCRIPTION} canonical={PLANNER_CANONICAL} theme="home" hideAccount>
   {@html data.planner}
-  <JsonLd testid="planner-jsonld" json={plannerJsonLd()} />
+  <JsonLd testid="site-jsonld" json={plannerJsonLd()} />
 </Shell>
