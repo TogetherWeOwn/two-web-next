@@ -178,6 +178,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
       try {
         await client.unsafe(apply);
+        const [barriers] = await client`select count(*)::int as count from pg_class
+          where relnamespace = ${contract}::regnamespace and relkind = 'v'
+            and reloptions @> array['security_barrier=true']`;
+        expect(barriers?.count).toBe(2);
         const installed = await meta();
         expect(installed).toEqual([{ version: "bot_v1", applied_at: expect.any(String) }]);
         expect(await links()).toEqual([]);
