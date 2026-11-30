@@ -409,6 +409,8 @@ exactly once.
 | `src/static-public.ts` | entry |
 | `src/steam/` | auth |
 | `src/throttle.ts` | http-guard |
+| `src/timezone-planner-view.tsx` | content |
+| `src/timezone-planner.ts` | content |
 | `src/trust-hosts.ts` | http-guard |
 | `src/up-body.ts` | observability |
 | `src/up-config.ts` | observability |
