@@ -1058,6 +1058,7 @@ export default {
       hono: honoWithSession,
       databaseUrl,
     });
+    await assertFeaturedDeleteParity({ kit: admin, off: kitWithSession, databaseUrl });
     await assertAdminEventRosterParity({ kit: admin, fallback: kitWithSession, databaseUrl });
     await assertKitAdminServing({
       kit: admin,
@@ -1094,13 +1095,6 @@ export default {
       "queue preview Workers did not stop",
     );
     console.log("PASS queue preview Workers stopped and synthetic fixture cleanup completed");
-
-    const deleteFixture = await startWorker("kit-featured-delete", worker, assets, secret, {
-      KIT_ROUTE_ADMIN: "true",
-      KIT_PARITY_FIXTURE_ADMIN_FEATURED_DELETE: "true",
-    });
-    await listen(deleteFixture.child, deleteFixture.origin, () => deleteFixture.log);
-    await assertFeaturedDeleteParity({ kit: deleteFixture, off: admin, databaseUrl });
 
     await assertInstalledJoinAttemptDetail({
       worker,

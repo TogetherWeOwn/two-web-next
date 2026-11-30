@@ -354,13 +354,13 @@ test("both loopback parity workers inject the same healthy-empty Discord seam", 
   );
 });
 
-test("the featured delete fixture switch is absent from deployed Worker configs", () => {
-  for (const file of [
-    "wrangler.jsonc",
-    "web/wrangler.jsonc",
-    "web/wrangler.staging.jsonc",
-    "web/wrangler.production.jsonc",
-  ]) {
+test("installed featured delete exercises normal Admin ownership and fallback", () => {
+  const runner = readFileSync(new URL("./kit-worker-e2e.mjs", import.meta.url), "utf8");
+  assert.match(
+    runner,
+    /await assertFeaturedDeleteParity\(\{ kit: admin, off: kitWithSession, databaseUrl \}\)/,
+  );
+  for (const file of ["src/route-ownership.ts", "src/env.ts", "ci/kit-worker-e2e.mjs"]) {
     const deployed = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(deployed, /KIT_PARITY_FIXTURE_ADMIN_FEATURED_DELETE/, file);
   }

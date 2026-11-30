@@ -1722,7 +1722,6 @@ export async function assertKitAdminServing({
     form.headers.cookie = moderator;
     await visit(kit, `${featuredPath}/delete`, 303, {
       ...form,
-      owned: false,
       body: new URLSearchParams(),
     });
     const [{ count: events }] =
