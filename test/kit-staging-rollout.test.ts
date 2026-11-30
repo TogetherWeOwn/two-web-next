@@ -93,6 +93,13 @@ describe.each([
   ["/up", "/%75p", ["GET", "HEAD"], ["POST", "OPTIONS"]],
   ["/csp-reports", "/%63sp-reports", ["POST"], ["GET", "HEAD", "PATCH", "OPTIONS"]],
   ["/__probe/alert", "/__probe/%61lert", ["POST"], ["GET", "HEAD", "PATCH", "OPTIONS"]],
+  ["/__probe/voice-move", "/__probe/%76oice-move", ["POST"], ["GET", "HEAD", "PATCH", "OPTIONS"]],
+  [
+    "/__probe/voice-move/session",
+    "/__probe/voice-move/%73ession",
+    ["POST"],
+    ["GET", "HEAD", "PATCH", "OPTIONS"],
+  ],
 ] as const)("Kit %s rollout", (path, encodedPath, methods, otherMethods) => {
   const apex = "https://togetherweown.com";
   const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
@@ -133,7 +140,7 @@ describe.each([
         host,
         "cf-ray": "0123456789abcdef-IAD",
         ...(reportOrigin === undefined ? {} : { origin: reportOrigin }),
-        ...(path === "/__probe/alert" ? { origin: appUrl } : {}),
+        ...(path.startsWith("/__probe/") ? { origin: appUrl } : {}),
       },
     });
     const event = {

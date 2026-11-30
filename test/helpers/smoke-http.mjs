@@ -45,7 +45,12 @@ export async function startSmokeFixture(t, change = () => {}, extraFixtures = {}
       return;
     }
     const [status, type, body, location] = fixture;
-    const quietPost = ["/csp-reports", "/__probe/alert"].includes(request.url);
+    const quietPost = [
+      "/csp-reports",
+      "/__probe/alert",
+      "/__probe/voice-move",
+      "/__probe/voice-move/session",
+    ].includes(request.url);
     // Origin-aware SEO fixtures: the stub advertises its own
     // origin the way the Worker advertises APP_URL, so the probe's
     // same-origin robots/sitemap assertions exercise a true positive. The

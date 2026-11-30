@@ -5,6 +5,16 @@ export const joinAction =
 export const cutoverFixtures = {
   "/csp-reports": [204, null, ""],
   "/__probe/alert": [404, "text/html", "<h1>We cannot find that page</h1>"],
+  "/__probe/voice-move": [
+    404,
+    "application/json",
+    '{"error":"not_found","request_id":"0123456789abcdef"}',
+  ],
+  "/__probe/voice-move/session": [
+    404,
+    "application/json",
+    '{"error":"not_found","request_id":"0123456789abcdef"}',
+  ],
   "/events?view=calendar": [
     200,
     "text/html",

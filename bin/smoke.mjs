@@ -32,6 +32,16 @@ const alertProbe = {
   body: /We cannot find that page/,
   headers: { "sec-fetch-site": "same-origin" },
 };
+// The cutover origins refuse voice probes before reading a body or session.
+const voiceProbes = ["/__probe/voice-move", "/__probe/voice-move/session"].map((path) => ({
+  path,
+  method: "POST",
+  statuses: [404],
+  type: "application/json",
+  body: /^\{"error":"not_found","request_id":"[A-Za-z0-9-]+"\}$/,
+  headers: { "sec-fetch-site": "same-origin" },
+}));
+const cutoverPosts = [cspReport, alertProbe, ...voiceProbes];
 const eventsFragment = {
   path: "/events?view=calendar",
   statuses: [200],
@@ -365,13 +375,7 @@ export async function smoke(
   let failures = 0;
   for (const route of expectedCutoverRenderer === undefined
     ? routes
-    : [
-        ...routes,
-        cspReport,
-        alertProbe,
-        eventsFragment,
-        ...(authCutover ? authCutoverRoutes : []),
-      ]) {
+    : [...routes, ...cutoverPosts, eventsFragment, ...(authCutover ? authCutoverRoutes : [])]) {
     let routeFailures = 0;
     const check = (valid, expected, actual) => {
       if (!valid) {
@@ -464,14 +468,14 @@ export async function smoke(
           headers.get("x-two-origin") ?? "missing",
         );
       }
-      if (route.path === "/up" || route === cspReport || route === alertProbe) {
+      if (route.path === "/up" || cutoverPosts.includes(route)) {
         const noStore = (headers.get("cache-control") ?? "")
           .split(",")
           .map((directive) => directive.trim().toLowerCase())
           .includes("no-store");
         check(noStore, "Cache-Control no-store", headers.get("cache-control") ?? "missing");
       }
-      if (route === cspReport || route === alertProbe) {
+      if (cutoverPosts.includes(route)) {
         check(!headers.has("set-cookie"), "no Set-Cookie", "unexpected Set-Cookie");
       }
       if (route.json) {
@@ -825,8 +829,7 @@ export async function smoke(
           ((emberPages.has(route.path) ||
             route === eventsFragment ||
             route.path === "/up" ||
-            route === cspReport ||
-            route === alertProbe) &&
+            cutoverPosts.includes(route)) &&
             expectedCutoverRenderer !== "hono") ||
           (route.path === "/admin" && (expectedCutoverRenderer === "admin" || authCutover)) ||
           (route === authRedirect && expectedCutoverRenderer === "auth");

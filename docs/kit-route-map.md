@@ -373,20 +373,11 @@ are private-cacheable.
 
 ### Operational endpoints
 
-`KIT_ROUTE_OPS=true` selects Kit for exact POST `/__probe/voice-move` and
-`/__probe/voice-move/session`.
-Hono owns these routes by default and handles other methods, path aliases and
-Kit data URLs.
-The voice endpoints keep the separate staging enable flag, exact staging
-origin and 4 KiB cap. The move still requires the configured
-current member and shares its throttle bucket with Hono. The session probe
-checks live, fresh membership without a throttle, cookie renewal or Bot call.
-The built and installed Worker fixture uses synthetic inputs, counts diagnostics
-and intercepts the queue and outbound network.
-
 Kit serves literal GET and HEAD `/up` and `/version` and literal POST
-`/csp-reports` and `/__probe/alert` on canonical staging unless `KIT_ROUTE_OPS` is set to a value
-other than `true`. HTTP loopback requires `KIT_ROUTE_OPS=true`. The canonical
+`/csp-reports`, `/__probe/alert`, `/__probe/voice-move` and
+`/__probe/voice-move/session` on canonical staging with `KIT_ROUTE_OPS` unset or
+exactly `true`. Set it to `false` to restore Hono on staging. HTTP loopback
+requires `KIT_ROUTE_OPS=true`. The canonical
 apex and isolated cutover origins require
 `KIT_ROUTE_EMBER_PAGES=true`. The request origin must match `APP_URL`. Hono
 handles other origins, methods, aliases and data requests. Both owners use
@@ -404,6 +395,14 @@ migration and queue readiness with the serving Worker's version ID and commit
 when available. The installed Worker compares valid, missing and invalid
 version metadata, healthy readiness, a pending migration and a missing database
 across both ownership modes.
+
+Both voice probes require the separate staging enable flag, exact staging
+origin and 4 KiB cap. The move checks the configured current member and shares
+its throttle bucket with Hono. The session probe checks live, fresh membership
+without a throttle, cookie renewal or Bot call. The installed Worker compares
+refusals and receipts using synthetic inputs and an intercepted Bot transport.
+Cutover smoke sends empty, unauthenticated POSTs and checks the JSON 404, cache
+policy, cookie absence and renderer for both paths.
 
 ### Agent event ingress
 
