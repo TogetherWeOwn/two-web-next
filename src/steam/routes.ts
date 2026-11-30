@@ -1,24 +1,21 @@
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
-import { PRODUCTION_APEX } from "../http/robots";
-import { POLICY_VERSION } from "../privacy";
 import { STEAM_CALLBACK_PATH } from "./provider";
+import { steamSyncEnabled } from "./sync";
 
 export const STEAM_LOGIN_PATH = "/auth/steam/login";
 export const STEAM_UNLINK_PATH = "/auth/steam/unlink";
 export const STEAM_CONSENT_PATH = "/auth/steam/consent";
-export const STEAM_SYNC_PATH = "/auth/steam/sync";
 
 export const KIT_STEAM_ROUTES = [
   { method: "GET", path: STEAM_LOGIN_PATH },
   { method: "GET", path: STEAM_CALLBACK_PATH },
   { method: "POST", path: STEAM_UNLINK_PATH },
   { method: "POST", path: STEAM_CONSENT_PATH },
-  { method: "POST", path: STEAM_SYNC_PATH },
 ].map((route) => ({ ...route, enabled: true, reads: "public" }) as const);
 
 export function steamLinkingOrigin(env: Pick<Env, "APP_URL" | "STEAM_LINKING_ENABLED">) {
-  if (env.STEAM_LINKING_ENABLED !== "true") return undefined;
+  if (!steamSyncEnabled(env)) return undefined;
   const local = fixtureOrigin(env.APP_URL);
   if (local) return local;
   try {
@@ -28,7 +25,6 @@ export function steamLinkingOrigin(env: Pick<Env, "APP_URL" | "STEAM_LINKING_ENA
       (env.APP_URL !== app.origin && env.APP_URL !== `${app.origin}/`)
     )
       return undefined;
-    if (app.hostname === PRODUCTION_APEX && POLICY_VERSION < 10) return undefined;
     return app.origin;
   } catch {
     return undefined;

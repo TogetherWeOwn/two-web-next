@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import type { steamStore } from "../../src/steam/store";
 import { origin, steamId } from "./steam-assertion";
 
 export const memberId = "900000000000000001";
@@ -13,13 +14,16 @@ const opener = "/auth/steam/login";
 export function setup() {
   const isActive = vi.fn(async () => true);
   const store = {
-    profile: vi.fn(),
     start: vi.fn(async () => true),
     claim: vi.fn(async () => true),
     complete: vi.fn(async () => true),
     unlink: vi.fn(async () => {}),
     setConsent: vi.fn(async () => true),
-    startSync: vi.fn(async (): Promise<string | null> => steamId),
+    claimSync: vi.fn<ReturnType<typeof steamStore>["claimSync"]>(async () => ({
+      kind: "claimed",
+      steamId,
+    })),
+    backOff: vi.fn(async () => {}),
     finishSync: vi.fn(async () => true),
   };
   const principal = vi.fn(async () => ({ memberId, lineage: "test-lineage", isActive }));

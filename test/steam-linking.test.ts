@@ -74,7 +74,7 @@ it("leaves the Steam controller off by default and refuses sync without stored c
   );
   expect(disabled.status).toBe(404);
   expect(f.principal).not.toHaveBeenCalled();
-  f.store.startSync.mockResolvedValueOnce(null);
+  f.store.claimSync.mockResolvedValueOnce({ kind: "skipped" });
   await handleSteamRequest("sync", post("sync"), env, f.deps);
   await handleSteamRequest(
     "consent",

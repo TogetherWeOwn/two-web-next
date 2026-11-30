@@ -3,14 +3,10 @@ import { hmacSha256Hex } from "../bot/signer";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { hashToken, isValidSessionToken, newSessionToken } from "../sessions";
-import {
-  fetchSteamLibrary,
-  parseSteamCallback,
-  steamLoginUrl,
-  verifySteamAssertion,
-} from "./provider";
+import { parseSteamCallback, steamLoginUrl, verifySteamAssertion } from "./provider";
 import { steamLinkingOrigin, steamNotices, type SteamNotice } from "./routes";
 import type { steamStore } from "./store";
+import { syncSteamMember } from "./sync";
 
 const NOTICE_TTL_MS = 60_000;
 
@@ -38,7 +34,19 @@ type SteamPrincipal = { memberId: string; lineage: string; isActive: () => Promi
 type Action = "login" | "callback" | "unlink" | "consent" | "sync";
 type Dependencies = {
   principal: () => Promise<SteamPrincipal | 401 | 403 | 503>;
-  store: () => Promise<ReturnType<typeof steamStore>>;
+  store: () => Promise<
+    Pick<
+      ReturnType<typeof steamStore>,
+      | "start"
+      | "claim"
+      | "complete"
+      | "unlink"
+      | "setConsent"
+      | "claimSync"
+      | "finishSync"
+      | "backOff"
+    >
+  >;
   throttle: () => Promise<Response | null>;
   fetcher?: typeof fetch;
 };
@@ -153,14 +161,14 @@ export async function handleSteamRequest(
       return show(optedIn ? "consent_on" : "consent_off");
     }
     if (!env.STEAM_WEB_API_KEY) return show("unavailable");
-    const token = crypto.randomUUID();
-    const steamId = await store.startSync(memberId, token);
-    if (!steamId) return show("sync_wait");
-    const library = await fetchSteamLibrary(steamId, env.STEAM_WEB_API_KEY, deps.fetcher);
-    if (library.kind === "private") return show("sync_private");
-    if (library.kind === "unavailable") return show("unavailable");
-    if (!(await principal.isActive())) return reply(401);
-    return show((await store.finishSync(memberId, token, library.games)) ? "synced" : "sync_wait");
+    const result = await syncSteamMember(store, memberId, env.STEAM_WEB_API_KEY, {
+      fetcher: deps.fetcher,
+      beforeCommit: principal.isActive,
+    });
+    if (result === "session-ended") return reply(401);
+    if (result === "private") return show("sync_private");
+    if (result === "synced" || result === "unavailable") return show(result);
+    return show("sync_wait");
   } catch {
     // Database/HTTP errors can contain identifiers or request headers.
     console.warn("Steam account request failed", { action });
