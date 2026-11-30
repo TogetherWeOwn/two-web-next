@@ -14,6 +14,17 @@ import {
 
 const migration = (sql) => validateMigrationSql("1025_runtime-rights.sql", sql);
 
+test("limits the deal migration to its reviewed extension of catalog privileges", () => {
+  const path = "drizzle/1041_deal-price-tracking.sql";
+  const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  assert.deepEqual(validateMigrationSql(path, source), []);
+  assert.match(migration(source).join("\n"), /does not target an object created/);
+  assert.match(
+    validateMigrationSql(path, source.replace("UPDATE (updated_at)", "UPDATE")).join("\n"),
+    /unreviewed runtime privilege/,
+  );
+});
+
 test("reconciliation migration requires the precise reviewed runtime rights", () => {
   const sql = readFileSync(
     new URL("../drizzle/1035_bot-reconciliation-intents.sql", import.meta.url),

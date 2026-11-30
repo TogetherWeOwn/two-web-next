@@ -20,6 +20,7 @@ const optionalCutoverTags = new Set([
   "1038_announcement-send-claims",
   "1039_profile-leaderboard-sync",
   "1040_game-catalog",
+  "1041_deal-price-tracking",
 ]);
 
 export function appliedMigrationTimestamps(rows: readonly { created_at: unknown }[]): number[] {

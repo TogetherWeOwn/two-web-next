@@ -43,7 +43,7 @@ const kit = "22222222-2222-2222-2222-222222222222";
 const identity = { sourceSha, runId: "21", runAttempt: "3", digest };
 const inputs = await sourceInputs();
 // Keep the offline rehearsal usable after the repository adds later migrations.
-const cutoverEnd = inputs.journal.findIndex(({ tag }) => tag === "1040_game-catalog");
+const cutoverEnd = inputs.journal.findIndex(({ tag }) => tag === "1041_deal-price-tracking");
 const ledgerJournal = inputs.journal.slice(0, cutoverEnd + 1);
 
 test("isolated Worker settings and deletion readback uses bounded offline streams", async (t) => {
@@ -1136,11 +1136,11 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1033: timestamps.slice(0, 34),
     1037: timestamps.slice(0, 38),
   });
-  for (const [mode, omit] of [
-    ["reissue", 2],
-    ["auth-refresh", 1],
+  for (const [mode, lastTag] of [
+    ["reissue", "1038_announcement-send-claims"],
+    ["auth-refresh", "1039_profile-leaderboard-sync"],
   ]) {
-    const prior = ledgerJournal.slice(0, -omit);
+    const prior = ledgerJournal.slice(0, ledgerJournal.findIndex(({ tag }) => tag === lastTag) + 1);
     assert.deepEqual(ledgerPrefixes(prior, mode), ledgerPrefixes(ledgerJournal));
     assert.throws(() => ledgerPrefixes(prior), /approved cutover window/);
   }

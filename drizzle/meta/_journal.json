@@ -288,6 +288,13 @@
       "when": 1795983197034,
       "tag": "1040_game-catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795984335931,
+      "tag": "1041_deal-price-tracking",
+      "breakpoints": true
     }
   ]
 }
