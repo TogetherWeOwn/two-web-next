@@ -145,9 +145,9 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         });
         assert.equal(await consent.isChecked(), false);
         assert.ok(!(await page.content()).includes(steamId));
-        assert.deepEqual(
-          await sql`select app_id from member_steam_games where member_id = ${owner}`,
-          [],
+        assert.equal(
+          (await sql`select 1 from member_steam_games where member_id = ${owner}`).length,
+          0,
         );
         await capture("linked", panel);
 
@@ -158,18 +158,17 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         await capture("opted-in", panel);
         await panel.getByRole("button", { name: "Sync now" }).click();
         assert.match(await notice.textContent(), /library and playtime synced/);
-        assert.deepEqual(
-          await sql`select app_id::int, playtime_minutes from member_steam_games where member_id = ${owner}`,
-          [{ app_id: 440, playtime_minutes: 42 }],
-        );
+        const imported = await sql`
+          select app_id::int, playtime_minutes from member_steam_games where member_id = ${owner}`;
+        assert.deepEqual(Array.from(imported), [{ app_id: 440, playtime_minutes: 42 }]);
         await capture("synced", panel);
 
         await consent.uncheck();
         await save.click();
         assert.match(await notice.textContent(), /sync is off/);
-        assert.deepEqual(
-          await sql`select app_id from member_steam_games where member_id = ${owner}`,
-          [],
+        assert.equal(
+          (await sql`select 1 from member_steam_games where member_id = ${owner}`).length,
+          0,
         );
         await capture("opted-out", panel);
         await consent.check();
@@ -181,9 +180,9 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         await limited.dispose();
         await panel.getByRole("button", { name: "Unlink Steam" }).click();
         assert.match(await notice.textContent(), /unlinked/);
-        assert.deepEqual(
-          await sql`select member_id from member_steam_links where member_id = ${owner}`,
-          [],
+        assert.equal(
+          (await sql`select 1 from member_steam_links where member_id = ${owner}`).length,
+          0,
         );
         await capture("unlinked-result", panel);
         await sql`insert into member_steam_links (member_id, steam_id64) values (${owner}, ${steamId})`;
@@ -194,9 +193,9 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         });
         assert.equal(formerMember.status(), 303, "a signed-in former member can unlink");
         await formerMember.dispose();
-        assert.deepEqual(
-          await sql`select member_id from member_steam_links where member_id = ${owner}`,
-          [],
+        assert.equal(
+          (await sql`select 1 from member_steam_links where member_id = ${owner}`).length,
+          0,
         );
       } finally {
         await context.close();
