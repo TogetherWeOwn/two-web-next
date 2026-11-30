@@ -22,7 +22,7 @@ removes the affected rows from subsequent reads immediately. On each
 successful full refresh, replace the bot's cached snapshot and delete rows
 missing from either view, including when a view returns zero rows.
 
-After migration `1042`, dispatch the `db-migrate` workflow on `main` with
+After migration `1043`, dispatch the `db-migrate` workflow on `main` with
 `target=staging` and `apply_bot_v1=true`. It applies [the contract SQL](../sql/bot_v1.sql)
 with the protected staging owner, then reads all three views as `two_bot_reader`
 and checks that base tables and writes are denied. Reapplying preserves the
@@ -30,7 +30,6 @@ activation switch and install time. The reader starts as `NOLOGIN` unless it
 was provisioned separately.
 
 The database switch `bot_v1._contract_state.steam_linking_enabled` starts
-`false`, so only metadata is readable until activation. Keep it and the web and
-jobs `STEAM_LINKING_ENABLED` flags off in production until Privacy v10 is live.
-Coordinate changes to all three through the production release gate. The same
-gate controls creation and handoff of the production reader credential.
+`false`. Only metadata is available while it is off. Production activation
+of this switch and the Worker `STEAM_LINKING_ENABLED` flags requires Privacy v10
+and the release gate, which also controls credential creation and handoff.

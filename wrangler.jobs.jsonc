@@ -147,11 +147,12 @@
       // production Worker reads, never the staging one. No BOT_DB: the jobs
       // Worker never reads bot views.
       "hyperdrive": [{ "binding": "DB", "id": "7489f6ad630042148cdef83602f27b8a" }],
-      // Least-required vars: production APP_URL only. qaEnabled() requires
+      // qaEnabled() requires
       // the staging APP_URL, so it stays false here. BOT_* and QA_AUTH_TOKEN
       // are Operator-provisioned secrets, never in this file; QA_AUTH_TOKEN
       // stays unprovisioned on production (staging probe only).
       "vars": {
+        "STEAM_LINKING_ENABLED": "false",
         "APP_URL": "https://togetherweown.com"
       }
     }

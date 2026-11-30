@@ -179,7 +179,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       try {
         await client.unsafe(apply);
         const installed = await meta();
-        expect(installed).toEqual([{ version: "bot_v1", applied_at: expect.any(Date) }]);
+        expect(installed).toEqual([{ version: "bot_v1", applied_at: expect.any(String) }]);
         expect(await links()).toEqual([]);
         expect(await games()).toEqual([]);
         await client`update ${client(contract)}._contract_state set steam_linking_enabled = true`;
@@ -189,9 +189,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
           {
             discord_user_id: owner,
             steam_id64: steamId,
-            linked_at: expect.any(Date),
+            linked_at: expect.any(String),
             profile_public: true,
-            last_synced_at: playedAt,
+            last_synced_at: "2026-11-29 19:00:00+00",
           },
         ]);
         expect(await games()).toEqual([
@@ -200,7 +200,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
             app_id: "4294967295",
             playtime_forever_min: 90,
             playtime_2w_min: 8,
-            last_played_at: playedAt,
+            last_played_at: "2026-11-29 19:00:00+00",
           },
         ]);
         for (const query of [
