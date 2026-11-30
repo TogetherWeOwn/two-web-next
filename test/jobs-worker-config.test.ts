@@ -36,7 +36,8 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
     expect(jobs.name).toBe("two-web-jobs");
     expect(jobs.main).toBe("src/jobs-worker.ts");
     expect(jobsEntry).toMatch(/queue:\s*handleQueue/);
-    expect(jobsEntry).toMatch(/scheduled:\s*handleScheduled/);
+    expect(jobsEntry).toMatch(/return handleScheduled\(controller, env\)/);
+    expect(jobsEntry).toMatch(/ctx\.waitUntil\(handleIgdbScheduled\(controller, env\)\)/);
     expect(jobsEntry).not.toMatch(/^\s*fetch\s*:/m);
   });
 
