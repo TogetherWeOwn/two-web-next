@@ -114,7 +114,12 @@ describe("release on promote", () => {
     };
     const calver = "TogetherWeOwn/.github/actions/calver@";
     const steps = workflow.jobs.tag.steps.filter((step) => step.uses?.startsWith(calver));
-    expect(steps.map((step) => step.id)).toEqual(["plan", "plan-retry", "publish", "publish-retry"]);
+    expect(steps.map((step) => step.id)).toEqual([
+      "plan",
+      "plan-retry",
+      "publish",
+      "publish-retry",
+    ]);
     const action = steps[0]?.uses;
     expect(action?.slice(calver.length)).toMatch(/^[0-9a-f]{40}$/);
     for (const step of steps) expect(step.uses).toBe(action);
