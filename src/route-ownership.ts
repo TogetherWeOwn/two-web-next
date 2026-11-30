@@ -94,6 +94,12 @@ export interface RouteDecision {
 const ADMIN_EVENT_CREATE_REDIRECT = "/admin/events/create";
 const ADMIN_EVENT_EDIT_REDIRECT = "/admin/events/:key/edit";
 const ADMIN_EVENT_EDIT_REDIRECT_ID = "/admin/events/[key]/edit";
+const PROFILE_READ: OwnedRoute = {
+  method: "GET",
+  path: "/profile",
+  enabled: false,
+  reads: { resource: "profile", action: "view", route: "profile" },
+};
 
 // The archive page, events list, hot-zone heatmaps, member board and the
 // about/faq, join and recovery leaves render natively. Privacy and rules are
@@ -253,15 +259,10 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
     reads: { resource: "join_attempts", action: "view", route: "admin.join-attempts.show" },
   },
   { method: "GET", path: "/auth/recover", enabled: true, reads: "public" },
-  // Profile reads: one Svelte view/model behind both Hono handlers. Native
-  // rendering stays off until edit parity reviews enablement. The retired
-  // directory's terminal 404s are handled separately from these reads.
-  {
-    method: "GET",
-    path: "/profile",
-    enabled: false,
-    reads: { resource: "profile", action: "view", route: "profile" },
-  },
+  // Profile reads default to Hono. Steam linking selects Kit for GET and HEAD
+  // /profile on the configured origin. Other member reads and the retired
+  // directory's terminal 404s follow their own route rules.
+  PROFILE_READ,
   {
     method: "GET",
     path: "/members/:user",
@@ -772,6 +773,7 @@ export interface HookDispatchDeps {
   recoveryPage?: (request: Request, render: RecoveryRender, requestId: string) => Promise<Response>;
   fixtureAdminDashboard?: boolean;
   fixtureAdminAttendance?: boolean;
+  steamLinkingEnabled?: boolean;
   // Optional read-only session bridge. Runs only after a Kit
   // ownership decision and merges its decision into event.locals before
   // resolve, so Kit loads share one session decision. Absent by default:
@@ -1363,7 +1365,10 @@ async function dispatchFromManifest(
   manifest: OwnedRoute[],
 ): Promise<Response> {
   // Use the tested Request-to-decision path for both the method and URL.
-  const route = decideRoute(event.request, manifest, event.url);
+  const steamProfile =
+    deps.steamLinkingEnabled &&
+    decideRoute(event.request, [{ ...PROFILE_READ, enabled: true }], event.url);
+  const route = steamProfile || decideRoute(event.request, manifest, event.url);
   // The layoutless endpoints can only resolve through moderator admission.
   if (
     event.route?.id === ADMIN_EVENT_EDIT_REDIRECT_ID ||

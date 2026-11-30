@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { generateSignedCookie } from "hono/cookie";
 import { chromium } from "playwright";
 import postgres from "postgres";
+import { assertSteamProfile } from "./kit-steam-profile.mjs";
 import {
   PROFILE_MIN_FILL_MS,
   PROFILE_OPENED_AT_FIELD,
@@ -260,7 +261,7 @@ async function nativeForm({ kit, off, cookie, moderatorCookie, readProfile, hasL
 }
 
 /** The calling runner checks the disposable database URL and starts loopback Workers. */
-export async function assertKitProfileWriteParity({ kit, off, hono, databaseUrl, secret }) {
+export async function assertKitProfileWriteParity({ kit, steam, off, hono, databaseUrl, secret }) {
   const sql = postgres(databaseUrl, { max: 1 });
   async function readProfile() {
     // The row version detects an update even if it would leave the same values.
@@ -456,6 +457,7 @@ export async function assertKitProfileWriteParity({ kit, off, hono, databaseUrl,
       select count(*)::int as total from member_data_access_logs
       where viewer_discord_id in ${sql(viewers)}`;
     assert.equal(audit.total, 0);
+    await assertSteamProfile({ steam, off, newCookie: () => session(owner), sql, owner });
     console.log(
       "PASS profile write flag, admission, wire parity, native drafts and editor payload",
     );

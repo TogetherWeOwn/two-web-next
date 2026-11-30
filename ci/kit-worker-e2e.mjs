@@ -993,8 +993,21 @@ export default {
     });
     await listen(profile.child, profile.origin, () => profile.log);
     const { assertKitProfileWriteParity } = await import("./fixtures/kit-profile-write-parity.mjs");
+    const { prepareKitSteamFixture, fixtureSteamVars } = await import(
+      "./fixtures/kit-steam-profile.mjs"
+    );
+    const steamEntry = await prepareKitSteamFixture(worker, join(scratch, "kit-steam-profile.mjs"));
+    const steam = await startWorker(
+      "kit-steam-profile",
+      steamEntry,
+      assets,
+      secret,
+      fixtureSteamVars,
+    );
+    await listen(steam.child, steam.origin, () => steam.log);
     await assertKitProfileWriteParity({
       kit: profile.origin,
+      steam: steam.origin,
       off: kitWithSession.origin,
       hono: honoWithSession.origin,
       databaseUrl,

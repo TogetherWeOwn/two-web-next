@@ -7,6 +7,7 @@ import {
   steamApiBudget,
   users,
 } from "../db/schema";
+import { keyedMemberRead } from "../member-reads";
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../oauth-journeys";
 
 import { isSteamId64, MAX_STEAM_LIBRARY_SIZE, steamGame, type SteamGame } from "./provider";
@@ -86,6 +87,21 @@ async function claimSync(db: Db, memberId: string, token: string, daily: boolean
 
 export function steamStore(db: Db) {
   return {
+    async profile(memberId: string) {
+      const [row] = await keyedMemberRead(() =>
+        db
+          .select({
+            memberId: links.memberId,
+            syncOptIn: links.syncOptIn,
+            lastSyncedAt: links.lastSyncedAt,
+          })
+          .from(links)
+          .where(eq(links.memberId, memberId)),
+      );
+      return row
+        ? { syncOptIn: row.syncOptIn, lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null }
+        : null;
+    },
     async start(memberId: string, stateHash: string) {
       // Clear a bounded batch before taking the member lock.
       const expired = db
