@@ -198,7 +198,7 @@ describe("workflow runner labels", () => {
     expect(calls).toHaveLength(4);
     expect(new Set(calls)).toEqual(
       new Set([
-        "        uses: TogetherWeOwn/.github/actions/calver@1e3c0c04b15a31baf498398417d98e44d0d8cbdb # shared CalVer releaser",
+        "        uses: TogetherWeOwn/.github/actions/calver@19e51f274929d590e7bf9cd56dbcdff9c0c4965b # shared CalVer releaser",
       ]),
     );
     expect(release.match(/^          runs-on-json: '"ubuntu-latest"'$/gm)).toHaveLength(4);

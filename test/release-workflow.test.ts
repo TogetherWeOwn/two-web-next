@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
 // Releases are cut by the production promote (docs/releases.md): no release PR,
 // no schedule, no dispatched checks. deploy-production calls release.yml with
@@ -108,14 +109,20 @@ describe("release on promote", () => {
 
   it("plans and publishes with the shared releaser pinned to one full SHA", () => {
     const tag = job(release, "tag");
-    const pins = [...tag.matchAll(/uses: TogetherWeOwn\/\.github\/actions\/calver@(\S+)/g)].map(
-      (m) => m[1],
-    );
-    // Plan, publish, and their one in-job retry each: every invocation pins
-    // the same reviewed releaser commit.
-    expect(pins).toHaveLength(4);
-    expect(pins[0]).toMatch(/^[0-9a-f]{40}$/);
-    for (const pin of pins) expect(pin).toBe(pins[0]);
+    const workflow = parse(release) as {
+      jobs: { tag: { steps: { id?: string; uses?: string }[] } };
+    };
+    const calver = "TogetherWeOwn/.github/actions/calver@";
+    const steps = workflow.jobs.tag.steps.filter((step) => step.uses?.startsWith(calver));
+    expect(steps.map((step) => step.id)).toEqual([
+      "plan",
+      "plan-retry",
+      "publish",
+      "publish-retry",
+    ]);
+    const action = steps[0]?.uses;
+    expect(action?.slice(calver.length)).toMatch(/^[0-9a-f]{40}$/);
+    for (const step of steps) expect(step.uses).toBe(action);
     // Plan before publish, and a classified skip (re-promote, rollback) never publishes.
     expect(tag.indexOf("id: plan")).toBeGreaterThan(
       tag.indexOf("run: node ci/release-request.cjs"),
