@@ -8,7 +8,6 @@ import * as catalogFixtures from "./fixtures/catalog";
 import { env } from "./helpers/member-data";
 
 const appUrl = "https://togetherweown.com";
-
 describe("catalog route and affiliate boundaries", () => {
   const resolve = vi.fn();
   const honoFetch = vi.fn();
@@ -54,9 +53,7 @@ describe("catalog route and affiliate boundaries", () => {
   });
 
   it("keeps the catalog off discovery documents", () => {
-    const docs = [llmsTxt(appUrl), ...buildSitemapUrls(appUrl, []).map(({ loc }) => loc)].join(
-      "\n",
-    );
+    const docs = [llmsTxt(appUrl), ...buildSitemapUrls(appUrl, []).map(({ loc }) => loc)].join();
     expect(docs).not.toMatch(/https:\/\/togetherweown\.com\/(games|deals)/);
   });
 

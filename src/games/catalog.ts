@@ -1,9 +1,8 @@
 import { sql } from "drizzle-orm";
 import { dbFor } from "../admin/db";
 import type { Db } from "../db";
-import type { storeAffiliateConfigs } from "../db/catalog-schema";
 import type { Env } from "../env";
-import { affiliateProductUrl } from "./affiliate";
+import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./affiliate";
 
 export async function catalogDb(env: Env): Promise<Db> {
   const db = await dbFor({ env });
@@ -37,10 +36,8 @@ export async function loadCatalogGame(
   return game.name ? { name: game.name, summary: game.summary } : null;
 }
 
-type Offer = Pick<
-  typeof storeAffiliateConfigs.$inferSelect,
-  "storeKey" | "network" | "name" | "enabled" | "affiliateTag" | "utmTemplate"
-> & {
+type Offer = AffiliateConfig & {
+  name: string;
   id: string;
   game: string;
   price_minor: number;
@@ -54,7 +51,7 @@ export async function loadCatalogDeals(db: Db) {
       s.name, s.store_key AS "storeKey", s.network, s.enabled,
       s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate"
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
-    WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND s.enabled
+    WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND s.enabled AND s.store_key = ${HUMBLE_STORE_KEY}
       AND d.observed_at <= now() AND d.valid_until > now()
     ORDER BY g.name, d.id LIMIT 100`);
 

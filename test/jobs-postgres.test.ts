@@ -57,6 +57,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`select min(price_minor) as low from game_price_history
       where deal_id = ${deal!.id}`,
     ).toEqual([{ low: 999 }]);
+    await sql`with steam_game as (
+      insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
+      values (9000009, 'earlier-steam', true, 'A Steam Game', now(), now() + interval '24 hours') returning igdb_id
+    ) insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+      select igdb_id, 'steam', n::text, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour'
+      from steam_game cross join generate_series(1, 100) as offers(n)`;
     expect(await loadCatalogDeals(fixture!.db)).toEqual([]);
     await sql`update store_affiliate_configs set affiliate_tag = 'fixture' where store_key = 'humble-bundle'`;
     expect(await loadCatalogDeals(fixture!.db)).toMatchObject([
@@ -167,8 +173,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
 
   it("serves verified cached games and queues only authorized stale IDs", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at) values
-      (9000005, 'cached-allowed', true, 'Passage', now() - interval '2 days', now() - interval '1 day'),
-      (9000006, 'cached-blocked', false, 'Hidden', now() - interval '2 days', now() - interval '1 day')`;
+      (9000007, 'cached-allowed', true, 'Passage', now() - interval '2 days', now() - interval '1 day'),
+      (9000008, 'cached-blocked', false, 'Hidden', now() - interval '2 days', now() - interval '1 day')`;
     const queued: Promise<unknown>[] = [];
     const load = (slug: string) => loadCatalogGame(fixture!.db, slug, (job) => queued.push(job));
     expect(await load("made-up-game")).toBeNull();
@@ -177,9 +183,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await load("cached-allowed")).toEqual({ name: "Passage", summary: null });
     await load("cached-allowed");
     await Promise.all(queued);
-    expect(await sql`select igdb_id from igdb_sync_queue where igdb_id >= 9000005`).toEqual([
-      { igdb_id: 9000005 },
-    ]);
+    expect(
+      await sql`select igdb_id from igdb_sync_queue where igdb_id in (9000007, 9000008)`,
+    ).toEqual([{ igdb_id: 9000007 }]);
     expect(await sql`select igdb_id from games where slug = 'made-up-game'`).toEqual([]);
   });
 
