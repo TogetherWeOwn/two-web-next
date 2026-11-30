@@ -153,7 +153,7 @@ export type Env = AgentEventsEnv & {
   KIT_ROUTE_PROFILE_WRITES?: string;
   // Ownership of the staging operator's one-row queue redispatch POST.
   KIT_ROUTE_ADMIN_QUEUE_REDISPATCH?: string;
-  // Probes opt in on "true". Controls /up, /version and /csp-reports on staging and loopback.
+  // Voice probes opt in on "true". Controls core operations ownership on staging and loopback.
   KIT_ROUTE_OPS?: string;
   // Exact POST /api/agent-events. Only the literal string "true" opts in.
   KIT_ROUTE_AGENT_EVENTS?: string;

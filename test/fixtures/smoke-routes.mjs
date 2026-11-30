@@ -4,6 +4,7 @@ export const joinAction =
   '<a href="/join/discord" data-testid="join-oneclick">Join with Discord</a>';
 export const cutoverFixtures = {
   "/csp-reports": [204, null, ""],
+  "/__probe/alert": [404, "text/html", "<h1>We cannot find that page</h1>"],
   "/events?view=calendar": [
     200,
     "text/html",

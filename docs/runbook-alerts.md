@@ -407,9 +407,17 @@ return 413 with no throttle spend and without enqueueing, even when the budget
 is exhausted. Only under-cap probes can return the ordinary 429. Disabled or
 unauthenticated probes never read bodies or consume throttle budget.
 
+Kit owns the literal POST on canonical staging by default. Set
+`KIT_ROUTE_OPS=false` to restore Hono. Production cutover smoke sends an
+unauthenticated same-origin POST and checks the branded 404, `no-store`,
+cookie absence and selected renderer. The drill still requires the staging
+QA gate even when Kit handles the request.
+
 An authorized call enqueues `{ kind: "alert-probe", probeId }` on the staging internal
 queue, then throws `AlertProbeError` through the real 500 handler. **500 is the
 expected response, not proof of delivery.** An absent queue returns 503.
+A rejected queue send follows the ordinary error handler and produces no
+correlated synthetic request alert.
 The consumer rechecks the QA gate, throws the same fixed synthetic exception,
 emits terminal `queue.failing` for `AlertProbe` on its first attempt and acks it.
 No member/event/bot mutation or ledger fixture is created. The queue envelope

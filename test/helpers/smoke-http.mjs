@@ -45,6 +45,7 @@ export async function startSmokeFixture(t, change = () => {}, extraFixtures = {}
       return;
     }
     const [status, type, body, location] = fixture;
+    const quietPost = ["/csp-reports", "/__probe/alert"].includes(request.url);
     // Origin-aware SEO fixtures: the stub advertises its own
     // origin the way the Worker advertises APP_URL, so the probe's
     // same-origin robots/sitemap assertions exercise a true positive. The
@@ -71,11 +72,9 @@ export async function startSmokeFixture(t, change = () => {}, extraFixtures = {}
         ...(request.url === "/up"
           ? { "x-two-origin": "two-web-next", "cache-control": "no-store" }
           : {}),
-        ...(request.url === "/csp-reports" ? { "cache-control": "no-store" } : {}),
+        ...(quietPost ? { "cache-control": "no-store" } : {}),
         ...(location ? { location } : {}),
-        ...(request.url === "/csp-reports"
-          ? {}
-          : { "set-cookie": "fixture=not-a-session; Path=/" }),
+        ...(quietPost ? {} : { "set-cookie": "fixture=not-a-session; Path=/" }),
       },
     };
     change(request.url, result, request.headers);

@@ -20,6 +20,7 @@ import {
   EVENT_MARKDOWN_PATH,
 } from "./ai-friendly/kit-event-markdown-routes";
 import type { AccessSink } from "./access-log";
+import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
 import {
   isContentLeafPath,
@@ -1790,7 +1791,7 @@ export function kitCoreOpsFamily(
   return {
     flag,
     origin: appUrl,
-    routes: [KIT_UP_ROUTE, KIT_VERSION_ROUTE, KIT_CSP_REPORTS_ROUTE],
+    routes: [KIT_UP_ROUTE, KIT_VERSION_ROUTE, KIT_CSP_REPORTS_ROUTE, KIT_ALERT_PROBE_ROUTE],
   };
 }
 
