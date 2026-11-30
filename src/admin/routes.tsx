@@ -78,6 +78,13 @@ import {
   parseRosterQuery,
 } from "./table-list";
 import { type AccessDecl, type AdminOverrides, adminGuard } from "./guard";
+import {
+  featuredLegacyCreate,
+  featuredLegacyEdit,
+  featuredLegacyIndex,
+  featuredNotFound,
+  legacyRedirect,
+} from "./legacy-bookmarks";
 import type { SessionStore } from "../sessions";
 import {
   type EventRow,
@@ -88,7 +95,6 @@ import {
   duplicateEvent,
   getEvent,
   getFeatured,
-  getFeaturedIdByLegacyId,
   listEvents,
   listFeatured,
   NotFoundError,
@@ -101,7 +107,7 @@ import {
 import { topZeroResultSearches } from "../events/search-log";
 import { JOIN_OUTCOMES } from "../join/service";
 import { databaseUrl } from "../db/connection";
-import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors";
+import { isDatabaseQueryCancellation } from "../db/errors";
 import { safeRequestId } from "../request-log";
 import { dashboardJoinFunnel, FUNNEL_READ_DEADLINE_MS } from "./join-funnel";
 import { getJoinAttempt, listActivityLog, listJoinAttempts, listRoster } from "./reads";
@@ -162,12 +168,6 @@ function declareAccess(c: Context<Vars>, decl: AccessDecl): void {
   c.set("access", decl);
 }
 
-function legacyRedirect(c: Context<Vars>, location: string, resource: string, route: string) {
-  declareAccess(c, { resource, action: "view", route });
-  c.header("location", location);
-  return bufferedMemberText(c, "", 301);
-}
-
 async function dbOr503(c: Context<Vars>) {
   const db = await dbFor(c);
   if (!db) return null;
@@ -196,10 +196,6 @@ function adminUnavailable(c: Context<Vars>) {
 
 function eventNotFound(c: Context<Vars>) {
   return errorPage(c, 404, "Event not found");
-}
-
-function featuredNotFound(c: Context<Vars>) {
-  return errorPage(c, 404, "Featured content not found");
 }
 
 function writeUnavailable(c: Context<Vars>) {
@@ -337,42 +333,6 @@ export function adminApp(overrides?: AdminOverrides | SessionStore) {
   return buildAdminApp(adminGuard(overrides));
 }
 
-// Share the Hono registrations with the Kit bookmark endpoints, including
-// the original ID decoding, read declaration and error envelopes.
-export function mountFeaturedLegacyRoutes(admin: Hono<Vars>) {
-  admin.get("/featured-contents", (c) =>
-    legacyRedirect(c, "/admin/featured", "featured_contents", "admin.featured.legacy-index"),
-  );
-  admin.get("/featured-contents/create", (c) =>
-    legacyRedirect(c, "/admin/featured/new", "featured_contents", "admin.featured.legacy-create"),
-  );
-  admin.get("/featured-contents/:id/edit", async (c) => {
-    declareAccess(c, {
-      resource: "featured_contents",
-      action: "view",
-      route: "admin.featured.legacy-edit",
-    });
-    const legacyId = c.req.param("id");
-    if (!/^[1-9]\d*$/.test(legacyId)) return featuredNotFound(c);
-    try {
-      const db = await dbOr503(c);
-      if (!db) return adminUnavailable(c);
-      const id = await getFeaturedIdByLegacyId(db, legacyId);
-      if (id === null) return featuredNotFound(c);
-      return legacyRedirect(
-        c,
-        `/admin/featured/${id}`,
-        "featured_contents",
-        "admin.featured.legacy-edit",
-      );
-    } catch (err) {
-      // The guard's read boundary renders the shared outage envelope.
-      if (isDatabaseUnavailable(err)) throw err;
-      return adminUnavailable(c);
-    }
-  });
-}
-
 export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
   const admin = new Hono<Vars>();
   // Control-token holders only: no session lookup, role admission or writes.
@@ -416,7 +376,9 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
   admin.get("/events/:key/edit", (c) =>
     legacyRedirect(c, eventEditUrl(c.req.param("key")), "events", "admin.events.legacy-edit"),
   );
-  mountFeaturedLegacyRoutes(admin);
+  admin.get("/featured-contents", featuredLegacyIndex);
+  admin.get("/featured-contents/create", featuredLegacyCreate);
+  admin.get("/featured-contents/:id/edit", (c) => featuredLegacyEdit(c, c.req.param("id")));
 
   admin.get("/", async (c) => {
     declareAccess(c, { resource: "dashboard", action: "view", route: "admin.dashboard" });

@@ -870,15 +870,23 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
         });
         assert.equal(missing.headers.get("location"), null);
         assert.match(missing.text, /Featured content not found/);
+        assert.match(missing.text, /Back to the dashboard/);
         moderator = renewedModerator(missing.headers);
       }
+      const missingHead = await visit(target, edit("0"), 404, {
+        method: "HEAD",
+        owned,
+        headers: { cookie: moderator },
+      });
+      assert.match(missingHead.headers.get("content-type") ?? "", /^text\/html\b/);
+      assert.equal(missingHead.headers.getSetCookie().length, 0);
       const encoded = await visit(target, edit(`%39${legacyId.slice(1)}`) + query, 301, {
         owned: false,
         headers: { cookie: moderator },
       });
       assert.equal(encoded.headers.get("location"), destination);
       moderator = renewedModerator(encoded.headers);
-      for (const invalid of [`%2539${legacyId.slice(1)}`, "%2F", "%ZZ"]) {
+      for (const invalid of [`%2539${legacyId.slice(1)}`, "%2F", "%ZZ", "91.2"]) {
         const missing = await visit(target, edit(invalid), 404, {
           owned: false,
           headers: { cookie: moderator },
@@ -906,10 +914,21 @@ export async function assertFeaturedLegacyRedirects({ on, off, hono, databaseUrl
           });
           assert.equal(outage.headers.get("location"), null);
           assert.equal(outage.headers.get("retry-after"), "60");
+          assert.match(outage.headers.get("vary") ?? "", /\bAccept\b/i);
           const body = JSON.parse(outage.text);
           assert.equal(body.error, "db_unavailable");
           assert.equal(body.request_id, outage.headers.get("x-request-id"));
-          renewedModerator(outage.headers);
+          const renewed = renewedModerator(outage.headers);
+          const htmlOutage = await visit(target, edit(legacyId), 503, {
+            owned: target === on,
+            headers: { ...html, cookie: renewed },
+          });
+          assert.equal(htmlOutage.headers.get("location"), null);
+          assert.equal(htmlOutage.headers.get("retry-after"), "60");
+          assert.match(htmlOutage.headers.get("vary") ?? "", /\bAccept\b/i);
+          assert.match(htmlOutage.text, /We will be right back/);
+          assert.ok(htmlOutage.text.includes(htmlOutage.headers.get("x-request-id")));
+          renewedModerator(htmlOutage.headers);
         }),
       );
       const failures = outcomes.filter((outcome) => outcome.status === "rejected");
