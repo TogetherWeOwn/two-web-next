@@ -23,6 +23,7 @@ const PARAMS = {
   ":id": "1",
   ":user": MEMBER_ID,
   ":signal": "joins",
+  ":store": "humble-bundle",
   ":identity": "qa-member",
 };
 // Wildcard middleware registrations have no handler of their own; probe each

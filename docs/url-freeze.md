@@ -274,6 +274,7 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `OPTIONS /admin/queue/source-evidence/:id` | evidence-bearer | source-evidence-route: write verbs refuse before any middleware or source read |
 | `OPTIONS /mcp` | public | mcp: CORS preflight for the stateless public MCP; answered by the handler, no body, no budget burn |
 | `PATCH /admin/ops-overrides` | ops-control-bearer | dashboard-operator-override-panel-acceptance: writes refuse locally |
+| `PATCH /admin/affiliate-programs/:store` | moderator | Same-origin JSON update after migration 1044. A 4 KiB cap and input validation run before the write throttle. The transactional audit records whether an affiliate tag was present. |
 | `PATCH /admin/queue/source-evidence/:id` | evidence-bearer | source-evidence-route: write verbs refuse before any middleware or source read |
 | `PATCH /events/:key` | moderator | events: JSON update |
 | `PATCH /members/:user` | member-owner | profiles: self-only edit |

@@ -1279,6 +1279,24 @@
     },
     {
       "method": "PATCH",
+      "path": "/admin/affiliate-programs/:store",
+      "auth": "moderator",
+      "kind": "endpoint",
+      "scope": "api",
+      "target": {
+        "state": "unresolved",
+        "decisionSource": "moderator JSON write and transactional audit parity",
+        "alternatives": ["Kit endpoint at the existing URL"]
+      },
+      "slice": "API-5",
+      "family": "admin",
+      "hono405": false,
+      "etag": false,
+      "pageAndEndpoint": false,
+      "multiSegmentParam": false
+    },
+    {
+      "method": "PATCH",
       "path": "/admin/ops-overrides",
       "auth": "ops-control-bearer",
       "kind": "method-fallback",

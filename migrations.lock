@@ -176,6 +176,10 @@
     {
       "path": "drizzle/1043_steam-library-sync.sql",
       "sha256": "2d8e142a6d75d0aca1a7a7769543088d95b06c5df569b5f766fbf5f08628022a"
+    },
+    {
+      "path": "drizzle/1044_affiliate-program-writes.sql",
+      "sha256": "d7d475fa49b85a816b303c7020c016b8a1fd3828a5b7f0ed75f246af53a5ce12"
     }
   ]
 }

@@ -426,6 +426,11 @@
   },
   {
     "method": "PATCH",
+    "path": "/admin/affiliate-programs/:store",
+    "auth": "moderator"
+  },
+  {
+    "method": "PATCH",
     "path": "/admin/ops-overrides",
     "auth": "ops-control-bearer"
   },

@@ -23,6 +23,7 @@ const optionalCutoverTags = new Set([
   "1041_deal-price-tracking",
   "1042_member-steam",
   "1043_steam-library-sync",
+  "1044_affiliate-program-writes",
 ]);
 
 export function appliedMigrationTimestamps(rows: readonly { created_at: unknown }[]): number[] {
