@@ -26,7 +26,7 @@ import {
 import {
   dispatchHookRequest,
   kitPublicToolsFamily,
-  kitVersionFamily,
+  kitOpsReadFamily,
 } from "../../src/route-ownership";
 import { dispatchEventDetailRequest } from "../../src/events/kit-detail";
 import {
@@ -139,7 +139,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         crossOriginRefusal: authOriginRefusal,
       },
       kitOpsFamily(),
-      kitVersionFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES, env.KIT_ROUTE_OPS),
+      kitOpsReadFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES, env.KIT_ROUTE_OPS),
       kitAgentEventsFamily(),
       kitQueueRedispatchFamily(env),
       {

@@ -65,6 +65,7 @@ import { fetchKitAdminForm } from "./admin/kit-form-fetch";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
 import { PLANNER_PATH } from "./timezone-planner";
+import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
 
 export type RouteOwner = "kit" | "hono";
@@ -1765,7 +1766,7 @@ export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefi
   };
 }
 
-export function kitVersionFamily(
+export function kitOpsReadFamily(
   appUrl: string,
   emberFlag: string | undefined,
   opsFlag: string | undefined,
@@ -1783,7 +1784,7 @@ export function kitVersionFamily(
   return {
     flag,
     origin: appUrl,
-    routes: [KIT_VERSION_ROUTE],
+    routes: [KIT_UP_ROUTE, KIT_VERSION_ROUTE],
   };
 }
 

@@ -10,6 +10,7 @@ import {
   newSessionToken,
   SESSION_ROLE_RECHECK_SECONDS,
 } from "../../src/sessions.ts";
+import { WEB_MIGRATIONS } from "../../src/up.ts";
 import { withThrottleTx } from "../../test/helpers/throttle-tx-double.ts";
 import { healthSql } from "../../test/helpers/up.ts";
 
@@ -105,10 +106,12 @@ async function verifyOps(inner, env, ctx) {
     assert.equal(response.headers.get("x-two-renderer"), kit ? "kit" : null, label);
     assert.equal(response.headers.get("x-request-id") === requestId, true, label);
     assert.equal(response.headers.has("set-cookie"), false, label);
-    if (status === 200 && url.pathname === "/version") {
+    const readiness = url.pathname === "/up" && (status === 200 || status === 503);
+    if (readiness || (status === 200 && url.pathname === "/version")) {
       assert.equal(response.headers.get("cache-control"), "no-store", label);
       assert.equal(response.headers.get("content-type"), "application/json", label);
     }
+    if (readiness) assert.equal(response.headers.get("x-two-origin"), "two-web-next", label);
     const body = await response.text();
     if (method === "HEAD" || status === 204) assert.equal(body.length, 0, label);
     return { body, headers: wireHeaders.map((name) => [name, response.headers.get(name)]) };
@@ -187,24 +190,47 @@ async function verifyOps(inner, env, ctx) {
       oldest_pending_age_seconds: 42,
       oldest_ready_wait_age_seconds: 12.5,
     };
-    const healthy = { bindings: { QUEUE_DEPTH_STORE: healthSql({ queue: [queueDepth] }) } };
-    const health = JSON.parse(await pair("/up", "GET", 200, true, healthy));
-    assert.equal(health.pending_migrations, 0);
-    assert.equal(health.queue.status, "healthy");
-    for (const [field, value] of Object.entries(queueDepth))
-      assert.equal(health.queue[field], value, field);
-    await pair("/up", "HEAD", 200, true, healthy);
-    await pair("/up", "GET", 503, true);
     const sha = "a".repeat(40);
     const timestamp = "2026-01-02T03:04:05.000Z";
     const id = "bafcfaba-e9a0-4230-a02a-a5273b07706b";
     const tagged = { bindings: { CF_VERSION_METADATA: { id, tag: `${sha}-123-1`, timestamp } } };
-    const taggedHealth = JSON.parse(
-      await pair("/up", "GET", 200, true, {
-        bindings: { ...healthy.bindings, ...tagged.bindings },
-      }),
-    );
-    assert.deepEqual(taggedHealth.revision, { version_id: id, commit: sha });
+    const ledger = WEB_MIGRATIONS.map(({ when }) => when).sort((a, b) => a - b);
+    const stagingReadFlags = [undefined, "false"];
+    let closeCalls = 0;
+    for (const [status, pending, applied] of [
+      [200, 0, ledger],
+      [503, 1, ledger.slice(1)],
+    ]) {
+      const store = healthSql({
+        queue: [queueDepth],
+        migrations: applied.map((when) => ({ created_at: String(when) })),
+      });
+      store.end = async () => {
+        closeCalls++;
+      };
+      const options = { bindings: { ...tagged.bindings, QUEUE_DEPTH_STORE: store } };
+      const health = JSON.parse(
+        await pair("/up?fixture=1", "GET", status, true, options, stagingReadFlags),
+      );
+      assert.equal(health.db, "ok");
+      assert.equal(health.status, status === 200 ? "healthy" : "degraded");
+      assert.equal(health.pending_migrations, pending);
+      assert.deepEqual(health.migration_ledger, applied);
+      assert.deepEqual(health.revision, { version_id: id, commit: sha });
+      assert.equal(health.queue.status, "healthy");
+      for (const [field, value] of Object.entries(queueDepth))
+        assert.equal(health.queue[field], value, field);
+      await pair("/up", "HEAD", status, true, options, stagingReadFlags);
+    }
+    assert.equal(closeCalls, 0, "both owners leave injected clients open");
+    const unavailable = JSON.parse(await pair("/up", "GET", 503, true, tagged, stagingReadFlags));
+    assert.equal(unavailable.db, "error");
+    assert.equal(unavailable.status, "degraded");
+    assert.equal(unavailable.pending_migrations, null);
+    assert.equal(unavailable.migration_ledger, null);
+    assert.equal(unavailable.queue.status, "unknown");
+    assert.deepEqual(unavailable.revision, { version_id: id, commit: sha });
+    await pair("/up", "HEAD", 503, true, tagged, stagingReadFlags);
     const versionCases = [
       [tagged.bindings.CF_VERSION_METADATA, { sha, deployedAt: timestamp }],
       [undefined, { sha: null, deployedAt: null }],
@@ -213,19 +239,11 @@ async function verifyOps(inner, env, ctx) {
         { sha: null, deployedAt: null },
       ],
     ];
-    const stagingVersionFlags = [undefined, "false"];
     for (const [metadata, expected] of versionCases) {
       const options = { bindings: { CF_VERSION_METADATA: metadata } };
-      const version = await pair(
-        "/version?fixture=1",
-        "GET",
-        200,
-        true,
-        options,
-        stagingVersionFlags,
-      );
+      const version = await pair("/version?fixture=1", "GET", 200, true, options, stagingReadFlags);
       assert.deepEqual(JSON.parse(version), expected);
-      await pair("/version", "HEAD", 200, true, options, stagingVersionFlags);
+      await pair("/version", "HEAD", 200, true, options, stagingReadFlags);
     }
     await send("/version", "GET", "TRUE", 200, false, tagged);
     for (const APP_URL of [
@@ -233,16 +251,21 @@ async function verifyOps(inner, env, ctx) {
       "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev",
     ]) {
       for (const method of ["GET", "HEAD"]) {
-        const bindings = { ...tagged.bindings, APP_URL };
-        const off = await send("/version", method, "true", 200, false, {
-          bindings: { ...bindings, KIT_ROUTE_EMBER_PAGES: "false" },
-          label: "Ember off, ops on",
-        });
-        const on = await send("/version", method, undefined, 200, true, {
-          bindings: { ...bindings, KIT_ROUTE_EMBER_PAGES: "true" },
-          label: "Ember on, ops unset",
-        });
-        assert.deepEqual(on, off, `${method} /version Ember cutover parity`);
+        for (const [path, status] of [
+          ["/version", 200],
+          ["/up", 503],
+        ]) {
+          const bindings = { ...tagged.bindings, APP_URL };
+          const off = await send(path, method, "true", status, false, {
+            bindings: { ...bindings, KIT_ROUTE_EMBER_PAGES: "false" },
+            label: "Ember off, ops on",
+          });
+          const on = await send(path, method, undefined, status, true, {
+            bindings: { ...bindings, KIT_ROUTE_EMBER_PAGES: "true" },
+            label: "Ember on, ops unset",
+          });
+          assert.deepEqual(on, off, `${method} ${path} Ember cutover parity`);
+        }
       }
     }
 

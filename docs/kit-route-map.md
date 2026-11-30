@@ -372,9 +372,9 @@ are private-cacheable.
 ### Operational endpoints
 
 `KIT_ROUTE_OPS=true` selects Kit for exact POST `/csp-reports`,
-`/__probe/alert`, `/__probe/voice-move` and `/__probe/voice-move/session`, and
-GET and HEAD `/up`. Hono owns these
-routes by default and handles other methods, path aliases and Kit data URLs.
+`/__probe/alert`, `/__probe/voice-move` and `/__probe/voice-move/session`.
+Hono owns these routes by default and handles other methods, path aliases and
+Kit data URLs.
 The CSP sink keeps its exact origin exemption and returns 204 on oversize or
 timeout. The Kit CSP endpoint uses the shared bounded processor without a
 Hono runtime dependency. The alert probe keeps the origin and staging QA gates,
@@ -386,14 +386,17 @@ checks live, fresh membership without a throttle, cookie renewal or Bot call.
 The built and installed Worker fixture uses synthetic inputs, counts diagnostics
 and intercepts the queue and outbound network.
 
-Kit serves literal GET and HEAD `/version` on canonical staging unless
+Kit serves literal GET and HEAD `/up` and `/version` on canonical staging unless
 `KIT_ROUTE_OPS` is set to a value other than `true`. HTTP loopback requires
 `KIT_ROUTE_OPS=true`. The canonical apex and isolated cutover origins require
 `KIT_ROUTE_EMBER_PAGES=true`. The request origin must match `APP_URL`. Hono
-handles other origins, methods, aliases and data requests. Both owners return
-`sha` and `deployedAt` from the serving Worker's version metadata, with `no-store`
-and a bodyless HEAD. The installed Worker compares valid, missing and invalid
-metadata across both ownership modes.
+handles other origins, methods, aliases and data requests. Both owners use
+`no-store` and a request ID, and both send a bodyless HEAD. `/version` returns
+`sha` and `deployedAt` from the serving Worker's metadata. `/up` returns database,
+migration and queue readiness with the serving Worker's version ID and commit
+when available. The installed Worker compares valid, missing and invalid
+version metadata, healthy readiness, a pending migration and a missing database
+across both ownership modes.
 
 ### Agent event ingress
 
