@@ -10,7 +10,7 @@ production Workers, any database, or any custom domain.
 
 | Thing | Value |
 | --- | --- |
-| Action under test | `TogetherWeOwn/.github/actions/gradual-promote@8059ac2b121b63443db656b1e10e927b8af8133c` (invoked once from the proof workflow) |
+| Action under test | `TogetherWeOwn/.github/actions/gradual-promote@649943c1ed8a1af8f8760e075f3923237dd72e50` (invoked once from the proof workflow) |
 | Caller workflow | `.github/workflows/gradual-promote-proof.yml` (`workflow_dispatch` only, `main` only) |
 | Synthetic Worker | `two-gradual-promote-proof` on workers.dev |
 | Fixture | `ci/gradual-promote-proof/fixture.mjs` (no imports, no data bindings) |
