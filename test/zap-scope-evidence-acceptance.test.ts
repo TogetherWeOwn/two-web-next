@@ -276,6 +276,7 @@ describe("ZAP scoped exemption requires complete target-path evidence", () => {
     expect(budget.maxLow).toBe(0);
     expect(budget.ignore).toMatchObject([
       { pluginId: "10096", uriPrefix: "/cdn-cgi/" },
+      { pluginId: "10096", publicPlannerTimestamps: true },
       { pluginId: "10038", getUri: "https://next.togetherweown.com/cdn-cgi/rum" },
       { pluginId: "10063", getUri: "https://next.togetherweown.com/cdn-cgi/rum" },
     ]);
