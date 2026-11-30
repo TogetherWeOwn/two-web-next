@@ -20,6 +20,9 @@ export const enabledCatalogDocuments = [
 ] as const;
 
 const product = "https://humblebundle.com/store/example-game";
+const cover = "https://images.igdb.com/igdb/image/upload/t_cover_big/co1234.jpg";
+const observedAt = "2026-11-29T12:00:00.000Z";
+const validUntil = "2026-11-29T12:30:00.000Z";
 
 export const humbleAffiliateConfig = {
   storeKey: "humble-bundle",
@@ -53,8 +56,24 @@ export const catalogPayloads = [
     load: "gameLoad",
     path: "/games/example-game",
     flag: "IGDB_GAMES_ENABLED",
-    row: { igdb_id: 42, name: "Example Game", summary: "A fixture game.", stale: false },
-    expected: { name: "Example Game", summary: "A fixture game." },
+    row: {
+      igdb_id: 42,
+      name: "Example Game",
+      summary: "A fixture game.",
+      cover_url: cover,
+      platforms: ["PC (Microsoft Windows)"],
+      genres: ["Adventure"],
+      release_date: "2025-02-01",
+      stale: false,
+    },
+    expected: {
+      name: "Example Game",
+      summary: "A fixture game.",
+      coverUrl: cover,
+      platforms: ["PC (Microsoft Windows)"],
+      genres: ["Adventure"],
+      releaseDate: "2025-02-01",
+    },
   },
   {
     load: "dealsLoad",
@@ -64,19 +83,34 @@ export const catalogPayloads = [
       ...humbleAffiliateConfig,
       id: "c99c96fe-964e-47d9-946f-bc707eb3e2ba",
       game: "Example Game",
+      slug: "example-game",
+      cover_url: cover,
       name: "Humble Bundle",
       product_url: product,
       currency: "USD",
       price_minor: 1999,
+      historical_low_cents: 999,
+      is_historical_low: false,
+      observed_at: observedAt,
+      valid_until: validUntil,
     },
     expected: {
       deals: [
         {
           id: "c99c96fe-964e-47d9-946f-bc707eb3e2ba",
           game: "Example Game",
+          slug: "example-game",
+          coverUrl: cover,
           store: "Humble Bundle",
           href: `${product}?partner=two-store&utm_source=two`,
+          sponsored: true,
           price: "USD\u00a019.99",
+          amount: 19.99,
+          currency: "USD",
+          historicalLow: "USD\u00a09.99",
+          isHistoricalLow: false,
+          observedAt,
+          validUntil,
         },
       ],
     },

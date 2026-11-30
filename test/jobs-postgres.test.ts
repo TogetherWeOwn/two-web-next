@@ -63,14 +63,20 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     ) insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
       select igdb_id, 'steam', n::text, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour'
       from steam_game cross join generate_series(1, 100) as offers(n)`;
-    expect(await loadCatalogDeals(fixture!.db)).toEqual([]);
+    expect(await loadCatalogDeals(fixture!.db, "catalog-deal")).toEqual([]);
     await sql`update store_affiliate_configs set affiliate_tag = 'fixture' where store_key = 'humble-bundle'`;
-    expect(await loadCatalogDeals(fixture!.db)).toMatchObject([
-      {
+    const hubOffers = await loadCatalogDeals(fixture!.db);
+    expect(hubOffers).toHaveLength(100);
+    expect(hubOffers).toContainEqual(
+      expect.objectContaining({
         href: "https://www.humblebundle.com/store/catalog-deal?partner=fixture",
         price: "USD\u00a019.99",
-      },
-    ]);
+        sponsored: true,
+      }),
+    );
+    expect(hubOffers).toContainEqual(
+      expect.objectContaining({ href: "https://store.steampowered.com/app/1", sponsored: false }),
+    );
   });
 
   it("records a store's accepted prices once and carries its low across SKUs", async () => {
@@ -180,7 +186,14 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await load("made-up-game")).toBeNull();
     expect(await load("cached-blocked")).toBeNull();
     expect(queued).toHaveLength(0);
-    expect(await load("cached-allowed")).toEqual({ name: "Passage", summary: null });
+    expect(await load("cached-allowed")).toEqual({
+      name: "Passage",
+      summary: null,
+      coverUrl: null,
+      platforms: [],
+      genres: [],
+      releaseDate: null,
+    });
     await load("cached-allowed");
     await Promise.all(queued);
     expect(
