@@ -71,8 +71,11 @@ export async function startSmokeFixture(t, change = () => {}, extraFixtures = {}
         ...(request.url === "/up"
           ? { "x-two-origin": "two-web-next", "cache-control": "no-store" }
           : {}),
+        ...(request.url === "/csp-reports" ? { "cache-control": "no-store" } : {}),
         ...(location ? { location } : {}),
-        "set-cookie": "fixture=not-a-session; Path=/",
+        ...(request.url === "/csp-reports"
+          ? {}
+          : { "set-cookie": "fixture=not-a-session; Path=/" }),
       },
     };
     change(request.url, result, request.headers);

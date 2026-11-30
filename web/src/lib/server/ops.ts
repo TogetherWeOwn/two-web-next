@@ -13,7 +13,6 @@ import {
 import { crossOriginRefusal } from "../../../../src/same-origin";
 
 const routes = [
-  { method: "POST", path: "/csp-reports" },
   { method: "POST", path: "/__probe/alert" },
   { method: "POST", path: STAGING_VOICE_MOVE_PATH },
   { method: "POST", path: STAGING_VOICE_SESSION_PATH },

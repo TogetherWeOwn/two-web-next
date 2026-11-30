@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
-import { calendarFixtures, joinAction, smokeFixtures } from "../test/fixtures/smoke-routes.mjs";
+import { cutoverFixtures, joinAction, smokeFixtures } from "../test/fixtures/smoke-routes.mjs";
 import { startSmokeFixture } from "../test/helpers/smoke-http.mjs";
 import { stagingConfig } from "./kit-cutover-database.mjs";
 import {
@@ -1589,7 +1589,7 @@ test("isolated cutover refuses a healthy smoke response from the wrong Worker ve
         });
       }
     },
-    calendarFixtures,
+    cutoverFixtures,
   );
   const log = t.mock.method(console, "log", () => {});
   const waits = [];
@@ -1623,7 +1623,7 @@ test("isolated cutover refuses a healthy smoke response from the wrong Worker ve
   observations.length = 0;
   assert.equal(
     await verify(),
-    Object.keys(smokeFixtures).length + Object.keys(calendarFixtures).length,
+    Object.keys(smokeFixtures).length + Object.keys(cutoverFixtures).length,
   );
   assert.deepEqual(observations, [
     ["readiness", hono],

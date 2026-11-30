@@ -21,6 +21,8 @@ const html = [
   ["/join", /id="join-heading"/],
 ];
 const emberPages = new Set(["/", "/events", "/join"]);
+// An empty report is the sink's quiet heartbeat.
+const cspReport = { path: "/csp-reports", method: "POST", statuses: [204] };
 const eventsFragment = {
   path: "/events?view=calendar",
   statuses: [200],
@@ -353,7 +355,7 @@ export async function smoke(
   let failures = 0;
   for (const route of expectedCutoverRenderer === undefined
     ? routes
-    : [...routes, eventsFragment, ...(authCutover ? authCutoverRoutes : [])]) {
+    : [...routes, cspReport, eventsFragment, ...(authCutover ? authCutoverRoutes : [])]) {
     let routeFailures = 0;
     const check = (valid, expected, actual) => {
       if (!valid) {
@@ -371,7 +373,12 @@ export async function smoke(
       const response =
         expectedCutoverRenderer !== undefined && emberPages.has(route.path)
           ? await probeNavigation(url, requestHeaders, signal)
-          : await fetch(url, { redirect: "manual", signal, headers: requestHeaders });
+          : await fetch(url, {
+              method: route.method ?? "GET",
+              redirect: "manual",
+              signal,
+              headers: requestHeaders,
+            });
       check(
         route.statuses.includes(response.status),
         `HTTP ${route.statuses.join(" or ")}`,
@@ -440,11 +447,16 @@ export async function smoke(
           "X-TWO-Origin two-web-next",
           headers.get("x-two-origin") ?? "missing",
         );
+      }
+      if (route.path === "/up" || route === cspReport) {
         const noStore = (headers.get("cache-control") ?? "")
           .split(",")
           .map((directive) => directive.trim().toLowerCase())
           .includes("no-store");
         check(noStore, "Cache-Control no-store", headers.get("cache-control") ?? "missing");
+      }
+      if (route === cspReport) {
+        check(!headers.has("set-cookie"), "no Set-Cookie", "unexpected Set-Cookie");
       }
       if (route.json) {
         try {
@@ -794,7 +806,10 @@ export async function smoke(
       let expectedRenderer = route.path === "/join" ? expectedJoinRenderer : undefined;
       if (expectedCutoverRenderer !== undefined) {
         const kitRoute =
-          ((emberPages.has(route.path) || route === eventsFragment || route.path === "/up") &&
+          ((emberPages.has(route.path) ||
+            route === eventsFragment ||
+            route.path === "/up" ||
+            route === cspReport) &&
             expectedCutoverRenderer !== "hono") ||
           (route.path === "/admin" && (expectedCutoverRenderer === "admin" || authCutover)) ||
           (route === authRedirect && expectedCutoverRenderer === "auth");

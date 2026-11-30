@@ -1,7 +1,7 @@
 import { processCspReport } from "./csp-reports";
 import type { Env } from "./env";
 
-// Detached adapter. The dispatcher owns ingress and global response headers.
+// The dispatcher owns ingress and global response headers.
 export function fetchKitCspReports(
   request: Request,
   env: Pick<Env, "CSP_REPORT_SAMPLE_RATE">,

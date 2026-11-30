@@ -1771,7 +1771,7 @@ export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefi
   };
 }
 
-export function kitOpsReadFamily(
+export function kitCoreOpsFamily(
   appUrl: string,
   emberFlag: string | undefined,
   opsFlag: string | undefined,
@@ -1789,7 +1789,11 @@ export function kitOpsReadFamily(
   return {
     flag,
     origin: appUrl,
-    routes: [KIT_UP_ROUTE, KIT_VERSION_ROUTE],
+    routes: [
+      KIT_UP_ROUTE,
+      KIT_VERSION_ROUTE,
+      { method: "POST", path: "/csp-reports", enabled: true, reads: "public" },
+    ],
   };
 }
 
