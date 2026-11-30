@@ -34,8 +34,10 @@ export function kitFeaturedAction(path: string | undefined) {
   return featuredForms.find((form) => form.path === path);
 }
 
+export const ADMIN_EVENT_CREATE_FORM_PATH = "/admin/events";
+
 const formPaths = [
-  ["/admin/events", "/admin/events"],
+  [ADMIN_EVENT_CREATE_FORM_PATH, "/admin/events"],
   ["/admin/events/:key", "/admin/events/[key]"],
   ...rsvpFormPaths,
   ["/admin/events/:key/duplicate", "/admin/[...action]"],

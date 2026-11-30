@@ -11,8 +11,8 @@ import type { PageProps } from "./$types";
 // the existing admin create E2E selectors still apply when this route owns
 // traffic. Values and field errors arrive from the load exactly as the Hono
 // 422 page echoes them (retained input, per-field messages). No island and
-// no event handlers of its own: the form posts to the Hono-owned
-// POST /admin/events, so the page works with JavaScript disabled, exactly
+// no event handlers of its own: the form posts to /admin/events,
+// so the page works with JavaScript disabled, exactly
 // like the Hono panel. The text-limit and editor islands enhance it when
 // JavaScript runs.
 let { data }: PageProps = $props();
