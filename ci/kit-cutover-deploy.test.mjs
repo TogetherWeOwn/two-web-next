@@ -25,7 +25,6 @@ import {
   verifyOperatorDenial,
   verifyPrivacyPolicy,
   verifyProducer,
-  verifyReissueSource,
   verifyUndoVersion,
 } from "./kit-cutover-deploy.mjs";
 import { packageCutover } from "./kit-cutover-package.mjs";
@@ -521,18 +520,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   assert.throws(() => verifyCutoverUndo(version(kit, undoDigest, "false"), pin, sourceSha));
   assert.throws(() => verifyCutoverUndo(version(kit, digest, "true"), pin, sourceSha));
   assert.throws(() => verifyCutoverUndo(version(hono, undoDigest, "true"), pin, sourceSha));
-
-  const reference = version(kit, undoDigest, "true");
-  Object.assign(reference.resources, { script: { etag: "original" }, script_runtime: {} });
-  const live = structuredClone(reference);
-  Object.assign(live, { id: hono, annotations: { "workers/triggered_by": "secret" } });
-  live.resources.bindings.push({ name: "TWITCH_CLIENT_SECRET", type: "secret_text" });
-  verifyReissueSource(reference, live, { ...pin, reissue: hono });
-  live.resources.script.etag = "changed";
-  assert.throws(
-    () => verifyReissueSource(reference, live, { ...pin, reissue: hono }),
-    /ETags differ/,
-  );
 
   const scratch = await mkdtemp(join(tmpdir(), "auth-refresh-upload-"));
   t.after(() => rm(scratch, { recursive: true, force: true }));

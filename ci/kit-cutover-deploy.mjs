@@ -235,11 +235,9 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
 
 function requireInheritedSecrets(previous, candidate) {
   const bindings = versionBindings(candidate);
-  for (const [name, binding] of versionBindings(previous)) {
-    if (binding.type === "secret_text") {
-      assert.ok(bindings.get(name)?.type === "secret_text", "An existing secret binding was lost");
-    }
-  }
+  const preserved = ([name, { type }]) =>
+    type !== "secret_text" || bindings.get(name)?.type === type;
+  assert.ok([...versionBindings(previous)].every(preserved), "An existing secret binding was lost");
 }
 
 async function main() {
