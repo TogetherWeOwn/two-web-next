@@ -40,6 +40,7 @@ import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
 import { refuseHotzone } from "./hotzones/refusal";
 import { parseSeasonParam } from "./hotzones/season";
 import { transformContentLeafChunk } from "./kit-content-chunk";
+import { KIT_CSP_REPORTS_ROUTE } from "./kit-csp-reports-fetch";
 import type { KitHomePanels } from "./kit-home-panels";
 import type { KitLocals } from "./kit-session";
 import type { RecoveryRender } from "./recovery-outcome";
@@ -1789,11 +1790,7 @@ export function kitCoreOpsFamily(
   return {
     flag,
     origin: appUrl,
-    routes: [
-      KIT_UP_ROUTE,
-      KIT_VERSION_ROUTE,
-      { method: "POST", path: "/csp-reports", enabled: true, reads: "public" },
-    ],
+    routes: [KIT_UP_ROUTE, KIT_VERSION_ROUTE, KIT_CSP_REPORTS_ROUTE],
   };
 }
 
