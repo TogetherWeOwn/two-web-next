@@ -2,6 +2,7 @@
 // route-inventory: ALL /admin/*
 // route-inventory: ALL /profile
 // route-inventory: ALL /members/*
+// route-inventory: GET /admin/affiliate-programs
 // W15 Pest port: assert exposure on the mounted worker, not only isolated routers.
 // Legacy assertion mapping and intentional port differences: docs/w15-member-data-parity.md.
 import { Hono } from "hono";
@@ -48,6 +49,7 @@ const ADMIN_REDIRECTS = [
 const ADMIN_READS = [
   "/",
   "/activity-log",
+  "/affiliate-programs",
   "/events",
   "/events/new",
   "/events/:key",
@@ -297,10 +299,24 @@ describe.skipIf(!process.env.DATABASE_URL)(
               expect(body, path).not.toContain(personal);
             if (role === "guest") expect(res.headers.get("location")).toBe("/auth/discord");
             else expect(res.headers.get("location")).toBeNull();
-          } else expect(res.headers.get("cache-control")).toBe("private, no-store");
+          } else {
+            expect(res.headers.get("cache-control")).toBe("private, no-store");
+            if (pattern === "/affiliate-programs") {
+              expect(res.headers.get("content-type")).toContain("application/json");
+              expect(JSON.parse(body)).toMatchObject({
+                programs: [
+                  { storeKey: "2game", enabled: false },
+                  { storeKey: "humble-bundle", enabled: true },
+                  { storeKey: "steam", enabled: true },
+                ],
+              });
+            }
+          }
         }
-        if (role !== "moderator")
-          expect(await db.select().from(memberDataAccessLogs)).toHaveLength(0);
+        const audit = await db.select().from(memberDataAccessLogs);
+        if (role !== "moderator") expect(audit).toHaveLength(0);
+        else
+          expect(audit.some((row) => row.route === "admin.affiliate-programs.index")).toBe(false);
       },
     );
 

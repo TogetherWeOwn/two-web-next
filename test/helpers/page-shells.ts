@@ -58,6 +58,7 @@ export const NON_HTML_READS = [
   "/auth/discord/redirect",
   "/login", // Vanity sign-in alias: 302 to /auth/discord, never an HTML page.
   "/community", // Vanity lobby alias: 302 to /, never an HTML page.
+  "/admin/affiliate-programs", // Moderator list is buffered JSON.
   "/admin/events/create",
   "/admin/events/:key/edit",
   "/admin/featured-contents",

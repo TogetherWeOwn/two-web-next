@@ -8,6 +8,8 @@ export type SelectedField = { path: string[]; field: unknown };
 export const normalizedStatement = (statement: string) => statement.trim().replace(/\s+/g, " ");
 
 const fixedStatements = {
+  "affiliate-programs":
+    'select "store_key", "name", "network", "affiliate_tag", "utm_template", "enabled", "updated_at" from "store_affiliate_configs" order by "store_affiliate_configs"."store_key" asc limit $1',
   "join-funnel":
     'select "outcome", count(*) from "join_attempts" where "join_attempts"."created_at" >= $1 group by "join_attempts"."outcome"',
   "search-widget":

@@ -29,6 +29,7 @@ export type NonSensitiveRead =
   | "events"
   | "featured"
   | "activity-log"
+  | "affiliate-programs"
   | "join-funnel"
   | "going-counts"
   | "roster-count"

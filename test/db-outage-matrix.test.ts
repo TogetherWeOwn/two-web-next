@@ -252,6 +252,13 @@ const MATRIX: Case[] = [
   },
   { method: "GET", route: "/admin", status: 503, actor: "moderator", format: "html" },
   {
+    method: "GET",
+    route: "/admin/affiliate-programs",
+    status: 503,
+    actor: "moderator",
+    format: "json",
+  },
+  {
     method: "PATCH",
     route: "/admin/affiliate-programs/:store",
     path: "/admin/affiliate-programs/humble-bundle",

@@ -218,6 +218,7 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `GET /admin/events/:key` | moderator | admin: edit form |
 | `GET /admin/events/new` | moderator | admin: create form |
 | `GET /admin/featured` | moderator | admin: featured table |
+| `GET /admin/affiliate-programs` | moderator | Lists affiliate settings as private JSON |
 | `GET /admin/featured/:id` | moderator | admin: edit form |
 | `GET /admin/featured/new` | moderator | admin: create form |
 | `GET /admin/join-attempts` | moderator | admin-reads: join audit viewer |
