@@ -64,7 +64,6 @@ import {
 import { fetchKitAdminForm } from "./admin/kit-form-fetch";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
-import { fixtureRequest } from "./fixture-origin";
 import { PLANNER_PATH } from "./timezone-planner";
 
 export type RouteOwner = "kit" | "hono";
@@ -1266,18 +1265,9 @@ async function dispatchOwnedRequest(
   );
 }
 
-// The admin family opts into audited GET pages. The fixture-only static
-// create entry wins over the edit form even when disabled.
+// The admin family opts into audited GET pages and guarded bookmarks.
 const KIT_ADMIN_READS = ROUTE_MANIFEST.filter(({ path }) => isInNamespace(path, "/admin")).map(
-  (entry) =>
-    entry.path === ADMIN_EVENT_CREATE_REDIRECT
-      ? entry
-      : { ...entry, enabled: entry.method === "GET" && typeof entry.reads === "object" },
-);
-const KIT_ADMIN_EVENT_CREATE_FIXTURE_READS = KIT_ADMIN_READS.map((entry) =>
-  entry.method === "GET" && entry.path === ADMIN_EVENT_CREATE_REDIRECT
-    ? { ...entry, enabled: true }
-    : entry,
+  (entry) => ({ ...entry, enabled: entry.method === "GET" && typeof entry.reads === "object" }),
 );
 
 async function dispatchKitAdminRequest(
@@ -1298,15 +1288,7 @@ async function dispatchKitAdminRequest(
     request.method === "POST"
       ? adminFormPath(url.pathname, legacyCreate ? "/admin/events/[key]" : routeId)
       : undefined;
-  let reads = KIT_ADMIN_READS;
-  if (
-    legacyCreate &&
-    env.KIT_PARITY_FIXTURE_ADMIN_EVENT_CREATE_REDIRECT === "true" &&
-    fixtureRequest(request, deps.appUrl)
-  ) {
-    reads = KIT_ADMIN_EVENT_CREATE_FIXTURE_READS;
-  }
-  const page = decideRoute(request, reads, url);
+  const page = decideRoute(request, KIT_ADMIN_READS, url);
   const read = page && routeId === page.path.replace(/:(\w+)/g, "[$1]") ? page : undefined;
   const route = queuePreview?.path ?? operator?.route.path ?? (formPath || read?.path);
   // Keep fixture-only reconciliation in its manifest and pass the other
@@ -1379,13 +1361,16 @@ async function dispatchFromManifest(
   deps: HookDispatchDeps,
   manifest: OwnedRoute[],
 ): Promise<Response> {
-  // The layoutless endpoint can only resolve through moderator admission.
-  if (event.route?.id === ADMIN_EVENT_EDIT_REDIRECT_ID) return deps.honoFetch(event.request);
   // Use the tested Request-to-decision path for both the method and URL.
   const route = decideRoute(event.request, manifest, event.url);
-  // This endpoint has no page layout. Only dispatchKitAdminRequest can
-  // release it, after literal-path checks and moderator admission.
-  if (route?.path === ADMIN_EVENT_CREATE_REDIRECT) return deps.honoFetch(event.request);
+  // The layoutless endpoints can only resolve through moderator admission.
+  if (
+    event.route?.id === ADMIN_EVENT_EDIT_REDIRECT_ID ||
+    event.route?.id === ADMIN_EVENT_CREATE_REDIRECT ||
+    route?.path === ADMIN_EVENT_CREATE_REDIRECT
+  ) {
+    return deps.honoFetch(event.request);
+  }
   if (route && !eventMarkdownShadowsPage(event, route))
     return dispatchKitRequest(event, deps, route);
   const selection = familyRouteFor(event, manifest, deps.apiFamilies);
