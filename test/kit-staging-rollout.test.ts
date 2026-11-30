@@ -92,6 +92,7 @@ describe.each([
   ["/version", "/%76ersion", ["GET", "HEAD"], ["POST", "OPTIONS"]],
   ["/up", "/%75p", ["GET", "HEAD"], ["POST", "OPTIONS"]],
   ["/csp-reports", "/%63sp-reports", ["POST"], ["GET", "HEAD", "PATCH", "OPTIONS"]],
+  ["/__probe/alert", "/__probe/%61lert", ["POST"], ["GET", "HEAD", "PATCH", "OPTIONS"]],
 ] as const)("Kit %s rollout", (path, encodedPath, methods, otherMethods) => {
   const apex = "https://togetherweown.com";
   const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
@@ -132,6 +133,7 @@ describe.each([
         host,
         "cf-ray": "0123456789abcdef-IAD",
         ...(reportOrigin === undefined ? {} : { origin: reportOrigin }),
+        ...(path === "/__probe/alert" ? { origin: appUrl } : {}),
       },
     });
     const event = {
@@ -810,6 +812,7 @@ describe("Kit production route selection", () => {
     "/up",
     "/version",
     "/csp-reports",
+    "/__probe/alert",
     "/api/agent-events",
     "/_app/immutable/asset.js",
     "/events/past/",

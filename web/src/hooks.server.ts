@@ -50,7 +50,7 @@ import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
 import { authOriginRefusal, kitAuthRoutes } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
-import { kitOpsFamily } from "#lib/server/ops.ts";
+import { kitOpsFamily, opsOriginRefusal } from "#lib/server/ops.ts";
 import { kitMcpFamily } from "#lib/server/mcp.ts";
 import { honoFetch } from "#lib/server/hono.ts";
 import { resolveProfileWrite } from "#lib/server/profile-write.ts";
@@ -142,7 +142,10 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         crossOriginRefusal: authOriginRefusal,
       },
       kitOpsFamily(),
-      kitCoreOpsFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES, env.KIT_ROUTE_OPS),
+      {
+        ...kitCoreOpsFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES, env.KIT_ROUTE_OPS),
+        crossOriginRefusal: opsOriginRefusal,
+      },
       kitAgentEventsFamily(),
       kitQueueRedispatchFamily(env),
       {

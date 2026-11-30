@@ -262,7 +262,7 @@ differs before its hook runs (trailing-slash 308, method handling, automatic
 | Public API, OpenAPI, MCP and agent ingress (`/api/public/*`, `/openapi.json`, `/mcp`, `/api/agent-events`) | `routes/api_*.json`, `routes/openapi.json.json`, `routes/mcp.json` | Hono |
 | Health and version (`/up`, `/version`) | `routes/up.json`, `routes/version.json` | Kit for literal GET and HEAD when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
 | CSP sink (`/csp-reports`) | `routes/csp-reports.json` | Kit for literal POST when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
-| Alert probe (`/__probe/alert`) | `routes/__probe_alert.json` | Hono by default |
+| Alert probe (`/__probe/alert`) | `routes/__probe_alert.json` | Kit for literal POST when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. Only canonical staging admits QA calls. |
 | Wildcard middleware and branded 404 (`/*`, `/admin/*`, `/admin/queue/*`, `/members/*`) | `routes/ALL.json`, `routes/*_ALL.json` | Hono |
 | Static assets (`public/**`) | `static/*.json` | Hono (Workers assets, `run_worker_first`) |
 

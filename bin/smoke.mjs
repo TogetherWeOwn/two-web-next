@@ -23,6 +23,15 @@ const html = [
 const emberPages = new Set(["/", "/events", "/join"]);
 // An empty report is the sink's quiet heartbeat.
 const cspReport = { path: "/csp-reports", method: "POST", statuses: [204] };
+// Unauthenticated refusal proves ownership without triggering the staging drill.
+const alertProbe = {
+  path: "/__probe/alert",
+  method: "POST",
+  statuses: [404],
+  type: "text/html",
+  body: /We cannot find that page/,
+  headers: { "sec-fetch-site": "same-origin" },
+};
 const eventsFragment = {
   path: "/events?view=calendar",
   statuses: [200],
@@ -40,6 +49,7 @@ const authCutoverRoutes = [
 // asserts the X-Robots-Tag header only on the indexable leaves.
 const nonIndexableHtml = new Set([
   "/events/past",
+  alertProbe.path,
   `/e/${SMOKE_PROBE_KEY}`,
   "/__smoke_unknown_route__",
 ]);
@@ -355,7 +365,13 @@ export async function smoke(
   let failures = 0;
   for (const route of expectedCutoverRenderer === undefined
     ? routes
-    : [...routes, cspReport, eventsFragment, ...(authCutover ? authCutoverRoutes : [])]) {
+    : [
+        ...routes,
+        cspReport,
+        alertProbe,
+        eventsFragment,
+        ...(authCutover ? authCutoverRoutes : []),
+      ]) {
     let routeFailures = 0;
     const check = (valid, expected, actual) => {
       if (!valid) {
@@ -448,14 +464,14 @@ export async function smoke(
           headers.get("x-two-origin") ?? "missing",
         );
       }
-      if (route.path === "/up" || route === cspReport) {
+      if (route.path === "/up" || route === cspReport || route === alertProbe) {
         const noStore = (headers.get("cache-control") ?? "")
           .split(",")
           .map((directive) => directive.trim().toLowerCase())
           .includes("no-store");
         check(noStore, "Cache-Control no-store", headers.get("cache-control") ?? "missing");
       }
-      if (route === cspReport) {
+      if (route === cspReport || route === alertProbe) {
         check(!headers.has("set-cookie"), "no Set-Cookie", "unexpected Set-Cookie");
       }
       if (route.json) {
@@ -809,7 +825,8 @@ export async function smoke(
           ((emberPages.has(route.path) ||
             route === eventsFragment ||
             route.path === "/up" ||
-            route === cspReport) &&
+            route === cspReport ||
+            route === alertProbe) &&
             expectedCutoverRenderer !== "hono") ||
           (route.path === "/admin" && (expectedCutoverRenderer === "admin" || authCutover)) ||
           (route === authRedirect && expectedCutoverRenderer === "auth");

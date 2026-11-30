@@ -22,6 +22,8 @@ const requestId = "0123456789abcdef-IAD";
 const probeId = "12345678-1234-4234-8234-123456789abc";
 const token = "ops-fixture-only-".repeat(2);
 const report = JSON.stringify({ "csp-report": { "script-sample": "synthetic" } });
+class FixtureQueueError extends Error {}
+
 const wireHeaders = [
   "allow",
   "cache-control",
@@ -53,6 +55,9 @@ async function verifyOps(inner, env, ctx) {
   };
   let draw = 0.5;
   let queued = 0;
+  let rejected = 0;
+  let queueErrors = 0;
+  let probeCompletions = 0;
   let hits = 0;
   let reads = 0;
   let cspCompletions = 0;
@@ -71,6 +76,13 @@ async function verifyOps(inner, env, ctx) {
     async send(envelope) {
       assert.ok(isDeepStrictEqual(envelope, { kind: "alert-probe", probeId }), "probe envelope");
       queued++;
+    },
+  };
+  const rejectingQueue = {
+    async send(envelope) {
+      assert.ok(isDeepStrictEqual(envelope, { kind: "alert-probe", probeId }), "probe envelope");
+      rejected++;
+      throw new FixtureQueueError("synthetic queue rejection");
     },
   };
   const bindings = {
@@ -102,6 +114,7 @@ async function verifyOps(inner, env, ctx) {
     });
     const active = { ...bindings, KIT_ROUTE_OPS: flag, ...options.bindings };
     const previousCompletions = cspCompletions;
+    const previousProbeCompletions = probeCompletions;
     const response = await withEnv(active, () => inner.fetch(request, active, ctx));
     const label = `${method} ${path} (${options.label ?? flag ?? "unset"})`;
     assert.equal(response.status, status, label);
@@ -117,6 +130,10 @@ async function verifyOps(inner, env, ctx) {
     if (url.pathname === csp && status === 204) {
       assert.equal(response.headers.get("cache-control"), "no-store", label);
       assert.equal(cspCompletions, previousCompletions + 1, label);
+    }
+    if (url.pathname === alert && status === 500) {
+      assert.equal(response.headers.get("cache-control"), "no-store, private", label);
+      assert.equal(probeCompletions, previousProbeCompletions + 1, label);
     }
     const body = await response.text();
     if (method === "HEAD" || status === 204) assert.equal(body.length, 0, label);
@@ -144,6 +161,13 @@ async function verifyOps(inner, env, ctx) {
   console.log = (line) => {
     if (typeof line !== "string" || !line.startsWith('{"event":"http.request",')) return;
     const entry = JSON.parse(line);
+    if (
+      entry.route === alert &&
+      entry.method === "POST" &&
+      entry.status === 500 &&
+      entry.request_id === requestId
+    )
+      probeCompletions++;
     if (
       entry.route === csp &&
       entry.method === "POST" &&
@@ -184,14 +208,21 @@ async function verifyOps(inner, env, ctx) {
     }
     assert.ok(
       event.event === "error.alert" &&
-        event.fingerprint === "AlertProbeError@/__probe/alert" &&
+        event.route === alert &&
         event.request_id === requestId &&
         event.method === "POST" &&
-        event.probeId === probeId &&
         !("message" in event) &&
-        !("stack" in event) &&
-        queued === 1,
-      "synthetic request alert follows queue acceptance with registered correlation",
+        !("stack" in event),
+      "redacted request alert has registered correlation",
+    );
+    if (event.fingerprint === `FixtureQueueError@${alert}`) {
+      assert.ok(!("probeId" in event) && rejected === 1 && queued === 0, "ordinary queue error");
+      queueErrors++;
+      return;
+    }
+    assert.ok(
+      event.fingerprint === `AlertProbeError@${alert}` && event.probeId === probeId && queued === 1,
+      "synthetic request alert follows queue acceptance",
     );
     counts.alerts++;
   };
@@ -367,20 +398,58 @@ async function verifyOps(inner, env, ctx) {
 
     const qa = { "x-two-qa-auth": token, "x-two-alert-probe": probeId };
     const over = () => stream("x".repeat(4097), true);
-    const probe = (status, options = {}) => pair(alert, "POST", status, true, options);
-    const absent = await probe(404, { label: "absent token", body: unread });
-    const wrong = await probe(404, { headers: { "x-two-qa-auth": "synthetic-wrong" }, body: over });
+    const probe = (status, options = {}) =>
+      pair(alert, "POST", status, true, options, stagingFlags);
+    const absent = await probe(404, {
+      label: "absent token",
+      body: unread,
+      omitOrigin: true,
+      headers: { "sec-fetch-site": "same-origin" },
+    });
+    const wrong = await probe(404, {
+      headers: { "x-two-qa-auth": "synthetic-wrong", "content-length": "4097" },
+      body: unread,
+    });
     assert.ok(absent === wrong, "QA refusal gives no token oracle");
-    await probe(404, { headers: qa, bindings: { QA_AUTH_TOKEN: undefined } });
+    await probe(404, { headers: qa, bindings: { QA_AUTH_TOKEN: undefined }, body: unread });
+    await send(alert, "POST", "TRUE", 404, false, { body: unread });
+    for (const APP_URL of [
+      "https://togetherweown.com",
+      "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev",
+    ]) {
+      const options = { headers: qa, body: unread };
+      const off = await send(alert, "POST", "true", 404, false, {
+        ...options,
+        bindings: { APP_URL, KIT_ROUTE_EMBER_PAGES: "false" },
+      });
+      const on = await send(alert, "POST", undefined, 404, true, {
+        ...options,
+        bindings: { APP_URL, KIT_ROUTE_EMBER_PAGES: "true" },
+      });
+      assert.deepEqual(on, off, "non-staging rejection with a valid fixture token");
+    }
+    await pair(
+      alert,
+      "POST",
+      404,
+      false,
+      { headers: { ...qa, host: "foreign.example.test" }, body: unread },
+      stagingFlags,
+    );
     for (const accept of ["application/json", "text/html"])
       await probe(403, {
         headers: { ...qa, accept, origin: "https://foreign.example.test" },
         body: unread,
       });
-    assert.equal(pulls, 0, "origin and absent-token refusals leave the upload unread");
-    await probe(413, { headers: qa, body: over });
-    assert.equal(reads, 0, "origin, QA and cap refusals precede the throttle");
     hits = 10;
+    await probe(413, { headers: { ...qa, "content-length": "4097" }, body: unread });
+    await probe(413, { headers: { ...qa, "content-length": "1" }, body: over });
+    assert.equal(
+      pulls,
+      0,
+      "host, origin, QA and declared-overflow refusals leave the upload unread",
+    );
+    assert.equal(reads, 0, "origin, QA and cap refusals precede the throttle");
     await probe(429, { headers: qa });
     assert.equal(reads, 2);
     hits = 0;
@@ -388,8 +457,12 @@ async function verifyOps(inner, env, ctx) {
     await probe(503, { headers: qa, bindings: { INTERNAL_ACTION_QUEUE: undefined } });
     assert.equal(hits, 4, "only cap-admitted probes spend throttle budget");
     assert.equal(queued, 0, "all refusals precede queue sends");
+    await probe(500, { headers: qa, bindings: { INTERNAL_ACTION_QUEUE: rejectingQueue } });
+    assert.equal(rejected, 2, "each owner attempts exactly one queue send");
+    assert.equal(queueErrors, 1, "the ordinary queue error uses the shared isolate mute");
+    assert.equal(counts.alerts, 0, "a rejected send never emits a synthetic request alert");
     await probe(500, { headers: qa, body: () => stream("x".repeat(4096), true) });
-    assert.equal(hits, 6);
+    assert.equal(hits, 8);
     assert.equal(queued, 2, "each accepted probe sends one synthetic job");
     assert.deepEqual(counts, {
       violations: 2,
