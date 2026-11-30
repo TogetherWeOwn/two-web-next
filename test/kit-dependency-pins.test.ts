@@ -31,14 +31,14 @@ describe("Kit defensive patch pins", () => {
   });
 
   it.each([
-    ["@sveltejs/adapter-cloudflare", "9.0.0"],
-    ["@cloudflare/workers-types", "5.20261117.1"],
-    ["@sveltejs/kit", "3.4.0"],
-    ["@sveltejs/vite-plugin-svelte", "7.3.1"],
-    ["svelte", "5.58.0"],
+    ["@sveltejs/adapter-cloudflare", "9.0.1"],
+    ["@cloudflare/workers-types", "5.20261127.1"],
+    ["@sveltejs/kit", "3.4.1"],
+    ["@sveltejs/vite-plugin-svelte", "7.3.2"],
+    ["svelte", "5.59.2"],
     ["svelte-check", "4.7.8"],
     ["typescript", "6.0.3"],
-    ["vite", "8.3.8"],
+    ["vite", "8.4.0"],
     ["wrangler", "4.164.0"],
   ])("retains the held %s toolchain pin", (name, version) => {
     expect(manifest.devDependencies[name]).toBe(version);
