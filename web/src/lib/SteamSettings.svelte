@@ -27,7 +27,7 @@ let { link, canSync, notice }: {
         <p>Last synced <time datetime={link.lastSyncedAt}>{link.lastSyncedAt.slice(0, 10)} (UTC)</time></p>
       {/if}
       {#if canSync}
-        <form method="post" action="/auth/steam/sync" aria-labelledby="steam-sync-now">
+        <form method="post" action="/auth/steam/sync?from=profile" aria-labelledby="steam-sync-now">
           <button id="steam-sync-now" type="submit" class="btn">Sync now</button>
         </form>
       {:else}
