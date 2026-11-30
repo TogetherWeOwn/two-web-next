@@ -1123,7 +1123,6 @@ export default {
       hono: honoWithSession,
       databaseUrl,
     });
-    await stopCompletedWorkers(workers, [featuredAdmin]);
 
     async function observeDataRedirect(worker, path) {
       const response = await fetch(`${worker.origin}${path}`, { redirect: "manual" });
