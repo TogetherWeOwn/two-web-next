@@ -279,12 +279,7 @@ async function main() {
     return;
   }
   const inputs = await sourceInputs();
-  const minimumTag = pin.reissue
-    ? "1038_announcement-send-claims"
-    : pin.mode === "auth-refresh"
-      ? "1039_profile-leaderboard-sync"
-      : undefined;
-  const prefixes = ledgerPrefixes(inputs.journal, { minimumTag });
+  const prefixes = ledgerPrefixes(inputs.journal, pin.reissue ? "reissue" : pin.mode);
   const needs1037 = pin.mode === "admin" || authModes.includes(pin.mode);
   if (command === "live") {
     const version = process.env.PROMOTED_VERSION_ID;

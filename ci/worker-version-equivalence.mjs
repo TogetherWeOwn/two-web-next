@@ -12,27 +12,18 @@ export function versionBindings(version) {
 export function verifyEquivalentVersion(reference, candidate, { addedSecrets = [] } = {}) {
   const before = reference?.resources;
   const after = candidate?.resources;
-  assert.ok(
-    before?.script?.etag && before.script.etag === after?.script?.etag,
-    "Worker script ETags differ",
-  );
-  assert.ok(
-    before.script_runtime && isDeepStrictEqual(before.script_runtime, after.script_runtime),
-    "Worker runtime metadata differs",
-  );
+  const etag = before?.script?.etag;
+  assert.ok(etag && etag === after?.script?.etag, "Worker script ETags differ");
+  const sameRuntime = isDeepStrictEqual(before.script_runtime, after.script_runtime);
+  assert.ok(before.script_runtime && sameRuntime, "Worker runtime metadata differs");
   const expected = versionBindings(reference);
   for (const name of addedSecrets) {
     if (!expected.has(name)) expected.set(name, { name, type: "secret_text" });
-    assert.equal(
-      expected.get(name).type,
-      "secret_text",
-      "Secret would replace a non-secret binding",
-    );
+    const binding = expected.get(name);
+    assert.equal(binding.type, "secret_text", "Secret would replace a non-secret binding");
   }
-  assert.ok(
-    isDeepStrictEqual(expected, versionBindings(candidate)),
-    "Worker binding metadata differs",
-  );
+  const sameBindings = isDeepStrictEqual(expected, versionBindings(candidate));
+  assert.ok(sameBindings, "Worker binding metadata differs");
 }
 
 export function verifySecretSuccessor(reference, candidate) {
