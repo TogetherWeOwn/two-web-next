@@ -286,7 +286,7 @@ describe("static leaves (DB-free floor)", () => {
   it("/privacy renders the versioned policy with a join CTA and no scripts", async () => {
     const html = await (await app.request("/privacy", {}, env)).text();
     expect(html).toContain("Privacy policy");
-    expect(html).toContain("Version 10");
+    expect(html).toContain("Version 11");
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain('data-testid="privacy-join"');
     expect(html).toContain("<h2>How we use it</h2>");

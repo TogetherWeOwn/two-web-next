@@ -5,7 +5,7 @@
 // immediate erasure of either. Also pins the runbook classification
 // (creator IDs are identifying data with row-scoped retention; throttle
 // cleanup is lazy and admitted-only) and the numbered-version hand-off
-// (v10 selected, priors preserved, bundle byte-equal).
+// (v11 selected, priors preserved, bundle byte-equal).
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,10 +74,16 @@ describe("deletion-exception inventory", () => {
     expect(docs).not.toMatch(/triggers no cleanup/);
   });
 
+  it("explains why Discord purchase records survive erasure", () => {
+    expect(deletionSection(POLICY_MARKDOWN)).toContain(
+      "Purchase records kept for tax and accounting are also not removed by erasure until that period ends.",
+    );
+  });
+
   it("ships as a new numbered version with priors preserved and the bundle regenerated", () => {
-    expect(POLICY_VERSION).toBe(10);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v10.md");
-    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(POLICY_VERSION).toBe(11);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v11.md");
+    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
       expect(
         existsSync(resolve(root, `content/privacy-policy-v${prior}.md`)),
         `prior policy version v${prior} must stay in history`,

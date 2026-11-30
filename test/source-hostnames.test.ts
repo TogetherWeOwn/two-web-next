@@ -47,7 +47,7 @@ const REVIEWED_PINS: Pin[] = [
   },
   {
     file: "src/privacy-content.ts",
-    line: `${JSON.stringify(readFileSync(new URL("content/privacy-policy-v10.md", root), "utf8"))};`,
+    line: `${JSON.stringify(readFileSync(new URL("content/privacy-policy-v11.md", root), "utf8"))};`,
     reason: "The immutable version 10 policy names the canonical domain in published prose.",
   },
   {

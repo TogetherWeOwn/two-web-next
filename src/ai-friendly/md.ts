@@ -258,7 +258,7 @@ export function mdJoin(appUrl: string, inviteUrl: string): string {
     "2. The bot adds you to the server; accept the rules on Discord's membership screen and you're in.",
     `3. Prefer an invite link? Use ${inviteUrl} instead, then accept the rules the same way.`,
     "",
-    "Signing in asks Discord for two scopes — `identify`, so the site knows who you are, and `guilds.join`, so the bot can add you in one click. It never asks for your email address or your list of servers.",
+    "Signing in asks Discord for two scopes — `identify`, so the site knows who you are, and `guilds.join`, so the bot can add you in one click. If you separately choose to link other accounts, we ask Discord once for the `connections` scope and keep only the accounts you choose to link. We never ask Discord for your email address or your list of servers.",
     "",
     `No account is needed to look around: [upcoming events](${canonicalUrl(appUrl, "/events")}) are public.`,
     "",
