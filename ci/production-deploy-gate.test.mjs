@@ -1065,9 +1065,9 @@ test("protected deploy admission requires the recovery pins for the selected mod
     cutover_run: "21",
     cutover_attempt: "3",
   };
-  const starts = (outputs, regression = "success", reissue_version = "") =>
+  const starts = (outputs, regression = "success", reissue_version = "", result = "success") =>
     admit(
-      { preflight: { outputs, result: "success" }, regression: { result: regression } },
+      { preflight: { outputs, result }, regression: { result: regression } },
       { reissue_version },
       () => false,
     );
@@ -1075,6 +1075,7 @@ test("protected deploy admission requires the recovery pins for the selected mod
   assert.equal(starts(receipt, "skipped"), false);
   assert.equal(starts(receipt, "failure", receipt.rollback_version_id), false);
   assert.equal(starts(receipt, "skipped", receipt.rollback_version_id), true);
+  assert.equal(starts(receipt, "skipped", receipt.rollback_version_id, "failure"), false);
   for (const field of Object.keys(receipt).filter((field) => field !== "already_live")) {
     assert.equal(starts({ ...receipt, [field]: "" }), false, `missing ${field}`);
   }

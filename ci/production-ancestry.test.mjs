@@ -1051,14 +1051,13 @@ test("downstream deploy jobs depend on preflight with no always() bypass", () =>
     const needs = job.match(/^ {4}needs: (.*)$/m)?.[1] ?? "";
     assert.match(needs, /\bpreflight\b/, `${name} needs preflight`);
     const condition = job.match(/^ {4}if: ([\s\S]*?)(?=\n {4}[a-z-]+:)/m)?.[1] ?? "";
+    const guard = "!cancelled() && needs.preflight.result == 'success' &&";
+    const status = name === "deploy-production" ? condition.replace(guard, "") : condition;
     assert.ok(
       condition.includes("needs.preflight.outputs.sha != ''"),
       `${name} requires a candidate`,
     );
-    assert.ok(
-      !/always\(\)|failure\(\)|cancelled\(\)/.test(condition),
-      `${name} has no status bypass`,
-    );
+    assert.ok(!/always\(\)|failure\(\)|cancelled\(\)/.test(status), `${name} has no status bypass`);
     assert.ok(
       !/continue-on-error/.test(job.split("steps:")[0]),
       `${name} job is not continue-on-error`,

@@ -182,12 +182,10 @@ export function verifyReissueSource(reference, live, pin) {
   if (live.id !== reference.id) verifySecretSuccessor(reference, live);
 }
 
-const assertStillServing = (expected) =>
-  assert.equal(
-    liveVersion(metadata("deployments", "list")),
-    expected,
-    "Production allocation changed",
-  );
+function assertStillServing(expected) {
+  const current = liveVersion(metadata("deployments", "list"));
+  assert.equal(current, expected, "Production allocation changed");
+}
 
 async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates) {
   const env = process.env;
@@ -310,17 +308,11 @@ async function main() {
   assertRollbackVersionId(version);
   const profile = pin.mode === "hono" ? "hono" : "kit";
   if (profile === "kit")
-    assert.equal(
-      version,
-      pin.reissue || pin.undo,
-      "recorded rollback target is not the expected UUID",
-    );
+    assert.equal(version, pin.reissue || pin.undo, "Unexpected rollback target UUID");
+  const commit = needs1037 ? process.env.ROLLBACK_COMMIT : pin.sourceSha;
   const expected =
     profile === "kit"
-      ? {
-          version,
-          commit: pin.reissue ? undefined : needs1037 ? process.env.ROLLBACK_COMMIT : pin.sourceSha,
-        }
+      ? { version, commit: pin.reissue ? undefined : commit }
       : { version, allowDeferred: true };
   assert.equal(
     execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),

@@ -29,7 +29,7 @@ on:
         description: "Auth refresh only. Re-upload the original packet for this exact serving version"
         type: string
       provision_secrets:
-        description: "Apply the production Environment's WORKER_SECRET_UPDATES during a version reissue"
+        description: "Apply the production Environment's PRODUCTION_WORKER_SECRET_UPDATES during a version reissue"
         type: boolean
         default: false
       migrations_applied:
@@ -601,7 +601,7 @@ jobs:
           ROLLBACK_VERSION_ID: ${{ needs.preflight.outputs.rollback_version_id }}
           ROLLBACK_COMMIT: ${{ needs.preflight.outputs.rollback_commit }}
           BUILD_SHA: ${{ needs.preflight.outputs.sha }}
-          REISSUE_SECRETS: ${{ inputs.provision_secrets && secrets.WORKER_SECRET_UPDATES || '' }}
+          REISSUE_SECRETS: ${{ inputs.provision_secrets && secrets.PRODUCTION_WORKER_SECRET_UPDATES || '' }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/worker-version-upload.jsonl
       - name: Capture pre-promote dead-letter baseline
         id: dead-letter-baseline

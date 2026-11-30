@@ -585,7 +585,6 @@ test("protected workflow sends Auth refresh through Auth smoke, watch and forwar
     deploy.steps.find(({ name }) => name === "Install the locked Kit Wrangler upload tool").if,
     "env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true'",
   );
-
   assert.match(watch.env.WATCH_REQUIRE_ZERO_ERRORS, /\["auth","auth-refresh"\]/);
   assert.equal(
     ancestry.env.INPUT_SHA,

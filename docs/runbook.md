@@ -2558,11 +2558,10 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 Direct secret writes deploy an untagged version. For Auth-on Kit, follow the
 [production release gate](../CONTRIBUTING.md#production-release-gate) and
-dispatch `deploy-production` with `auth-refresh` and the original release
-packet, its tagged undo UUID and digest, and the serving UUID as `reissue_version`.
+dispatch `deploy-production` with `auth-refresh`, the original packet and undo inputs, and the serving UUID as `reissue_version`.
 
 To update secrets, provide a JSON object in the production Environment secret
-`WORKER_SECRET_UPDATES`, select `provision_secrets`, and clear it after use.
+`PRODUCTION_WORKER_SECRET_UPDATES`, select `provision_secrets`, and clear it after use.
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.
