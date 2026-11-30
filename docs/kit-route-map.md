@@ -208,22 +208,17 @@ qualifies through the [production release gate](../CONTRIBUTING.md#production-re
 `KIT_ROUTE_ADMIN=true` enables moderator pages, native admin form POSTs, and
 the operator overrides endpoint on canonical staging or HTTP loopback.
 
-Featured deletion (`POST /admin/featured/:id/delete`) stays on Hono even
-with Admin ownership enabled. The installed Worker fixture can opt in on its
-configured HTTP loopback origin with `KIT_PARITY_FIXTURE_ADMIN_FEATURED_DELETE=true`.
-Both paths use the same moderator-only Hono action, including its list redirect,
-missing-item response and transactional deletion audit.
-
 The operator endpoint uses its bearer independently of the moderator cookie. The
 existing Hono guard serves legacy redirects and other unowned admin paths.
 
-`POST /admin/featured/:id/unpublish` follows `KIT_ROUTE_ADMIN`, including
-the Ember requirement on production cutover origins. Clearing Admin ownership
-returns the POST to Hono. After moderator admission, both owners use the
-shared action with a 4 KiB cap before the admin-write throttle, canonical
-record ID validation and the 303 list redirect. A changed withdrawal writes
-one audit receipt and retires the guest homepage cache after commit. A repeat
-returns the same redirect without changing the row or audit.
+`POST /admin/featured/:id/delete` and `POST /admin/featured/:id/unpublish`
+follow `KIT_ROUTE_ADMIN`, including the Ember requirement on production
+cutover origins. Clearing Admin ownership returns both POSTs to Hono. The
+shared actions require moderator admission, cap the body at 4 KiB before the
+admin-write throttle, validate canonical record IDs and redirect to the list
+with 303 on success. A committed change writes one audit receipt and retires
+the guest homepage cache. A repeated withdrawal redirects to the list. A
+repeated deletion returns the branded 404. Neither repeat adds an audit row.
 
 On canonical staging, `KIT_ROUTE_ADMIN_QUEUE_REDISPATCH=true` selects Kit
 for `POST /admin/queue/failed/:id/redispatch` with a literal path and a single

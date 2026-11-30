@@ -8,10 +8,13 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
   const moderatorId = String(actor);
   const memberId = String(actor + 1n);
   const ip = "192.0.2.194";
+  const bucket = `admin-write:${ip}`;
   const sql = postgres(databaseUrl, { max: 1 });
-  const title = "Disposable featured delete fixture";
+  const title = `Disposable featured delete fixture ${moderatorId}`;
+  const witness = `${title} fallback`;
   const body = "Synthetic copy for the delete receipt";
-  const startsAt = "2099-01-01 12:00:00.123456";
+  const startsAt = "2000-01-01 12:00:00.123456";
+  const homepage = () => visit(kit, "/", 200, { headers: { accept: "text/html" } });
 
   async function snapshot(id) {
     const [row] = await sql`select * from featured_contents where id = ${id}`;
@@ -22,13 +25,21 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
     return { row, receipts: [...receipts] };
   }
 
+  async function throttleHits() {
+    const [row] =
+      await sql`select count(*)::int as hits from web_throttle_hits where bucket = ${bucket}`;
+    return row.hits;
+  }
+
   try {
     const moderator = await session(sql, moderatorId, true);
     const member = await session(sql, memberId, false);
+    // A published row inserted after the homepage read appears only on cache refresh.
+    assert.ok(!(await homepage()).text.includes(witness), "the warm cache predates the witness");
     const [kitRow, honoRow] = await sql`
-      insert into featured_contents (title, body, starts_at, created_by)
-      values (${title}, ${body}, ${`${startsAt}+00`}, ${moderatorId}),
-             (${title}, ${body}, ${`${startsAt}+00`}, ${moderatorId}) returning id
+      insert into featured_contents (title, body, starts_at, is_published, created_by)
+      values (${title}, ${body}, ${`${startsAt}+00`}, false, ${moderatorId}),
+             (${witness}, ${body}, ${`${startsAt}+00`}, true, ${moderatorId}) returning id
     `;
     const list = "/admin/featured";
 
@@ -59,32 +70,65 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
         ...admitted,
         headers: { ...admitted.headers, origin: "https://cross-origin.invalid" },
       });
-      await visit(target, path, 413, { ...admitted, body: "x".repeat(4097) });
-      assert.deepEqual(await snapshot(id), before, "refusals leave the row and audit untouched");
+      const hits = await throttleHits();
+      await visit(target, path, 413, {
+        ...admitted,
+        body: new URLSearchParams({ pad: "x".repeat(4093) }),
+      });
+      assert.equal(await throttleHits(), hits, "an oversized form does not spend throttle");
 
-      const deleted = await visit(target, path, 303, admitted);
+      for (const invalidId of [`0${id}`, "2147483648"]) {
+        const invalid = await visit(target, `${list}/${invalidId}/delete`, 404, admitted);
+        assert.match(invalid.text, /Featured content not found/);
+      }
+
+      await sql.begin(async (tx) => {
+        await tx`select id from featured_contents where id = ${id} for update`;
+        const busy = await visit(target, path, 503, admitted);
+        assert.equal(busy.headers.get("location"), null);
+        assert.doesNotMatch(busy.text, /55P03|57014|select.+featured_contents/i);
+      });
+      assert.deepEqual(await snapshot(id), before, "refusals leave the row and audit untouched");
+      if (owned) {
+        assert.ok(!(await homepage()).text.includes(witness), "a failed delete keeps the cache");
+      }
+
+      const hitsBeforeDelete = await throttleHits();
+      const deleted = await visit(target, path, 303, {
+        ...admitted,
+        body: new URLSearchParams({ pad: "x".repeat(4092) }),
+      });
       assert.equal(deleted.headers.get("location"), list);
       assert.equal(deleted.headers.getSetCookie().length, 0);
+      assert.equal(await throttleHits(), hitsBeforeDelete + 1, "an accepted form spends throttle");
       const after = await snapshot(id);
       assert.equal(after.row, undefined);
       assert.deepEqual(after.receipts, [
         {
           log_name: "default",
           causer_id: moderatorId,
-          description: `deleted featured content ${title}`,
+          description: `deleted featured content ${before.row.title}`,
           properties: {
-            title: { before: title, after: null },
+            title: { before: before.row.title, after: null },
             body: { before: body, after: null },
-            isPublished: { before: false, after: null },
+            isPublished: { before: !owned, after: null },
             position: { before: 0, after: null },
             startsAt: { before: startsAt, after: null },
           },
         },
       ]);
+      if (owned) {
+        assert.ok((await homepage()).text.includes(witness), "commit refreshes the homepage cache");
+      }
 
-      const missing = await visit(target, path, 404, admitted);
-      assert.match(missing.text, /Featured content not found/);
-      assert.equal(missing.headers.get("location"), null);
+      for (const replayTarget of [kit, off]) {
+        const missing = await visit(replayTarget, path, 404, {
+          ...admitted,
+          owned: replayTarget === kit,
+        });
+        assert.match(missing.text, /Featured content not found/);
+        assert.equal(missing.headers.get("location"), null);
+      }
       assert.deepEqual(await snapshot(id), after, "a repeat does not add a deletion receipt");
     }
   } finally {
@@ -92,7 +136,7 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
       // Receipts are append-only. The hosted job discards the disposable database.
       await sql`delete from featured_contents where created_by = ${moderatorId}`;
       await sql`delete from web_sessions where user_id in (${moderatorId}, ${memberId})`;
-      await sql`delete from web_throttle_hits where bucket = ${`admin-write:${ip}`}`;
+      await sql`delete from web_throttle_hits where bucket = ${bucket}`;
     } finally {
       await sql.end({ timeout: 1 });
     }
