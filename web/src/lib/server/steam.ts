@@ -21,7 +21,6 @@ export function steamEndpoint(action: Parameters<typeof handleSteamRequest>[0]) 
     handleSteamRequest(action, request, env, {
       principal: async () => {
         const sessionSecret = env.SESSION_SECRET;
-        if (!sessionSecret) return 503;
         const wire = signedCookiePairs(request.headers.get("cookie"), sessionCookie).get(
           SESSION_COOKIE,
         );
@@ -35,7 +34,7 @@ export function steamEndpoint(action: Parameters<typeof handleSteamRequest>[0]) 
         });
         if (auth.status === "unknown") return 503;
         if (auth.status !== "authenticated" || !auth.session) return 401;
-        if (!auth.session.member) return 403;
+        if (!auth.session.member && action !== "unlink") return 403;
         const lineage = await store.statusHash(await hashToken(token));
         if (!lineage) return 401;
         return { memberId: auth.session.userId, lineage, isActive: () => store.isActive(lineage) };

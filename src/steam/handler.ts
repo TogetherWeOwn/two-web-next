@@ -110,6 +110,7 @@ export async function handleSteamRequest(
   // Require an exact Origin for Steam form mutations. The kit-wide gate also
   // rejects cross-origin requests before session resolution.
   if (request.method === "POST" && request.headers.get("origin") !== origin) return reply(403);
+  if (!env.SESSION_SECRET) return reply(503);
   let owner: string | undefined;
   try {
     const principal = await deps.principal();
