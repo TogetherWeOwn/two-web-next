@@ -1,4 +1,5 @@
 import { operatorImageHosts } from "../config-warn";
+import { gameSlugFromPath } from "../games/routes";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../leaf-critical-css";
 
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -30,9 +31,10 @@ export function securityHeadersFor(
   featuredImageHosts?: string,
 ): Array<[string, string]> {
   const framed = request.path === "/join" && ["GET", "HEAD"].includes(request.method);
-  const images = operatorImageHosts(featuredImageHosts)
-    .map((host) => `https://${host}`)
-    .join(" ");
+  const images = operatorImageHosts(featuredImageHosts).map((host) => `https://${host}`);
+  if (request.path === "/deals" || gameSlugFromPath(request.path)) {
+    images.push("https://images.igdb.com");
+  }
   const leafStyle = isInlineCriticalCssPath(request.path)
     ? [`'sha256-${LEAF_CRITICAL_CSS_SHA256}'`]
     : [];
@@ -41,7 +43,7 @@ export function securityHeadersFor(
     ["base-uri", "'self'"],
     ["connect-src", "'self'"],
     ["object-src", "'none'"],
-    ["img-src", "'self'", images],
+    ["img-src", "'self'", ...images],
     ["frame-src", framed ? "https://discord.com/widget" : "'none'"],
     ["style-src", "'self'", ...leafStyle],
     ["script-src", "'self'"],

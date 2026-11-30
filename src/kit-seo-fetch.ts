@@ -24,7 +24,8 @@ export async function fetchKitSeo(
   if (id !== undefined) c.set("requestId", id);
   let response: Response;
   try {
-    response = pathname === KIT_SEO_PATHS.robots ? robotsResponse(c) : await sitemapResponse(c);
+    response =
+      pathname === KIT_SEO_PATHS.robots ? robotsResponse(c) : await sitemapResponse(c, true);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     response = await internalErrorHandler(error, c, pathname);

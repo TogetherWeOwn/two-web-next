@@ -119,6 +119,30 @@ it.each(["https://togetherweown.com", "https://staging.example.test/"])(
   },
 );
 
+it("lists verified game URLs only on the enabled Kit sitemap", async () => {
+  const query = vi.fn(async (sql: string) => ({
+    rows: sql.includes("FROM games") ? [{ slug: "verified-game" }, { slug: "bad%2fslug" }] : [],
+  }));
+  const env = {
+    ...baseEnv,
+    APP_URL: "https://togetherweown.com",
+    ADMIN_DB: drizzle(query) as unknown as Db,
+    IGDB_GAMES_ENABLED: "true",
+    DEALS_HUB_ENABLED: "true",
+  };
+  const request = new Request(`${env.APP_URL}${SITEMAP}`);
+  const kit = await fetchKitSeo(request, env);
+  const body = await kit?.text();
+  expect(body).toContain("<loc>https://togetherweown.com/games/verified-game</loc>");
+  expect(body).toContain("<loc>https://togetherweown.com/deals</loc>");
+  expect(body).not.toContain("bad%2fslug");
+  expect(query.mock.calls.map(([sql]) => sql)).toContainEqual(
+    expect.stringMatching(/FROM games WHERE allowlisted AND fetched_at IS NOT NULL/),
+  );
+  const fallback = await fetchApp(request, env);
+  expect(await fallback.text()).not.toMatch(/<loc>[^<]+\/(?:deals|games\/)/);
+});
+
 it("serves only bounded published event URLs in the existing sitemap URL set", async () => {
   const start = "2020-01-01T12:00:00.000Z";
   const end = "2020-01-01T14:00:00.000Z";

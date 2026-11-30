@@ -10,7 +10,10 @@ import { escapeJsonLdText } from "../../../src/seo-json-ld";
 let {
   testid,
   json,
-}: { testid: "event-jsonld" | "site-jsonld" | "crossplay-jsonld"; json: string } = $props();
+}: {
+  testid: "catalog-jsonld" | "event-jsonld" | "site-jsonld" | "crossplay-jsonld";
+  json: string;
+} = $props();
 const tag = $derived(
   '<script type="application/ld+json" data-testid="' +
     testid +

@@ -68,6 +68,10 @@ export const catalogPayloads = [
     },
     expected: {
       name: "Example Game",
+      slug: "example-game",
+      dealsEnabled: false,
+      deals: [],
+      hasAffiliateLinks: false,
       summary: "A fixture game.",
       coverUrl: cover,
       platforms: ["PC (Microsoft Windows)"],
@@ -95,6 +99,8 @@ export const catalogPayloads = [
       valid_until: validUntil,
     },
     expected: {
+      gamesEnabled: false,
+      hasAffiliateLinks: true,
       deals: [
         {
           id: "c99c96fe-964e-47d9-946f-bc707eb3e2ba",

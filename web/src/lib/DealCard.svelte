@@ -1,0 +1,74 @@
+<script lang="ts">
+import type { CatalogDeal } from "../../../src/games/catalog";
+
+let {
+  deal,
+  showGame = false,
+  linkGame = false,
+}: { deal: CatalogDeal; showGame?: boolean; linkGame?: boolean } = $props();
+
+const checkedTime = new Intl.DateTimeFormat("en", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "UTC",
+});
+</script>
+
+<article class="deal-card">
+  {#if showGame && deal.coverUrl}
+    <img src={deal.coverUrl} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
+  {/if}
+  {#if showGame}
+    <h2>
+      {#if linkGame}<a href={`/games/${deal.slug}`}>{deal.game}</a>{:else}{deal.game}{/if}
+    </h2>
+    <p>{deal.store}</p>
+  {:else}
+    <h3>{deal.store}</h3>
+  {/if}
+  <p class="price">{deal.price}</p>
+  {#if deal.historicalLow}
+    <p>{deal.isHistoricalLow ? "At its recorded low" : `Recorded low: ${deal.historicalLow}`}</p>
+  {/if}
+  <div class="deal-actions">
+    <a href={deal.href} rel={deal.sponsored ? "sponsored noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
+    <p>Price checked <time datetime={deal.observedAt}>{checkedTime.format(new Date(deal.observedAt))} UTC</time>. Verify the current price at the store.</p>
+  </div>
+</article>
+
+<style>
+  .deal-card {
+    border: 1px solid var(--color-lobby-line);
+    border-radius: 0.75rem;
+    background: var(--color-lobby-raised);
+    padding: 1rem;
+    overflow-wrap: anywhere;
+  }
+
+  img {
+    display: block;
+    width: 5rem;
+    height: auto;
+    border-radius: 0.25rem;
+    margin-block-end: 0.75rem;
+  }
+
+  h2, h3, p {
+    margin: 0 0 0.5rem;
+  }
+
+  .price {
+    font-size: 1.25rem;
+    font-weight: 700;
+  }
+
+  .deal-actions {
+    margin-block-start: 0.75rem;
+  }
+
+  .deal-actions p {
+    color: var(--color-lobby-muted);
+    font-size: 0.875rem;
+    margin-block: 0.5rem 0;
+  }
+</style>

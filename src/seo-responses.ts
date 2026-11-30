@@ -2,7 +2,11 @@ import { dbFor } from "./admin/db";
 import type { Env } from "./env";
 import { sitemapEvents } from "./events/reads";
 import { type Ctx, publicReadGuard } from "./events/routes-shared";
-import { buildRobots, buildSitemapUrls, crawlableEvents, renderSitemap } from "./seo";
+import { listVerifiedGameSlugs } from "./games/catalog";
+import { gameSlugFromPath } from "./games/routes";
+import { buildRobots, buildSitemapUrls, canonicalUrl, crawlableEvents, renderSitemap } from "./seo";
+
+declare const __TWO_WEB_1033_COMPAT__: boolean;
 
 const SEO_CACHE = "public, max-age=3600";
 
@@ -28,14 +32,47 @@ async function readSitemapEvents(c: { env: Env }) {
   }
 }
 
-export async function sitemapResponse(c: Ctx): Promise<Response> {
+async function readSitemapGames(c: { env: Env }) {
+  try {
+    const db = await dbFor(c);
+    return db ? await listVerifiedGameSlugs(db) : [];
+  } catch {
+    console.warn("Sitemap games read.", { outcome: "read_failed", exception: "ReadFailure" });
+    return [];
+  }
+}
+
+export async function sitemapResponse(c: Ctx, kitCatalog = false): Promise<Response> {
   const limited = await publicReadGuard(c);
   if (limited) return limited;
   c.header("content-type", "application/xml; charset=UTF-8");
   c.header("cache-control", SEO_CACHE);
   // The published-only read degrades to static entries on database failure.
   const rows = await readSitemapEvents(c);
-  return c.body(renderSitemap(buildSitemapUrls(c.env.APP_URL, crawlableEvents(rows))));
+  const urls = buildSitemapUrls(c.env.APP_URL, crawlableEvents(rows));
+  const compat = typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__;
+  if (kitCatalog && !compat) {
+    if (c.env.DEALS_HUB_ENABLED === "true") {
+      urls.push({
+        loc: canonicalUrl(c.env.APP_URL, "/deals"),
+        changefreq: "daily",
+        priority: "0.7",
+      });
+    }
+    if (c.env.IGDB_GAMES_ENABLED === "true") {
+      for (const { slug } of await readSitemapGames(c)) {
+        const path = `/games/${slug}`;
+        if (gameSlugFromPath(path)) {
+          urls.push({
+            loc: canonicalUrl(c.env.APP_URL, path),
+            changefreq: "weekly",
+            priority: "0.6",
+          });
+        }
+      }
+    }
+  }
+  return c.body(renderSitemap(urls));
 }
 
 export function robotsResponse(c: Ctx): Response {
