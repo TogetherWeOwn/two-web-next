@@ -2556,12 +2556,10 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 ## Secret rotation pointer (procedure only)
 
-Direct secret writes deploy an untagged version. For Auth-on Kit, follow the
-[production release gate](../CONTRIBUTING.md#production-release-gate) and
-dispatch `deploy-production` with `auth-refresh`, the original packet and undo inputs, and the serving UUID as `reissue_version`.
-
-To update secrets, provide a JSON object in the production Environment secret
-`PRODUCTION_WORKER_SECRET_UPDATES`, select `provision_secrets`, and clear it after use.
+For Auth-on Kit, follow the [production release gate](../CONTRIBUTING.md#production-release-gate) and dispatch `deploy-production` with `auth-refresh`.
+Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
+For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
+Clear the Environment secret after use. Direct secret writes strip the commit tag.
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the
 owner-reserved approval before creation/deletion/rotation or exporting custody.
