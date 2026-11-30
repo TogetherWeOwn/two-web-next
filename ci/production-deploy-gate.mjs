@@ -82,6 +82,40 @@ export function assertProductionHold(env, { nowMs = Date.now() } = {}) {
 export const PRODUCTION_ORIGIN = APEX_ORIGIN;
 const PRODUCTION_UP_MAX_BYTES = 16 * 1024;
 
+async function assertOrdinaryProductionRenderer() {
+  const unproven =
+    "Ordinary Hono promotion requires a successful production homepage renderer check";
+  let response;
+  try {
+    response = await fetch(new URL("/", PRODUCTION_ORIGIN), {
+      redirect: "manual",
+      headers: { "cache-control": "no-cache, no-store" },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new Error(unproven);
+  }
+  void response.body?.cancel().catch(() => undefined);
+
+  const renderer = response.headers.get("x-two-renderer");
+  if (renderer === "kit" || response.headers.has("x-sveltekit-page")) {
+    throw new Error(
+      "Production serves Kit. Ordinary promotion would upload Hono. Use an explicit staged Kit release.",
+    );
+  }
+  const mediaType = response.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
+  // Legacy Hono documents have no renderer header. Unknown markers, errors and
+  // non-document responses cannot establish that the apex serves Hono.
+  if (
+    renderer !== null ||
+    response.status !== 200 ||
+    response.redirected ||
+    mediaType !== "text/html"
+  ) {
+    throw new Error(unproven);
+  }
+}
+
 export async function readLiveProductionCommit({
   origin = PRODUCTION_ORIGIN,
   fetchImpl = fetch,
@@ -1585,7 +1619,7 @@ export async function checkRollbackGate(env, fetchImpl = fetch, options = {}) {
 // gate. A bare invocation (or a non-flag positional, as before) runs the
 // full gate.
 export const PRODUCTION_DEPLOY_GATE_USAGE =
-  "Usage: node ci/production-deploy-gate.mjs [--credentials | --version-id | --rollback | --manual-rollback | --staging-soak | --fetch-passive-ledgers <dir> | --regression | --already-live | --check-ancestry | --check-migrations | --kit-candidate | --help]\nWith no flag, runs the full production gate.";
+  "Usage: node ci/production-deploy-gate.mjs [--credentials | --version-id | --rollback | --manual-rollback | --staging-soak | --fetch-passive-ledgers <dir> | --regression | --already-live | --check-ancestry | --check-migrations | --ordinary-renderer | --kit-candidate | --help]\nWith no flag, runs the full production gate.";
 
 async function runCli() {
   try {
@@ -1792,6 +1826,9 @@ async function runCli() {
           console.log(`No pending production migrations (${deploySha} vs live ${liveSha})`);
         }
       }
+    } else if (process.argv[2] === "--ordinary-renderer") {
+      await assertOrdinaryProductionRenderer();
+      console.log("Production homepage passed the ordinary Hono renderer check");
     } else if (process.argv[2] === "--kit-candidate") {
       // Validate the working-directory checkout, even when the script lives
       // in a separate tree.
