@@ -226,6 +226,7 @@ function selftest() {
       mkdirSync(dirname(join(scratch, path)), { recursive: true });
       copyFileSync(join(repoRoot, path), join(scratch, path));
     }
+    cpSync(join(repoRoot, "src/timezone-planner.ts"), join(scratch, "src/timezone-planner.ts"));
     for (const path of [...HONO_CONSUMERS, ...ARTIFACTS, sourceFor(headerAsset)]) {
       mkdirSync(dirname(join(scratch, path)), { recursive: true });
       copyFileSync(join(repoRoot, path), join(scratch, path));
