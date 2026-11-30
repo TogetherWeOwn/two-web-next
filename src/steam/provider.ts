@@ -1,5 +1,10 @@
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../oauth-journeys";
-export type SteamGame = { appId: number; playtimeMinutes: number };
+export type SteamGame = {
+  appId: number;
+  playtimeMinutes: number;
+  playtime2wMinutes?: number | null;
+  lastPlayedAt?: Date | null;
+};
 
 const OPENID = "https://steamcommunity.com/openid/login";
 const OPENID_NS = "http://specs.openid.net/auth/2.0";
@@ -86,10 +91,12 @@ async function steamText(
   options: RequestInit,
   cap: number,
   fetcher: typeof fetch,
+  onRateLimit?: (retryAfter: string | null) => void,
 ): Promise<string | null> {
   const signal = AbortSignal.timeout(UPSTREAM_TIMEOUT_MS);
   try {
     const response = await fetcher(url, { ...options, redirect: "manual", signal });
+    if (response.status === 429) onRateLimit?.(response.headers.get("retry-after"));
     if (!response.ok || !response.body || Number(response.headers.get("content-length")) > cap) {
       void response.body?.cancel().catch(() => undefined);
       return null;
@@ -131,12 +138,21 @@ export async function verifySteamAssertion(fields: URLSearchParams, fetcher = fe
 type LibraryResult =
   | { kind: "ok"; games: SteamGame[] }
   | { kind: "private" }
+  | { kind: "rate-limited"; retryAfterSeconds: number }
   | { kind: "unavailable" };
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const integer = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+
+function retrySeconds(header: string | null) {
+  const seconds =
+    header && /^\d+$/.test(header)
+      ? Number(header)
+      : Math.ceil((Date.parse(header ?? "") - Date.now()) / 1_000);
+  return Math.min(86_400, Math.max(60, Number.isNaN(seconds) ? 600 : seconds));
+}
 
 export async function fetchSteamLibrary(
   steamId: string,
@@ -145,12 +161,17 @@ export async function fetchSteamLibrary(
 ): Promise<LibraryResult> {
   const url = new URL(OWNED_GAMES);
   url.search = new URLSearchParams({ steamid: steamId, include_played_free_games: "1" }).toString();
+  let retryAfterSeconds: number | undefined;
   const text = await steamText(
     url.href,
     { headers: { "x-webapi-key": key } },
     4 * 1_024 * 1_024,
     fetcher,
+    (header) => {
+      retryAfterSeconds = retrySeconds(header);
+    },
   );
+  if (retryAfterSeconds !== undefined) return { kind: "rate-limited", retryAfterSeconds };
   if (text === null) return { kind: "unavailable" };
   let doc: unknown;
   try {
@@ -171,14 +192,21 @@ export async function fetchSteamLibrary(
   const result = new Map<number, SteamGame>();
   for (const game of games) {
     if (!record(game)) return { kind: "unavailable" };
-    const { appid, playtime_forever } = game;
+    const { appid, playtime_forever, playtime_2weeks, rtime_last_played } = game;
     if (
       !integer(appid, 1, 4_294_967_295) ||
       !integer(playtime_forever, 0, 2_147_483_647) ||
+      (playtime_2weeks != null && !integer(playtime_2weeks, 0, 2_147_483_647)) ||
+      (rtime_last_played != null && !integer(rtime_last_played, 0, 4_294_967_295)) ||
       result.has(appid)
     )
       return { kind: "unavailable" };
-    result.set(appid, { appId: appid, playtimeMinutes: playtime_forever });
+    result.set(appid, {
+      appId: appid,
+      playtimeMinutes: playtime_forever,
+      playtime2wMinutes: playtime_2weeks ?? null,
+      lastPlayedAt: rtime_last_played ? new Date(rtime_last_played * 1_000) : null,
+    });
   }
   return { kind: "ok", games: [...result.values()] };
 }

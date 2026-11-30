@@ -88,7 +88,7 @@ describe("Steam provider", () => {
     ).toEqual({ kind: "unavailable" });
   });
 
-  it("refuses a redirect with a valid library payload without following it", async () => {
+  it("refuses redirects and recognizes upstream throttling", async () => {
     const fetcher = vi.fn(async () =>
       Response.json(
         { response: { game_count: 0 } },
@@ -102,5 +102,29 @@ describe("Steam provider", () => {
       expect.stringContaining("https://api.steampowered.com/"),
       expect.objectContaining({ redirect: "manual" }),
     );
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    expect(await fetchSteamLibrary(steamId, "fixture-key", fetcher)).toEqual({
+      kind: "rate-limited",
+      retryAfterSeconds: 600,
+    });
+  });
+
+  it("keeps recent playtime and the last-played timestamp from the owned-games response", async () => {
+    const game = {
+      appid: 440,
+      playtime_forever: 900,
+      playtime_2weeks: 0,
+      rtime_last_played: 1_700_000_000,
+    };
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      Response.json({ response: { game_count: 1, games: [game] } }),
+    );
+    expect(await fetchSteamLibrary(steamId, "fixture-key", fetcher)).toMatchObject({
+      kind: "ok",
+      games: [{ appId: 440, playtime2wMinutes: 0, lastPlayedAt: new Date(1_700_000_000_000) }],
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(String(fetcher.mock.lastCall?.[0])).not.toContain("fixture-key");
+    expect(fetcher.mock.lastCall?.[1]?.headers).toEqual({ "x-webapi-key": "fixture-key" });
   });
 });

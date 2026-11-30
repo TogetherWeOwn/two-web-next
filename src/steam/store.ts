@@ -1,12 +1,26 @@
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { memberSteamGames, memberSteamLinkRequests, memberSteamLinks, users } from "../db/schema";
+import {
+  memberSteamGames,
+  memberSteamLinkRequests,
+  memberSteamLinks,
+  steamApiBudget,
+  users,
+} from "../db/schema";
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../oauth-journeys";
 import type { SteamGame } from "./provider";
 
 const pending = memberSteamLinkRequests;
 const links = memberSteamLinks;
 const games = memberSteamGames;
+const budget = steamApiBudget;
+const currentHour = sql`floor(extract(epoch from statement_timestamp()) / 3600)::integer`;
+const dayStart = sql`date_trunc('day', statement_timestamp(), 'UTC')`;
+const currentMember = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${links.memberId} AND ${users.member})`;
+const dailyDue = or(isNull(links.syncStartedAt), lt(links.syncStartedAt, dayStart));
+// At most 25 UTC hour buckets intersect any 24-hour interval (90,000 calls).
+const callsPerHour = 3_600;
+const quotaExhausted = new Error("Steam Web API quota or backoff");
 
 function liveRequest(memberId: string, stateHash: string, claimed: boolean) {
   return and(
@@ -23,6 +37,50 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 // an unlink that wins this lock deletes any pending proof before it can link.
 function lockMember(tx: Tx, memberId: string) {
   return tx.select({ id: users.id }).from(users).where(eq(users.id, memberId)).for("no key update");
+}
+
+async function claimSync(db: Db, memberId: string, token: string, daily: boolean) {
+  try {
+    return await db.transaction(async (tx) => {
+      const [link] = await tx
+        .update(links)
+        .set({ syncStartedAt: sql`clock_timestamp()`, syncToken: token })
+        .where(
+          and(
+            eq(links.memberId, memberId),
+            eq(links.syncOptIn, true),
+            currentMember,
+            or(
+              isNull(links.syncStartedAt),
+              lt(links.syncStartedAt, sql`clock_timestamp() - interval '1 minute'`),
+            ),
+            daily ? dailyDue : undefined,
+          ),
+        )
+        .returning({ steamId: links.steamId64 });
+      if (!link) return { kind: "skipped" } as const;
+
+      const [permit] = await tx
+        .insert(budget)
+        .values({ hour: currentHour, calls: 1 })
+        .onConflictDoUpdate({
+          target: budget.id,
+          set: {
+            hour: currentHour,
+            calls: sql`CASE WHEN ${budget.hour} < ${currentHour} THEN 1 ELSE ${budget.calls} + 1 END`,
+          },
+          setWhere: sql`(${budget.blockedUntil} IS NULL OR ${budget.blockedUntil} <= clock_timestamp())
+            AND (${budget.hour} < ${currentHour} OR (${budget.hour} = ${currentHour} AND ${budget.calls} < ${callsPerHour}))`,
+        })
+        .returning({ id: budget.id });
+      // Roll back the per-member lease if the shared budget refuses the call.
+      if (!permit) throw quotaExhausted;
+      return { kind: "claimed", steamId: link.steamId } as const;
+    });
+  } catch (error) {
+    if (error === quotaExhausted) return { kind: "rate-limited" } as const;
+    throw error;
+  }
 }
 
 export function steamStore(db: Db) {
@@ -86,7 +144,13 @@ export function steamStore(db: Db) {
           .set(
             syncOptIn
               ? { syncOptIn }
-              : { syncOptIn, syncToken: null, syncStartedAt: null, lastSyncedAt: null },
+              : {
+                  syncOptIn,
+                  profilePublic: null,
+                  syncToken: null,
+                  syncStartedAt: null,
+                  lastSyncedAt: null,
+                },
           )
           .where(eq(links.memberId, memberId))
           .returning({ id: links.memberId });
@@ -95,33 +159,44 @@ export function steamStore(db: Db) {
       });
     },
     async startSync(memberId: string, syncToken: string) {
-      const [row] = await db
-        .update(links)
-        .set({ syncStartedAt: sql`clock_timestamp()`, syncToken })
-        .where(
-          and(
-            eq(links.memberId, memberId),
-            eq(links.syncOptIn, true),
-            or(
-              isNull(links.syncStartedAt),
-              lt(links.syncStartedAt, sql`clock_timestamp() - interval '1 minute'`),
-            ),
-          ),
-        )
-        .returning({ steamId: links.steamId64 });
-      return row?.steamId ?? null;
+      const claim = await claimSync(db, memberId, syncToken, false);
+      return claim.kind === "claimed" ? claim.steamId : null;
+    },
+    claimSync: (memberId: string, token: string, daily: boolean) =>
+      claimSync(db, memberId, token, daily),
+    async dueForSync(limit: number) {
+      return db
+        .select({ memberId: links.memberId })
+        .from(links)
+        .innerJoin(users, eq(users.id, links.memberId))
+        .where(and(eq(links.syncOptIn, true), eq(users.member, true), dailyDue))
+        .orderBy(sql`${links.syncStartedAt} ASC NULLS FIRST`, asc(links.memberId))
+        .limit(limit);
+    },
+    async backOff(retryAfterSeconds: number) {
+      await db
+        .update(budget)
+        .set({
+          blockedUntil: sql`greatest(${budget.blockedUntil}, clock_timestamp() + make_interval(secs => ${retryAfterSeconds}))`,
+        })
+        .where(eq(budget.id, true));
     },
     async finishSync(memberId: string, syncToken: string, library: SteamGame[]) {
       return db.transaction(async (tx) => {
         // Opt-out/unlink or a newer sync invalidates an in-flight response.
         const rows = await tx
           .update(links)
-          .set({ syncToken: null, lastSyncedAt: sql`clock_timestamp()` })
+          .set({
+            profilePublic: library.length > 0 ? true : null,
+            syncToken: null,
+            lastSyncedAt: sql`clock_timestamp()`,
+          })
           .where(
             and(
               eq(links.memberId, memberId),
               eq(links.syncOptIn, true),
               eq(links.syncToken, syncToken),
+              currentMember,
             ),
           )
           .returning({ id: links.memberId });

@@ -302,6 +302,13 @@
       "when": 1796007487918,
       "tag": "1042_member-steam",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796007652677,
+      "tag": "1043_steam-library-sync",
+      "breakpoints": true
     }
   ]
 }
