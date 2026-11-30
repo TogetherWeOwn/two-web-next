@@ -2,7 +2,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { Context } from "hono";
 import { expect, it, vi } from "vitest";
 import { fetchKitAdminForm } from "../src/admin/kit-form-fetch";
-import { fetchKitFeaturedLegacy } from "../src/admin/kit-featured-legacy-fetch";
+import { fetchKitFeaturedLegacy } from "../src/admin/kit-featured-legacy";
 import {
   adminFormPath,
   admitsKitAdmin,
@@ -10,6 +10,7 @@ import {
   privateAdminResponse,
   usesKitDefaultAction,
 } from "../src/admin/kit-serving";
+import { memberReadActive } from "../src/member-reads";
 import { STAGING_APP_URL } from "../src/qa";
 import {
   type HookDispatchDeps,
@@ -65,10 +66,14 @@ const featuredEditRoute = `${featuredBookmarks}/[id]/edit`;
 it.each([
   ["GET", featuredBookmarks, featuredBookmarks, "/admin/featured"],
   ["GET", `${featuredBookmarks}/create`, `${featuredBookmarks}/create`, "/admin/featured/new"],
+  ["GET", `${featuredBookmarks}/91/edit`, featuredEditRoute, "/admin/featured/27"],
   ["HEAD", `${featuredBookmarks}/91/edit`, featuredEditRoute, "/admin/featured/27"],
 ])("serves the guarded Kit bookmark %s %s", async (method, path, routeId, location) => {
   const store = createMemorySessionStore();
-  const query = vi.fn(async (_statement: string, _params: unknown[]) => ({ rows: [[27]] }));
+  const query = vi.fn(async (_statement: string, _params: unknown[]) => {
+    expect(memberReadActive()).toBe(true);
+    return { rows: [[27]] };
+  });
   const bindings = {
     ...env,
     KIT_ROUTE_ADMIN: "true",
@@ -108,6 +113,15 @@ it.each([
       status === 301 ? location : status === 302 ? "/auth/discord" : null,
     );
     expect(response.headers.get("cache-control")).toContain("no-store");
+    const cookies = response.headers.getSetCookie();
+    if (status === 302) {
+      expect(cookies[0]).toMatch(/^__Host-two_login_intended=/);
+    } else if (method === "GET" && status === 301) {
+      expect(cookies[0]).toMatch(/^__Host-two_session=/);
+      expect(cookies[0]?.split(";", 1)[0]).not.toBe(cookie);
+    } else {
+      expect(cookies).toEqual([]);
+    }
     if (method === "HEAD" || status === 301) expect(await response.text()).toBe("");
     if (status !== 301) expect(query).not.toHaveBeenCalled();
   }
@@ -119,6 +133,31 @@ it.each([
       ["91"],
     ]);
   } else expect(query).not.toHaveBeenCalled();
+});
+
+it("keeps a classified featured bookmark outage inside the moderator read boundary", async () => {
+  const store = createMemorySessionStore();
+  const cookie = await cookieFor(store, MODERATOR);
+  const request = new Request(`${loopback}${featuredBookmarks}/91/edit`, {
+    method: "HEAD",
+    headers: { cookie, accept: "application/json" },
+  });
+  const query = vi.fn(async () => {
+    throw Object.assign(new Error("Fixture statement timeout"), {
+      name: "PostgresError",
+      code: "57014",
+    });
+  });
+  const bindings = { ...env, SESSION_STORE: store, ADMIN_DB: drizzle(query) };
+  const response = await fetchKitFeaturedLegacy(request, bindings, "0123456789abcdef");
+  expect(query).toHaveBeenCalledTimes(1);
+  expect(response.status).toBe(503);
+  expect(response.headers.get("content-type")).toMatch(/^application\/json\b/);
+  expect(response.headers.get("retry-after")).toBe("60");
+  expect(response.headers.get("vary")).toContain("Accept");
+  expect(response.headers.get("location")).toBeNull();
+  expect(response.headers.getSetCookie()).toEqual([]);
+  expect(await response.text()).toBe("");
 });
 
 it.each([
@@ -135,6 +174,7 @@ it.each([
   { origin: STAGING_APP_URL, flag: "false", owned: false },
   { origin: loopback, flag: "True", owned: false },
   { origin: loopback, method: "POST", owned: false },
+  { origin: loopback, path: `${featuredBookmarks}/91.2/edit`, owned: false },
   { origin: loopback, path: `${featuredBookmarks}/%39/edit`, owned: false },
   { origin: loopback, path: `${featuredBookmarks}/%ZZ/edit`, owned: false },
   { origin: loopback, path: `${featuredBookmarks}/91/edit/`, owned: false },

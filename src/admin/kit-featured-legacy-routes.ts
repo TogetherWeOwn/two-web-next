@@ -10,7 +10,10 @@ export const KIT_ADMIN_FEATURED_LEGACY_ROUTES = [
     dynamic: {
       id: "/admin/featured-contents/[id]/edit",
       // Encoded, empty and malformed segments keep their Hono interpretation.
-      matches: (path: string) => /^\/admin\/featured-contents\/[A-Za-z0-9_-]+\/edit$/.test(path),
+      matches: (path: string) => matchKitFeaturedLegacyEdit(path) !== undefined,
     },
   },
 ] as const;
+export function matchKitFeaturedLegacyEdit(path: string): string | undefined {
+  return /^\/admin\/featured-contents\/([A-Za-z0-9_-]+)\/edit$/.exec(path)?.[1];
+}
