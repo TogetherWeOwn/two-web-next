@@ -15,7 +15,12 @@ import {
   memberBoardStatus,
 } from "../../ci/kit-parity-gates.mjs";
 import { normalizeSection, sectionOf } from "../../ci/kit-section-contract.mjs";
-import { parseRenderedPage, renderedElements, renderedText } from "../../ci/rendered-page.mjs";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../../ci/rendered-page.mjs";
 import { QA_IDENTITIES } from "../../src/qa";
 import { BODY_LIMIT_BYTES } from "../../src/http/body-limit";
 import {
@@ -4498,10 +4503,16 @@ test("Kit SSR timezone planner preserves a shared start and enhances it under CS
   expect(await response?.headerValue("x-two-renderer")).toBe("kit");
   expect(await response?.headerValue("set-cookie")).toBeNull();
   expect(await response?.headerValue("content-security-policy")).toContain("script-src 'self'");
-  const html = await response?.text();
-  expect(html).toContain('href="https://togetherweown.com/tools/timezone-planner"');
-  expect(html).toContain('"@type":"WebApplication"');
-  expect(html).toContain("Sat, 3:00 PM EST");
+  const document = parseRenderedPage((await response?.text()) ?? "");
+  const canonicals = [...renderedElements(document, { tag: "link" })].filter(
+    (element) => renderedAttribute(element, "rel") === "canonical",
+  );
+  expect(canonicals.map((element) => renderedAttribute(element, "href"))).toEqual([
+    "https://togetherweown.com/tools/timezone-planner",
+  ]);
+  const jsonLd = await page.getByTestId("planner-jsonld").textContent();
+  expect(JSON.parse(jsonLd ?? "null")).toMatchObject({ "@type": "WebApplication" });
+  expect(renderedText(document)).toContain("Sat, 3:00 PM EST");
   await expect(page.getByRole("button", { name: "Copy short time" })).toBeVisible();
   await page.getByLabel("Player 2").selectOption("uk");
   await expect(page.getByText("No shared evening on this date.", { exact: false })).toBeVisible();
