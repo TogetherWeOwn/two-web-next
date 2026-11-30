@@ -11,7 +11,7 @@ import {
   KIT_RENDERER_VALUE,
   ROUTE_MANIFEST,
   dispatchHookRequest,
-  kitVersionFamily,
+  kitOpsReadFamily,
   productionManifestFor,
   resolveRouteOwner,
   stagingManifestFor,
@@ -88,11 +88,13 @@ async function dispatchAt(
   return { deps, response };
 }
 
-describe("Kit version rollout", () => {
+describe.each([
+  ["/version", "/%76ersion"],
+  ["/up", "/%75p"],
+] as const)("Kit %s rollout", (path, encodedPath) => {
   const apex = "https://togetherweown.com";
   const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
   const loopback = "http://127.0.0.1:8787";
-  const path = "/version";
 
   async function serve({
     appUrl = STAGING_APP_URL,
@@ -134,7 +136,7 @@ describe("Kit version rollout", () => {
     const deps = {
       ...stagingDeps({ emberPages: ember }),
       appUrl,
-      apiFamilies: [kitVersionFamily(appUrl, ember, ops)],
+      apiFamilies: [kitOpsReadFamily(appUrl, ember, ops)],
       resolve: vi.fn(async () => deployVersionResponse()),
     };
     const response = await dispatchHookRequest(event, deps);
@@ -159,6 +161,7 @@ describe("Kit version rollout", () => {
     [loopback, undefined, undefined, false],
     [loopback, undefined, "true", true],
     [apex, "true", undefined, true],
+    [apex, "true", "false", true],
     [apex, undefined, "true", false],
     [apex, "false", "true", false],
     [cutover, "true", undefined, true],
@@ -178,17 +181,21 @@ describe("Kit version rollout", () => {
   it.each([
     { method: "POST" },
     { method: "OPTIONS" },
-    { requestPath: "/version/" },
-    { requestPath: "/%76ersion" },
-    { requestPath: "/version%FF" },
-    { requestPath: "/version/__data.json", isDataRequest: true },
-    { requestPath: "/version/%5F%5Fdata.json" },
+    { requestPath: `${path}/` },
+    { requestPath: encodedPath },
+    { requestPath: `${path}%FF` },
+    { requestPath: `${path}/__data.json`, isDataRequest: true },
+    { requestPath: `${path}/%5F%5Fdata.json` },
+    { isDataRequest: true },
     { routeId: "/[...path]" },
     { eventPath: "/other" },
     { origin: "http://next.togetherweown.com" },
     { eventOrigin: "http://next.togetherweown.com" },
     { host: "foreign.example.test" },
-  ])("keeps the original request on Hono for %j", (options) => serve(options));
+  ])("keeps the original request on Hono for %j", async (options) => {
+    await serve(options);
+    if (!("method" in options)) await serve({ ...options, method: "HEAD" });
+  });
 });
 
 describe("Kit staging route rollout", () => {

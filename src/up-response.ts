@@ -10,6 +10,13 @@ import {
   withHealthReadTimeout,
 } from "./up";
 
+export const KIT_UP_ROUTE = {
+  method: "GET",
+  path: "/up",
+  enabled: true,
+  reads: "public",
+} as const;
+
 // Tests can inject a client and keep ownership of its lifecycle.
 type EnvWithDepth = Env & { QUEUE_DEPTH_STORE?: ReturnType<typeof postgres> };
 

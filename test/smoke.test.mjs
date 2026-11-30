@@ -944,14 +944,16 @@ test("Home smoke accepts only the guest headings on Kit responses", async (t) =>
   }
 });
 
-test("Ember cutover smoke requires Kit documents and Hono fallback", async (t) => {
+test("Ember cutover smoke requires Kit documents, readiness and Hono fallback", async (t) => {
   let missingAttribute = "";
+  let kitReadiness = true;
   let admin = false;
   let auth = false;
   const authPath = "/auth/discord/redirect";
   const render = (path, response) => {
     if (["/", "/events", "/events?view=calendar", "/join"].includes(path))
       response.headers["x-two-renderer"] = "kit";
+    if (path === "/up" && kitReadiness) response.headers["x-two-renderer"] = "kit";
     if (path === "/") response.body = '<h1 id="home-heading">The lobby is open.</h1>';
     if (path === "/join") {
       response.body = '<h2 id="join-card-heading">Join with one sign-in</h2>' + joinAction;
@@ -976,7 +978,8 @@ test("Ember cutover smoke requires Kit documents and Hono fallback", async (t) =
   });
   const override = 'two-web-next-production="22345678-1234-1234-1234-123456789abc"';
   const options = { expectedCutoverRenderer: "kit", versionOverride: override };
-  assert.equal((await run(good.url, options)).ok, true);
+  const kit = await run(good.url, options);
+  assert.equal(kit.ok, true, kit.output);
   const documents = good.requests.filter(({ path }) => ["/", "/events", "/join"].includes(path));
   assert.equal(documents.length, 3);
   for (const request of documents) {
@@ -984,6 +987,9 @@ test("Ember cutover smoke requires Kit documents and Hono fallback", async (t) =
     assert.equal(request.override, override);
   }
   assert.equal(good.requests.at(-1)?.fetchMetadata[2], "same-origin");
+  kitReadiness = false;
+  assert.match((await run(good.url, options)).output, /FAIL \/up: expected x-two-renderer: kit/);
+  kitReadiness = true;
   for (missingAttribute of ['rel="canonical"', 'data-cal-zone="content"']) {
     const result = await run(good.url, options);
     assert.equal(result.ok, false);
@@ -1006,6 +1012,26 @@ test("Ember cutover smoke requires Kit documents and Hono fallback", async (t) =
   auth = true;
   assert.equal((await run(good.url, authOptions)).ok, true);
   assert.match((await run(good.url, undoOptions)).output, /FAIL \/auth\/discord\/redirect/);
+});
+
+test("Hono cutover smoke requires Hono readiness", async (t) => {
+  let kitReadiness = false;
+  const { url } = await stub(
+    t,
+    (path, response) => {
+      if (path === "/join") response.body += joinAction;
+      if (path === "/up" && kitReadiness) response.headers["x-two-renderer"] = "kit";
+    },
+    calendarFixtures,
+  );
+  const options = { expectedCutoverRenderer: "hono" };
+  const hono = await run(url, options);
+  assert.equal(hono.ok, true, hono.output);
+  assert.match(hono.output, /^PASS \/up$/m);
+  kitReadiness = true;
+  const kit = await run(url, options);
+  assert.equal(kit.ok, false);
+  assert.match(kit.output, /FAIL \/up: expected no x-two-renderer/);
 });
 
 test("CLI enforces the selected staging Join renderer and its public action", async (t) => {

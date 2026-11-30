@@ -794,7 +794,7 @@ export async function smoke(
       let expectedRenderer = route.path === "/join" ? expectedJoinRenderer : undefined;
       if (expectedCutoverRenderer !== undefined) {
         const kitRoute =
-          ((emberPages.has(route.path) || route === eventsFragment) &&
+          ((emberPages.has(route.path) || route === eventsFragment || route.path === "/up") &&
             expectedCutoverRenderer !== "hono") ||
           (route.path === "/admin" && (expectedCutoverRenderer === "admin" || authCutover)) ||
           (route === authRedirect && expectedCutoverRenderer === "auth");

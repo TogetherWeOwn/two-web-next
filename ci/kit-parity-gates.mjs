@@ -205,8 +205,6 @@ export const PARITY_ROUTES = [
   },
 ];
 
-export const RESERVED_PROBES = [{ path: "/up", expectStatus: 200, expectMarker: null }];
-
 // Staging-allowlisted preview hosts: the staging Worker and preview Workers
 // only. Apex, production or arbitrary hosts are never a valid parity pair.
 const STAGING_HOST = new URL(STAGING_ORIGIN).hostname;
@@ -1262,12 +1260,11 @@ export function assertJoinAttemptsAdmission({ label, html, headers, status, expe
   return failures;
 }
 
-export function assertReservedContract({ label, status, headers }) {
+export function assertReadinessContract({ label, status, headers }) {
   const failures = [];
-  const get = (name) => headers.get?.(name) ?? headers[name.toLowerCase()] ?? null;
+  const marker = headers.get("x-two-renderer");
   if (status !== 200) failures.push(`${label}: status ${status} !== 200`);
-  if (get("x-two-renderer") !== null)
-    failures.push(`${label}: reserved path must not carry the Kit marker`);
+  if (marker !== null && marker !== "kit") failures.push(`${label}: unexpected renderer marker`);
   return failures;
 }
 
@@ -2316,16 +2313,18 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     markerFailures.length > 0 ? null : "marker mismatch was NOT detected",
   );
 
-  // Reserved probes never carry the marker.
-  const reservedFailures = assertReservedContract({
-    label: "unit/reserved-/up",
-    status: 200,
-    headers: headerMap({}),
-  });
+  // Preview origins can serve readiness from either owner during rollout.
+  const readinessFailures = [null, "kit"].flatMap((marker) =>
+    assertReadinessContract({
+      label: "unit /up",
+      status: 200,
+      headers: headerMap({ "x-two-renderer": marker }),
+    }),
+  );
   push(
-    "unit: reserved /up has no Kit marker",
-    reservedFailures.length === 0 ? "passed" : "failed",
-    reservedFailures.join("; ") || null,
+    "unit: /up accepts both readiness owners",
+    readinessFailures.length === 0 ? "passed" : "failed",
+    readinessFailures.join("; ") || null,
   );
 
   // Seeded roles: member chrome fragment is distinguishable from guest chrome.
@@ -2646,30 +2645,27 @@ async function runPreviewMode(
       });
     }
   }
-  for (const probe of RESERVED_PROBES) {
-    let res;
-    try {
-      res = await fetchImpl(new URL(probe.path, kitBase), {
-        redirect: "manual",
-        signal: AbortSignal.timeout(15_000),
-      });
-    } catch (error) {
-      journeys.push({
-        name: `preview reserved ${probe.path} fetch`,
-        status: "failed",
-        reason: String(error?.message ?? error).slice(0, 200),
-      });
-      continue;
-    }
-    const failures = assertReservedContract({
-      label: `preview reserved ${probe.path}`,
+  const readinessJourney = "preview /up: readiness response";
+  try {
+    const res = await fetchImpl(new URL("/up", kitBase), {
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+    });
+    const failures = assertReadinessContract({
+      label: "preview /up",
       status: res.status,
       headers: res.headers,
     });
     journeys.push({
-      name: `preview reserved ${probe.path}: no Kit marker`,
+      name: readinessJourney,
       status: failures.length ? "failed" : "passed",
       reason: failures.join("; ").slice(0, 200) || null,
+    });
+  } catch (error) {
+    journeys.push({
+      name: readinessJourney,
+      status: "failed",
+      reason: String(error?.message ?? error).slice(0, 200),
     });
   }
   return journeys;

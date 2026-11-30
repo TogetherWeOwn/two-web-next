@@ -162,7 +162,9 @@ migration ships.
 | Static assets: `public/` via the `ASSETS` binding (`/islands/*`, stylesheets, fonts, icons) and Kit `/_app/*` | GET | Engineering Lead | none (checked 2026-11-06) | after M0 acceptance (no date yet) | after M0 acceptance (no date yet) | after M0 acceptance (no date yet) | owner, 2026-11-06, dependency-bound |
 
 `/up`, `/version`, `/csp-reports`, `/api/*` and `/_app/*` are reserved in
-`route-ownership.ts`. Kit can never claim them while they stay reserved.
+`route-ownership.ts`. The hook admits explicitly registered API method and
+path pairs through their route-family gates. See the [operational route
+map](../kit-route-map.md#operational-endpoints) for the `/up` and `/version` gates.
 
 ### Ordering rules for the dates
 
