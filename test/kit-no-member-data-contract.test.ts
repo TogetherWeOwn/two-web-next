@@ -961,7 +961,7 @@ describe("Kit catalog anonymous payloads", () => {
     });
   }
 
-  it("adds verified store offers to game markup data when the deals flag is on", async () => {
+  it("GET /games/:slug adds verified store offers when the deals flag is on", async () => {
     const canonical = "https://next.example.test/games/example-game";
     const [game, deal] = catalogPayloads;
     const execute = vi.fn().mockResolvedValueOnce([game.row]).mockResolvedValueOnce([deal.row]);
