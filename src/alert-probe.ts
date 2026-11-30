@@ -11,7 +11,7 @@ import {
 import { limitRequestBody } from "./http/body-limit";
 import { safeRequestId } from "./http/request-log";
 import { QA_HEADER, qaEnabled, qaTokenMatches, refundQaAttempt, takeQaAttempt } from "./qa";
-import { AUTH_THROTTLE_PER_MINUTE, clientKey, throttle, throttleGuard } from "./throttle";
+import { AUTH_THROTTLE_PER_MINUTE, clientKey, throttle } from "./throttle";
 
 type Web = { Bindings: Env };
 
@@ -22,7 +22,7 @@ export const KIT_ALERT_PROBE_ROUTE = {
   reads: "public",
 } as const;
 
-const ALERT_PROBE_THROTTLE = "alert-probe";
+const alertProbeThrottle = throttle("alert-probe", AUTH_THROTTLE_PER_MINUTE);
 
 async function admitsAlertProbe(c: Context<Web>): Promise<boolean> {
   if (!qaEnabled(c.env.APP_URL, c.env.QA_AUTH_TOKEN)) return false;
@@ -50,7 +50,7 @@ export function registerAlertProbe(app: Hono<Web>): void {
     KIT_ALERT_PROBE_ROUTE.path,
     async (c, next) => ((await admitsAlertProbe(c)) ? next() : c.notFound()),
     requestBodyLimit("action"),
-    throttle(ALERT_PROBE_THROTTLE, AUTH_THROTTLE_PER_MINUTE),
+    alertProbeThrottle,
     enqueueAlertProbe,
   );
 }
@@ -69,7 +69,7 @@ export async function fetchKitAlertProbe(request: Request, env: Env, requestId?:
     if (!(await admitsAlertProbe(c))) return await notFoundHandler(c);
     const body = await limitRequestBody(request, "action");
     if (!body.ok) return await (body.status === 413 ? payloadTooLarge(c) : badRequest(c));
-    const refusal = await throttleGuard(c, ALERT_PROBE_THROTTLE, AUTH_THROTTLE_PER_MINUTE);
+    const refusal = await alertProbeThrottle(c, async () => {});
     return refusal ?? (await enqueueAlertProbe(c));
   } catch (err) {
     if (!(err instanceof Error)) throw err;
