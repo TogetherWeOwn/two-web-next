@@ -295,6 +295,13 @@
       "when": 1795984335931,
       "tag": "1041_deal-price-tracking",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796007487918,
+      "tag": "1042_member-steam",
+      "breakpoints": true
     }
   ]
 }

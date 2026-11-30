@@ -571,6 +571,9 @@ test("policy scope pins exact proposal names against schema declarations", async
   assert.deepEqual(
     declared.filter((name) => !POLICY_TABLES.includes(name)),
     [
+      "member_steam_link_requests",
+      "member_steam_links",
+      "member_steam_games",
       "web_session_grace",
       "games",
       "igdb_sync_queue",
@@ -628,7 +631,13 @@ test("schema census surfaces a third canonical module as policy drift", async ()
     writeFileSync(join(dir, "dormant-schema.ts"), 'pgTable("synthetic_members", {});');
     assert.deepEqual(
       declaredTables(dir).filter((name) => !POLICY_TABLES.includes(name)),
-      ["web_session_grace", "synthetic_members"],
+      [
+        "member_steam_link_requests",
+        "member_steam_links",
+        "member_steam_games",
+        "web_session_grace",
+        "synthetic_members",
+      ],
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
