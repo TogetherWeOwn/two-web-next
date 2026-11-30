@@ -14,16 +14,17 @@ let {
   <h2 id="steam-heading">Steam</h2>
   {#if notice}
     <p role="status" class="notice steam-notice">{notice}</p>
+  {:else if link}
+    <p>Steam account linked.</p>
   {/if}
   {#if link}
-    <p>Steam account linked.</p>
     <form method="post" action="/auth/steam/consent" aria-labelledby="steam-sync-label">
       <input type="hidden" name="preference" value="steam" />
       <label class="profile-field profile-switch steam-switch">
         <input type="checkbox" name="sync" value="1" checked={link.syncOptIn} aria-describedby="steam-sync-help" />
         <span id="steam-sync-label">Allow Steam library and playtime sync</span>
       </label>
-      <p id="steam-sync-help" class="profile-hint">We import your games and total playtime when you select Sync now. Turning sync off removes imported Steam data.</p>
+      <p id="steam-sync-help" class="profile-hint">With sync on, we can import your games and total playtime automatically or when you select Sync now. Turning sync off removes imported Steam data.</p>
       <button type="submit" class="btn profile-secondary">Save sync preference</button>
     </form>
     {#if link.syncOptIn}

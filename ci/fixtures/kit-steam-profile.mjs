@@ -144,6 +144,7 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
           name: "Allow Steam library and playtime sync",
         });
         assert.equal(await consent.isChecked(), false);
+        assert.equal(await panel.getByText("Steam account linked.", { exact: true }).count(), 1);
         assert.ok(!(await page.content()).includes(steamId));
         assert.equal(
           (await sql`select 1 from member_steam_games where member_id = ${owner}`).length,
