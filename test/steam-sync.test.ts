@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { respondToSteamSync, STEAM_SYNC_PATH } from "../src/steam/manual-sync";
-import { syncSteamDaily, syncSteamMember } from "../src/steam/sync";
+import { respondToSteamSync, syncSteamDaily, syncSteamMember } from "../src/steam/sync";
 import { env } from "./helpers/member-data";
 import { origin, steamId } from "./helpers/steam-assertion";
 
@@ -19,7 +18,7 @@ function syncStore() {
 describe("Steam sync", () => {
   it("gates the member POST before credentials, then requires exact origin and a session", async () => {
     const request = (site: string) =>
-      new Request(origin + STEAM_SYNC_PATH, {
+      new Request(`${origin}/auth/steam/sync`, {
         method: "POST",
         headers: { origin: site },
       });
