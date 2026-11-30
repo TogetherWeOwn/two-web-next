@@ -1,8 +1,9 @@
 # Deals rollout and affiliate settings
 
-The web and jobs Workers treat only `DEALS_HUB_ENABLED=true` as enabled. Unset
-or `false` keeps public deals and scheduled refresh off. Humble Bundle and Steam
-are enabled in the database for the initial catalog. 2Game starts disabled.
+The web and jobs Workers treat only `DEALS_HUB_ENABLED=true` and
+`IGDB_GAMES_ENABLED=true` as enabled. The deals flag controls the hub and price
+refresh. The IGDB flag controls game pages and catalog refresh. Leave both web
+flags off until the jobs Worker has refreshed the launch catalog.
 
 ## Prepare the catalog
 
@@ -23,7 +24,12 @@ product identifiers and IGDB IDs. Use up to 12 products per store.
 }
 ```
 
-Use Impact's catalog item `Id` for the Humble key. Provision
+Launch with IGDB as the primary source for game metadata and images and Steam
+as the offer source. Include only verified Steam mappings for launch. Keep
+Humble Bundle disabled in the affiliate settings until Impact verifies the
+site and the production credentials are available. Keep 2Game disabled.
+
+When adding Humble, use Impact's catalog item `Id` for the Humble key. Provision
 `IMPACT_ACCOUNT_SID` and `IMPACT_AUTH_TOKEN` as jobs Worker secrets. Set
 `IMPACT_HUMBLE_CATALOG_ID` and `IMPACT_HUMBLE_CAMPAIGN_ID` to the program's
 verified values. The job uses the catalog item's account-specific Impact link
@@ -52,13 +58,18 @@ enabling 2Game, confirm its affiliate parameters against its program contract.
 
 ## Open the public hub
 
-With credentials and catalog mappings provisioned, prepare fresh prices by
-enabling the jobs flag while the web flag stays off. Verify a successful
-refresh, which runs every ten minutes. Flip the web flag once written IGDB
-commercial approval, Impact/Humble verification, the affiliate disclosure and
-a live privacy policy covering affiliate links are in place. Set the flag to
-`false` to withdraw the hub.
-Pause a single store through the moderator API.
+1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the jobs Worker.
+   Verify that the production credentials can obtain a token and query IGDB.
+2. With the web flags off, enable `IGDB_GAMES_ENABLED` and `DEALS_HUB_ENABLED`
+   on the jobs Worker. Verify that a scheduled refresh has populated the launch
+   catalog with IGDB data and current Steam offers. The job runs every ten minutes.
+3. Confirm the affiliate disclosure appears above the fold and the privacy
+   policy covering affiliate links is live. Enable `IGDB_GAMES_ENABLED` and
+   `DEALS_HUB_ENABLED` on the web Worker. Verify `/deals` and a known game page
+   return HTTP 200 with IGDB data and an unknown game slug returns HTTP 404.
+
+Set both web flags to `false` to withdraw the public routes. Pause a single
+store through the moderator API. Keep CheapShark and ITAD links as provided.
 
 Prices are US dollars and expire within 30 minutes of an observation or sooner
 if the merchant reports an earlier expiry. Historical lows are TWO's own
