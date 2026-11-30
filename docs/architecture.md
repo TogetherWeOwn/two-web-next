@@ -108,9 +108,8 @@ Cron triggers in [wrangler.jobs.jsonc](../wrangler.jobs.jsonc) are
 `*/10 * * * *` and `0 0 * * *`, pinned to `RECONCILE_CRON` and `PRUNE_CRON` in
 [src/jobs/constants.ts](../src/jobs/constants.ts): every-ten-minutes event
 reconciliation and daily model-table pruning, dispatched through
-[src/jobs/worker.ts](../src/jobs/worker.ts). The reconciliation trigger also
-drains one page of up to 100 opted-in Steam members who have no sync attempt
-that UTC day. The web Worker runs no cron.
+[src/jobs/worker.ts](../src/jobs/worker.ts). Reconciliation also syncs one page
+of opted-in Steam accounts due each UTC day. The web Worker runs no cron.
 Per-call internals of the reconcile and prune implementations were not
 line-verified for this page; read [src/jobs/](../src/jobs/) for the consumer,
 retry, ledger, redrive, and replay modules. Missing bot configuration makes
