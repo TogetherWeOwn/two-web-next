@@ -2,9 +2,26 @@
 
 Guidance for human and AI contributors.
 
+## Production facts
+
+Ground truth for measuring, optimizing or changing infra in this repo. Read this before any climb, cost/perf work or deploy change. Each fact cites the file and line on `main` it comes from; `t3-prodfacts` (server, hourly + before every climb/codepass) fails when a cited snippet no longer matches. If you change a cited config, update the fact in the same PR.
+
+- **Hosting/runtime:** production is the Cloudflare Worker `two-web-next-production` on the apex custom domain, smart-placed in AWS us-east-1 beside the database. [`wrangler.jsonc:73`] `"name": "two-web-next-production"` [`wrangler.jsonc:85`] `"pattern": "togetherweown.com", "custom_domain": true` [`wrangler.jsonc:76`] `"placement": { "region": "aws:us-east-1" }`
+- **Live renderer:** the apex serves the SvelteKit app in `web/` (Kit), not the Hono `src/worker.ts` documents; Kit reaches production only through explicit cutover modes. (observed 2026-11-30: `curl -I https://togetherweown.com/` returned `x-two-renderer: kit` and `x-sveltekit-page: true`) [`.github/workflows/deploy-production.yml:17`] `options: [ordinary, hono, kit, ember, admin, auth, auth-refresh]`
+- **Database:** production uses PostgreSQL on PlanetScale (us-east-1) through Hyperdrive binding `DB`, via the `postgres` (postgres.js) driver and Drizzle. [`wrangler.jsonc:75`] `production PlanetScale Hyperdrives in us-east-1` [`wrangler.jsonc:105`] `{ "binding": "DB",` [`package.json:120`] `"postgres": "^4.1.1"`
+- **Bot database:** member/online counts are read from the bot's Postgres through a second read-only Hyperdrive binding `BOT_DB`. [`wrangler.jsonc:103`] `read-only bot-reader Hyperdrive binding` [`wrangler.jsonc:106`] `{ "binding": "BOT_DB",`
+- **Dev/test-only DB path:** `DATABASE_URL` / `BOT_DATABASE_URL` override Hyperdrive and are for local, CI and bench use only; production sets neither. [`src/db/connection.ts:8`] `return env.DATABASE_URL || env.DB?.connectionString;`
+- **No D1/KV/R2:** no Worker config declares D1, KV or R2; never measure D1 or KV costs for this repo. [`wrangler.jsonc`] !`d1_databases` [`wrangler.jsonc`] !`kv_namespaces` [`wrangler.jsonc`] !`r2_buckets` [`web/wrangler.production.jsonc`] !`d1_databases` [`wrangler.jobs.jsonc`] !`d1_databases`
+- **Caches:** the only data caches are isolate-local in-memory maps with a 60 s TTL; every isolate miss pays the full Postgres round trips. [`src/counts.ts:28`] `COUNTS_CACHE_TTL_MS = 60_000`
+- **Queues/crons:** the web Worker only produces to its production queues; both consumers and both crons run on the separate `two-web-jobs-production` Worker. [`wrangler.jsonc:96`] `"queue": "two-web-next-production-sync-event"` [`wrangler.jobs.jsonc:105`] `"name": "two-web-jobs-production"` [`wrangler.jobs.jsonc:120`] `"crons": ["*/10 * * * *", "0 0 * * *"]`
+- **Where costs come from:** Workers requests/CPU, Queues, Hyperdrive and PlanetScale Postgres; wall time is mostly waiting on database round trips, not CPU. [`wrangler.jsonc:13`] `every statement is a Hyperdrive round trip`
+- **Deploy path:** `deploy-production.yml` promotes automatically after `e2e-staging` completes and on a daily cron, plus manual dispatch; ordinary mode uploads the root Hono bundle as a Worker version, with no check that the live renderer is Hono, so an ordinary promotion while Kit is live would silently roll the apex back to Hono. Automatic runs skip while the repo variable `PRODUCTION_AUTO_PROMOTE_DISABLED` is `true` (set 2026-11-28); never dispatch ordinary mode or clear that variable until ordinary uploads Kit or refuses a Kit-live apex. [`ci/resolve-promotion-sha.mjs:202`] `process.env.PRODUCTION_AUTO_PROMOTE_DISABLED === "true" &&` [`.github/workflows/deploy-production.yml:34`] `workflows: [e2e-staging]` [`.github/workflows/deploy-production.yml:37`] `cron: "17 14 * * *"` [`.github/workflows/deploy-production.yml:573`] `npx wrangler versions upload --env production`
+- **Environments:** staging is Worker `two-web-next` on `next.togetherweown.com` (Kit, `web/wrangler.staging.jsonc`, PlanetScale staging branch), deployed after green CI on main; production is `two-web-next-production` on the apex. [`.github/workflows/deploy.yml:16`] `workflows: [ci]` [`.github/workflows/deploy.yml:249`] `npx wrangler deploy --config web/wrangler.staging.jsonc` [`web/wrangler.staging.jsonc:14`] `"pattern": "next.togetherweown.com"`
+- **Frozen/legacy:** Neon is retired (staging moved to PlanetScale); `web/wrangler.production.jsonc` is a source contract that is never deployed directly. [`wrangler.jsonc:14`] `beside the retired Neon branch` [`web/wrangler.production.jsonc:1`] `Never deploy with`
+
 ## What this repo is
 
-`two-web-next` is the Together We Own website: Hono on Cloudflare Workers, TypeScript, Drizzle + Postgres, server-rendered HTML with plain JavaScript islands. It handles Discord sign-in, member profiles, event data, and moderator admin tools. A mistake here can lock members out, leak member data, or break a production deploy.
+`two-web-next` is the Together We Own website on Cloudflare Workers: the live apex is the SvelteKit app in `web/`, and the legacy Hono app in `src/` is being removed. TypeScript, Drizzle + Postgres, server-rendered HTML with plain JavaScript islands. It handles Discord sign-in, member profiles, event data, and moderator admin tools. A mistake here can lock members out, leak member data, or break a production deploy.
 
 ## Read first
 
