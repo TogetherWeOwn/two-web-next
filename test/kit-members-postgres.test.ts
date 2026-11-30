@@ -64,7 +64,18 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await expect(
         db.insert(memberSteamLinks).values({ memberId: owner, steamId64: "not-an-id" }),
       ).rejects.toThrow();
+      await db.insert(memberSteamLinkRequests).values({
+        memberId: other,
+        stateHash: "expired",
+        expiresAt: new Date(0),
+      });
       expect(await store.start(owner, "first")).toBe(true);
+      expect(
+        await db
+          .select()
+          .from(memberSteamLinkRequests)
+          .where(eq(memberSteamLinkRequests.memberId, other)),
+      ).toEqual([]);
       expect(await store.claim(owner, "first")).toBe(true);
       expect(await store.claim(owner, "first")).toBe(false);
       await store.unlink(owner);
@@ -72,6 +83,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await store.start(owner, "second")).toBe(true);
       expect(await store.start(owner, "latest")).toBe(true);
       expect(await store.claim(owner, "second")).toBe(false);
+      expect(await store.claim(owner, "latest")).toBe(true);
+      expect(await store.complete(owner, "latest", "not-an-id")).toBe(false);
+      expect(await store.complete(owner, "latest", steamId)).toBe(false);
+      expect(await store.start(owner, "latest")).toBe(true);
       expect(await store.claim(owner, "latest")).toBe(true);
       expect(await store.complete(owner, "latest", steamId)).toBe(true);
       expect(await store.start(owner, "replacement")).toBe(false);
@@ -92,6 +107,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await db.update(users).set({ member: false }).where(eq(users.id, owner));
       expect(await store.finishSync(owner, first, [game])).toBe(false);
       await db.update(users).set({ member: true }).where(eq(users.id, owner));
+      expect(await store.finishSync(owner, first, [game, game])).toBe(false);
+      expect(await store.finishSync(owner, first, [{ ...game, playtimeMinutes: -1 }])).toBe(false);
       expect(await store.finishSync(owner, first, [game])).toBe(true);
       expect(await db.select().from(memberSteamGames)).toEqual([{ memberId: owner, ...game }]);
       expect((await linkFor(owner))?.profilePublic).toBe(true);

@@ -214,9 +214,29 @@
   ],
   "sessionRequired": [
     {
+      "route": "GET /auth/steam/login",
+      "binding": "web/src/routes/auth/steam/login/+server.ts",
+      "reads": "member session before creating a one-use Steam link request"
+    },
+    {
+      "route": "GET /auth/steam/callback",
+      "binding": "web/src/routes/auth/steam/callback/+server.ts",
+      "reads": "member session and matching lineage before claiming the Steam link request"
+    },
+    {
+      "route": "POST /auth/steam/consent",
+      "binding": "web/src/routes/auth/steam/consent/+server.ts",
+      "reads": "member session before updating the caller's Steam library consent"
+    },
+    {
       "route": "POST /auth/steam/sync",
       "binding": "web/src/routes/auth/steam/sync/+server.ts",
       "reads": "member session before reading the caller's opted-in Steam link; response has no body"
+    },
+    {
+      "route": "POST /auth/steam/unlink",
+      "binding": "web/src/routes/auth/steam/unlink/+server.ts",
+      "reads": "signed-in owner session before removing the caller's Steam link and imports"
     },
     {
       "route": "POST /e/:key/rsvp",

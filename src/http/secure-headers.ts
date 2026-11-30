@@ -1,6 +1,7 @@
 import { operatorImageHosts } from "../config-warn";
 import { gameSlugFromPath } from "../games/routes";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../leaf-critical-css";
+import { STEAM_CALLBACK_PATH } from "../steam/provider";
 
 export const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
@@ -59,7 +60,10 @@ export function securityHeadersFor(
     ["Cross-Origin-Resource-Policy", "same-origin"],
     ["Cross-Origin-Opener-Policy", "same-origin"],
     ["Origin-Agent-Cluster", "?1"],
-    ["Referrer-Policy", SECURITY_HEADERS["Referrer-Policy"]!],
+    [
+      "Referrer-Policy",
+      request.path === STEAM_CALLBACK_PATH ? "no-referrer" : SECURITY_HEADERS["Referrer-Policy"]!,
+    ],
     ["X-Content-Type-Options", SECURITY_HEADERS["X-Content-Type-Options"]!],
     ["X-DNS-Prefetch-Control", "off"],
     ["X-Download-Options", "noopen"],

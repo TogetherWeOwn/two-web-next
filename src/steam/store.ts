@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import {
   memberSteamGames,
@@ -8,7 +8,8 @@ import {
   users,
 } from "../db/schema";
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../oauth-journeys";
-import type { SteamGame } from "./provider";
+
+import { isSteamId64, MAX_STEAM_LIBRARY_SIZE, steamGame, type SteamGame } from "./provider";
 
 const pending = memberSteamLinkRequests;
 const links = memberSteamLinks;
@@ -86,6 +87,15 @@ async function claimSync(db: Db, memberId: string, token: string, daily: boolean
 export function steamStore(db: Db) {
   return {
     async start(memberId: string, stateHash: string) {
+      // Clear a bounded batch before taking the member lock.
+      const expired = db
+        .select({ id: pending.memberId })
+        .from(pending)
+        .where(sql`${pending.expiresAt} <= clock_timestamp()`)
+        .orderBy(pending.memberId)
+        .limit(100)
+        .for("update", { skipLocked: true });
+      await db.delete(pending).where(inArray(pending.memberId, expired));
       return db.transaction(async (tx) => {
         if (!(await lockMember(tx, memberId)).length) return false;
         const [link] = await tx
@@ -122,6 +132,7 @@ export function steamStore(db: Db) {
           .returning({ id: pending.memberId });
         if (!spent.length) return false;
         if (steamId64 === null) return true;
+        if (!isSteamId64(steamId64)) return false;
         const inserted = await tx
           .insert(links)
           .values({ memberId, steamId64 })
@@ -182,6 +193,12 @@ export function steamStore(db: Db) {
         .where(eq(budget.id, true));
     },
     async finishSync(memberId: string, syncToken: string, library: SteamGame[]) {
+      if (
+        library.length > MAX_STEAM_LIBRARY_SIZE ||
+        new Set(library.map(({ appId }) => appId)).size !== library.length ||
+        library.some(({ appId, playtimeMinutes }) => !steamGame(appId, playtimeMinutes))
+      )
+        return false;
       return db.transaction(async (tx) => {
         // Opt-out/unlink or a newer sync invalidates an in-flight response.
         const rows = await tx
