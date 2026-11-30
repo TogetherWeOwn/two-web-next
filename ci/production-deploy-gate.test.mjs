@@ -926,7 +926,7 @@ test("production workflow uses hosted runners and production-only secrets", () =
   );
   const upload = workflow.indexOf("npx wrangler versions upload --env production --tag ");
   const gradual = workflow.indexOf(
-    "uses: TogetherWeOwn/.github/actions/gradual-promote@8059ac2b121b63443db656b1e10e927b8af8133c",
+    "uses: TogetherWeOwn/.github/actions/gradual-promote@649943c1ed8a1af8f8760e075f3923237dd72e50",
   );
   assert.ok(
     credentialCheck > 0 &&
