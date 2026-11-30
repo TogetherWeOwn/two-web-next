@@ -54,9 +54,10 @@ enabling 2Game, confirm its affiliate parameters against its program contract.
 
 With credentials and catalog mappings provisioned, prepare fresh prices by
 enabling the jobs flag while the web flag stays off. Verify a successful
-refresh, which runs every ten minutes. When written IGDB commercial approval,
-Impact/Humble verification, the affiliate disclosure and live Privacy Policy
-v10 are in place, flip the web flag. Set it to `false` to withdraw the hub.
+refresh, which runs every ten minutes. Flip the web flag once written IGDB
+commercial approval, Impact/Humble verification, the affiliate disclosure and
+a live privacy policy covering affiliate links are in place. Set the flag to
+`false` to withdraw the hub.
 Pause a single store through the moderator API.
 
 Prices are US dollars and expire within 30 minutes of an observation or sooner
