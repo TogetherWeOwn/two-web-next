@@ -105,15 +105,19 @@ async function verifyOps(inner, env, ctx) {
     assert.equal(response.headers.get("x-two-renderer"), kit ? "kit" : null, label);
     assert.equal(response.headers.get("x-request-id") === requestId, true, label);
     assert.equal(response.headers.has("set-cookie"), false, label);
+    if (status === 200 && url.pathname === "/version") {
+      assert.equal(response.headers.get("cache-control"), "no-store", label);
+      assert.equal(response.headers.get("content-type"), "application/json", label);
+    }
     const body = await response.text();
     if (method === "HEAD" || status === 204) assert.equal(body.length, 0, label);
     return { body, headers: wireHeaders.map((name) => [name, response.headers.get(name)]) };
   };
 
-  const pair = async (path, method, status, kit, options = {}) => {
+  const pair = async (path, method, status, kit, options = {}, [onFlag, offFlag] = ["true"]) => {
     // Kit runs first so a missing alert cannot be hidden by Hono's isolate mute.
-    const enabled = await send(path, method, "true", status, kit, options);
-    const off = await send(path, method, undefined, status, false, options);
+    const enabled = await send(path, method, onFlag, status, kit, options);
+    const off = await send(path, method, offFlag, status, false, options);
     for (const [index, [header, value]] of enabled.headers.entries()) {
       assert.ok(value === off.headers[index][1], `${method} ${path} ${header} parity`);
     }
@@ -201,11 +205,46 @@ async function verifyOps(inner, env, ctx) {
       }),
     );
     assert.deepEqual(taggedHealth.revision, { version_id: id, commit: sha });
-    const version = JSON.parse(await pair("/version?fixture=1", "GET", 200, true, tagged));
-    assert.deepEqual(version, { sha, deployedAt: timestamp });
-    await pair("/version", "HEAD", 200, true, tagged);
-    await send("/version", "GET", "false", 200, false);
-    await send("/version", "GET", "TRUE", 200, false);
+    const versionCases = [
+      [tagged.bindings.CF_VERSION_METADATA, { sha, deployedAt: timestamp }],
+      [undefined, { sha: null, deployedAt: null }],
+      [
+        { id, tag: "invalid", timestamp: "invalid" },
+        { sha: null, deployedAt: null },
+      ],
+    ];
+    const stagingVersionFlags = [undefined, "false"];
+    for (const [metadata, expected] of versionCases) {
+      const options = { bindings: { CF_VERSION_METADATA: metadata } };
+      const version = await pair(
+        "/version?fixture=1",
+        "GET",
+        200,
+        true,
+        options,
+        stagingVersionFlags,
+      );
+      assert.deepEqual(JSON.parse(version), expected);
+      await pair("/version", "HEAD", 200, true, options, stagingVersionFlags);
+    }
+    await send("/version", "GET", "TRUE", 200, false, tagged);
+    for (const APP_URL of [
+      "https://togetherweown.com",
+      "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev",
+    ]) {
+      for (const method of ["GET", "HEAD"]) {
+        const bindings = { ...tagged.bindings, APP_URL };
+        const off = await send("/version", method, "true", 200, false, {
+          bindings: { ...bindings, KIT_ROUTE_EMBER_PAGES: "false" },
+          label: "Ember off, ops on",
+        });
+        const on = await send("/version", method, undefined, 200, true, {
+          bindings: { ...bindings, KIT_ROUTE_EMBER_PAGES: "true" },
+          label: "Ember on, ops unset",
+        });
+        assert.deepEqual(on, off, `${method} /version Ember cutover parity`);
+      }
+    }
 
     for (const [path, method, alias, encoded, aliasStatus] of [
       [csp, "POST", "/csp-reports/", "/%63sp-reports", 204],

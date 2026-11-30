@@ -23,7 +23,11 @@ import {
   kitEventsSessionFor,
   kitSessionBridge,
 } from "../../src/kit-session";
-import { dispatchHookRequest, kitPublicToolsFamily } from "../../src/route-ownership";
+import {
+  dispatchHookRequest,
+  kitPublicToolsFamily,
+  kitVersionFamily,
+} from "../../src/route-ownership";
 import { dispatchEventDetailRequest } from "../../src/events/kit-detail";
 import {
   EVENT_CALENDAR_ROUTE,
@@ -135,6 +139,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         crossOriginRefusal: authOriginRefusal,
       },
       kitOpsFamily(),
+      kitVersionFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES, env.KIT_ROUTE_OPS),
       kitAgentEventsFamily(),
       kitQueueRedispatchFamily(env),
       {

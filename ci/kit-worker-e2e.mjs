@@ -453,7 +453,7 @@ export default opsFixtureWorker(inner, ${JSON.stringify(opsProbePath)});\n`,
     voice: { throttleReads: 10, sessionReads: 8, outbound: 4 },
   });
   console.log(
-    "PASS Kit ops ownership, health and version, CSP bounds and sampling, alert admission and staging voice probes",
+    "PASS Kit ops ownership, staging version metadata and Hono rollback parity, health, CSP bounds and sampling, alert admission and staging voice probes",
   );
 
   if (args.length) {
@@ -1261,7 +1261,7 @@ export default {
   }
   console.log("PASS generated Worker canonical/API boundary parity");
 
-  // With the feed binding absent, the reserved version read and its method,
+  // With loopback's ops flag absent, the reserved version read and its method,
   // slash and data variants still reach the direct Hono owner.
   for (const [method, path, expected] of [
     ["GET", "/version?probe=admission", 200],

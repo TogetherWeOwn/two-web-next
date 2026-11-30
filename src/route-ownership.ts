@@ -65,6 +65,7 @@ import { fetchKitAdminForm } from "./admin/kit-form-fetch";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
 import { PLANNER_PATH } from "./timezone-planner";
+import { KIT_VERSION_ROUTE } from "./version";
 
 export type RouteOwner = "kit" | "hono";
 
@@ -1731,6 +1732,7 @@ async function dispatchKitRequest(
 interface KitApiFamily {
   flag: string | undefined;
   routes: readonly KitApiRoute[];
+  origin?: string;
   crossOriginRefusal?: (request: Request, requestId: string) => Response | Promise<Response>;
   legacySuffix?: {
     path: string;
@@ -1760,6 +1762,28 @@ export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefi
       enabled: true,
       reads: "public",
     })),
+  };
+}
+
+export function kitVersionFamily(
+  appUrl: string,
+  emberFlag: string | undefined,
+  opsFlag: string | undefined,
+): KitApiFamily {
+  let flag: string | undefined;
+  if (appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl)) {
+    flag = emberFlag;
+  } else if (appUrl === STAGING_APP_URL) {
+    flag = opsFlag ?? "true";
+  } else if (opsFlag === "true") {
+    const app = URL.parse(appUrl);
+    if (app?.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(app.hostname))
+      flag = opsFlag;
+  }
+  return {
+    flag,
+    origin: appUrl,
+    routes: [KIT_VERSION_ROUTE],
   };
 }
 
@@ -1826,7 +1850,7 @@ function familyRouteFor(
   if (!id || event.isDataRequest || !families?.some(({ flag }) => flag === "true"))
     return undefined;
   // Kit may strip the data suffix from event.url. Match the original request.
-  const { pathname } = new URL(event.request.url);
+  const { origin, pathname } = new URL(event.request.url);
   const decoded = normalizePath(pathname, false);
   if (!decoded || decoded.endsWith(DATA_SUFFIX) || isInNamespace(decoded, KIT_ASSET_ROOT))
     return undefined;
@@ -1835,6 +1859,12 @@ function familyRouteFor(
   let selected: { route: KitApiRoute; family: KitApiFamily } | undefined;
   for (const family of families) {
     if (family.flag !== "true") continue;
+    if (
+      family.origin !== undefined &&
+      (origin !== family.origin || event.url.origin !== origin || event.url.pathname !== pathname)
+    ) {
+      continue;
+    }
     for (const route of family.routes) {
       // A mounted dynamic resource may own its method refusals as well as its writes.
       if (route.method !== method && !(route.dynamic && route.method === "*")) continue;

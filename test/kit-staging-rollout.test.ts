@@ -11,10 +11,12 @@ import {
   KIT_RENDERER_VALUE,
   ROUTE_MANIFEST,
   dispatchHookRequest,
+  kitVersionFamily,
   productionManifestFor,
   resolveRouteOwner,
   stagingManifestFor,
 } from "../src/route-ownership";
+import { deployVersionResponse } from "../src/version";
 
 const STAGING_APP_URL = "https://next.togetherweown.com";
 const NEW_STATIC_LEAVES = ["/privacy", "/rules"];
@@ -85,6 +87,109 @@ async function dispatchAt(
   const response = await dispatchHookRequest(event, deps);
   return { deps, response };
 }
+
+describe("Kit version rollout", () => {
+  const apex = "https://togetherweown.com";
+  const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
+  const loopback = "http://127.0.0.1:8787";
+  const path = "/version";
+
+  async function serve({
+    appUrl = STAGING_APP_URL,
+    origin = appUrl,
+    ember,
+    ops,
+    method = "GET",
+    requestPath = `${path}?verify=1`,
+    eventPath = path,
+    eventOrigin = appUrl,
+    routeId = path,
+    isDataRequest = false,
+    host = new URL(appUrl).host,
+    kit = false,
+  }: {
+    appUrl?: string;
+    origin?: string;
+    ember?: string;
+    ops?: string;
+    method?: string;
+    requestPath?: string;
+    eventPath?: string;
+    eventOrigin?: string;
+    routeId?: string;
+    isDataRequest?: boolean;
+    host?: string;
+    kit?: boolean;
+  }) {
+    const request = new Request(new URL(requestPath, origin), {
+      method,
+      headers: { host, "cf-ray": "0123456789abcdef-IAD" },
+    });
+    const event = {
+      request,
+      url: new URL(eventPath, eventOrigin),
+      route: { id: routeId },
+      isDataRequest,
+    };
+    const deps = {
+      ...stagingDeps({ emberPages: ember }),
+      appUrl,
+      apiFamilies: [kitVersionFamily(appUrl, ember, ops)],
+      resolve: vi.fn(async () => deployVersionResponse()),
+    };
+    const response = await dispatchHookRequest(event, deps);
+    expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(kit ? KIT_RENDERER_VALUE : null);
+    expect(deps.sessionFor).not.toHaveBeenCalled();
+    if (kit) {
+      expect(deps.honoFetch).not.toHaveBeenCalled();
+      expect(deps.resolve).toHaveBeenCalledExactlyOnceWith(event);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-request-id")).toBe("0123456789abcdef-IAD");
+    } else {
+      expect(deps.resolve).not.toHaveBeenCalled();
+      expect(deps.honoFetch).toHaveBeenCalledExactlyOnceWith(request);
+    }
+  }
+
+  it.each([
+    [STAGING_APP_URL, undefined, undefined, true],
+    [STAGING_APP_URL, undefined, "true", true],
+    [STAGING_APP_URL, undefined, "false", false],
+    [STAGING_APP_URL, undefined, "TRUE", false],
+    [loopback, undefined, undefined, false],
+    [loopback, undefined, "true", true],
+    [apex, "true", undefined, true],
+    [apex, undefined, "true", false],
+    [apex, "false", "true", false],
+    [cutover, "true", undefined, true],
+    [cutover, "TRUE", "true", false],
+    [`${apex}/`, "true", "true", false],
+    [`${STAGING_APP_URL}/`, "true", "true", false],
+    [`${loopback}/`, "true", "true", false],
+    ["https://preview.example.test", "true", "true", false],
+  ] as const)(
+    "uses the configured gate for %s (Ember %s, Ops %s)",
+    async (appUrl, ember, ops, kit) => {
+      await serve({ appUrl, ember, ops, kit });
+      await serve({ appUrl, ember, ops, kit, method: "HEAD" });
+    },
+  );
+
+  it.each([
+    { method: "POST" },
+    { method: "OPTIONS" },
+    { requestPath: "/version/" },
+    { requestPath: "/%76ersion" },
+    { requestPath: "/version%FF" },
+    { requestPath: "/version/__data.json", isDataRequest: true },
+    { requestPath: "/version/%5F%5Fdata.json" },
+    { routeId: "/[...path]" },
+    { eventPath: "/other" },
+    { origin: "http://next.togetherweown.com" },
+    { eventOrigin: "http://next.togetherweown.com" },
+    { host: "foreign.example.test" },
+  ])("keeps the original request on Hono for %j", (options) => serve(options));
+});
 
 describe("Kit staging route rollout", () => {
   it("defaults every currently Kit-enabled route to the Hono fallback", async () => {
