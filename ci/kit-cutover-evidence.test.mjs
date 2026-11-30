@@ -43,7 +43,7 @@ const kit = "22222222-2222-2222-2222-222222222222";
 const identity = { sourceSha, runId: "21", runAttempt: "3", digest };
 const inputs = await sourceInputs();
 // Keep the offline rehearsal usable after the repository adds later migrations.
-const cutoverEnd = inputs.journal.findIndex(({ tag }) => tag === "1042_member-steam");
+const cutoverEnd = inputs.journal.findIndex(({ tag }) => tag === "1043_steam-library-sync");
 const ledgerJournal = inputs.journal.slice(0, cutoverEnd + 1);
 
 test("isolated Worker settings and deletion readback uses bounded offline streams", async (t) => {

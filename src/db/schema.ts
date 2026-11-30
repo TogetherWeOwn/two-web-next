@@ -48,6 +48,7 @@ export const memberSteamLinks = pgTable(
     steamId64: text("steam_id64").notNull().unique(),
     verifiedAt: timestamp("verified_at", { withTimezone: true }).notNull().defaultNow(),
     syncOptIn: boolean("sync_opt_in").notNull().default(false),
+    profilePublic: boolean("profile_public"),
     lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
     syncStartedAt: timestamp("sync_started_at", { withTimezone: true }),
     syncToken: uuid("sync_token"),
@@ -78,11 +79,28 @@ export const memberSteamGames = pgTable(
       .references(() => memberSteamLinks.memberId, { onDelete: "cascade" }),
     appId: bigint("app_id", { mode: "number" }).notNull(),
     playtimeMinutes: integer("playtime_minutes").notNull(),
+    playtime2wMinutes: integer("playtime_2w_minutes"),
+    lastPlayedAt: timestamp("last_played_at", { withTimezone: true }),
   },
   (t) => [
     primaryKey({ columns: [t.memberId, t.appId] }),
     check("member_steam_games_app_id_check", sql`${t.appId} BETWEEN 1 AND 4294967295`),
     check("member_steam_games_playtime_check", sql`${t.playtimeMinutes} >= 0`),
+    check("member_steam_games_playtime_2w_check", sql`${t.playtime2wMinutes} >= 0`),
+  ],
+);
+
+export const steamApiBudget = pgTable(
+  "steam_api_budget",
+  {
+    id: boolean("id").primaryKey().default(true),
+    hour: integer("hour").notNull(),
+    calls: integer("calls").notNull(),
+    blockedUntil: timestamp("blocked_until", { withTimezone: true }),
+  },
+  (t) => [
+    check("steam_api_budget_singleton", sql`${t.id}`),
+    check("steam_api_budget_calls_check", sql`${t.calls} BETWEEN 1 AND 3600`),
   ],
 );
 
@@ -263,6 +281,9 @@ const profileColumns = () => ({
 
 export const profiles = pgTable("profiles", {
   ...profileColumns(),
+  communityGameSnapshotsOptOut: boolean("community_game_snapshots_opt_out")
+    .notNull()
+    .default(false),
   leaderboardSync: jsonb("leaderboard_sync").$type<{
     key: string;
     optedOut: boolean;

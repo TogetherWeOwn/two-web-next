@@ -1,10 +1,15 @@
+import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { alertScheduledFailing, type ScheduledFailingJob } from "../alerts";
 import { createBotClient } from "../bot/client";
 import type { Env, JobsEnv } from "../env";
-import { databaseOptions, databaseUrl } from "../db/connection";
+import { databaseOptions, databaseUrl, installPerRequestStatementBound } from "../db/connection";
+import * as adminSchema from "../db/admin-schema";
+import * as schema from "../db/schema";
 import { setReleaseMetadata } from "../release-tag";
 import { qaEnabled } from "../qa";
+import { steamStore } from "../steam/store";
+import { steamSyncEnabled, syncSteamDaily } from "../steam/sync";
 import { PRUNE_CRON, RECONCILE_CRON } from "./constants";
 import {
   PruneBatchCapError,
@@ -197,7 +202,7 @@ export async function handleQueue(
 }
 
 // Cron expression to the allowlisted scheduled-job discriminator. Only these
-// two jobs emit the scheduled.failing paging signal: sparse invocations that
+// known jobs emit the scheduled.failing paging signal: sparse invocations that
 // can never trip the crash-loop gate on their own. Unknown crons still fail
 // loudly but stay silent here.
 const SCHEDULED_JOB_FOR_CRON: Record<string, ScheduledFailingJob> = {
@@ -242,6 +247,7 @@ export async function handleScheduled(
   env: JobsEnv,
 ): Promise<void> {
   setReleaseMetadata(env.CF_VERSION_METADATA);
+  let runningSteam = false;
   // Acquire inside the failure boundary: a setup throw (missing DB config or
   // a throwing driver construction) still pages once for a known cron, and a
   // second-construction failure still closes the first client.
@@ -350,7 +356,15 @@ export async function handleScheduled(
         // A throwing alert sink must not fail a committed pass.
       }
     }
+    if (controller.cron === RECONCILE_CRON && steamSyncEnabled(env) && env.STEAM_WEB_API_KEY) {
+      runningSteam = true;
+      const db = drizzle(installPerRequestStatementBound(dispatchClient), {
+        schema: { ...schema, ...adminSchema },
+      });
+      await syncSteamDaily(steamStore(db), env.STEAM_WEB_API_KEY);
+    }
   } catch (err) {
+    if (runningSteam) throw new Error("Scheduled Steam sync failed");
     // Direct paging signal for a failed scheduled run: one redacted line per
     // failed invocation, no source-side mute. The handler still rejects with
     // the original error, and pool cleanup in finally still runs, even when

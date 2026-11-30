@@ -57,7 +57,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const owner = MEMBER.userId;
       const other = SUBJECT.userId;
       const steamId = "76561197960265729";
-      const game = { appId: 440, playtimeMinutes: 50 };
+      const lastPlayedAt = new Date("2026-11-29T19:00:00Z");
+      const game = { appId: 440, playtimeMinutes: 50, playtime2wMinutes: 25, lastPlayedAt };
       await expect(
         db.insert(memberSteamLinks).values({ memberId: owner, steamId64: "not-an-id" }),
       ).rejects.toThrow();
@@ -85,12 +86,21 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await store.setConsent(owner, true)).toBe(true);
       expect(await store.startSync(owner, first)).toBe(steamId);
       expect(await store.startSync(owner, stale)).toBeNull();
+      expect(await store.dueForSync(100)).toEqual([]);
+      await db.update(users).set({ member: false }).where(eq(users.id, owner));
+      expect(await store.finishSync(owner, first, [game])).toBe(false);
+      await db.update(users).set({ member: true }).where(eq(users.id, owner));
       expect(await store.finishSync(owner, first, [game])).toBe(true);
       expect(await db.select().from(memberSteamGames)).toEqual([{ memberId: owner, ...game }]);
+      expect((await linkFor(owner))?.profilePublic).toBe(true);
       expect(await store.setConsent(owner, false)).toBe(true);
       expect(await db.select().from(memberSteamGames)).toEqual([]);
       expect(await linkFor(owner)).toMatchObject({ syncOptIn: false, lastSyncedAt: null });
       await store.setConsent(owner, true);
+      await store.backOff(600);
+      expect(await store.claimSync(owner, stale, true)).toEqual({ kind: "rate-limited" });
+      expect(await store.dueForSync(100)).toEqual([{ memberId: owner }]);
+      await fixture.client`update steam_api_budget set blocked_until = null`;
       expect(await store.startSync(owner, stale)).toBe(steamId);
       await store.setConsent(owner, false);
       await store.setConsent(owner, true);

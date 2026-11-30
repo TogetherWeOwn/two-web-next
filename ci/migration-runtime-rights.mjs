@@ -31,6 +31,7 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.member_steam_link_requests": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.member_steam_links": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.member_steam_games": ["DELETE", "INSERT", "SELECT"],
+  "public.steam_api_budget": ["INSERT", "SELECT", "UPDATE"],
   "public.discord_event_snapshots": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.agent_event_idempotency_keys": ["DELETE", "INSERT", "SELECT"],
   "public.agent_event_audits": ["DELETE", "INSERT", "SELECT"],

@@ -155,6 +155,7 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
             "1040_game-catalog",
             "1041_deal-price-tracking",
             "1042_member-steam",
+            "1043_steam-library-sync",
           ].includes(tag),
       );
       const applied = new Set(expected?.map(({ tag }) => tag));

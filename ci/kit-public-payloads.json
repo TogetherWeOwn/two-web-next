@@ -214,6 +214,11 @@
   ],
   "sessionRequired": [
     {
+      "route": "POST /auth/steam/sync",
+      "binding": "web/src/routes/auth/steam/sync/+server.ts",
+      "reads": "member session before reading the caller's opted-in Steam link; response has no body"
+    },
+    {
       "route": "POST /e/:key/rsvp",
       "binding": "web/src/routes/e/[key]/rsvp/+server.ts",
       "reads": "nonrotating member admission for an RSVP or withdrawal"

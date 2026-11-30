@@ -172,6 +172,10 @@
     {
       "path": "drizzle/1042_member-steam.sql",
       "sha256": "f93c6bf7e282959fbddfe567933327cae5fc605fc7a7ac1fb3aef26a7176fbca"
+    },
+    {
+      "path": "drizzle/1043_steam-library-sync.sql",
+      "sha256": "2d8e142a6d75d0aca1a7a7769543088d95b06c5df569b5f766fbf5f08628022a"
     }
   ]
 }

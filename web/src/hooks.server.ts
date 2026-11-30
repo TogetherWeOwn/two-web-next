@@ -41,6 +41,7 @@ import { dispatchHotzonesRequest } from "../../src/kit-hotzones";
 import { dispatchPastArchiveRequest } from "../../src/kit-past-events";
 import { KIT_PROFILE_WRITE_ROUTES } from "../../src/profiles/kit-write-route";
 import { dispatchKitRecovery } from "../../src/auth/kit-recovery";
+import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
 import { authOriginRefusal, kitAuthRoutes } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
@@ -93,6 +94,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     admin: { env, completeForm: () => redirect(303, "/admin") },
     apiFamilies: [
       kitPublicToolsFamily(env.APP_URL, env.KIT_ROUTE_STATIC),
+      kitSteamSyncFamily(env),
       {
         flag: env.KIT_ROUTE_AUTH,
         routes: kitAuthRoutes(env.APP_URL),
