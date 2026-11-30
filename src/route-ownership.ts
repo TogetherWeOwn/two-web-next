@@ -30,6 +30,7 @@ import {
   withKitFallbackStyleCsp,
 } from "./headers";
 import { STAGING_APP_URL } from "./qa";
+import { KIT_STAGING_VOICE_ROUTES } from "./probes/staging-voice-move";
 import { newRequestId, safeRequestId, writeHttpRequestLog } from "./request-log";
 import { setReleaseMetadata } from "./release-tag";
 import { withStreamedBody } from "./html-stream";
@@ -1791,7 +1792,13 @@ export function kitCoreOpsFamily(
   return {
     flag,
     origin: appUrl,
-    routes: [KIT_UP_ROUTE, KIT_VERSION_ROUTE, KIT_CSP_REPORTS_ROUTE, KIT_ALERT_PROBE_ROUTE],
+    routes: [
+      KIT_UP_ROUTE,
+      KIT_VERSION_ROUTE,
+      KIT_CSP_REPORTS_ROUTE,
+      KIT_ALERT_PROBE_ROUTE,
+      ...KIT_STAGING_VOICE_ROUTES,
+    ],
   };
 }
 

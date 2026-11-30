@@ -485,6 +485,7 @@ async function verifyOps(inner, env, ctx) {
 }
 
 async function verifyVoice({ send, pair, stream, unread, ip }) {
+  const stagingFlags = [undefined, "false"];
   const memberId = "100000000000000121";
   const target = "100000000000000122";
   const source = "100000000000000123";
@@ -560,45 +561,70 @@ async function verifyVoice({ send, pair, stream, unread, ip }) {
     return Response.json(validReceipt ? receipt : { ...receipt, request_id: "invalid" });
   };
 
+  const post = (path, status, options = {}, kit = true) =>
+    pair(path, "POST", status, kit, options, stagingFlags);
+  const notFound = { error: "not_found", request_id: requestId };
   for (const path of [move, session]) {
-    await pair(`${path}/`, "POST", 404, false);
-    await pair(path.replace("voice", "%76oice"), "POST", 404, false);
-    await pair(`${path}/__data.json`, "GET", 404, false);
-    await pair(path, "HEAD", 404, false);
-    await pair(path, "POST", 404, false, { headers: { host: "foreign.example.test" } });
-    const dark = await pair(path, "POST", 404, true, {
+    await post(`${path}/`, 404, {}, false);
+    await post(path.replace("voice", "%76oice"), 404, {}, false);
+    await pair(`${path}/__data.json`, "GET", 404, false, {}, stagingFlags);
+    await pair(path, "HEAD", 404, false, {}, stagingFlags);
+    await post(path, 404, { body: unread, headers: { host: "foreign.example.test" } }, false);
+    const dark = await post(path, 404, {
       body: unread,
       bindings: { ...bindings, STAGING_VOICE_MOVE_ENABLED: "false" },
     });
-    assert.deepEqual(JSON.parse(dark), { error: "not_found", request_id: requestId });
-    await pair(path, "POST", 404, true, {
-      body: unread,
-      bindings: { ...bindings, APP_URL: "https://togetherweown.com" },
-    });
-    await pair(path, "POST", 403, true, {
+    assert.deepEqual(JSON.parse(dark), notFound);
+    for (const APP_URL of [
+      "https://togetherweown.com",
+      "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev",
+    ]) {
+      const options = { body: unread, headers };
+      const on = await send(path, "POST", "false", 404, true, {
+        ...options,
+        bindings: { ...bindings, APP_URL, KIT_ROUTE_EMBER_PAGES: "true" },
+      });
+      const off = await send(path, "POST", "true", 404, false, {
+        ...options,
+        bindings: { ...bindings, APP_URL, KIT_ROUTE_EMBER_PAGES: "false" },
+      });
+      assert.deepEqual(on, off);
+      assert.deepEqual(JSON.parse(on.body), notFound);
+    }
+    await post(path, 403, {
       body: unread,
       headers: { origin: "https://foreign.example.test" },
       bindings,
     });
-    await pair(path, "POST", 403, true, {
+    await post(path, 403, {
       body: unread,
       omitOrigin: true,
       headers: { "sec-fetch-site": "same-origin" },
       bindings,
     });
-    await pair(path, "POST", 413, true, {
+    await post(path, 413, {
+      body: unread,
+      headers: { ...headers, "content-length": "4097" },
+      bindings,
+    });
+    await post(path, 413, {
       body: () => stream("x".repeat(4097), true),
       headers: { ...headers, "content-length": "1" },
       bindings,
     });
   }
+  const invalidRevision = await post(session, 404, {
+    body: unread,
+    bindings: { ...bindings, CF_VERSION_METADATA: { id: "invalid", tag: sha } },
+  });
+  assert.deepEqual(JSON.parse(invalidRevision), notFound);
   assert.deepEqual(
     { throttleReads, sessionReads, outbound },
     { throttleReads: 0, sessionReads: 0, outbound: 0 },
   );
 
   const attempt = (path, status, input, overrides = {}) =>
-    pair(path, "POST", status, true, {
+    post(path, status, {
       bindings,
       body: () => JSON.stringify(input),
       headers: { ...headers, ...overrides },
@@ -614,8 +640,8 @@ async function verifyVoice({ send, pair, stream, unread, ip }) {
     { throttleReads: 6, sessionReads: 0, outbound: 0 },
   );
 
-  for (const flag of ["true", undefined]) {
-    const response = await send(session, "POST", flag, 200, flag === "true", {
+  for (const flag of stagingFlags) {
+    const response = await send(session, "POST", flag, 200, flag !== "false", {
       bindings,
       headers,
       body: () => JSON.stringify(sessionInput),

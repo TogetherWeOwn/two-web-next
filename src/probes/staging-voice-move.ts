@@ -17,6 +17,10 @@ const STAGING_BOT_ORIGIN = "https://two-bot-next-staging.5150.workers.dev";
 const WORKER_VERSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const STAGING_VOICE_MOVE_PATH = "/__probe/voice-move";
 export const STAGING_VOICE_SESSION_PATH = "/__probe/voice-move/session";
+export const KIT_STAGING_VOICE_ROUTES = [
+  { method: "POST", path: STAGING_VOICE_MOVE_PATH, enabled: true, reads: "public" },
+  { method: "POST", path: STAGING_VOICE_SESSION_PATH, enabled: true, reads: "public" },
+] as const;
 type Web = { Bindings: Env };
 type Receipt = Awaited<ReturnType<typeof send>>;
 const OUTCOMES: ReadonlySet<unknown> = new Set([
