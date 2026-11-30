@@ -22,7 +22,7 @@
 // like the create port, so the Svelte page renders the same validation errors.
 // Shared controllers handle form writes and preserve UTC carriers across DST,
 // future recurrence propagation and postcommit writeback. This model is
-// read-only. Events have no delete action.
+// read-only. There is deliberately no event delete anywhere on this resource.
 import type { Db } from "../db/index";
 import { isDatabaseUnavailable } from "../db/errors";
 import { alertRequestError } from "../alerts";
