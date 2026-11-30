@@ -176,35 +176,32 @@ async function recordAttemptOrRefuse(
   }
 }
 
-/**
- * I/O-free refusals that run before the admin-write throttle (cap still
- * first). A non-operator moderator 403s and a malformed id / non-empty
- * query 422s with zero throttle spend, even under an exhausted budget.
- * The handler keeps the same checks as idempotent defense; everything that
- * needs I/O (candidate load, dispatch, receipts) still runs after the
- * throttle.
- */
-export async function queueRedispatchPreThrottleRefusal(c: Context<QueuePreviewVars>, next: Next) {
+/** Operator and selector refusals run after the cap and before the throttle. */
+export function queueRedispatchInput(c: Context<QueuePreviewVars>, selector: string) {
   if (c.get("adminActor").id !== configuredOperator(c.env)) {
     return bufferedMemberJson(c, { error: "operator_required" }, 403);
   }
-  const id = parseFailureId(c.req.param("id") ?? "");
+  const id = parseFailureId(selector);
   // No payload, event key, idempotency key or query overrides are admitted.
   if (id === null || new URL(c.req.url).search !== "")
     return bufferedMemberJson(c, { error: "invalid_failure_id" }, 422);
+  return id;
+}
+
+export async function queueRedispatchPreThrottleRefusal(c: Context<QueuePreviewVars>, next: Next) {
+  const id = queueRedispatchInput(c, c.req.param("id") ?? "");
+  if (typeof id !== "number") return id;
   await next();
 }
 
 export async function queueRedispatchHandler(c: Context<QueuePreviewVars>) {
-  if (c.get("adminActor").id !== configuredOperator(c.env)) {
-    return bufferedMemberJson(c, { error: "operator_required" }, 403);
-  }
-  const id = parseFailureId(c.req.param("id") ?? "");
-  // No payload, event key, idempotency key or query overrides are admitted.
+  const id = queueRedispatchInput(c, c.req.param("id") ?? "");
+  return typeof id === "number" ? respondQueueRedispatch(c, id) : id;
+}
+
+export async function respondQueueRedispatch(c: Context<QueuePreviewVars>, id: number) {
   // The body is never parsed: dispatch always starts from the original
   // authorized source the candidate loader reconciles.
-  if (id === null || new URL(c.req.url).search !== "")
-    return bufferedMemberJson(c, { error: "invalid_failure_id" }, 422);
   const deps = depsFor(c.env);
   let candidate: FailedJobReplayCandidate | null;
   try {

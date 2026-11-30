@@ -24,7 +24,7 @@ const THROTTLED = Symbol.for("two-web-next.throttled");
 /** Test seam first, then local URL or Hyperdrive; absent store degrades to allow.
  * No DDL here (TOG-19721): web_throttle_hits comes from the migrate workflow
  * (drizzle/1000); the runtime role stays read/write-only. */
-export async function throttleStore(c: Context<{ Bindings: Env }>): Promise<Sql | null> {
+export async function throttleStore(c: { env: Env }): Promise<Sql | null> {
   const injected = (c.env as EnvWithThrottle).THROTTLE_STORE;
   if (injected) return injected();
   const url = databaseUrl(c.env);
@@ -109,8 +109,8 @@ function exceptionClass(err: unknown): string {
 const takeThrottleLogToken = createLogBudget("throttle.refused.shed");
 
 /** In-handler form for GET routes, where a middleware entry would widen the read inventory. */
-export async function throttleGuard(
-  c: Context<{ Bindings: Env }>,
+export async function throttleGuard<E extends { Bindings: Env }>(
+  c: Context<E>,
   name: string,
   max: number,
 ): Promise<Response | null> {
