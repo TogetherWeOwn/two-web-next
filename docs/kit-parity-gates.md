@@ -304,7 +304,7 @@ Two modes, one assertion set per parity route:
   assertion helper passes on a good fixture AND fails on planted mutants
   (no-main, no-skip-link, no-canonical, signed-in chrome, bare CSRF text,
   secret leak, wrong renderer marker: a gate that cannot fail on a planted
-  break proves nothing), checks the reserved probes, distinguishes the
+  break proves nothing), checks the readiness probe, distinguishes the
   member-chrome fragment from guest chrome, and ledgers the login journeys
   (member RSVP, moderator admin, profile edit) from the manifest: Hono-owned
   routes ledger as skipped WITH reasons — loud and countable until their
@@ -340,8 +340,10 @@ recovery contract adds the shared shell markers (`recovery-heading`,
 unconditional private, no-store pin. The static-leaf contracts (`about`,
 `faq`) add the shared Leaf markers (h1 heading id, strap, `about-facts` /
 `faq-list` testids with the first question group, the same-origin `/join`
-action) and the public 3600s cache both handlers set. Reserved paths
-(`/up`) and `POST /api/*` must never carry the Kit marker.
+action) and the public 3600s cache both handlers set. The preview readiness
+probe on the Kit base requires HTTP 200. It accepts the Kit marker or Hono's
+unmarked response because rollout flags control ownership separately from
+the page manifest. `POST /api/*` must never carry the Kit marker.
 
 The member-board journeys are the authenticated arm. In preview mode they
 run only when `KIT_PARITY_QA_TOKEN` carries the staging QA token: the gate

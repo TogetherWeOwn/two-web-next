@@ -10,7 +10,7 @@ import {
   LOGIN_JOURNEYS,
   PARITY_ROUTES,
   assertMembersContract,
-  assertReservedContract,
+  assertReadinessContract,
   assertRouteContract,
   expectedMarkerFor,
   isAllowlistedHost,
@@ -92,6 +92,34 @@ test("self-paired preview URLs exit 2 before any fetch", () => {
   });
   assert.equal(status, 2, `expected exit 2, got ${status}\n${output}`);
   assert.match(output, /must differ/);
+});
+
+test("preview readiness accepts healthy Kit and Hono responses and refuses unready or unknown owners", async () => {
+  for (const [status, marker, verdict] of [
+    [200, "kit", "passed"],
+    [200, null, "passed"],
+    [503, "kit", "failed"],
+    [200, "unknown", "failed"],
+  ]) {
+    const lines = [];
+    await runGate({
+      env: {
+        KIT_PREVIEW_URL: "https://next.togetherweown.com/",
+        HONO_PREVIEW_URL: "https://hono.invalid.workers.dev/",
+      },
+      stdout: { write: (line) => void lines.push(line) },
+      fetchImpl: async (url) => {
+        if (url.pathname !== "/up") return new Response(null, { status: 404 });
+        const headers = marker === null ? {} : { "x-two-renderer": marker };
+        return new Response("{}", { status, headers });
+      },
+    });
+    const readiness = lines
+      .join("")
+      .split("\n")
+      .find((line) => line.includes("preview /up"));
+    assert.match(readiness ?? "", new RegExp(`\\[${verdict}\\] preview /up: readiness response`));
+  }
 });
 
 test("divergent preview sections exit 1 with the failing journey named", () => {
@@ -248,9 +276,9 @@ test("secret scrubber hits token shapes and passes clean text", () => {
   assert.equal(scrubSecrets("Welcome, guest").length, 0);
 });
 
-test("reserved probes refuse the Kit marker", () => {
-  const headers = { get: () => "kit" };
-  assert.ok(assertReservedContract({ label: "t", status: 200, headers }).length > 0);
+test("readiness probe refuses an unknown renderer marker", () => {
+  const headers = new Headers({ "x-two-renderer": "unknown" });
+  assert.ok(assertReadinessContract({ label: "t", status: 200, headers }).length > 0);
 });
 
 test("ledger verdicts never report a quiet green", () => {

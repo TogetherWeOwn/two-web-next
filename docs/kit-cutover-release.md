@@ -157,8 +157,10 @@ for each separate production operation. Approved PRs can keep merging to
    published version, which must be at least the previously served version.
 
 The protected workflow moves traffic through 5%, 50% and 100%, checking
-health and renderer ownership. Confirm the promoted UUID and commit in
-`/up`, retain the smoke result and watch health and errors for at least
+health and renderer ownership. The candidate's smoke checker requires Kit
+readiness on `/up` for Ember-enabled profiles and Hono readiness for all-off
+profiles. Confirm the promoted UUID and commit in `/up`, retain the smoke
+result and watch health and errors for at least
 30 minutes. In admin mode the protected live probe also confirms anonymous
 operator requests are refused. The operator panel uses the separate
 [bearer admission and secret procedure](operator-overrides.md#admission-and-custody).
@@ -175,8 +177,9 @@ For Ember or all-off Kit, set
 `version_id` to the paired Hono UUID. For admin, set it to the recorded
 admin-off Ember UUID. For Auth, set it to the recorded Admin-on, Auth-off
 Kit UUID and verify it with `SMOKE_EXPECT_CUTOVER_RENDERER=auth-undo` and
-`--expected-version-id` using the approved smoke checker. Verify the restored
-UUID and commit, database readiness, and fallback renderer ownership. The
+`--expected-version-id` using the approved smoke checker from the restored
+version's source. Verify the restored UUID and commit, database readiness,
+and fallback renderer ownership. The
 Auth undo returns Auth to Hono while keeping Ember pages and Admin on Kit.
 For an Auth refresh rollback, set `version_id` to the recorded Auth-on Kit
 UUID. Verify it with `SMOKE_EXPECT_CUTOVER_RENDERER=auth`, confirm the privacy
