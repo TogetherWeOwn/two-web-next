@@ -1592,8 +1592,13 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     assert.match(direct.text, /Give the event a title\./);
     assert.equal(invalid.headers.get("content-type"), direct.headers.get("content-type"));
 
-    const directKit = await visit(kit, "/admin/events?/unsupported", 422, {
+    // Keep these probes on one fixture client so they don't spend the later edit's budget.
+    const createProbe = {
       ...form,
+      headers: { ...form.headers, "cf-connecting-ip": "192.0.2.186" },
+    };
+    const directKit = await visit(kit, "/admin/events?/unsupported", 422, {
+      ...createProbe,
       body: new URLSearchParams({ description: "Keep this direct fixture draft" }),
     });
     assert.match(directKit.text, /Give the event a title\./);
@@ -1603,9 +1608,9 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
 
     for (const target of [kit, hono]) {
       const malformed = await visit(target, "/admin/events", 400, {
-        ...form,
+        ...createProbe,
         owned: target === kit,
-        headers: { ...form.headers, "content-type": "multipart/form-data; boundary=broken" },
+        headers: { ...createProbe.headers, "content-type": "multipart/form-data; boundary=broken" },
         body: '--broken\r\nContent-Disposition: form-data; name="title"\r\n\r\nunfinished',
       });
       assert.equal(malformed.headers.get("location"), null);
