@@ -365,6 +365,7 @@ export const ALERT_ROUTES = new Set([
   "/about.md",
   "/admin",
   "/admin/activity-log",
+  "/admin/affiliate-programs/:store",
   "/admin/events",
   "/admin/events/:key",
   "/admin/events/new",

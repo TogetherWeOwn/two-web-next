@@ -32,6 +32,12 @@
 // the guard flushes before releasing buffered HTML (M5). Writes leave the
 // audit trail in the store (M7) and dispatch write-back where due (M3).
 
+import { eq, sql } from "drizzle-orm";
+import { createMiddleware } from "hono/factory";
+import type { Db } from "../db";
+import { storeAffiliateConfigs as stores } from "../db/catalog-schema";
+import { DEAL_STORES, type DealStore } from "../games/deal-prices";
+import { jsonRefusal } from "../json-refusal";
 import { WRITE_THROTTLE_PER_MINUTE, throttle } from "../throttle";
 import { requestBodyLimit } from "../body-limit";
 import { Hono } from "hono";
@@ -50,6 +56,7 @@ import {
 } from "./source-evidence";
 import { opsOverridesHandler, opsOverridesMethodRefused } from "./ops-overrides";
 import { dbFor, type EnvWithAdminDb } from "./db";
+import { audit, boundModeratorWrite, dirty } from "./store-shared";
 import { bufferedMemberHtml, bufferedMemberText } from "../member-reads";
 import { badRequest, prefersHtmlError, varyAccept } from "../errors";
 import { EVENT_PAGE_SIZE, parseEventListQuery } from "./event-list";
@@ -391,6 +398,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
   );
   admin.use("/queue/*", queuePreviewAdmission);
   admin.use("/*", admit);
+  mountDealProgramRoutes(admin);
   admin.get("/queue/failed/:id/preview", queuePreviewHandler);
   admin.post(QUEUE_REDISPATCH_PATH, ...queueRedispatchAction);
 
@@ -1077,6 +1085,107 @@ async function featuredValues(row: FeaturedEditRow): Promise<Record<string, unkn
     starts_at: row.startsAtText ?? "",
     ends_at: row.endsAtText ?? "",
   };
+}
+
+const utmParameters = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"];
+
+const validAffiliateTag = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
+
+const validUtmValue = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9._ -]{1,100}$/.test(value);
+
+type Program = typeof stores.$inferSelect;
+type Patch = Partial<Pick<Program, "enabled" | "affiliateTag" | "utmTemplate">>;
+type ProgramVars = Vars & {
+  Variables: { affiliatePatch: { store: DealStore; patch: Patch } };
+};
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function parsePatch(input: unknown): Patch | null {
+  if (!isObject(input)) return null;
+  const patch: Patch = {};
+  for (const [key, value] of Object.entries(input)) {
+    if (key === "enabled" && typeof value === "boolean") patch.enabled = value;
+    else if (key === "affiliate_tag" && (value === null || validAffiliateTag(value)))
+      patch.affiliateTag = value;
+    else if (key === "utm_template" && value === null) patch.utmTemplate = null;
+    else if (key === "utm_template" && isObject(value)) {
+      const utm: Record<string, string> = {};
+      for (const [parameter, content] of Object.entries(value)) {
+        if (!utmParameters.includes(parameter) || !validUtmValue(content)) return null;
+        utm[parameter] = content;
+      }
+      patch.utmTemplate = utm;
+    } else return null;
+  }
+  return Object.keys(patch).length ? patch : null;
+}
+
+const admitAffiliatePatch = createMiddleware<ProgramVars>(async (c, next) => {
+  const store = DEAL_STORES.find((key) => key === c.req.param("store"));
+  if (!store) return jsonRefusal(c, "not_found", 404);
+  if (c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
+    return jsonRefusal(c, "unsupported_media_type", 415);
+  const patch = parsePatch(await c.req.json<unknown>().catch(() => null));
+  if (!patch) return jsonRefusal(c, "invalid", 400);
+  c.set("affiliatePatch", { store, patch });
+  await next();
+});
+
+function updateProgram(db: Db, store: DealStore, patch: Patch, actorId: string) {
+  return db.transaction(async (tx) => {
+    await boundModeratorWrite(tx);
+    const [before] = await tx.select().from(stores).where(eq(stores.storeKey, store)).for("update");
+    if (!before) return null;
+    const changes = dirty(before, patch);
+    if (
+      before.utmTemplate &&
+      patch.utmTemplate &&
+      Object.keys(before.utmTemplate).length === Object.keys(patch.utmTemplate).length &&
+      Object.entries(before.utmTemplate).every(([key, value]) => patch.utmTemplate?.[key] === value)
+    )
+      delete changes.utmTemplate;
+    if (!Object.keys(changes).length) return before;
+    const [updated] = await tx
+      .update(stores)
+      .set({ ...patch, updatedAt: sql`clock_timestamp()` })
+      .where(eq(stores.storeKey, store))
+      .returning();
+    if (!updated) throw new Error("Affiliate program update lost its locked row");
+    if (changes.affiliateTag) {
+      changes.affiliateTag = {
+        before: before.affiliateTag !== null,
+        after: updated.affiliateTag !== null,
+      };
+    }
+    await audit(tx, {
+      subjectType: "StoreAffiliateConfig",
+      subjectId: store,
+      causerId: actorId,
+      description: "admin.affiliate-programs.update",
+      properties: changes,
+    });
+    return updated;
+  });
+}
+
+function mountDealProgramRoutes(admin: Hono<Vars>) {
+  admin.patch(
+    "/affiliate-programs/:store",
+    requestBodyLimit("action"),
+    admitAffiliatePatch,
+    throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
+    async (c) => {
+      const db = await dbFor(c);
+      if (!db) return c.json({ error: "unavailable" }, 503);
+      const { store, patch } = c.get("affiliatePatch");
+      const program = await updateProgram(db, store, patch, c.get("adminActor").id);
+      return program ? c.json({ program }) : jsonRefusal(c, "not_found", 404);
+    },
+  );
 }
 
 export { SESSION_GUEST_REDIRECT };

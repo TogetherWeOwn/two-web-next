@@ -1,6 +1,9 @@
+// route-inventory: PATCH /admin/affiliate-programs/:store
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
 import { drainIgdbQueue } from "../src/games/igdb-queue";
 import { recordStorePrices } from "../src/games/deal-prices";
+import app from "../src/index";
+import { createMemorySessionStore } from "../src/sessions";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pgReconciliationReads } from "../src/admin/reconciliation-reads";
@@ -16,7 +19,7 @@ import type { BotClient, BotFailure, EventStore } from "../src/jobs/types";
 import { cachedGame } from "./fixtures/igdb";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 import { registerJobsServerTimeoutsAcceptance } from "./helpers/jobs-server-timeouts-acceptance";
-import { env } from "./helpers/member-data";
+import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 
 // Real Postgres, guarded before driver construction: agent-testdb or the CI
 // service only. Each fixture migrates and drops only its disposable schema.
@@ -121,6 +124,80 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`select h.price_minor from game_price_history h join game_deals d on h.deal_id = d.id
         where d.igdb_id = 9000005 order by h.observed_at`,
     ).toEqual([{ price_minor: 300 }, { price_minor: 500 }]);
+  });
+
+  it("lets only moderators configure affiliate programs and audits committed settings", async () => {
+    const sessions = createMemorySessionStore();
+    const moderator = await cookieFor(sessions, MODERATOR);
+    const member = await cookieFor(sessions, MEMBER);
+    const throttleStore = vi.fn(async () => null);
+    const bindings = {
+      ...env,
+      ADMIN_DB: fixture!.db,
+      SESSION_STORE: sessions,
+      THROTTLE_STORE: throttleStore,
+    };
+    const update = (
+      body: unknown,
+      options: {
+        cookie?: string;
+        origin?: string;
+        store?: string;
+        contentType?: string;
+      } = {},
+    ) =>
+      app.request(
+        `${env.APP_URL}/admin/affiliate-programs/${options.store ?? "2game"}`,
+        {
+          method: "PATCH",
+          headers: {
+            cookie: options.cookie ?? moderator,
+            origin: options.origin ?? env.APP_URL,
+            "content-type": options.contentType ?? "application/json",
+          },
+          body: JSON.stringify(body),
+        },
+        bindings,
+      );
+    const patch = {
+      enabled: true,
+      affiliate_tag: "affiliate-test",
+      utm_template: { utm_source: "two", utm_medium: "deals" },
+    };
+    expect((await update(patch, { cookie: member })).status).toBe(403);
+    expect((await update(patch, { origin: "https://other.example.test" })).status).toBe(403);
+    expect((await update(patch, { store: "unknown" })).status).toBe(404);
+    expect((await update(patch, { contentType: "text/plain" })).status).toBe(415);
+    expect((await update({ utm_template: { redirect: "elsewhere" } })).status).toBe(400);
+    expect(throttleStore).not.toHaveBeenCalled();
+    const updated = await update(patch);
+    expect(updated.status).toBe(200);
+    expect(throttleStore).toHaveBeenCalledOnce();
+    expect(updated.headers.get("cache-control")).toContain("no-store");
+    expect(await updated.json()).toMatchObject({
+      program: {
+        storeKey: "2game",
+        enabled: true,
+        affiliateTag: patch.affiliate_tag,
+        utmTemplate: patch.utm_template,
+      },
+    });
+    expect(
+      (await update({ utm_template: { utm_medium: "deals", utm_source: "two" } })).status,
+    ).toBe(200);
+    expect(
+      await sql`select causer_id, properties from activity_log
+        where description = 'admin.affiliate-programs.update' and subject_id = '2game'`,
+    ).toEqual([
+      {
+        causer_id: MODERATOR.userId,
+        properties: {
+          enabled: { before: false, after: true },
+          affiliateTag: { before: false, after: true },
+          utmTemplate: { before: null, after: { utm_source: "two", utm_medium: "deals" } },
+        },
+      },
+    ]);
   });
 
   it("batches verified games with durable pacing and rate-limit backoff", async () => {
