@@ -57,8 +57,10 @@ test("inert Kit production config mirrors the production web Worker without depl
 
 test("inert Kit production vars allow only reviewed public values and disabled route flags", () => {
   const { vars } = readConfig("../wrangler.jsonc").env.production;
+  assert.equal(vars.STEAM_LINKING_ENABLED, "false");
   const publicKeys = [
     "APP_URL",
+    "STEAM_LINKING_ENABLED",
     "FEATURED_IMAGE_HOSTS",
     "DISCORD_CLIENT_ID",
     "DISCORD_GUILD_ID",

@@ -13,6 +13,10 @@ on:
         description: Verify the approved production ledger end without applying migrations
         type: boolean
         default: false
+      apply_bot_v1:
+        description: Install and verify the Steam bot contract on staging
+        type: boolean
+        default: false
   # deploy.yml does not call this workflow: it applies the staging web
   # migrations itself, in the exact-SHA deploy job, with the same
   # ci/db-migrate.mjs. This stays the hand-dispatch path (staging recovery)
@@ -171,6 +175,10 @@ jobs:
       - name: Post-check zero pending web migrations
         if: ${{ inputs.target == 'staging' }}
         run: node ci/db-migrate.mjs verify
+        env: *migration-env
+      - name: Install and verify the staging Steam bot contract
+        if: ${{ inputs.target == 'staging' && inputs.apply_bot_v1 && !inputs.readback_only }}
+        run: node ci/apply-bot-v1-staging.mjs
         env: *migration-env
       - name: Read back the approved production range (not a release gate)
         if: ${{ inputs.target == 'production' }}

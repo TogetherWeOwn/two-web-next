@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { URL } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
@@ -113,6 +115,129 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(await store.start(other, "abandoned")).toBe(true);
       await db.delete(users).where(eq(users.id, other));
       expect(await db.select().from(memberSteamLinkRequests)).toEqual([]);
+    });
+
+    it("rolls back a Steam claim when the shared quota is full", async () => {
+      const { db, client } = fixture;
+      const owner = MEMBER.userId;
+      const store = steamStore(db);
+      await db.insert(memberSteamLinks).values({
+        memberId: owner,
+        steamId64: "76561197960265729",
+        syncOptIn: true,
+      });
+      await client`insert into steam_api_budget (hour, calls)
+        values (floor(extract(epoch from statement_timestamp()) / 3600)::integer, 3600)
+        on conflict (id) do update set hour = excluded.hour, calls = excluded.calls`;
+      expect(await store.startSync(owner, crypto.randomUUID())).toBeNull();
+      expect(await store.claimSync(owner, crypto.randomUUID(), true)).toEqual({
+        kind: "rate-limited",
+      });
+      expect(await store.dueForSync(100)).toEqual([{ memberId: owner }]);
+      await client`delete from steam_api_budget`;
+    });
+
+    it("installs bot_v1 twice and exposes only consented live rows to a read-only reader", async () => {
+      const { db, client, schemaName } = fixture;
+      const contract = `${schemaName}_bot`;
+      const reader = `${schemaName}_reader`;
+      const apply = readFileSync(new URL("../sql/bot_v1.sql", import.meta.url), "utf8")
+        .replaceAll(/\bpublic\b/g, schemaName)
+        .replaceAll(/\bbot_v1\b/g, contract)
+        .replace(`SELECT '${contract}'::text`, "SELECT 'bot_v1'::text")
+        .replaceAll(/\btwo_bot_reader\b/g, reader);
+      const readAsBot = (query: string) =>
+        client.begin(async (tx) => {
+          await tx`set local role ${tx(reader)}`;
+          return tx.unsafe(query);
+        });
+      const links = () => readAsBot(`select * from ${contract}.member_steam_link`);
+      const games = () => readAsBot(`select * from ${contract}.member_steam_games`);
+      const meta = () => readAsBot(`select * from ${contract}.contract_meta`);
+      const owner = MEMBER.userId;
+      const other = SUBJECT.userId;
+      const steamId = "76561197960265729";
+      const playedAt = new Date("2026-11-29T19:00:00Z");
+      await db.insert(memberSteamLinks).values([
+        {
+          memberId: owner,
+          steamId64: steamId,
+          syncOptIn: true,
+          profilePublic: true,
+          lastSyncedAt: playedAt,
+        },
+        { memberId: other, steamId64: "76561197960265730", syncOptIn: false },
+      ]);
+      await db.insert(memberSteamGames).values({
+        memberId: owner,
+        appId: 4_294_967_295,
+        playtimeMinutes: 90,
+        playtime2wMinutes: 8,
+        lastPlayedAt: playedAt,
+      });
+
+      try {
+        await client.unsafe(apply);
+        const [barriers] = await client`select count(*)::int as count from pg_class
+          where relnamespace = ${contract}::regnamespace and relkind = 'v'
+            and reloptions @> array['security_barrier=true']`;
+        expect(barriers?.count).toBe(2);
+        const installed = await meta();
+        expect(installed).toEqual([{ version: "bot_v1", applied_at: expect.any(String) }]);
+        expect(await links()).toEqual([]);
+        expect(await games()).toEqual([]);
+        await client`update ${client(contract)}._contract_state set steam_linking_enabled = true`;
+        await client.unsafe(apply);
+        expect(await meta()).toEqual(installed);
+        expect(await links()).toEqual([
+          {
+            discord_user_id: owner,
+            steam_id64: steamId,
+            linked_at: expect.any(String),
+            profile_public: true,
+            last_synced_at: "2026-11-29 19:00:00+00",
+          },
+        ]);
+        expect(await games()).toEqual([
+          {
+            discord_user_id: owner,
+            app_id: "4294967295",
+            playtime_forever_min: 90,
+            playtime_2w_min: 8,
+            last_played_at: "2026-11-29 19:00:00+00",
+          },
+        ]);
+        for (const query of [
+          `select * from ${schemaName}.users`,
+          `select * from ${schemaName}.member_steam_links`,
+          `select * from ${schemaName}.member_steam_games`,
+          `select * from ${contract}._contract_state`,
+          `update ${contract}.contract_meta set applied_at = now()`,
+          `create table ${contract}.refused (id int)`,
+        ])
+          await expect(readAsBot(query)).rejects.toMatchObject({ code: "42501" });
+
+        await db
+          .insert(profiles)
+          .values({ userId: owner, communityGameSnapshotsOptOut: true })
+          .onConflictDoUpdate({
+            target: profiles.userId,
+            set: { communityGameSnapshotsOptOut: true },
+          });
+        expect(await links()).toEqual([]);
+        expect(await games()).toEqual([]);
+        await db
+          .update(profiles)
+          .set({ communityGameSnapshotsOptOut: false })
+          .where(eq(profiles.userId, owner));
+        expect(await games()).toHaveLength(1);
+        await db.delete(users).where(eq(users.id, owner));
+        expect(await links()).toEqual([]);
+        expect(await games()).toEqual([]);
+      } finally {
+        await client`drop schema if exists ${client(contract)} cascade`;
+        await client`drop role if exists ${client(reader)}`;
+      }
     });
 
     it("serves 200, writes one audit row and one anonymous board-view row", async () => {
