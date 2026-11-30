@@ -9,7 +9,6 @@
 
 import { PRODUCTION_APEX } from "./http/robots";
 import { PUBLIC_ROUTE_SLOTS } from "./seo-slots";
-import { PLANNER_DESCRIPTION, PLANNER_PATH } from "./timezone-planner";
 
 export type SitemapUrl = {
   loc: string;
@@ -55,10 +54,7 @@ export const SITE_DESCRIPTION = "Together We Own: a close-knit adult gaming comm
 
 export const CROSSPLAY_ORIGIN = `https://${PRODUCTION_APEX}`;
 
-export const PLANNER_CANONICAL = canonicalUrl(`https://${PRODUCTION_APEX}`, PLANNER_PATH);
-
 export const PAGE_DESCRIPTIONS = {
-  timezonePlanner: PLANNER_DESCRIPTION,
   about:
     "Together We Own is an 18+ voice-first adult gaming community. No application or interview — turn up in voice and play.",
   faq: "Answers to what newcomers ask about Together We Own: Discord joining, first-week voice nights, trust ranks, events, and profile privacy.",

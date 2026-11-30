@@ -1,6 +1,5 @@
 <script lang="ts">
 import Shell from "#lib/Shell.svelte";
-import { PAGE_DESCRIPTIONS, PLANNER_CANONICAL } from "../../../../../src/seo";
 import { PLANNER_STYLES, PLANNER_TITLE } from "../../../../../src/timezone-planner";
 import type { PageProps } from "./$types";
 
@@ -11,6 +10,6 @@ let { data }: PageProps = $props();
   <link rel="stylesheet" href={PLANNER_STYLES} />
 </svelte:head>
 
-<Shell title={PLANNER_TITLE} description={PAGE_DESCRIPTIONS.timezonePlanner} canonical={PLANNER_CANONICAL} theme="home" hideAccount>
+<Shell title={PLANNER_TITLE} theme="home" hideAccount>
   {@html data.planner}
 </Shell>
