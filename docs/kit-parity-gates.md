@@ -260,7 +260,8 @@ differs before its hook runs (trailing-slash 308, method handling, automatic
 | Moderator admin (`/admin`, `/admin/events*`, `/admin/featured*`, `/admin/activity-log`, `/admin/join-attempts*`) | `routes/admin*.json` | Hono |
 | Bearer and staging-operator admin (`/admin/ops-overrides`, `/admin/queue/*`) | `routes/admin_ops-overrides.json`, `routes/admin_queue_*.json` | Hono |
 | Public API, OpenAPI, MCP and agent ingress (`/api/public/*`, `/openapi.json`, `/mcp`, `/api/agent-events`) | `routes/api_*.json`, `routes/openapi.json.json`, `routes/mcp.json` | Hono |
-| Health, version, CSP sink and alert probe (`/up`, `/version`, `/csp-reports`, `/__probe/alert`) | `routes/up.json`, `routes/version.json`, `routes/csp-reports.json`, `routes/__probe_alert.json` | Hono |
+| Health and version (`/up`, `/version`) | `routes/up.json`, `routes/version.json` | Kit for literal GET and HEAD when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
+| CSP sink and alert probe (`/csp-reports`, `/__probe/alert`) | `routes/csp-reports.json`, `routes/__probe_alert.json` | Hono by default |
 | Wildcard middleware and branded 404 (`/*`, `/admin/*`, `/admin/queue/*`, `/members/*`) | `routes/ALL.json`, `routes/*_ALL.json` | Hono |
 | Static assets (`public/**`) | `static/*.json` | Hono (Workers assets, `run_worker_first`) |
 
