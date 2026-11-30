@@ -234,8 +234,6 @@ jobs:
     name: staging-soak
     # Read executed E2E, active staging allocation and version-tagged analytics.
     needs: preflight
-    # For a code-identical reissue the previous exact staging evidence still
-    # applies. The production gate independently rechecks it.
     if: needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' && !inputs.reissue_version
     runs-on: ubuntu-latest
     timeout-minutes: 5

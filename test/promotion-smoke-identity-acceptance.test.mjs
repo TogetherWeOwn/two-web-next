@@ -194,7 +194,7 @@ async function promotionSmokeStep() {
   );
   const start = workflow.indexOf("- name: Verify public routes on the promoted version");
   assert.notEqual(start, -1, "promotion smoke step not found");
-  const step = workflow.slice(start);
+  const step = workflow.slice(start, workflow.indexOf("\n      - name:", start + 1));
   const runAt = step.indexOf("run: |");
   assert.notEqual(runAt, -1, "promotion smoke run block not found");
   const lines = step
@@ -223,12 +223,12 @@ test("promotion workflow passes the promoted version to the smoke verifier insid
   // variable, never through expression interpolation in the run block.
   assert.match(
     step,
-    /PROMOTED_VERSION_ID: \$\{\{ steps\.gradual\.outputs\.promoted-version-id \}\}/,
+    /PROMOTED_VERSION_ID: \$\{\{ steps\.reissue\.outputs\.version_id \|\| steps\.gradual\.outputs\.promoted-version-id \}\}/,
     step,
   );
   assert.match(
     step,
-    /PREV_VERSION: \$\{\{ steps\.gradual\.outputs\.rollback-version-id \}\}/,
+    /PREV_VERSION: \$\{\{ inputs\.reissue_version \|\| steps\.gradual\.outputs\.rollback-version-id \}\}/,
     step,
   );
   assert.doesNotMatch(script, /\$\{\{/, script);

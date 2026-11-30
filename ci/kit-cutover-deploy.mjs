@@ -190,6 +190,7 @@ const assertStillServing = (expected) =>
   );
 
 async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates) {
+  const env = process.env;
   const previous = productionVersion(pin.reissue);
   let secrets;
   try {
@@ -207,7 +208,7 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
     "Invalid production Worker secret file",
   );
   const names = Object.keys(secrets);
-  if (process.env.PROVISION_SECRETS === "true") assert.ok(names.length, "Missing secret updates");
+  if (env.PROVISION_SECRETS === "true") assert.ok(names.length, "Missing secret updates");
   const currentBindings = versionBindings(previous);
   assert.ok(
     names.every((name) => (currentBindings.get(name)?.type ?? "secret_text") === "secret_text"),
@@ -219,26 +220,14 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
     if (secretsFile)
       await writeFile(secretsFile, JSON.stringify(secrets), { mode: 0o600, flag: "wx" });
     assertStillServing(pin.reissue);
-    // Wrangler lists the most recent versions in ascending creation order.
-    assert.equal(
-      metadata("versions", "list").at(-1)?.id,
-      pin.reissue,
-      "Latest secret source is not serving",
-    );
-    return await uploadCutover(
-      dir,
-      profile,
-      pin,
-      inputs,
-      process.env,
-      uploadVersion,
-      (id) => {
-        const version = productionVersion(id);
-        verifyEquivalentVersion(previous, version, { addedSecrets: names });
-        return version;
-      },
-      secretsFile,
-    );
+    const latest = metadata("versions", "list").at(-1); // Ascending creation order.
+    assert.equal(latest?.id, pin.reissue, "Latest secret source is not serving");
+    const view = (id) => {
+      const version = productionVersion(id);
+      verifyEquivalentVersion(previous, version, { addedSecrets: names });
+      return version;
+    };
+    return await uploadCutover(dir, profile, pin, inputs, env, uploadVersion, view, secretsFile);
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
@@ -289,8 +278,6 @@ async function main() {
     });
     assertStillServing(pin.reissue);
     await appendFile(process.env.GITHUB_OUTPUT, `version_id=${version}\n`);
-    // An uploaded, byte-equivalent version can be assigned 100% without a
-    // split. The ordinary smoke, watch and rollback jobs still apply.
     const allocation = `${version}@100%`;
     wrangler("hono", ["versions", "deploy", allocation, "--name", productionWorker, "--yes"]);
     return;
