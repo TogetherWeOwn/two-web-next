@@ -157,11 +157,8 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   // Moderator featured edit form: member data, so the Kit branch renders
   // inside the member-read boundary with this declaration and the bridged
   // viewer. Same declaration as the Hono handler (admin.featured.edit,
-  // src/admin/routes.tsx). Only this GET migrates: POST /admin/featured/:id
-  // and POST /admin/featured/:id/delete stay Hono-owned, so the edit form,
-  // the 422 re-render with preserved values, the 303s and the delete action
-  // keep one authority until a later write slice lands. Off until the
-  // enablement review.
+  // src/admin/routes.tsx). The edit form POST and the separate delete POST
+  // follow the same Admin ownership gate and use shared controllers.
   {
     method: "GET",
     path: "/admin/featured/:id",
@@ -1185,13 +1182,7 @@ async function dispatchOwnedRequest(
       ))
   ) {
     const featuredLegacy = familyRouteFor(event, ROUTE_MANIFEST, [
-      {
-        flag:
-          !queuePreview && fixtureRequest(event.request, deps.appUrl)
-            ? admin.env.KIT_PARITY_FIXTURE_ADMIN_FEATURED_REDIRECTS
-            : undefined,
-        routes: KIT_ADMIN_FEATURED_LEGACY_ROUTES,
-      },
+      { flag: admin.env.KIT_ROUTE_ADMIN, routes: KIT_ADMIN_FEATURED_LEGACY_ROUTES },
     ]);
     if (featuredLegacy) {
       const started = performance.now();

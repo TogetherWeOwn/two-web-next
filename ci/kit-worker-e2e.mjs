@@ -1114,26 +1114,16 @@ export default {
     });
     await runAdminRsvpControls();
 
-    const featuredLegacy = await startWorker("kit-featured-legacy", worker, assets, secret, {
+    const featuredAdmin = await startKit("kit-admin-featured-bookmarks", {
       KIT_ROUTE_ADMIN: "true",
-      KIT_PARITY_FIXTURE_ADMIN_FEATURED_REDIRECTS: "true",
     });
-    await listen(featuredLegacy.child, featuredLegacy.origin, () => featuredLegacy.log);
-    const featuredRollback = await startWorker(
-      "kit-featured-legacy-rollback",
-      worker,
-      assets,
-      secret,
-      { KIT_PARITY_FIXTURE_ADMIN_FEATURED_REDIRECTS: "true" },
-    );
-    await listen(featuredRollback.child, featuredRollback.origin, () => featuredRollback.log);
     await assertFeaturedLegacyRedirects({
-      on: featuredLegacy,
-      off: admin,
-      rollback: featuredRollback,
+      on: featuredAdmin,
+      off: kitWithSession,
       hono: honoWithSession,
       databaseUrl,
     });
+    await stopCompletedWorkers(workers, [featuredAdmin]);
 
     async function observeDataRedirect(worker, path) {
       const response = await fetch(`${worker.origin}${path}`, { redirect: "manual" });

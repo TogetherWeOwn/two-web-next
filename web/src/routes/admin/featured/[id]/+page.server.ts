@@ -19,11 +19,9 @@ import type { PageServerLoad } from "./$types";
 // database or classified outage 503); an uncaught load rejection would render
 // SvelteKit's 500 error page instead.
 //
-// POST /admin/featured/:id and POST /admin/featured/:id/delete stay
-// Hono-owned: the manifest lists only this GET, so both ported forms keep
-// submitting to the unchanged Hono controllers (parseFeaturedForm +
-// updateFeatured/deleteFeatured, 422 re-render / 303 redirect) during mixed
-// mode.
+// The edit and delete forms follow the same Admin ownership gate as the GET.
+// The edit uses the shared form controller, and delete uses the separate
+// catch-all action endpoint. Both retain their Hono fallback in mixed mode.
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, params, setHeaders }) => {
