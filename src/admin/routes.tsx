@@ -64,7 +64,9 @@ import {
   bufferedMemberText,
   nonSensitiveRead,
 } from "../member-reads";
-import { badRequest, prefersHtmlError, varyAccept } from "../errors";
+import { badRequest } from "../errors";
+import { errorPage, writeUnavailable } from "./error-pages";
+import { submitFeaturedAction } from "./featured-actions";
 import { EVENT_PAGE_SIZE, parseEventListQuery } from "./event-list";
 import { eventEditUrl } from "./event-edit-url";
 import { eventKeyAllowed } from "../events/keys";
@@ -91,7 +93,6 @@ import {
   type FeaturedEditRow,
   createEvent,
   createFeatured,
-  deleteFeatured,
   duplicateEvent,
   getEvent,
   getFeatured,
@@ -100,7 +101,6 @@ import {
   NotFoundError,
   setRsvpOpen,
   transitionEvent,
-  unpublishFeatured,
   updateEvent,
   updateFeatured,
 } from "./store";
@@ -132,14 +132,12 @@ import {
 import {
   ActivityLogPage,
   AdminDashboard,
-  ErrorPage,
   EventFormPage,
   EventsPage,
   FeaturedFormPage,
   FeaturedPage,
   JoinAttemptPage,
   JoinAttemptsPage,
-  type RecoveryLink,
 } from "./pages";
 
 type Vars = QueuePreviewVars;
@@ -174,35 +172,12 @@ async function dbOr503(c: Context<Vars>) {
   return db;
 }
 
-function errorPage(
-  c: Context<Vars>,
-  // hono's text/html helpers only accept literal status codes.
-  status: 404 | 422 | 503,
-  heading: string,
-  detail?: string,
-  recovery?: RecoveryLink[],
-) {
-  c.status(status);
-  return bufferedMemberHtml(
-    c,
-    <ErrorPage heading={heading} detail={detail} recovery={recovery} />,
-    status,
-  );
-}
-
 function adminUnavailable(c: Context<Vars>) {
   return bufferedMemberText(c, "Admin temporarily unavailable", 503);
 }
 
 function eventNotFound(c: Context<Vars>) {
   return errorPage(c, 404, "Event not found");
-}
-
-function writeUnavailable(c: Context<Vars>) {
-  c.header("cache-control", "no-store, private");
-  varyAccept(c);
-  if (prefersHtmlError(c)) return errorPage(c, 503, "Admin temporarily unavailable");
-  return c.text("Admin temporarily unavailable", 503);
 }
 
 /** Validation errors re-render the form (422). */
@@ -973,19 +948,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     // Cap first: refuse an oversized body before spending admin-write throttle.
     requestBodyLimit("action"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    async (c) => {
-      const id = parseRecordId(c.req.param("id"));
-      if (id === null) return featuredNotFound(c);
-      const db = await dbOr503(c);
-      if (!db) return writeUnavailable(c);
-      try {
-        await unpublishFeatured(db, c.get("adminActor"), id);
-        return c.redirect("/admin/featured", 303);
-      } catch (err) {
-        if (err instanceof NotFoundError) return featuredNotFound(c);
-        throw err;
-      }
-    },
+    (c) => submitFeaturedAction(c, c.req.param("id"), "unpublish"),
   );
 
   admin.post(
@@ -993,19 +956,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     // Cap first: refuse an oversized body before spending admin-write throttle.
     requestBodyLimit("action"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    async (c) => {
-      const id = parseRecordId(c.req.param("id"));
-      if (id === null) return featuredNotFound(c);
-      const db = await dbOr503(c);
-      if (!db) return writeUnavailable(c);
-      try {
-        await deleteFeatured(db, c.get("adminActor"), id);
-        return c.redirect("/admin/featured", 303);
-      } catch (err) {
-        if (err instanceof NotFoundError) return featuredNotFound(c);
-        throw err;
-      }
-    },
+    (c) => submitFeaturedAction(c, c.req.param("id"), "delete"),
   );
 
   return admin;

@@ -61,9 +61,11 @@ import {
   KIT_ADMIN_OPS_ROUTES,
   KIT_QUEUE_PREVIEW_ID,
   KIT_QUEUE_PREVIEW_ROUTE,
+  kitFeaturedAction,
   privateAdminResponse,
   usesKitDefaultAction,
 } from "./admin/kit-serving";
+import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { fetchKitAdminForm } from "./admin/kit-form-fetch";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
@@ -1347,7 +1349,10 @@ async function dispatchKitAdminRequest(
     return privateAdminResponse(request, result);
   }
 
-  const submit = () => fetchKitAdminForm(request, env, admission.actor, requestId);
+  const submit = () =>
+    kitFeaturedAction(formPath)
+      ? fetchKitFeaturedAction(request, env, admission.actor, requestId)
+      : fetchKitAdminForm(request, env, admission.actor, requestId);
   if (legacyCreate || !usesKitDefaultAction(request)) return finish(await submit());
   let outcome: Promise<Response> | undefined;
   Object.assign(event.locals as object, {

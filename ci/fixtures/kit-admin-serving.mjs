@@ -296,7 +296,12 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
         assert.ok(!refreshed.text.includes(before.row.title), "commit retires the cached slot");
         assert.ok(refreshed.text.includes(witness), "the cache refresh reads the other slot");
       }
-      const repeated = await visit(target, path, 303, { ...form, owned });
+      const repeated = await visit(target, path, 303, {
+        ...form,
+        owned,
+        headers: { ...form.headers, "content-type": "application/json" },
+        body: "{}",
+      });
       assert.equal(repeated.headers.get("location"), listPath);
       assert.deepEqual(
         await snapshot(id),
@@ -334,7 +339,7 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
     }
   }
   console.log(
-    "PASS installed Worker featured unpublish ownership, cap, bounded write, audit, cache retirement, replay, and Hono fallback",
+    "PASS installed Worker featured unpublish form and direct submissions, cap, bounded write, audit, cache retirement, replay, and Hono fallback",
   );
 }
 

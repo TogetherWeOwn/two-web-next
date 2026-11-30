@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
+import { fetchKitAdminForm } from "../src/admin/kit-form-fetch";
 import { STAGING_APP_URL } from "../src/qa";
-import { dispatchHookRequest } from "../src/route-ownership";
+import { type HookDispatchDeps, dispatchHookRequest } from "../src/route-ownership";
 import { env as baseEnv, MODERATOR } from "./helpers/member-data";
 
 const loopback = "http://127.0.0.1:8787";
@@ -87,4 +88,60 @@ it.each([
     expect(honoFetch).toHaveBeenCalledExactlyOnceWith(request);
     expect(sessionFor).not.toHaveBeenCalled();
   }
+});
+
+it.each(["delete", "unpublish"])("keeps both Kit submission paths for %s", async (action) => {
+  const env = { ...baseEnv, APP_URL: loopback, KIT_ROUTE_ADMIN: "true" };
+  const url = `${loopback}/admin/featured/42/${action}`;
+  const requestId = "0123456789abcdef";
+  const actor = { id: MODERATOR.userId, username: MODERATOR.username };
+  const form = (body: BodyInit, query = "") =>
+    new Request(url + query, {
+      method: "POST",
+      headers: { origin: loopback, accept: "text/html", "cf-ray": requestId },
+      body,
+    });
+  const retired = await fetchKitAdminForm(form(new URLSearchParams()), env, actor, requestId);
+  expect(retired.status).toBe(404);
+
+  const completeForm = vi.fn(() => {
+    throw new Error("Kit action completed");
+  });
+  const resolve = vi.fn<HookDispatchDeps["resolve"]>(async ({ locals }) => {
+    const { runAdminForm } = locals as { runAdminForm: () => Promise<never> };
+    await expect(runAdminForm()).rejects.toThrow("Kit action completed");
+    return new Response(null, { status: 303 });
+  });
+  const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
+  const deps = {
+    appUrl: loopback,
+    admin: { env, completeForm },
+    honoFetch,
+    resolve,
+    sessionFor: async () => ({
+      status: "authenticated" as const,
+      session: { ...MODERATOR, avatar: null },
+      returnTo: null,
+      joinResult: null,
+      expiredWrite: null,
+    }),
+  };
+  for (const request of [
+    form(new URLSearchParams()),
+    form(new Blob(["{}"], { type: "application/json" })),
+    form(new URLSearchParams(), "?/unsupported"),
+  ]) {
+    const response = await dispatchHookRequest(
+      { request, url: new URL(request.url), route: { id: actionRoute }, locals: {} },
+      deps,
+    );
+    expect(response.status).toBe(503);
+    expect(response.headers.get("x-two-renderer")).toBe("kit");
+    expect(response.headers.get("x-request-id")).toBe(requestId);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(await response.text()).toContain("Admin temporarily unavailable");
+  }
+  expect(resolve).toHaveBeenCalledOnce();
+  expect(completeForm).toHaveBeenCalledOnce();
+  expect(honoFetch).not.toHaveBeenCalled();
 });

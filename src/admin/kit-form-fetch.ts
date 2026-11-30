@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
 import { type Actor, adminGuard } from "./guard";
-import { adminFormPath, isKitAdminRsvpForm } from "./kit-serving";
+import { adminFormPath, isKitAdminRsvpForm, kitFeaturedAction } from "./kit-serving";
 import type { QueuePreviewVars } from "./queue-preview";
 import { buildAdminApp } from "./routes";
 
@@ -37,7 +37,12 @@ export async function fetchKitAdminForm(
   requestId: string,
 ) {
   const path = adminFormPath(new URL(request.url).pathname);
-  if (request.method !== "POST" || !path || (actor === null) !== isKitAdminRsvpForm(path)) {
+  if (
+    request.method !== "POST" ||
+    !path ||
+    kitFeaturedAction(path) ||
+    (actor === null) !== isKitAdminRsvpForm(path)
+  ) {
     return new Response(null, { status: 404 });
   }
   // These private bindings carry either the dispatcher's admitted actor or
