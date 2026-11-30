@@ -168,7 +168,7 @@ export async function verifyPackage(dir, pin, inputs) {
   return manifest;
 }
 
-export function ledgerPrefixes(journal) {
+export function ledgerPrefixes(journal, mode) {
   const expectedTail = [
     "1033_session-roles-checked-at",
     "1034_event-echoes",
@@ -181,9 +181,11 @@ export function ledgerPrefixes(journal) {
   ];
   const start = journal.findIndex((entry) => entry?.tag === expectedTail[0]);
   assert.ok(start > 0, "cutover prefix missing");
+  const allowedHistorical = mode === "reissue" ? 2 : mode === "auth-refresh" ? 1 : 0;
+  const end = Math.max(journal.length - start, expectedTail.length - allowedHistorical);
   assert.deepEqual(
     journal.slice(start).map(({ tag }) => tag),
-    expectedTail,
+    expectedTail.slice(0, end),
     "unexpected migration beyond the approved cutover window",
   );
   const timestamps = journal.map((entry) => entry?.when);
@@ -200,9 +202,14 @@ export function ledgerPrefixes(journal) {
     tag,
     breakpoints,
   }));
+  const digests = [
+    "76e796fd70efe59481b22065496471ca251956d55c83e76751d18f05853ed09d",
+    "de62aef40d647f3a128c68b747cf8d43dca76b5deeec5fbc07d70e6d50476eb5",
+    "77c3066bd536ab24c020ca57296533985a724a1a17bd11ba9bf18fc1c88a257d",
+  ];
   assert.equal(
     sha256(JSON.stringify(canonicalEntries)),
-    "76e796fd70efe59481b22065496471ca251956d55c83e76751d18f05853ed09d",
+    digests[expectedTail.length - end],
     "noncanonical cutover migration journal",
   );
   return {

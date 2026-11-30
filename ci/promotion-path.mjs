@@ -7,7 +7,7 @@ const directPaths = new Set(
   `ci/promotion-path.mjs ci/promotion-path-local.mjs
    ci/resolve-promotion-sha.mjs ci/production-deploy-gate.mjs ci/rollback-target.mjs ci/drill-scripts-ref.mjs
    ci/post-deploy-watch.mjs ci/check-production-secrets.mjs
-   ci/operator-constants.mjs ci/wrangler-config.mjs ci/worker-bundle-evidence.mjs
+   ci/operator-constants.mjs ci/wrangler-config.mjs ci/worker-bundle-evidence.mjs ci/worker-version-equivalence.mjs
    ci/staging-deploy-gate.mjs ci/staging-forward.mjs ci/staging-provenance.mjs ci/staging-soak-receipt.mjs ci/check-staging-journeys.mjs ci/web-standards.mjs
    ci/github-metadata-json.mjs
    ci/lighthouse-origin-lib.cjs ci/lighthouserc.cjs ci/quality-budget.json ci/lighthouse-samples.cjs ci/lighthouse-serving-values.cjs ci/lighthouse-preserve-mobile.sh

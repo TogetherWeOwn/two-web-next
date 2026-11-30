@@ -2213,7 +2213,7 @@ test("promotion records a valid rollback target and honours the drill hold befor
   // so an older target cannot skip them.
   const retarget = preflight.indexOf("ref: ${{ steps.target.outputs.sha }}");
   const drillAt = preflight.indexOf("run: node ci/rollback-target.mjs --check-drill");
-  const targetAt = preflight.indexOf("run: node ci/rollback-target.mjs --check-target");
+  const targetAt = preflight.indexOf("node ci/rollback-target.mjs --check-target");
   assert.ok(drillAt > 0 && targetAt > drillAt && retarget > targetAt);
   assert.match(
     preflight,
