@@ -76,7 +76,6 @@ const admitCapture: Handle = ({ event, resolve }) => {
 
 const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
   let honoOwned = false;
-  const steamOrigin = steamLinkingOrigin(env);
   const response = await dispatchHookRequest(event, {
     appUrl: env.APP_URL,
     catalog: { games: env.IGDB_GAMES_ENABLED, deals: env.DEALS_HUB_ENABLED },
@@ -103,7 +102,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         crossOriginRefusal: authOriginRefusal,
       },
       {
-        flag: steamOrigin ? "true" : undefined,
+        flag: steamLinkingOrigin(env) ? "true" : undefined,
         routes: KIT_STEAM_ROUTES,
       },
       {
