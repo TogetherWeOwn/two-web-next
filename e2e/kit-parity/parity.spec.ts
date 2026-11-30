@@ -15,7 +15,12 @@ import {
   memberBoardStatus,
 } from "../../ci/kit-parity-gates.mjs";
 import { normalizeSection, sectionOf } from "../../ci/kit-section-contract.mjs";
-import { parseRenderedPage, renderedElements, renderedText } from "../../ci/rendered-page.mjs";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../../ci/rendered-page.mjs";
 import { QA_IDENTITIES } from "../../src/qa";
 import { BODY_LIMIT_BYTES } from "../../src/http/body-limit";
 import {
@@ -4486,5 +4491,96 @@ test("crossplay Markdown is available through the Kit origin and Hono serves the
   expect(hono.status()).toBe(200);
   expect(renderedText(parseRenderedPage(await hono.text()))).toContain(
     "No · PS5 + Xbox Series X|S",
+  );
+});
+
+test("Kit SSR timezone planner preserves a shared start and enhances it under CSP", async ({
+  page,
+}) => {
+  const url = `${KIT_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=us-east&at=1799524800`;
+  const response = await page.goto(url);
+  expect(response?.status()).toBe(200);
+  expect(await response?.headerValue("x-two-renderer")).toBe("kit");
+  expect(await response?.headerValue("set-cookie")).toBeNull();
+  expect(await response?.headerValue("content-security-policy")).toContain("script-src 'self'");
+  const document = parseRenderedPage((await response?.text()) ?? "");
+  const canonicals = [...renderedElements(document, { tag: "link" })].filter(
+    (element) => renderedAttribute(element, "rel") === "canonical",
+  );
+  expect(canonicals.map((element) => renderedAttribute(element, "href"))).toEqual([
+    "https://togetherweown.com/tools/timezone-planner",
+  ]);
+  const jsonLd = await page.getByTestId("site-jsonld").textContent();
+  expect(JSON.parse(jsonLd ?? "null")).toMatchObject({ "@type": "WebApplication" });
+  expect(renderedText(document)).toContain("Sat, 3:00 PM EST");
+  await expect(page.getByRole("button", { name: "Copy short time" })).toBeVisible();
+  await page.getByLabel("Player 2").selectOption("uk");
+  await expect(page.getByText("No shared evening on this date.", { exact: false })).toBeVisible();
+  await expect(page).toHaveURL(/region=uk/);
+  for (const [width, height] of [
+    [1280, 800],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await test.info().attach(`kit-review-timezone-planner-${width}`, {
+      body: await page.screenshot({ fullPage: true }),
+      contentType: "image/png",
+    });
+  }
+});
+
+test("Hono planner shares four regions and copies Discord timestamps without a network request", async ({
+  page,
+}) => {
+  await page.addInitScript(`Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async (text) => {
+      if (window.__plannerDenyCopy) throw new Error("Clipboard unavailable");
+      window.__plannerCopy = text;
+    } }
+  })`);
+  const response = await page.goto(
+    `${HONO_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=uk`,
+  );
+  expect(response?.status()).toBe(200);
+  expect(await response?.headerValue("set-cookie")).toBeNull();
+  await expect(page.getByText("No shared evening on this date.", { exact: false })).toBeVisible();
+
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.getByLabel("Player 2").selectOption("us-east");
+  await page.getByLabel("Player 3 (optional)").selectOption("us-west");
+  await page.getByLabel("Player 4 (optional)").selectOption("us-mountain");
+  await expect(page.getByText("Sat, 8:00 PM CST – Sat, 11:00 PM CST")).toBeVisible();
+  await page.getByLabel("Start time").selectOption("1799524800");
+  await expect(page.getByText("Sat, 3:00 PM EST", { exact: true })).toBeVisible();
+  for (const [label, code] of [
+    ["Copy full date and time", "<t:1799524800:F>"],
+    ["Copy relative time", "<t:1799524800:R>"],
+    ["Copy short time", "<t:1799524800:t>"],
+  ]) {
+    await page.getByRole("button", { name: label }).click();
+    await expect.poll(() => page.evaluate("window.__plannerCopy")).toBe(code);
+  }
+  await page.getByRole("button", { name: "Copy squad link" }).click();
+  const share = page.url();
+  await expect.poll(() => page.evaluate("window.__plannerCopy")).toBe(share);
+  expect(new URL(share).searchParams.getAll("region")).toEqual([
+    "us-central",
+    "us-east",
+    "us-west",
+    "us-mountain",
+  ]);
+  await page.evaluate("window.__plannerDenyCopy = true");
+  await page.getByRole("button", { name: "Copy squad link" }).click();
+  await expect(page.getByLabel("Squad link")).toHaveValue(share);
+  await expect(page.getByText("Clipboard unavailable.", { exact: false })).toBeVisible();
+  expect(requests).toEqual([]);
+
+  await page.reload();
+  await expect(page.getByLabel("Player 4 (optional)")).toHaveValue("us-mountain");
+  await expect(page.getByLabel("Start time")).toHaveValue("1799524800");
+  await expect(page.getByRole("link", { name: "Join TWO Discord" })).toHaveAttribute(
+    "href",
+    "/join?source=seo_tool_timezone",
   );
 });

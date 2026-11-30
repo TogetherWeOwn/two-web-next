@@ -6,6 +6,7 @@
 // published keys (crawlableEvents in seo.ts).
 
 import { CROSSPLAY_PATH } from "./crossplay";
+import { PLANNER_PATH } from "./timezone-planner";
 
 export type SitemapSlot = { changefreq: string; priority: string };
 
@@ -18,6 +19,7 @@ export const PUBLIC_ROUTE_SLOTS = {
   "/rules": { changefreq: "monthly", priority: "0.7" },
   "/privacy": { changefreq: "monthly", priority: "0.7" },
   [CROSSPLAY_PATH]: { changefreq: "monthly", priority: "0.7" },
+  [PLANNER_PATH]: { changefreq: "monthly", priority: "0.7" },
 } as const satisfies Record<string, SitemapSlot>;
 
 export type PublicRoutePath = keyof typeof PUBLIC_ROUTE_SLOTS;

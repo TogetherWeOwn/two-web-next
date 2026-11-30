@@ -266,6 +266,8 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `GET /sitemap_index.xml` | public | seo: frozen sitemap |
 | `GET /tools/crossplay-checker` | public | Server-rendered checker with shareable game and filter state |
 | `GET /tools/crossplay-checker.md` | public | Crossplay catalog in Markdown with an ETag |
+| `GET /tools/timezone-planner` | public | Squad scheduling utility. SSR and client-side region, date and time selection |
+| `GET /tools/timezone-planner.md` | public | Static Markdown alternate with ETag and staging noindex |
 | `GET /up` | public | up: always-200 queue health |
 | `GET /version` | public | version: deploy commit and upload time from version metadata, no-store, DB-free |
 | `OPTIONS /admin/ops-overrides` | ops-control-bearer | dashboard-operator-override-panel-acceptance: writes refuse locally |

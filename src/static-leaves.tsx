@@ -11,10 +11,22 @@ import { CROSSPLAY_PATH, crossplayCache, crossplayResults } from "./crossplay";
 import type { Env } from "./env";
 import { InviteConfigError, inviteDestination, isInviteConfigUsable } from "./invite";
 import { safeNext } from "./join/service";
+import { Layout, SiteFooter, SiteHeader } from "./page-shell";
 import { About, Faq, Rules } from "./pages";
 import { faqLastReviewed } from "./faq-last-reviewed";
 import { rulesLastUpdated } from "./rules-last-updated";
 import { CrossplayChecker } from "./screens/crossplay-checker";
+import { PLANNER_CANONICAL, plannerJsonLd } from "./seo-json-ld";
+import {
+  PLANNER_CACHE,
+  PLANNER_DESCRIPTION,
+  PLANNER_MARKDOWN,
+  PLANNER_PATH,
+  PLANNER_STYLES,
+  PLANNER_TITLE,
+  planSquad,
+} from "./timezone-planner";
+import { TimezonePlanner } from "./timezone-planner-view";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -59,6 +71,31 @@ export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
     const { searchParams } = new URL(c.req.url);
     c.header("cache-control", crossplayCache(searchParams));
     return c.html(<CrossplayChecker data={crossplayResults(searchParams)} />);
+  });
+
+  app.get(PLANNER_PATH, (c) => {
+    c.header("cache-control", PLANNER_CACHE);
+    const plan = planSquad(new URL(c.req.url).searchParams);
+    return c.html(
+      <Layout
+        title={`${PLANNER_TITLE} — Together We Own`}
+        shareDescription={PLANNER_DESCRIPTION}
+        canonical={PLANNER_CANONICAL}
+        markdownAlternate={PLANNER_MARKDOWN}
+        head={<link rel="stylesheet" href={PLANNER_STYLES} />}
+        theme="home"
+      >
+        <SiteHeader account={false} />
+        <main id="main" tabindex={-1}>
+          <TimezonePlanner plan={plan} />
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: plannerJsonLd() }}
+          />
+        </main>
+        <SiteFooter />
+      </Layout>,
+    );
   });
 
   // Static funnel leaf (ports two-web routes/funnel.php's `/about`): dependency-free,

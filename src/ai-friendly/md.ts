@@ -21,6 +21,14 @@ import { PREVIOUS_PUBLISHED_POLICIES } from "../privacy-history";
 import { FAQS } from "../faq-content";
 import { JOIN_INTRO } from "../screens/join";
 import { RULES, RULES_INTRO } from "../rules-content";
+import {
+  OPEN_LOBBY_EXAMPLE,
+  PLANNER_DESCRIPTION,
+  PLANNER_JOIN,
+  PLANNER_MARKDOWN,
+  PLANNER_PATH,
+  PLANNER_TITLE,
+} from "../timezone-planner";
 
 export const MARKDOWN_MIME = "text/markdown; charset=utf-8";
 
@@ -353,7 +361,30 @@ export function mdEventGone(appUrl: string, e: Pick<MdEvent, "title" | "eventKey
   ].join("\n");
 }
 
+export function mdTimezonePlanner(appUrl: string): string {
+  return [
+    `# ${PLANNER_TITLE}`,
+    "",
+    PLANNER_DESCRIPTION,
+    "",
+    "Choose two to four player regions and a date in Player 1’s time zone. Shared windows show when everyone is between 6 PM and midnight. The squad link saves the regions, date and start time.",
+    "",
+    "Copy a Discord timestamp as `<t:UNIX:F>` for the full date and time, `<t:UNIX:R>` for relative time or `<t:UNIX:t>` for short time.",
+    "",
+    `TWO Open Lobby winter example: ${OPEN_LOBBY_EXAMPLE.summary}.`,
+    "",
+    `[Open the planner](${canonicalUrl(appUrl, PLANNER_PATH)}) · [Join TWO Discord](${canonicalUrl(appUrl, PLANNER_JOIN)}) · [Browse events](${canonicalUrl(appUrl, "/events")})`,
+    "",
+  ].join("\n");
+}
+
 const MD_PAGES: Array<{ path: string; md: string; label: string; blurb: string }> = [
+  {
+    path: PLANNER_PATH,
+    md: PLANNER_MARKDOWN,
+    label: PLANNER_TITLE,
+    blurb: "Compare two to four gaming time zones and copy Discord timestamps.",
+  },
   {
     path: "/about",
     md: "/about.md",

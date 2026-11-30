@@ -64,6 +64,8 @@ const MATRIX: Case[] = [
   })),
   { method: "GET", route: "/tools/crossplay-checker", status: 200, format: "html" },
   { method: "GET", route: "/tools/crossplay-checker.md", status: 200 },
+  { method: "GET", route: "/tools/timezone-planner", status: 200, format: "html" },
+  { method: "GET", route: "/tools/timezone-planner.md", status: 200 },
   { method: "GET", route: "/discord", status: 302, location: env.DISCORD_INVITE_URL },
   { method: "GET", route: "/sitemap.xml", status: 301, location: "/sitemap_index.xml" },
   // /version reads only the version_metadata binding, so it stays 200 with the DB down.

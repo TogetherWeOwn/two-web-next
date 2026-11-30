@@ -16,6 +16,8 @@
 
 import { CROSSPLAY_PATH, CROSSPLAY_TITLE } from "./crossplay";
 import { PAGE_DESCRIPTIONS, SITE_DESCRIPTION, canonicalUrl, stripTrailingSlash } from "./seo";
+import { PRODUCTION_APEX } from "./http/robots";
+import { PLANNER_DESCRIPTION, PLANNER_PATH, PLANNER_TITLE } from "./timezone-planner";
 
 export const ORGANIZATION_ID_SUFFIX = "/#organization";
 export const WEBSITE_ID_SUFFIX = "/#website";
@@ -127,6 +129,23 @@ export function buildEventNode(e: JsonLdEventInput, appUrl: string): Record<stri
     url: canonical,
     organizer: { "@id": organizationId(appUrl) },
   };
+}
+
+export const PLANNER_CANONICAL = canonicalUrl(`https://${PRODUCTION_APEX}`, PLANNER_PATH);
+
+export function plannerJsonLd(): string {
+  return safeJsonLd({
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    "@id": PLANNER_CANONICAL,
+    name: PLANNER_TITLE,
+    description: PLANNER_DESCRIPTION,
+    url: PLANNER_CANONICAL,
+    applicationCategory: "UtilitiesApplication",
+    operatingSystem: "Any",
+    isAccessibleForFree: true,
+    publisher: { "@id": organizationId(`https://${PRODUCTION_APEX}`) },
+  });
 }
 
 // Escapes the characters that could close the script element or start an HTML

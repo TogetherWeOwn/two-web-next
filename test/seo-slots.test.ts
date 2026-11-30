@@ -54,6 +54,7 @@ describe("public route slots", () => {
       "/rules",
       "/privacy",
       "/tools/crossplay-checker",
+      "/tools/timezone-planner",
     ]);
   });
 
@@ -68,6 +69,7 @@ describe("public route slots", () => {
       `${APP_URL}/rules`,
       `${APP_URL}/privacy`,
       `${APP_URL}/tools/crossplay-checker`,
+      `${APP_URL}/tools/timezone-planner`,
     ]);
   });
 

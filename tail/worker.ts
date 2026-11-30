@@ -453,7 +453,9 @@ export const ALERT_ROUTES = new Set([
   "/sitemap.xml",
   "/sitemap_index.xml",
   "/tools/crossplay-checker",
+  "/tools/timezone-planner",
   "/tools/crossplay-checker.md",
+  "/tools/timezone-planner.md",
   "/up",
   "/version",
 ]);

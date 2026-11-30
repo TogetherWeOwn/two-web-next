@@ -73,6 +73,7 @@ export const coverage = {
   "/privacy.md": skip("Markdown alternate, not HTML"),
   "/join.md": skip("Markdown alternate, not HTML"),
   "/tools/crossplay-checker.md": skip("Markdown alternate, not HTML"),
+  "/tools/timezone-planner.md": skip("Markdown alternate, not HTML"),
   "/events.md": skip("Markdown event collection, not HTML"),
   "/e/:file{.+\\.md}": skip("Per-event Markdown alternate, not HTML"),
   "/api/public/events": skip("Bounded session-free JSON collection, not HTML"),

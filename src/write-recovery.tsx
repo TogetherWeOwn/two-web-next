@@ -1,3 +1,4 @@
+import { PLANNER_PATH } from "./timezone-planner";
 import type { Context, Next } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { canonicalEventKey, eventKeyAllowed } from "./events/keys";
@@ -167,6 +168,7 @@ export async function expiredWriteBanner(c: Ctx, next: Next): Promise<void> {
   if (
     c.req.method !== "GET" ||
     c.req.path.startsWith("/auth/") ||
+    c.req.path === PLANNER_PATH ||
     c.res.status !== 200 ||
     !c.res.headers.get("content-type")?.includes("text/html")
   )
