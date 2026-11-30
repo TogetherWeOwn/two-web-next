@@ -91,9 +91,8 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     kitRouteJoin: env.KIT_ROUTE_JOIN,
     kitRouteEmberPages: env.KIT_ROUTE_EMBER_PAGES,
     steamLinkingEnabled:
-      steamOrigin !== undefined &&
-      event.url.origin === steamOrigin &&
-      new URL(event.request.url).origin === steamOrigin,
+      steamLinkingOrigin(env) === event.url.origin &&
+      new URL(event.request.url).origin === event.url.origin,
     membersNotFound: {
       flag: env.KIT_ROUTE_MEMBERS_NOT_FOUND,
       render: async (path) => renderNotFoundDocument(await cachedNotFoundSuggestions(env, path)),
