@@ -373,14 +373,13 @@ it("distinguishes native default form submissions and enforces private HEAD", as
 it("opens only exact POST form controllers and keeps shared refusal behavior", async () => {
   const actor = { id: MODERATOR.userId, username: MODERATOR.username };
   const id = "0123456789abcdef";
-  expect((await fetchKitAdminForm(new Request(loopback + events), env, actor, id)).status).toBe(
-    404,
-  );
+  const update = `${loopback}${events}/seed-calendar-01`;
+  expect((await fetchKitAdminForm(new Request(update), env, actor, id)).status).toBe(404);
   expect(
     (await fetchKitAdminForm(new Request(loopback + operator, { method: "POST" }), env, actor, id))
       .status,
   ).toBe(404);
-  const post = new Request(loopback + events, { method: "POST", body: new URLSearchParams() });
+  const post = new Request(update, { method: "POST", body: new URLSearchParams() });
   expect((await fetchKitAdminForm(post, env, actor, id)).status).toBe(503);
 });
 
