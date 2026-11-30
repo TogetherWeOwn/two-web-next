@@ -8,10 +8,10 @@ exports[`machine-doc validator: /events.md > preserves the public 200 media type
 
 exports[`machine-doc validator: /faq.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"012905b89bdb7161f0957137d82f51edd96d43fc9be8e64ad5cd8e674f2dd057"`;
 
-exports[`machine-doc validator: /join.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"62bb3fd33fc540aef835f499e72622e0655928ddb3fd382f7d11fb17fd7919e6"`;
+exports[`machine-doc validator: /join.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"8df4a54e475da6f75f05398eebc1844351e4b1099a0bc3a6eb0a6b8c56a84895"`;
 
 exports[`machine-doc validator: /openapi.json > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"f7f69c4c5f2c5a735bd92689ce382cd91defb43b1d933afe70d4c693d3443797"`;
 
-exports[`machine-doc validator: /privacy.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"454651ec55f2105f25d7abf38d4d010a26bc224f678be2a636278dfbf87ddb5c"`;
+exports[`machine-doc validator: /privacy.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"f820e1d0d94b255b39b2ee7ea2211ea43cf5cac154ed8ad242c52a9ebbfa93a7"`;
 
 exports[`machine-doc validator: /rules.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"d9dc86719c10789f94acb37a9f46f9899e7c03e9c3c9faf3eae2c9a1bd2ac596"`;

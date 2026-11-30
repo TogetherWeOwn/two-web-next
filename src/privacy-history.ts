@@ -34,7 +34,7 @@
 // first v5 selector commit below, whose public blob URL was read without
 // authentication. v1-v4 are production-unverified (tracked file, lower number,
 // staging deploy or draft announcement is not publication evidence). Version 7
-// was an unpublished draft, and v10 is current.
+// was an unpublished draft, and v11 is current.
 //
 // Maintainer note: add an entry only with fresh production-publication
 // evidence (deploy/release/SHA linkage back to a served policy body), a full
