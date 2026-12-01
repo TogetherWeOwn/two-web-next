@@ -26,9 +26,9 @@ export async function eventDetailJson(
   if (limited) return limited;
   const key = readKey();
   const canonical = canonicalEventKey(key);
-  if (canonical && c.req.query("share") === "1") {
+  if (canonical && c.req.query("source") === "fb_page_event") {
     c.header("cache-control", "no-store");
-    return c.redirect(`/e/${canonical}`, 302);
+    return c.redirect(`/e/${canonical}?source=fb_page_event`, 302);
   }
   // Canonicalize ULIDs before session or event reads. Demo keys and
   // unrecognized keys continue to the usual session gate and key check.
