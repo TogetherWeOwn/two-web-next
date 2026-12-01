@@ -9,8 +9,8 @@ const retirement = kitRetirementBuild(cloudflare, process.env.KIT_RETIREMENT_GUA
 
 // Kit 3 takes its config here; svelte.config.js is gone. Static files are not
 // Kit's: public/ is copied into the asset directory after the build
-// (scripts/copy-public.mjs), outside Kit's manifest, so they keep reaching the
-// Hono app through the catch-all route with its host guard and headers.
+// (scripts/copy-public.mjs), outside Kit's manifest. Deployed configs serve
+// them from the edge with web/_headers (ci/kit-asset-routing.mjs).
 //
 // csrf.trustedOrigins ['*'] turns off Kit's built-in pre-hook form check only:
 // that check answers cross-origin form/text-plain/bodyless POSTs with a bare

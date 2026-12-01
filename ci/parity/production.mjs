@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMPANION_NAME, ENTRY_NAME } from "../../web/scripts/kit-facade-transaction.mjs";
 import { KIT_RUN_WORKER_FIRST, publicAssetPaths } from "../kit-asset-routing.mjs";
@@ -156,6 +156,9 @@ const EDGE_READS = new Set([
   "GET if-none-match:weak",
   "GET if-none-match:star",
 ]);
+// src/pinned-assets.ts, mirrored by web/_headers /fonts/:file.woff2.
+const PINNED_FONT = /^\/fonts\/[^/]+\.woff2$/;
+const PINNED_FONT_CACHE = "public, max-age=31536000, immutable";
 const EDGE_REFUSALS = new Set(METHODS.filter((method) => !["GET", "HEAD"].includes(method)));
 
 // Edge-served public/ reads must match Hono's bytes and headers with no Worker
@@ -196,11 +199,18 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
       } else if (EDGE_REFUSALS.has(id)) {
         if (after.status !== 405) fail("status", 405, after.status);
         if (after.setCookies?.length !== 0) fail("setCookies", 0, after.setCookies?.length);
+        if (after.body?.kind !== "empty") fail("body", "empty", after.body?.kind);
         for (const name of headerNames) {
           const expected = name === "content-security-policy" ? csp : before.headers[name];
           if (typeof before.headers[name] !== "string" || expected !== after.headers[name])
             fail(`headers.${name}`, expected, after.headers[name]);
         }
+        // Only the file's own _headers policy: the pinned-font cache, no robots.
+        const cache = PINNED_FONT.test(path) ? PINNED_FONT_CACHE : undefined;
+        if (after.headers["cache-control"] !== cache)
+          fail("headers.cache-control", cache, after.headers["cache-control"]);
+        if (after.headers["x-robots-tag"] !== undefined)
+          fail("headers.x-robots-tag", undefined, after.headers["x-robots-tag"]);
       } else {
         for (const diff of diffResponse(before, after))
           fail(diff.field, diff.baseline, diff.candidate);
@@ -255,6 +265,23 @@ export function compareGeneratedAssetReads(kit, paths, digests) {
     }
   }
   return failures;
+}
+
+// Every deployable asset must be Kit's /_app output, a reviewed public/ file
+// or a control file the upload ignores or parses. Anything else (web/static,
+// prerendered HTML, _redirects) would be edge-served without review.
+export function assertEdgeInventory(files, publicPaths) {
+  const prefix = `${basename(build)}/`;
+  const allowed = new Set([
+    ...publicPaths,
+    ...[ENTRY_NAME, COMPANION_NAME, "_headers", ".assetsignore"].map((name) => `/${name}`),
+  ]);
+  for (const name of Object.keys(files)) {
+    if (!name.startsWith(prefix)) continue;
+    const path = `/${name.slice(prefix.length).split(sep).join("/")}`;
+    const generated = path.startsWith("/_app/") && !/\.html?$/i.test(path);
+    assert.ok(generated || allowed.has(path), `unreviewed edge asset ${path}`);
+  }
 }
 
 export function assertFixtureAdmission(recording, target) {
@@ -336,6 +363,7 @@ async function main() {
   const context = rehearsalContext(head);
   const installed = await prepareInstalledKitWorker(repo, { productionCutover: true });
   const files = await outputIdentity(installed);
+  assertEdgeInventory(files, publicAssetPaths());
   const candidate = kit(installed.worker, installed.assets);
   const identity = {
     ...context,

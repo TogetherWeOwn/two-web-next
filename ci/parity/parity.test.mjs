@@ -24,6 +24,7 @@ import {
 import { readWranglerConfig } from "../wrangler-config.mjs";
 import {
   assertFixtureAdmission,
+  assertEdgeInventory,
   compareEdgeAssets,
   compareGeneratedAssetReads,
   comparePreHookAssets,
@@ -118,7 +119,7 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
   };
   const good = {
     ...Object.fromEntries(reads.map((id) => [id, row(200, asset)])),
-    POST: row(405, safe),
+    POST: row(405, safe, { body: { kind: "empty" } }),
     "GET path:trailing-slash": baseline["GET path:trailing-slash"],
   };
   const compare = (vectors) =>
@@ -148,7 +149,15 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
   // Refusals are 405 with the reviewed headers; Worker-first variants keep parity.
   assert.deepEqual(compare({ ...good, POST: row(404, { [name]: csp }) }), [
     "POST status",
+    "POST body",
     "POST headers.x-frame-options",
+  ]);
+  // A refusal carries only the file's own policy: no cache or robots drift.
+  const drift = { ...safe, "cache-control": "public, max-age=31536000, immutable" };
+  const refusal = row(405, { ...drift, "x-robots-tag": "noindex" }, { body: { kind: "empty" } });
+  assert.deepEqual(compare({ ...good, POST: refusal }), [
+    "POST headers.cache-control",
+    "POST headers.x-robots-tag",
   ]);
   const slash = row(404, safe);
   assert.deepEqual(compare({ ...good, "GET path:trailing-slash": slash }), [
@@ -189,6 +198,19 @@ test("generated /_app reads keep the built bytes and the production header polic
     "GET missing",
     "HEAD missing",
   ]);
+});
+
+test("the deployable asset inventory holds only /_app output, public/ files and controls", () => {
+  const ok = {
+    "cloudflare/_app/version.json": 1,
+    "cloudflare/styles.css": 1,
+    "cloudflare/_headers": 1,
+  };
+  assert.doesNotThrow(() => assertEdgeInventory({ ...ok, "output/x": 1 }, ["/styles.css"]));
+  for (const extra of ["members/1.html", "_redirects", "_app/x.html", "theme.css"]) {
+    const files = { ...ok, [`cloudflare/${extra}`]: 1 };
+    assert.throws(() => assertEdgeInventory(files, ["/styles.css"]), /unreviewed edge asset/);
+  }
 });
 
 test("production replay rejects matching but wrongly denied writes", () => {

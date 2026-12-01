@@ -864,9 +864,14 @@ export default {
         // The edge refuses other methods on an existing file. The 405 carries
         // the file's _headers cache policy; caches never reuse it for a GET.
         assert.equal(built.status, 405, `${label}: edge refusal`);
+        const cache = path === immutable ? "public, immutable, max-age=31536000" : "no-cache";
+        assert.equal(built.headers.get("cache-control"), cache, `${label}: refusal cache`);
+        const robots = built.headers.get("x-robots-tag");
+        assert.equal(robots, "noindex, noindex, nofollow", `${label}: refusal robots`);
+        assert.equal((await built.arrayBuffer()).byteLength, 0, `${label}: empty refusal`);
       }
       assertAssetHeaders(direct.headers, built.headers, label);
-      await Promise.all([direct.arrayBuffer(), built.arrayBuffer()]);
+      await Promise.all([direct.arrayBuffer(), built.bodyUsed ? null : built.arrayBuffer()]);
     }
   }
   console.log("PASS generated Worker adapter asset security headers");
