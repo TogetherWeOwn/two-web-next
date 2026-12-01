@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { generateSignedCookie } from "hono/cookie";
 import postgres from "postgres";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
@@ -13,6 +14,68 @@ const template = { utm_source: "two", utm_medium: "deals" };
 const patch = JSON.stringify({ enabled: true, affiliate_tag: nextTag, utm_template: template });
 const readRoute = "admin.affiliate-programs.index";
 const writeRoute = "admin.affiliate-programs.update";
+const fixtureOrigin = "x-fixture-affiliate-origin";
+const fixtureEmber = "x-fixture-affiliate-ember";
+
+export async function prepareAffiliateProgramsFixture(worker, entry) {
+  // Reach the Admin/Ember host checks through the installed Worker while the
+  // actual transport and database remain on loopback.
+  await writeFile(
+    entry,
+    `import { withEnv } from "cloudflare:workers";
+import worker from ${JSON.stringify(worker)};
+export default {
+  fetch(request, env, context) {
+    const appUrl = request.headers.get(${JSON.stringify(fixtureOrigin)});
+    if (!appUrl) return worker.fetch(request, env, context);
+    const incoming = new URL(request.url);
+    const url = new URL(incoming.pathname + incoming.search, appUrl);
+    const forwarded = new Request(url, request);
+    const bindings = {
+      ...env, APP_URL: appUrl,
+      KIT_ROUTE_EMBER_PAGES: forwarded.headers.get(${JSON.stringify(fixtureEmber)}),
+    };
+    forwarded.headers.delete(${JSON.stringify(fixtureOrigin)});
+    forwarded.headers.delete(${JSON.stringify(fixtureEmber)});
+    forwarded.headers.set("host", url.host);
+    return withEnv(bindings, () => worker.fetch(forwarded, bindings, context));
+  },
+};\n`,
+  );
+  return entry;
+}
+
+async function assertAffiliateOriginRules(kit) {
+  const apex = "https://togetherweown.com";
+  const isolated = "https://two-web-kit-cutover-proof-1-1.affiliates.workers.dev";
+  for (const [origin, ember, method, path, owned] of [
+    ["https://next.togetherweown.com", "false", "HEAD", index, true],
+    [apex, "false", "GET", index, false],
+    [apex, "true", "GET", index, true],
+    [isolated, "false", "PATCH", update, false],
+    [isolated, "true", "PATCH", update, true],
+    ["https://other.invalid", "true", "GET", index, false],
+    [isolated, "true", "PATCH", `${update}/`, false],
+    [isolated, "true", "POST", update, false],
+  ]) {
+    const response = await fetch(kit.origin + path, {
+      method,
+      headers: {
+        [fixtureOrigin]: origin,
+        [fixtureEmber]: ember,
+        origin,
+        "content-type": "application/json",
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+    const label = `${origin} Ember=${ember} ${method} ${path}`;
+    assert.equal(response.headers.get("x-two-renderer"), owned ? "kit" : null, label);
+    if (path === index || (method === "PATCH" && path === update))
+      assert.equal(response.status, method === "PATCH" ? 401 : 302, label);
+    await response.body?.cancel();
+  }
+}
 
 export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, databaseUrl }) {
   // The caller has already checked that this is the disposable loopback database.
@@ -84,6 +147,7 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
   }
 
   try {
+    await assertAffiliateOriginRules(kit);
     [original] = await sql`select affiliate_tag, utm_template, enabled, updated_at::text
       from store_affiliate_configs where store_key = ${store}`;
     assert.ok(original, "2game is seeded by the disposable DB migrations");

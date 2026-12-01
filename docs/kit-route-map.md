@@ -212,14 +212,6 @@ the operator overrides endpoint on canonical staging or HTTP loopback.
 The operator endpoint uses its bearer independently of the moderator cookie. The
 existing Hono guard serves unowned admin paths.
 
-The affiliate program list (GET and HEAD) and per-store PATCH follow the same
-Admin origin rules. The production apex and isolated cutover origins also
-require `KIT_ROUTE_EMBER_PAGES=true`. Encoded paths, trailing slashes, other
-methods and Kit data requests go to Hono. Both owners release the bounded
-JSON list after its access receipt succeeds. The update applies the 4 KiB
-action cap and validates the store and JSON before spending the shared
-admin-write quota.
-
 The featured create, update, delete and unpublish POSTs follow
 `KIT_ROUTE_ADMIN`, including the Ember requirement on production cutover
 origins. Clearing Admin ownership returns those POSTs to Hono. The Kit hook
@@ -666,12 +658,6 @@ requests and methods other than GET and HEAD still go to Hono.
 For API-5, the fallback fixture compares the disabled Hono queue preview guard
 with Hono's earlier source-evidence handler. The two JSON refusals identify
 which branch answered before the moderator gate.
-
-The [affiliate program fixture](../ci/fixtures/kit-admin-affiliate-programs.mjs)
-uses synthetic sessions and disposable Postgres across Kit, fallback and
-direct Hono. It checks refusal, list shape, persisted state and replay.
-The fixture rejects access and activity inserts in Postgres to verify that
-the list withholds its JSON and the update rolls back if either audit fails.
 
 The installed Worker compares native queue preview with direct Hono using
 synthetic sessions and a disposable database. It checks the exact owner,

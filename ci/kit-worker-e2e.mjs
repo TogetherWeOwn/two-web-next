@@ -10,7 +10,10 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isLoopbackHostname } from "../lib/loopback-hosts.mjs";
 import { STAGING_STATIC_DOCUMENT_READY } from "../src/kit-staging-static.ts";
-import { assertKitAdminAffiliatePrograms } from "./fixtures/kit-admin-affiliate-programs.mjs";
+import {
+  assertKitAdminAffiliatePrograms,
+  prepareAffiliateProgramsFixture,
+} from "./fixtures/kit-admin-affiliate-programs.mjs";
 import { prepareAdminDuplicateProbe } from "./fixtures/kit-admin-duplicate.mjs";
 import { assertAdminEventRosterParity } from "./fixtures/kit-admin-event-roster.mjs";
 import {
@@ -1051,9 +1054,15 @@ export default {
       join(scratch, "kit-lifecycle.mjs"),
     );
     const adminStart = startAdminProbe("kit-admin", lifecycleEntry, assets, vars);
-    const bookmarksStart = startKit("kit-admin-bookmarks", {
-      KIT_ROUTE_ADMIN: "true",
-    });
+    const affiliateEntry = await prepareAffiliateProgramsFixture(
+      worker,
+      join(scratch, "kit-affiliates.mjs"),
+    );
+    const bookmarksStart = startKit(
+      "kit-admin-bookmarks",
+      { KIT_ROUTE_ADMIN: "true" },
+      affiliateEntry,
+    );
     const [admin, bookmarks] = await Promise.all([adminStart, bookmarksStart]);
     await listen(admin.child, admin.origin, () => admin.log);
     await assertFeaturedUnpublishParity({

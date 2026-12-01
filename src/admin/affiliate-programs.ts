@@ -6,16 +6,13 @@ import { utmParameters, validAffiliateTag, validUtmValue } from "../games/affili
 import { DEAL_STORES, type DealStore } from "../games/deal-prices";
 import { jsonRefusal } from "../json-refusal";
 import { bufferedMemberJson, nonSensitiveRead } from "../member-reads";
+import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { dbFor } from "./db";
 import type { QueuePreviewVars } from "./queue-preview";
 import { audit, boundModeratorWrite, dirty } from "./store-shared";
 
 type Program = typeof stores.$inferSelect;
 type Patch = Partial<Pick<Program, "enabled" | "affiliateTag" | "utmTemplate">>;
-type AffiliatePatch = { store: DealStore; patch: Patch };
-export type ProgramVars = QueuePreviewVars & {
-  Variables: { affiliatePatch: AffiliatePatch };
-};
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -38,16 +35,6 @@ function parsePatch(input: unknown): Patch | null {
     } else return null;
   }
   return Object.keys(patch).length ? patch : null;
-}
-
-export async function readAffiliatePatch(c: Context, selector: string | undefined) {
-  const store = DEAL_STORES.find((key) => key === selector);
-  if (!store) return jsonRefusal(c, "not_found", 404);
-  if (c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
-    return jsonRefusal(c, "unsupported_media_type", 415);
-  const patch = parsePatch(await c.req.json<unknown>().catch(() => null));
-  if (!patch) return jsonRefusal(c, "invalid", 400);
-  return { store, patch };
 }
 
 function updateProgram(db: Db, store: DealStore, patch: Patch, actorId: string) {
@@ -88,28 +75,31 @@ function updateProgram(db: Db, store: DealStore, patch: Patch, actorId: string) 
 }
 
 export async function listAffiliatePrograms(c: Context<QueuePreviewVars>) {
-  const access = {
+  const db = await dbFor(c);
+  c.set("access", {
     resource: "store_affiliate_configs",
     action: "list",
     route: "admin.affiliate-programs.index",
-  } as const;
-  c.set("access", access);
-  const db = await dbFor(c);
+    ...(db && { auditWithoutSubjects: true }),
+  });
   if (!db) return bufferedMemberJson(c, { error: "unavailable" }, 503);
   const programs = await nonSensitiveRead("affiliate-programs", () =>
     db.select().from(stores).orderBy(asc(stores.storeKey)).limit(20),
   );
-  c.set("access", { ...access, auditWithoutSubjects: true });
   return bufferedMemberJson(c, { programs });
 }
 
-export async function saveAffiliateProgram(
-  c: Context,
-  { store, patch }: AffiliatePatch,
-  actorId: string,
-) {
+export async function patchAffiliateProgram(c: Context<QueuePreviewVars>, selector?: string) {
+  const store = DEAL_STORES.find((key) => key === selector);
+  if (!store) return jsonRefusal(c, "not_found", 404);
+  if (c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
+    return jsonRefusal(c, "unsupported_media_type", 415);
+  const patch = parsePatch(await c.req.json<unknown>().catch(() => null));
+  if (!patch) return jsonRefusal(c, "invalid", 400);
+  const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
+  if (limited) return limited;
   const db = await dbFor(c);
   if (!db) return c.json({ error: "unavailable" }, 503);
-  const program = await updateProgram(db, store, patch, actorId);
+  const program = await updateProgram(db, store, patch, c.get("adminActor").id);
   return program ? c.json({ program }) : jsonRefusal(c, "not_found", 404);
 }

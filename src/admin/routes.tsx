@@ -32,7 +32,6 @@
 // the guard flushes before releasing buffered HTML (M5). Writes leave the
 // audit trail in the store (M7) and dispatch write-back where due (M3).
 
-import { createMiddleware } from "hono/factory";
 import { WRITE_THROTTLE_PER_MINUTE, throttle } from "../throttle";
 import { requestBodyLimit } from "../body-limit";
 import { Hono } from "hono";
@@ -52,12 +51,7 @@ import {
 import { opsOverridesHandler, opsOverridesMethodRefused } from "./ops-overrides";
 import { dbFor, type EnvWithAdminDb } from "./db";
 import { bufferedMemberHtml, bufferedMemberText } from "../member-reads";
-import {
-  listAffiliatePrograms,
-  type ProgramVars,
-  readAffiliatePatch,
-  saveAffiliateProgram,
-} from "./affiliate-programs";
+import { listAffiliatePrograms, patchAffiliateProgram } from "./affiliate-programs";
 import { errorPage, eventNotFound } from "./error-pages";
 import { submitEventCancel } from "./event-cancel";
 import { submitEventDuplicate } from "./event-duplicate";
@@ -513,21 +507,10 @@ async function featuredValues(row: FeaturedEditRow): Promise<Record<string, unkn
   };
 }
 
-const admitAffiliatePatch = createMiddleware<ProgramVars>(async (c, next) => {
-  const input = await readAffiliatePatch(c, c.req.param("store"));
-  if (input instanceof Response) return input;
-  c.set("affiliatePatch", input);
-  await next();
-});
-
 function mountDealProgramRoutes(admin: Hono<Vars>) {
   admin.get("/affiliate-programs", listAffiliatePrograms);
-  admin.patch(
-    "/affiliate-programs/:store",
-    requestBodyLimit("action"),
-    admitAffiliatePatch,
-    throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    (c) => saveAffiliateProgram(c, c.get("affiliatePatch"), c.get("adminActor").id),
+  admin.patch("/affiliate-programs/:store", requestBodyLimit("action"), (c) =>
+    patchAffiliateProgram(c, c.req.param("store")),
   );
 }
 

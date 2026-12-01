@@ -3,7 +3,6 @@ import { Context } from "hono";
 import { expect, it, vi } from "vitest";
 import { fetchKitEventForm } from "../src/admin/event-form";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
-import { fetchKitAffiliatePrograms } from "../src/admin/kit-affiliate-programs";
 import { fetchKitFeaturedLegacy } from "../src/admin/kit-featured-legacy";
 import {
   adminFormPath,
@@ -28,72 +27,6 @@ const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
 const operator = "/admin/ops-overrides";
 const events = "/admin/events";
 const env = { ...baseEnv, APP_URL: loopback };
-
-const affiliates = "/admin/affiliate-programs";
-const affiliateUpdate = `${affiliates}/2game`;
-const affiliateStoreRoute = `${affiliates}/[store]`;
-
-it.each([
-  [loopback, true, true, false, "GET", affiliates, affiliates, 302],
-  [STAGING_APP_URL, true, true, false, "HEAD", affiliates, affiliates, 302],
-  [
-    "https://togetherweown.com",
-    true,
-    true,
-    true,
-    "PATCH",
-    affiliateUpdate,
-    affiliateStoreRoute,
-    401,
-  ],
-  [cutover, true, true, true, "PATCH", affiliateUpdate, affiliateStoreRoute, 401],
-  [cutover, true, false, true, "PATCH", affiliateUpdate, affiliateStoreRoute, 403],
-  [cutover, true, true, false, "GET", affiliates, affiliates, 418],
-  ["https://example.test", true, true, true, "GET", affiliates, affiliates, 418],
-  [loopback, false, true, true, "PATCH", affiliateUpdate, affiliateStoreRoute, 418],
-  [loopback, true, true, false, "PATCH", `${affiliates}/%32game`, affiliateStoreRoute, 418],
-  [loopback, true, true, false, "PATCH", `${affiliateUpdate}/`, affiliateStoreRoute, 418],
-  [loopback, true, true, false, "PATCH", affiliateUpdate, "/admin/[...action]", 418],
-  [loopback, true, true, false, "POST", affiliateUpdate, affiliateStoreRoute, 418],
-  [loopback, true, true, false, "GET", `${affiliates}/__data.json`, affiliates, 418],
-] as const)(
-  "dispatches affiliate programs on %s (Admin %s, same-origin %s, Ember %s) for %s %s at %s",
-  async (appUrl, admin, origin, ember, method, path, id, status) => {
-    const request = new Request(appUrl + path, {
-      method,
-      headers: {
-        origin: origin ? appUrl : "https://foreign.invalid",
-        "content-type": "application/json",
-        accept: "application/json",
-      },
-    });
-    const url = new URL(request.url);
-    const original = { request, url, route: { id }, isDataRequest: path.endsWith("/__data.json") };
-    const bindings = { ...env, APP_URL: appUrl, KIT_ROUTE_ADMIN: String(admin) };
-    const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
-    const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ locals }) =>
-      fetchKitAffiliatePrograms(request, bindings, (locals as { requestId: string }).requestId),
-    );
-    const response = await dispatchHookRequest(original, {
-      appUrl,
-      kitRouteEmberPages: String(ember),
-      admin: {
-        env: bindings,
-        completeForm: () => {
-          throw new Error("unexpected form");
-        },
-      },
-      honoFetch,
-      resolve,
-    });
-    expect(response.status).toBe(status);
-    expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(status === 418 ? null : "kit");
-    if (status === 418) expect(honoFetch).toHaveBeenCalledExactlyOnceWith(request);
-    else expect(honoFetch).not.toHaveBeenCalled();
-    expect(resolve).toHaveBeenCalledTimes(status === 302 || status === 401 ? 1 : 0);
-    expect(request.bodyUsed).toBe(false);
-  },
-);
 
 it.each([
   [loopback, operator, "true", false, true],

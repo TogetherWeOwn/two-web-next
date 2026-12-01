@@ -1277,11 +1277,11 @@ async function dispatchKitAdminRequest(
   queuePreview?: OwnedRoute,
 ): Promise<Response | null> {
   const { request, url } = event;
-  const operator = familyRouteFor(event, ROUTE_MANIFEST, [
-    { flag: env.KIT_ROUTE_ADMIN, routes: KIT_ADMIN_OPS_ROUTES },
-  ]);
-  const affiliatePrograms = familyRouteFor(event, ROUTE_MANIFEST, [
-    { flag: env.KIT_ROUTE_ADMIN, routes: KIT_AFFILIATE_PROGRAM_ROUTES },
+  const endpoint = familyRouteFor(event, ROUTE_MANIFEST, [
+    {
+      flag: env.KIT_ROUTE_ADMIN,
+      routes: [...KIT_ADMIN_OPS_ROUTES, ...KIT_AFFILIATE_PROGRAM_ROUTES],
+    },
   ]);
   const routeId = event.route?.id ?? null;
   const legacyCreate = routeId === ADMIN_EVENT_CREATE_REDIRECT && url.pathname === routeId;
@@ -1293,12 +1293,7 @@ async function dispatchKitAdminRequest(
       : undefined;
   const page = decideRoute(request, KIT_ADMIN_READS, url);
   const read = page && routeId === page.path.replace(/:(\w+)/g, "[$1]") ? page : undefined;
-  const route =
-    queuePreview?.path ??
-    operator?.route.path ??
-    affiliatePrograms?.route.path ??
-    formPath ??
-    read?.path;
+  const route = queuePreview?.path ?? endpoint?.route.path ?? formPath ?? read?.path;
   // Keep fixture-only reconciliation in its manifest and pass the other
   // unowned routes to their existing Hono guards.
   if (!route) return null;
@@ -1322,11 +1317,10 @@ async function dispatchKitAdminRequest(
   };
   const originRefused = await sameOrigin(context, async () => {});
   if (originRefused) return finish(originRefused);
-  if (queuePreview || affiliatePrograms) {
+  if (queuePreview || endpoint) {
     event.locals = { ...(event.locals as object), requestId };
     return finish(await deps.resolve(event));
   }
-  if (operator) return finish(await deps.resolve(event));
   const admission = await kitAdminAdmission(context, () => deps.sessionFor?.(event));
   if (admission.kind === "refused") return finish(admission.response);
   event.locals = { ...(event.locals as object), ...admission.locals, requestId };
