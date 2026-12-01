@@ -101,14 +101,13 @@ concurrency:
 
 jobs:
   # Ready pull requests only. ci/xfs-qualification-scope.mjs lists the inputs.
-  # An incomplete file listing or a scope failure selects every proof.
+  # It reads the event's own base...head diff, so a rerun scopes the same
+  # revision. A dependent proof is skipped only on an explicit `false` from a
+  # successful scope job; any scope failure runs it.
   scope:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read # The PR files API lists the PR's own changes.
     outputs:
       xfs_fixture: ${{ steps.scope.outputs.xfs_fixture }}
       live_socket: ${{ steps.scope.outputs.live_socket }}
@@ -116,25 +115,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0 # The merge base of the event's base and head.
+          filter: blob:none
           persist-credentials: false
-      # The only step with a token. It runs no repository code.
-      - name: List the pull request's changed files
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          gh api --paginate --slurp "repos/$REPO/pulls/$PR/files?per_page=100" \
-            > "$RUNNER_TEMP/pr-files.json" || rm -f "$RUNNER_TEMP/pr-files.json"
       - name: Select the proofs this change can affect
         id: scope
         shell: bash
         env:
-          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          flags=$(node ci/xfs-qualification-scope.mjs "$RUNNER_TEMP/pr-files.json" "$CHANGED_FILES") ||
-            flags=
+          flags=
+          changed="$RUNNER_TEMP/xfs-scope-files"
+          if git diff -z --no-ext-diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" > "$changed"; then
+            flags=$(node ci/xfs-qualification-scope.mjs < "$changed") || flags=
+          fi
           valid=$'^xfs_fixture=(true|false)\nlive_socket=(true|false)$'
           if [[ ! $flags =~ $valid ]]; then
             printf '%s\n' 'Could not scope the pull request; selecting every proof' >&2
@@ -144,7 +140,7 @@ jobs:
 
   fixture:
     needs: scope
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.xfs_fixture == 'true') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.scope.result != 'success' || needs.scope.outputs.xfs_fixture != 'false'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -342,7 +338,7 @@ jobs:
   # job lets both proofs finish tearing down their own fixtures.
   kit-live-socket-proof:
     needs: scope
-    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.scope.outputs.live_socket == 'true') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only)) }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.draft == false && (needs.scope.result != 'success' || needs.scope.outputs.live_socket != 'false')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

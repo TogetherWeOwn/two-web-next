@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -37,39 +37,78 @@ test("ready PRs keep the route proof, nightly and release dispatch keep every pr
   assert.equal(jobs["kit-fatal-proof"].if, `github.event_name != 'pull_request' || ${ready}`);
   assert.equal(jobs["kit-fatal-proof"].needs, undefined, "the route proof never waits on scope");
   assert.equal(jobs.fixture.needs, "scope");
-  assert.match(
+  assert.equal(
     jobs.fixture.if,
-    /github\.event_name != 'pull_request' \|\| needs\.scope\.outputs\.xfs_fixture == 'true'/,
+    "${{ !cancelled() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.scope.result != 'success' || needs.scope.outputs.xfs_fixture != 'false'))) }}",
+    "a ready PR skips the mount fixture only on an explicit false from a successful scope",
   );
   assert.equal(jobs["isolated-cutover"].needs, "kit-fatal-proof");
   assert.match(jobs["isolated-cutover"].if, /inputs\.qualify_cutover/);
 });
 
-test("the scope job selects the mount and socket proofs from the PR's files and fails open", (t) => {
+test("the scope job selects the mount and socket proofs from the event's diff and fails open", (t) => {
   const job = workflow.jobs.scope;
-  assert.deepEqual(job.permissions, { contents: "read", "pull-requests": "read" });
-  const [checkout, listing, select] = job.steps;
+  assert.equal(job.permissions, undefined, "scope runs with the workflow's contents: read only");
+  assert.equal(job.steps.length, 2);
+  const [checkout, select] = job.steps;
   assert.equal(checkout.with.ref, "${{ github.event.pull_request.head.sha }}");
+  assert.equal(checkout.with["fetch-depth"], 0);
   assert.equal(checkout.with["persist-credentials"], false);
-  assert.equal(listing.env.GH_TOKEN, "${{ github.token }}");
-  assert.equal(select.env.GH_TOKEN, undefined, "repository code runs without the token");
+  assert.equal(select.env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(select.env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
+
   const temp = mkdtempSync(join(tmpdir(), "xfs-qualification-scope-"));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
-  const repo = fileURLToPath(new URL("..", import.meta.url));
-  const scope = (pages, changedFiles) => {
-    const listingPath = join(temp, "pr-files.json");
-    rmSync(listingPath, { force: true });
-    if (pages) writeFileSync(listingPath, JSON.stringify(pages));
+  const repo = join(temp, "repo");
+  const run = (cwd, command, ...args) => {
+    const result = spawnSync(command, args, { cwd, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const git = (...args) =>
+    run(
+      repo,
+      "git",
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    );
+  // A shared clone keeps the real import graph. The scope script under test
+  // is this working copy's.
+  const source = fileURLToPath(new URL("..", import.meta.url));
+  run(temp, "git", "clone", "-q", "--shared", "--no-checkout", source, repo);
+  git("checkout", "-q", "--detach", run(source, "git", "rev-parse", "HEAD"));
+  const script = "ci/xfs-qualification-scope.mjs";
+  writeFileSync(join(repo, script), readFileSync(join(source, script)));
+  git("add", script);
+  git("commit", "-q", "--allow-empty", "-m", "base");
+  const base = git("rev-parse", "HEAD");
+  // main moves on with a socket change that the PR does not carry.
+  git("checkout", "-q", "-B", "main", base);
+  writeFileSync(join(repo, "src/live/main-only.ts"), "export {};\n");
+  git("add", "-A");
+  git("commit", "-qm", "main");
+  const main = git("rev-parse", "HEAD");
+
+  const failingNode = join(temp, "bin");
+  mkdirSync(failingNode);
+  writeFileSync(join(failingNode, "node"), "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+  const scope = (baseSha, headSha, path = process.env.PATH) => {
     const output = join(temp, "output");
     writeFileSync(output, "");
     const result = spawnSync("bash", ["--noprofile", "--norc", "-c", select.run], {
       cwd: repo,
       encoding: "utf8",
       env: {
-        PATH: process.env.PATH,
+        PATH: path,
         RUNNER_TEMP: temp,
         GITHUB_OUTPUT: output,
-        CHANGED_FILES: String(changedFiles),
+        BASE_SHA: baseSha,
+        HEAD_SHA: headSha,
       },
     });
     assert.equal(result.status, 0, result.stderr);
@@ -78,31 +117,45 @@ test("the scope job selects the mount and socket proofs from the PR's files and 
   const none = "xfs_fixture=false\nlive_socket=false";
   const live = "xfs_fixture=false\nlive_socket=true";
   const every = "xfs_fixture=true\nlive_socket=true";
-  for (const [file, expected] of [
-    [{ filename: "docs/kit-route-map.md" }, none],
-    [{ filename: "web/src/routes/admin/+page.svelte" }, none],
-    [{ filename: "src/admin/routes.tsx" }, none],
-    [{ filename: "src/live/sockets.ts" }, live],
-    [{ filename: "src/live/new\nline.ts" }, live],
-    [{ filename: "src/kit-worker-facade.ts" }, live],
-    [{ filename: "src/session-cookie.ts" }, live],
-    [{ filename: "lib/loopback-hosts.mjs" }, live],
-    [{ filename: "ci/fixtures/kit-worker-lifecycle.mjs" }, live],
-    [{ filename: "web/vite.config.ts" }, live],
-    [{ filename: "drizzle.config.ts" }, live],
-    [{ filename: "docs/old-socket.md", previous_filename: "src/live/old.ts" }, live],
-    [{ filename: "web/scripts/kit-lock.mjs" }, every],
-    [{ filename: "ci/xfs-qualification-scope.mjs" }, every],
-    [{ filename: ".github/workflows/xfs-qualification.yml" }, every],
+  for (const [file, expected, target] of [
+    ["docs/kit-route-map.md", none],
+    ["web/src/routes/admin/+page.svelte", none],
+    ["src/admin/routes.tsx", none],
+    ["src/live/sockets.ts", live],
+    ["src/live/new\nline.ts", live],
+    ["src/kit-worker-facade.ts", live],
+    ["src/session-cookie.ts", live],
+    ["lib/loopback-hosts.mjs", live],
+    ["ci/fixtures/kit-worker-lifecycle.mjs", live],
+    ["ci/fixtures/kit-live-source.mjs", live],
+    ["web/vite.config.ts", live],
+    ["tsconfig.json", live],
+    ["drizzle.config.ts", live],
+    ["src/live/wire.ts", live, "docs/wire.md"],
+    ["web/scripts/kit-lock.mjs", every],
+    [script, every],
+    [".github/workflows/xfs-qualification.yml", every],
   ]) {
-    const pages = [[{ filename: "README.md" }], [file]];
-    assert.equal(scope(pages, 2), expected, JSON.stringify(file));
+    git("checkout", "-q", "--detach", base);
+    if (target) {
+      git("mv", file, target);
+    } else {
+      mkdirSync(dirname(join(repo, file)), { recursive: true });
+      writeFileSync(join(repo, file), "// changed\n", { flag: "a" });
+    }
+    git("add", "-A");
+    git("commit", "-qm", "head");
+    const head = git("rev-parse", "HEAD");
+    const label = JSON.stringify([file, target]);
+    // The event's base is the newer main; base...head is still the PR's own diff.
+    assert.equal(scope(main, head), expected, label);
+    assert.equal(scope("0".repeat(40), head), every, `${label} with an unknown base`);
+    assert.equal(
+      scope(main, head, `${failingNode}:${process.env.PATH}`),
+      every,
+      `${label} failing`,
+    );
   }
-  const docs = [[{ filename: "README.md" }]];
-  assert.equal(scope(docs, 1), none);
-  assert.equal(scope(docs, 2), every, "an incomplete listing selects every proof");
-  assert.equal(scope(docs, ""), every, "a missing count selects every proof");
-  assert.equal(scope(undefined, 1), every, "a failed listing selects every proof");
 });
 
 test("installed XFS and Postgres teardown precede browser screenshot retention", (t) => {

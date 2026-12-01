@@ -1,9 +1,6 @@
-// Select the XFS qualification proofs a pull request can affect.
-//   node ci/xfs-qualification-scope.mjs <pulls-files.json> <changed_files>
-// The JSON is `gh api --paginate --slurp` output of the pull request files
-// API, which lists the PR's own changes (merge base to head) with both sides
-// of a rename. It prints `xfs_fixture=` and `live_socket=` flags and exits
-// non-zero when the listing is incomplete. The live socket inputs include the
+// Select the XFS qualification proofs a pull request can affect. Reads the
+// NUL-separated `git diff --name-only base...head` list on stdin and prints
+// `xfs_fixture=` and `live_socket=` flags. The live socket inputs include the
 // relative import closure of the Worker live entry points and the socket
 // harness, so a new import is covered without editing a list here.
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -18,7 +15,7 @@ const XFS_FIXTURE =
   /^(ci\/xfs-qualification-fixture[^/]*|ci\/kit-lock-xfs\.test\.mjs|web\/scripts\/kit-lock[^/]*)$/;
 
 const LIVE_SOCKET =
-  /^(\.npmrc|package(-lock)?\.json|web\/\.npmrc|web\/package(-lock)?\.json|wrangler[^/]*\.jsonc|web\/wrangler[^/]*\.jsonc|drizzle\/.*|migrations\.lock|src\/live\/.*|web\/scripts\/.*|web\/src\/hooks[^/]*|web\/svelte\.config\.[^/]*|web\/vite\.config\.[^/]*|drizzle\.config\.ts|ci\/kit-worker-e2e\.mjs|ci\/kit-worker-installed-output\.[^/]*|ci\/kit-worker-loopback\.[^/]*|ci\/xfs-qualification-fixture\.sh|ci\/disposable-runtime-role\.sql)$/s;
+  /^(\.npmrc|package(-lock)?\.json|web\/\.npmrc|web\/package(-lock)?\.json|wrangler[^/]*\.jsonc|web\/wrangler[^/]*\.jsonc|drizzle\/.*|migrations\.lock|src\/live\/.*|web\/scripts\/.*|web\/src\/hooks[^/]*|web\/svelte\.config\.[^/]*|tsconfig[^/]*\.json|web\/tsconfig[^/]*\.json|public\/favicon\.ico|web\/vite\.config\.[^/]*|drizzle\.config\.ts|ci\/kit-worker-e2e\.mjs|ci\/kit-worker-installed-output\.[^/]*|ci\/kit-worker-loopback\.[^/]*|ci\/xfs-qualification-fixture\.sh|ci\/disposable-runtime-role\.sql)$/s;
 
 // The live facade profile in web/scripts/kit-facade-compiler.mjs, and the
 // socket proof's own harness.
@@ -28,6 +25,7 @@ const LIVE_ENTRIES = [
   "src/kit-worker-facade.ts",
   "ci/kit-live-socket.mjs",
   "ci/fixtures/kit-live-fanout.mjs",
+  "ci/fixtures/kit-live-source.mjs",
   "ci/kit-worker-installed-output.mjs",
   "ci/kit-worker-loopback.mjs",
   "ci/fixtures/kit-worker-lifecycle.mjs",
@@ -35,7 +33,8 @@ const LIVE_ENTRIES = [
   "ci/parity/fixture.mjs",
 ];
 
-const IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g;
+// Static and dynamic imports, re-exports, and `new URL("./x", import.meta.url)`.
+const IMPORT = /(?:\bfrom|\bimport|\bnew URL)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g;
 const EXTENSIONS = ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"];
 
 function resolveImport(from, specifier) {
@@ -77,14 +76,9 @@ function selectProofs(changed) {
   };
 }
 
-const [listing, expected] = process.argv.slice(2);
-const files = JSON.parse(readFileSync(listing, "utf8")).flat();
-if (!/^\d+$/.test(expected ?? "") || files.length !== Number(expected)) {
-  throw new Error(`listed ${files.length} changed files, the pull request reports ${expected}`);
-}
-const changed = files.flatMap(({ filename, previous_filename }) =>
-  [filename, previous_filename].filter((name) => typeof name === "string"),
-);
+const changed = readFileSync(0, "utf8").split("\0");
+if (changed.at(-1) === "") changed.pop();
+if (changed.some((name) => name === "")) throw new Error("empty path in the changed-file list");
 for (const [name, selected] of Object.entries(selectProofs(changed))) {
   console.log(`${name}=${selected}`);
 }
