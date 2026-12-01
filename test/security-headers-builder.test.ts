@@ -84,9 +84,16 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
     ]) {
       expect(scriptSrc(path), path).toBe("'self'");
     }
-    // Segment match only: a public path that merely starts with the same letters keeps the beacon.
-    expect(scriptSrc("/administrivia")).toBe(beacon);
-    expect(scriptSrc("/privacy-history")).toBe(beacon);
+    // Fail closed: plain prefixes after decoding, case folding and slash collapsing.
+    for (const path of [
+      "/privacy-history",
+      "/%61dmin",
+      "/ADMIN/events",
+      "//members/x",
+      "/%E0%A4%A",
+    ]) {
+      expect(scriptSrc(path), path).toBe("'self'");
+    }
     // connect-src stays same-origin: the beacon reports to /cdn-cgi/rum on this site.
     expect(
       new Map(securityHeadersFor({ path: "/", method: "GET" })).get("Content-Security-Policy"),

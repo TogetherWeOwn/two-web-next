@@ -34,10 +34,19 @@ const RUM_BEACON_SOURCES = [
   "https://static.cloudflareinsights.com/beacon.min.js",
   "https://static.cloudflareinsights.com/beacon.min.js/",
 ];
+// Plain prefixes, like the zone Configuration Rule that keeps RUM off there:
+// `/privacy-history` is excluded too, which only costs a sample.
 const RUM_EXCLUDED_PREFIXES = ["/admin", "/members", "/profile", "/auth", "/privacy"];
 
 export function allowsRumBeacon(path: string): boolean {
-  return !RUM_EXCLUDED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+  let normalized: string;
+  try {
+    normalized = decodeURIComponent(path);
+  } catch {
+    return false;
+  }
+  normalized = normalized.replace(/\/{2,}/g, "/").toLowerCase();
+  return !RUM_EXCLUDED_PREFIXES.some((prefix) => normalized.startsWith(prefix));
 }
 
 // Hono's static secureHeaders() policy emits `script-src 'self'` on every

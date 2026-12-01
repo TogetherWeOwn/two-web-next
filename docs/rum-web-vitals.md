@@ -38,12 +38,24 @@ Two layers enforce the page exclusions:
    They never add the host or `connect-src`. Excluded paths keep
    `script-src 'self'` alone, so an injected beacon cannot run there even if
    the dashboard rules change.
-2. **Cloudflare configuration (edge).** The Web Analytics site for
-   `togetherweown.com` tracks only host `togetherweown.com`, so staging
-   `next.togetherweown.com` is never counted, and it has exclusion rules for
-   the paths above. Zone Configuration Rules win over Web Analytics rules. The
-   rule that turns off RUM must keep the excluded paths and every other host
-   disabled, and the Zaraz-off rule stays as it is.
+2. **Cloudflare configuration (edge).** The zone Configuration Rule
+   "RUM off except public apex pages" sets `disable_rum` for every request that
+   is not a public apex page. Configuration Rules win over Web Analytics
+   rules. Its expression is:
+
+   ```text
+   (http.host ne "togetherweown.com")
+   or starts_with(lower(http.request.uri.path), "/admin")
+   or starts_with(lower(http.request.uri.path), "/members")
+   or starts_with(lower(http.request.uri.path), "/profile")
+   or starts_with(lower(http.request.uri.path), "/auth")
+   or starts_with(lower(http.request.uri.path), "/privacy")
+   ```
+
+   The CSP uses the same plain prefixes after decoding, case folding and slash
+   collapsing, and fails closed on a malformed path. The staging rule
+   (`next.togetherweown.com`: RUM and Zaraz off) and the production Zaraz-off
+   rule stay unchanged. The Web Analytics site keeps its single include-all rule.
 
 Release order: the CSP change reaches production before RUM is turned back on.
 Otherwise an injected beacon is blocked and floods `/csp-reports`.
@@ -56,9 +68,9 @@ guest, so check them by their `script-src 'self'` header and by reading back
 the Cloudflare rules. Staging HTML contains no beacon. The next nightly run
 reports more than 0 samples.
 
-**Rollback:** turn RUM back off for the whole zone with the zone Configuration
-Rule `disable_rum` (expression `true`). That stops the beacon at the edge
-without a deploy. The CSP allowance is inert without an injected beacon, and
+**Rollback:** set that Configuration Rule's expression back to
+`(http.host eq "togetherweown.com")`, its value since 2026-11-04. That stops
+the beacon at the edge without a deploy. The CSP allowance is inert without an injected beacon, and
 reverting it is an ordinary PR.
 
 ## Two independent verdicts
