@@ -662,6 +662,20 @@ actual Wrangler variable/binding. `npm run check` runs
 `ci/check-config-docs.mjs` and its selftests; missing, removed, duplicate or
 incomplete rows fail CI. Secret **names**, never values, belong in documentation.
 
+### Privacy Policy v12 retention
+
+`V12_EFFECTIVE_AT` in [`src/jobs/retention.ts`](src/jobs/retention.ts) starts
+unset, so the daily prune keeps the existing 90-day periods. Set it to the
+verified UTC instant when v12 went live on `/privacy`, using an ISO 8601
+timestamp ending in `Z`. Never set it to an earlier instant.
+
+Rows recorded before that instant keep the 90-day period. Starting at that
+instant, the periods are 13 months for join attempts, 25 months for anonymous
+event searches and leaderboard views, and 2 years for member-data access logs.
+The job subtracts UTC calendar months and clamps to the last day of the target
+month when needed. Rows at the age cutoff survive that run. Keep the old-period
+branch through `V12_EFFECTIVE_AT + 90 days`.
+
 ### Image and frame policy
 
 Featured images must be full HTTPS URLs (255 characters maximum), with alt text,

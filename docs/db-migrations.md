@@ -405,7 +405,8 @@ database recovery procedure for an adverse schema or data effect.
 TRUNCATE are refused, and so is any DELETE except of a row strictly older than
 90 days by its age column (`created_at`, or `occurred_at` for access logs). That
 retention exception is available to a prune job. The daily `model:prune` job
-prunes `agent_event_audits` and `member_data_access_logs` after 90 days. It does
+prunes `agent_event_audits` after 90 days. Member-data access logs use the
+[policy cutover rule](../README.md#privacy-policy-v12-retention). The job does
 not prune `activity_log`: that table is append-only and retained. The trigger
 permits deleting its rows after 90 days, but no job does so. The guard has no
 bypass setting. It also refuses deleting an `agent_event_grants` row that audits

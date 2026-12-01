@@ -22,6 +22,7 @@ import {
 import { consume } from "./consumer";
 import { trackingQueue } from "./ledger";
 import { pgPruneStores, pgQueueLedger, pgSingleFlight, pgUniqueLock } from "./postgres";
+import { V12_EFFECTIVE_AT } from "./retention";
 import type {
   BotClient,
   EventStore,
@@ -317,6 +318,7 @@ export async function handleScheduled(
           },
           undefined,
           {
+            v12EffectiveAt: V12_EFFECTIVE_AT,
             reportCap: (capped) => {
               pruneCapped = capped;
             },
