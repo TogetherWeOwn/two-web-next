@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
 const workflow = parse(
@@ -44,78 +45,64 @@ test("ready PRs keep the route proof, nightly and release dispatch keep every pr
   assert.match(jobs["isolated-cutover"].if, /inputs\.qualify_cutover/);
 });
 
-test("the scope job selects the mount and socket proofs from the merge diff and fails open", (t) => {
-  const run = workflow.jobs.scope.steps.find((step) => step.id === "scope").run;
-  const repo = mkdtempSync(join(tmpdir(), "xfs-qualification-scope-"));
-  t.after(() => rmSync(repo, { recursive: true, force: true }));
-  const git = (...args) => {
-    const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+test("the scope job selects the mount and socket proofs from the PR's files and fails open", (t) => {
+  const job = workflow.jobs.scope;
+  assert.deepEqual(job.permissions, { contents: "read", "pull-requests": "read" });
+  const [checkout, listing, select] = job.steps;
+  assert.equal(checkout.with.ref, "${{ github.event.pull_request.head.sha }}");
+  assert.equal(checkout.with["persist-credentials"], false);
+  assert.equal(listing.env.GH_TOKEN, "${{ github.token }}");
+  assert.equal(select.env.GH_TOKEN, undefined, "repository code runs without the token");
+  const temp = mkdtempSync(join(tmpdir(), "xfs-qualification-scope-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const repo = fileURLToPath(new URL("..", import.meta.url));
+  const scope = (pages, changedFiles) => {
+    const listingPath = join(temp, "pr-files.json");
+    rmSync(listingPath, { force: true });
+    if (pages) writeFileSync(listingPath, JSON.stringify(pages));
+    const output = join(temp, "output");
+    writeFileSync(output, "");
+    const result = spawnSync("bash", ["--noprofile", "--norc", "-c", select.run], {
       cwd: repo,
       encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        RUNNER_TEMP: temp,
+        GITHUB_OUTPUT: output,
+        CHANGED_FILES: String(changedFiles),
+      },
     });
     assert.equal(result.status, 0, result.stderr);
-    return result.stdout.trim();
+    return readFileSync(output, "utf8").trim();
   };
-  const write = (file, text) => {
-    mkdirSync(dirname(join(repo, file)), { recursive: true });
-    writeFileSync(join(repo, file), text);
-  };
-  git("init", "-q", "-b", "main");
-  write(
-    "ci/xfs-qualification-scope.mjs",
-    readFileSync(new URL("./xfs-qualification-scope.mjs", import.meta.url)),
-  );
-  write("src/kit-worker-facade.ts", 'import { protect } from "./kit-worker-response";\n');
-  write("src/kit-worker-response.ts", "export const protect = 1;\n");
-  write("src/http/unrelated.ts", "export {};\n");
-  git("add", ".");
-  git("commit", "-qm", "base");
-  const failingNode = mkdtempSync(join(tmpdir(), "xfs-qualification-node-"));
-  t.after(() => rmSync(failingNode, { recursive: true, force: true }));
-  writeFileSync(join(failingNode, "node"), "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+  const none = "xfs_fixture=false\nlive_socket=false";
+  const live = "xfs_fixture=false\nlive_socket=true";
   const every = "xfs_fixture=true\nlive_socket=true";
   for (const [file, expected] of [
-    ["docs/kit-route-map.md", "xfs_fixture=false\nlive_socket=false"],
-    ["web/src/routes/admin/+page.svelte", "xfs_fixture=false\nlive_socket=false"],
-    ["src/http/unrelated.ts", "xfs_fixture=false\nlive_socket=false"],
-    ["src/live/sockets.ts", "xfs_fixture=false\nlive_socket=true"],
-    ["src/live/new\nline.ts", "xfs_fixture=false\nlive_socket=true"],
-    ["src/kit-worker-facade.ts", "xfs_fixture=false\nlive_socket=true"],
-    ["src/kit-worker-response.ts", "xfs_fixture=false\nlive_socket=true"],
-    ["web/scripts/kit-lock.mjs", every],
-    ["ci/xfs-qualification-scope.mjs", every],
-    [".github/workflows/xfs-qualification.yml", every],
+    [{ filename: "docs/kit-route-map.md" }, none],
+    [{ filename: "web/src/routes/admin/+page.svelte" }, none],
+    [{ filename: "src/admin/routes.tsx" }, none],
+    [{ filename: "src/live/sockets.ts" }, live],
+    [{ filename: "src/live/new\nline.ts" }, live],
+    [{ filename: "src/kit-worker-facade.ts" }, live],
+    [{ filename: "src/session-cookie.ts" }, live],
+    [{ filename: "lib/loopback-hosts.mjs" }, live],
+    [{ filename: "ci/fixtures/kit-worker-lifecycle.mjs" }, live],
+    [{ filename: "web/vite.config.ts" }, live],
+    [{ filename: "drizzle.config.ts" }, live],
+    [{ filename: "docs/old-socket.md", previous_filename: "src/live/old.ts" }, live],
+    [{ filename: "web/scripts/kit-lock.mjs" }, every],
+    [{ filename: "ci/xfs-qualification-scope.mjs" }, every],
+    [{ filename: ".github/workflows/xfs-qualification.yml" }, every],
   ]) {
-    git("checkout", "-q", "-B", "head", "main");
-    const path = join(repo, file);
-    write(file, `${existsSync(path) ? readFileSync(path, "utf8") : ""}// ${file}\n`);
-    git("add", ".");
-    git("commit", "-qm", "head");
-    const head = git("rev-parse", "HEAD");
-    git("checkout", "-q", "--detach", "main");
-    git("merge", "-q", "--no-ff", "-m", "merge", head);
-    for (const [headSha, path, want] of [
-      [head, process.env.PATH, expected],
-      ["0".repeat(40), process.env.PATH, every],
-      [head, `${failingNode}:${process.env.PATH}`, every],
-    ]) {
-      const output = join(repo, ".output");
-      writeFileSync(output, "");
-      const result = spawnSync("bash", ["--noprofile", "--norc", "-c", run], {
-        cwd: repo,
-        encoding: "utf8",
-        env: { PATH: path, HEAD_SHA: headSha, GITHUB_OUTPUT: output },
-      });
-      assert.equal(result.status, 0, result.stderr);
-      assert.equal(
-        readFileSync(output, "utf8").trim(),
-        want,
-        `${JSON.stringify(file)} ${headSha} ${path === process.env.PATH ? "" : "failing node"}`,
-      );
-    }
-    git("checkout", "-q", "main");
-    git("branch", "-qD", "head");
+    const pages = [[{ filename: "README.md" }], [file]];
+    assert.equal(scope(pages, 2), expected, JSON.stringify(file));
   }
+  const docs = [[{ filename: "README.md" }]];
+  assert.equal(scope(docs, 1), none);
+  assert.equal(scope(docs, 2), every, "an incomplete listing selects every proof");
+  assert.equal(scope(docs, ""), every, "a missing count selects every proof");
+  assert.equal(scope(undefined, 1), every, "a failed listing selects every proof");
 });
 
 test("installed XFS and Postgres teardown precede browser screenshot retention", (t) => {

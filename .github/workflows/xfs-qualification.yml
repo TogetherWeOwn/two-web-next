@@ -101,34 +101,43 @@ concurrency:
 
 jobs:
   # Ready pull requests only. ci/xfs-qualification-scope.mjs lists the inputs.
-  # An unexpected merge ref or scope failure selects every proof.
+  # An incomplete file listing or a scope failure selects every proof.
   scope:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read # The PR files API lists the PR's own changes.
     outputs:
       xfs_fixture: ${{ steps.scope.outputs.xfs_fixture }}
       live_socket: ${{ steps.scope.outputs.live_socket }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      # The only step with a token. It runs no repository code.
+      - name: List the pull request's changed files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate --slurp "repos/$REPO/pulls/$PR/files?per_page=100" \
+            > "$RUNNER_TEMP/pr-files.json" || rm -f "$RUNNER_TEMP/pr-files.json"
       - name: Select the proofs this change can affect
         id: scope
         shell: bash
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
         run: |
           set -euo pipefail
-          flags=
-          if [[ "$(git rev-parse HEAD^2 2>/dev/null || true)" == "$HEAD_SHA" ]]; then
-            flags=$(git diff -z --no-ext-diff --no-renames --name-only HEAD^1 HEAD |
-              node ci/xfs-qualification-scope.mjs) || flags=
-          fi
+          flags=$(node ci/xfs-qualification-scope.mjs "$RUNNER_TEMP/pr-files.json" "$CHANGED_FILES") ||
+            flags=
           valid=$'^xfs_fixture=(true|false)\nlive_socket=(true|false)$'
           if [[ ! $flags =~ $valid ]]; then
-            printf '%s\n' 'Could not scope the merge diff; selecting every proof' >&2
+            printf '%s\n' 'Could not scope the pull request; selecting every proof' >&2
             flags=$'xfs_fixture=true\nlive_socket=true'
           fi
           printf '%s\n' "$flags" | tee -a "$GITHUB_OUTPUT"
