@@ -56,31 +56,34 @@ type BoundConnection = Pick<postgres.ReservedSql, "unsafe" | "batch" | "release"
 
 /**
  * Run one statement in its own explicit transaction that starts with the
- * SET LOCAL bound, in a single round trip: BEGIN, SET LOCAL, the statement
- * and COMMIT go out as one pipelined batch on a reserved connection, instead
- * of four sequential round trips through `begin`. The explicit BEGIN keeps
- * the shape Hyperdrive already sees today, so these statements stay out of
- * its query cache. A failure before COMMIT leaves the transaction aborted
- * after the batch's Sync, so it is rolled back on the same reservation
- * before the connection returns to the client; the reservation also keeps
- * other statements on a shared `max: 1` client from landing inside it.
+ * SET LOCAL bound, in two round trips instead of four: BEGIN first, then the
+ * SET LOCAL, the statement and COMMIT as one pipelined batch on the same
+ * reserved connection. Waiting for BEGIN's reply first is deliberate: the
+ * statement then reaches Hyperdrive on a connection already reported inside
+ * a transaction, the same state it sees today, so it stays out of the query
+ * cache. A failure before COMMIT leaves the transaction aborted after the
+ * batch's Sync, so it is rolled back on the same reservation before the
+ * connection returns to the client; the reservation also keeps other
+ * statements on a shared `max: 1` client from landing inside it.
  */
 async function runBoundStatement<T>(
   reserve: () => Promise<BoundConnection>,
   statement: (connection: BoundConnection) => PromiseLike<T>,
 ): Promise<T> {
   const connection = await reserve();
+  let open = false;
   try {
+    await connection.unsafe("begin");
+    open = true;
     const results = await connection.batch([
-      connection.unsafe("begin"),
       connection.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL),
       statement(connection) as unknown as postgres.PendingQuery<postgres.Row[]>,
       connection.unsafe("commit"),
     ]);
-    return results[2] as T;
+    return results[1] as T;
   } catch (error) {
-    // A failed COMMIT (index 3) already ended the transaction.
-    if ((error as { index?: number }).index !== 3) {
+    // A failed COMMIT (index 2) already ended the transaction.
+    if (open && (error as { index?: number }).index !== 2) {
       try {
         await connection.unsafe("rollback");
       } catch {
@@ -98,7 +101,7 @@ type ReserveCapableSql = Sql & { reserve: () => Promise<BoundConnection> };
 
 /**
  * Bound Sql-seam adapter: every statement runs in its own short transaction
- * starting with SET LOCAL statement_timeout, sent as one round trip (see
+ * starting with SET LOCAL statement_timeout, sent in two round trips (see
  * runBoundStatement). One statement per transaction keeps each statement's
  * snapshot exactly as autocommit would, so wrapping changes nothing but the
  * bound. Minimal injected doubles without `reserve` (the roster.ts
@@ -123,8 +126,8 @@ export function withPerRequestStatementBound(sql: Sql): Sql {
 /**
  * Install the per-request statement bound on an owned, freshly created
  * postgres.js client (the dbFor path): top-level `unsafe` queries each run
- * in a short transaction starting with SET LOCAL statement_timeout, one
- * round trip each (runBoundStatement), and `begin` injects the same statement
+ * in a short transaction starting with SET LOCAL statement_timeout, two
+ * round trips each (runBoundStatement), and `begin` injects the same statement
  * first so transaction bodies are bounded too. Mutates and returns the
  * client — call only on a client nothing else holds. The `unsafe`
  * replacement keeps the PendingQuery surface the two consumers need: await

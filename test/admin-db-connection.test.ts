@@ -15,19 +15,24 @@ vi.mock("drizzle-orm/postgres-js", async (importOriginal) => ({
 // A reserved connection whose queries are lazy text and whose batch records
 // the whole pipeline, like postgres.js.
 const sent: string[][] = [];
+const lazy = (text: string) =>
+  Object.assign(text, {
+    then: (resolve: (value: unknown) => void) => {
+      sent.push([text]);
+      resolve([]);
+    },
+  });
 const reserved = Object.assign((strings: TemplateStringsArray) => strings.join("?"), {
-  unsafe: (query: string) => query,
+  unsafe: (query: string) => lazy(query),
   batch: async (queries: string[]) => {
-    sent.push(queries);
+    sent.push(queries.map(String));
     return queries.map(() => []);
   },
   release: vi.fn(),
 });
 const bounded = (statement: string) => [
-  "begin",
-  PER_REQUEST_STATEMENT_TIMEOUT_LOCAL,
-  statement,
-  "commit",
+  ["begin"],
+  [PER_REQUEST_STATEMENT_TIMEOUT_LOCAL, statement, "commit"],
 ];
 const rawUnsafe = vi.fn();
 const rawBegin = vi.fn();
@@ -88,7 +93,7 @@ describe("dbFor connection wiring", () => {
     expect(passed.begin).not.toBe(rawBegin);
     await passed.unsafe("SELECT 1");
     expect(rawReserve).toHaveBeenCalledTimes(1);
-    expect(sent).toEqual([bounded("SELECT 1")]);
+    expect(sent).toEqual(bounded("SELECT 1"));
     expect(reserved.release).toHaveBeenCalledTimes(1);
     expect(rawUnsafe).not.toHaveBeenCalled();
   });
@@ -136,8 +141,8 @@ describe("admin session store wiring", () => {
       fetch_types: false,
     });
     await expect(store!.statusHash("nope")).resolves.toBeNull();
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toEqual(bounded(sent[0]![2]!));
+    expect(sent).toHaveLength(2);
+    expect(sent).toEqual(bounded(String(sent[1]![1])));
     expect(rawUnsafe).not.toHaveBeenCalled();
   });
 });
