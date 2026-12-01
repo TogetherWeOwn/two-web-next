@@ -7,9 +7,10 @@ import { parse } from "yaml";
 // Environments limited to `main`, so a job may read one only when it binds an
 // Environment. A preflight's BROADER_SCOPE_SECRETS absence check reads no value.
 const dir = ".github/workflows";
-// Actions resolves context and function names case-insensitively.
+// Actions resolves context and function names case-insensitively; a computed
+// index (secrets[format(...)], secrets[env.X]) can name any secret, so it fails.
 const secretRef =
-  /(?<![\w/.-])secrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*\\?['"]([^'"\\]+)\\?['"]\s*\])|tojson\(\s*secrets\s*\)/gi;
+  /(?<![\w/.-])secrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*\\?['"]([^'"\\]+)\\?['"]\s*\]|\[)|tojson\(\s*secrets\s*\)/gi;
 const absenceCheck = /^\$\{\{\s*secrets\.\w+ != ''(?:\s*\|\|\s*secrets\.\w+ != '')*\s*\}\}$/i;
 // Reusable-workflow calls pass these by name; each called job binds its own
 // Environment (production or staging), whose secret takes precedence. The
@@ -27,7 +28,9 @@ const passedByName: Record<string, string[]> = {
 };
 const names = (value: unknown) =>
   [...JSON.stringify(value ?? null).matchAll(secretRef)].map(([ref, dot, bracket]) =>
-    /^tojson/i.test(ref) ? "toJSON(secrets)" : (dot ?? bracket ?? "").toUpperCase(),
+    /^tojson/i.test(ref)
+      ? "toJSON(secrets)"
+      : ((dot ?? bracket)?.toUpperCase() ?? "computed secrets[...] index"),
   );
 
 describe("environment-scoped secrets", () => {
