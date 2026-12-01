@@ -226,7 +226,7 @@ const observeResponse: Handle = ({ event, resolve }) =>
     env.CF_VERSION_METADATA,
     () => resolve(event),
     env.REQUEST_ERRORS,
-    event.route.id ?? "unmatched",
+    event.route?.id ?? "unmatched",
   );
 
 export const handle: Handle = sequence(admitCapture, observeResponse, dispatchWithSecurity);
@@ -234,7 +234,7 @@ export const handle: Handle = sequence(admitCapture, observeResponse, dispatchWi
 export const handleError: HandleServerError = ({ error, event, message }) => {
   alertRequestError(error, {
     method: event.request.method,
-    route: event.route.id ?? "unmatched",
+    route: event.route?.id ?? "unmatched",
     requestId: requestReference(event.request),
   });
   return { message };
