@@ -21,7 +21,7 @@ export function isKitAdminRsvpForm(path: string | undefined) {
 const featuredForms = [
   { action: "create", path: "/admin/featured", routeId: "/admin/featured" },
   { action: "update", path: "/admin/featured/:id", routeId: "/admin/featured/[id]" },
-  { action: "delete", path: "/admin/featured/:id/delete", routeId: "/admin/[...action]" },
+  { action: "delete", path: "/admin/featured/:id/delete", routeId: "/admin/featured/[id]/delete" },
   {
     action: "unpublish",
     path: "/admin/featured/:id/unpublish",
