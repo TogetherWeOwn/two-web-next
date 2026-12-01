@@ -1,8 +1,9 @@
 import { captureRefusal, captureResponse } from "../../src/render-clock";
-import { redirect, type HandleServerError } from "@sveltejs/kit";
+import { redirect } from "@sveltejs/kit";
 import { alertRequestError } from "../../src/alerts";
+import { kitLogRoute } from "../../src/http/route-labels";
 import { observeHttpRequest, requestReference } from "../../src/http/request-observation";
-import { type Handle, sequence } from "@sveltejs/kit/hooks";
+import { type Handle, type HandleServerError, sequence } from "@sveltejs/kit/hooks";
 import { env } from "cloudflare:workers";
 import { kitQueueRedispatchFamily } from "../../src/admin/kit-queue-redispatch";
 import { KIT_SOURCE_EVIDENCE_ROUTES } from "../../src/admin/kit-source-evidence-route";
@@ -225,16 +226,16 @@ const observeResponse: Handle = ({ event, resolve }) =>
     event.request,
     env.CF_VERSION_METADATA,
     () => resolve(event),
-    event.route?.id ?? "unmatched",
+    kitLogRoute(event.route),
   );
 
 export const handle: Handle = sequence(admitCapture, observeResponse, dispatchWithSecurity);
 
-export const handleError: HandleServerError = ({ error, event, message }) => {
+export const handleError: HandleServerError = ({ error, event, kind }) => {
+  if (kind !== "unknown") return;
   alertRequestError(error, {
     method: event.request.method,
-    route: event.route?.id ?? "unmatched",
+    route: kitLogRoute(event.route),
     requestId: requestReference(event.request),
   });
-  return { message };
 };

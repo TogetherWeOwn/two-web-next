@@ -154,6 +154,7 @@ export function alertScheduledFailing(
 
 /** Failing queue job (ports Queue::failing): connection, queue, job class, attempts, exception. */
 export function alertQueueFailing(job: FailedJob, sink: Sink = consoleSink): void {
+  const requestId = safeRequestId(job.requestId);
   let syncRetry: Partial<SyncRetryDiagnostic> = {};
   try {
     syncRetry = projectSyncRetryDiagnostic(
@@ -171,10 +172,10 @@ export function alertQueueFailing(job: FailedJob, sink: Sink = consoleSink): voi
       exception: job.exception,
       error_class: job.exception,
       probeId: job.probeId,
-      request_id: safeRequestId(job.requestId) ?? null,
-      route: job.job,
-      status: "failed",
-      duration_ms: job.durationMs ?? null,
+      request_id: requestId,
+      ...(requestId
+        ? { route: job.job, status: "failed", duration_ms: job.durationMs ?? null }
+        : {}),
       ...currentReleaseFields(),
       ...syncRetry,
     }),
