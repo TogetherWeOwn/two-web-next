@@ -6,12 +6,14 @@ import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { dbFor } from "./db";
 import { writeUnavailable } from "./error-pages";
 import { submitEventCancel } from "./event-cancel";
+import { submitEventDuplicate } from "./event-duplicate";
 import { submitEventPublish } from "./event-publish";
 import { submitEventUpdate } from "./event-update";
 import { parsedForm } from "./form";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
   ADMIN_EVENT_CREATE_FORM_PATH,
+  ADMIN_EVENT_DUPLICATE_FORM_PATH,
   ADMIN_EVENT_PUBLISH_FORM_PATH,
   ADMIN_EVENT_UPDATE_FORM_PATH,
   adminFormPath,
@@ -73,7 +75,8 @@ export async function fetchKitEventForm(
     (route !== ADMIN_EVENT_CREATE_FORM_PATH &&
       route !== ADMIN_EVENT_UPDATE_FORM_PATH &&
       route !== ADMIN_EVENT_PUBLISH_FORM_PATH &&
-      route !== ADMIN_EVENT_CANCEL_FORM_PATH)
+      route !== ADMIN_EVENT_CANCEL_FORM_PATH &&
+      route !== ADMIN_EVENT_DUPLICATE_FORM_PATH)
   ) {
     return new Response(null, { status: 404 });
   }
@@ -83,9 +86,9 @@ export async function fetchKitEventForm(
   c.set("adminActor", actor);
   try {
     const cap =
-      route === ADMIN_EVENT_PUBLISH_FORM_PATH || route === ADMIN_EVENT_CANCEL_FORM_PATH
-        ? capEventAction
-        : capEventForm;
+      route === ADMIN_EVENT_CREATE_FORM_PATH || route === ADMIN_EVENT_UPDATE_FORM_PATH
+        ? capEventForm
+        : capEventAction;
     const overCap = await cap(c, async () => {});
     if (overCap) return overCap;
     const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
@@ -94,6 +97,7 @@ export async function fetchKitEventForm(
     const key = pathname.split("/")[3] ?? "";
     if (route === ADMIN_EVENT_PUBLISH_FORM_PATH) return await submitEventPublish(c, key);
     if (route === ADMIN_EVENT_CANCEL_FORM_PATH) return await submitEventCancel(c, key);
+    if (route === ADMIN_EVENT_DUPLICATE_FORM_PATH) return await submitEventDuplicate(c, key);
     return await submitEventUpdate(c, key);
   } catch (error) {
     if (!(error instanceof Error)) throw error;

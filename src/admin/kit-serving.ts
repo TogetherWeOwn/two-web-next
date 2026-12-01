@@ -38,12 +38,13 @@ export const ADMIN_EVENT_CREATE_FORM_PATH = "/admin/events";
 export const ADMIN_EVENT_UPDATE_FORM_PATH = "/admin/events/:key";
 export const ADMIN_EVENT_PUBLISH_FORM_PATH = "/admin/events/:key/publish";
 export const ADMIN_EVENT_CANCEL_FORM_PATH = "/admin/events/:key/cancel";
+export const ADMIN_EVENT_DUPLICATE_FORM_PATH = "/admin/events/:key/duplicate";
 
 const formPaths = [
   [ADMIN_EVENT_CREATE_FORM_PATH, "/admin/events"],
   [ADMIN_EVENT_UPDATE_FORM_PATH, "/admin/events/[key]"],
   ...rsvpFormPaths,
-  ["/admin/events/:key/duplicate", "/admin/[...action]"],
+  [ADMIN_EVENT_DUPLICATE_FORM_PATH, "/admin/[...action]"],
   [ADMIN_EVENT_PUBLISH_FORM_PATH, "/admin/[...action]"],
   [ADMIN_EVENT_CANCEL_FORM_PATH, "/admin/[...action]"],
   ...featuredForms.map(({ path, routeId }) => [path, routeId] as const),

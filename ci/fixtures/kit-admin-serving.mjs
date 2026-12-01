@@ -22,7 +22,7 @@ import {
   cancellationDirectIp,
   cancellationFormIp,
 } from "./kit-admin-cancellation.mjs";
-import { assertAdminDuplicateServing } from "./kit-admin-duplicate.mjs";
+import { assertAdminDuplicateServing, duplicateIp } from "./kit-admin-duplicate.mjs";
 
 const editor = "/admin/events/new";
 const legacyCreate = "/admin/events/create";
@@ -1905,6 +1905,8 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       sql,
       moderatorId,
       moderator,
+      newModerator: () => session(sql, moderatorId, true),
+      renewedModerator,
       member,
       visit,
     });
@@ -2050,7 +2052,8 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       await sql.begin(async (tx) => {
         await tx`delete from featured_contents where created_by in (${moderatorId}, ${memberId})`;
         await tx`delete from events where created_by = ${moderatorId}`;
-        await tx`delete from web_throttle_hits where bucket = 'admin-write:192.0.2.185'`;
+        await tx`delete from web_throttle_hits
+          where bucket in ('admin-write:192.0.2.185', ${`admin-write:${duplicateIp}`})`;
         await tx`delete from web_session_grace where user_id in (${moderatorId}, ${memberId})`;
         await tx`delete from web_sessions where user_id in (${moderatorId}, ${memberId})`;
         const [remaining] = await tx`select

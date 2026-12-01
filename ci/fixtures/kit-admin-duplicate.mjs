@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../rendered-page.mjs";
 
 const dispatchHeader = "x-fixture-duplicate-dispatches";
+export const duplicateIp = "192.0.2.195";
 
 export async function prepareAdminDuplicateProbe(worker, entry) {
   await writeFile(
@@ -40,8 +47,10 @@ export default {
       BOT_KEY_ID: "fixture-copy-draft",
       BOT_SHARED_SECRET: "synthetic-copy-draft-fixture",
     };
+    const input = new Request(request);
+    input.headers.set("cf-connecting-ip", ${JSON.stringify(duplicateIp)});
     const response = await duplicate.run(rejectSend, () =>
-      withEnv(fixture, () => worker.fetch(request, fixture, context)));
+      withEnv(fixture, () => worker.fetch(input, fixture, context)));
     if (sends !== 0) throw new Error("Copy-to-draft attempted an outbound send");
     const headers = new Headers(response.headers);
     headers.set(${JSON.stringify(dispatchHeader)}, String(sends));
@@ -63,12 +72,15 @@ export async function assertAdminDuplicateServing({
   sql,
   moderatorId,
   moderator,
+  newModerator,
+  renewedModerator,
   member,
   visit,
 }) {
   const sourceKey = fixtureKey();
   const invalidKey = fixtureKey();
   const missingKey = fixtureKey();
+  const malformedKey = `malformed-${fixtureKey()}`;
   const sourcePath = `/admin/events/${sourceKey}`;
   const duplicate = `${sourcePath}/duplicate`;
   const title = "Fixture published source";
@@ -79,7 +91,9 @@ export async function assertAdminDuplicateServing({
     values (${sourceKey}, ${title}, 'Copy this detail', '2099-10-01T12:00:00Z', '2099-10-01T13:00:00Z',
             'UTC', 'Fixture venue', 'published', false, ${moderatorId}, ${moderatorId}),
            (${invalidKey}, '   ', 'Repair this source', '2099-10-02T12:00:00Z', '2099-10-02T13:00:00Z',
-            'UTC', 'Fixture venue', 'draft', true, null, ${moderatorId})
+            'UTC', 'Fixture venue', 'draft', true, null, ${moderatorId}),
+           (${malformedKey}, 'Malformed fixture key', 'Key admission probe', '2099-10-03T12:00:00Z',
+            '2099-10-03T13:00:00Z', 'UTC', 'Fixture venue', 'draft', true, null, ${moderatorId})
   `;
 
   async function snapshot() {
@@ -101,20 +115,30 @@ export async function assertAdminDuplicateServing({
     };
   }
 
+  async function throttleHits() {
+    const [{ count }] = await sql`
+      select count(*)::int from web_throttle_hits where bucket = ${`admin-write:${duplicateIp}`}
+    `;
+    return count;
+  }
+
+  const overCap = `pad=${"x".repeat(4093)}`;
+  const invalidPath = `/admin/events/${invalidKey}`;
   const cases = [
     { status: 303, location: `/auth/recover?next=${encodeURIComponent(sourcePath)}`, cookies: 1 },
-    { status: 403, cookie: member, message: /You do not have access to this/ },
+    { status: 403, cookie: member, body: overCap, message: /You do not have access to this/ },
     {
       status: 403,
       cookie: moderator,
       origin: "https://untrusted.example",
       accept: "application/json",
+      body: overCap,
       message: /"error":"cross_origin"/,
     },
     {
       status: 413,
       cookie: moderator,
-      body: `pad=${"x".repeat(4097)}`,
+      body: overCap,
       message: /That request is too large/,
     },
     {
@@ -122,41 +146,78 @@ export async function assertAdminDuplicateServing({
       cookie: moderator,
       path: `/admin/events/${missingKey}/duplicate`,
       message: /Event not found/,
+      hits: 1,
+    },
+    {
+      status: 404,
+      cookie: moderator,
+      path: `/admin/events/${malformedKey}/duplicate`,
+      message: /Event not found/,
+      hits: 1,
     },
     {
       status: 422,
       cookie: moderator,
-      path: `/admin/events/${invalidKey}/duplicate`,
+      path: `${invalidPath}/duplicate`,
       message: /Give the event a title\./,
+      hits: 1,
     },
   ];
   let parity;
-  for (const target of [hono, off, kit]) {
+  for (const [target, direct] of [hono, off, kit].flatMap((worker) => [
+    [worker, false],
+    [worker, true],
+  ])) {
     const owned = target === kit;
+    const label = `${target.name} ${direct ? "direct" : "native"} duplicate`;
     const before = await snapshot();
-    const post = (
+    const post = async (
       path,
       status,
-      { cookie, origin = target.origin, accept = "text/html", body = "" } = {},
-    ) =>
-      visit(target, path, status, {
+      { cookie, origin = target.origin, accept = "text/html", body = "", hits = 1 } = {},
+    ) => {
+      const previousHits = await throttleHits();
+      const result = await visit(target, path, status, {
         method: "POST",
         headers: {
           accept,
           origin,
           cookie: cookie ?? "",
-          "content-type": "application/x-www-form-urlencoded",
+          "content-type": direct ? "application/json" : "application/x-www-form-urlencoded",
         },
         body,
         owned,
       });
+      assert.equal((await throttleHits()) - previousHits, hits, `${label} ${status} spend`);
+      return result;
+    };
     const refusals = [];
     for (const test of cases) {
-      const { headers, text } = await post(test.path ?? duplicate, test.status, test);
+      const { headers, text } = await post(test.path ?? duplicate, test.status, {
+        ...test,
+        hits: test.hits ?? 0,
+      });
       assert.equal(headers.get(dispatchHeader), "0", `${target.name}: refusal sends`);
       assert.equal(headers.get("location"), test.location ?? null);
       assert.equal(headers.getSetCookie().length, test.cookies ?? 0);
       if (test.message) assert.match(text, test.message);
+      if (test.status === 422) {
+        const page = parseRenderedPage(text);
+        const [titleInput] = renderedElements(page, { tag: "input", id: "f-title" });
+        const [fieldError] = renderedElements(page, { id: "f-title-error" });
+        assert.ok(titleInput && fieldError, `${label} renders the title field and its error`);
+        assert.equal(renderedAttribute(titleInput, "aria-invalid"), "true");
+        assert.match(renderedAttribute(titleInput, "aria-describedby"), /\bf-title-error\b/);
+        assert.match(renderedText(fieldError), test.message);
+        assert.ok(
+          [...renderedElements(page, { tag: "form" })].some(
+            (form) =>
+              renderedAttribute(form, "method") === "post" &&
+              renderedAttribute(form, "action") === invalidPath,
+          ),
+          `${label} renders the source save form`,
+        );
+      }
       refusals.push({
         type: headers.get("content-type"),
         cache: headers.get("cache-control"),
@@ -173,7 +234,24 @@ export async function assertAdminDuplicateServing({
       "refusals and GET preserved events, audits and queue ledgers",
     );
 
-    const { headers, text } = await post(duplicate, 303, { cookie: moderator });
+    let action = duplicate;
+    let cookie = moderator;
+    if (!direct) {
+      const editor = await visit(target, sourcePath, 200, {
+        owned,
+        headers: { accept: "text/html", cookie: await newModerator() },
+      });
+      const forms = [...renderedElements(parseRenderedPage(editor.text), { tag: "form" })];
+      const matching = forms.filter((form) => renderedAttribute(form, "action") === duplicate);
+      assert.equal(matching.length, 1, `${label} form count`);
+      assert.equal(renderedAttribute(matching[0], "method"), "post");
+      action = renderedAttribute(matching[0], "action");
+      cookie = renewedModerator(editor.headers);
+    }
+    const { headers, text } = await post(action, 303, {
+      cookie,
+      body: direct ? JSON.stringify("x".repeat(4094)) : "",
+    });
     assert.equal(headers.get(dispatchHeader), "0", `${target.name}: successful duplicate sends`);
     const location = headers.get("location") ?? "";
     assert.match(location, /^\/admin\/events\/[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
@@ -214,10 +292,10 @@ export async function assertAdminDuplicateServing({
 
     const { id, createdAt, updatedAt, eventKey, ...auditChanges } = audit.properties;
     const contract = { refusals, auditChanges, redirectType: headers.get("content-type") };
-    if (parity) assert.deepEqual(contract, parity, `${target.name} response and audit parity`);
+    if (parity) assert.deepEqual(contract, parity, `${label} response and audit parity`);
     else parity = contract;
   }
   console.log(
-    "PASS installed Worker event duplication authorization, response and audit parity, one draft, and zero dispatch",
+    "PASS installed Worker duplicate native and direct submissions, admission, cap, draft, audit and zero dispatch",
   );
 }

@@ -279,10 +279,12 @@ shared throttle. The store checks the status under the row lock, commits the
 cancellation and audit together, then hands off the queue job. Success returns
 303 to the editor. A refused transition returns 422 with an editor link.
 
-The event editor's `POST /admin/events/:key/duplicate` has an exact dispatcher
-entry gated by `KIT_ROUTE_ADMIN`. With that flag enabled, Kit invokes the
-shared moderator copy-to-draft controller and returns its redirect or source
-validation response. Hono handles the same POST by default.
+The event editor's native form and direct `POST /admin/events/:key/duplicate`
+requests use the shared duplicate-as-draft controller under the Admin gate.
+Hono uses the same controller for fallback. Both owners apply the 4 KiB
+action cap before the shared throttle. Success commits the copy and audit
+together and returns 303 to the new draft, with zero write-back. A validation
+refusal returns 422 with field errors and a save form for the source event.
 
 The `POST /admin/events/:key/rsvp-pause` and `POST /admin/events/:key/rsvp-reopen`
 endpoints use the shared Hono moderator guard and transition controller. With
@@ -628,6 +630,11 @@ owners. It submits the editor's native form and sends direct requests,
 checks the 4 KiB action boundary and transition refusals, and verifies that the
 queue sees the committed cancellation and audit receipt. It releases the
 trapped job lease before replay so a second dispatch could not be hidden.
+
+For `POST /admin/events/:key/duplicate`, the installed fixture submits the
+rendered editor form and direct JSON POSTs across all three owners. It checks
+admission, the action cap and throttle spend, the source editor's field error,
+and one new draft and audit per accepted request with zero outbound dispatch.
 
 The installed Worker checks the `/admin/events/:key/edit` bookmark with
 `KIT_ROUTE_ADMIN` on and off and against direct Hono. It verifies moderator

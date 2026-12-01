@@ -66,6 +66,7 @@ import {
 } from "../member-reads";
 import { errorPage, eventNotFound, eventTransitionRefused, writeUnavailable } from "./error-pages";
 import { submitEventCancel } from "./event-cancel";
+import { submitEventDuplicate } from "./event-duplicate";
 import { submitEventCreate } from "./event-form";
 import { submitEventPublish } from "./event-publish";
 import { eventValues, submitEventUpdate } from "./event-update";
@@ -94,7 +95,6 @@ import {
 import type { SessionStore } from "../sessions";
 import {
   type FeaturedEditRow,
-  duplicateEvent,
   getEvent,
   getFeatured,
   listEvents,
@@ -140,20 +140,6 @@ async function dbOr503(c: Context<Vars>) {
 
 function adminUnavailable(c: Context<Vars>) {
   return bufferedMemberText(c, "Admin temporarily unavailable", 503);
-}
-
-/** Validation errors re-render the form (422). */
-function formError(
-  c: Context<Vars>,
-  err: ValidationError,
-  render: (
-    errors: Record<string, string>,
-    values: Record<string, unknown>,
-  ) => Response | Promise<Response>,
-  values: Record<string, unknown>,
-): Response | Promise<Response> {
-  c.status(422);
-  return render(err.fields, values);
 }
 
 // The Hono fallback runs the cap and I/O-free refusals before the throttle.
@@ -437,42 +423,11 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     );
   }
 
-  // Duplicate-as-draft (S4): same action-class stack as publish/cancel (cap,
-  // then throttle, then the moderator guard's admission), but the redirect
-  // lands on the fresh copy and there is never a write-back: a draft is
-  // never mirrored, so no queue row and no fan-out leave this handler.
   admin.post(
     "/events/:key/duplicate",
     requestBodyLimit("action"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    async (c) => {
-      const db = await dbOr503(c);
-      if (!db) return writeUnavailable(c);
-      const key = c.req.param("key");
-      if (!eventKeyAllowed(key, c.env.APP_URL)) return eventNotFound(c);
-      try {
-        const { row } = await duplicateEvent(db, c.get("adminActor"), key);
-        return c.redirect(`/admin/events/${row.eventKey}`, 303);
-      } catch (err) {
-        if (err instanceof NotFoundError) return eventNotFound(c);
-        if (err instanceof ValidationError) {
-          // The source's stored fields fail the current form rules: re-render
-          // the source editor so the no-JS moderator sees the error next to
-          // the flagged control and can fix it, like the publish-location
-          // refusal in the action loop above.
-          const row = await getEvent(db, key);
-          if (!row) return eventNotFound(c);
-          return formError(
-            c,
-            err,
-            (errors, v) =>
-              c.html(<EventFormPage mode="edit" row={row} values={v} errors={errors} />),
-            await eventValues(row),
-          );
-        }
-        throw err;
-      }
-    },
+    (c) => submitEventDuplicate(c, c.req.param("key")),
   );
 
   admin.get("/featured", async (c) => {

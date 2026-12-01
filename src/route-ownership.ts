@@ -56,6 +56,7 @@ import { isTrustedHost } from "./trust-hosts";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
   ADMIN_EVENT_CREATE_FORM_PATH,
+  ADMIN_EVENT_DUPLICATE_FORM_PATH,
   ADMIN_EVENT_PUBLISH_FORM_PATH,
   ADMIN_EVENT_UPDATE_FORM_PATH,
   adminFormPath,
@@ -220,7 +221,7 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   },
   // Moderator event-edit form: same declaration as the Hono handler
   // (admin.events.edit, src/admin/routes.tsx). The Admin dispatcher also
-  // selects the shared update, publish and cancel controllers for eligible POSTs.
+  // selects the shared update, publish, cancel and duplicate controllers for eligible POSTs.
   {
     method: "GET",
     path: "/admin/events/:key",
@@ -1349,7 +1350,8 @@ async function dispatchKitAdminRequest(
       formPath === ADMIN_EVENT_CREATE_FORM_PATH ||
       formPath === ADMIN_EVENT_UPDATE_FORM_PATH ||
       formPath === ADMIN_EVENT_PUBLISH_FORM_PATH ||
-      formPath === ADMIN_EVENT_CANCEL_FORM_PATH
+      formPath === ADMIN_EVENT_CANCEL_FORM_PATH ||
+      formPath === ADMIN_EVENT_DUPLICATE_FORM_PATH
     ) {
       return fetchKitEventForm(request, env, admission.actor, requestId);
     }
