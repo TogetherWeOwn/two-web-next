@@ -127,15 +127,18 @@ jobs:
           echo "queued=$queued" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'push'
+        continue-on-error: true
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: github.event_name == 'push'
+        continue-on-error: true
         with:
           node-version: 24
           package-manager-cache: false
       - id: reused
         if: github.event_name == 'push'
+        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node ci/merge-queue-reuse.mjs
@@ -2129,6 +2132,7 @@ jobs:
           DRAFT: ${{ needs.scope.outputs.draft }}
           QUEUED: ${{ needs.scope.outputs.queued }}
           REUSED: ${{ needs.scope.outputs.reused }}
+          DEFER: ${{ vars.CI_MERGE_QUEUE_DEFER }}
           DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
           FULL: ${{ needs.scope.outputs.full }}
           APP: ${{ needs.scope.outputs.app }}
@@ -2157,7 +2161,7 @@ jobs:
           [ "$CHECK_RESULT" = success ] || fail "check did not succeed."
           # Unset or non-boolean queue verdicts read as false: the full suite is required.
           [ "${REUSED:=false}" != true ] || { [ "$DRAFT" = true ] && [ "$GITHUB_EVENT_NAME" = push ]; } || fail "reused outside a main-push draft."
-          [ "${QUEUED:=false}" != true ] || [ "$GITHUB_EVENT_NAME" = pull_request ] || fail "queued outside a pull request."
+          [ "${QUEUED:=false}" != true ] || { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$DEFER" != off ]; } || fail "queued outside a pull request or after CI_MERGE_QUEUE_DEFER=off; re-run all jobs."
           selected_app_db() { [ "$QUEUED" != true ] && { [ "$FULL" = true ] || [ "$APP" = true ] || [ "$DB" = true ]; }; }
           selected_app() { [ "$QUEUED" != true ] && { [ "$FULL" = true ] || [ "$APP" = true ]; }; }
           # A skipped job passes when it was not selected, or on a draft

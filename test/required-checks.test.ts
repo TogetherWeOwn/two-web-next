@@ -389,8 +389,7 @@ describe("required checks always report", () => {
     }
   });
 
-  // Merge-queue mode: the token never meets PR code, and only the browser
-  // jobs may defer to the merge group.
+  // Merge-queue mode: the token never meets PR code; only browser jobs defer.
   it("keeps merge-queue mode metadata-only and limited to the browser jobs", () => {
     const ci = readFileSync(join(dir, "ci.yml"), "utf8");
     const steps = job(ci, "queue-mode").split("\n      - ");
@@ -399,17 +398,13 @@ describe("required checks always report", () => {
       /if: github.event_name == 'pull_request'\n[\s\S]*"\$DEFER" != off/,
     );
     for (const step of steps.slice(checkout))
-      expect(step).toContain("if: github.event_name == 'push'");
+      expect(step).toMatch(/if: github.event_name == 'push'\n {8}continue-on-error: true\n/);
     expect(job(ci, "scope")).toContain("needs: [pr-admission, queue-mode]\n");
-    const deferred =
-      "a11y bundle-budget lighthouse kit-browser-fixture kit-browser-calendar kit-browser-lifeline";
+    const deferred = /^(a11y|bundle-budget|lighthouse|kit-browser-(fixture|calendar|lifeline))$/;
     for (const id of [...ci.matchAll(/\n  ([\w-]+):\n    name:/g)].map((match) => match[1] ?? "")) {
       const condition = job(ci, id).match(/\n    if: ([^\n]+)\n/)?.[1] ?? "";
-      expect(condition.includes("needs.scope.outputs.queued != 'true'"), id).toBe(
-        deferred.split(" ").includes(id),
-      );
+      expect(condition.includes("outputs.queued != 'true'"), id).toBe(deferred.test(id));
     }
-    // A same-named job must never exist on PR runs (a skipped one reads as passing).
     const queue = readFileSync(join(dir, "pr-size-queue.yml"), "utf8");
     expect(triggers(queue).trim()).toBe("merge_group:\n    types: [checks_requested]");
     expect(job(queue, "pr-size-queue")).toContain("name: pr-size-gate / gate\n");

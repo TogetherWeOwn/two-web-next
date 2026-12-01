@@ -54,8 +54,8 @@ in `ci/kit-parity-gates.mjs`; worker and generated-asset budgets in
 ## CI isolation
 
 `.github/workflows/e2e.yml` runs on pull requests, main pushes, the nightly
-schedule and manual dispatch. It also listens for `merge_group`; merge groups can include fork
-changes, so `browser-smoke` runs them on GitHub-hosted Ubuntu 24.04, like fork pull requests.
+schedule and manual dispatch. It also listens for `merge_group`. The `main`
+merge queue's `browser-smoke` runs on GitHub-hosted Ubuntu 24.04: merge groups can include fork changes.
 It has read-only repository permissions, no deployment environment, and no
 Cloudflare, Discord, staging or production secrets. A new Postgres 17 service
 container is migrated and seeded for each job: `agent_test`, `127.0.0.1:5432`,

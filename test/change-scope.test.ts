@@ -800,24 +800,13 @@ describe("ci heavy-job scope gates", () => {
     // A selected area whose job was skipped must not read green.
     expect(status({ ...ok, APP: "true" })).toBe(1);
     // Queued PR heads may skip, never fail, the deferred jobs; reuse needs a push draft.
-    const queued = {
-      ...ok,
-      FULL: "true",
-      APP: "true",
-      QUEUED: "true",
-      GITHUB_EVENT_NAME: "pull_request",
-    };
-    const reused = {
-      ...queued,
-      QUEUED: "false",
-      REUSED: "true",
-      DRAFT: "true",
-      GITHUB_EVENT_NAME: "push",
-    };
+    const queued = { ...ok, FULL: "true", QUEUED: "true", GITHUB_EVENT_NAME: "pull_request" };
+    const reused = { ...ok, REUSED: "true", DRAFT: "true", GITHUB_EVENT_NAME: "push" };
     expect([status(queued), status(reused)]).toEqual([0, 0]);
     for (const bad of [
       { ...queued, A11Y_RESULT: "failure" },
       { ...queued, GITHUB_EVENT_NAME: "merge_group" },
+      { ...queued, DEFER: "off" },
       { ...reused, DRAFT: "false" },
       { ...reused, GITHUB_EVENT_NAME: "pull_request" },
     ]) {
@@ -909,7 +898,7 @@ describe("e2e-ok aggregator (required check)", () => {
     expect(agg).toContain(
       "needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true' }}",
     );
-    expect(agg).toContain('elif [ "$QUEUED" = true ]; then');
+    expect(agg).toContain('elif [ "$QUEUED" = true ]; then [ "$DEFER" != off ] || {');
   });
 
   it("fails on a failed scope and on a failed or cancelled smoke", () => {

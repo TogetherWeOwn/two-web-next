@@ -183,8 +183,7 @@ jobs:
             echo "draft=$verdict_draft"
           } >> "$GITHUB_OUTPUT"
 
-  # Mirrors ci.yml `queue-mode`: a queued PR head defers browser-smoke to the
-  # merge group. Any error publishes false and runs the smoke.
+  # Mirrors ci.yml `queue-mode` for browser-smoke; any error runs the smoke.
   queue-mode:
     name: queue-mode
     if: github.event_name == 'pull_request'
@@ -199,7 +198,6 @@ jobs:
           REPO: ${{ github.repository }}
           BASE_REF: ${{ github.base_ref }}
           DEFER: ${{ vars.CI_MERGE_QUEUE_DEFER }}
-        # Rollback sets DEFER=off first. A failed rules read finds no merge_queue rule.
         run: |
           queued=false
           if [ "$BASE_REF" = main ] && [ "$DEFER" != off ] &&
@@ -540,6 +538,7 @@ jobs:
           SKIP_E2E: ${{ needs.scope.outputs.skip_e2e }}
           DRAFT: ${{ github.event.pull_request.draft }}
           QUEUED: ${{ github.event_name == 'pull_request' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true' }}
+          DEFER: ${{ vars.CI_MERGE_QUEUE_DEFER }}
         run: |
           set -euo pipefail
           [ "$SCOPE" = success ] || { echo "scope result: $SCOPE"; exit 1; }
@@ -547,7 +546,7 @@ jobs:
             success) echo "browser-smoke passed" ;;
             skipped)
               if [ "$SKIP_E2E" = true ] || [ "$DRAFT" = true ]; then echo "browser-smoke skipped by scope verdict/draft"
-              elif [ "$QUEUED" = true ]; then echo "browser-smoke runs in the merge queue for this PR"
+              elif [ "$QUEUED" = true ]; then [ "$DEFER" != off ] || { echo "CI_MERGE_QUEUE_DEFER=off: re-run all jobs"; exit 1; }; echo "browser-smoke runs in the merge queue for this PR"
               else echo "browser-smoke skipped without a scope verdict"; exit 1; fi ;;
             *) echo "browser-smoke result: $SMOKE"; exit 1 ;;
           esac
