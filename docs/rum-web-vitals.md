@@ -16,49 +16,52 @@ Analytics API and fails when a 75th percentile exceeds its budget in
 ## Beacon boundary
 
 Privacy policy v11 ("Cookies and tracking") covers this beacon. Only the
-Cloudflare Web Analytics beacon runs: Zaraz stays off, no other tag, no custom
-data, speed data only, no first-party beacon. The edge decides where it runs.
-The origin CSP cannot gate it, because Cloudflare tags the injected script with
-a nonce it adds to the response CSP (observed 2026-11-04 below).
+Cloudflare Web Analytics beacon may run: Zaraz stays off, no other tag, no
+custom data, speed data only, no first-party beacon. The edge decides where it
+runs. The origin CSP cannot gate it, because Cloudflare tags the injected script
+with a nonce it adds to the response CSP (observed 2026-11-04 below).
 
-The zone Configuration Rule "Temporary production RUM privacy containment" sets
-`disable_rum` for every request except a guest GET of `/` or `/join` (both
-`private, no-store`, so a browser never reuses injected HTML) with no query
-string, no app cookie (`__Host-two_*`), and a `Referer` that is empty or
-exactly one of those pages or an approved search-engine origin. A same-origin
-navigation that withholds its `Referer` is excluded; a request with neither
-`Referer` nor `Sec-Fetch-Site` counts as a direct visit. Configuration Rules win
-over Web Analytics rules; the staging and Zaraz-off rules stay unchanged.
+**RUM stays off.** The zone Configuration Rule "Temporary production RUM privacy
+containment" (`(http.host eq "togetherweown.com")` → `disable_rum`) remains until
+a page meets every condition below, each verified on the exact release:
+
+- Every guest variant of the page is `private, no-store`, so a browser never
+  reuses injected HTML under a different referrer. `/about`, `/faq` and `/rules`
+  are `public, max-age=3600`; `/join` is too on a cold isolate
+  (`joinPageCacheControl` in `src/join/kit-page.ts`).
+- Nothing the beacon reports (page URL, referrer, LCP element URL and selector)
+  can carry an identifier or query text. The guest homepage can render
+  `cdn.discordapp.com` avatars and featured images with query strings, which may
+  become the LCP URL; `/events` writes search text into the URL.
+- No guest variant renders member- or session-specific content.
+
+The rule then disables RUM except on the qualifying pages (`<pages>` below),
+scoped to the apex, checked on both the original and the rewritten URL (URL
+Rewrite Rules run before Configuration Rules), and only for a GET with no app
+cookie and an empty, same-page or approved search-engine or Discord `Referer`:
 
 ```text
-http.host ne "togetherweown.com" or http.request.method ne "GET"
-or http.cookie contains "__Host-two_" or http.request.uri.query ne ""
-or not (raw.http.request.uri.path in {"/" "/join"})
-or (http.referer eq "" and any(http.request.headers["sec-fetch-site"][*] eq "same-origin"))
-or (http.referer ne "" and not (http.referer in {"https://togetherweown.com/"
-  "https://togetherweown.com/join" "https://www.google.com/" "https://www.bing.com/"
-  "https://duckduckgo.com/"}))
+http.host eq "togetherweown.com" and (
+  http.request.method ne "GET" or http.cookie contains "__Host-two_"
+  or not (raw.http.request.uri in {<pages>}) or not (http.request.uri in {<pages>})
+  or (http.referer eq "" and any(http.request.headers["sec-fetch-site"][*] eq "same-origin"))
+  or (http.referer ne "" and not (http.referer in {<page URLs>
+    "https://www.google.com/" "https://www.bing.com/" "https://duckduckgo.com/"
+    "https://discord.com/"})))
 ```
 
-Other pages stay off: `/about`, `/faq` and `/rules` are browser-cacheable, and
-`/events` writes search text into the URL and Discord event IDs into the DOM.
-Widening the allowlist needs its own reviewed change.
-
-**Credentialed reports:** the beacon reports with `sendBeacon`, which sends
-cookies, so a guest page left open while the visitor signs in elsewhere reports
-with the new session cookie to Cloudflare's `/cdn-cgi/rum`. Privacy & Legal
-ruled this acceptable on 2026-12-01, on condition that our own logging keeps no
-cookies or request headers from `/cdn-cgi/rum`. Before enabling, record: zone
-and account Logpush jobs and their fields (none may ship Cookie or request
-headers for that path), that the Worker and its Tail consumers never run for
-`/cdn-cgi/*`, and the firewall-event fields.
-
-**Verify** with a browser User-Agent and `Accept: text/html` (default curl gets
-no beacon): `/` carries one beacon tag with `integrity`; `/about`, `/privacy`,
-`/events`, `/?q=x`, a request with any `__Host-two_` cookie and a request
-referred from `/members/x` or another site's path carry none. **Rollback:** set
-the expression back to `(http.host eq "togetherweown.com")` (its value since
-2026-11-04), which stops the beacon at the edge without a deploy.
+**Before enabling,** record pass evidence for each sink that could keep data
+from `/cdn-cgi/rum` requests (Privacy & Legal condition, 2026-12-01): every zone
+and account Logpush job either excludes that path or omits `Cookies`,
+`RequestHeaders`, `ClientRequestReferer` and `ClientRequestUserAgent`; WAF
+payload logging is off; the Worker, its Tail consumers and Workers Logs never
+run for `/cdn-cgi/*`. **Verify** in a browser on each enabled page that the
+beacon's payload and destination carry only the page path and speed data, and
+that `/admin/*`, `/members/*`, `/events`, a query URL, an app-cookie request, a
+`/members/x` referrer and a same-origin navigation without `Referer` get no
+beacon. **Rollback:** restore `(http.host eq "togetherweown.com")` and confirm
+fresh HTML has no beacon. Tabs opened before rollback can still send one final
+report when hidden; record that residual in the release decision.
 
 ## Two independent verdicts
 
