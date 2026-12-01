@@ -70,7 +70,7 @@ test("installed XFS socket and route proofs each migrate and stop their own Post
   const routeStep = routes.steps.find((step) => step.id === "installed");
   assert.equal(
     sockets.if,
-    "${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}",
+    "${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}",
   );
   assert.equal(routeStep.env.KIT_INSTALLED_LIVE_SOCKET_SEPARATE, sockets.if);
   assert.equal(sockets.needs, undefined);

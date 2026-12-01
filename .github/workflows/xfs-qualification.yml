@@ -1,71 +1,26 @@
+# guards: release: Kit cutover qualification (main dispatch; nightly replay on main)
 # guards: paths
 name: XFS qualification fixture
 
+# Release qualification is the `qualify_cutover` dispatch from main, which
+# ci/kit-cutover-deploy.mjs pins by run ID. Required CI already runs the stock
+# Kit Worker fixture on every app PR, so PRs run this workflow only when they
+# change the installed-output harness itself. The nightly run replays the full
+# PR-mode proof (installed routes, public voice browser, live sockets) on main.
 on:
   pull_request:
     paths:
       - ".github/workflows/xfs-qualification.yml"
-      - ".github/actions/gradual-promote/**"
-      - ".npmrc"
-      - "package*.json"
-      - "web/.npmrc"
-      - "web/package*.json"
-      - "web/**"
-      - "src/**"
-      - "lib/**"
-      - "assets/**"
-      - "public/**"
-      - "vendor/design-kit/**"
-      - "drizzle.config.ts"
-      - "drizzle/**"
-      - "docs/kit-parity-gates.md"
-      - "docs/web-readiness-projection.sql"
-      - "migrations.lock"
-      - "tsconfig.json"
-      - "wrangler*.jsonc"
       - "ci/xfs-qualification-fixture*"
-      - "ci/kit-archive-delta.mjs"
-      - "ci/kit-cutover-*"
-      - "ci/fixtures/kit-auth-cutover.mjs"
-      - "ci/kit-live-socket.mjs"
       - "ci/kit-lock-xfs.test.mjs"
-      - "ci/kit-parity-gates.mjs"
-      - "ci/kit-route-evidence.mjs"
-      - "ci/kit-section-contract.mjs"
-      - "ci/kit-worker-*"
+      - "ci/kit-worker-installed-output.*"
+      - "ci/kit-worker-fatal.test.mjs"
+      - "ci/kit-worker-loopback.*"
       - "ci/parity/**"
-      - "ci/fixtures/kit-*"
-      - "ci/disposable-runtime-role.sql"
-      - "ci/build-ember-tokens.mjs"
-      - "ci/build-events-css.mjs"
-      - "ci/build-leaf-css.mjs"
-      - "ci/css-dictionary.mjs"
-      - "ci/db-migrate.mjs"
-      - "ci/execution-receipt-authority.mjs"
-      - "ci/migration-*.mjs"
-      - "ci/operator-constants.mjs"
-      - "ci/production-deploy-gate.mjs"
-      - "ci/rendered-page.mjs"
-      - "ci/resolve-promotion-sha.mjs"
-      - "ci/robots-directives.mjs"
-      - "ci/rollback-target.mjs"
       - "ci/rsvp-focus-require-executed.mjs"
-      - "ci/staging-*.mjs"
-      - "ci/worker-bundle-evidence.mjs"
-      - "ci/check-production-secrets.mjs"
-      - "ci/wrangler-config.mjs"
-      - "bin/smoke.mjs"
-      - "bin/revision-check.mjs"
-      - "bin/version-check.mjs"
-      - "e2e/discord-stub.ts"
-      - "tail/worker.ts"
-      - "test/fixtures/route-inventory.json"
-      - "test/fixtures/route-kit-map.json"
-      - "test/helpers/fake-agent-ingress-db.ts"
-      - "test/helpers/kit-edit-controls.ts"
-      - "test/helpers/machine-requests.ts"
-      - "test/helpers/throttle-tx-double.ts"
-      - "test/helpers/up.ts"
+      - "ci/disposable-runtime-role.sql"
+  schedule:
+    - cron: "41 3 * * *"
   workflow_dispatch:
     inputs:
       qualify_cutover:
@@ -200,7 +155,7 @@ jobs:
         env:
           KIT_WORKER_TEST_DATABASE_URL: postgres://agent_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/two_web_next
           KIT_PUBLIC_VOICE_SCREENSHOTS: ${{ runner.temp }}/kit-public-voice
-          KIT_INSTALLED_LIVE_SOCKET_SEPARATE: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}
+          KIT_INSTALLED_LIVE_SOCKET_SEPARATE: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}
         run: |
           result=0
           proof=()
@@ -286,7 +241,7 @@ jobs:
   # The socket deadlines consume over three minutes on their own. A separate
   # job lets both proofs finish tearing down their own fixtures.
   kit-live-socket-proof:
-    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

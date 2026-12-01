@@ -90,9 +90,12 @@ before the soak finishes leaves the prior candidate unqualified. The isolated
 job exercises the exact packaged bytes, the selected renderer profile and
 its undo.
 
-On pull requests that touch its qualification inputs, the
+In its nightly run on `main`, and on pull requests that change the
+installed-output harness, the
 [XFS qualification job](../.github/workflows/xfs-qualification.yml) runs the
 [installed Worker browser fixture](../ci/fixtures/kit-ember-cutover-browser.mjs).
+Required CI runs the stock Kit Worker fixture on every app pull request. Check
+the latest nightly result before you dispatch release qualification.
 It keeps Ember Home open in Chromium while the same loopback origin switches
 from installed Kit output to the Hono entry point with its `public/` asset tree.
 It reads a hashed stylesheet the browser loaded from Ember and checks its

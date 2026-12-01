@@ -6,9 +6,27 @@ import { join } from "node:path";
 import test from "node:test";
 import { parse } from "yaml";
 
-const { steps } = parse(
+const workflow = parse(
   readFileSync(new URL("../.github/workflows/xfs-qualification.yml", import.meta.url), "utf8"),
-).jobs["kit-fatal-proof"];
+);
+const { steps } = workflow.jobs["kit-fatal-proof"];
+
+test("release dispatch, nightly replay and harness-only PR runs keep the qualification paths", () => {
+  const { on } = workflow;
+  const inputs = on.workflow_dispatch.inputs;
+  assert.equal(inputs.qualify_cutover.type, "boolean");
+  assert.deepEqual(inputs.cutover_profile.options, ["all-off", "ember", "admin", "auth"]);
+  assert.equal(on.schedule.length, 1);
+  assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* \*$/);
+  assert.equal(on.push, undefined);
+  const paths = on.pull_request.paths;
+  assert.ok(paths.includes(".github/workflows/xfs-qualification.yml"));
+  for (const broad of ["web/**", "src/**", "package*.json", "ci/fixtures/kit-*"]) {
+    assert.ok(!paths.includes(broad), `${broad} belongs to required CI, not this sidecar`);
+  }
+  assert.match(workflow.jobs["kit-live-socket-proof"].if, /github\.event_name == 'schedule'/);
+  assert.match(workflow.jobs["isolated-cutover"].if, /inputs\.qualify_cutover/);
+});
 
 test("installed XFS and Postgres teardown precede browser screenshot retention", (t) => {
   const installed = steps.find((step) => step.id === "installed");
@@ -47,6 +65,7 @@ bash() {
   for (const [event, cleanup, proofStatus, expected] of [
     ["pull_request", "yes", "0", 0],
     ["workflow_dispatch", "yes", "0", 0],
+    ["schedule", "yes", "0", 0],
     ["pull_request", "yes", "42", 42],
     ["pull_request", "no", "0", 1],
   ]) {
