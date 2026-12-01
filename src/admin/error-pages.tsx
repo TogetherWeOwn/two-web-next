@@ -26,3 +26,7 @@ export function writeUnavailable(c: Context<QueuePreviewVars>) {
   if (prefersHtmlError(c)) return errorPage(c, 503, "Admin temporarily unavailable");
   return c.text("Admin temporarily unavailable", 503);
 }
+
+export function eventNotFound(c: Context<QueuePreviewVars>) {
+  return errorPage(c, 404, "Event not found");
+}

@@ -151,7 +151,7 @@ describe("Kit admin event-create dispatch: privileged boundary releases and rout
   });
 });
 
-describe("Kit admin event-create submissions", () => {
+describe("Kit admin event submissions", () => {
   const loopback = "http://127.0.0.1:8787";
   const path = "/admin/events";
 
@@ -204,7 +204,11 @@ describe("Kit admin event-create submissions", () => {
     }
   });
 
-  it("runs native and direct submissions outside the Hono form router", async () => {
+  it.each([
+    { path, id: path, native: true },
+    { path: `${path}/seed-calendar-01`, id: "/admin/events/[key]", native: true },
+    { path: `${path}/create`, id: "/admin/events/create", native: false },
+  ])("runs submissions to $path outside the Hono form router", async ({ path, id, native }) => {
     const throttleStore = vi.fn(async () => null);
     const env = {
       ...baseEnv,
@@ -238,7 +242,7 @@ describe("Kit admin event-create submissions", () => {
     const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
     const deps = depsFor({ appUrl: loopback, admin: { env, completeForm }, honoFetch, resolve });
     const submit = (request: Request) =>
-      dispatchHookRequest({ request, url: new URL(request.url), route: { id: path } }, deps);
+      dispatchHookRequest({ request, url: new URL(request.url), route: { id } }, deps);
 
     for (const query of ["", "?/unsupported"]) {
       const oversized = form(
@@ -248,8 +252,8 @@ describe("Kit admin event-create submissions", () => {
       expect((await submit(oversized)).status).toBe(413);
     }
     expect(throttleStore).not.toHaveBeenCalled();
-    expect(resolve).toHaveBeenCalledOnce();
-    expect(completeForm).toHaveBeenCalledOnce();
+    expect(resolve).toHaveBeenCalledTimes(native ? 1 : 0);
+    expect(completeForm).toHaveBeenCalledTimes(native ? 1 : 0);
     resolve.mockClear();
     completeForm.mockClear();
 
@@ -265,8 +269,8 @@ describe("Kit admin event-create submissions", () => {
       expect(response.headers.getSetCookie()).toEqual([]);
       expect(await response.text()).toContain("Admin temporarily unavailable");
     }
-    expect(resolve).toHaveBeenCalledOnce();
-    expect(completeForm).toHaveBeenCalledOnce();
+    expect(resolve).toHaveBeenCalledTimes(native ? 1 : 0);
+    expect(completeForm).toHaveBeenCalledTimes(native ? 1 : 0);
     expect(throttleStore).toHaveBeenCalledTimes(3);
     expect(honoFetch).not.toHaveBeenCalled();
   });

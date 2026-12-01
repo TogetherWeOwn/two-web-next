@@ -5,8 +5,13 @@ import { badRequest, internalErrorHandler } from "../errors";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { dbFor } from "./db";
 import { writeUnavailable } from "./error-pages";
+import { submitEventUpdate } from "./event-update";
 import { parsedForm } from "./form";
-import { ADMIN_EVENT_CREATE_FORM_PATH } from "./kit-serving";
+import {
+  ADMIN_EVENT_CREATE_FORM_PATH,
+  ADMIN_EVENT_UPDATE_FORM_PATH,
+  adminFormPath,
+} from "./kit-serving";
 import { EventFormPage } from "./pages";
 import type { QueuePreviewVars } from "./queue-preview";
 import { parseRecurrenceForm } from "./recurrence";
@@ -50,18 +55,22 @@ export async function submitEventCreate(c: Context<QueuePreviewVars>) {
 const capEventForm = requestBodyLimit<QueuePreviewVars>("form");
 
 // The Kit hook has already admitted the origin and moderator.
-export async function fetchKitEventCreate(
+export async function fetchKitEventForm(
   request: Request,
   env: Env,
   actor: Actor,
   requestId: string,
 ): Promise<Response> {
-  const path = ADMIN_EVENT_CREATE_FORM_PATH;
-  if (request.method !== "POST" || new URL(request.url).pathname !== path) {
+  const pathname = new URL(request.url).pathname;
+  const route = adminFormPath(pathname);
+  if (
+    request.method !== "POST" ||
+    (route !== ADMIN_EVENT_CREATE_FORM_PATH && route !== ADMIN_EVENT_UPDATE_FORM_PATH)
+  ) {
     return new Response(null, { status: 404 });
   }
 
-  const c = new Context<QueuePreviewVars>(request, { env, path });
+  const c = new Context<QueuePreviewVars>(request, { env, path: pathname });
   c.set("requestId", requestId);
   c.set("adminActor", actor);
   try {
@@ -69,9 +78,10 @@ export async function fetchKitEventCreate(
     if (overCap) return overCap;
     const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
     if (limited) return limited;
-    return await submitEventCreate(c);
+    if (route === ADMIN_EVENT_CREATE_FORM_PATH) return await submitEventCreate(c);
+    return await submitEventUpdate(c, pathname.slice(ADMIN_EVENT_CREATE_FORM_PATH.length + 1));
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return internalErrorHandler(error, c, path);
+    return internalErrorHandler(error, c, route);
   }
 }

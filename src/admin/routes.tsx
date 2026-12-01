@@ -65,8 +65,9 @@ import {
   nonSensitiveRead,
 } from "../member-reads";
 import { badRequest } from "../errors";
-import { errorPage, writeUnavailable } from "./error-pages";
-import { submitEventCreate } from "./event-create";
+import { errorPage, eventNotFound, writeUnavailable } from "./error-pages";
+import { submitEventCreate } from "./event-form";
+import { submitEventUpdate } from "./event-update";
 import { submitFeaturedAction } from "./featured-actions";
 import { submitFeaturedCreate, submitFeaturedUpdate } from "./featured-write";
 import { parsedForm } from "./form";
@@ -102,7 +103,6 @@ import {
   NotFoundError,
   setRsvpOpen,
   transitionEvent,
-  updateEvent,
 } from "./store";
 import { topZeroResultSearches } from "../events/search-log";
 import { JOIN_OUTCOMES } from "../join/service";
@@ -112,21 +112,9 @@ import { safeRequestId } from "../request-log";
 import { dashboardJoinFunnel, FUNNEL_READ_DEADLINE_MS } from "./join-funnel";
 import { getJoinAttempt, listActivityLog, listJoinAttempts, listRoster } from "./reads";
 import { parseRecordId } from "./record-id";
-import {
-  isKnownTimezone,
-  parseHumanEventForm,
-  utcToWall,
-  ValidationError,
-  wallToUtc,
-} from "./validation";
+import { isKnownTimezone, utcToWall, ValidationError } from "./validation";
 import { dispatchWriteBack } from "./writeback";
-import {
-  eventSaveBaseline,
-  featuredSaveBaseline,
-  isSaveBaseline,
-  SAVE_BASELINE_FIELD,
-  StaleSaveError,
-} from "./save-baseline";
+import { eventSaveBaseline, featuredSaveBaseline, SAVE_BASELINE_FIELD } from "./save-baseline";
 import {
   ActivityLogPage,
   AdminDashboard,
@@ -156,10 +144,6 @@ function adminUnavailable(c: Context<Vars>) {
   return bufferedMemberText(c, "Admin temporarily unavailable", 503);
 }
 
-function eventNotFound(c: Context<Vars>) {
-  return errorPage(c, 404, "Event not found");
-}
-
 /** Validation errors re-render the form (422). */
 function formError(
   c: Context<Vars>,
@@ -172,75 +156,6 @@ function formError(
 ): Response | Promise<Response> {
   c.status(422);
   return render(err.fields, values);
-}
-
-// A carrier-less reparse of a refused draft loses two things the saved
-// carriers preserve: which side of an autumn fold a wall time came from,
-// and any seconds (the form speaks minutes). Either loss can invent an
-// ordering error — a fold wall can shift onto the other endpoint, and
-// minute-identical walls can hide a valid seconds-ordered pair. So an
-// ordering error survives only when it holds across every possible
-// interpretation: the latest possible end (later fold instant plus the
-// whole minute) is still at or before the earliest possible start.
-// Syntax and gap errors do not depend on the carrier and always survive.
-function possibleRange(wall: unknown, timezone: string): { min: number; max: number } | null {
-  if (typeof wall !== "string" || !wall.trim()) return null;
-  try {
-    const earlier = wallToUtc(wall, timezone, "earlier").getTime();
-    const later = wallToUtc(wall, timezone, "later").getTime();
-    return { min: Math.min(earlier, later), max: Math.max(earlier, later) + 59_999 };
-  } catch {
-    return null;
-  }
-}
-
-function orderingDefinitelyInvalid(
-  startWall: unknown,
-  endWall: unknown,
-  timezone: string,
-): boolean {
-  const start = possibleRange(startWall, timezone);
-  const end = possibleRange(endWall, timezone);
-  // An unresolvable wall already carries its own intrinsic error; keep the
-  // ordering diagnostic rather than dropping the only signal.
-  if (!start || !end) return true;
-  return end.max <= start.min;
-}
-
-function refusedEventSave(
-  c: Context<Vars>,
-  row: EventRow,
-  values: Record<string, unknown>,
-  status: 400 | 409,
-) {
-  let errors: Record<string, string> = {};
-  try {
-    parseHumanEventForm(values);
-  } catch (err) {
-    if (!(err instanceof ValidationError)) throw err;
-    errors = { ...err.fields };
-    const timezone =
-      typeof values.timezone === "string" && values.timezone.trim()
-        ? values.timezone.trim()
-        : "Europe/London";
-    if (
-      errors.ends_at === "The end is after the start." &&
-      !orderingDefinitelyInvalid(values.starts_at, values.ends_at, timezone)
-    ) {
-      delete errors.ends_at;
-    }
-  }
-  c.status(status);
-  return c.html(
-    <EventFormPage
-      mode="edit"
-      row={row}
-      values={values}
-      errors={errors}
-      rosterHiddenNotice
-      saveRefused={status === 409 ? "stale" : "unverified"}
-    />,
-  );
 }
 
 // The Hono fallback runs the cap and I/O-free refusals before the throttle.
@@ -480,94 +395,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     // admin-write spend and no store read; the guard above still runs first.
     requestBodyLimit("form"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    async (c) => {
-      const db = await dbOr503(c);
-      if (!db) return writeUnavailable(c);
-      const key = c.req.param("key");
-      if (!eventKeyAllowed(key, c.env.APP_URL)) return eventNotFound(c);
-      const existing = await getEvent(db, key);
-      if (!existing) return eventNotFound(c);
-      const values = await parsedForm(c);
-      if (!values) return badRequest(c);
-      const baseline = values[SAVE_BASELINE_FIELD];
-      if (!isSaveBaseline(baseline)) return refusedEventSave(c, existing, values, 400);
-      if (baseline !== (await eventSaveBaseline(existing))) {
-        return refusedEventSave(c, existing, values, 409);
-      }
-      // Hidden carriers: an untouched fold/gap wall time keeps the stored
-      // instant. A nonfinite stored date has no hint; parse its replacement.
-      const carriers = {
-        startsAtUtc: Number.isFinite(existing.startsAt.getTime())
-          ? existing.startsAt.toISOString()
-          : undefined,
-        endsAtUtc: Number.isFinite(existing.endsAt.getTime())
-          ? existing.endsAt.toISOString()
-          : undefined,
-      };
-      let input;
-      try {
-        input = parseHumanEventForm(values, carriers);
-      } catch (err) {
-        if (err instanceof ValidationError) {
-          return formError(
-            c,
-            err,
-            (errors, v) =>
-              c.html(
-                <EventFormPage
-                  mode="edit"
-                  row={existing}
-                  values={v}
-                  errors={errors}
-                  rosterHiddenNotice
-                />,
-              ),
-            values,
-          );
-        }
-        throw err;
-      }
-      try {
-        const { row, writeBack, childWriteBacks } = await updateEvent(
-          db,
-          c.get("adminActor"),
-          key,
-          input,
-          baseline,
-        );
-        if (writeBack) await dispatchWriteBack(c.env, writeBack, c.get("requestId"));
-        for (const wb of childWriteBacks) await dispatchWriteBack(c.env, wb, c.get("requestId"));
-        return c.redirect(
-          `/admin/events/${row.eventKey}${row.status === "draft" ? "?saved=1" : ""}`,
-          303,
-        );
-      } catch (err) {
-        if (err instanceof NotFoundError) return eventNotFound(c);
-        if (err instanceof StaleSaveError) {
-          // The locked snapshot is carried by the error: a second read can fail
-          // after refusal and must never replace the recoverable draft with 503.
-          return refusedEventSave(c, err.current as EventRow, values, 409);
-        }
-        if (err instanceof ValidationError) {
-          return formError(
-            c,
-            err,
-            (errors, v) =>
-              c.html(
-                <EventFormPage
-                  mode="edit"
-                  row={existing}
-                  values={v}
-                  errors={errors}
-                  rosterHiddenNotice
-                />,
-              ),
-            values,
-          );
-        }
-        throw err;
-      }
-    },
+    (c) => submitEventUpdate(c, c.req.param("key")),
   );
 
   for (const action of ["publish", "cancel", "rsvp-pause", "rsvp-reopen"] as const) {
