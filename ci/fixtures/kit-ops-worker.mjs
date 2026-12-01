@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { withEnv } from "cloudflare:workers";
+import {
+  observeHttpError,
+  observeHttpRequest,
+  requestReference,
+} from "../../src/http/request-observation.ts";
+import { protectKitWorkerResponse } from "../../src/kit-worker-response.ts";
 import { signedCookieHeader } from "../../src/http/signed-cookie.ts";
 import { STAGING_APP_URL } from "../../src/qa.ts";
 import { SESSION_COOKIE } from "../../src/session-cookie.ts";
@@ -23,7 +29,6 @@ const probeId = "12345678-1234-4234-8234-123456789abc";
 const expectedProbe = { kind: "alert-probe", probeId, requestId };
 const token = "ops-fixture-only-".repeat(2);
 const report = JSON.stringify({ "csp-report": { "script-sample": "synthetic" } });
-class FixtureQueueError extends Error {}
 
 const wireHeaders = [
   "allow",
@@ -59,6 +64,8 @@ async function verifyOps(inner, env, ctx) {
   let rejected = 0;
   let queueErrors = 0;
   let probeCompletions = 0;
+  let completions = 0;
+  let lastStatus;
   let hits = 0;
   let reads = 0;
   let cspCompletions = 0;
@@ -83,7 +90,7 @@ async function verifyOps(inner, env, ctx) {
     async send(envelope) {
       assert.ok(isDeepStrictEqual(envelope, expectedProbe), "probe envelope");
       rejected++;
-      throw new FixtureQueueError("synthetic queue rejection");
+      throw new SyntaxError("synthetic queue rejection");
     },
   };
   const bindings = {
@@ -115,10 +122,15 @@ async function verifyOps(inner, env, ctx) {
     });
     const active = { ...bindings, KIT_ROUTE_OPS: flag, ...options.bindings };
     const previousCompletions = cspCompletions;
+    const previousHttpCompletions = completions;
     const previousProbeCompletions = probeCompletions;
     const response = await withEnv(active, () => inner.fetch(request, active, ctx));
     const label = `${method} ${path} (${options.label ?? flag ?? "unset"})`;
     assert.equal(response.status, status, label);
+    if (url.pathname.endsWith("/__data.json") && !kit) {
+      assert.equal(lastStatus, status, "Hono data completion reports the restored response");
+      assert.equal(completions, previousHttpCompletions + 1, "one Hono data completion");
+    }
     assert.equal(response.headers.get("x-two-renderer"), kit ? "kit" : null, label);
     assert.equal(response.headers.get("x-request-id") === requestId, true, label);
     assert.equal(response.headers.has("set-cookie"), false, label);
@@ -162,6 +174,10 @@ async function verifyOps(inner, env, ctx) {
   console.log = (line) => {
     if (typeof line !== "string" || !line.startsWith('{"event":"http.request",')) return;
     const entry = JSON.parse(line);
+    if (entry.request_id === requestId) {
+      lastStatus = entry.status;
+      completions++;
+    }
     if (
       entry.route === alert &&
       entry.method === "POST" &&
@@ -216,7 +232,7 @@ async function verifyOps(inner, env, ctx) {
         !("stack" in event),
       "redacted request alert has registered correlation",
     );
-    if (event.fingerprint === `FixtureQueueError@${alert}`) {
+    if (event.fingerprint === `SyntaxError@${alert}`) {
       assert.ok(!("probeId" in event) && rejected === 1 && queued === 0, "ordinary queue error");
       queueErrors++;
       return;
@@ -475,6 +491,35 @@ async function verifyOps(inner, env, ctx) {
     });
     const voice = await verifyVoice({ send, pair, stream, unread, ip });
     assert.equal(pulls, 0, "voice admission refusals leave the upload unread");
+    const fatal = new Request(`${STAGING_APP_URL}/__fixture/fatal-reference`);
+    const error = new TypeError("synthetic fatal error");
+    const fatalId = requestReference(fatal);
+    await assert.rejects(
+      observeHttpRequest(fatal, undefined, async () => {
+        throw error;
+      }),
+      error,
+    );
+    let alertId;
+    observeHttpError(
+      error,
+      "TypeError",
+      (result) => {
+        alertId = result.request_id;
+      },
+      fatal,
+    );
+    assert.equal(alertId, fatalId, "late error handler reuses the completion reference");
+    const protectedFatal = await protectKitWorkerResponse(
+      fatal,
+      new Response(null, { status: 500 }),
+      bindings,
+    );
+    assert.equal(
+      protectedFatal.headers.get("x-request-id"),
+      fatalId,
+      "fatal response reuses the reference",
+    );
     return { ...counts, queued, voice };
   } finally {
     console.warn = original.warn;

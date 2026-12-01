@@ -23,7 +23,7 @@ import { exceptionClass } from "./exception-class";
 export { exceptionClass } from "./exception-class";
 import { safeRequestId } from "./http/request-log";
 import { currentReleaseFields } from "./release-tag";
-import { observeHttpError, type HttpResult } from "./http/request-observation";
+import { observedErrorClass, observeHttpError, type HttpResult } from "./http/request-observation";
 import { projectSyncRetryDiagnostic, type SyncRetryDiagnostic } from "./jobs/sync-retry-diagnostic";
 
 export const ALERT_WINDOW_MS = 5 * 60 * 1000;
@@ -90,35 +90,33 @@ const consoleSink: Sink = (line) => console.error(line);
 /** Request error alert. Returns true when a line was written. */
 export function alertRequestError(
   err: unknown,
-  req: { method: string; route: string; requestId?: string },
+  req: { method: string; route: string; requestId?: string; request?: Request },
   opts: { limiter?: AlertRateLimit; sink?: Sink } = {},
 ): boolean {
   if (!shouldReport(err)) return false;
   const errorClass = exceptionClass(err);
-  const fingerprint = `${errorClass}@${req.route}`;
-  const allowed = (opts.limiter ?? limiter).allow(fingerprint);
-  const emit = (result?: HttpResult) =>
+  const emit = (result?: HttpResult) => {
+    const label = result || req.request ? observedErrorClass(errorClass) : errorClass;
+    const fingerprint = `${label}@${req.route}`;
+    if (!(opts.limiter ?? limiter).allow(fingerprint)) return false;
     (opts.sink ?? consoleSink)(
       JSON.stringify({
         level: "critical",
         event: "error.alert",
         fingerprint,
-        exception: errorClass,
+        exception: label,
         method: req.method,
         route: req.route,
         request_id: safeRequestId(req.requestId),
         ...currentReleaseFields(),
         ...result,
-        error_class: errorClass,
+        error_class: label,
         ...(err instanceof AlertProbeError && err.probeId ? { probeId: err.probeId } : {}),
       }),
     );
-  // Alert muting is for paging only. Each failing request still records its
-  // exception class and redacted stack in its completion log.
-  const tracked = observeHttpError(err, errorClass, allowed ? emit : undefined);
-  if (!allowed) return false;
-  if (!tracked) emit();
-  return true;
+    return true;
+  };
+  return observeHttpError(err, errorClass, emit, req.request) || emit();
 }
 
 export type FailedJob = {

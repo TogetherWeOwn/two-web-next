@@ -52,7 +52,9 @@ function fixture() {
   registerErrorHandlers(router);
   router.get("/members/:user", (c) => c.text("ok"));
   router.get("/boom/:id", () => {
-    throw new Error(PERSONAL.join(" "));
+    const failure = new Error(PERSONAL.join(" "));
+    Object.defineProperty(failure, "constructor", { value: { name: PERSONAL[0] } });
+    throw failure;
   });
   router.get("/redirect", (c) => c.redirect("/members/123", 302));
   router.get("/denied", (c) => c.text("Forbidden", 403));

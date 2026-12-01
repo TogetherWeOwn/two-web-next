@@ -236,6 +236,7 @@ export const handleError: HandleServerError = ({ error, event, kind }) => {
   alertRequestError(error, {
     method: event.request.method,
     route: kitLogRoute(event.route),
+    request: event.request,
     requestId: requestReference(event.request),
   });
 };

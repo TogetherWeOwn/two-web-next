@@ -7,7 +7,7 @@ import {
   securityHeadersFor,
   withKitFallbackStyleCsp,
 } from "./headers";
-import { newRequestId, safeRequestId } from "./request-log";
+import { requestReference, safeRequestId } from "./request-log";
 
 // Kit can replace a hook response, or render error.html after the hook throws.
 // This boundary runs AFTER adapter.fetch, not inside handle/resolve. Complete
@@ -34,9 +34,7 @@ export async function protectKitWorkerResponse(
   headers.set("x-two-origin", "two-web-next");
   headers.set(
     "x-request-id",
-    safeRequestId(response.headers.get("x-request-id")) ??
-      safeRequestId(request.headers.get("cf-ray")) ??
-      newRequestId(),
+    safeRequestId(response.headers.get("x-request-id")) ?? requestReference(request),
   );
   const contentType = headers.get("content-type") ?? "";
   if (contentType === "text/html" || contentType.toLowerCase() === "text/html; charset=utf-8") {

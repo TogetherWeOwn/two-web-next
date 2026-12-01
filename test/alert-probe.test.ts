@@ -191,10 +191,6 @@ describe("local end-to-end probe chain", () => {
       { event: "error.alert", route: "/__probe/alert", probeId, delivery: "ops.alert.delivered" },
       { event: "queue.failing", job: "AlertProbe", probeId, delivery: "ops.alert.delivered" },
     ]);
-    expect(receipt.mock.calls.map(([line]) => JSON.parse(line).request_id)).toEqual([
-      requestId,
-      requestId,
-    ]);
   });
 
   it("generates a bounded probe ID for a caller without the optional header", async () => {

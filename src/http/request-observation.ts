@@ -13,19 +13,29 @@ export type HttpResult = ReleaseFields & {
 
 type Observation = {
   request: Request;
-  id: string;
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: () => object;
-  result?: HttpResult;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
 const observations = new AsyncLocalStorage<Observation>();
+const responseStatuses = new WeakMap<Response, number>();
+const referenceKey = Symbol.for("two-web-next.request-references");
+type Reference = { id: string; result?: HttpResult };
+const scope = globalThis as typeof globalThis & { [referenceKey]?: WeakMap<Request, Reference> };
+const references = (scope[referenceKey] ??= new WeakMap<Request, Reference>());
 
 export function requestReference(request: Request): string {
-  const active = observations.getStore();
-  return active?.request === request ? active.id : selectRequestId(request.headers.get("cf-ray"));
+  const known = references.get(request);
+  if (known) return known.id;
+  const id = selectRequestId(request.headers.get("cf-ray"));
+  references.set(request, { id });
+  return id;
+}
+
+export function setObservedStatus(placeholder: Response, status: number): void {
+  responseStatuses.set(placeholder, status);
 }
 
 export function setObservedRoute(request: Request, route: string, phases?: () => object): boolean {
@@ -55,18 +65,28 @@ function workerStack(error: unknown): string[] {
   }
 }
 
+const ERROR_CLASSES = new Set(
+  "Error TypeError RangeError SyntaxError URIError EvalError ReferenceError AggregateError AlertProbeError InviteConfigError MemberReadRefused PostgresError".split(
+    " ",
+  ),
+);
+export const observedErrorClass = (name: string) => (ERROR_CLASSES.has(name) ? name : "Error");
+
 export function observeHttpError(
   error: unknown,
   errorClass: string,
   onCompletion?: (result: HttpResult) => void,
+  request?: Request,
 ): boolean {
   const active = observations.getStore();
-  if (!active) return false;
-  if (active.result) {
-    onCompletion?.(active.result);
+  const target = request ?? active?.request;
+  const result = target && references.get(target)?.result;
+  if (result) {
+    onCompletion?.(result);
     return true;
   }
-  active.error ??= { errorClass, stack: workerStack(error) };
+  if (!active || active.request !== target) return false;
+  active.error ??= { errorClass: observedErrorClass(errorClass), stack: workerStack(error) };
   if (onCompletion) active.onCompletion.push(onCompletion);
   return true;
 }
@@ -82,27 +102,28 @@ export async function observeHttpRequest(
   route = "unmatched",
 ): Promise<Response> {
   if (observations.getStore()?.request === request) return work();
-  const active: Observation = { request, id: requestReference(request), route, onCompletion: [] };
+  const id = requestReference(request);
+  const active: Observation = { request, route, onCompletion: [] };
   const started = performance.now();
   return observations.run(active, async () => {
     let status = 500;
     try {
       const response = await work();
-      status = response.status;
+      status = responseStatuses.get(response) ?? response.status;
       return response;
     } catch (error) {
       observeHttpError(error, exceptionClass(error));
       throw error;
     } finally {
       const result: HttpResult = {
-        request_id: active.id,
+        request_id: id,
         route: active.route,
         status,
         duration_ms: durationSince(started),
         error_class: active.error?.errorClass ?? (status >= 400 ? `HTTP_${status}` : null),
         ...releaseFields(metadata),
       };
-      active.result = result;
+      references.set(request, { id, result });
       const colo = (request.cf as { colo?: unknown } | undefined)?.colo;
       console.log(
         JSON.stringify({
