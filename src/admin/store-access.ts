@@ -19,9 +19,9 @@ export const ACCESS_LOG_DB_TIMEOUT_MS = 2000;
 
 /**
  * Access-log recorder (M5, ports AccessRecorder::flush). One row per request
- * that read member data, or one explicitly requested configuration receipt.
- * The viewer is excluded from the subjects. Empty subject sets otherwise write
- * no row. A failed write propagates so the boundary can refuse the response.
+ * that read member data — never per record. The viewer is excluded from the
+ * subjects. An empty set writes a row only when explicitly required. A failed
+ * write propagates so the boundary can refuse the response.
  *
  * Cancellation note: the INSERT runs in a transaction with transaction-scoped
  * lock_timeout/statement_timeout, so Postgres cancels a blocked INSERT

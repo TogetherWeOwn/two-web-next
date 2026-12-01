@@ -1269,6 +1269,7 @@ async function dispatchOwnedRequest(
 const KIT_ADMIN_READS = ROUTE_MANIFEST.filter(({ path }) => isInNamespace(path, "/admin")).map(
   (entry) => ({ ...entry, enabled: entry.method === "GET" && typeof entry.reads === "object" }),
 );
+const KIT_ADMIN_ENDPOINTS = [...KIT_ADMIN_OPS_ROUTES, ...KIT_AFFILIATE_PROGRAM_ROUTES];
 
 async function dispatchKitAdminRequest(
   event: HookEventLike,
@@ -1278,10 +1279,7 @@ async function dispatchKitAdminRequest(
 ): Promise<Response | null> {
   const { request, url } = event;
   const endpoint = familyRouteFor(event, ROUTE_MANIFEST, [
-    {
-      flag: env.KIT_ROUTE_ADMIN,
-      routes: [...KIT_ADMIN_OPS_ROUTES, ...KIT_AFFILIATE_PROGRAM_ROUTES],
-    },
+    { flag: env.KIT_ROUTE_ADMIN, routes: KIT_ADMIN_ENDPOINTS },
   ]);
   const routeId = event.route?.id ?? null;
   const legacyCreate = routeId === ADMIN_EVENT_CREATE_REDIRECT && url.pathname === routeId;
