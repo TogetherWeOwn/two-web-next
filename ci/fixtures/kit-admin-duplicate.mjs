@@ -124,8 +124,8 @@ export async function assertAdminDuplicateServing({
 
   const overCap = `pad=${"x".repeat(4093)}`;
   const invalidPath = `/admin/events/${invalidKey}`;
+  const recovery = `/auth/recover?next=${encodeURIComponent(sourcePath)}`;
   const cases = [
-    { status: 303, location: `/auth/recover?next=${encodeURIComponent(sourcePath)}`, cookies: 1 },
     { status: 403, cookie: member, body: overCap, message: /You do not have access to this/ },
     {
       status: 403,
@@ -163,7 +163,7 @@ export async function assertAdminDuplicateServing({
       hits: 1,
     },
   ];
-  let parity;
+  const parity = new Map();
   for (const [target, direct] of [hono, off, kit].flatMap((worker) => [
     [worker, false],
     [worker, true],
@@ -191,8 +191,11 @@ export async function assertAdminDuplicateServing({
       assert.equal((await throttleHits()) - previousHits, hits, `${label} ${status} spend`);
       return result;
     };
+    const guest = direct
+      ? { status: 401, json: { error: "unauthenticated", recovery } }
+      : { status: 303, location: recovery, cookies: 1 };
     const refusals = [];
-    for (const test of cases) {
+    for (const test of [guest, ...cases]) {
       const { headers, text } = await post(test.path ?? duplicate, test.status, {
         ...test,
         hits: test.hits ?? 0,
@@ -200,6 +203,12 @@ export async function assertAdminDuplicateServing({
       assert.equal(headers.get(dispatchHeader), "0", `${target.name}: refusal sends`);
       assert.equal(headers.get("location"), test.location ?? null);
       assert.equal(headers.getSetCookie().length, test.cookies ?? 0);
+      if (test.json) {
+        assert.deepEqual(JSON.parse(text), {
+          ...test.json,
+          request_id: headers.get("x-request-id"),
+        });
+      }
       if (test.message) assert.match(text, test.message);
       if (test.status === 422) {
         const page = parseRenderedPage(text);
@@ -292,8 +301,9 @@ export async function assertAdminDuplicateServing({
 
     const { id, createdAt, updatedAt, eventKey, ...auditChanges } = audit.properties;
     const contract = { refusals, auditChanges, redirectType: headers.get("content-type") };
-    if (parity) assert.deepEqual(contract, parity, `${label} response and audit parity`);
-    else parity = contract;
+    const baseline = parity.get(direct);
+    if (baseline) assert.deepEqual(contract, baseline, `${label} response and audit parity`);
+    else parity.set(direct, contract);
   }
   console.log(
     "PASS installed Worker duplicate native and direct submissions, admission, cap, draft, audit and zero dispatch",
