@@ -1,5 +1,6 @@
 // JSON/ETag responses for the event collection and individual events.
 import { dbFor } from "../admin/db";
+import { FACEBOOK_EVENT_SOURCE } from "./campaign-links";
 import { canonicalEventKey, eventKeyAllowed } from "./keys";
 import { KIT_EVENT_COLLECTION_ROUTE } from "./kit-json-routes";
 import { getPublicEvent, JSON_DEFAULT_LIMIT, JSON_MAX_LIMIT, listJson } from "./reads";
@@ -25,9 +26,13 @@ export async function eventDetailJson(
   const limited = await publicReadGuard(c);
   if (limited) return limited;
   const key = readKey();
+  const canonical = canonicalEventKey(key);
+  if (canonical && c.req.query("source") === FACEBOOK_EVENT_SOURCE) {
+    c.header("cache-control", "no-store");
+    return c.redirect(`/e/${canonical}?source=${FACEBOOK_EVENT_SOURCE}`, 302);
+  }
   // Canonicalize ULIDs before session or event reads. Demo keys and
   // unrecognized keys continue to the usual session gate and key check.
-  const canonical = canonicalEventKey(key);
   if (canonical && canonical !== key) {
     const search = new URL(c.req.url).search;
     return c.redirect(`/events/${encodeURIComponent(canonical)}${search}`, 301);

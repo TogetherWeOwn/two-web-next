@@ -1,5 +1,6 @@
 // Event detail screen: hero, RSVP, share, attendees, discovery.
 import type { FC } from "hono/jsx";
+import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
 import { isPublicJoinUrl } from "./public-join-url";
 import { canonicalUrl } from "../seo";
 import { EVENT_ONGOING_TESTID, isValidZone } from "../islands/contracts";
@@ -95,6 +96,7 @@ export const EventPage: FC<{
   member?: boolean;
   answer?: ViewerRsvp | null;
   returnTo?: string;
+  joinSource?: FacebookEventSource;
   /** Normalized native attendee page for the RSVP form action. */
   attendeePage?: number;
   /** Rooted .md alternate path (A2), e.g. `/e/<key>.md`. */
@@ -119,6 +121,7 @@ export const EventPage: FC<{
   member = false,
   answer = null,
   returnTo,
+  joinSource,
   attendeePage = 1,
   markdownAlternate,
   now = new Date(),
@@ -210,6 +213,7 @@ export const EventPage: FC<{
             answer={answer}
             waitlistPosition={waitlistPosition}
             returnTo={returnTo ?? path}
+            joinSource={joinSource}
             attendeePage={attendeePage}
           />
         )}
@@ -272,7 +276,7 @@ export const EventPage: FC<{
               <p>
                 <a
                   class="btn"
-                  href={`/join?next=${encodeURIComponent(path)}`}
+                  href={eventJoinHref("/join", path, joinSource)}
                   data-testid="discord-join"
                 >
                   Join the Discord
@@ -298,6 +302,7 @@ export const EventPage: FC<{
           viewerMember: member,
           showJoinPitch: !session,
           joinReturnTo: returnTo ?? path,
+          joinSource,
           attendeesRefreshHref: archiveEventHref(
             e.eventKey,
             archive,
@@ -374,7 +379,7 @@ export const EventPage: FC<{
                 </p>
                 <a
                   class="btn"
-                  href={`/join?next=${encodeURIComponent(path)}`}
+                  href={eventJoinHref("/join", path, joinSource)}
                   data-testid="event-related-join"
                 >
                   Join the Discord

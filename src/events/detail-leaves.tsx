@@ -1,6 +1,7 @@
 import type { FC } from "hono/jsx";
 import { renderGoingCount, type RsvpClosedReason } from "../islands/contracts";
 import { listedSignUpCountText } from "../islands/contracts-going-count";
+import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
 import { kitOpenSeat } from "./kit-seat-actions";
 import type { EventAttendee, ViewerRsvp } from "./reads";
 import { RsvpControl } from "./rsvp-button";
@@ -29,6 +30,7 @@ export interface DetailRosterModel {
   viewerMember: boolean;
   showJoinPitch: boolean;
   joinReturnTo: string;
+  joinSource?: FacebookEventSource;
   attendeesRefreshHref: string;
   goingCount: number;
 }
@@ -392,7 +394,7 @@ export const EventRoster: FC<{ model: DetailRosterModel; ended?: boolean }> = ({
               : ended
                 ? "No sign-ups are listed."
                 : "No one is listed as going yet."}{" "}
-            <a href={`/join/discord?next=${encodeURIComponent(model.joinReturnTo)}`}>
+            <a href={eventJoinHref("/join/discord", model.joinReturnTo, model.joinSource)}>
               sign in to {ended ? "see who signed up" : "see who's in"}
             </a>
             .
@@ -400,7 +402,9 @@ export const EventRoster: FC<{ model: DetailRosterModel; ended?: boolean }> = ({
         ) : (
           <>
             Members only —{" "}
-            <a href={`/join?next=${encodeURIComponent(model.joinReturnTo)}`}>join the Discord</a>
+            <a href={eventJoinHref("/join", model.joinReturnTo, model.joinSource)}>
+              join the Discord
+            </a>
             {ended ? " to see who signed up" : " to see who's in"}.
           </>
         )}
@@ -442,6 +446,7 @@ export function withEventDetailHtml<T extends DetailLeavesModel>(
               answer={model.answer}
               waitlistPosition={model.waitlistPosition}
               returnTo={model.joinReturnTo}
+              joinSource={model.joinSource}
               attendeePage={model.attendeesPaging.page}
             />
           ).toString(),

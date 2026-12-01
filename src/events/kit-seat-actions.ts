@@ -1,5 +1,6 @@
-import { loginUrl, RSVP_COPY, type RsvpClosedReason } from "../islands/contracts";
+import { RSVP_COPY, type RsvpClosedReason } from "../islands/contracts";
 import { rsvpActionHref } from "./attendee-paths";
+import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
 import { wallTimeHm } from "./date-format";
 import type { ViewerRsvp } from "./reads";
 
@@ -39,6 +40,7 @@ export function kitSeatActionBar(
   model: SeatSnapshot & {
     eventKey: string;
     joinReturnTo: string;
+    joinSource?: FacebookEventSource;
     timeDatetime: string;
     zoneLabel: string;
     attendeesPaging: { page: number };
@@ -68,7 +70,7 @@ export function kitSeatActionBar(
       state: "guest",
       title: "Log in to RSVP",
       detail: model.rsvpOpen ? KIT_SIGNUPS_OPEN : "Paused",
-      href: loginUrl(model.joinReturnTo),
+      href: eventJoinHref("/join/discord", model.joinReturnTo, model.joinSource),
       label: RSVP_COPY.guestCta,
     } as const;
   }
