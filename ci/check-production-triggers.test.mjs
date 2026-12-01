@@ -57,6 +57,23 @@ test("inert Kit production config mirrors the production web Worker without depl
   assert.equal(kit.name, WEB_SCRIPT);
 });
 
+test("production observability stays within the privacy policy v11 release settings", () => {
+  for (const observability of [
+    readConfig("../wrangler.jsonc").env.production.observability,
+    readConfig("../web/wrangler.production.jsonc").observability,
+  ]) {
+    assert.deepEqual(observability, {
+      enabled: true,
+      redact_query_string: true,
+      logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true, persist: true },
+      traces: { enabled: false },
+    });
+  }
+  assert.deepEqual(readConfig("../wrangler.jobs.jsonc").env.production.observability, {
+    enabled: false,
+  });
+});
+
 test("inert Kit production vars allow only reviewed public values and disabled route flags", () => {
   const { vars } = readConfig("../wrangler.jsonc").env.production;
   assert.equal(vars.STEAM_LINKING_ENABLED, "false");
