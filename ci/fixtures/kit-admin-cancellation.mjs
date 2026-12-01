@@ -1,9 +1,53 @@
 import assert from "node:assert/strict";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { newEventKey } from "../../src/admin/validation-event-keys.ts";
-import { parseRenderedPage, renderedAttribute, renderedElements } from "../rendered-page.mjs";
+import { SESSION_COOKIE } from "../parity/fixture.mjs";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../rendered-page.mjs";
 
 export const cancellationFormIp = "192.0.2.199";
 export const cancellationDirectIp = "192.0.2.196";
+
+const heading = "That transition is not allowed";
+const cancelledDetail = "A cancelled event stays cancelled — Discord was already told.";
+const pastDetail = "Only a draft or a published event can be cancelled.";
+
+function assertRefusal({ headers, text }, editor, detail) {
+  assert.equal(headers.get("location"), null);
+  assert.equal(headers.getSetCookie().length, 0);
+  assert.equal(headers.get("x-content-type-options"), "nosniff");
+  assert.match(headers.get("content-type") ?? "", /^text\/html; charset=utf-8$/i);
+  assert.match(text, /^<!doctype html>/i);
+  assert.match(text, /<title>That transition is not allowed — TWO admin<\/title>/);
+  assert.doesNotMatch(text, /<script[\s>]/i);
+  const document = parseRenderedPage(text);
+  const elements = (tag) => [...renderedElements(document, { tag })];
+  assert.deepEqual(elements("h1").map(renderedText), [heading]);
+  const error = elements("p").find(
+    (node) => renderedAttribute(node, "data-testid") === "error-detail",
+  );
+  assert.ok(error);
+  assert.equal(renderedText(error), detail);
+  const links = elements("a");
+  for (const [label, href] of [
+    ["Back to the event", editor],
+    ["Back to events", "/admin/events"],
+    ["Back to the dashboard", "/admin"],
+  ]) {
+    const link = links.find((node) => renderedText(node) === label);
+    assert.ok(link, label);
+    assert.equal(renderedAttribute(link, "href"), href);
+  }
+  for (const href of ["/styles.css", "/admin-rsvp-review.css"]) {
+    assert.ok(elements("link").some((node) => renderedAttribute(node, "href") === href));
+  }
+  assert.equal(elements("form").length, 0);
+}
 
 export async function assertEventCancellation({
   kit,
@@ -12,6 +56,7 @@ export async function assertEventCancellation({
   visit,
   sql,
   newModerator,
+  expiredModerator,
   renewedModerator,
   member,
   moderatorId,
@@ -19,6 +64,7 @@ export async function assertEventCancellation({
 }) {
   const html = { accept: "text/html" };
   const moderator = await newModerator();
+  const expired = await expiredModerator();
   const keys = [];
   const eventPath = (row) => `/admin/events/${row.event_key}`;
   const queueKey = (row) => `sync-event:${row.event_key}`;
@@ -108,6 +154,26 @@ export async function assertEventCancellation({
         `/auth/recover?next=${encodeURIComponent(eventPath(draft))}`,
       );
       assert.equal(guest.headers.getSetCookie().length, 1);
+      const expiredForm = await post(draft, 303, {
+        headers: { cookie: expired },
+        expectedHits: 0,
+      });
+      assert.equal(expiredForm.headers.get("location"), guest.headers.get("location"));
+      assert.equal(expiredForm.headers.getSetCookie().length, 1);
+      assert.match(expiredForm.headers.getSetCookie()[0], /^__Host-two_expired_write=/);
+      if (query) {
+        const expiredJson = await post(draft, 401, {
+          headers: {
+            accept: "application/json",
+            "content-type": "application/json",
+            cookie: expired,
+          },
+          body: "{}",
+          expectedHits: 0,
+        });
+        assert.equal(JSON.parse(expiredJson.text).recovery, guest.headers.get("location"));
+        assert.equal(expiredJson.headers.getSetCookie().length, 0);
+      }
       const overCap = new URLSearchParams({ pad: "x".repeat(4093) });
       for (const [status, options] of [
         [403, { headers: { cookie: member }, body: overCap }],
@@ -140,18 +206,22 @@ export async function assertEventCancellation({
         if (query) {
           options.body = new URLSearchParams({ pad: "x".repeat(4092) });
         } else {
-          const editor = await visit(target, eventPath(row), 200, {
+          const formPath =
+            row === draft
+              ? eventPath(row)
+              : "/admin/events?status=published&q=Fixture+cancellation";
+          const page = await visit(target, formPath, 200, {
             owned,
             headers: { ...html, cookie: await newModerator() },
           });
-          const forms = [...renderedElements(parseRenderedPage(editor.text), { tag: "form" })];
+          const forms = [...renderedElements(parseRenderedPage(page.text), { tag: "form" })];
           const matching = forms.filter(
             (form) => renderedAttribute(form, "action") === `${eventPath(row)}/cancel`,
           );
-          assert.equal(matching.length, 1, "the editor renders one native cancellation form");
+          assert.equal(matching.length, 1, `${formPath} renders one native cancellation form`);
           assert.equal(renderedAttribute(matching[0], "method"), "post");
           options.action = renderedAttribute(matching[0], "action");
-          options.headers = { cookie: renewedModerator(editor.headers) };
+          options.headers = { cookie: renewedModerator(page.headers) };
         }
         const saved = await post(row, 303, options);
         assert.equal(saved.headers.get("location"), eventPath(row));
@@ -195,11 +265,11 @@ export async function assertEventCancellation({
         assert.deepEqual(await snapshot(row), settled);
         // Replay through the owning route and across the default Hono handoff.
         for (const worker of new Set([target, owned ? off : kit])) {
-          const stale = await post(row, 422, { worker });
-          assert.equal(stale.headers.get("location"), null);
-          assert.equal(stale.headers.getSetCookie().length, 0);
-          assert.match(stale.text, /A cancelled event stays cancelled/);
-          assert.ok(stale.text.includes(`href="${eventPath(row)}"`));
+          const stale = await post(row, 422, {
+            worker,
+            ...(query && { body: new Blob(["{}"], { type: "application/json" }) }),
+          });
+          assertRefusal(stale, eventPath(row), cancelledDetail);
           assert.doesNotMatch(stale.text, /<form[^>]+action="[^"]*\/cancel"/);
           assert.deepEqual(
             await snapshot(row),
@@ -212,10 +282,91 @@ export async function assertEventCancellation({
       const pastState = await snapshot(past);
       assert.equal(pastState.event.status, "past");
       const refused = await post(past, 422);
+      assertRefusal(refused, eventPath(past), pastDetail);
       assert.equal(refused.headers.get("location"), null);
-      assert.match(refused.text, /Only a draft or a published event can be cancelled\./);
-      assert.ok(refused.text.includes(`href="${eventPath(past)}"`));
       assert.deepEqual(await snapshot(past), pastState);
+    }
+
+    const screenshotRoot = process.env.KIT_PUBLIC_VOICE_SCREENSHOTS;
+    if (screenshotRoot) {
+      // Start the browser proof with a fresh budget for the synthetic client.
+      await sql`delete from web_throttle_hits where bucket = ${`admin-write:${cancellationFormIp}`}`;
+      const directory = join(screenshotRoot, "admin-event-cancel");
+      await mkdir(directory, { recursive: true });
+      const { chromium, expect } = await import("@playwright/test");
+      const browser = await chromium.launch();
+      try {
+        for (const [renderer, worker] of [
+          ["hono", hono],
+          ["kit", kit],
+        ]) {
+          for (const [status, detail] of [
+            ["past", pastDetail],
+            ["cancelled", cancelledDetail],
+          ]) {
+            const row = await seed("draft");
+            const editor = eventPath(row);
+            const source =
+              status === "past" ? editor : "/admin/events?status=draft&q=Fixture+cancellation";
+            const action = `${editor}/cancel`;
+            const page = await browser.newPage({ javaScriptEnabled: false });
+            try {
+              page.setDefaultTimeout(10_000);
+              const cookie = await newModerator();
+              await page.context().addCookies([
+                {
+                  name: SESSION_COOKIE,
+                  value: cookie.slice(SESSION_COOKIE.length + 1),
+                  domain: new URL(worker.origin).hostname,
+                  path: "/",
+                  secure: true,
+                  httpOnly: true,
+                },
+              ]);
+              assert.equal((await page.goto(worker.origin + source))?.status(), 200);
+              await sql`update events set status = ${status} where event_key = ${row.event_key}`;
+              const before = await snapshot(row);
+              const url = worker.origin + action;
+              const [response] = await Promise.all([
+                page.waitForResponse(
+                  (result) => result.url() === url && result.request().method() === "POST",
+                ),
+                page.locator(`form[action="${action}"] button[type=submit]`).click(),
+              ]);
+              assert.equal(response.status(), 422);
+              assert.equal(
+                await response.headerValue("x-two-renderer"),
+                worker === kit ? "kit" : null,
+              );
+              assert.equal(await response.headerValue("x-fixture-cancel-queue"), "[]");
+              await expect(page).toHaveURL(url);
+              await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+              await expect(page.getByTestId("error-detail")).toHaveText(detail);
+              await expect(page.getByRole("link", { name: "Back to the event" })).toHaveAttribute(
+                "href",
+                editor,
+              );
+              assert.deepEqual(await snapshot(row), before);
+              for (const viewport of [
+                { width: 1280, height: 800 },
+                { width: 390, height: 844 },
+              ]) {
+                await page.setViewportSize(viewport);
+                await page.screenshot({
+                  path: join(directory, `${renderer}-${status}-${viewport.width}.png`),
+                });
+              }
+            } finally {
+              await page.close();
+            }
+          }
+        }
+      } finally {
+        await browser.close();
+      }
+      console.log(
+        "PASS native cancellation recovery without JavaScript at desktop and mobile widths",
+      );
     }
   } finally {
     const buckets = [cancellationFormIp, cancellationDirectIp].map((ip) => `admin-write:${ip}`);

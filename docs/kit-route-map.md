@@ -275,11 +275,13 @@ refusal. The store checks the status and review baseline under the row lock,
 commits the event and audit together, then hands off the queue job.
 
 The event editor and events list submit native forms to `POST /admin/events/:key/cancel`.
-Under the Admin gate, Kit sends native forms and direct requests to the shared
-cancellation controller. Both owners apply the 4 KiB action cap before the
-shared throttle. The store checks the status under the row lock, commits the
-cancellation and audit together, then hands off the queue job. Success returns
-303 to the editor. A refused transition returns 422 with an editor link.
+The dedicated Kit endpoint admits literal native and direct POSTs under the
+Admin and Ember origin rules. Hono handles fallback through the same cancellation
+controller. Both owners apply the 4 KiB action cap before the shared throttle.
+The store checks the status under the row lock, commits the cancellation and
+audit together, then hands off the queue job. Draft and published events redirect
+with 303 to the editor. For past and already cancelled events, Kit renders the
+branded 422 at the POST URL with links to the editor, events list and dashboard.
 
 The event editor's native form and direct `POST /admin/events/:key/duplicate`
 requests use the shared duplicate-as-draft controller under the Admin gate.
@@ -638,10 +640,12 @@ job. The installed browser fixture submits the editor form with JavaScript
 disabled and captures both renderers at desktop and mobile widths.
 
 The same fixture covers `POST /admin/events/:key/cancel` across those three
-owners. It submits the editor's native form and sends direct requests,
-checks the 4 KiB action boundary and transition refusals, and verifies that the
-queue sees the committed cancellation and audit receipt. It releases the
-trapped job lease before replay so a second dispatch could not be hidden.
+owners. It submits native editor and list forms and sends direct requests. It
+checks guest and expired-session recovery, the 4 KiB action boundary and
+transition refusals. The queue reads the committed cancellation and audit
+receipt. The fixture releases the trapped job lease before replay so a second
+dispatch could not be hidden. The browser fixture submits stale forms without
+JavaScript and captures both refusal states at desktop and mobile widths.
 
 For `POST /admin/events/:key/duplicate`, the installed fixture submits the
 rendered editor form and direct JSON POSTs across all three owners. It checks

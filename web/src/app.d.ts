@@ -1,3 +1,4 @@
+import type { RenderTransitionRefusal } from "../../src/admin/error-pages";
 import type { RenderPublishRefusal } from "../../src/admin/event-publish";
 import type { Env as AppEnv } from "../../src/env";
 import type { KitHomePanels } from "../../src/kit-home-panels";
@@ -33,6 +34,7 @@ declare global {
       // lines carry this same value. Absent off the Kit branch.
       requestId?: string;
       runAdminForm?: () => Promise<never>;
+      runAdminCancel?: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
       runAdminPublish?: (renderRefusal: RenderPublishRefusal) => Promise<Response>;
       runAdminRsvpForm?: () => Promise<Response>;
       // The default profile action shares its admitted owner draft or final

@@ -762,6 +762,13 @@ treat that case as stuck, not self-healing.
 A successful HTTP response is not evidence of Discord synchronization: the
 request succeeded against the database, but Discord has not been told yet.
 
+For `POST /admin/events/:key/cancel`, both the
+[Kit endpoint](../web/src/routes/admin/events/%5Bkey%5D/cancel/+server.ts)
+and Hono fallback call the shared
+[cancellation controller](../src/admin/event-cancel.tsx). Search for the POST's
+`http.request` line and use its request ID to find the write-back warning.
+A transition refusal returns 422 before enqueue.
+
 Read-only diagnostic: filter Workers Logs message/text with the exact warning
 (see [Find a request](#find-a-request)) and correlate by `eventKey` and
 `request_id` (the warning's `request_id` joins to the `http.request` line).
