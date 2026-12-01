@@ -169,7 +169,8 @@ describe("homepage theme", () => {
     expect(html).toContain("<strong>57</strong> members");
     expect(html).toContain("<strong>8</strong> online");
     expect(html).toContain('data-testid="featured-item"');
-    expect(html).toContain('src="/logo.svg" alt="TWO" width="640" height="360" loading="lazy"');
+    // Guests get no featured image (speed-beacon boundary); members do.
+    expect(html).not.toContain('class="featured-image"');
     expect(html).toContain('href="/e/game-night"');
     expect(html).toContain("2 going");
     expect(html).toContain('aria-label="Community ladder"');

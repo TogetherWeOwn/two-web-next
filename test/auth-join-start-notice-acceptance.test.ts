@@ -159,10 +159,8 @@ describe("acceptance: Hono /join banner reference (GREEN controls)", () => {
     expect(hostile.headers.get("cache-control")).toBe(plain.headers.get("cache-control"));
     expect(noticed.headers.get("vary")).toBe("Cookie");
     expect(plain.headers.get("vary")).toBe("Cookie");
-    // No flash in these requests, so the shared-cache TTL holds (60 s with a
-    // warmed presence snapshot, 3600 s cold); a viewer-specific answer here
-    // would be a cache regression.
-    expect(plain.headers.get("cache-control")).toMatch(/^public, max-age=(60|3600)$/);
+    // Every /join variant is private, no-store (speed-beacon boundary).
+    expect(plain.headers.get("cache-control")).toBe("private, no-store");
   });
 });
 
@@ -298,7 +296,7 @@ describe("acceptance: Kit /join load allowlists ?notice= (RED for exact)", () =>
     const plain = await loadJoin("/join");
     expect(noticed.headers["cache-control"]).toBe(plain.headers["cache-control"]);
     expect(plain.headers["vary"]).toBe("Cookie");
-    expect(plain.headers["cache-control"]).toMatch(/^public, max-age=(60|3600)$/);
+    expect(plain.headers["cache-control"]).toBe("private, no-store");
   });
 });
 

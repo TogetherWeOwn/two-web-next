@@ -48,7 +48,8 @@ const item = (saved: FeaturedRow) => String(jsx(FeaturedContentItem, { row: save
 const home = (saved: FeaturedRow, imageHosts?: string) =>
   String(
     jsx(Home, {
-      session: null,
+      // A member view: guests get no featured image (speed-beacon boundary).
+      session: { id: "1", username: "member", avatar: null, member: true, moderator: false },
       notice: null,
       inviteUrl: "https://discord.gg/fixture",
       appUrl,

@@ -10,7 +10,12 @@ import { adminApp } from "../src/admin/routes";
 import { serializeSigned } from "hono/utils/cookie";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 import { waitForNoLockWaiters } from "./helpers/wait-for-no-lock-waiters";
-import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
+import {
+  createMemorySessionStore,
+  hashToken,
+  newSessionToken,
+  type SessionStore,
+} from "../src/sessions";
 import type { Env } from "../src/env";
 import type { EnvWithAdminDb } from "../src/admin/db";
 import { __resetHomeGuestCacheForTests, cachedFeatured } from "../src/home-cache";
@@ -129,7 +134,11 @@ describe("featured homepage fallback (local fixtures)", () => {
     } as Env;
     const res = await app.request("/", {}, bindings);
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain(`src="${imageUrl}" alt="Squad photo"`);
+    // Guests get no featured image (speed-beacon boundary); the host policy
+    // above still decides what members see, and CSP still lists the host.
+    const guestHtml = await res.text();
+    expect(guestHtml).toContain("Configured photo");
+    expect(guestHtml).not.toContain(imageUrl);
     expect(res.headers.get("content-security-policy")).toContain(
       "img-src 'self' https://cdn.discordapp.com https://images.unsplash.com",
     );
@@ -179,11 +188,32 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
     await fixture?.dispose();
   });
 
-  const home = () =>
-    app.request("/", {}, {
+  // Guests get no featured image (speed-beacon boundary); image checks sign in.
+  const signIn = async (moderator = false) => {
+    const store = createMemorySessionStore();
+    const token = newSessionToken();
+    await store.create({
+      tokenHash: await hashToken(token),
+      userId: "700000000000000005",
+      username: "moderator",
+      avatar: null,
+      member: true,
+      moderator,
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
+    const signed = await serializeSigned("__Host-two_session", token, env.SESSION_SECRET, {
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+    });
+    return { store, cookie: signed.split(";")[0]! };
+  };
+  const home = (viewer?: { store: SessionStore; cookie: string }) =>
+    app.request("/", viewer ? { headers: { cookie: viewer.cookie } } : {}, {
       ...env,
       ADMIN_DB: fixture.db,
-      SESSION_STORE: createMemorySessionStore(),
+      SESSION_STORE: viewer?.store ?? createMemorySessionStore(),
     } as EnvWithAdminDb);
 
   it("shows inside/open windows, hides drafts, future, past and exact-end rows", async () => {
@@ -255,7 +285,7 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
       { title: "Blank fallback", isPublished: true, imageUrl: "/blank.jpg", imageAlt: "   " },
       { title: "Text only", isPublished: true },
     ]);
-    const res = await home();
+    const res = await home(await signIn());
     const html = await res.text();
     expect(html).toContain('<h2 id="featured-heading">From the community team</h2>');
     expect(html).toContain('aria-labelledby="featured-heading"');
@@ -312,25 +342,8 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
   });
 
   it("publishes CSP-allowed photos through admin create/edit, rejects blocked hosts, and suppresses old blocked images", async () => {
-    const store = createMemorySessionStore();
-    const token = newSessionToken();
-    await store.create({
-      tokenHash: await hashToken(token),
-      userId: "700000000000000005",
-      username: "moderator",
-      avatar: null,
-      member: true,
-      moderator: true,
-      expiresAt: new Date(Date.now() + 3600_000),
-    });
-    const cookie = (
-      await serializeSigned("__Host-two_session", token, env.SESSION_SECRET, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "Lax",
-      })
-    ).split(";")[0]!;
+    const viewer = await signIn(true);
+    const { store, cookie } = viewer;
     const admin = adminApp({ sessionStore: store, db: fixture.db });
     const publish = async (path: string, title: string, imageUrl: string) => {
       // Edit saves carry the token the guarded edit GET renders right now.
@@ -383,7 +396,7 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
     expect(accepted.status).toBe(303);
     const [row] = await listVisibleFeatured(fixture.db);
     expect(row!.imageUrl).toBe("https://cdn.discordapp.com/attachments/photo.jpg");
-    expect(await (await home()).text()).toContain(
+    expect(await (await home(viewer)).text()).toContain(
       'src="https://cdn.discordapp.com/attachments/photo.jpg" alt="Squad photo"',
     );
     const rejectedEdit = await publish(
@@ -412,7 +425,7 @@ describe.skipIf(!process.env.DATABASE_URL)("featured homepage (isolated test Pos
       },
       { title: "Legacy local photo", imageUrl: `${env.APP_URL}/local.jpg`, isPublished: true },
     ]);
-    const res = await home();
+    const res = await home(viewer);
     const html = await res.text();
     expect(html).toContain('src="/local.jpg"');
     expect(html).not.toContain(`src="${env.APP_URL}/local.jpg"`);
