@@ -7,10 +7,13 @@ import { parse } from "yaml";
 // Environments limited to `main`, so a job may read one only when it binds an
 // Environment. A preflight's BROADER_SCOPE_SECRETS absence check reads no value.
 const dir = ".github/workflows";
-// Actions resolves context and function names case-insensitively; a computed
-// index (secrets[format(...)], secrets[env.X]) can name any secret, so it fails.
-const secretRef =
-  /(?<![\w/.-])secrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*\\?['"]([^'"\\]+)\\?['"]\s*\]|\[)|tojson\s*\(\s*secrets\s*\)/gi;
+// Secrets are readable only inside ${{ }} expressions. There, every use of the
+// `secrets` context (case-insensitive, like Actions) must name one secret as
+// `secrets.NAME` or `secrets['NAME']`; anything else (toJSON(secrets),
+// (secrets), secrets[format(...)], secrets[env.X]) can read any secret, so it fails.
+const expression = /\$\{\{([\s\S]*?)\}\}/g;
+const secretUse =
+  /(?<![\w.])secrets\b(?:\s*\.\s*([A-Za-z_]\w*)|\s*\[\s*'([^']*)'\s*\](?!\s*\[))?/gi;
 const absenceCheck = /^\$\{\{\s*secrets\.\w+ != ''(?:\s*\|\|\s*secrets\.\w+ != '')*\s*\}\}$/i;
 // Reusable-workflow calls pass these by name; each called job binds its own
 // Environment (production or staging), whose secret takes precedence. The
@@ -27,10 +30,10 @@ const passedByName: Record<string, string[]> = {
   "staging-rollback-drill.yml restore": ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"],
 };
 const names = (value: unknown) =>
-  [...JSON.stringify(value ?? null).matchAll(secretRef)].map(([ref, dot, bracket]) =>
-    /^tojson/i.test(ref)
-      ? "toJSON(secrets)"
-      : ((dot ?? bracket)?.toUpperCase() ?? "computed secrets[...] index"),
+  [...JSON.stringify(value ?? null).matchAll(expression)].flatMap(([, body = ""]) =>
+    [...body.matchAll(secretUse)].map(
+      ([, dot, index]) => (dot ?? index)?.toUpperCase() ?? "whole secrets context",
+    ),
   );
 
 describe("environment-scoped secrets", () => {
