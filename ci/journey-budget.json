@@ -2,6 +2,6 @@
   "$comment": "CX journey timers and first-visit weight for e2e/kit-parity/journey-timers.spec.ts (docs/journey-timers.md). Ceilings only go down.",
   "eventLinkP75Ms": 1000,
   "signInToProfileP75Ms": 3000,
-  "homeFirstVisitWireBytes": 95000,
-  "homeCriticalWireBytes": 30000
+  "homeFirstVisitWireBytes": 82000,
+  "homeCriticalWireBytes": 18500
 }

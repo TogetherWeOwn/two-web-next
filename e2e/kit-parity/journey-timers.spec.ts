@@ -35,18 +35,22 @@ async function guestContext(browser: Browser): Promise<BrowserContext> {
   });
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.origin === KIT_ORIGIN) return route.continue();
-    if (url.origin === "https://discord.com" && url.pathname === "/oauth2/authorize") {
-      // An already-authorized Discord user is redirected straight back.
-      const callback = new URL(url.searchParams.get("redirect_uri")!);
-      expect(callback.origin).toBe(KIT_ORIGIN);
-      callback.search = new URLSearchParams({
-        code: "e2e-code",
-        state: url.searchParams.get("state")!,
-      }).toString();
-      return route.fulfill({ status: 302, headers: { location: callback.href } });
-    }
-    return route.abort("blockedbyclient");
+    if (url.origin !== KIT_ORIGIN) return route.abort("blockedbyclient");
+    if (url.pathname !== "/auth/discord") return route.continue();
+    // Redirect hops are never routed, so answer Discord's authorize step here:
+    // keep the real response and its state cookies, and send an
+    // already-authorized user straight to the callback.
+    const response = await route.fetch({ maxRedirects: 0 });
+    expect(response.status()).toBe(302);
+    const authorize = new URL(response.headers().location!);
+    expect(authorize.origin + authorize.pathname).toBe("https://discord.com/oauth2/authorize");
+    const callback = new URL(authorize.searchParams.get("redirect_uri")!);
+    expect(callback.origin).toBe(KIT_ORIGIN);
+    callback.search = new URLSearchParams({
+      code: "e2e-code",
+      state: authorize.searchParams.get("state")!,
+    }).toString();
+    return route.fulfill({ response, headers: { ...response.headers(), location: callback.href } });
   });
   return context;
 }
@@ -111,7 +115,8 @@ test.describe("CX journey timers", () => {
       try {
         const page = await context.newPage();
         const started = performance.now();
-        await page.goto("/profile", { waitUntil: "commit" });
+        // The Sign in link a guest follows to reach their profile.
+        await page.goto("/auth/discord?next=%2Fprofile", { waitUntil: "commit" });
         await page.getByRole("heading", { level: 1, name: MEMBER_NAME, exact: true }).waitFor();
         const elapsed = Math.round(performance.now() - started);
         expect(new URL(page.url()).pathname).toBe("/profile");
