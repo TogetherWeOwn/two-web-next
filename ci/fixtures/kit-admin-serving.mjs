@@ -172,7 +172,7 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
       values (${title + " Kit"}, true, ${moderatorId}, '2020-01-01'),
              (${title + " fallback"}, true, ${moderatorId}, '2020-01-01'),
              (${title + " Hono"}, true, ${moderatorId}, '2020-01-01'),
-             (${title + " Kit direct"}, true, ${moderatorId}, '2020-01-01') returning id
+             (${title + " Direct Kit"}, true, ${moderatorId}, '2020-01-01') returning id
     `;
     const listPath = "/admin/featured";
     const recovery = "/auth/recover?next=%2Fadmin%2Ffeatured";
