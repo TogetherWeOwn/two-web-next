@@ -300,7 +300,7 @@ describe("throttle bucket inventory", () => {
   it("pins middleware buckets to their registration files and counts", () => {
     const found = middlewareBuckets();
     const expected = new Map<string, { file: string; count: number }[]>([
-      ["admin-write", [{ file: "src/admin/routes.tsx", count: 11 }]],
+      ["admin-write", [{ file: "src/admin/routes.tsx", count: 12 }]],
       ["event-write", [{ file: "src/events/routes-writes.ts", count: 4 }]],
       ["logout", [{ file: "src/auth/routes.ts", count: 2 }]],
       ["qa-login", [{ file: "src/auth/routes.ts", count: 1 }]],
@@ -326,9 +326,9 @@ describe("throttle bucket inventory", () => {
       "qa-login",
     ]);
     expect(found.get("admin-write")).toEqual([
-      "src/admin/affiliate-programs.ts",
       "src/admin/event-form.tsx",
       "src/admin/featured-actions.ts",
+      "src/admin/kit-affiliate-programs.ts",
       "src/admin/kit-queue-redispatch.ts",
       "src/admin/kit-reconciliation-write.ts",
     ]);

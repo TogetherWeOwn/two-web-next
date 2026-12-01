@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { generateSignedCookie } from "hono/cookie";
 import postgres from "postgres";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
@@ -17,7 +18,8 @@ const writeRoute = "admin.affiliate-programs.update";
 const fixtureOrigin = "x-fixture-affiliate-origin";
 const fixtureEmber = "x-fixture-affiliate-ember";
 
-export async function prepareAffiliateProgramsFixture(worker, entry) {
+export async function prepareAffiliateProgramsFixture(worker, scratch) {
+  const entry = join(scratch, "kit-affiliates.mjs");
   // Reach the Admin/Ember host checks through the installed Worker while the
   // actual transport and database remain on loopback.
   await writeFile(

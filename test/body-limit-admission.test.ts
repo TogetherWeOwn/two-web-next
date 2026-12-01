@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it, vi } from "vitest";
+import { fetchKitAffiliatePrograms } from "../src/admin/kit-affiliate-programs";
 import rawApp from "../src/index";
 import app from "./app";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
@@ -174,6 +175,17 @@ function upload(
 }
 
 describe("shared throttles admit before buffering", () => {
+  it("applies the same action cap before Kit affiliate PATCH throttling", async () => {
+    const { sql } = throttleFixture(WRITE_THROTTLE_PER_MINUTE);
+    const { env, cookie } = await sessionEnv(sql as unknown as Sql);
+    const { request } = upload("/admin/affiliate-programs/2game", "PATCH", cookie, 4096, true);
+    expect((await fetchKitAffiliatePrograms(request, env, "fixture")).status).toBe(413);
+    expect(sql).not.toHaveBeenCalled();
+    const headers = { cookie, "content-type": "application/json" };
+    const valid = new Request(request.url, { method: "PATCH", headers, body: '{"enabled":true}' });
+    expect((await fetchKitAffiliatePrograms(valid, env, "fixture")).status).toBe(429);
+  });
+
   it.each(sharedRoutes)("%s rejects exhausted buckets without pulling any upload", async (key) => {
     const { method, path, max, budget, jsonBody } = routeInfo(key);
     const capFirst =

@@ -1,18 +1,20 @@
 import { asc, eq, sql } from "drizzle-orm";
-import type { Context } from "hono";
+import type { Context, Next } from "hono";
+import { requestBodyLimit } from "../body-limit";
 import type { Db } from "../db";
 import { storeAffiliateConfigs as stores } from "../db/catalog-schema";
 import { utmParameters, validAffiliateTag, validUtmValue } from "../games/affiliate-options";
 import { DEAL_STORES, type DealStore } from "../games/deal-prices";
 import { jsonRefusal } from "../json-refusal";
 import { bufferedMemberJson, nonSensitiveRead } from "../member-reads";
-import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { dbFor } from "./db";
 import type { QueuePreviewVars } from "./queue-preview";
 import { audit, boundModeratorWrite, dirty } from "./store-shared";
 
-type Program = typeof stores.$inferSelect;
-type Patch = Partial<Pick<Program, "enabled" | "affiliateTag" | "utmTemplate">>;
+type Patch = Partial<Pick<typeof stores.$inferSelect, "enabled" | "affiliateTag" | "utmTemplate">>;
+type AffiliatePatch = { store: DealStore; patch: Patch };
+export type AffiliateVars = QueuePreviewVars & { Variables: { affiliatePatch?: AffiliatePatch } };
+export const capAffiliatePatch = requestBodyLimit<AffiliateVars>("action");
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -57,12 +59,11 @@ function updateProgram(db: Db, store: DealStore, patch: Patch, actorId: string) 
       .where(eq(stores.storeKey, store))
       .returning();
     if (!updated) throw new Error("Affiliate program update lost its locked row");
-    if (changes.affiliateTag) {
+    if (changes.affiliateTag)
       changes.affiliateTag = {
         before: before.affiliateTag !== null,
         after: updated.affiliateTag !== null,
       };
-    }
     await audit(tx, {
       subjectType: "StoreAffiliateConfig",
       subjectId: store,
@@ -89,17 +90,25 @@ export async function listAffiliatePrograms(c: Context<QueuePreviewVars>) {
   return bufferedMemberJson(c, { programs });
 }
 
-export async function patchAffiliateProgram(c: Context<QueuePreviewVars>, selector?: string) {
-  const store = DEAL_STORES.find((key) => key === selector);
+export async function admitPatch(
+  c: Context<AffiliateVars>,
+  next: Next,
+  key = c.req.param("store"),
+) {
+  const store = DEAL_STORES.find((candidate) => candidate === key);
   if (!store) return jsonRefusal(c, "not_found", 404);
   if (c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
     return jsonRefusal(c, "unsupported_media_type", 415);
   const patch = parsePatch(await c.req.json<unknown>().catch(() => null));
   if (!patch) return jsonRefusal(c, "invalid", 400);
-  const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
-  if (limited) return limited;
+  c.set("affiliatePatch", { store, patch });
+  await next();
+}
+
+export async function saveAffiliateProgram(c: Context<AffiliateVars>) {
   const db = await dbFor(c);
   if (!db) return c.json({ error: "unavailable" }, 503);
+  const { store, patch } = c.get("affiliatePatch")!;
   const program = await updateProgram(db, store, patch, c.get("adminActor").id);
   return program ? c.json({ program }) : jsonRefusal(c, "not_found", 404);
 }

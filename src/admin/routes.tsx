@@ -51,7 +51,12 @@ import {
 import { opsOverridesHandler, opsOverridesMethodRefused } from "./ops-overrides";
 import { dbFor, type EnvWithAdminDb } from "./db";
 import { bufferedMemberHtml, bufferedMemberText } from "../member-reads";
-import { listAffiliatePrograms, patchAffiliateProgram } from "./affiliate-programs";
+import {
+  admitPatch,
+  capAffiliatePatch,
+  listAffiliatePrograms,
+  saveAffiliateProgram,
+} from "./affiliate-programs";
 import { errorPage, eventNotFound } from "./error-pages";
 import { submitEventCancel } from "./event-cancel";
 import { submitEventDuplicate } from "./event-duplicate";
@@ -509,8 +514,12 @@ async function featuredValues(row: FeaturedEditRow): Promise<Record<string, unkn
 
 function mountDealProgramRoutes(admin: Hono<Vars>) {
   admin.get("/affiliate-programs", listAffiliatePrograms);
-  admin.patch("/affiliate-programs/:store", requestBodyLimit("action"), (c) =>
-    patchAffiliateProgram(c, c.req.param("store")),
+  admin.patch(
+    "/affiliate-programs/:store",
+    capAffiliatePatch,
+    admitPatch,
+    throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
+    saveAffiliateProgram,
   );
 }
 

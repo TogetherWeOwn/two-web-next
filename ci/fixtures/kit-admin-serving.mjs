@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateSignedCookie } from "hono/cookie";
 import { parse } from "parse5";
@@ -17,6 +17,10 @@ import {
   renderedElements,
   renderedText,
 } from "../rendered-page.mjs";
+import {
+  assertKitAdminAffiliatePrograms,
+  prepareAffiliateProgramsFixture,
+} from "./kit-admin-affiliate-programs.mjs";
 import {
   assertEventCancellation,
   cancellationDirectIp,
@@ -38,13 +42,14 @@ const lifecycleIps = {
 
 export async function prepareAdminFixture(worker, entry) {
   const bot = "https://fixture-operator-bot.invalid";
+  const affiliateWorker = await prepareAffiliateProgramsFixture(worker, dirname(entry));
   const recurringProbe = fileURLToPath(
     new URL("./kit-admin-recurring-create-worker.mjs", import.meta.url),
   );
   await writeFile(
     entry,
     `
-import worker from ${JSON.stringify(worker)};
+import worker from ${JSON.stringify(affiliateWorker)};
 import { env, withEnv } from "cloudflare:workers";
 import { withRecurringCreateProbe } from ${JSON.stringify(recurringProbe)};
 const transport = globalThis.fetch;
@@ -1596,6 +1601,7 @@ async function assertKitEventEditRedirectServing({ on, off, hono, cookie, member
 
 export async function assertKitAdminServing({ kit, bookmarks, off, hono, databaseUrl }) {
   await assertActivityLogReadParity({ kit, off, databaseUrl });
+  await assertKitAdminAffiliatePrograms({ kit, fallback: off, hono, databaseUrl });
   const actor = 900000000000000000n + BigInt(`0x${randomBytes(7).toString("hex")}`);
   const moderatorId = String(actor);
   const memberId = String(actor + 1n);
