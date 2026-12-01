@@ -314,7 +314,8 @@ jobs:
                 web/package.json|web/package-lock.json|web/npm-shrinkwrap.json|\
                 .nvmrc|.node-version|.tool-versions|.npmrc|web/.npmrc|\
                 vitest.config.*|vitest.workspace.*|web/vitest.config.*|\
-                .github/workflows/ci.yml|ci/node22-progress*|ci/verify-vitest-shards.mjs)
+                .github/workflows/ci.yml|ci/node22-progress*|ci/verify-vitest-shards.mjs|\
+                ci/vitest-postgres.sh)
                   select=true ;;
               esac
             done <<< "$list"

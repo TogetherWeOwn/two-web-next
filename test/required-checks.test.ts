@@ -346,6 +346,7 @@ describe("required checks always report", () => {
         ".nvmrc",
         ".github/workflows/ci.yml",
         "ci/node22-progress.mjs",
+        "ci/vitest-postgres.sh",
       ]) {
         expect(pick("pull_request", { pr: `src/a.ts\t\n${path}\t\n`, changed: 2 })).toBe(
           "node22=true\n",

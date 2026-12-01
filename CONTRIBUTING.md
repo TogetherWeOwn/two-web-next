@@ -272,8 +272,8 @@ replaying all three reports. The scope job selects the Node 22 matrix on the
 nightly schedule and on manual dispatch. It also selects it on any PR,
 merge-queue or main push that changes `package.json`, `package-lock.json` or
 `npm-shrinkwrap.json` (root or `web/`), `.nvmrc`, `.node-version`,
-`.tool-versions`, an `.npmrc`, a Vitest config, `ci.yml`, `ci/node22-progress*` or
-`ci/verify-vitest-shards.mjs`, and whenever it cannot read the exact changed-file
+`.tool-versions`, an `.npmrc`, a Vitest config, `ci.yml`, `ci/node22-progress*`,
+`ci/verify-vitest-shards.mjs` or `ci/vitest-postgres.sh`, and whenever it cannot read the exact changed-file
 list. Otherwise the Node 24 coverage shards run the same suite, the matrix must
 stay skipped, and `node22-compat` fast-passes. It also fast-passes on
 docs-only, draft and isolated PRs, which skip both matrices.
