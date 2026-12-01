@@ -44,8 +44,6 @@ import { expectedMarkerFor, kitHomeHeadingText } from "./kit-parity-gates.mjs";
 import { STAGING_ORIGIN } from "./operator-constants.mjs";
 import { FIXTURE_SECRETS } from "./parity/fixture.mjs";
 
-const BEACON = "https://static.cloudflareinsights.com/beacon.min.js";
-
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const web = join(repo, "web");
 const databaseUrl = process.env.KIT_WORKER_TEST_DATABASE_URL;
@@ -674,9 +672,7 @@ export default {
     assert.doesNotMatch(html, /<script\b/i, `${leaf} ships no JavaScript`);
     assert.equal(page.headers.get("set-cookie"), null, `${leaf} does not set a session cookie`);
     const csp = page.headers.get("content-security-policy")?.split("; ") ?? [];
-    // Only the Cloudflare Web Analytics beacon paths, never on /privacy (src/http/secure-headers.ts).
-    const beacon = leaf === "/privacy" ? "" : ` ${BEACON} ${BEACON}/`;
-    assert.ok(csp.includes(`script-src 'self'${beacon}`), `${leaf} retains strict script CSP`);
+    assert.ok(csp.includes("script-src 'self'"), `${leaf} retains strict script CSP`);
     assert.ok(
       csp.includes(`style-src 'self' 'sha256-${leafHash}'`),
       `${leaf} retains strict style CSP`,

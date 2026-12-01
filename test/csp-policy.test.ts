@@ -13,12 +13,6 @@ const env: Env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 };
 
-// Cloudflare Web Analytics beacon (src/http/secure-headers.ts): public pages
-// allow the two vendor beacon paths; admin, member, profile, auth and privacy
-// pages keep script-src 'self' alone.
-const BEACON_SCRIPT_SRC =
-  "'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/";
-
 function directives(res: Response): Record<string, string> {
   const csp = res.headers.get("content-security-policy");
   expect(csp).not.toBeNull();
@@ -38,7 +32,7 @@ describe("route CSP (local fixtures, no DB)", () => {
       const csp = directives(res);
       expect(csp["frame-src"]).toBe("https://discord.com/widget");
       expect(csp["default-src"]).toBe("'self'");
-      expect(csp["script-src"]).toBe(BEACON_SCRIPT_SRC);
+      expect(csp["script-src"]).toBe("'self'");
       expect(csp["style-src"]).toBe("'self'");
       expect(csp["font-src"]).toBe("'self'");
       expect(csp["frame-ancestors"]).toBe("'none'");
@@ -55,7 +49,7 @@ describe("route CSP (local fixtures, no DB)", () => {
         expect(res.status).toBe(200);
         const csp = directives(res);
         expect(csp["style-src"]).toBe(`'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`);
-        expect(csp["script-src"]).toBe(path === "/privacy" ? "'self'" : BEACON_SCRIPT_SRC);
+        expect(csp["script-src"]).toBe("'self'");
         expect(res.headers.get("Content-Security-Policy")).not.toContain("unsafe-inline");
         if (method === "GET") expect(await res.text()).toContain("<style>");
       }
@@ -102,7 +96,7 @@ describe("route CSP (local fixtures, no DB)", () => {
       expect(directives(res)["img-src"]).toBe(
         "'self' https://cdn.discordapp.com https://images.unsplash.com",
       );
-      expect(directives(res)["script-src"]).toBe(path === "/admin" ? "'self'" : BEACON_SCRIPT_SRC);
+      expect(directives(res)["script-src"]).toBe("'self'");
     }
     // No module-global configuration leaks between requests.
     expect(directives(await app.request("/about", {}, env))["img-src"]).toBe(
@@ -141,7 +135,7 @@ describe("route CSP (local fixtures, no DB)", () => {
       expect(res.status).toBe(200);
       const csp = directives(res);
       expect(csp["img-src"]).toBe("'self' https://cdn.discordapp.com");
-      expect(csp["script-src"]).toBe(BEACON_SCRIPT_SRC);
+      expect(csp["script-src"]).toBe("'self'");
     },
   );
 

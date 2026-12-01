@@ -19,33 +19,35 @@ toward them once at least 7 nightly runs have at least 50 samples each.
 ## Beacon boundary
 
 Privacy policy v11 ("Cookies and tracking") covers this beacon. Only the
-Cloudflare Web Analytics beacon runs (Zaraz stays off, no other tag, no custom
-data, speed data only, no first-party beacon). It never runs for a signed-in
-request (a `__Host-two_session` cookie), on a private prefix (`/admin`,
-`/members`, `/leaderboards/members`, `/profile`, `/auth`, `/privacy`,
-`/join/callback`, `/join/discord`), or on a request referred from one, so no
-member path reaches the beacon as its page or referrer.
+Cloudflare Web Analytics beacon runs: Zaraz stays off, no other tag, no custom
+data, speed data only, no first-party beacon. The edge decides where it runs.
+The origin CSP cannot gate it, because Cloudflare tags the injected script with
+a nonce it adds to the response CSP (observed 2026-11-04 below).
 
-1. **CSP.** `src/http/secure-headers.ts` (Kit, the Hono twin and `web/_headers`)
-   adds only `https://static.cloudflareinsights.com/beacon.min.js` and
-   `…/beacon.min.js/`; private prefixes keep `script-src 'self'`. It depends on
-   the path only, so cacheable responses never vary by cookie. CSP skips the
-   path check after a redirect, so check the injected tag's `integrity` at
-   rollout.
-2. **Edge (per request).** Configuration Rules win over Web Analytics rules.
-   The `disable_rum` rule matches when the host is not `togetherweown.com`,
-   `http.cookie` contains `__Host-two_session=`, or a private prefix is
-   contained in `lower(url_decode(http.request.uri.path))` or
-   `lower(url_decode(http.referer))`, so encoded aliases match too. The staging
-   and Zaraz-off rules stay unchanged; the applied expression and a check with
-   canonical and encoded private referrers are recorded on the release PR.
+The zone Configuration Rule "Temporary production RUM privacy containment" sets
+`disable_rum` for every request except a guest GET of an exact public page,
+with no query string, arriving from outside the site or from another such page.
+Configuration Rules win over Web Analytics rules. The staging and Zaraz-off
+rules stay unchanged.
 
-The CSP reaches production before RUM is turned back on; otherwise the blocked
-beacon floods `/csp-reports`. **Verify:** guest `/` and event HTML carry one
-beacon script; `/privacy`, signed-in pages and staging carry none; and the next
-nightly run reports more than 0 samples. **Rollback:** set the rule's
-expression back to `(http.host eq "togetherweown.com")` (its value since
-2026-11-04), which stops the beacon at the edge without a deploy.
+```text
+http.host ne "togetherweown.com" or http.request.method ne "GET"
+or http.cookie contains "__Host-two_session=" or http.cookie contains "__Host-two_session_status="
+or http.request.uri.query ne ""
+or not (raw.http.request.uri.path in {"/" "/about" "/faq" "/rules" "/join" "/events"})
+or (http.referer wildcard "http*://togetherweown.com/*" and not (http.referer in {
+  "https://togetherweown.com/" "https://togetherweown.com/about" "https://togetherweown.com/faq"
+  "https://togetherweown.com/rules" "https://togetherweown.com/join" "https://togetherweown.com/events"}))
+```
+
+Event pages stay off until the event route has a guest-only, published-only
+response gate. **Verify** with a browser User-Agent and `Accept: text/html`,
+because default curl gets no beacon: `/` carries one beacon tag with
+`integrity`. `/privacy`, `/events/past?q=x`, signed-in requests and requests
+referred from `/members/x` carry none. The next nightly run reports more than 0
+samples. **Rollback:** set the expression back to
+`(http.host eq "togetherweown.com")` (its value since 2026-11-04), which stops
+the beacon at the edge without a deploy.
 
 ## Two independent verdicts
 

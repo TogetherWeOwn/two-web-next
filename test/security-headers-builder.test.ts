@@ -30,11 +30,6 @@ const cases: Array<[string, string]> = [
   ["POST", "/join"],
   ["GET", "/rules"],
   ["GET", "/events/past"],
-  // Excluded from the Web Analytics beacon allowance on both renderers.
-  ["GET", "/privacy"],
-  ["GET", "/join/callback"],
-  // Malformed encoding: Hono decides on the raw pathname, so both fail closed.
-  ["GET", "/missing/%%34%31"],
   ["GET", "/no-such-page"],
   ["POST", "/api/agent-events"],
 ];
@@ -64,27 +59,5 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
     expect(frameSrc("/join", "GET")).toBe("https://discord.com/widget");
     expect(frameSrc("/join", "POST")).toBe("'none'");
     expect(frameSrc("/events/past", "GET")).toBe("'none'");
-  });
-
-  it("allows only the Cloudflare Web Analytics beacon paths, outside excluded pages", () => {
-    const scriptSrc = (path: string) =>
-      /script-src ([^;]+)/.exec(
-        new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy")!,
-      )![1];
-    const beacon =
-      "'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/";
-    for (const path of ["/", "/events", "/e/01J00000000000000000000001", "/join", "/about"]) {
-      expect(scriptSrc(path), path).toBe(beacon);
-    }
-    // Private prefixes and fail-closed variants (decoded, case-folded, slash-collapsed).
-    for (const path of [
-      ...["/admin/events/new", "/members/x", "/leaderboards/members", "/profile", "/auth/x"],
-      ...["/privacy", "/join/callback", "/join/discord", "/%61dmin", "//members/x", "/%E0%A4%A"],
-    ]) {
-      expect(scriptSrc(path), path).toBe("'self'");
-    }
-    expect(
-      new Map(securityHeadersFor({ path: "/", method: "GET" })).get("Content-Security-Policy"),
-    ).toContain("connect-src 'self';");
   });
 });

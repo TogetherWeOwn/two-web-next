@@ -23,33 +23,6 @@ export function isInlineCriticalCssPath(path: string): boolean {
   return INLINE_CRITICAL_CSS_PATHS.has(path);
 }
 
-// Cloudflare Web Analytics (docs/rum-web-vitals.md): only the vendor beacon
-// paths, never the host; it reports to same-origin /cdn-cgi/rum. Private
-// prefixes (decoded, case-folded, slash-collapsed; malformed fails closed) keep
-// 'self' alone. The policy depends on the path only, so cacheable responses
-// never vary by cookie; the edge rule withholds the beacon per request.
-const RUM_BEACON = "https://static.cloudflareinsights.com/beacon.min.js";
-const RUM_EXCLUDED_PREFIXES =
-  "/admin /members /leaderboards/members /profile /auth /privacy /join/callback /join/discord";
-
-export function allowsRumBeacon(raw: string): boolean {
-  try {
-    const path = decodeURIComponent(raw)
-      .replace(/\/{2,}/g, "/")
-      .toLowerCase();
-    return !RUM_EXCLUDED_PREFIXES.split(" ").some((prefix) => path.startsWith(prefix));
-  } catch {
-    return false;
-  }
-}
-
-// Hono's static secureHeaders() policy emits `script-src 'self'` on every
-// route; this widens it exactly as securityHeadersFor does for the same path.
-export function withRumBeaconScriptSrc(csp: string, path: string): string {
-  if (!allowsRumBeacon(path)) return csp;
-  return csp.replace(/script-src 'self'(?=;|$)/, `script-src 'self' ${RUM_BEACON} ${RUM_BEACON}/`);
-}
-
 const CSP_REPORT_ENDPOINT = "/csp-reports";
 const CSP_REPORT_GROUP = "csp-endpoint";
 
@@ -74,11 +47,7 @@ export function securityHeadersFor(
     ["img-src", "'self'", ...images],
     ["frame-src", framed ? "https://discord.com/widget" : "'none'"],
     ["style-src", "'self'", ...leafStyle],
-    [
-      "script-src",
-      "'self'",
-      ...(allowsRumBeacon(request.path) ? [RUM_BEACON, `${RUM_BEACON}/`] : []),
-    ],
+    ["script-src", "'self'"],
     ["font-src", "'self'"],
     ["frame-ancestors", "'none'"],
     ["form-action", "'self'"],

@@ -22,7 +22,6 @@ import { discordEventsSource } from "./events/discord-transients";
 import { dbFor } from "./admin/db";
 import { cachedFeatured, cachedHomeUpcoming } from "./home-cache";
 import { leafInlineStyleCsp, robotsTag, SECURITY_HEADERS } from "./headers";
-import { withRumBeaconScriptSrc } from "./http/secure-headers";
 import { registerJoinRoutes } from "./join/route";
 import { registerAiFriendlyRoutes } from "./ai-friendly/routes";
 import { registerSeoLeaves } from "./seo-leaves";
@@ -123,8 +122,6 @@ const staticSecurityHeaders = secureHeaders({
     // and content leaves are allowlisted per-route by leafInlineStyleCsp
     // below; other routes keep the self-only style policy.
     styleSrc: ["'self'"],
-    // Public pages also allow the Cloudflare Web Analytics beacon paths:
-    // withRumBeaconScriptSrc in the wrapper below, the twin of securityHeadersFor.
     scriptSrc: ["'self'"],
     fontSrc: ["'self'"],
     frameAncestors: ["'none'"],
@@ -148,10 +145,6 @@ app.use("*", (c, next) =>
       await staticSecurityHeaders(c, next);
       await robotsTag(c, async () => {});
       leafInlineStyleCsp(c);
-      const csp = c.res.headers.get("Content-Security-Policy") ?? "";
-      // The raw pathname, not Hono's decoded path, so malformed encoding fails closed.
-      const widened = withRumBeaconScriptSrc(csp, new URL(c.req.url).pathname);
-      if (widened !== csp) c.res.headers.set("Content-Security-Policy", widened);
     } catch (err) {
       // Handler errors already became responses; one thrown by this
       // post-processing would skip requestLog, so settle the final 500 here.

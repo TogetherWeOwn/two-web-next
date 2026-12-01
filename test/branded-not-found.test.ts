@@ -41,7 +41,7 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
       "bytes": 3375,
       "headers": {
         "cache-control": "no-store, private",
-        "content-security-policy": "default-src 'self'; base-uri 'self'; connect-src 'self'; object-src 'none'; img-src 'self' https://cdn.discordapp.com; frame-src 'none'; style-src 'self'; script-src 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/; font-src 'self'; frame-ancestors 'none'; form-action 'self'; report-to csp-endpoint",
+        "content-security-policy": "default-src 'self'; base-uri 'self'; connect-src 'self'; object-src 'none'; img-src 'self' https://cdn.discordapp.com; frame-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'self'; report-to csp-endpoint",
         "content-type": "text/html; charset=UTF-8",
         "cross-origin-embedder-policy": "credentialless",
         "cross-origin-opener-policy": "same-origin",

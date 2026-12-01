@@ -132,10 +132,7 @@ describe("row 18: CSP deltas from legacy, each pinned with its reason", () => {
 
   it("drops unsafe-inline/unsafe-eval: no inline code survives", async () => {
     const csp = directives(await app.request("/", {}, staging));
-    // The only addition is the Cloudflare Web Analytics beacon (src/http/secure-headers.ts).
-    expect(csp["script-src"]).toBe(
-      "'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
-    );
+    expect(csp["script-src"]).toBe("'self'");
     // The homepage inlines the shared critical-CSS bundle for first paint;
     // the block is allowlisted by hash, never by unsafe-inline.
     expect(csp["style-src"]).toBe(`'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`);
