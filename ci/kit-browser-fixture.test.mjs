@@ -4,7 +4,7 @@ import { copyFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import {
   homeEvidencePage,
   homeEvidenceStates,
@@ -796,9 +796,8 @@ if (!${JSON.stringify(scenarios)}.includes(scenario)) throw new Error('Unknown c
   });
 }
 
-test(
-  "calendar empty variants render recovery links without JavaScript",
-  async (t) => {
+describe("calendar empty", () => {
+  test("variants render recovery links without JavaScript", async (t) => {
     await testCalendarVariants(
       t,
       ["never", "gap", "error", "partial", "miss", "game", "both"],
@@ -913,12 +912,11 @@ const past = Array.from({ length: 7 }, (_, i) => ({ eventKey: i === 1 ? 'game/ni
         }
       },
     );
-  },
-);
+  });
+});
 
-test(
-  "calendar past drawer renders variants without JavaScript",
-  async (t) => {
+describe("calendar past drawer", () => {
+  test("renders variants without JavaScript", async (t) => {
     await testCalendarVariants(
       t,
       ["closed", "open", "search", "empty"],
@@ -967,12 +965,11 @@ const past: CalendarPersistedCard = { kind: 'event', key: 'past', eventKey: 'pas
         }
       },
     );
-  },
-);
+  });
+});
 
-test(
-  "calendar screen renders variants without JavaScript",
-  async (t) => {
+describe("calendar screen", () => {
+  test("renders variants without JavaScript", async (t) => {
     await testCalendarVariants(
       t,
       ["populated", "list", "empty", "gap", "filtered", "failure", "partial", "month-empty"],
@@ -1088,8 +1085,8 @@ const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', scena
         }
       },
     );
-  },
-);
+  });
+});
 
 test("calendar grid renders navigation and event states without JavaScript", async () => {
   await withKitOfflineBrowser(
@@ -1205,9 +1202,8 @@ const weeks = monthGrid(state.month, '2026-06-15', new Map<string, CalendarGridE
   );
 });
 
-test(
-  "calendar list renders variants without JavaScript",
-  async (t) => {
+describe("calendar list", () => {
+  test("renders variants without JavaScript", async (t) => {
     await testCalendarVariants(
       t,
       ["open", "closed", "search", "out-of-range"],
@@ -1265,8 +1261,8 @@ const past: CalendarPersistedCard = { ...event, key: 'past', eventKey: 'past', t
         }
       },
     );
-  },
-);
+  });
+});
 
 test("Kit offline browser rejects unexpected external requests", async () => {
   await assert.rejects(
