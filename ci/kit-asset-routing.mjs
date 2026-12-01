@@ -5,12 +5,8 @@
 // Every other request, including a missing /_app chunk or font, still runs the
 // Worker and gets its no-store branded 404.
 //
-// That is safe only while no asset can answer a path the Worker owns. The
-// asset layer's html_handling also maps /x to x.html or x/index.html, so
-// public/ must hold only plain static files: no HTML, no extensionless names,
-// and nothing at a route the route inventory declares. The production deploy
-// gate and test/kit-staging-rollout.test.ts enforce that against the
-// candidate checkout.
+// Safe only while no asset can answer a Worker path (html_handling also maps
+// /x to x.html), so the deploy gate checks the candidate checkout below.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";

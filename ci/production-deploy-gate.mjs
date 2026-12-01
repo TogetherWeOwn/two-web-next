@@ -1391,9 +1391,8 @@ export function assertKitProductionCandidate(rootText, kitText, checkoutRoot = u
       throw new Error(`Kit candidate ${key} bindings differ from root env.production`);
     }
   }
-  // Current candidates serve Kit's existing files from the edge
-  // (ci/kit-asset-routing.mjs). Earlier candidates inherited Hono's
-  // Worker-first setting unchanged; they stay valid for historical re-issue.
+  // Kit serves existing files from the edge (ci/kit-asset-routing.mjs), or
+  // inherits Hono's literal Worker-first setting (historical re-issue).
   const inherited = {
     ...(production.assets ?? root.assets),
     directory: ".svelte-kit/cloudflare",
@@ -1410,7 +1409,7 @@ export function assertKitProductionCandidate(rootText, kitText, checkoutRoot = u
     } catch (error) {
       throw new Error(`Kit candidate assets settings are unsafe: ${error.message}`);
     }
-  } else if (!isDeepStrictEqual(kit.assets, inherited)) {
+  } else if (inherited.run_worker_first !== true || !isDeepStrictEqual(kit.assets, inherited)) {
     throw new Error("Kit candidate assets settings differ from the expected production settings");
   }
   for (const key of Object.keys(kit)) {

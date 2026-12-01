@@ -147,7 +147,6 @@ export function comparePreHookAssets(hono, kit, paths, headerNames, csp) {
   return { rows, failures };
 }
 
-// Reads the asset layer answers for an existing public/ file.
 const EDGE_READS = new Set([
   "GET",
   "HEAD",
@@ -159,12 +158,9 @@ const EDGE_READS = new Set([
 ]);
 const EDGE_REFUSALS = new Set(METHODS.filter((method) => !["GET", "HEAD"].includes(method)));
 
-// public/ files are edge-served for Kit (ci/kit-asset-routing.mjs) and served
-// by Hono from ASSETS in the baseline. Reads must be byte- and header-identical
-// (raw body digest included) and must not run the Worker: no request id, no
-// harness route and no Tail label. Other methods get the asset layer's 405
-// with the reviewed security headers. Paths that are not files (trailing
-// slash) still reach the Worker and keep full parity.
+// Edge-served public/ reads must match Hono's bytes and headers with no Worker
+// evidence (request id, route, Tail label); other methods get the edge's 405.
+// Non-file paths (trailing slash) still reach the Worker: full parity.
 export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
   assert.ok(paths.length && csp && headerNames.includes("content-security-policy"));
   const rows = [];
@@ -322,7 +318,6 @@ async function main() {
         targetConfig,
         databaseUrl: process.env.PARITY_DATABASE_URL,
         extraPublicFiles: paths,
-        rawStaticBodies: true,
         beforeRecording:
           name === "kit"
             ? async (sql, readUp) => {
@@ -345,8 +340,7 @@ async function main() {
     assert.equal(built.meta.vectorCount, baseline.meta.vectorCount);
     const finalFiles = await outputIdentity(installed);
     assert.deepEqual(finalFiles, files, "installed output changed during replay");
-    // Edge-served public/ files get the edge comparison; Worker-first ones
-    // stay in the shared route comparison.
+    // Worker-first public/ files stay in the shared route comparison.
     const publicPaths = candidate.assets.run_worker_first === false ? publicAssetPaths() : [];
     const assetFiles = new Set([...paths, ...publicPaths].map((path) => `static/${slug(path)}`));
     const shared = (recording) => new Map([...recording].filter(([file]) => !assetFiles.has(file)));

@@ -167,7 +167,10 @@ test("packaging refuses installed Kit asset drift after parity", async (t) => {
   const name = "two-web-next-production";
   const wrangler = { version: "1.2.3" };
   const sourceFiles = {
-    "wrangler.jsonc": { env: { production: { name, main: "src/worker.ts" } } },
+    "wrangler.jsonc": {
+      assets: { run_worker_first: true },
+      env: { production: { name, main: "src/worker.ts" } },
+    },
     "web/wrangler.production.jsonc": {
       name,
       main: ".svelte-kit/cloudflare/_worker.js",
@@ -175,7 +178,7 @@ test("packaging refuses installed Kit asset drift after parity", async (t) => {
       triggers: { crons: [] },
       workers_dev: false,
       preview_urls: false,
-      assets: { directory: ".svelte-kit/cloudflare" },
+      assets: { directory: ".svelte-kit/cloudflare", run_worker_first: true },
     },
     "drizzle/meta/_journal.json": { entries: [] },
     "package-lock.json": { packages: { "node_modules/wrangler": wrangler } },
@@ -913,14 +916,17 @@ test("cutover packet publishes its digest after the summary", async (t) => {
   const kitConfig = {
     name,
     main: ".svelte-kit/cloudflare/_worker.js",
-    assets: { directory: ".svelte-kit/cloudflare" },
+    assets: { directory: ".svelte-kit/cloudflare", run_worker_first: true },
     workers_dev: false,
     preview_urls: false,
     triggers: { crons: [] },
     vars: Object.fromEntries(KIT_ROUTE_FLAGS.map((flag) => [flag, "false"])),
   };
   for (const [path, body] of Object.entries({
-    "wrangler.jsonc": JSON.stringify({ env: { production: { name, main: "src/worker.ts" } } }),
+    "wrangler.jsonc": JSON.stringify({
+      assets: { run_worker_first: true },
+      env: { production: { name, main: "src/worker.ts" } },
+    }),
     "web/wrangler.production.jsonc": JSON.stringify(kitConfig),
     "drizzle/meta/_journal.json": JSON.stringify({ entries: [] }),
     "package-lock.json": JSON.stringify({
@@ -1025,11 +1031,14 @@ test("cutover packaging cleans only its own incomplete packet", async (t) => {
   const publicAssets = join(repo, "public");
   const stub = "node_modules/.bin/wrangler";
   const files = {
-    "wrangler.jsonc": JSON.stringify({ env: { production: { name, main: "src/worker.ts" } } }),
+    "wrangler.jsonc": JSON.stringify({
+      assets: { run_worker_first: true },
+      env: { production: { name, main: "src/worker.ts" } },
+    }),
     "web/wrangler.production.jsonc": JSON.stringify({
       name,
       main: ".svelte-kit/cloudflare/_worker.js",
-      assets: { directory: ".svelte-kit/cloudflare" },
+      assets: { directory: ".svelte-kit/cloudflare", run_worker_first: true },
       vars: Object.fromEntries(KIT_ROUTE_FLAGS.map((flag) => [flag, "false"])),
       triggers: { crons: [] },
       workers_dev: false,

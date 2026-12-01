@@ -377,6 +377,7 @@ test("the reviewed Kit candidate passes; drift in name, flags, crons or bindings
     [(kit) => (kit.assets.binding = "STATIC"), /assets settings/],
     [(kit) => (kit.assets.directory = "./public"), /assets settings/],
     [(kit) => delete kit.assets.run_worker_first, /assets settings/],
+    [(kit) => (kit.assets.run_worker_first = "true"), /assets settings/],
     [(kit) => (kit.assets.run_worker_first = ["/*", "!/_app/*"]), /assets settings/],
     [(kit) => (kit.assets.run_worker_first = "false"), /assets settings/],
     [(kit) => (kit.assets.html_handling = "none"), /assets settings/],
