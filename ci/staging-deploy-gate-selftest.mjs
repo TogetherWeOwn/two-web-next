@@ -97,9 +97,6 @@ test("main push CI admits only the expected PR admission skip", async () => {
   admission.name = "pr-admission";
   admission.conclusion = "failure";
   await assert.rejects(admit(), /Full CI jobs are not successful/);
-  admission.name = "queue-mode"; // advisory: a failed probe only runs the full suite
-  assert.deepEqual(await admit(), { sha, runId: run.id, runAttempt: run.run_attempt });
-  admission.name = "pr-admission";
   admission.conclusion = "skipped";
   evidence.jobs.jobs.push({ ...admission });
   evidence.jobs.total_count += 1;

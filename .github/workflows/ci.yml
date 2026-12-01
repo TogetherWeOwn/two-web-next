@@ -104,7 +104,6 @@ jobs:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    continue-on-error: true
     permissions:
       actions: read
       contents: read
@@ -126,17 +125,17 @@ jobs:
           if [ "$BASE_REF" = main ] && [ "$DEFER" != off ] &&
             rules=$(gh api --paginate "repos/$REPO/rules/branches/main?per_page=100" --jq '.[].type') && grep -qx merge_queue <<< "$rules"; then queued=true; fi
           echo "queued=$queued" | tee -a "$GITHUB_OUTPUT"
+      # Advisory: a failed or timed-out step (limits under the job's) reads reused=false.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 2
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: github.event_name == 'push'
-        with:
-          node-version: 24
-          package-manager-cache: false
       - id: reused
         if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node ci/merge-queue-reuse.mjs
