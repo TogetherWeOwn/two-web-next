@@ -9,6 +9,7 @@ import { migrate, type Sql } from "../src/sessions";
 // @ts-expect-error Standalone Node CLI is intentionally JavaScript, like bin/import.
 import { createEraseClient } from "../bin/erase-member.mjs";
 import { testDatabaseUrl } from "./helpers/member-data-db";
+import { ciVitestOperatorTestUrl } from "./helpers/ci-vitest-postgres";
 
 // Acceptance contract: the operator erase-member CLI must bound its own SQL
 // waits with finite server-enforced statement and lock budgets, like
@@ -162,7 +163,9 @@ describe.skipIf(!ambientUrl)("erase-member bounded waits: CLI against disposable
   let client: postgres.Sql;
   let created = false;
   let eventId = 0;
-  const cliEnv = () => ({ DATABASE_URL: derivedUrl(ambientUrl!, DB_NAME) });
+  const cliEnv = () => ({
+    DATABASE_URL: derivedUrl(ciVitestOperatorTestUrl(ambientUrl!), DB_NAME),
+  });
   const password = () => new URL(ambientUrl!).password;
 
   const countsFor = async (id: string) => {

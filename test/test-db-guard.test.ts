@@ -5,6 +5,8 @@
 // over every set import URL before any suite connects; this file pins the
 // accept/refuse matrix it enforces.
 import { describe, expect, it } from "vitest";
+import { authTestDatabaseUrl } from "./helpers/auth-test-db";
+import { ciVitestOperatorTestUrl } from "./helpers/ci-vitest-postgres";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { GUARDED_TEST_DB_VARS } from "./global-test-db-guard";
 
@@ -71,9 +73,9 @@ describe("global test-database guard matrix", () => {
   });
 
   it.each([
-    ["1", "127.0.0.2", "127.0.0.3"],
-    ["2", "127.0.0.3", "127.0.0.2"],
-  ])("allows worker %s to use its own isolated CI Postgres endpoint", (slot, own, other) => {
+    ["1", "vitest-postgres-1", "vitest-postgres-2", "15432"],
+    ["2", "vitest-postgres-2", "vitest-postgres-1", "15433"],
+  ])("allows worker %s to use its own isolated CI Postgres endpoint", (slot, own, other, port) => {
     const runner = {
       CI: "true",
       GITHUB_ACTIONS: "true",
@@ -82,6 +84,15 @@ describe("global test-database guard matrix", () => {
     };
     const url = (host: string) => `postgres://postgres:ci@${host}:5432/postgres`;
     expect(testDatabaseUrl(url(own), runner).hostname).toBe(own);
+    expect(ciVitestOperatorTestUrl(url(own), runner)).toBe(
+      `postgres://postgres:ci@127.0.0.1:${port}/postgres`,
+    );
+    expect(ciVitestOperatorTestUrl(url(other), runner)).toBe(url(other));
+    expect(ciVitestOperatorTestUrl(url(own), {})).toBe(url(own));
+    expect(authTestDatabaseUrl({ ...runner, DATABASE_URL: url(own) })).toBe(url(own));
+    expect(() => authTestDatabaseUrl({ ...runner, DATABASE_URL: url(other) })).toThrow(
+      "OAuth persistence tests require agent-testdb or the CI service container",
+    );
     expect(() => testDatabaseUrl(url(other), runner)).toThrow("refusing before connecting");
     expect(() =>
       testDatabaseUrl(url(own), { ...runner, CI_VITEST_POSTGRES_WORKERS: undefined }),

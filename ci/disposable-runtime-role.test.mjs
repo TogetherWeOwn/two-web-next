@@ -48,7 +48,7 @@ test("disposable migration workflows prepare the role before migrations", () => 
   }
   assert.match(
     read("ci/vitest-postgres.sh"),
-    /for host in 127\.0\.0\.2 127\.0\.0\.3; do\s+PGPASSWORD=ci psql[^\n]+\\\s+-f ci\/disposable-runtime-role\.sql -f ci\/disposable-runtime-role\.sql\s+DATABASE_URL="postgres:\/\/postgres:ci@\$host:5432\/postgres" npm run db:migrate/,
+    /for host in vitest-postgres-1 vitest-postgres-2; do\s+PGPASSWORD=ci psql[^\n]+\\\s+-f ci\/disposable-runtime-role\.sql -f ci\/disposable-runtime-role\.sql\s+DATABASE_URL="postgres:\/\/postgres:ci@\$host:5432\/postgres" npm run db:migrate/,
   );
   assert.match(workflow, /catalog-postgres:\n\s+image: postgres:17/);
   assert.match(
