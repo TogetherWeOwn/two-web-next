@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     # Five-minute cooldown + two 10s attempts, with setup allowance.
     timeout-minutes: 8
+    # The analytics token is a main-only Environment secret (no reviewers).
+    environment: main-ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

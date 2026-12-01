@@ -965,7 +965,7 @@ test("deploy-production runs the regression check before the deploy job", () => 
   );
   assert.match(regression, /soak_attempt: \$\{\{ needs\.staging-soak\.outputs\.attempt \}\}/);
   assert.match(regression, /environment:\n {6}name: production\n/);
-  // Least privilege: analytics reads use the repo-level read-only token, so
+  // Least privilege: analytics reads use the read-only analytics token, so
   // the regression check never holds the production deployment token. The
   // Environment binding stays as the reviewer checkpoint before the deploy.
   assert.match(regression, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CF_ANALYTICS_READ_TOKEN \}\}/);
