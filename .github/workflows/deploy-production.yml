@@ -301,7 +301,8 @@ jobs:
     timeout-minutes: 25
     # The production Environment binding stays as the reviewer checkpoint
     # before the deploy job (and still supplies the production account id),
-    # but analytics reads use the repo-level read-only token, so this job
+    # but analytics reads use the production Environment copy of the read-only
+    # analytics token (CF_ANALYTICS_READ_TOKEN), so this job
     # never holds the production deployment token.
     environment:
       name: production

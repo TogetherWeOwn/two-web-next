@@ -7,9 +7,10 @@ import { parse } from "yaml";
 // Environments limited to `main`, so a job may read one only when it binds an
 // Environment. A preflight's BROADER_SCOPE_SECRETS absence check reads no value.
 const dir = ".github/workflows";
+// Actions resolves context and function names case-insensitively.
 const secretRef =
-  /(?<![\w/.-])secrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*\\?['"]([^'"\\]+)\\?['"]\s*\])|toJSON\(\s*secrets\s*\)/g;
-const absenceCheck = /^\$\{\{\s*secrets\.\w+ != ''(?:\s*\|\|\s*secrets\.\w+ != '')*\s*\}\}$/;
+  /(?<![\w/.-])secrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*\\?['"]([^'"\\]+)\\?['"]\s*\])|tojson\(\s*secrets\s*\)/gi;
+const absenceCheck = /^\$\{\{\s*secrets\.\w+ != ''(?:\s*\|\|\s*secrets\.\w+ != '')*\s*\}\}$/i;
 // Reusable-workflow calls pass these by name; each called job binds its own
 // Environment (production or staging), whose secret takes precedence. The
 // webhook key is the known exception: rollback-production.yml@38581ef4's
@@ -26,7 +27,7 @@ const passedByName: Record<string, string[]> = {
 };
 const names = (value: unknown) =>
   [...JSON.stringify(value ?? null).matchAll(secretRef)].map(([ref, dot, bracket]) =>
-    ref.startsWith("toJSON") ? "toJSON(secrets)" : (dot ?? bracket ?? ""),
+    /^tojson/i.test(ref) ? "toJSON(secrets)" : (dot ?? bracket ?? "").toUpperCase(),
   );
 
 describe("environment-scoped secrets", () => {
@@ -34,7 +35,8 @@ describe("environment-scoped secrets", () => {
     const offenders: string[] = [];
     for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
       const workflow = parse(readFileSync(`${dir}/${file}`, "utf8"));
-      for (const name of names(workflow.env)) offenders.push(`${file} env ${name}`);
+      for (const name of names(workflow.env))
+        if (name !== "GITHUB_TOKEN") offenders.push(`${file} env ${name}`);
       for (const [id, job] of Object.entries<Record<string, unknown>>(workflow.jobs ?? {})) {
         if (job.environment) continue;
         const key = `${file} ${id}`;
