@@ -3,22 +3,76 @@
 name: XFS qualification fixture
 
 # Release qualification is the `qualify_cutover` dispatch from main, which
-# ci/kit-cutover-deploy.mjs pins by run ID. Required CI already runs the stock
-# Kit Worker fixture on every app PR, so PRs run this workflow only when they
-# change the installed-output harness itself. The nightly run replays the full
-# PR-mode proof (installed routes, public voice browser, live sockets) on main.
+# ci/kit-cutover-deploy.mjs pins by run ID. Pull requests run the installed
+# route proof once they are ready for review. The XFS mount fixture and the
+# live socket proof run on a pull request only when the scope job finds a
+# change to their inputs. The nightly run replays every proof on main.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/xfs-qualification.yml"
+      - ".github/actions/gradual-promote/**"
+      - ".npmrc"
+      - "package*.json"
+      - "web/.npmrc"
+      - "web/package*.json"
+      - "web/**"
+      - "src/**"
+      - "lib/**"
+      - "assets/**"
+      - "public/**"
+      - "vendor/design-kit/**"
+      - "drizzle.config.ts"
+      - "drizzle/**"
+      - "docs/kit-parity-gates.md"
+      - "docs/web-readiness-projection.sql"
+      - "migrations.lock"
+      - "tsconfig.json"
+      - "wrangler*.jsonc"
       - "ci/xfs-qualification-fixture*"
+      - "ci/kit-archive-delta.mjs"
+      - "ci/kit-cutover-*"
+      - "ci/fixtures/kit-auth-cutover.mjs"
+      - "ci/kit-live-socket.mjs"
       - "ci/kit-lock-xfs.test.mjs"
-      - "ci/kit-worker-installed-output.*"
-      - "ci/kit-worker-fatal.test.mjs"
-      - "ci/kit-worker-loopback.*"
+      - "ci/kit-parity-gates.mjs"
+      - "ci/kit-route-evidence.mjs"
+      - "ci/kit-section-contract.mjs"
+      - "ci/kit-worker-*"
       - "ci/parity/**"
-      - "ci/rsvp-focus-require-executed.mjs"
+      - "ci/fixtures/kit-*"
       - "ci/disposable-runtime-role.sql"
+      - "ci/build-ember-tokens.mjs"
+      - "ci/build-events-css.mjs"
+      - "ci/build-leaf-css.mjs"
+      - "ci/css-dictionary.mjs"
+      - "ci/db-migrate.mjs"
+      - "ci/execution-receipt-authority.mjs"
+      - "ci/migration-*.mjs"
+      - "ci/operator-constants.mjs"
+      - "ci/production-deploy-gate.mjs"
+      - "ci/rendered-page.mjs"
+      - "ci/resolve-promotion-sha.mjs"
+      - "ci/robots-directives.mjs"
+      - "ci/rollback-target.mjs"
+      - "ci/rsvp-focus-require-executed.mjs"
+      - "ci/staging-*.mjs"
+      - "ci/worker-bundle-evidence.mjs"
+      - "ci/check-production-secrets.mjs"
+      - "ci/wrangler-config.mjs"
+      - "bin/smoke.mjs"
+      - "bin/revision-check.mjs"
+      - "bin/version-check.mjs"
+      - "e2e/discord-stub.ts"
+      - "tail/worker.ts"
+      - "test/fixtures/route-inventory.json"
+      - "test/fixtures/route-kit-map.json"
+      - "test/helpers/fake-agent-ingress-db.ts"
+      - "test/helpers/kit-edit-controls.ts"
+      - "test/helpers/machine-requests.ts"
+      - "test/helpers/throttle-tx-double.ts"
+      - "test/helpers/up.ts"
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
@@ -45,7 +99,43 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Ready pull requests only. Each flag fails open: an unexpected merge ref
+  # selects every proof.
+  scope:
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      xfs_fixture: ${{ steps.scope.outputs.xfs_fixture }}
+      live_socket: ${{ steps.scope.outputs.live_socket }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select the proofs this change can affect
+        id: scope
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          xfs='^(\.github/workflows/xfs-qualification\.yml|ci/xfs-qualification-fixture[^/]*|ci/kit-lock-xfs\.test\.mjs|web/scripts/kit-lock[^/]*)$'
+          live='^(\.github/workflows/xfs-qualification\.yml|\.npmrc|package(-lock)?\.json|web/\.npmrc|web/package(-lock)?\.json|wrangler[^/]*\.jsonc|web/wrangler[^/]*\.jsonc|drizzle/.*|migrations\.lock|src/live/.*|src/db/.*|src/env\.ts|src/http/.*|src/sessions[^/]*|src/worker\.ts|web/scripts/.*|web/src/hooks[^/]*|web/svelte\.config\.[^/]*|ci/kit-live-socket\.mjs|ci/fixtures/kit-live-[^/]*|ci/parity/fixture\.mjs|ci/kit-worker-e2e\.mjs|ci/kit-worker-installed-output\.[^/]*|ci/kit-worker-loopback\.[^/]*|ci/xfs-qualification-fixture\.sh|ci/disposable-runtime-role\.sql)$'
+          if [[ "$(git rev-parse HEAD^2 2>/dev/null || true)" == "$HEAD_SHA" ]]; then
+            changed=$(git diff --no-ext-diff --no-renames --name-only HEAD^1 HEAD)
+          else
+            printf '%s\n' 'Merge ref does not pair the base with the PR head; selecting every proof' >&2
+            changed=.github/workflows/xfs-qualification.yml
+          fi
+          pick() {
+            if grep -Eq "$2" <<< "$changed"; then echo "$1=true"; else echo "$1=false"; fi
+          }
+          { pick xfs_fixture "$xfs"; pick live_socket "$live"; } | tee -a "$GITHUB_OUTPUT"
+
   fixture:
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.outputs.xfs_fixture == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -78,6 +168,7 @@ jobs:
           test "$result" -eq 42
 
   kit-fatal-proof:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     outputs:
       cutover_digest: ${{ steps.production-parity.outputs.digest }}
     runs-on: ubuntu-latest
@@ -241,7 +332,8 @@ jobs:
   # The socket deadlines consume over three minutes on their own. A separate
   # job lets both proofs finish tearing down their own fixtures.
   kit-live-socket-proof:
-    if: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}
+    needs: scope
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && needs.scope.outputs.live_socket == 'true') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

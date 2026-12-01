@@ -68,12 +68,17 @@ test("installed XFS socket and route proofs each migrate and stop their own Post
   const sockets = jobs["kit-live-socket-proof"];
   assert.ok(sockets, "the live socket proof has its own job");
   const routeStep = routes.steps.find((step) => step.id === "installed");
+  // The route proof skips its own socket pass whenever this job can run; the
+  // socket job then decides from the PR scope whether to prove sockets.
   assert.equal(
-    sockets.if,
+    routeStep.env.KIT_INSTALLED_LIVE_SOCKET_SEPARATE,
     "${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}",
   );
-  assert.equal(routeStep.env.KIT_INSTALLED_LIVE_SOCKET_SEPARATE, sockets.if);
-  assert.equal(sockets.needs, undefined);
+  assert.equal(
+    sockets.if,
+    "${{ !cancelled() && ((github.event_name == 'pull_request' && needs.scope.outputs.live_socket == 'true') || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only)) }}",
+  );
+  assert.equal(sockets.needs, "scope", "only the cheap scope job precedes the socket proof");
   assert.deepEqual(sockets.services, routes.services);
   assert.deepEqual(sockets.services.postgres.ports, ["127.0.0.1::5432"]);
   for (const [job, proof] of [
