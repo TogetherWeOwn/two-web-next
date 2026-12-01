@@ -8,7 +8,17 @@
   "main": ".svelte-kit/cloudflare/_worker.js",
   "compatibility_date": "2026-09-29",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1.0,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": { "enabled": true, "head_sampling_rate": 1.0, "persist": true }
+  },
   "workers_dev": false,
   "preview_urls": false,
   "placement": { "region": "aws:us-east-1" },

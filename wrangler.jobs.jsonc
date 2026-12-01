@@ -15,7 +15,7 @@
   "main": "src/jobs-worker.ts",
   "compatibility_date": "2026-09-29",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+
   // Staging database is PlanetScale us-east-1 and every statement is a round
   // trip through Hyperdrive: run the jobs Worker beside it, like the web Worker.
   "placement": { "region": "aws:us-east-1" },
@@ -154,7 +154,29 @@
       "vars": {
         "STEAM_LINKING_ENABLED": "false",
         "APP_URL": "https://togetherweown.com"
+      },
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1.0,
+          "invocation_logs": true,
+          "persist": true
+        },
+        "traces": { "enabled": true, "head_sampling_rate": 1.0, "persist": true }
       }
     }
+  },
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1.0,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": { "enabled": true, "head_sampling_rate": 1.0, "persist": true }
   }
 }
