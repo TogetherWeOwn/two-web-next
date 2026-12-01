@@ -79,7 +79,6 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/faq.md", "How do I join?"],
     ["/rules.md", "1 September 2026"],
     ["/privacy.md", "Version 11"],
-    ["/terms.md", "**Together We Own Terms of Use**"],
     ["/join.md", invite],
   ];
   for (const [path, phrase] of text) {
@@ -101,6 +100,9 @@ export async function assertStaticTextParity(fetchWorker) {
     }
   }
   const apexText = await pair("/about.md", 200, { origin: apex });
+  const terms = await pair("/terms.md", 200, {}, false);
+  assert.ok(terms.body.startsWith("**Together We Own Terms of Use**"));
+  assert.equal(terms.headers["content-type"], markdown);
   assert.ok(apexText.body.includes(`${apex}/about`));
   assert.equal(apexText.headers["x-robots-tag"], null);
   const stale = await pair("/about.md?fixture=kept", 200, {

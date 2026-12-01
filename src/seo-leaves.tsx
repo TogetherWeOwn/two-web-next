@@ -18,7 +18,6 @@ import { POLICY_VERSION, renderPolicyMarkdown } from "./privacy";
 import { POLICY_MARKDOWN } from "./privacy-content";
 import { canonicalUrl } from "./seo";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
-import { staticMarkdown } from "./static-public";
 import { TERMS_DESCRIPTION, TERMS_EFFECTIVE_DATE_UTC, TERMS_HTML, TERMS_TITLE } from "./terms";
 
 // Pre-rendered once at module load, so the request path performs zero reads
@@ -56,7 +55,6 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
       </Leaf>,
     );
   });
-  app.get("/terms.md", staticMarkdown["/terms.md"]);
 
   // Sitemap: published /e/{key} rows plus the static entries.
   // Drafts (403) and cancelled events (410) stay out of the index.

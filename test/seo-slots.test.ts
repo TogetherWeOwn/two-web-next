@@ -18,7 +18,6 @@ import {
   type ToolSlot,
 } from "../src/seo-slots";
 
-import { fetchKitStaticText } from "../src/static-public";
 import { TERMS_EFFECTIVE_DATE_UTC } from "../src/terms";
 import { requestApp } from "./helpers/fetch-app";
 
@@ -252,29 +251,24 @@ describe("Terms of Use", () => {
     expect(addressSections).toEqual(["1", "8", "14"]);
   });
 
-  it("serves the source verbatim as Markdown with matching validators on both renderers", async () => {
-    const request = new Request(`${APP_URL}/terms.md`);
-    const hono = await requestApp(request, {}, termsEnv);
-    const kit = await fetchKitStaticText(request, termsEnv);
-    expect(hono.status).toBe(200);
-    expect(kit?.status).toBe(200);
-    expect(hono.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
-    expect(hono.headers.get("cache-control")).toBe("public, max-age=3600");
-    expect(hono.headers.get("x-robots-tag")).toBe("noindex, nofollow");
-    expect(hono.headers.getSetCookie()).toEqual([]);
-    const markdown = await hono.text();
+  it("serves the source verbatim as Markdown with HEAD and conditional reads", async () => {
+    const response = await requestApp("/terms.md", {}, termsEnv);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(response.headers.getSetCookie()).toEqual([]);
+    const markdown = await response.text();
     expect(markdown).toBe(
       source.replace("{date the page goes live}", TERMS_EFFECTIVE_DATE_UTC) +
         `\n> Canonical page: ${APP_URL}/terms · Markdown alternate: ${APP_URL}/terms.md\n`,
     );
-    expect(await kit?.text()).toBe(markdown);
-    const etag = hono.headers.get("etag") ?? "";
+    const etag = response.headers.get("etag") ?? "";
     expect(etag).toMatch(/^"[0-9a-f]{40}"$/);
-    expect(kit?.headers.get("etag")).toBe(etag);
-    const head = await fetchKitStaticText(new Request(request, { method: "HEAD" }), termsEnv);
-    expect(head?.status).toBe(200);
-    expect(head?.headers.get("etag")).toBe(etag);
-    expect(await head?.text()).toBe("");
+    const head = await requestApp("/terms.md", { method: "HEAD" }, termsEnv);
+    expect(head.status).toBe(200);
+    expect(head.headers.get("etag")).toBe(etag);
+    expect(await head.text()).toBe("");
     const cached = await requestApp("/terms.md", { headers: { "if-none-match": etag } }, termsEnv);
     expect(cached.status).toBe(304);
     expect(await cached.text()).toBe("");
