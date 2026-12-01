@@ -18,6 +18,7 @@ export async function respondToAgentEvents({
   locals,
 }: Pick<RequestEvent, "request" | "locals">) {
   const { requestId } = locals;
+  if (!requestId) throw new Error("Agent events require an admitted request");
   try {
     const limited = await limitRequestBody(request, "agent");
     if (!limited.ok) return apiUploadRefusal(limited.status, requestId);
