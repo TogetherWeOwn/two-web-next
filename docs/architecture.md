@@ -383,6 +383,7 @@ exactly once.
 | `src/privacy-content.ts` | content |
 | `src/privacy-history.ts` | content |
 | `src/privacy.ts` | content |
+| `src/terms.ts` | content |
 | `src/probes/` | observability |
 | `src/profiles/` | profiles |
 | `src/public-data/` | content |

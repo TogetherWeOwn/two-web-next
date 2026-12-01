@@ -216,6 +216,7 @@ async function expectSitemap(response: Response, eventKeys: string[] = []) {
     `${APP_URL}/faq`,
     `${APP_URL}/rules`,
     `${APP_URL}/privacy`,
+  `${APP_URL}/terms`,
     `${APP_URL}/tools/crossplay-checker`,
     `${APP_URL}/tools/timezone-planner`,
     ...eventKeys.map((eventKey) => `${APP_URL}/e/${eventKey}`),

@@ -209,6 +209,7 @@ describe("Terms of Use", () => {
   );
   const termsEnv = {
     APP_URL,
+    SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
     DB: unavailable,
     ADMIN_DB: unavailable,
     SESSION_STORE: unavailable,

@@ -72,6 +72,7 @@ export const coverage = {
   "/faq.md": skip("Markdown alternate, not HTML"),
   "/rules.md": skip("Markdown alternate, not HTML"),
   "/privacy.md": skip("Markdown alternate, not HTML"),
+  "/terms.md": skip("Markdown alternate, not HTML"),
   "/join.md": skip("Markdown alternate, not HTML"),
   "/tools/crossplay-checker.md": skip("Markdown alternate, not HTML"),
   "/tools/timezone-planner.md": skip("Markdown alternate, not HTML"),

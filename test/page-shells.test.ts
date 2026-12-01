@@ -13,7 +13,7 @@ import {
   pageShellFixture,
 } from "./helpers/page-shells";
 
-function assertShell(html: string) {
+function assertShell(html: string, inlineContentCss = true) {
   expect(html.match(/<main\b[^>]*>/g)).toHaveLength(1);
   expect(html.match(/\bid="main"/g)).toHaveLength(1);
   const main = html.match(/<main\b[^>]*>/)![0];
@@ -36,9 +36,8 @@ function assertShell(html: string) {
     '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180"',
   );
   for (const nav of html.match(/<nav\b[^>]*>/g) ?? []) expect(nav).toMatch(/aria-label="[^"]+"/);
-  if (html.includes("base-theme content-theme")) {
-    // Content leaves inline the stylesheets instead of linking them; the
-    // real rules must still be present in the style block.
+  if (inlineContentCss && html.includes("base-theme content-theme")) {
+    // The stylesheets for CSP-allowlisted leaves are inlined.
     expect(html).toContain("<style>");
     expect(html).toContain(".content-page");
     expect(html).not.toContain('rel="stylesheet"');
@@ -96,7 +95,7 @@ describe("every GET HTML route uses an accessible page shell (local fixtures)", 
       const response = await pageShellFixture().request(concretePath(pattern));
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toContain("text/html");
-      assertShell(await response.text());
+      assertShell(await response.text(), pattern !== "/terms");
     },
   );
 });

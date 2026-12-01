@@ -51,6 +51,11 @@ const REVIEWED_PINS: Pin[] = [
     reason: "The current privacy policy names the canonical domain in published prose.",
   },
   {
+    file: "src/terms.ts",
+    line: `${JSON.stringify(readFileSync(new URL("content/terms-of-use.md", root), "utf8"))};`,
+    reason: "The Terms of Use name the canonical domain in published prose.",
+  },
+  {
     file: "src/probes/internal-action-drill.ts",
     line: 'const PRODUCTION_APEX = "togetherweown.com";',
     reason: "Duplicates the src/http/robots.ts apex so the drill refuses a production APP_URL.",
