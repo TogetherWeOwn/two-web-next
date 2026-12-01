@@ -335,7 +335,7 @@ function finalEntry(ray: string, duration: number, times: Times, status = 200) {
     status,
     duration_ms: duration,
     colo: null,
-    error_class: null,
+    error_class: status >= 400 ? `HTTP_${status}` : null,
     build_sha: RELEASE,
     release: RELEASE,
     calendar_phase_ms: times,

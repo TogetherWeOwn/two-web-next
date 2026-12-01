@@ -1,15 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { exceptionClass } from "../exception-class";
-import { releaseFields, workerVersionId, type VersionMetadata } from "../release-tag";
+import { releaseFields, type ReleaseFields, type VersionMetadata } from "../release-tag";
 import { selectRequestId } from "./request-log";
 
-export type HttpResult = {
+export type HttpResult = ReleaseFields & {
   request_id: string;
   route: string;
   status: number;
   duration_ms: number;
   error_class: string | null;
-  worker_version_id: string | null;
 };
 
 type Observation = {
@@ -39,18 +38,15 @@ export function setObservedRoute(request: Request, route: string, phases?: () =>
 
 // Keep only known Worker bundle filenames and numeric source positions. Never
 // serialize exception messages, function names, causes, or arbitrary stack text.
+const WORKER_FRAME =
+  /^\s+at (?:[^()]* \()?(?:[^\s()?#]*[/\\])?((?:_worker|worker|kit-adapter|index)\.js):([0-9]{1,8}):([0-9]{1,8})\)?$/;
 function workerStack(error: unknown): string[] {
   try {
     if (!(error instanceof Error) || typeof error.stack !== "string") return [];
-    return error.stack
-      .slice(0, 8192)
-      .split("\n")
-      .slice(1)
+    const lines = error.stack.slice(0, 8192).split("\n").slice(1);
+    return lines
       .flatMap((line) => {
-        const frame =
-          /^\s+at (?:[^()]* \()?(?:[^\s()?#]*[/\\])?((?:_worker|worker|kit-adapter|index)\.js):([0-9]{1,8}):([0-9]{1,8})\)?$/.exec(
-            line,
-          );
+        const frame = WORKER_FRAME.exec(line);
         return frame ? [`${frame[1]}:${frame[2]}:${frame[3]}`] : [];
       })
       .slice(0, 12);
@@ -83,7 +79,6 @@ export async function observeHttpRequest(
   request: Request,
   metadata: VersionMetadata,
   work: () => Promise<Response>,
-  errors?: Pick<AnalyticsEngineDataset, "writeDataPoint">,
   route = "unmatched",
 ): Promise<Response> {
   if (observations.getStore()?.request === request) return work();
@@ -105,7 +100,7 @@ export async function observeHttpRequest(
         status,
         duration_ms: durationSince(started),
         error_class: active.error?.errorClass ?? (status >= 400 ? `HTTP_${status}` : null),
-        worker_version_id: workerVersionId(metadata),
+        ...releaseFields(metadata),
       };
       active.result = result;
       const colo = (request.cf as { colo?: unknown } | undefined)?.colo;
@@ -115,28 +110,15 @@ export async function observeHttpRequest(
           ...result,
           method: request.method,
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
-          ...releaseFields(metadata),
           ...(active.error ? { stack: active.error.stack } : {}),
           ...active.phases?.(),
         }),
       );
-      for (const emit of active.onCompletion) {
+      for (const emit of active.onCompletion.splice(0)) {
         try {
           emit(result);
         } catch {
           console.warn("Request alert sink failed.");
-        }
-      }
-      active.onCompletion.length = 0;
-      if (errors && result.status >= 400 && result.error_class) {
-        try {
-          errors.writeDataPoint({
-            indexes: [result.route],
-            blobs: [result.route, result.error_class],
-            doubles: [1],
-          });
-        } catch {
-          // Counter availability must not change the result of a request.
         }
       }
     }

@@ -28,6 +28,7 @@ const env = {
   DISCORD_INVITE_URL: "https://discord.gg/invite",
 } as Env;
 const RAY = "0123456789abcdef-LHR";
+const VERSION = "12345678-1234-1234-1234-123456789abc";
 const PERSONAL = [
   "cookie-secret",
   "bearer-secret",
@@ -80,7 +81,7 @@ describe("structured request logs (local fixtures only)", () => {
       },
     });
     Object.defineProperty(req, "cf", { value: { colo: "LHR", city: "private-city" } });
-    const res = await fixture().fetch(req, env);
+    const res = await fixture().fetch(req, { ...env, CF_VERSION_METADATA: { id: VERSION } });
     expect(res.headers.get("x-request-id")).toBe(RAY);
     expect(log).toHaveBeenCalledTimes(1);
     expect(logs(log)).toEqual([
@@ -93,7 +94,7 @@ describe("structured request logs (local fixtures only)", () => {
         duration_ms: expect.any(Number),
         colo: "LHR",
         error_class: null,
-        worker_version_id: null,
+        worker_version_id: VERSION,
         build_sha: null,
         release: null,
       },

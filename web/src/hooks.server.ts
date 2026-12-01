@@ -225,7 +225,6 @@ const observeResponse: Handle = ({ event, resolve }) =>
     event.request,
     env.CF_VERSION_METADATA,
     () => resolve(event),
-    env.REQUEST_ERRORS,
     event.route?.id ?? "unmatched",
   );
 

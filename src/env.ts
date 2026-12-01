@@ -14,7 +14,6 @@ export type Env = AgentEventsEnv & {
   // carries the deploy commit (src/release-tag.ts parses both tag shapes);
   // `timestamp` is the Version's upload time, read only by `/version`.
   CF_VERSION_METADATA?: Partial<Pick<WorkerVersionMetadata, "id" | "tag" | "timestamp">>;
-  REQUEST_ERRORS?: AnalyticsEngineDataset;
   DISCORD_CLIENT_ID: string;
   DISCORD_GUILD_ID: string;
   LEADERBOARD_SYNC_ENABLED?: string;

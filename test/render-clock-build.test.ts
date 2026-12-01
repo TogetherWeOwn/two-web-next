@@ -41,7 +41,7 @@ const guard = 'typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTU
 function captureHookSource(): string {
   const text = readFileSync("web/src/hooks.server.ts", "utf8");
   const statements = parse(text, { sourceType: "module", plugins: ["typescript"] }).program.body;
-  return ["admitCapture", "dispatchWithSecurity", "handle"]
+  return ["admitCapture", "dispatchWithSecurity", "observeResponse", "handle"]
     .map((name) => {
       for (const statement of statements) {
         const declaration =
@@ -102,6 +102,7 @@ describe("capture build isolation", () => {
 import { sequence } from "@sveltejs/kit/hooks";
 import { with_request_store } from "@sveltejs/kit/internal/server";
 import { renderDate, captureRefusal, captureResponse } from ${JSON.stringify(resolve("src/render-clock.ts"))};
+import { observeHttpRequest } from ${JSON.stringify(resolve("src/http/request-observation.ts"))};
 export const stamp = (request, env) => ${guard} ? renderDate(request, env).toISOString() : "live";
 let env;
 ${captureHookSource()}

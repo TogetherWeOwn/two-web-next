@@ -124,10 +124,6 @@ describe("rate limit", () => {
       error_class: "BoomError",
       method: "POST",
       route: "/join",
-      request_id: null,
-      status: null,
-      duration_ms: null,
-      worker_version_id: null,
       build_sha: null,
       release: null,
     });
@@ -236,7 +232,6 @@ describe("queue.failing", () => {
         route: "CallInternalAction",
         status: "failed",
         duration_ms: expect.any(Number),
-        worker_version_id: null,
         build_sha: null,
         release: null,
       },

@@ -31,8 +31,7 @@ import {
 } from "./headers";
 import { STAGING_APP_URL } from "./qa";
 import { KIT_STAGING_VOICE_ROUTES } from "./probes/staging-voice-move";
-import { writeHttpRequestLog } from "./request-log";
-import { requestReference, setObservedRoute } from "./http/request-observation";
+import { requestReference, setObservedRoute, writeHttpRequestLog } from "./request-log";
 import { setReleaseMetadata } from "./release-tag";
 import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
@@ -1157,7 +1156,6 @@ async function dispatchOwnedRequest(
       path === "/deals"
         ? catalog?.deals === "true"
         : catalog?.games === "true" && gameSlugFromPath(path);
-    setObservedRoute(event.request, path === "/deals" ? "/deals" : "/games/:slug");
     const requestId = requestReference(event.request);
     if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
       return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);

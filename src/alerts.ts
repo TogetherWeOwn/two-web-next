@@ -22,7 +22,7 @@ import { AlertProbeError } from "./alert-probe-error";
 import { exceptionClass } from "./exception-class";
 export { exceptionClass } from "./exception-class";
 import { safeRequestId } from "./http/request-log";
-import { currentReleaseFields, currentWorkerVersionId } from "./release-tag";
+import { currentReleaseFields } from "./release-tag";
 import { observeHttpError, type HttpResult } from "./http/request-observation";
 import { projectSyncRetryDiagnostic, type SyncRetryDiagnostic } from "./jobs/sync-retry-diagnostic";
 
@@ -106,10 +106,7 @@ export function alertRequestError(
         exception: errorClass,
         method: req.method,
         route: req.route,
-        request_id: safeRequestId(req.requestId) ?? null,
-        status: null,
-        duration_ms: null,
-        worker_version_id: currentWorkerVersionId(),
+        request_id: safeRequestId(req.requestId),
         ...currentReleaseFields(),
         ...result,
         error_class: errorClass,
@@ -178,7 +175,6 @@ export function alertQueueFailing(job: FailedJob, sink: Sink = consoleSink): voi
       route: job.job,
       status: "failed",
       duration_ms: job.durationMs ?? null,
-      worker_version_id: currentWorkerVersionId(),
       ...currentReleaseFields(),
       ...syncRetry,
     }),

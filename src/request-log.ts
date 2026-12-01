@@ -6,6 +6,7 @@ import { currentReleaseFields, setReleaseMetadata, type VersionMetadata } from "
 import { STAGING_APP_URL } from "./qa";
 
 export { newRequestId, safeRequestId } from "./http/request-log";
+export { requestReference, setObservedRoute } from "./http/request-observation";
 
 const CALENDAR_PHASES = [
   "public_read_guard",
@@ -68,15 +69,9 @@ export function requestRoute(c: Context): string {
 }
 
 export async function requestLog(c: Context, next: Next): Promise<void> {
-  const env = c.env as
-    | { CF_VERSION_METADATA?: VersionMetadata; REQUEST_ERRORS?: AnalyticsEngineDataset }
-    | undefined;
-  await observeHttpRequest(
-    c.req.raw,
-    env?.CF_VERSION_METADATA,
-    () => logHono(c, next),
-    env?.REQUEST_ERRORS,
-  );
+  const metadata = (c.env as { CF_VERSION_METADATA?: VersionMetadata } | undefined)
+    ?.CF_VERSION_METADATA;
+  await observeHttpRequest(c.req.raw, metadata, () => logHono(c, next));
 }
 
 async function logHono(c: Context, next: Next): Promise<Response> {
