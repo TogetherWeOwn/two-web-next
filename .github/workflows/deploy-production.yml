@@ -784,10 +784,8 @@ jobs:
     # performs no mutation. It reads only the main-only read-only analytics
     # token (Account Analytics: Read, the same token the RUM check uses) and
     # the repo variable with the production account id, never the production
-    # deployment token. main-ci has no reviewers and records no deployment.
-    environment:
-      name: main-ci
-      deployment: false
+    # deployment token. main-ci has no reviewers or wait timer.
+    environment: main-ci
     outputs:
       breach: ${{ steps.watch.outputs.breach }}
       verdict: ${{ steps.watch.outputs.verdict }}
@@ -895,10 +893,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # The webhook key is a main-only Environment secret, so merge-queue and
-    # branch refs cannot read it. No reviewers, no deployment record.
-    environment:
-      name: main-ci
-      deployment: false
+    # branch refs cannot read it. main-ci has no reviewers or wait timer.
+    environment: main-ci
     steps:
       # Tip checkout, like the preflight checks. Setup steps stay non-fatal:
       # a checkout or Node setup failure after a successful promotion must

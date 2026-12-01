@@ -442,7 +442,7 @@ test("deploy-production watches for 30 minutes and rolls back on a breach or fai
   assert.match(watch, /needs\.deploy-production\.outputs\.verify_outcome == 'success'/);
   // main-ci, not production: the watch must start with no second approval
   // and performs no mutation, so it reads only the main-only analytics token.
-  assert.match(watch, /\n {4}environment:\n {6}name: main-ci\n {6}deployment: false\n/);
+  assert.match(watch, /\n {4}environment: main-ci\n/);
   assert.match(watch, /CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CF_ANALYTICS_READ_TOKEN \}\}/);
   assert.match(watch, /CLOUDFLARE_ACCOUNT_ID: \$\{\{ vars\.CF_RUM_ACCOUNT_ID \}\}/);
   assert.ok(!/PRODUCTION_CLOUDFLARE/.test(watch), "the watch never sees the deployment token");

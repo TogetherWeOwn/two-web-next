@@ -398,11 +398,9 @@ jobs:
     if: ${{ always() && inputs.environment == 'production' && github.ref == 'refs/heads/main' && github.ref_protected }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # The webhook key is a main-only Environment secret (no reviewers, no
-    # deployment record), so merge-queue and branch refs cannot read it.
-    environment:
-      name: main-ci
-      deployment: false
+    # The webhook key is a main-only Environment secret (no reviewers or other
+    # protection rules), so merge-queue and branch refs cannot read it.
+    environment: main-ci
     steps:
       # Setup steps stay non-fatal: a checkout or Node setup failure after a
       # successful rollback must not fail the notify job and misreport the
