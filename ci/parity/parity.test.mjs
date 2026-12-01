@@ -25,7 +25,9 @@ import { readWranglerConfig } from "../wrangler-config.mjs";
 import {
   assertFixtureAdmission,
   compareEdgeAssets,
+  compareGeneratedAssetReads,
   comparePreHookAssets,
+  GENERATED_ASSET_HEADERS,
   productionTargets,
 } from "./production.mjs";
 import { signedCookieNames } from "./signed-cookies.mjs";
@@ -116,7 +118,7 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
   };
   const good = {
     ...Object.fromEntries(reads.map((id) => [id, row(200, asset)])),
-    POST: row(405, safe),
+    POST: row(405, safe, { body: { kind: "empty" } }),
     "GET path:trailing-slash": baseline["GET path:trailing-slash"],
   };
   const compare = (vectors) =>
@@ -146,7 +148,15 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
   // Refusals are 405 with the reviewed headers; Worker-first variants keep parity.
   assert.deepEqual(compare({ ...good, POST: row(404, { [name]: csp }) }), [
     "POST status",
+    "POST body",
     "POST headers.x-frame-options",
+  ]);
+  // A refusal carries only the file's own policy: no cache or robots drift.
+  const drift = { ...safe, "cache-control": "public, max-age=31536000, immutable" };
+  const refusal = row(405, { ...drift, "x-robots-tag": "noindex" }, { body: { kind: "empty" } });
+  assert.deepEqual(compare({ ...good, POST: refusal }), [
+    "POST headers.cache-control",
+    "POST headers.x-robots-tag",
   ]);
   const slash = row(404, safe);
   assert.deepEqual(compare({ ...good, "GET path:trailing-slash": slash }), [
@@ -156,6 +166,47 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
   ]);
   const { "GET if-none-match:star": _, ...partial } = good;
   assert.deepEqual(compare(partial), ["GET if-none-match:star missing"]);
+});
+
+test("generated /_app reads keep the built bytes and the production header policy", () => {
+  const chunk = "/_app/immutable/chunks/a.js";
+  const version = "/_app/version.json";
+  const read = (headers, rawSha256) => ({ response: { headers, rawSha256 } });
+  const vectors = (headers, raw) => ({
+    GET: read(headers, raw),
+    HEAD: read(headers),
+    "GET if-none-match:exact": read(headers),
+  });
+  const { immutable, mutable } = GENERATED_ASSET_HEADERS;
+  const kit = new Map([
+    [`static/${slug(chunk)}`, vectors(immutable, "c")],
+    [`static/${slug(version)}`, vectors(mutable, "v")],
+  ]);
+  const digests = { [chunk]: "c", [version]: "v" };
+  const fields = (recording, sums = digests) =>
+    compareGeneratedAssetReads(recording, [chunk, version], sums).map(
+      ({ key, field }) => `${key.split("#")[1]} ${field}`,
+    );
+  assert.deepEqual(fields(kit), []);
+  assert.deepEqual(fields(kit, { ...digests, [chunk]: "other" }), ["GET rawSha256"]);
+  const noRobots = { ...immutable, "x-robots-tag": undefined };
+  const shortCache = { ...immutable, "cache-control": "public, max-age=0, must-revalidate" };
+  const drift = new Map([
+    [
+      `static/${slug(chunk)}`,
+      { GET: read(noRobots, "c"), HEAD: read(shortCache), "GET if-none-match:exact": read({}) },
+    ],
+    [`static/${slug(version)}`, {}],
+  ]);
+  assert.deepEqual(fields(drift), [
+    "GET headers.x-robots-tag",
+    "HEAD headers.cache-control",
+    "GET if-none-match:exact headers.cache-control",
+    "GET if-none-match:exact headers.x-robots-tag",
+    "GET missing",
+    "HEAD missing",
+    "GET if-none-match:exact missing",
+  ]);
 });
 
 test("production replay rejects matching but wrongly denied writes", () => {

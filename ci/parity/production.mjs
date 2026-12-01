@@ -156,6 +156,9 @@ const EDGE_READS = new Set([
   "GET if-none-match:weak",
   "GET if-none-match:star",
 ]);
+// src/pinned-assets.ts, mirrored by web/_headers /fonts/:file.woff2.
+const PINNED_FONT = /^\/fonts\/[^/]+\.woff2$/;
+const PINNED_FONT_CACHE = "public, max-age=31536000, immutable";
 const EDGE_REFUSALS = new Set(METHODS.filter((method) => !["GET", "HEAD"].includes(method)));
 
 // Edge-served public/ reads must match Hono's bytes and headers with no Worker
@@ -196,11 +199,18 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
       } else if (EDGE_REFUSALS.has(id)) {
         if (after.status !== 405) fail("status", 405, after.status);
         if (after.setCookies?.length !== 0) fail("setCookies", 0, after.setCookies?.length);
+        if (after.body?.kind !== "empty") fail("body", "empty", after.body?.kind);
         for (const name of headerNames) {
           const expected = name === "content-security-policy" ? csp : before.headers[name];
           if (typeof before.headers[name] !== "string" || expected !== after.headers[name])
             fail(`headers.${name}`, expected, after.headers[name]);
         }
+        // Only the file's own _headers policy: the pinned-font cache, no robots.
+        const cache = PINNED_FONT.test(path) ? PINNED_FONT_CACHE : undefined;
+        if (after.headers["cache-control"] !== cache)
+          fail("headers.cache-control", cache, after.headers["cache-control"]);
+        if (after.headers["x-robots-tag"] !== undefined)
+          fail("headers.x-robots-tag", undefined, after.headers["x-robots-tag"]);
       } else {
         for (const diff of diffResponse(before, after))
           fail(diff.field, diff.baseline, diff.candidate);
@@ -208,6 +218,53 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
     }
   }
   return { rows, failures };
+}
+
+// Kit's own /_app files have no Hono counterpart, so pin their reads to the
+// built bytes and to the generated header policy production serves today
+// (adapter rules merged with web/_headers). The same check holds whether the
+// Worker or the edge answers, so it proves the switch keeps them identical.
+export const GENERATED_ASSET_HEADERS = {
+  immutable: {
+    "cache-control": "public, immutable, max-age=31536000",
+    "x-robots-tag": "noindex, noindex, nofollow",
+  },
+  mutable: { "cache-control": "no-cache", "x-robots-tag": "noindex, noindex, nofollow" },
+};
+
+export function compareGeneratedAssetReads(kit, paths, digests) {
+  const failures = [];
+  for (const path of paths) {
+    const file = `static/${slug(path)}`;
+    const expected = path.startsWith("/_app/immutable/")
+      ? GENERATED_ASSET_HEADERS.immutable
+      : GENERATED_ASSET_HEADERS.mutable;
+    for (const id of ["GET", "HEAD", "GET if-none-match:exact"]) {
+      const key = `${file}#${id}`;
+      const response = kit.get(file)?.[id]?.response;
+      if (!response) {
+        failures.push({ key, field: "missing", baseline: true, candidate: false });
+        continue;
+      }
+      for (const [name, value] of Object.entries(expected)) {
+        if (response.headers[name] !== value)
+          failures.push({
+            key,
+            field: `headers.${name}`,
+            baseline: value,
+            candidate: response.headers[name],
+          });
+      }
+      if (id === "GET" && (!digests[path] || response.rawSha256 !== digests[path]))
+        failures.push({
+          key,
+          field: "rawSha256",
+          baseline: digests[path],
+          candidate: response.rawSha256,
+        });
+    }
+  }
+  return failures;
 }
 
 export function assertFixtureAdmission(recording, target) {
@@ -316,6 +373,7 @@ async function main() {
         targetConfig,
         databaseUrl: process.env.PARITY_DATABASE_URL,
         extraPublicFiles: paths,
+        rawStaticBodies: true,
         beforeRecording:
           name === "kit"
             ? async (sql, readUp) => {
@@ -345,6 +403,9 @@ async function main() {
     const exceptions = parseExceptions(readFileSync(join(repo, EXCEPTIONS_DOC), "utf8"));
     const diff = compareRecordings(shared(baseline.recording), shared(built.recording), exceptions);
     const preHook = comparePreHookAssets(baseline.recording, built.recording, paths, names, csp);
+    const digests = {};
+    for (const path of paths) digests[path] = hash(await readFile(join(installed.assets, path)));
+    preHook.failures.push(...compareGeneratedAssetReads(built.recording, paths, digests));
     const edge = publicPaths.length
       ? compareEdgeAssets(baseline.recording, built.recording, publicPaths, names, csp)
       : { rows: [], failures: [] };

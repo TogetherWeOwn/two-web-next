@@ -1,5 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import {
+  assertCheckoutEdgeAssets,
+  assertEdgeServablePublicFiles,
+  KIT_RUN_WORKER_FIRST,
+  publicAssetPaths,
+} from "../ci/kit-asset-routing.mjs";
 // @ts-expect-error Standalone CI tooling has no declaration file.
 import { readWranglerConfig } from "../ci/wrangler-config.mjs";
 import type { Env } from "../src/env";
@@ -567,10 +573,10 @@ describe("Kit staging Wrangler config", () => {
     }
     expect(staging.version_metadata).toEqual({ binding: "CF_VERSION_METADATA" });
     expect(staging.tail_consumers).toEqual([{ service: "two-web-next-alerts" }]);
-    expect(staging.assets).toMatchObject({
+    expect(staging.assets).toEqual({
       directory: ".svelte-kit/cloudflare",
       binding: "ASSETS",
-      run_worker_first: true,
+      run_worker_first: KIT_RUN_WORKER_FIRST,
     });
     expect(staging.placement).toEqual({ region: "aws:us-east-1" });
     expect(staging.hyperdrive).toEqual(main.hyperdrive);
@@ -584,6 +590,27 @@ describe("Kit staging Wrangler config", () => {
     expect(staging.queues?.consumers).toBeUndefined();
     expect(staging.triggers?.crons).toEqual([]);
     expect(staging.vars).not.toHaveProperty("QA_AUTH_TOKEN");
+  });
+
+  it("serves only existing files from the edge and keeps every route on the Worker", () => {
+    const production = readWranglerConfig(readFileSync("web/wrangler.production.jsonc", "utf8"));
+    expect(production.assets?.run_worker_first).toBe(KIT_RUN_WORKER_FIRST);
+    expect(KIT_RUN_WORKER_FIRST).toBe(false);
+    // Hono stays Worker-first so its host guard covers public/ there.
+    expect(main.assets?.run_worker_first).toBe(true);
+    // No public/ file may answer a Worker route or be HTML.
+    expect(() => assertCheckoutEdgeAssets()).not.toThrow();
+    const inventory = JSON.parse(readFileSync("test/fixtures/route-inventory.json", "utf8"));
+    const refuse = (path: string, message: RegExp) =>
+      expect(() => assertEdgeServablePublicFiles([path], inventory)).toThrow(message);
+    refuse("/robots.txt", /shadow the route \/robots\.txt/);
+    refuse("/Llms.txt", /shadow the route \/llms\.txt/);
+    refuse("/about.html", /reviewed static type/);
+    refuse("/api/public/missing.txt", /Worker namespace \/api/);
+    refuse("/events", /reviewed static type/);
+    refuse("/_app/x.js", /Unsupported/);
+    refuse("/.well-known/security.txt", /Unsupported/);
+    expect(() => assertEdgeServablePublicFiles(publicAssetPaths(), inventory)).not.toThrow();
   });
 
   it("leaves the jobs Worker as the sole consumer and cron owner", () => {
