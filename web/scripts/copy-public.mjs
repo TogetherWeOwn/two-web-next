@@ -1,8 +1,9 @@
 // Copies the repo's public/ into the Kit Worker's asset directory after
-// `vite build`. The files stay outside Kit's manifest on purpose: with
-// run_worker_first (wrangler.jsonc) every static path reaches the Worker,
-// falls through Kit's catch-all to the Hono app, and Hono serves it from
-// ASSETS with its host guard and headers, exactly as the Hono Worker does.
+// `vite build`. The files stay outside Kit's manifest on purpose. Deployed
+// staging and production configs set run_worker_first: false
+// (ci/kit-asset-routing.mjs), so the edge serves them with web/_headers. The
+// preview config (web/wrangler.jsonc) stays Worker-first: there each static
+// path falls through Kit's catch-all to Hono, which serves it from ASSETS.
 import assert from "node:assert/strict";
 import {
   cpSync,

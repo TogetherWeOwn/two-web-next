@@ -79,7 +79,7 @@ an actual code fallback or a checked-in Wrangler value, not a recommended value.
 | Name | Kind | Environments | Default | Failure behaviour |
 | --- | --- | --- | --- | --- |
 | `APP_URL` | Public var, required | dev/staging/prod | Main and Kit staging Wrangler: `https://next.togetherweown.com`; local config: `http://localhost:8787`; no code fallback | Used for callback/canonical URLs, exact Origin checks, and the TrustHosts request-host allowlist: only this hostname is admitted, others get the branded DB-free 404. Bad configuration can break those paths; invalid/nonproduction origins are noindexed. |
-| `ASSETS` | Optional Fetcher binding | dev/staging/prod | Hono main/local Wrangler: `ASSETS` bound to `./public`; Kit staging config: `.svelte-kit/cloudflare`; both use `run_worker_first` | Static requests pass the Worker host guard before any asset lookup (`run_worker_first`). Hono's guarded 404 fallback serves admitted GET/HEAD misses from `ASSETS`; the Kit adapter admits its generated assets. Refused hosts get the branded DB-free 404 with no asset read. Where unbound, Hono skips the lookup and keeps the branded 404. |
+| `ASSETS` | Optional Fetcher binding | dev/staging/prod | Hono main/local Wrangler: `ASSETS` bound to `./public`; Kit staging/production configs: `.svelte-kit/cloudflare` | Hono: static requests pass the Worker host guard before any asset lookup (`run_worker_first: true`), and its guarded 404 fallback serves admitted GET/HEAD misses from `ASSETS`. Kit (`run_worker_first: false`): existing `/_app` and `public/` files are served from the edge with `web/_headers`; every other path, including a missing file, runs the Worker ([`ci/kit-asset-routing.mjs`](../ci/kit-asset-routing.mjs)). Refused hosts get the branded DB-free 404 with no asset read. Where unbound, Hono skips the lookup and keeps the branded 404. |
 | `CF_VERSION_METADATA` | Optional Worker Version Metadata binding | staging + production | Kit staging config: `version_metadata` binding `CF_VERSION_METADATA`; root Wrangler also declares it at top level and in `env.production` (bindings are not inherited); jobs Wrangler declares it at top level; never in local config | Absent binding, or one without a string `id`, leaves `/up` unchanged (no `revision` key) and structured log lines carry `build_sha`/`release: null`. When present, `/up` adds `revision: { version_id, commit }`: the Worker Version ID that `wrangler rollback` takes, and the deploy commit parsed from the version tag (a full lowercase 40-hex SHA, or the first component of production's `<sha>-<run-id>-<attempt>` tag), else `null`; the same parsed commit tags every structured log line. Informational: it never changes the HTTP status. |
 | `DISCORD_CLIENT_ID` | Public var, required | dev/staging/prod | Main and Kit staging Wrangler: configured Owen application ID; local config: blank; no code fallback | Missing/wrong ID breaks OAuth exchange: ordinary login redirects with `signin_failed`; join shows recovery (503). |
 | `DISCORD_GUILD_ID` | Public var, required | dev/staging/prod | Main and Kit staging Wrangler top level (staging guild `1545644954272137297`): staging guild; env.production (guild `326474832151838730`): production guild; local config: blank | Invalid snowflake hides the join widget; auto-join/lookup failures deny member/moderator status without blocking ordinary sign-in. Scheduled-event reads degrade. |
@@ -353,9 +353,10 @@ These names are deliberately **not** extra rows in the marked inventory:
   have no default and must not be used as test credentials. Their procedures
   are outside this reference.
 
-Wrangler serves `public/` through `assets.directory` with the named `ASSETS`
-binding and `run_worker_first`, so static requests pass the Worker host guard
-before any asset lookup. Queue consumer names, cron expressions, the Hyperdrive resource
+The Hono Worker serves `public/` through `assets.directory` with the named
+`ASSETS` binding and `run_worker_first: true`, so static requests pass the
+Worker host guard before any asset lookup. The Kit Worker serves its files
+from the edge instead, with headers from `web/_headers`. Queue consumer names, cron expressions, the Hyperdrive resource
 ID and route configuration are deployment metadata, not additional `Env` keys.
 
 ## Drift check and selftest

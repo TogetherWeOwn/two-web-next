@@ -25,7 +25,9 @@
   "assets": {
     "directory": ".svelte-kit/cloudflare",
     "binding": "ASSETS",
-    "run_worker_first": true
+    // Existing files (/_app, public/) are served from the edge with
+    // web/_headers; every other path runs the Worker (ci/kit-asset-routing.mjs).
+    "run_worker_first": false
   },
   "hyperdrive": [
     { "binding": "DB", "id": "1d48a54abd3444009b7067c03c63ff9f" },

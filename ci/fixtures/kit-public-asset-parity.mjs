@@ -6,8 +6,10 @@ const publicAssets = [
   ["/fonts/fragment-mono-latin-400.woff2", "font/woff2", "public, max-age=31536000, immutable"],
 ];
 
-// Both Workers serve these public files through the real ASSETS binding.
-// Pin the contract for each Worker so a regression shared by both still fails.
+// Hono serves these public files from ASSETS; the Kit Worker leaves them to the
+// edge asset layer (ci/kit-asset-routing.mjs). Pin the contract for each Worker
+// so a regression shared by both still fails. The missing font still reaches
+// the Worker's branded 404 because only existing files skip the Worker.
 export async function assertPublicAssetParity({ honoOrigin, kitOrigin }) {
   const targets = [
     ["Hono", honoOrigin],

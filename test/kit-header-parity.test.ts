@@ -437,29 +437,39 @@ describe("Kit robots + asset admission parity", () => {
     }
   });
 
-  it("pins web/_headers /_app/* to securityHeadersFor so the adapter boundary cannot drift", async () => {
+  it("pins web/_headers to securityHeadersFor so edge-served assets cannot drift", async () => {
     const { securityHeadersFor } = await import("../src/headers");
+    const { PINNED_ASSET_CACHE_CONTROL } = await import("../src/pinned-assets");
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const raw = readFileSync(resolve(root, "web/_headers"), "utf8");
-    const lines = raw.split("\n");
-    const start = lines.findIndex((line) => line.trim() === "/_app/*");
-    expect(start).toBeGreaterThan(-1);
-    const fileHeaders = new Map<string, string>();
-    for (const line of lines.slice(start + 1)) {
+    // Rule path -> ordered [name, value] pairs, in file order.
+    const rules = new Map<string, Array<[string, string]>>();
+    let current: Array<[string, string]> | undefined;
+    for (const line of raw.split("\n")) {
       if (line.trim() === "" || line.trim().startsWith("#")) continue;
-      if (/^\S/.test(line)) break;
+      if (/^\S/.test(line)) {
+        expect(rules.has(line), `duplicate rule ${line}`).toBe(false);
+        current = [];
+        rules.set(line, current);
+        continue;
+      }
       const match = line.match(/^\s{2}(\S[^:]*):\s*(.*\S)\s*$/);
       expect(match, `parseable header line: ${line}`).not.toBeNull();
-      fileHeaders.set(match![1]!, match![2]!);
+      expect(current, `header outside a rule: ${line}`).toBeDefined();
+      current!.push([match![1]!, match![2]!]);
     }
-    const expected = new Map(securityHeadersFor({ path: "/_app/x.js", method: "GET" }, ""));
-    for (const [name, value] of expected) {
-      expect(fileHeaders.get(name), name).toBe(value);
-    }
-    // X-Robots-Tag is static-only (robotsTagFor covers HTML); the file pins it
-    // while the builder does not emit it. Nothing else may sneak in.
-    expect(fileHeaders.get("X-Robots-Tag")).toBe("noindex, nofollow");
-    expect(fileHeaders.size).toBe(expected.size + 1);
+    expect([...rules.keys()]).toEqual(["/*", "/_app/*", "/fonts/:file.woff2"]);
+    // Every asset gets exactly the static subresource policy Hono emits.
+    const expected = securityHeadersFor({ path: "/styles.css", method: "GET" }, "");
+    expect(new Map(rules.get("/*"))).toEqual(new Map(expected));
+    expect(rules.get("/*")).toHaveLength(expected.length);
+    // X-Robots-Tag is static-only (robotsTagFor covers HTML) and Kit-only:
+    // Hono never sent it on public/ files.
+    expect(rules.get("/_app/*")).toEqual([["X-Robots-Tag", "noindex, nofollow"]]);
+    // Same pinned-font header and scope as Hono's withPinnedAssetCache.
+    expect(rules.get("/fonts/:file.woff2")).toEqual([
+      ["Cache-Control", PINNED_ASSET_CACHE_CONTROL],
+    ]);
   });
 
   it("disables Kit's pre-hook form check so the hardened gate owns every refusal", () => {

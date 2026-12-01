@@ -264,7 +264,7 @@ differs before its hook runs (trailing-slash 308, method handling, automatic
 | CSP sink (`/csp-reports`) | `routes/csp-reports.json` | Kit for literal POST when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. |
 | Alert probe (`/__probe/alert`) | `routes/__probe_alert.json` | Kit for literal POST when the [operational route gates](kit-route-map.md#operational-endpoints) select it. Hono serves the fallback. Only canonical staging admits QA calls. |
 | Wildcard middleware and branded 404 (`/*`, `/admin/*`, `/admin/queue/*`, `/members/*`) | `routes/ALL.json`, `routes/*_ALL.json` | Hono |
-| Static assets (`public/**`) | `static/*.json` | Hono (Workers assets, `run_worker_first`) |
+| Static assets (`public/**`) | `static/*.json` | Hono worker-first from `ASSETS` on the pure Hono Worker. The Kit Worker serves them from the edge with `web/_headers` ([`ci/kit-asset-routing.mjs`](../ci/kit-asset-routing.mjs)). |
 
 ### Approved route-parity exceptions
 
@@ -293,7 +293,7 @@ installed proof. Cutover qualification runs the full installed proof there.
 [XFS qualification](../.github/workflows/xfs-qualification.yml) replays the exact head and production origin on pure Hono and the installed Kit facade, using local assets, disposable Postgres and outbound stubs.
 It retains both recordings, config/output hashes, the comparison and logs. Fixture admission failures and unapproved drift fail the run.
 
-Kit-only `/_app` assets have separate status, validator, cookie and header checks. The separate fatal proof does not fault-inject the all-off configuration.
+Kit-only `/_app` assets have separate status, validator, cookie and header checks. `public/` files are edge-served on Kit. Their reads must match Hono byte for byte (raw body digest) and header for header, without a request id, Worker route or Tail label. Other methods must return the asset layer's 405 with the reviewed security headers. The separate fatal proof does not fault-inject the all-off configuration.
 
 After a passing replay, the same job uses locked Wrangler 4.164.0 with `versions upload --dry-run --no-bundle`. A private scratch config points `main` and `base_dir` at byte-verified copies of just `_worker.js` and `kit-adapter.js`, with one literal `ESModule` rule for the latter. The asset path resolves to the original installed directory, with the reviewed asset controls, bindings and all-off flags from the checked-in production config.
 
