@@ -280,6 +280,8 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `GET /rules.md` | public | ai-friendly-md: curated Markdown alternate with last-updated stamp, static TTL, staging noindex |
 | `GET /sitemap.xml` | public | seo: permanent redirect to `/sitemap_index.xml` |
 | `GET /sitemap_index.xml` | public | seo: frozen sitemap |
+| `GET /terms` | public | Terms of Use, static HTML |
+| `GET /terms.md` | public | Terms of Use, Markdown alternate with an ETag |
 | `GET /tools/crossplay-checker` | public | Server-rendered checker with shareable game and filter state |
 | `GET /tools/crossplay-checker.md` | public | Crossplay catalog in Markdown with an ETag |
 | `GET /tools/timezone-planner` | public | Squad scheduling utility. SSR and client-side region, date and time selection |

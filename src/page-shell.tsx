@@ -246,10 +246,10 @@ export const SiteHeader: FC<
 // component so a new leaf cannot ship without a way back to it.
 export const SiteFooter: FC = () => (
   <footer>
-    Together We Own · adult gaming community
+    Together We Own · adult gaming community · <span>© TWO Gaming LLC</span>
     <nav aria-label="Site">
       <a href="/about">About</a> <a href="/faq">FAQ</a> <a href="/rules">House rules</a>{" "}
-      <a href="/privacy">Privacy</a>
+      <a href="/privacy">Privacy</a> <a href="/terms">Terms</a>
     </nav>
   </footer>
 );

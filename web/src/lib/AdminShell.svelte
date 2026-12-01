@@ -78,5 +78,8 @@ const routeId = getContext<string | null | undefined>(adminRouteIdContext);
   </nav>
 </header>
 <main id="main" tabindex="-1">{#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}{@render children()}</main>
-<footer>Together We Own · moderators only</footer>
+<footer>
+  Together We Own · moderators only · © TWO Gaming LLC ·
+  <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
+</footer>
 </div>

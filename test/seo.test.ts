@@ -147,6 +147,7 @@ describe("sitemap + robots (per-env host)", () => {
       "https://next.example.test/faq",
       "https://next.example.test/rules",
       "https://next.example.test/privacy",
+      "https://next.example.test/terms",
     ]) {
       expect(xml).toContain(`<loc>${loc}</loc>`);
     }

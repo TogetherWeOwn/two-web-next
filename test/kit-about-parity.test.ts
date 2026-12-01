@@ -227,7 +227,8 @@ describe("Kit /about parity with Hono", () => {
       .flatMap((node) => ("value" in node ? [node.value] : []))
       .join("")
       .trim();
-    expect(copy).toBe("Together We Own · adult gaming community");
+    expect(copy).toBe("Together We Own · adult gaming community ·");
+    expect(kitHtml).toContain("© TWO Gaming LLC");
     expect([...renderedElements(footer, { tag: "nav" })]).toHaveLength(1);
   });
 

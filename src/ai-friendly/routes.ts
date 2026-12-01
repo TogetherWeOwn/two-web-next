@@ -16,6 +16,7 @@ export function registerAiFriendlyRoutes(app: App): void {
   app.get("/faq.md", staticMarkdown["/faq.md"]);
   app.get("/rules.md", staticMarkdown["/rules.md"]);
   app.get("/privacy.md", staticMarkdown["/privacy.md"]);
+  app.get("/terms.md", staticMarkdown["/terms.md"]);
   app.get("/join.md", staticMarkdown["/join.md"]);
   app.get(CROSSPLAY_MARKDOWN, (c) => mdOk(c, mdCrossplay(), STATIC_MD_CACHE));
   app.get(PLANNER_MARKDOWN, (c) => mdOk(c, mdTimezonePlanner(c.env.APP_URL), STATIC_MD_CACHE));

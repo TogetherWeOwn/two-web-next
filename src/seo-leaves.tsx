@@ -15,6 +15,7 @@ import { cspReportsRoute } from "./csp-reports";
 import { Privacy } from "./pages";
 import { POLICY_VERSION, renderPolicyMarkdown } from "./privacy";
 import { POLICY_MARKDOWN } from "./privacy-content";
+import { Terms } from "./screens/terms";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
 
 // Pre-rendered once at module load, so the request path performs zero reads
@@ -32,6 +33,11 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
   app.get("/privacy", (c) => {
     c.header("cache-control", "public, max-age=3600");
     return c.html(<Privacy appUrl={c.env.APP_URL} version={POLICY_VERSION} html={PRIVACY_HTML} />);
+  });
+
+  app.get("/terms", (c) => {
+    c.header("cache-control", "public, max-age=3600");
+    return c.html(<Terms appUrl={c.env.APP_URL} />);
   });
 
   // Sitemap: published /e/{key} rows plus the static entries.

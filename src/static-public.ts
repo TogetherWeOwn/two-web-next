@@ -6,6 +6,7 @@ import {
   mdJoin,
   mdPrivacy,
   mdRules,
+  mdTerms,
   STATIC_MD_CACHE,
 } from "./ai-friendly/md";
 import { markdownOk } from "./ai-friendly/response";
@@ -30,6 +31,7 @@ export const staticMarkdown = {
   "/rules.md": (c: Ctx) =>
     mdOk(c, mdRules(c.env.APP_URL, rulesLastUpdated(c.env.RULES_LAST_UPDATED)), STATIC_MD_CACHE),
   "/privacy.md": (c: Ctx) => mdOk(c, mdPrivacy(c.env.APP_URL), STATIC_MD_CACHE),
+  "/terms.md": (c: Ctx) => mdOk(c, mdTerms(c.env.APP_URL), STATIC_MD_CACHE),
   "/join.md": (c: Ctx) =>
     mdOk(c, mdJoin(c.env.APP_URL, inviteDestination(c.env.DISCORD_INVITE_URL)), STATIC_MD_CACHE),
 };

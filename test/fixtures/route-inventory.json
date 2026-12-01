@@ -386,6 +386,16 @@
   },
   {
     "method": "GET",
+    "path": "/terms",
+    "auth": "public"
+  },
+  {
+    "method": "GET",
+    "path": "/terms.md",
+    "auth": "public"
+  },
+  {
+    "method": "GET",
     "path": "/tools/crossplay-checker",
     "auth": "public"
   },

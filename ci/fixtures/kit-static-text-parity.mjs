@@ -79,6 +79,7 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/faq.md", "How do I join?"],
     ["/rules.md", "1 September 2026"],
     ["/privacy.md", "Version 11"],
+    ["/terms.md", "**Together We Own Terms of Use**"],
     ["/join.md", invite],
   ];
   for (const [path, phrase] of text) {

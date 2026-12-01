@@ -15,7 +15,9 @@ afterAll(() => cleanup?.());
 describe("Ember footer", () => {
   it("renders the community description and labelled footer navigation", () => {
     expect(html).toMatch(/<footer\b/);
-    expect(html).toMatch(/<p\b[^>]*>Together We Own · adult gaming community<\/p>/);
+    expect(html).toContain("Together We Own · adult gaming community");
+    expect(html).toContain("© TWO Gaming LLC");
+    expect(html).not.toContain("76541");
     expect(html).not.toContain("1998");
     expect(html).toMatch(/<nav\b[^>]*aria-label="Footer"/);
     for (const [path, label] of [
@@ -23,6 +25,7 @@ describe("Ember footer", () => {
       ["/faq", "FAQ"],
       ["/rules", "House rules"],
       ["/privacy", "Privacy"],
+      ["/terms", "Terms"],
     ]) {
       expect(html).toContain(`href="${path}"`);
       expect(html).toContain(`>${label}</a>`);

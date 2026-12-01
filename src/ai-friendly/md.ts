@@ -18,6 +18,7 @@ import { fmt } from "../events/pages-shared";
 import { POLICY_VERSION } from "../privacy";
 import { POLICY_MARKDOWN } from "../privacy-content";
 import { PREVIOUS_PUBLISHED_POLICIES } from "../privacy-history";
+import { TERMS_DESCRIPTION, TERMS_MARKDOWN } from "../terms";
 import { FAQS } from "../faq-content";
 import { JOIN_INTRO } from "../screens/join";
 import { RULES, RULES_INTRO } from "../rules-content";
@@ -250,6 +251,10 @@ export function mdPrivacy(appUrl: string): string {
   ].join("\n");
 }
 
+export function mdTerms(appUrl: string): string {
+  return [TERMS_MARKDOWN.trimEnd(), "", sourceLine(appUrl, "/terms"), ""].join("\n");
+}
+
 export function mdJoin(appUrl: string, inviteUrl: string): string {
   return [
     "# Join Together We Own",
@@ -409,6 +414,12 @@ const MD_PAGES: Array<{ path: string; md: string; label: string; blurb: string }
     md: "/privacy.md",
     label: "Privacy policy",
     blurb: "Versioned privacy policy: what the site stores, who can see it, how to be removed.",
+  },
+  {
+    path: "/terms",
+    md: "/terms.md",
+    label: "Terms of Use",
+    blurb: TERMS_DESCRIPTION,
   },
   {
     path: "/join",

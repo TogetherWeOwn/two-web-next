@@ -19,9 +19,10 @@ const footerClass = $derived(
 <!-- Original footer chrome: Open Lobby surface/muted tokens, never pasted
   Plus markup. Legal and community links are the production set. -->
 <footer class={footerClass}>
-  Together We Own · adult gaming community
+  Together We Own · adult gaming community · <span>© TWO Gaming LLC</span>
   <nav aria-label="Site">
     <a href="/about">About</a> <a href="/faq">FAQ</a> <a href="/rules">House rules</a>
     <a href="/privacy">Privacy</a>
+    <a href="/terms">Terms</a>
   </nav>
 </footer>
