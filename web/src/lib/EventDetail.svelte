@@ -6,6 +6,7 @@ import Lifeline from "#lib/Lifeline.svelte";
 import Shell from "#lib/Shell.svelte";
 import TimeBlock from "#lib/TimeBlock.svelte";
 import type { KitEventDetailModel } from "../../../src/events/kit-detail";
+import { eventJoinHref } from "../../../src/events/campaign-links";
 import { kitEventFacts } from "../../../src/events/kit-event-facts";
 import {
   kitOpenSeat,
@@ -306,7 +307,7 @@ const detailIslands = $derived([
           <p>
             <a
               class="btn"
-              href="/join?next={encodeURIComponent(model.path)}"
+              href={eventJoinHref("/join", model.path, model.joinSource)}
               data-testid="discord-join"
             >
               Join the Discord
@@ -343,7 +344,7 @@ const detailIslands = $derived([
           </p>
           <a
             class="btn discovery-link"
-            href="/join?next={encodeURIComponent(model.path)}"
+            href={eventJoinHref("/join", model.path, model.joinSource)}
             data-testid="event-related-join"
           >
             Join the Discord

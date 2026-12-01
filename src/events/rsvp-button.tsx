@@ -25,6 +25,7 @@ import {
 } from "../islands/contracts";
 import type { PublicEvent, ViewerRsvp } from "./reads";
 import { rsvpActionHref } from "./attendee-paths";
+import { eventJoinHref, type FacebookEventSource } from "./campaign-links";
 
 /** Only the session viewer's answer is supplied; no member answer collection. */
 export const RsvpButton: FC<{
@@ -32,6 +33,7 @@ export const RsvpButton: FC<{
   member: boolean;
   answer: ViewerRsvp | null;
   returnTo: string;
+  joinSource?: FacebookEventSource;
   waitlistPosition?: number | null;
   now?: Date;
   /** Normalized native attendee page (1 stays bare); the form action carries
@@ -42,6 +44,7 @@ export const RsvpButton: FC<{
   member,
   answer,
   returnTo,
+  joinSource,
   waitlistPosition = null,
   now = new Date(),
   attendeePage = 1,
@@ -61,6 +64,7 @@ export const RsvpButton: FC<{
       member={member}
       answer={answer}
       returnTo={returnTo}
+      joinSource={joinSource}
       waitlistPosition={waitlistPosition}
       attendeePage={attendeePage}
     />
@@ -74,9 +78,19 @@ export const RsvpControl: FC<{
   member: boolean;
   answer: ViewerRsvp | null;
   returnTo: string;
+  joinSource?: FacebookEventSource;
   waitlistPosition?: number | null;
   attendeePage?: number;
-}> = ({ e, closed, member, answer, returnTo, waitlistPosition = null, attendeePage = 1 }) => {
+}> = ({
+  e,
+  closed,
+  member,
+  answer,
+  returnTo,
+  joinSource,
+  waitlistPosition = null,
+  attendeePage = 1,
+}) => {
   // Seat-accurate verdict: occupancy counts every going row like the write
   // path, so the CTA never offers a seat a nameless row already holds. The
   // visible "N going" label stays on the attributable `goingCount`.
@@ -106,7 +120,7 @@ export const RsvpControl: FC<{
           {rsvpClosedCopy(closed)}
         </p>
       ) : !member ? (
-        <a href={signIn}>{RSVP_COPY.guestCta}</a>
+        <a href={eventJoinHref("/join/discord", returnTo, joinSource)}>{RSVP_COPY.guestCta}</a>
       ) : (
         <form method="post" action={rsvpActionHref(e.eventKey, attendeePage)} data-rsvp-form>
           {!e.rsvpOpen ? (

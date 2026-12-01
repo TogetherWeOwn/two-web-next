@@ -155,6 +155,19 @@ function fixture(
 }
 
 describe("Event detail share matrix (fixture-only)", () => {
+  it("carries only the Facebook event source to the guest join flow", async () => {
+    const source = fixture();
+    const next = encodeURIComponent(PATH);
+    const html = await (
+      await source.request(undefined, `${PATH}?source=fb_page_event&next=https://example.com`)
+    ).text();
+    expect(html).toContain(`href="/join?next=${next}&amp;source=fb_page_event"`);
+    expect(html).toContain(`href="/join/discord?next=${next}&amp;source=fb_page_event"`);
+    const other = await (await source.request(undefined, `${PATH}?source=calendar`)).text();
+    expect(other).toContain(`href="/join?next=${next}"`);
+    expect(other).not.toContain("source=calendar");
+  });
+
   it("renders the share matrix: canonical, title, time, venue and description", async () => {
     const html = await (await fixture().request()).text();
     expect(html).toContain(`rel="canonical" href="${CANONICAL}"`);

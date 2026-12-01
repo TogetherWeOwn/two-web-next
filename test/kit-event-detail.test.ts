@@ -946,6 +946,29 @@ async function memberHtml(): Promise<string> {
 describe("Kit detail presentation", () => {
   afterEach(() => vi.useRealTimers());
 
+  it("preserves Facebook event attribution on guest join and sign-in links", async () => {
+    const { outcome } = await resolve(
+      KEY,
+      fakeStore(),
+      GUEST,
+      null,
+      "?source=fb_page_event&next=https://example.com",
+      new Date("2029-12-31"),
+    );
+    if (outcome.kind !== "ok") throw new Error("Expected event fixture");
+    const { renderDetail } = await buildKitEventDetailBundle();
+    const nodes = elements(
+      parse(renderDetail(outcome.model as unknown as Record<string, unknown>)),
+    );
+    const query = `next=${encodeURIComponent(`/e/${KEY}`)}&source=fb_page_event`;
+    for (const id of ["discord-join", "event-related-join"]) {
+      const link = nodes.find((node) => attr(node, "data-testid") === id);
+      expect(link && attr(link, "href")).toBe(`/join?${query}`);
+    }
+    expect(nodes.filter((node) => attr(node, "href") === `/join/discord?${query}`)).toHaveLength(3);
+    expect(outcome.model.canonical).toBe(`${APP_URL}/e/${KEY}`);
+  });
+
   it("keeps suggestion links native with their scoped scroll clearance", async () => {
     const { renderDetail, renderGone } = await buildKitEventDetailBundle();
     const { outcome: detail } = await resolve(

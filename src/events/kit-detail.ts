@@ -79,6 +79,7 @@ import type { SuggestedEvent } from "./suggestions";
 import { archiveContext } from "./archive-context";
 import { archiveEventHref } from "./attendee-paths";
 import { authReturnHref } from "./auth-return.server";
+import { facebookEventSource, type FacebookEventSource } from "./campaign-links";
 import { archiveReturnLink } from "./archive-links";
 import { waitlistPosition } from "./waitlist";
 
@@ -262,6 +263,7 @@ export interface KitEventDetailModel {
   /** Guests-only join pitch; signed-in viewers never see it. */
   showJoinPitch: boolean;
   joinReturnTo: string;
+  joinSource?: FacebookEventSource;
   joinResult: JoinResult | null;
   viewerAuthenticated: boolean;
   viewerMember: boolean;
@@ -474,7 +476,8 @@ export async function resolveKitEventDetail(
       setHeaders(headers);
       return { kind: "unavailable", status: 503, headers };
     }
-    const wantsReview = new URLSearchParams(search).get("review") === "1";
+    const query = new URLSearchParams(search);
+    const wantsReview = query.get("review") === "1";
     if (wantsReview && (session.status === "unknown" || !session.session?.moderator)) {
       const status = session.status === "unknown" ? 503 : 403;
       const headers = { "cache-control": NO_STORE, "x-robots-tag": NOINDEX };
@@ -742,6 +745,7 @@ export async function resolveKitEventDetail(
               }
             : null,
           showJoinPitch: !viewer,
+          joinSource: facebookEventSource(query),
           // The sign-in return keeps normalized archive/attendee context
           // bounded to auth's byte cap, never the raw query string; the
           // join pitch and related-join links use the bare page path.

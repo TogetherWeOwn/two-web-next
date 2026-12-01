@@ -34,6 +34,7 @@ import {
 import { archiveContext } from "./archive-context";
 import { archiveEventHref } from "./attendee-paths";
 import { authReturnHref } from "./auth-return.server";
+import { facebookEventSource } from "./campaign-links";
 import { waitlistPosition } from "./waitlist";
 import { recordAccess } from "../admin/store";
 import { EventGonePage, EventPage } from "./pages";
@@ -251,6 +252,7 @@ export function registerDetailRoutes(
               member={member}
               answer={answer}
               returnTo={returnTo}
+              joinSource={facebookEventSource(new URL(c.req.url).searchParams)}
               attendeePage={attendeePage}
               // Drafts have no Markdown view: the session-free .md route 403s
               // for every viewer, so only link it where it answers 200.
