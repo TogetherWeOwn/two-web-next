@@ -60,4 +60,34 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
     expect(frameSrc("/join", "POST")).toBe("'none'");
     expect(frameSrc("/events/past", "GET")).toBe("'none'");
   });
+
+  it("allows only the Cloudflare Web Analytics beacon paths, outside excluded pages", () => {
+    const scriptSrc = (path: string) =>
+      /script-src ([^;]+)/.exec(
+        new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy")!,
+      )![1];
+    const beacon =
+      "'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/";
+    for (const path of ["/", "/events", "/e/01J00000000000000000000001", "/join", "/about"]) {
+      expect(scriptSrc(path), path).toBe(beacon);
+    }
+    for (const path of [
+      "/admin",
+      "/admin/events/new",
+      "/members",
+      "/members/someone",
+      "/profile",
+      "/auth/discord/callback",
+      "/privacy",
+    ]) {
+      expect(scriptSrc(path), path).toBe("'self'");
+    }
+    // Segment match only: a public path that merely starts with the same letters keeps the beacon.
+    expect(scriptSrc("/administrivia")).toBe(beacon);
+    expect(scriptSrc("/privacy-history")).toBe(beacon);
+    // connect-src stays same-origin: the beacon reports to /cdn-cgi/rum on this site.
+    expect(
+      new Map(securityHeadersFor({ path: "/", method: "GET" })).get("Content-Security-Policy"),
+    ).toContain("connect-src 'self';");
+  });
 });

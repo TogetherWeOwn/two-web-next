@@ -23,6 +23,23 @@ export function isInlineCriticalCssPath(path: string): boolean {
   return INLINE_CRITICAL_CSS_PATHS.has(path);
 }
 
+// Cloudflare Web Analytics (docs/rum-web-vitals.md): the edge injects the
+// cookieless beacon `https://static.cloudflareinsights.com/beacon.min.js/v…`
+// into HTML, and it reports to same-origin `/cdn-cgi/rum`, which
+// `connect-src 'self'` already allows. Only these two vendor beacon paths are
+// allowed, never the host. Admin, member, profile, sign-in and privacy pages
+// do not get them, so the beacon cannot run there even if the Web Analytics
+// exclusion rules change.
+const RUM_BEACON_SOURCES = [
+  "https://static.cloudflareinsights.com/beacon.min.js",
+  "https://static.cloudflareinsights.com/beacon.min.js/",
+];
+const RUM_EXCLUDED_PREFIXES = ["/admin", "/members", "/profile", "/auth", "/privacy"];
+
+export function allowsRumBeacon(path: string): boolean {
+  return !RUM_EXCLUDED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+}
+
 const CSP_REPORT_ENDPOINT = "/csp-reports";
 const CSP_REPORT_GROUP = "csp-endpoint";
 
@@ -47,7 +64,7 @@ export function securityHeadersFor(
     ["img-src", "'self'", ...images],
     ["frame-src", framed ? "https://discord.com/widget" : "'none'"],
     ["style-src", "'self'", ...leafStyle],
-    ["script-src", "'self'"],
+    ["script-src", "'self'", ...(allowsRumBeacon(request.path) ? RUM_BEACON_SOURCES : [])],
     ["font-src", "'self'"],
     ["frame-ancestors", "'none'"],
     ["form-action", "'self'"],

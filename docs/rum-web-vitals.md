@@ -1,7 +1,8 @@
 # Real-user Web Vitals (production)
 
-Cloudflare Web Analytics already measures real visitors (the edge injects the
-`/cdn-cgi/rum` beacon into every HTML response). `.github/workflows/rum-web-vitals.yml`
+Cloudflare Web Analytics measures real visitors: the edge injects its
+cookieless beacon into eligible HTML responses, and the beacon reports to
+same-origin `/cdn-cgi/rum`. `.github/workflows/rum-web-vitals.yml`
 reads the last 24 hours nightly (04:23 UTC) through the Cloudflare GraphQL
 Analytics API and fails when a 75th percentile exceeds its budget in
 `ci/rum-budget.json`:
@@ -11,6 +12,54 @@ Analytics API and fails when a 75th percentile exceeds its budget in
 | Largest Contentful Paint | 2500 ms |
 | Cumulative Layout Shift | 0.1 |
 | Interaction to Next Paint | 200 ms |
+
+The ceiling targets are LCP 1,000 ms, CLS 0.02 and INP 100 ms. Lower a budget
+toward them once at least 7 nightly runs have at least 50 samples each.
+
+## Beacon boundary
+
+Privacy policy v11 ("Cookies and tracking") covers the Cloudflare Web
+Analytics beacon. These conditions are fixed:
+
+- Only the Cloudflare Web Analytics beacon runs. Zaraz stays disabled, and no
+  other tag (GA4, Google Ads, Meta or similar) is added.
+- The beacon carries no custom data: no user IDs, Discord IDs or session data.
+  It collects speed data only (LCP, INP, CLS, page load), never visitor profiles.
+- It never runs on `/admin*`, `/members*`, `/profile*`, `/auth*` or `/privacy*`.
+- There is no first-party beacon: timings are never sent to our Worker, the
+  database or Analytics Engine.
+
+Two layers enforce the page exclusions:
+
+1. **CSP (code).** `securityHeadersFor` in `src/http/secure-headers.ts`, and
+   the `/_app/*` copy in `web/_headers`, add only the two vendor beacon
+   sources to `script-src`:
+   `https://static.cloudflareinsights.com/beacon.min.js` and `…/beacon.min.js/`.
+   They never add the host or `connect-src`. Excluded paths keep
+   `script-src 'self'` alone, so an injected beacon cannot run there even if
+   the dashboard rules change.
+2. **Cloudflare configuration (edge).** The Web Analytics site for
+   `togetherweown.com` tracks only host `togetherweown.com`, so staging
+   `next.togetherweown.com` is never counted, and it has exclusion rules for
+   the paths above. Zone Configuration Rules win over Web Analytics rules. The
+   rule that turns off RUM must keep the excluded paths and every other host
+   disabled, and the Zaraz-off rule stays as it is.
+
+Release order: the CSP change reaches production before RUM is turned back on.
+Otherwise an injected beacon is blocked and floods `/csp-reports`.
+
+**Verify after enabling:** a guest GET of `/` and of an
+event page on the apex contains exactly one
+`static.cloudflareinsights.com/beacon.min.js` script. A guest GET of
+`/privacy` contains none. `/admin*`, `/members*` and `/profile` redirect a
+guest, so check them by their `script-src 'self'` header and by reading back
+the Cloudflare rules. Staging HTML contains no beacon. The next nightly run
+reports more than 0 samples.
+
+**Rollback:** turn RUM back off for the whole zone with the zone Configuration
+Rule `disable_rum` (expression `true`). That stops the beacon at the edge
+without a deploy. The CSP allowance is inert without an injected beacon, and
+reverting it is an ordinary PR.
 
 ## Two independent verdicts
 

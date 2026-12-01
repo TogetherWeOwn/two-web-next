@@ -35,5 +35,5 @@
   X-Permitted-Cross-Domain-Policies: none
   X-XSS-Protection: 0
   X-Robots-Tag: noindex, nofollow
-  Content-Security-Policy: default-src 'self'; base-uri 'self'; connect-src 'self'; object-src 'none'; img-src 'self' https://cdn.discordapp.com; frame-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; frame-ancestors 'none'; form-action 'self'; report-to csp-endpoint
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; connect-src 'self'; object-src 'none'; img-src 'self' https://cdn.discordapp.com; frame-src 'none'; style-src 'self'; script-src 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/; font-src 'self'; frame-ancestors 'none'; form-action 'self'; report-to csp-endpoint
   Reporting-Endpoints: csp-endpoint="/csp-reports"

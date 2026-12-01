@@ -288,7 +288,10 @@ describe("Kit CSP parity (SSR-only, no unsafe-inline, /join exception only)", ()
     });
     const res = await dispatchHookRequest(event, d);
     const csp = cspOf(res);
-    expect(csp["script-src"]).toBe("'self'");
+    // Public Kit HTML allows only the Cloudflare Web Analytics beacon paths.
+    expect(csp["script-src"]).toBe(
+      "'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
+    );
     expect(csp["style-src"]).toBe("'self'");
     expect(csp["default-src"]).toBe("'self'");
     expect(res.headers.get("Content-Security-Policy")).not.toContain("unsafe-inline");
