@@ -29,8 +29,7 @@ policy v11 ("Cookies and tracking") covers this beacon.
   appear in a URL path or query of an HTML page. One-time OAuth and OpenID
   values (`code`, `state`, `openid.*`) arrive only on the Discord and Steam
   callbacks (`/auth/discord/callback`, `/join/callback`, `/auth/steam/callback`),
-  which answer
-  with redirects, not HTML. A new route that puts a credential in a URL must
+  which answer with redirects, not HTML. A new route that puts a credential in a URL must
   strip it with a redirect before rendering a page.
 - **No host-wide or path-wide `disable_rum` rule.** The only exception is a
   region rule (EU or GB), added only if Privacy & Legal rules that region
