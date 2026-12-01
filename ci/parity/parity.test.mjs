@@ -130,6 +130,8 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
   assert.deepEqual(compare(good), []);
   // A read that ran the Worker, or that changed any header or byte, fails.
   assert.deepEqual(compare({ ...good, GET: baseline.GET }), ["GET edge"]);
+  const workerRefusal = row(405, safe, { body: { kind: "empty" }, route: "/*" });
+  assert.deepEqual(compare({ ...good, POST: workerRefusal }), ["POST edge"]);
   const cache = { ...asset, "cache-control": "public, max-age=31536000, immutable" };
   assert.deepEqual(compare({ ...good, HEAD: row(200, cache) }), ["HEAD headers.cache-control"]);
   const robots = { ...asset, "x-robots-tag": "noindex" };

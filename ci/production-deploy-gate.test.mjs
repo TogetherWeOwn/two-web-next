@@ -455,7 +455,9 @@ test("--kit-candidate CLI checks the working-directory checkout", () => {
       rmSync(join(dir, "public", file.split("/")[0]), { recursive: true });
     }
     mkdirSync(join(dir, "web/static"));
-    assert.match(run().stderr, /web\/static is not edge-reviewed/);
+    const staticDir = run();
+    assert.equal(staticDir.status, 1, staticDir.stdout);
+    assert.match(staticDir.stderr, /web\/static is not edge-reviewed/);
     rmSync(join(dir, "web/static"), { recursive: true });
     assert.equal(run().status, 0);
 

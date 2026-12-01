@@ -180,14 +180,12 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
         continue;
       }
       rows.push({ key, path, hono: before.status, kit: after.status });
+      const ran = [after.headers["x-request-id"], after.route, after.tailLabel].some(
+        (v) => v != null,
+      );
+      if ((EDGE_READS.has(id) || EDGE_REFUSALS.has(id)) && ran)
+        fail("edge", "asset layer", "Worker");
       if (EDGE_READS.has(id)) {
-        if (
-          after.headers["x-request-id"] !== undefined ||
-          after.route !== null ||
-          after.tailLabel !== null
-        ) {
-          fail("edge", "asset layer", "Worker");
-        }
         for (const diff of diffResponse(before, after)) {
           if (["headers.x-request-id", "route", "tailLabel"].includes(diff.field)) continue;
           fail(diff.field, diff.baseline, diff.candidate);

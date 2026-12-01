@@ -13,10 +13,8 @@ import { fileURLToPath } from "node:url";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 
-/** The reviewed `assets.run_worker_first` value for the Kit Worker. */
 export const KIT_RUN_WORKER_FIRST = false;
 
-// Static types the site ships from public/. Anything else needs review here.
 const STATIC_EXTENSION = /\.(?:css|js|woff2|png|svg|ico|webmanifest|txt)$/;
 
 /** Sorted URL paths of every file in public/. */
@@ -80,7 +78,6 @@ export function assertEdgeServablePublicFiles(paths, inventory, kitRouteDirs = [
   }
 }
 
-/** Reads public/ and the route inventory from one checkout and checks them. */
 export function assertCheckoutEdgeAssets(root = repo) {
   // Kit's static dir would also land in the asset directory, unreviewed.
   if (existsSync(join(root, "web/static"))) throw new Error("web/static is not edge-reviewed");
