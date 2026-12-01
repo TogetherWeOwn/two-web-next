@@ -313,6 +313,7 @@ jobs:
                 package.json|package-lock.json|npm-shrinkwrap.json|\
                 web/package.json|web/package-lock.json|web/npm-shrinkwrap.json|\
                 .nvmrc|.node-version|.tool-versions|.npmrc|web/.npmrc|\
+                vitest.config.*|vitest.workspace.*|web/vitest.config.*|\
                 .github/workflows/ci.yml|ci/node22-progress*|ci/verify-vitest-shards.mjs)
                   select=true ;;
               esac

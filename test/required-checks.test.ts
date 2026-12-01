@@ -342,6 +342,7 @@ describe("required checks always report", () => {
         "web/package-lock.json",
         "npm-shrinkwrap.json",
         "web/npm-shrinkwrap.json",
+        "vitest.config.ts",
         ".nvmrc",
         ".github/workflows/ci.yml",
         "ci/node22-progress.mjs",

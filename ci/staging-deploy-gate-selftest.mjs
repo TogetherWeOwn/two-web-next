@@ -108,8 +108,9 @@ test("main push CI admits an unselected Node 22 matrix only beside a green verdi
   const template = evidence.jobs.jobs[0];
   const matrix = { ...template, name: "node22-shard (${{ matrix.shard }})", conclusion: "skipped" };
   const verdict = { ...template, name: "node22-compat", conclusion: "success" };
-  evidence.jobs.jobs.push(matrix, verdict);
-  evidence.jobs.total_count += 2;
+  const aggregate = { ...template, name: "ci-ok", conclusion: "success" };
+  evidence.jobs.jobs.push(matrix, verdict, aggregate);
+  evidence.jobs.total_count += 3;
   const admit = () => {
     const responses = Object.values(evidence);
     return requireSuccessfulCi(context("workflow_run"), {
@@ -126,6 +127,19 @@ test("main push CI admits an unselected Node 22 matrix only beside a green verdi
   verdict.name = "node22-compat-renamed";
   await assert.rejects(admit(), /Missing or ambiguous node22-compat job/);
   verdict.name = "node22-compat";
+  // A partial job list without the aggregate verdict never admits the skip.
+  aggregate.name = "ci-ok-partial";
+  await assert.rejects(admit(), /Missing or ambiguous ci-ok job/);
+  aggregate.name = "ci-ok";
+  aggregate.conclusion = "failure";
+  await assert.rejects(admit(), /Full CI jobs are not successful/);
+  aggregate.conclusion = "success";
+  const shard = { ...template, name: "node22-shard (2)", conclusion: "success" };
+  evidence.jobs.jobs.push(shard);
+  evidence.jobs.total_count += 1;
+  await assert.rejects(admit(), /Mixed Node 22 matrix evidence/);
+  evidence.jobs.jobs.pop();
+  evidence.jobs.total_count -= 1;
   // An expanded shard name is a selected shard and must succeed.
   matrix.name = "node22-shard (1)";
   await assert.rejects(admit(), /Full CI jobs are not successful/);

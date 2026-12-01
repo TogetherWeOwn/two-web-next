@@ -165,10 +165,18 @@ export async function requireSuccessfulMainPushCi(
     "Ambiguous Node 22 matrix job",
   );
   if (evidence.jobs.some((job) => job.name === unselectedNode22Matrix)) {
-    // The success requirement below covers this verdict job's conclusion.
+    // The skip is admitted only inside a complete run: one aggregate ci-ok and
+    // one node22-compat verdict (the success requirement below covers both),
+    // and no expanded shard beside the unexpanded skipped matrix.
+    for (const name of ["ci-ok", "node22-compat"]) {
+      requireEvidence(
+        evidence.jobs.filter((job) => job.name === name).length === 1,
+        `Missing or ambiguous ${name} job`,
+      );
+    }
     requireEvidence(
-      evidence.jobs.filter((job) => job.name === "node22-compat").length === 1,
-      "Missing or ambiguous node22-compat job",
+      !evidence.jobs.some((job) => /^node22-shard \(\d+\)$/.test(job.name)),
+      "Mixed Node 22 matrix evidence",
     );
   }
   requireEvidence(
