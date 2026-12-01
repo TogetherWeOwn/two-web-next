@@ -22,7 +22,7 @@ Privacy policy v11 ("Cookies and tracking") covers this beacon. Fixed
 conditions: only the Cloudflare Web Analytics beacon runs (Zaraz stays off, no
 other tag); it carries no custom data (no user, Discord or session IDs) and
 collects speed data only; it never runs on `/admin*`, `/members*`, `/profile*`,
-`/auth*` or `/privacy*`; and there is no first-party beacon to our Worker,
+`/auth*`, `/privacy*` or the `/join` OAuth hops; and there is no first-party beacon to our Worker,
 database or Analytics Engine.
 
 1. **CSP (code).** `src/http/secure-headers.ts` (Kit, the Hono twin and the
@@ -42,6 +42,8 @@ database or Analytics Engine.
    or starts_with(lower(http.request.uri.path), "/profile")
    or starts_with(lower(http.request.uri.path), "/auth")
    or starts_with(lower(http.request.uri.path), "/privacy")
+   or starts_with(lower(http.request.uri.path), "/join/callback")
+   or starts_with(lower(http.request.uri.path), "/join/discord")
    ```
 
 The CSP change reaches production before RUM is turned back on; otherwise the

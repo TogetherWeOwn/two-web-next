@@ -149,7 +149,8 @@ app.use("*", (c, next) =>
       await robotsTag(c, async () => {});
       leafInlineStyleCsp(c);
       const csp = c.res.headers.get("Content-Security-Policy") ?? "";
-      const widened = withRumBeaconScriptSrc(csp, c.req.path);
+      // The raw pathname, not Hono's decoded path, so malformed encoding fails closed.
+      const widened = withRumBeaconScriptSrc(csp, new URL(c.req.url).pathname);
       if (widened !== csp) c.res.headers.set("Content-Security-Policy", widened);
     } catch (err) {
       // Handler errors already became responses; one thrown by this

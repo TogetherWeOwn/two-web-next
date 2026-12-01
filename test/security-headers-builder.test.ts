@@ -32,6 +32,9 @@ const cases: Array<[string, string]> = [
   ["GET", "/events/past"],
   // Excluded from the Web Analytics beacon allowance on both renderers.
   ["GET", "/privacy"],
+  ["GET", "/join/callback"],
+  // Malformed encoding: Hono decides on the raw pathname, so both fail closed.
+  ["GET", "/missing/%%34%31"],
   ["GET", "/no-such-page"],
   ["POST", "/api/agent-events"],
 ];
@@ -81,6 +84,8 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
       "/profile",
       "/auth/discord/callback",
       "/privacy",
+      "/join/callback",
+      "/join/discord",
     ]) {
       expect(scriptSrc(path), path).toBe("'self'");
     }

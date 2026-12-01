@@ -23,20 +23,26 @@ export function isInlineCriticalCssPath(path: string): boolean {
   return INLINE_CRITICAL_CSS_PATHS.has(path);
 }
 
-// Cloudflare Web Analytics (docs/rum-web-vitals.md): the edge injects the
-// cookieless beacon `https://static.cloudflareinsights.com/beacon.min.js/v…`
-// into HTML, and it reports to same-origin `/cdn-cgi/rum`, which
-// `connect-src 'self'` already allows. Only these two vendor beacon paths are
-// allowed, never the host. Admin, member, profile, sign-in and privacy pages
-// do not get them, so the beacon cannot run there even if the Web Analytics
-// exclusion rules change.
+// Cloudflare Web Analytics (docs/rum-web-vitals.md): the edge-injected beacon
+// reports to same-origin /cdn-cgi/rum (connect-src 'self'). Only the vendor
+// beacon paths are allowed, never the host, and never on excluded pages, so the
+// beacon cannot run there even if the edge rules change.
 const RUM_BEACON_SOURCES = [
   "https://static.cloudflareinsights.com/beacon.min.js",
   "https://static.cloudflareinsights.com/beacon.min.js/",
 ];
 // Plain prefixes, like the zone Configuration Rule that keeps RUM off there:
 // `/privacy-history` is excluded too, which only costs a sample.
-const RUM_EXCLUDED_PREFIXES = ["/admin", "/members", "/profile", "/auth", "/privacy"];
+const RUM_EXCLUDED_PREFIXES = [
+  "/admin",
+  "/members",
+  "/profile",
+  "/auth",
+  "/privacy",
+  // OAuth hops whose recovery pages render on the callback URL (code + state).
+  "/join/callback",
+  "/join/discord",
+];
 
 export function allowsRumBeacon(path: string): boolean {
   let normalized: string;

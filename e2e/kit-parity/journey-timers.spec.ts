@@ -5,19 +5,13 @@ import budget from "../../ci/journey-budget.json" with { type: "json" };
 import { KIT_ORIGIN } from "../kit-parity";
 
 // Synthetic CX journey timers against the built Kit Worker (docs/journey-timers.md).
-// Discord authorize is answered in place; the fixture stubs the token and user
-// calls. Each sample gets a fresh context and its own TEST-NET-3 address.
+// Each sample gets a fresh context and its own TEST-NET-3 client address.
 
 const EVENT_PATH = "/e/01J00000000000000000000001";
 const EVENT_TITLE = "E2E Community Night";
 const MEMBER_NAME = "E2E Discord Member";
 const EVENT_SAMPLES = 7;
 const SIGN_IN_SAMPLES = 5;
-const OUTPUT = "test-results/journey-timers.json";
-
-const results: Array<{ journey: string; samplesMs: number[]; p75Ms: number; budgetMs: number }> =
-  [];
-let weight: Record<string, unknown> | undefined;
 let nextAddress = 40;
 
 // Nearest-rank percentile: the smallest sample with at least p of the samples at or below it.
@@ -55,33 +49,23 @@ async function guestContext(browser: Browser): Promise<BrowserContext> {
   return context;
 }
 
-function record(journey: string, samplesMs: number[], budgetMs: number) {
-  const p75Ms = percentile(samplesMs, 0.75);
-  results.push({ journey, samplesMs, p75Ms, budgetMs });
-  console.log(
-    `${journey}: p75 ${p75Ms} ms (budget ${budgetMs} ms) samples ${samplesMs.join(", ")}`,
-  );
-  expect(p75Ms, `${journey} p75`).toBeLessThanOrEqual(budgetMs);
+// One file per test: a failed test's numbers survive the worker restart.
+function publish(name: string, result: object, summary: string[]) {
+  mkdirSync("test-results", { recursive: true });
+  writeFileSync(`test-results/journey-timers-${name}.json`, `${JSON.stringify(result, null, 2)}\n`);
+  console.log(`${name}: ${JSON.stringify(result)}`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary.join("\n")}\n\n`);
+  }
 }
 
-test.afterAll(() => {
-  mkdirSync("test-results", { recursive: true });
-  writeFileSync(OUTPUT, `${JSON.stringify({ journeys: results, weight }, null, 2)}\n`);
-  const summary = process.env.GITHUB_STEP_SUMMARY;
-  if (!summary) return;
-  const lines = [
-    "### Journey timers (Kit Worker, loopback fixture)",
-    "",
-    "| Journey | p75 | Budget | Samples (ms) |",
-    "| --- | ---: | ---: | --- |",
-    ...results.map(
-      (row) =>
-        `| ${row.journey} | ${row.p75Ms} ms | ${row.budgetMs} ms | ${row.samplesMs.join(", ")} |`,
-    ),
-  ];
-  if (weight) lines.push("", "```json", JSON.stringify(weight, null, 2), "```");
-  appendFileSync(summary, `${lines.join("\n")}\n`);
-});
+function record(name: string, journey: string, samplesMs: number[], budgetMs: number) {
+  const p75Ms = percentile(samplesMs, 0.75);
+  publish(name, { journey, samplesMs, p75Ms, budgetMs }, [
+    `**${journey}** (Kit Worker, loopback fixture): p75 ${p75Ms} ms, budget ${budgetMs} ms, samples ${samplesMs.join(", ")} ms`,
+  ]);
+  expect(p75Ms, `${journey} p75`).toBeLessThanOrEqual(budgetMs);
+}
 
 test.describe("CX journey timers", () => {
   test.describe.configure({ timeout: 120_000 });
@@ -105,15 +89,15 @@ test.describe("CX journey timers", () => {
         await context.close();
       }
     }
-    record("Shared event link → details visible", samples, budget.eventLinkP75Ms);
+    record("event-link", "Shared event link → details visible", samples, budget.eventLinkP75Ms);
   });
 
   test("Discord sign-in lands on the member profile", async ({ browser }) => {
     const samples: number[] = [];
     for (let run = 0; run <= SIGN_IN_SAMPLES; run++) {
       const context = await guestContext(browser);
+      const page = await context.newPage();
       try {
-        const page = await context.newPage();
         const started = performance.now();
         // The Sign in link a guest follows to reach their profile.
         await page.goto("/auth/discord?next=%2Fprofile", { waitUntil: "commit" });
@@ -121,32 +105,40 @@ test.describe("CX journey timers", () => {
         const elapsed = Math.round(performance.now() - started);
         expect(new URL(page.url()).pathname).toBe("/profile");
         if (run > 0) samples.push(elapsed);
-        // Revoke the session so later journeys see the same session table. The
-        // mobile header keeps Sign out in the closed menu, so submit its form.
-        await Promise.all([
-          page.waitForURL(`${KIT_ORIGIN}/`),
-          page
+      } finally {
+        // Revoke the session even when an assertion above failed. The mobile
+        // header keeps Sign out in the closed menu, so submit its form.
+        const status = await context.request.get("/auth/status").catch(() => null);
+        if ((await status?.json().catch(() => null))?.authenticated === true) {
+          await page
             .locator('form[action="/logout"]')
             .first()
-            .evaluate((form: HTMLFormElement) => form.submit()),
-        ]);
-        const status = await context.request.get("/auth/status");
-        expect(await status.json()).toEqual({ authenticated: false });
-      } finally {
+            .evaluate((f: HTMLFormElement) => f.submit());
+          await page.waitForURL(`${KIT_ORIGIN}/`);
+          expect(await (await context.request.get("/auth/status")).json()).toEqual({
+            authenticated: false,
+          });
+        }
         await context.close();
       }
     }
-    record("Discord sign-in → profile", samples, budget.signInToProfileP75Ms);
+    record("sign-in", "Discord sign-in → profile", samples, budget.signInToProfileP75Ms);
   });
 
   test("first visit to / stays within its byte budget", async ({ browser }) => {
     const context = await guestContext(browser);
     try {
       const page = await context.newPage();
+      const failed: string[] = [];
       const pending: Array<Promise<{ type: string; path: string; raw: number; wire: number }>> = [];
+      page.on("requestfailed", (request) => failed.push(request.url()));
       page.on("response", (response) => {
         const url = new URL(response.url());
-        if (url.origin !== KIT_ORIGIN || response.status() !== 200) return;
+        if (url.origin !== KIT_ORIGIN) return;
+        if (response.status() !== 200) {
+          failed.push(`${response.status()} ${url.pathname}`);
+          return;
+        }
         const type = response.request().resourceType();
         pending.push(
           response.body().then((body) => {
@@ -160,24 +152,33 @@ test.describe("CX journey timers", () => {
           }),
         );
       });
-      await page.goto("/", { waitUntil: "networkidle" });
+      const home = await page.goto("/", { waitUntil: "networkidle" });
+      expect(home?.status(), "/ answers 200").toBe(200);
+      expect(home?.headers()["x-two-renderer"], "/ is the Kit document").toBe("kit");
       const resources = await Promise.all(pending);
+      // A missing document, stylesheet or font would make the page look lighter.
+      expect(failed, "every first-party request on / succeeds").toEqual([]);
+      const types = new Set(resources.filter((row) => row.raw > 0).map((row) => row.type));
+      expect([...types], "document, CSS and fonts weighed").toEqual(
+        expect.arrayContaining(["document", "stylesheet", "font"]),
+      );
       const sum = (rows: typeof resources) => rows.reduce((total, row) => total + row.wire, 0);
       const critical = resources.filter((row) => ["document", "stylesheet"].includes(row.type));
-      const fonts = resources.filter((row) => row.type === "font");
-      weight = {
+      const weight = {
         page: "/",
         totalWireBytes: sum(resources),
         criticalWireBytes: sum(critical),
-        fontWireBytes: sum(fonts),
+        fontWireBytes: sum(resources.filter((row) => row.type === "font")),
         requests: resources.length,
         resources: resources.sort((a, b) => b.wire - a.wire),
       };
-      console.log(`first visit /: ${JSON.stringify(weight)}`);
-      expect(sum(resources), "first-visit wire bytes for /").toBeLessThanOrEqual(
+      publish("home-weight", weight, [
+        `**First visit to /**: ${weight.totalWireBytes} wire bytes (budget ${budget.homeFirstVisitWireBytes}), critical ${weight.criticalWireBytes} (budget ${budget.homeCriticalWireBytes}), fonts ${weight.fontWireBytes}, ${weight.requests} requests`,
+      ]);
+      expect(weight.totalWireBytes, "first-visit wire bytes for /").toBeLessThanOrEqual(
         budget.homeFirstVisitWireBytes,
       );
-      expect(sum(critical), "critical (document + CSS) wire bytes for /").toBeLessThanOrEqual(
+      expect(weight.criticalWireBytes, "critical wire bytes for /").toBeLessThanOrEqual(
         budget.homeCriticalWireBytes,
       );
     } finally {
