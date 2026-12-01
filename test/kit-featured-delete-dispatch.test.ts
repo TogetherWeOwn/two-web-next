@@ -96,8 +96,9 @@ it.each([
   ["/admin/featured", "/admin/featured", "featured"],
   ["/admin/featured/42", "/admin/featured/[id]", "featured"],
   ["/admin/featured/42/delete", actionRoute, "action"],
-  ["/admin/featured/42/unpublish", actionRoute, "action"],
+  ["/admin/featured/42/unpublish", "/admin/featured/[id]/unpublish", "action"],
 ] as const)("keeps both Kit submission paths for %s", async (path, routeId, bodyClass) => {
+  const endpoint = routeId === "/admin/featured/[id]/unpublish";
   const throttleStore = vi.fn(async () => null);
   const env = {
     ...baseEnv,
@@ -121,7 +122,11 @@ it.each([
     throw new Error("Kit action completed");
   });
   const resolve = vi.fn<HookDispatchDeps["resolve"]>(async ({ locals }) => {
-    const { runAdminForm } = locals as { runAdminForm: () => Promise<never> };
+    const { runAdminForm, runAdminFeaturedUnpublish } = locals as {
+      runAdminForm: () => Promise<never>;
+      runAdminFeaturedUnpublish: () => Promise<Response>;
+    };
+    if (endpoint) return runAdminFeaturedUnpublish();
     await expect(runAdminForm()).rejects.toThrow("Kit action completed");
     return new Response(null, { status: 303 });
   });
@@ -139,12 +144,19 @@ it.each([
       expiredWrite: null,
     }),
   };
-  const oversized = form(new URLSearchParams({ pad: "x".repeat(BODY_LIMIT_BYTES[bodyClass]) }));
-  const capped = await dispatchHookRequest(
-    { request: oversized, url: new URL(url), route: { id: routeId }, locals: {} },
-    deps,
-  );
-  expect(capped.status).toBe(413);
+  for (const query of ["", "?/unsupported"]) {
+    const oversized = form(
+      new URLSearchParams({ pad: "x".repeat(BODY_LIMIT_BYTES[bodyClass]) }),
+      query,
+    );
+    const capped = await dispatchHookRequest(
+      { request: oversized, url: new URL(oversized.url), route: { id: routeId }, locals: {} },
+      deps,
+    );
+    expect(capped.status).toBe(413);
+  }
+  expect(resolve).toHaveBeenCalledTimes(endpoint ? 2 : 1);
+  expect(completeForm).toHaveBeenCalledTimes(endpoint ? 0 : 1);
   expect(throttleStore).not.toHaveBeenCalled();
   resolve.mockClear();
   completeForm.mockClear();
@@ -164,8 +176,8 @@ it.each([
     expect(response.headers.getSetCookie()).toEqual([]);
     expect(await response.text()).toContain("Admin temporarily unavailable");
   }
-  expect(resolve).toHaveBeenCalledOnce();
-  expect(completeForm).toHaveBeenCalledOnce();
+  expect(resolve).toHaveBeenCalledTimes(endpoint ? 3 : 1);
+  expect(completeForm).toHaveBeenCalledTimes(endpoint ? 0 : 1);
   expect(throttleStore).toHaveBeenCalledTimes(3);
   expect(honoFetch).not.toHaveBeenCalled();
 });
