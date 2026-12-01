@@ -9,6 +9,7 @@
 // the real declaration instead of a copy.
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
+import type { RenderPublishRefusal } from "../src/admin/event-publish";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { KitLocals } from "../src/kit-session";
@@ -205,38 +206,39 @@ describe("Kit admin event submissions", () => {
   });
 
   it.each([
-    { path, id: path, native: true, cap: BODY_LIMIT_BYTES.form },
+    { path, id: path, binding: "action", cap: BODY_LIMIT_BYTES.form },
     {
       path: `${path}/seed-calendar-01`,
       id: "/admin/events/[key]",
-      native: true,
+      binding: "action",
       cap: BODY_LIMIT_BYTES.form,
     },
     {
       path: `${path}/seed-calendar-01/publish`,
-      id: "/admin/[...action]",
-      native: true,
+      id: "/admin/events/[key]/publish",
+      binding: "endpoint",
       cap: BODY_LIMIT_BYTES.action,
     },
     {
       path: `${path}/seed-calendar-01/cancel`,
       id: "/admin/[...action]",
-      native: true,
+      binding: "action",
       cap: BODY_LIMIT_BYTES.action,
     },
     {
       path: `${path}/seed-calendar-01/duplicate`,
       id: "/admin/[...action]",
-      native: true,
+      binding: "action",
       cap: BODY_LIMIT_BYTES.action,
     },
     {
       path: `${path}/create`,
       id: "/admin/events/create",
-      native: false,
+      binding: "direct",
       cap: BODY_LIMIT_BYTES.form,
     },
-  ])("serves $path outside the Hono router", async ({ path, id, native, cap }) => {
+  ])("serves $path outside the Hono router", async ({ path, id, binding, cap }) => {
+    const actionCalls = binding === "action" ? 1 : 0;
     const throttleStore = vi.fn(async () => null);
     const env = {
       ...baseEnv,
@@ -263,7 +265,15 @@ describe("Kit admin event submissions", () => {
       throw new Error("Kit action completed");
     });
     const resolve = vi.fn<HookDispatchDeps["resolve"]>(async ({ locals }) => {
-      const { runAdminForm } = locals as { runAdminForm: () => Promise<never> };
+      const { runAdminForm, runAdminPublish } = locals as {
+        runAdminForm: () => Promise<never>;
+        runAdminPublish: (renderRefusal: RenderPublishRefusal) => Promise<Response>;
+      };
+      if (binding === "endpoint") {
+        return runAdminPublish(async () => {
+          throw new Error("An oversized or unavailable submission reached publish validation");
+        });
+      }
       await expect(runAdminForm()).rejects.toThrow("Kit action completed");
       return new Response(null, { status: 303 });
     });
@@ -277,8 +287,8 @@ describe("Kit admin event submissions", () => {
       expect((await submit(oversized)).status).toBe(413);
     }
     expect(throttleStore).not.toHaveBeenCalled();
-    expect(resolve).toHaveBeenCalledTimes(native ? 1 : 0);
-    expect(completeForm).toHaveBeenCalledTimes(native ? 1 : 0);
+    expect(resolve).toHaveBeenCalledTimes(binding === "endpoint" ? 2 : actionCalls);
+    expect(completeForm).toHaveBeenCalledTimes(actionCalls);
     resolve.mockClear();
     completeForm.mockClear();
 
@@ -294,8 +304,8 @@ describe("Kit admin event submissions", () => {
       expect(response.headers.getSetCookie()).toEqual([]);
       expect(await response.text()).toContain("Admin temporarily unavailable");
     }
-    expect(resolve).toHaveBeenCalledTimes(native ? 1 : 0);
-    expect(completeForm).toHaveBeenCalledTimes(native ? 1 : 0);
+    expect(resolve).toHaveBeenCalledTimes(binding === "endpoint" ? 3 : actionCalls);
+    expect(completeForm).toHaveBeenCalledTimes(actionCalls);
     expect(throttleStore).toHaveBeenCalledTimes(3);
     expect(honoFetch).not.toHaveBeenCalled();
   });
