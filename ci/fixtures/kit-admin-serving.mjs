@@ -23,6 +23,9 @@ const editor = "/admin/events/new";
 const legacyCreate = "/admin/events/create";
 const operator = "/admin/ops-overrides";
 const html = { accept: "text/html" };
+const publishFormIp = "192.0.2.198";
+const publishDirectIp = "192.0.2.197";
+const publishDirectQuery = "?/unsupported";
 
 export async function prepareAdminFixture(worker, entry) {
   const bot = "https://fixture-operator-bot.invalid";
@@ -109,29 +112,31 @@ import inner from ${JSON.stringify(worker)};
 
 export default {
   async fetch(request, env, ctx) {
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     const key = path.split("/")[3];
     if (request.method !== "POST" || path !== "/admin/events/" + key + "/publish") {
       return inner.fetch(request, env, ctx);
     }
-    // The Workers share Postgres throttle counters. Use a fixture client
-    // distinct from the other admin cases and keep the real throttle in place.
+    // Keep the real shared Postgres throttle, with a client for each ingress mode.
     const input = new Request(request);
-    input.headers.set("cf-connecting-ip", "192.0.2.198");
+    input.headers.set("cf-connecting-ip", url.search === ${JSON.stringify(publishDirectQuery)}
+      ? ${JSON.stringify(publishDirectIp)} : ${JSON.stringify(publishFormIp)});
     const attempts = [];
     const bindings = { ...env, SYNC_EVENT_QUEUE: {
       async send(message, options) {
-        const receipt = { message, delay: options?.delaySeconds, committed: false };
+        const receipt = { message, delay: options?.delaySeconds, committed: null };
         attempts.push(receipt);
         // A separate connection sees only committed event and audit rows.
         const sql = postgres(env.DATABASE_URL, { max: 1 });
         try {
           const [row] = await sql\`
-            select status, (select count(*)::int from activity_log
-              where subject_type = 'Event' and subject_id = \${key}) as audits
+            select status, (select jsonb_agg(jsonb_build_object(
+              'description', description, 'causer_id', causer_id::text, 'properties', properties))
+              from activity_log where subject_type = 'Event' and subject_id = \${key}) as audit
             from events where event_key = \${key}
           \`;
-          receipt.committed = row?.status === "published" && row.audits === 1;
+          receipt.committed = row ?? null;
         } finally {
           await sql.end({ timeout: 1 });
         }
@@ -1141,6 +1146,13 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
   const moderator = await session(sql, moderatorId, true);
   const keys = [];
   const title = "Synthetic publish draft";
+  const expectedAudit = [
+    {
+      description: `published event ${title}`,
+      causer_id: moderatorId,
+      properties: { status: { before: "draft", after: "published" } },
+    },
+  ];
   async function seed(location, key = newEventKey()) {
     keys.push(key);
     const [row] = await sql`
@@ -1166,19 +1178,33 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
     return { event, audit: [...audit], ledger: [...ledger] };
   }
 
+  async function throttleHits(bucket) {
+    const [row] =
+      await sql`select count(*)::int as hits from web_throttle_hits where bucket = ${bucket}`;
+    return row.hits;
+  }
+
   try {
-    for (const target of [kit, off, hono]) {
+    for (const [target, query] of [kit, off, hono].flatMap((worker) => [
+      [worker, ""],
+      [worker, publishDirectQuery],
+    ])) {
       const draft = await seed("Fixture meeting place");
       const blank = await seed(null);
       const reviewed = await seed("Fixture review location");
       const invalidKey = await seed("Fixture meeting place", `malformed-${newEventKey()}`);
       const owned = target === kit;
-      async function post(path, status, fields, { headers, sends = 0 } = {}) {
-        const response = await visit(target, `${path}/publish`, status, {
+      async function post(
+        path,
+        status,
+        fields,
+        { headers, body = new URLSearchParams(fields), sends = 0 } = {},
+      ) {
+        const response = await visit(target, `${path}/publish${query}`, status, {
           method: "POST",
           headers: { ...html, cookie: moderator, ...headers },
           owned,
-          body: new URLSearchParams(fields),
+          body,
         });
         const attempts = JSON.parse(response.headers.get("x-fixture-publish-queue"));
         assert.ok(Array.isArray(attempts), `${target.name} publish queue stub ran`);
@@ -1206,6 +1232,21 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
         { headers: { origin: "https://foreign.test" } },
       );
       assert.equal(foreign.headers.get("location"), null);
+      const bucket = `admin-write:${query ? publishDirectIp : publishFormIp}`;
+      const hits = await throttleHits(bucket);
+      const oversized = await post(draft.path, 413, { pad: "x".repeat(4093) });
+      assert.equal(oversized.headers.get("location"), null);
+      assert.equal(await throttleHits(bucket), hits, "the action cap runs before throttle");
+      const badForm = await post(
+        draft.path,
+        400,
+        {},
+        {
+          headers: { "content-type": "multipart/form-data; boundary=broken" },
+          body: "broken",
+        },
+      );
+      assert.equal(badForm.headers.get("location"), null);
       assert.deepEqual(await snapshot(draft.key), before);
 
       const beforeMalformed = await snapshot(invalidKey.key);
@@ -1219,6 +1260,14 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
       assert.match(missingLocation.text, /Add a location before publishing\./);
       assert.ok(missingLocation.text.includes(`action="${blank.path}"`));
       assert.equal(missingLocation.headers.get("location"), null);
+      const blankReview = await post(blank.path, 303, {
+        review: "1",
+        reviewed_updated_at: blank.updatedAt,
+      });
+      assert.equal(
+        blankReview.headers.get("location"),
+        `/e/${blank.key}?review=1&publish_error=location`,
+      );
       assert.deepEqual(await snapshot(blank.key), beforeBlank);
 
       const beforeReview = await snapshot(reviewed.key);
@@ -1232,7 +1281,7 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
       assert.deepEqual(await snapshot(reviewed.key), beforeReview);
 
       for (const [record, prior, fields, location] of [
-        [draft, before, {}, draft.path],
+        [draft, before, { pad: "x".repeat(4092) }, draft.path],
         [
           reviewed,
           beforeReview,
@@ -1240,22 +1289,23 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
           `${publicPath}?published=1`,
         ],
       ]) {
+        const hitsBeforePublish = await throttleHits(bucket);
         const published = await post(record.path, 303, fields, { sends: 1 });
         assert.equal(published.headers.get("location"), location);
+        assert.equal(published.headers.getSetCookie().length, 0);
+        assert.equal(await throttleHits(bucket), hitsBeforePublish + 1);
         const committed = await snapshot(record.key);
         assert.equal(committed.event.status, "published");
         assert.ok(committed.event.updated_at > prior.event.updated_at);
         assert.equal(BigInt(committed.event.sync_revision), BigInt(prior.event.sync_revision) + 1n);
         assert.equal(committed.event.discord_event_id, null);
-        assert.deepEqual(committed.audit, [
-          {
-            description: `published event ${title}`,
-            causer_id: moderatorId,
-            properties: { status: { before: "draft", after: "published" } },
-          },
-        ]);
+        assert.deepEqual(committed.audit, expectedAudit);
         const { message, delay, committed: visibleAtSend } = published.receipt;
-        assert.equal(visibleAtSend, true, "event and audit are committed before the stub send");
+        assert.deepEqual(
+          visibleAtSend,
+          { status: "published", audit: expectedAudit },
+          "the stub sees the committed event and the moderator's audit receipt at send",
+        );
         assert.equal(delay, 10);
         assert.equal(message.kind, "sync-event");
         assert.equal(message.eventKey, record.key);
@@ -1277,10 +1327,14 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
       await sql`delete from queue_jobs where key in ${sql(queueKeys)}`;
       await sql`delete from job_unique_locks where key in ${sql(queueKeys)}`;
     }
+    const buckets = [publishFormIp, publishDirectIp].map((ip) => `admin-write:${ip}`);
+    await sql`delete from web_throttle_hits where bucket in ${sql(buckets)}`;
     // The caller removes these actor-owned events and sessions. Append-only
     // audit rows are discarded with the hosted disposable database.
   }
-  console.log("PASS installed Worker admin publish admission, transitions, audit, and write-back");
+  console.log(
+    "PASS installed Worker admin publish forms and direct submissions, cap, admission, audit, and write-back",
+  );
 }
 
 function eventEditFields(html, path) {

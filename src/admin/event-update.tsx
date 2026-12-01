@@ -13,8 +13,42 @@ import {
   StaleSaveError,
 } from "./save-baseline";
 import { type EventRow, getEvent, NotFoundError, updateEvent } from "./store";
-import { parseHumanEventForm, ValidationError, wallToUtc } from "./validation";
+import {
+  isKnownTimezone,
+  parseHumanEventForm,
+  utcToWall,
+  ValidationError,
+  wallToUtc,
+} from "./validation";
 import { dispatchWriteBack } from "./writeback";
+
+export async function eventValues(row: EventRow): Promise<Record<string, unknown>> {
+  // A validation refusal can retain a corrupt stored zone or instant. Keep the
+  // bad zone visible for correction, but never format it or invent wall times.
+  const knownTimezone = isKnownTimezone(row.timezone);
+  return {
+    [SAVE_BASELINE_FIELD]: await eventSaveBaseline(row),
+    title: row.title,
+    game: row.game ?? "",
+    description: row.description ?? "",
+    accessibility_notes: row.accessibilityNotes ?? "",
+    // Wall text in the row's zone — what the moderator typed is what they see.
+    starts_at:
+      knownTimezone && Number.isFinite(row.startsAt.getTime())
+        ? utcToWall(row.startsAt, row.timezone)
+        : "",
+    ends_at:
+      knownTimezone && Number.isFinite(row.endsAt.getTime())
+        ? utcToWall(row.endsAt, row.timezone)
+        : "",
+    timezone: row.timezone,
+    location: row.location ?? "",
+    organizer_name: row.organizer_name ?? "",
+    join_url: row.join_url ?? "",
+    join_instructions: row.join_instructions ?? "",
+    capacity: row.capacity === null ? "" : String(row.capacity),
+  };
+}
 
 export async function submitEventUpdate(c: Context<QueuePreviewVars>, key: string) {
   const db = await dbFor(c);

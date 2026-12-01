@@ -55,6 +55,7 @@ import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
 import { isTrustedHost } from "./trust-hosts";
 import {
   ADMIN_EVENT_CREATE_FORM_PATH,
+  ADMIN_EVENT_PUBLISH_FORM_PATH,
   ADMIN_EVENT_UPDATE_FORM_PATH,
   adminFormPath,
   admitsKitAdmin,
@@ -217,11 +218,8 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
     reads: { resource: "events", action: "view", route: "admin.events.legacy-create" },
   },
   // Moderator event-edit form: same declaration as the Hono handler
-  // (admin.events.edit, src/admin/routes.tsx). Only this GET migrates:
-  // POST /admin/events/:key, the publish/cancel/RSVP-pause/RSVP-reopen
-  // siblings stay Hono-owned, so wall-time UTC carriers, future recurrence
-  // propagation, bounded roster paging and postcommit writeback keep one
-  // authority until the write slice lands. Off until the enablement review.
+  // (admin.events.edit, src/admin/routes.tsx). The Admin dispatcher also
+  // selects the shared update and publish controllers for eligible POSTs.
   {
     method: "GET",
     path: "/admin/events/:key",
@@ -1346,7 +1344,11 @@ async function dispatchKitAdminRequest(
   }
 
   const submit = () => {
-    if (formPath === ADMIN_EVENT_CREATE_FORM_PATH || formPath === ADMIN_EVENT_UPDATE_FORM_PATH) {
+    if (
+      formPath === ADMIN_EVENT_CREATE_FORM_PATH ||
+      formPath === ADMIN_EVENT_UPDATE_FORM_PATH ||
+      formPath === ADMIN_EVENT_PUBLISH_FORM_PATH
+    ) {
       return fetchKitEventForm(request, env, admission.actor, requestId);
     }
     if (kitFeaturedAction(formPath)) {

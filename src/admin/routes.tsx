@@ -64,13 +64,12 @@ import {
   bufferedMemberText,
   nonSensitiveRead,
 } from "../member-reads";
-import { badRequest } from "../errors";
-import { errorPage, eventNotFound, writeUnavailable } from "./error-pages";
+import { errorPage, eventNotFound, eventTransitionRefused, writeUnavailable } from "./error-pages";
 import { submitEventCreate } from "./event-form";
-import { submitEventUpdate } from "./event-update";
+import { submitEventPublish } from "./event-publish";
+import { eventValues, submitEventUpdate } from "./event-update";
 import { submitFeaturedAction } from "./featured-actions";
 import { submitFeaturedCreate, submitFeaturedUpdate } from "./featured-write";
-import { parsedForm } from "./form";
 import { EVENT_PAGE_SIZE, parseEventListQuery } from "./event-list";
 import { eventEditUrl } from "./event-edit-url";
 import { eventKeyAllowed } from "../events/keys";
@@ -93,7 +92,6 @@ import {
 } from "./legacy-bookmarks";
 import type { SessionStore } from "../sessions";
 import {
-  type EventRow,
   type FeaturedEditRow,
   duplicateEvent,
   getEvent,
@@ -112,9 +110,9 @@ import { safeRequestId } from "../request-log";
 import { dashboardJoinFunnel, FUNNEL_READ_DEADLINE_MS } from "./join-funnel";
 import { getJoinAttempt, listActivityLog, listJoinAttempts, listRoster } from "./reads";
 import { parseRecordId } from "./record-id";
-import { isKnownTimezone, utcToWall, ValidationError } from "./validation";
+import { ValidationError } from "./validation";
 import { dispatchWriteBack } from "./writeback";
-import { eventSaveBaseline, featuredSaveBaseline, SAVE_BASELINE_FIELD } from "./save-baseline";
+import { featuredSaveBaseline, SAVE_BASELINE_FIELD } from "./save-baseline";
 import {
   ActivityLogPage,
   AdminDashboard,
@@ -398,7 +396,15 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     (c) => submitEventUpdate(c, c.req.param("key")),
   );
 
-  for (const action of ["publish", "cancel", "rsvp-pause", "rsvp-reopen"] as const) {
+  admin.post(
+    "/events/:key/publish",
+    // Action cap before the shared throttle.
+    requestBodyLimit("action"),
+    throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
+    (c) => submitEventPublish(c, c.req.param("key")),
+  );
+
+  for (const action of ["cancel", "rsvp-pause", "rsvp-reopen"] as const) {
     // Action-class lifecycle write: wire cap before the shared throttle, so an
     // oversized moderator body 413s without spending admin-write budget.
     admin.post(
@@ -410,79 +416,17 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
         if (!db) return writeUnavailable(c);
         const key = c.req.param("key");
         if (!eventKeyAllowed(key, c.env.APP_URL)) return eventNotFound(c);
-        const body = action === "publish" ? await parsedForm(c) : {};
-        if (!body) return badRequest(c);
-        const fromReview = body.review === "1";
-        const reviewedUpdatedAt = fromReview
-          ? typeof body.reviewed_updated_at === "string"
-            ? body.reviewed_updated_at
-            : ""
-          : undefined;
         try {
           const actor = c.get("adminActor");
           const { row, writeBack } =
-            action === "rsvp-pause" || action === "rsvp-reopen"
-              ? await setRsvpOpen(db, actor, key, action === "rsvp-reopen")
-              : await transitionEvent(
-                  db,
-                  actor,
-                  key,
-                  action === "publish" ? "published" : "cancelled",
-                  reviewedUpdatedAt,
-                );
+            action === "cancel"
+              ? await transitionEvent(db, actor, key, "cancelled", undefined)
+              : await setRsvpOpen(db, actor, key, action === "rsvp-reopen");
           if (writeBack) await dispatchWriteBack(c.env, writeBack, c.get("requestId"));
-          return c.redirect(
-            fromReview ? `/e/${row.eventKey}?published=1` : `/admin/events/${row.eventKey}`,
-            303,
-          );
+          return c.redirect(`/admin/events/${row.eventKey}`, 303);
         } catch (err) {
           if (err instanceof NotFoundError) return eventNotFound(c);
-          if (err instanceof ValidationError) {
-            if (fromReview) {
-              const reason = err.fields.reviewed_updated_at
-                ? "stale"
-                : err.fields.location
-                  ? "location"
-                  : err.fields.ends_at
-                    ? "ended"
-                    : err.fields.dates
-                      ? "dates"
-                      : "status";
-              // PRG reads the latest saved detail through the moderator-only
-              // review route. Query codes select fixed copy, never raw input.
-              return c.redirect(
-                `/e/${encodeURIComponent(key)}?review=1&publish_error=${reason}`,
-                303,
-              );
-            }
-            // A blank location blocks publishing: re-render the edit form so the
-            // no-JS moderator sees the error next to the location control and can
-            // fix it, rather than an error page with nowhere to correct it.
-            if (err.fields.location) {
-              const key = c.req.param("key");
-              const row = await getEvent(db, key);
-              if (!row) return eventNotFound(c);
-              return formError(
-                c,
-                err,
-                (errors, v) =>
-                  c.html(<EventFormPage mode="edit" row={row} values={v} errors={errors} />),
-                await eventValues(row),
-              );
-            }
-            return errorPage(
-              c,
-              422,
-              "That transition is not allowed",
-              err.fields.status ?? err.fields.ends_at ?? err.fields.dates ?? err.fields.rsvp_open,
-              // Nothing changed. Offer plain GET links back to the event and
-              // the list; never a form that would retry the refused POST.
-              [
-                { href: `/admin/events/${key}`, label: "Back to the event" },
-                { href: "/admin/events", label: "Back to events" },
-              ],
-            );
-          }
+          if (err instanceof ValidationError) return eventTransitionRefused(c, key, err);
           throw err;
         }
       },
@@ -623,34 +567,6 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
   );
 
   return admin;
-}
-
-async function eventValues(row: EventRow): Promise<Record<string, unknown>> {
-  // A validation refusal can retain a corrupt stored zone or instant. Keep the
-  // bad zone visible for correction, but never format it or invent wall times.
-  const knownTimezone = isKnownTimezone(row.timezone);
-  return {
-    [SAVE_BASELINE_FIELD]: await eventSaveBaseline(row),
-    title: row.title,
-    game: row.game ?? "",
-    description: row.description ?? "",
-    accessibility_notes: row.accessibilityNotes ?? "",
-    // Wall text in the row's zone — what the moderator typed is what they see.
-    starts_at:
-      knownTimezone && Number.isFinite(row.startsAt.getTime())
-        ? utcToWall(row.startsAt, row.timezone)
-        : "",
-    ends_at:
-      knownTimezone && Number.isFinite(row.endsAt.getTime())
-        ? utcToWall(row.endsAt, row.timezone)
-        : "",
-    timezone: row.timezone,
-    location: row.location ?? "",
-    organizer_name: row.organizer_name ?? "",
-    join_url: row.join_url ?? "",
-    join_instructions: row.join_instructions ?? "",
-    capacity: row.capacity === null ? "" : String(row.capacity),
-  };
 }
 
 async function featuredValues(row: FeaturedEditRow): Promise<Record<string, unknown>> {
