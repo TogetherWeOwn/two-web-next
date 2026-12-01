@@ -1,7 +1,8 @@
 # Real-user Web Vitals (production)
 
-Cloudflare Web Analytics already measures real visitors (the edge injects the
-`/cdn-cgi/rum` beacon into every HTML response). `.github/workflows/rum-web-vitals.yml`
+Cloudflare Web Analytics measures real visitors: the edge injects its
+cookieless beacon into eligible HTML responses, and the beacon reports to
+same-origin `/cdn-cgi/rum`. `.github/workflows/rum-web-vitals.yml`
 reads the last 24 hours nightly (04:23 UTC) through the Cloudflare GraphQL
 Analytics API and fails when a 75th percentile exceeds its budget in
 `ci/rum-budget.json`:
@@ -11,6 +12,47 @@ Analytics API and fails when a 75th percentile exceeds its budget in
 | Largest Contentful Paint | 2500 ms |
 | Cumulative Layout Shift | 0.1 |
 | Interaction to Next Paint | 200 ms |
+
+## Beacon boundary
+
+Owner decision (2026-12-01): we cannot improve what we do not measure, so the
+Cloudflare Web Analytics beacon runs on every page of `togetherweown.com`,
+member and admin pages included, with all of its features on. Disable a
+Cloudflare feature only when it has a cost that no use case justifies. Privacy
+policy v12 covers this beacon.
+
+- **Zaraz stays off.** The zone Configuration Rule that disables Zaraz on the
+  apex (legacy GA4, Google Ads and Meta tags) remains until an owner-approved
+  ad phase. No other third-party tag runs.
+- **No secrets in reported URLs.** The beacon reports the page URL, the
+  referrer and the LCP element. No secret, password, token or invite key may
+  appear in a URL path or query of an HTML page. One-time OAuth and OpenID
+  values (`code`, `state`, `openid.*`) arrive only on the Discord and Steam
+  callbacks (`/auth/discord/callback`, `/join/callback`, `/auth/steam/callback`),
+  which answer with redirects, not HTML. A new route that puts a credential in
+  a URL must strip it with a redirect before rendering a page.
+- **No secrets or message content in any beacon or log.** This covers
+  secrets, tokens, invite keys and message content, in the beacon and in every
+  log we configure.
+- **Global Privacy Control is honoured.** One zone Configuration Rule disables
+  RUM when the request header `Sec-GPC` equals `1`
+  (`any(http.request.headers["sec-gpc"][*] eq "1")` → `disable_rum`). Apart
+  from that rule there is no host-wide or path-wide `disable_rum` rule.
+
+**Enable** (production configuration change, release gate). Privacy policy
+v12 must be live first: `/privacy` shows Version 12. Save the Configuration
+Rules entrypoint, add the GPC rule, then delete the rule "Temporary production
+RUM privacy containment" (`(http.host eq "togetherweown.com")` → `disable_rum`).
+Leave the apex Zaraz rule and the staging rule (`next.togetherweown.com` →
+RUM and Zaraz off) unchanged. Then, in a real browser on `/`, `/join`, an
+event page and a callback failure, confirm the beacon loads, reports to
+same-origin `/cdn-cgi/rum`, and carries no credential from the URL. Also
+confirm that a request with `Sec-GPC: 1` gets no beacon.
+
+**Rollback:** recreate the containment rule with the same expression and
+action, then confirm fresh HTML has no beacon. The GPC rule's rollback is to
+delete it, which also needs a policy text change. Tabs opened before rollback
+keep their beacon until closed.
 
 ## Two independent verdicts
 
