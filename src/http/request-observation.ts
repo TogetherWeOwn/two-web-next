@@ -87,12 +87,7 @@ export async function observeHttpRequest(
   route = "unmatched",
 ): Promise<Response> {
   if (observations.getStore()?.request === request) return work();
-  const active: Observation = {
-    request,
-    id: requestReference(request),
-    route,
-    onCompletion: [],
-  };
+  const active: Observation = { request, id: requestReference(request), route, onCompletion: [] };
   const started = performance.now();
   return observations.run(active, async () => {
     let status = 500;

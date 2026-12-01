@@ -1273,37 +1273,24 @@ function receiptCorrelation(message: string, alert: AlertSummary) {
       line.fingerprint === "AlertProbeError@/__probe/alert") ||
     (alert.event === "queue.failing" && alert.job === "AlertProbe");
   const probeId = synthetic && validProbeId(line.probeId) ? line.probeId : undefined;
+  const probe = probeId ? { probeId } : {};
   const id = safeRequestId(line.request_id);
+  if (!id) return probe;
+  const { status, duration_ms: duration, error_class: errorClass } = line;
+  const httpStatus =
+    typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599;
   return {
-    ...(probeId ? { probeId } : {}),
-    ...(id
-      ? {
-          request_id: id,
-          route: alert.route ?? alert.job,
-          worker_version_id: workerVersionId({ id: line.worker_version_id }),
-          status:
-            typeof line.status === "number" &&
-            Number.isInteger(line.status) &&
-            line.status >= 100 &&
-            line.status <= 599
-              ? line.status
-              : line.status === "failed"
-                ? "failed"
-                : null,
-          duration_ms:
-            typeof line.duration_ms === "number" &&
-            Number.isFinite(line.duration_ms) &&
-            line.duration_ms >= 0
-              ? line.duration_ms
-              : null,
-          error_class:
-            typeof line.error_class === "string" &&
-            line.error_class.length <= 100 &&
-            EXCEPTION_CLASS.test(line.error_class)
-              ? line.error_class
-              : null,
-        }
-      : {}),
+    ...probe,
+    request_id: id,
+    route: alert.route ?? alert.job,
+    worker_version_id: workerVersionId({ id: line.worker_version_id }),
+    status: httpStatus || status === "failed" ? status : null,
+    duration_ms:
+      typeof duration === "number" && Number.isFinite(duration) && duration >= 0 ? duration : null,
+    error_class:
+      typeof errorClass === "string" && errorClass.length <= 100 && EXCEPTION_CLASS.test(errorClass)
+        ? errorClass
+        : null,
   };
 }
 
