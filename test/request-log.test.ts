@@ -93,6 +93,7 @@ describe("structured request logs (local fixtures only)", () => {
         duration_ms: expect.any(Number),
         colo: "LHR",
         error_class: null,
+        worker_version_id: null,
         build_sha: null,
         release: null,
       },

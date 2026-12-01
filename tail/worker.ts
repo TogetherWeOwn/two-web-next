@@ -1,6 +1,8 @@
 // Tail handler/config contract:
 // https://developers.cloudflare.com/workers/observability/logs/tail-workers/
 import { validProbeId } from "../src/alert-probe-error";
+import { safeRequestId } from "../src/http/request-log";
+import { workerVersionId } from "../src/release-tag";
 
 export type TailEnv = {
   OPS_ALERT_WEBHOOK_URL?: string;
@@ -1263,14 +1265,46 @@ export class DeliveryMute {
   }
 }
 
-function receiptProbeId(message: string, alert: AlertSummary): string | undefined {
+function receiptCorrelation(message: string, alert: AlertSummary) {
   const line = JSON.parse(message) as Record<string, unknown>; // Already validated by parseAlert.
   const synthetic =
     (alert.event === "error.alert" &&
       alert.route === "/__probe/alert" &&
       line.fingerprint === "AlertProbeError@/__probe/alert") ||
     (alert.event === "queue.failing" && alert.job === "AlertProbe");
-  return synthetic && validProbeId(line.probeId) ? line.probeId : undefined;
+  const probeId = synthetic && validProbeId(line.probeId) ? line.probeId : undefined;
+  const id = safeRequestId(line.request_id);
+  return {
+    ...(probeId ? { probeId } : {}),
+    ...(id
+      ? {
+          request_id: id,
+          route: alert.route ?? alert.job,
+          worker_version_id: workerVersionId({ id: line.worker_version_id }),
+          status:
+            typeof line.status === "number" &&
+            Number.isInteger(line.status) &&
+            line.status >= 100 &&
+            line.status <= 599
+              ? line.status
+              : line.status === "failed"
+                ? "failed"
+                : null,
+          duration_ms:
+            typeof line.duration_ms === "number" &&
+            Number.isFinite(line.duration_ms) &&
+            line.duration_ms >= 0
+              ? line.duration_ms
+              : null,
+          error_class:
+            typeof line.error_class === "string" &&
+            line.error_class.length <= 100 &&
+            EXCEPTION_CLASS.test(line.error_class)
+              ? line.error_class
+              : null,
+        }
+      : {}),
+  };
 }
 
 function webhookUrl(secret: string | undefined): URL | null {
@@ -1936,11 +1970,10 @@ export function createTailWorker(
             const delivered = await deliver(url, alert);
             mute.finish(key, delivered);
             // Probe correlation is receipt-only: never send it to the webhook or split the mute key.
-            const probeId = receiptProbeId(argument, alert);
             sink(
               JSON.stringify({
                 ...alert,
-                ...(probeId ? { probeId } : {}),
+                ...receiptCorrelation(argument, alert),
                 delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
               }),
             );

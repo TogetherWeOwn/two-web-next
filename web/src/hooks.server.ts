@@ -1,5 +1,7 @@
 import { captureRefusal, captureResponse } from "../../src/render-clock";
-import { redirect } from "@sveltejs/kit";
+import { redirect, type HandleServerError } from "@sveltejs/kit";
+import { alertRequestError } from "../../src/alerts";
+import { observeHttpRequest, requestReference } from "../../src/http/request-observation";
 import { type Handle, sequence } from "@sveltejs/kit/hooks";
 import { env } from "cloudflare:workers";
 import { kitQueueRedispatchFamily } from "../../src/admin/kit-queue-redispatch";
@@ -218,4 +220,22 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     : result;
 };
 
-export const handle: Handle = sequence(admitCapture, dispatchWithSecurity);
+const observeResponse: Handle = ({ event, resolve }) =>
+  observeHttpRequest(
+    event.request,
+    env.CF_VERSION_METADATA,
+    () => resolve(event),
+    env.REQUEST_ERRORS,
+    event.route.id ?? "unmatched",
+  );
+
+export const handle: Handle = sequence(admitCapture, observeResponse, dispatchWithSecurity);
+
+export const handleError: HandleServerError = ({ error, event, message }) => {
+  alertRequestError(error, {
+    method: event.request.method,
+    route: event.route.id ?? "unmatched",
+    requestId: requestReference(event.request),
+  });
+  return { message };
+};

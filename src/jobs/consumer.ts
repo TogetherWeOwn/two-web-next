@@ -1,3 +1,4 @@
+import { durationSince } from "../http/request-observation";
 import { alertQueueFailing } from "../alerts";
 import { AlertProbeError } from "../alert-probe-error";
 import { safeRequestId } from "../request-log";
@@ -65,7 +66,7 @@ function alertFailing(
   kind: QueueMessage["kind"],
   attempts: number,
   exception: string,
-  ids: { probeId?: string; requestId?: string },
+  ids: { probeId?: string; requestId?: string; durationMs: number },
   syncRetry?: SyncRetryDiagnostic,
 ) {
   const j = JOBS[kind];
@@ -77,6 +78,7 @@ function alertFailing(
     exception,
     probeId: ids.probeId,
     requestId: ids.requestId,
+    durationMs: ids.durationMs,
     syncRetry,
   });
 }
@@ -162,6 +164,7 @@ export async function consume(
       m.ack();
       continue;
     }
+    const started = performance.now();
     const requestId = safeRequestId(body.requestId);
     const jobId = typeof body.jobId === "string" ? body.jobId : null;
     const key = body.kind === "sync-event" ? uniqueKey(body.eventKey) : null;
@@ -441,7 +444,11 @@ export async function consume(
             body.kind,
             m.attempts,
             queueExceptionClass(e),
-            { probeId: e instanceof AlertProbeError ? e.probeId : undefined, requestId },
+            {
+              probeId: e instanceof AlertProbeError ? e.probeId : undefined,
+              requestId,
+              durationMs: durationSince(started),
+            },
             syncRetry,
           );
           // Out of tries: a terminal failure, not a phantom pending row — and not
@@ -496,7 +503,7 @@ export async function consume(
                 body.kind,
                 m.attempts,
                 TERMINAL_SETTLEMENT_UNAVAILABLE,
-                { requestId },
+                { requestId, durationMs: durationSince(started) },
                 syncRetry,
               );
             }
@@ -521,7 +528,13 @@ export async function consume(
         }
       }
       console.error("job failed", body.kind, outcome.failed);
-      alertFailing(body.kind, m.attempts, outcome.failed, { requestId }, syncRetry);
+      alertFailing(
+        body.kind,
+        m.attempts,
+        outcome.failed,
+        { requestId, durationMs: durationSince(started) },
+        syncRetry,
+      );
       if (jobId && !terminalLedgerSettled)
         await bounded("failed", deps.ledger.failed(jobId, body.kind, key, outcome.failed));
     } else if (jobId && !terminalLedgerSettled) {

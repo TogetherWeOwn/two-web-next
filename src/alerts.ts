@@ -10,7 +10,7 @@
 //
 // Alert lines carry the exception CLASS, never its message: a database error
 // message can carry the failed statement's bound values. Correlate by request
-// ID rather than logging exception messages or stacks.
+// ID rather than logging exception messages or unfiltered stacks.
 
 // Allowlisted scheduled-job discriminators for the direct scheduled.failing
 // paging signal. Sparse cron invocations can never trip the crash-loop gate
@@ -19,9 +19,11 @@ export const SCHEDULED_FAILING_JOBS = ["events:reconcile", "model:prune"] as con
 export type ScheduledFailingJob = (typeof SCHEDULED_FAILING_JOBS)[number];
 
 import { AlertProbeError } from "./alert-probe-error";
-import { sanitizeExceptionClass } from "./exception-class";
+import { exceptionClass } from "./exception-class";
+export { exceptionClass } from "./exception-class";
 import { safeRequestId } from "./http/request-log";
-import { currentReleaseFields } from "./release-tag";
+import { currentReleaseFields, currentWorkerVersionId } from "./release-tag";
+import { observeHttpError, type HttpResult } from "./http/request-observation";
 import { projectSyncRetryDiagnostic, type SyncRetryDiagnostic } from "./jobs/sync-retry-diagnostic";
 
 export const ALERT_WINDOW_MS = 5 * 60 * 1000;
@@ -38,11 +40,6 @@ export function shouldReport(err: unknown): boolean {
   if (e.name === "ZodError") return false;
   if (typeof e.status === "number" && e.status < 500) return false;
   return true;
-}
-
-export function exceptionClass(err: unknown): string {
-  const raw = err instanceof Error ? err.constructor?.name || err.name || "Error" : typeof err;
-  return sanitizeExceptionClass(raw);
 }
 
 export function fingerprintOf(err: unknown, route: string): string {
@@ -97,23 +94,33 @@ export function alertRequestError(
   opts: { limiter?: AlertRateLimit; sink?: Sink } = {},
 ): boolean {
   if (!shouldReport(err)) return false;
-  const fingerprint = fingerprintOf(err, req.route);
-  if (!(opts.limiter ?? limiter).allow(fingerprint)) return false;
   const errorClass = exceptionClass(err);
-  (opts.sink ?? consoleSink)(
-    JSON.stringify({
-      level: "critical",
-      event: "error.alert",
-      fingerprint,
-      exception: errorClass,
-      error_class: errorClass,
-      method: req.method,
-      route: req.route,
-      request_id: safeRequestId(req.requestId),
-      ...currentReleaseFields(),
-      ...(err instanceof AlertProbeError && err.probeId ? { probeId: err.probeId } : {}),
-    }),
-  );
+  const fingerprint = `${errorClass}@${req.route}`;
+  const allowed = (opts.limiter ?? limiter).allow(fingerprint);
+  const emit = (result?: HttpResult) =>
+    (opts.sink ?? consoleSink)(
+      JSON.stringify({
+        level: "critical",
+        event: "error.alert",
+        fingerprint,
+        exception: errorClass,
+        method: req.method,
+        route: req.route,
+        request_id: safeRequestId(req.requestId) ?? null,
+        status: null,
+        duration_ms: null,
+        worker_version_id: currentWorkerVersionId(),
+        ...currentReleaseFields(),
+        ...result,
+        error_class: errorClass,
+        ...(err instanceof AlertProbeError && err.probeId ? { probeId: err.probeId } : {}),
+      }),
+    );
+  // Alert muting is for paging only. Each failing request still records its
+  // exception class and redacted stack in its completion log.
+  const tracked = observeHttpError(err, errorClass, allowed ? emit : undefined);
+  if (!allowed) return false;
+  if (!tracked) emit();
   return true;
 }
 
@@ -126,6 +133,7 @@ export type FailedJob = {
   probeId?: string;
   requestId?: string;
   syncRetry?: SyncRetryDiagnostic;
+  durationMs?: number;
 };
 
 /** Failed scheduled reconcile/prune run: one redacted scheduled.failing line per invocation, no mute. */
@@ -166,7 +174,11 @@ export function alertQueueFailing(job: FailedJob, sink: Sink = consoleSink): voi
       exception: job.exception,
       error_class: job.exception,
       probeId: job.probeId,
-      request_id: safeRequestId(job.requestId),
+      request_id: safeRequestId(job.requestId) ?? null,
+      route: job.job,
+      status: "failed",
+      duration_ms: job.durationMs ?? null,
+      worker_version_id: currentWorkerVersionId(),
       ...currentReleaseFields(),
       ...syncRetry,
     }),

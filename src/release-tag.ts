@@ -13,6 +13,21 @@
 // than threading env through every call site.
 export type ReleaseFields = { build_sha: string | null; release: string | null };
 
+export type VersionMetadata = { id?: unknown; tag?: unknown } | null | undefined;
+
+export function workerVersionId(meta: VersionMetadata): string | null {
+  const id = meta?.id;
+  return typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+    ? id
+    : null;
+}
+
+let currentVersionId: string | null = null;
+
+export function currentWorkerVersionId(): string | null {
+  return currentVersionId;
+}
+
 const VERSION_TAG = /^([0-9a-f]{40})(?:-\d+-\d+)?$/;
 
 /** The deploy commit encoded in a Worker Version tag, or null for any other shape. */
@@ -30,8 +45,9 @@ export function releaseFields(meta: { tag?: unknown } | null | undefined): Relea
 let current: ReleaseFields = { build_sha: null, release: null };
 
 /** Seed the per-isolate release identity from the version-metadata binding. */
-export function setReleaseMetadata(meta: { tag?: unknown } | null | undefined): void {
+export function setReleaseMetadata(meta: VersionMetadata): void {
   current = releaseFields(meta);
+  currentVersionId = workerVersionId(meta);
 }
 
 /** The release fields every structured log line carries (nulls until seeded with a tagged version). */
@@ -42,4 +58,5 @@ export function currentReleaseFields(): ReleaseFields {
 /** Test-only: clear the per-isolate cache so cases stay independent. */
 export function __resetReleaseForTests(): void {
   current = { build_sha: null, release: null };
+  currentVersionId = null;
 }

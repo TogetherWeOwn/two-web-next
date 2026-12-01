@@ -40,7 +40,8 @@ async function enqueueAlertProbe(c: Context<Web>): Promise<Response> {
   if (!c.env.INTERNAL_ACTION_QUEUE) return c.json({ error: "probe_queue_unavailable" }, 503);
   const probeId = c.req.header(ALERT_PROBE_HEADER) ?? crypto.randomUUID();
   if (!validProbeId(probeId)) return c.json({ error: "invalid_probe_id" }, 400);
-  await c.env.INTERNAL_ACTION_QUEUE.send({ kind: "alert-probe", probeId });
+  const requestId = safeRequestId(c.get("requestId"));
+  await c.env.INTERNAL_ACTION_QUEUE.send({ kind: "alert-probe", probeId, requestId });
   // Only an accepted job can produce the correlated synthetic request alert.
   throw new AlertProbeError(probeId);
 }

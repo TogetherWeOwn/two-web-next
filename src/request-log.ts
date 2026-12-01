@@ -1,8 +1,8 @@
 import type { Context, Next } from "hono";
 import { matchedRoutes } from "hono/route";
-import { selectRequestId } from "./http/request-log";
+import { observeHttpRequest, requestReference, setObservedRoute } from "./http/request-observation";
 import { selectRouteLabel } from "./http/route-labels";
-import { currentReleaseFields, setReleaseMetadata } from "./release-tag";
+import { currentReleaseFields, setReleaseMetadata, type VersionMetadata } from "./release-tag";
 import { STAGING_APP_URL } from "./qa";
 
 export { newRequestId, safeRequestId } from "./http/request-log";
@@ -68,8 +68,20 @@ export function requestRoute(c: Context): string {
 }
 
 export async function requestLog(c: Context, next: Next): Promise<void> {
+  const env = c.env as
+    | { CF_VERSION_METADATA?: VersionMetadata; REQUEST_ERRORS?: AnalyticsEngineDataset }
+    | undefined;
+  await observeHttpRequest(
+    c.req.raw,
+    env?.CF_VERSION_METADATA,
+    () => logHono(c, next),
+    env?.REQUEST_ERRORS,
+  );
+}
+
+async function logHono(c: Context, next: Next): Promise<Response> {
   const started = performance.now();
-  const requestId = selectRequestId(c.req.header("cf-ray"));
+  const requestId = requestReference(c.req.raw);
   c.set("requestId", requestId);
   if (
     (c.env as { APP_URL?: unknown } | undefined)?.APP_URL === STAGING_APP_URL &&
@@ -99,6 +111,7 @@ export async function requestLog(c: Context, next: Next): Promise<void> {
     started,
     c.get("calendarPhaseRecorder"),
   );
+  return c.res;
 }
 
 /** Emit completion for a registered route. The caller supplies its trusted route label. */
@@ -110,6 +123,10 @@ export function writeHttpRequestLog(
   started: number,
   phases?: CalendarPhaseRecorder,
 ): void {
+  if (
+    setObservedRoute(request, route, phases && (() => ({ calendar_phase_ms: phases.snapshot() })))
+  )
+    return;
   const colo = (request.cf as { colo?: unknown } | undefined)?.colo;
   console.log(
     JSON.stringify({
