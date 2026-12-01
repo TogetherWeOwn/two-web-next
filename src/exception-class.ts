@@ -12,12 +12,3 @@ export function sanitizeExceptionClass(raw: unknown): string {
   const name = typeof raw === "string" ? raw : "unknown";
   return name.replace(/[\r\n]+/g, "_").slice(0, MAX_EXCEPTION_CLASS_LENGTH) || "unknown";
 }
-
-export function exceptionClass(err: unknown): string {
-  try {
-    const raw = err instanceof Error ? err.constructor?.name || err.name || "Error" : typeof err;
-    return sanitizeExceptionClass(raw);
-  } catch {
-    return "unknown";
-  }
-}

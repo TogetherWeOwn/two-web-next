@@ -516,7 +516,7 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
         expect(alerts[0]).toMatchObject({
           method: "POST",
           route: "/mcp",
-          fingerprint: "McpBoomError@/mcp",
+          fingerprint: "Error@/mcp",
         });
       } finally {
         spy.mockRestore();
@@ -560,7 +560,7 @@ describe.skipIf(!process.env.DATABASE_URL)("public MCP: /mcp", () => {
       expect(alerts[0]).toMatchObject({
         method: "POST",
         route: "/mcp",
-        fingerprint: "McpFactoryBoomError@/mcp",
+        fingerprint: "Error@/mcp",
       });
     } finally {
       spy.mockRestore();

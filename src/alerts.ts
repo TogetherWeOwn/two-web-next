@@ -19,11 +19,10 @@ export const SCHEDULED_FAILING_JOBS = ["events:reconcile", "model:prune"] as con
 export type ScheduledFailingJob = (typeof SCHEDULED_FAILING_JOBS)[number];
 
 import { AlertProbeError } from "./alert-probe-error";
-import { exceptionClass } from "./exception-class";
-export { exceptionClass } from "./exception-class";
 import { safeRequestId } from "./http/request-log";
 import { currentReleaseFields } from "./release-tag";
-import { observedErrorClass, observeHttpError, type HttpResult } from "./http/request-observation";
+import { exceptionClass, observeHttpError, type HttpResult } from "./http/request-observation";
+export { exceptionClass } from "./http/request-observation";
 import { projectSyncRetryDiagnostic, type SyncRetryDiagnostic } from "./jobs/sync-retry-diagnostic";
 
 export const ALERT_WINDOW_MS = 5 * 60 * 1000;
@@ -95,8 +94,7 @@ export function alertRequestError(
 ): boolean {
   if (!shouldReport(err)) return false;
   const errorClass = exceptionClass(err);
-  const emit = (result?: HttpResult) => {
-    const label = result || req.request ? observedErrorClass(errorClass) : errorClass;
+  const emit = (result?: HttpResult, label = errorClass) => {
     const fingerprint = `${label}@${req.route}`;
     if (!(opts.limiter ?? limiter).allow(fingerprint)) return false;
     (opts.sink ?? consoleSink)(
@@ -116,7 +114,10 @@ export function alertRequestError(
     );
     return true;
   };
-  return observeHttpError(err, errorClass, emit, req.request) || emit();
+  return (
+    observeHttpError(err, errorClass, emit, req.request) ||
+    emit(undefined, req.request ? "Error" : errorClass)
+  );
 }
 
 export type FailedJob = {

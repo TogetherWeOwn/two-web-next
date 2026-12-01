@@ -28,7 +28,6 @@ const env = {
   DISCORD_INVITE_URL: "https://discord.gg/invite",
 } as Env;
 const RAY = "0123456789abcdef-LHR";
-const VERSION = "12345678-1234-1234-1234-123456789abc";
 const PERSONAL = [
   "cookie-secret",
   "bearer-secret",
@@ -52,9 +51,7 @@ function fixture() {
   registerErrorHandlers(router);
   router.get("/members/:user", (c) => c.text("ok"));
   router.get("/boom/:id", () => {
-    const failure = new Error(PERSONAL.join(" "));
-    Object.defineProperty(failure, "constructor", { value: { name: PERSONAL[0] } });
-    throw failure;
+    throw new Error(PERSONAL.join(" "));
   });
   router.get("/redirect", (c) => c.redirect("/members/123", 302));
   router.get("/denied", (c) => c.text("Forbidden", 403));
@@ -83,7 +80,7 @@ describe("structured request logs (local fixtures only)", () => {
       },
     });
     Object.defineProperty(req, "cf", { value: { colo: "LHR", city: "private-city" } });
-    const res = await fixture().fetch(req, { ...env, CF_VERSION_METADATA: { id: VERSION } });
+    const res = await fixture().fetch(req, env);
     expect(res.headers.get("x-request-id")).toBe(RAY);
     expect(log).toHaveBeenCalledTimes(1);
     expect(logs(log)).toEqual([
@@ -96,7 +93,6 @@ describe("structured request logs (local fixtures only)", () => {
         duration_ms: expect.any(Number),
         colo: "LHR",
         error_class: null,
-        worker_version_id: VERSION,
         build_sha: null,
         release: null,
       },

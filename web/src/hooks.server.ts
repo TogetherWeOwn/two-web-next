@@ -1,8 +1,7 @@
 import { captureRefusal, captureResponse } from "../../src/render-clock";
 import { redirect } from "@sveltejs/kit";
 import { alertRequestError } from "../../src/alerts";
-import { kitLogRoute } from "../../src/http/route-labels";
-import { observeHttpRequest, requestReference } from "../../src/http/request-observation";
+import * as observation from "../../src/http/request-observation";
 import { type Handle, type HandleServerError, sequence } from "@sveltejs/kit/hooks";
 import { env } from "cloudflare:workers";
 import { kitQueueRedispatchFamily } from "../../src/admin/kit-queue-redispatch";
@@ -222,11 +221,11 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
 };
 
 const observeResponse: Handle = ({ event, resolve }) =>
-  observeHttpRequest(
+  observation.observeHttpRequest(
     event.request,
     env.CF_VERSION_METADATA,
     () => resolve(event),
-    kitLogRoute(event.route),
+    observation.kitLogRoute(event.route),
   );
 
 export const handle: Handle = sequence(admitCapture, observeResponse, dispatchWithSecurity);
@@ -235,8 +234,8 @@ export const handleError: HandleServerError = ({ error, event, kind }) => {
   if (kind !== "unknown") return;
   alertRequestError(error, {
     method: event.request.method,
-    route: kitLogRoute(event.route),
+    route: observation.kitLogRoute(event.route),
     request: event.request,
-    requestId: requestReference(event.request),
+    requestId: observation.requestReference(event.request),
   });
 };

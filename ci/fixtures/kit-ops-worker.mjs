@@ -492,10 +492,12 @@ async function verifyOps(inner, env, ctx) {
     const voice = await verifyVoice({ send, pair, stream, unread, ip });
     assert.equal(pulls, 0, "voice admission refusals leave the upload unread");
     const fatal = new Request(`${STAGING_APP_URL}/__fixture/fatal-reference`);
-    const error = new TypeError("synthetic fatal error");
+    const error = new Error("synthetic fatal error");
+    Object.defineProperty(error, "constructor", { value: { name: "synthetic-private-class" } });
+    const metadata = { id: "12345678-1234-1234-1234-123456789abc" };
     const fatalId = requestReference(fatal);
     await assert.rejects(
-      observeHttpRequest(fatal, undefined, async () => {
+      observeHttpRequest(fatal, metadata, async () => {
         throw error;
       }),
       error,
@@ -503,8 +505,11 @@ async function verifyOps(inner, env, ctx) {
     let alertId;
     observeHttpError(
       error,
-      "TypeError",
-      (result) => {
+      "synthetic-private-class",
+      (result, label) => {
+        assert.equal(result.worker_version_id, metadata.id);
+        assert.equal(result.error_class, "Error");
+        assert.equal(label, "Error");
         alertId = result.request_id;
       },
       fatal,

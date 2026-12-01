@@ -568,7 +568,7 @@ describe.skipIf(!process.env.DATABASE_URL)("route-native machine failures", () =
       expect(lines[0]).toMatchObject({
         method: "GET",
         route: "/api/public/events",
-        fingerprint: "RestAlertBoomError@/api/public/events",
+        fingerprint: "Error@/api/public/events",
       });
       const line = JSON.stringify(lines[0]);
       expect(line).not.toContain("Failed query");
@@ -591,7 +591,7 @@ describe.skipIf(!process.env.DATABASE_URL)("route-native machine failures", () =
       expect(lines[0]).toMatchObject({
         method: "GET",
         route: "/e/:file{.+\\.md}",
-        fingerprint: "MdAlertBoomError@/e/:file{.+\\.md}",
+        fingerprint: "Error@/e/:file{.+\\.md}",
       });
       const line = JSON.stringify(lines[0]);
       expect(line).not.toContain("Failed query");
