@@ -55,6 +55,7 @@ import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
 import { isTrustedHost } from "./trust-hosts";
 import {
   ADMIN_EVENT_CREATE_FORM_PATH,
+  ADMIN_EVENT_UPDATE_FORM_PATH,
   adminFormPath,
   admitsKitAdmin,
   isKitAdminRsvpForm,
@@ -66,7 +67,7 @@ import {
   privateAdminResponse,
   usesKitDefaultAction,
 } from "./admin/kit-serving";
-import { fetchKitEventCreate } from "./admin/event-create";
+import { fetchKitEventForm } from "./admin/event-form";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { fetchKitAdminForm } from "./admin/kit-form-fetch";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
@@ -1345,8 +1346,8 @@ async function dispatchKitAdminRequest(
   }
 
   const submit = () => {
-    if (formPath === ADMIN_EVENT_CREATE_FORM_PATH) {
-      return fetchKitEventCreate(request, env, admission.actor, requestId);
+    if (formPath === ADMIN_EVENT_CREATE_FORM_PATH || formPath === ADMIN_EVENT_UPDATE_FORM_PATH) {
+      return fetchKitEventForm(request, env, admission.actor, requestId);
     }
     if (kitFeaturedAction(formPath)) {
       return fetchKitFeaturedAction(request, env, admission.actor, requestId);

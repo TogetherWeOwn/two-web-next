@@ -380,7 +380,7 @@ it("opens only exact POST form controllers and keeps shared refusal behavior", a
       .status,
   ).toBe(404);
   const post = new Request(update, { method: "POST", body: new URLSearchParams() });
-  expect((await fetchKitAdminForm(post, env, actor, id)).status).toBe(503);
+  expect((await fetchKitAdminForm(post, env, actor, id)).status).toBe(404);
 });
 
 it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (action) => {

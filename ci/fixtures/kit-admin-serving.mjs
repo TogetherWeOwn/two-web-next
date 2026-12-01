@@ -1307,10 +1307,13 @@ async function assertEventEditFallback({
   const fields = eventEditFields(editHtml, eventPath);
   const baseline = fields.saved_baseline;
   assert.match(baseline ?? "", /^[0-9a-f]{64}$/, "the Kit editor renders a saved baseline");
-  const moderator = { ...html, cookie: moderatorCookie };
-  const title = "Fixture admin draft edited on Kit";
-  const body = new URLSearchParams({ ...fields, title });
-  const post = { method: "POST", body };
+  const ip = "192.0.2.187";
+  const moderator = {
+    ...html,
+    cookie: moderatorCookie,
+    "cf-connecting-ip": ip,
+    "x-forwarded-for": ip,
+  };
 
   async function snapshot() {
     const series = await sql`
@@ -1345,55 +1348,115 @@ async function assertEventEditFallback({
     [[2, before.event.id]],
     "one future occurrence belongs to the event",
   );
-  await visit(kit, eventPath, 403, { ...post, headers: { ...html, cookie: member } });
-  assert.deepEqual(await snapshot(), before, "a member cannot edit the event or append audit");
+  let committed = before;
+  for (const target of [kit, off]) {
+    const owned = target === kit;
+    const post = (values, headers = moderator) => ({
+      method: "POST",
+      body: new URLSearchParams(values),
+      owned,
+      headers,
+    });
+    const read = await visit(target, eventPath, 200, { owned, headers: moderator });
+    moderator.cookie = renewedModerator(read.headers);
+    let current = eventEditFields(read.text, eventPath);
+    assert.equal(current.title, committed.event.title);
+    if (!owned) assert.notEqual(current.saved_baseline, baseline);
+    await visit(target, eventPath, 403, post(current, { ...html, cookie: member }));
 
-  const saved = await visit(kit, eventPath, 303, { ...post, headers: moderator });
-  assert.equal(saved.headers.get("location"), `${eventPath}?saved=1`);
-  const committed = await snapshot();
-  const { updated_at: updatedAt, ...event } = committed.event;
-  const { updated_at: previousUpdate, ...previousEvent } = before.event;
-  assert.ok(updatedAt > previousUpdate, "the save advances the event version");
-  assert.deepEqual(
-    event,
-    { ...previousEvent, title },
-    "the edit preserves schedule and recurrence",
+    const badForm = await visit(target, eventPath, 400, {
+      method: "POST",
+      owned,
+      body: "broken",
+      headers: { ...moderator, "content-type": "multipart/form-data; boundary=broken" },
+    });
+    assert.equal(badForm.headers.get("location"), null);
+    const description = "Keep these unsaved event notes";
+    const unverified = await visit(
+      target,
+      eventPath,
+      400,
+      post({ ...current, saved_baseline: "bad", description }),
+    );
+    assert.match(unverified.text, /saved version could not be verified/);
+    const invalid = await visit(
+      target,
+      eventPath,
+      422,
+      post({ ...current, title: "", description }),
+    );
+    assert.match(invalid.text, /Give the event a title\./);
+    for (const refused of [unverified, invalid]) {
+      assert.match(refused.text, /data-testid="roster-hidden-notice"/);
+      assert.equal(eventEditFields(refused.text, eventPath).description, description);
+      assert.equal(refused.headers.get("location"), null);
+    }
+    assert.deepEqual(await snapshot(), committed, "refusals leave the event and audit intact");
+
+    const missing = await visit(target, legacyCreate, 404, post(current));
+    assert.match(missing.text, /Event not found/);
+    assert.equal(missing.headers.get("location"), null);
+
+    for (const query of ["", "?/unsupported"]) {
+      const prior = committed;
+      const title = `Fixture admin draft edit ${owned ? "Kit" : "Hono"} ${query ? "direct" : "form"}`;
+      const saved = await visit(target, eventPath + query, 303, post({ ...current, title }));
+      assert.equal(saved.headers.get("location"), `${eventPath}?saved=1`);
+      assert.equal(saved.headers.getSetCookie().length, 0);
+      committed = await snapshot();
+      const { updated_at: updatedAt, ...event } = committed.event;
+      const { updated_at: previousUpdate, ...previousEvent } = prior.event;
+      assert.ok(updatedAt > previousUpdate, "the save advances the event version");
+      assert.deepEqual(
+        event,
+        { ...previousEvent, title },
+        "the edit preserves schedule and recurrence",
+      );
+      assert.deepEqual(
+        committed.occurrences,
+        prior.occurrences,
+        "the edit preserves the occurrence",
+      );
+      assert.equal(committed.activity.length, prior.activity.length + 1);
+      assert.deepEqual(committed.activity.slice(0, -1), prior.activity);
+      const receipt = committed.activity.at(-1);
+      assert.equal(receipt.causer_id, moderatorId);
+      assert.equal(receipt.description, `updated event ${title}`);
+      assert.deepEqual(receipt.properties.title, { before: prior.event.title, after: title });
+
+      const unsavedTitle = `Unsaved ${title}`;
+      const stale = await visit(
+        target,
+        eventPath + query,
+        409,
+        post({ ...current, title: unsavedTitle, description }),
+      );
+      assert.equal(stale.headers.get("location"), null);
+      assert.match(stale.text, /data-testid="stale-save"/);
+      assert.match(stale.text, /data-event-draft=""/);
+      assert.match(stale.text, /data-testid="roster-hidden-notice"/);
+      const retained = eventEditFields(stale.text, eventPath);
+      assert.equal(retained.title, unsavedTitle);
+      assert.equal(retained.description, description);
+      assert.equal(retained.saved_baseline, current.saved_baseline);
+      assert.deepEqual(
+        await snapshot(),
+        committed,
+        "a stale save leaves the event and audit intact",
+      );
+
+      const latest = await visit(target, eventPath, 200, { owned, headers: moderator });
+      moderator.cookie = renewedModerator(latest.headers);
+      const latestFields = eventEditFields(latest.text, eventPath);
+      assert.equal(latestFields.title, title);
+      assert.match(latestFields.saved_baseline ?? "", /^[0-9a-f]{64}$/);
+      assert.notEqual(latestFields.saved_baseline, current.saved_baseline);
+      current = latestFields;
+    }
+  }
+  console.log(
+    "PASS installed Worker event update forms, direct submissions, audit, and stale saves",
   );
-  assert.deepEqual(committed.occurrences, before.occurrences, "the edit preserves the occurrence");
-  assert.equal(committed.activity.length, before.activity.length + 1, "one audit row for the edit");
-  assert.deepEqual(committed.activity.slice(0, -1), before.activity);
-  const receipt = committed.activity.at(-1);
-  assert.equal(receipt.causer_id, moderatorId);
-  assert.equal(receipt.description, `updated event ${title}`);
-  assert.deepEqual(receipt.properties.title, { before: before.event.title, after: title });
-
-  const fallback = await visit(off, eventPath, 200, { owned: false, headers: moderator });
-  const current = eventEditFields(fallback.text, eventPath);
-  assert.equal(current.title, title, "Hono renders the committed title in the edit control");
-  assert.match(current.saved_baseline ?? "", /^[0-9a-f]{64}$/);
-  assert.notEqual(current.saved_baseline, baseline, "Hono renders a fresh baseline after the edit");
-
-  const unsavedTitle = "Keep this unsaved event title";
-  const unsavedDescription = "Keep these unsaved event notes";
-  const stale = await visit(off, eventPath, 409, {
-    method: "POST",
-    body: new URLSearchParams({
-      ...fields,
-      title: unsavedTitle,
-      description: unsavedDescription,
-      saved_baseline: baseline,
-    }),
-    owned: false,
-    headers: { ...moderator, cookie: renewedModerator(fallback.headers) },
-  });
-  assert.equal(stale.headers.get("location"), null);
-  assert.match(stale.text, /data-testid="stale-save"/);
-  assert.match(stale.text, /data-event-draft=""/);
-  const retained = eventEditFields(stale.text, eventPath);
-  assert.equal(retained.title, unsavedTitle);
-  assert.equal(retained.description, unsavedDescription);
-  assert.equal(retained.saved_baseline, baseline);
-  assert.deepEqual(await snapshot(), committed, "the stale save leaves the event and audit intact");
 }
 
 async function assertKitEventEditRedirectServing({ on, off, hono, cookie, member, eventPath }) {

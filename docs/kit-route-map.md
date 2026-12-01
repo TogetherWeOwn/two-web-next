@@ -236,6 +236,11 @@ recurrence errors together at 422 and retains the submitted values. A successful
 create commits the draft or draft series with its audit receipts and redirects
 with 303 to the saved draft. Draft creation sends no write-back jobs.
 
+Kit uses the shared update controller for native and direct
+`POST /admin/events/:key` under the same ownership, 64 KiB cap and throttle.
+Baseline or validation refusals retain the draft and hide the RSVP roster.
+Successful saves commit and audit before any due write-back and return 303.
+
 On canonical staging, `KIT_ROUTE_ADMIN_QUEUE_REDISPATCH=true` selects Kit
 for `POST /admin/queue/failed/:id/redispatch` with a literal path and a single
 selector segment. Clearing the flag returns the POST to Hono. Each owner
