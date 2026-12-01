@@ -779,12 +779,15 @@ jobs:
       !cancelled() && needs.deploy-production.outputs.verify_outcome == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    # No Environment binding, deliberately: this job must start watching the
-    # moment promotion reaches 100%, with no second approval in reviewer
-    # mode, and it performs no mutation. It reads only the repo-level
-    # read-only analytics token (Account Analytics: Read, the same token the
-    # RUM check uses) and the repo variable with the production account id,
-    # never the production deployment token.
+    # main-ci, not production: this job must start watching the moment
+    # promotion reaches 100%, with no second approval in reviewer mode, and it
+    # performs no mutation. It reads only the main-only read-only analytics
+    # token (Account Analytics: Read, the same token the RUM check uses) and
+    # the repo variable with the production account id, never the production
+    # deployment token. main-ci has no reviewers and records no deployment.
+    environment:
+      name: main-ci
+      deployment: false
     outputs:
       breach: ${{ steps.watch.outputs.breach }}
       verdict: ${{ steps.watch.outputs.verdict }}
@@ -841,6 +844,10 @@ jobs:
     # this caller binds no environment
     # (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#passing-secrets-to-a-reusable-workflow).
     # The webhook key travels too because the production rollback notifies.
+    # It now lives in the main-ci Environment, which this caller cannot read,
+    # so the pinned rollback notify only warns until the pin moves to a
+    # rollback-production.yml whose notify binds main-ci; deploy-notify below
+    # still reports the rollback outcome.
     # The exact-match selectors plus the --credentials fail-closed check
     # confine them to the production leg. If the binding ever stopped
     # resolving, that check fails the rollback closed and the runbook's manual
@@ -887,6 +894,11 @@ jobs:
     if: ${{ always() && needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The webhook key is a main-only Environment secret, so merge-queue and
+    # branch refs cannot read it. No reviewers, no deployment record.
+    environment:
+      name: main-ci
+      deployment: false
     steps:
       # Tip checkout, like the preflight checks. Setup steps stay non-fatal:
       # a checkout or Node setup failure after a successful promotion must

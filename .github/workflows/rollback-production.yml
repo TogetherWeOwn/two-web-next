@@ -62,8 +62,8 @@ on:
     # (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#passing-secrets-to-a-reusable-workflow).
     # The exact-match selectors below keep each leg on its own credential, and
     # the --credentials check fails closed on an empty value.
-    # Staging Cloudflare credentials and the deploy-notify webhook key are
-    # repo-level, so the callers pass exactly those by name.
+    # Staging Cloudflare credentials live in the staging Environment and the
+    # deploy-notify webhook key in main-ci; callers pass exactly those by name.
     secrets:
       PRODUCTION_CLOUDFLARE_API_TOKEN:
         description: "Production Cloudflare API token (production Environment secret), for environment production only"
@@ -78,7 +78,7 @@ on:
         description: "Staging Cloudflare account id (repo secret), for environment staging only"
         required: false
       PAPERCLIP_DEPLOY_WEBHOOK_SECRET:
-        description: "Paperclip deploy-notify HMAC key (repo secret), production notify only"
+        description: "Paperclip deploy-notify HMAC key (main-ci Environment secret), production notify only"
         required: false
     outputs:
       action:
@@ -398,6 +398,11 @@ jobs:
     if: ${{ always() && inputs.environment == 'production' && github.ref == 'refs/heads/main' && github.ref_protected }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The webhook key is a main-only Environment secret (no reviewers, no
+    # deployment record), so merge-queue and branch refs cannot read it.
+    environment:
+      name: main-ci
+      deployment: false
     steps:
       # Setup steps stay non-fatal: a checkout or Node setup failure after a
       # successful rollback must not fail the notify job and misreport the

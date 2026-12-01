@@ -439,7 +439,8 @@ test("deploy and rollback workflows end with a non-blocking notify", () => {
       job,
       /PAPERCLIP_DEPLOY_WEBHOOK_SECRET: \$\{\{ secrets\.PAPERCLIP_DEPLOY_WEBHOOK_SECRET \}\}/,
     );
-    assert.ok(!/\n {4}environment:/.test(job), `${file} notify binds no Environment`);
+    // The webhook key is a main-ci Environment secret: no reviewers, no deployment record.
+    assert.match(job, /\n {4}environment:\n {6}name: main-ci\n {6}deployment: false\n/);
     assert.ok(
       !/secrets\.(PRODUCTION_|CLOUDFLARE_)/.test(job),
       `${file} notify gets no deploy credentials`,
