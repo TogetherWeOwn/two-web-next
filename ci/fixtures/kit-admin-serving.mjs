@@ -1828,6 +1828,25 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     const member = await session(sql, memberId, false);
     const operatorAuth = { authorization: `Bearer ${FIXTURE_SECRETS.OPS_CONTROL_TOKEN}` };
 
+    for (const target of [kit, hono]) {
+      for (const [method, path] of [
+        ["POST", "/admin/events/fixture-event/unregistered-action"],
+        ["PUT", "/admin/events"],
+      ]) {
+        const missing = await visit(target, path, 404, {
+          method,
+          owned: false,
+          headers: { ...html, cookie: moderator },
+        });
+        assert.match(missing.text, /We cannot find that page/);
+        assert.equal(missing.headers.get("location"), null);
+        assert.equal(missing.headers.getSetCookie().length, 0);
+      }
+    }
+    console.log(
+      "PASS installed Worker preserves Hono fallback for unowned Admin actions and methods",
+    );
+
     await visit(off, editor, 302, { owned: false });
     await visit(off, operator, 404, { owned: false });
     const evidencePath = "/admin/queue/source-evidence/1";

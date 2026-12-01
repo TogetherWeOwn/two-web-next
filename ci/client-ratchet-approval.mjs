@@ -19,6 +19,7 @@ export const ATTENDANCE_ROUTE_DECISION = "2026-11-24-attendance-route.json";
 export const STRICT_ROUTE_INVENTORY_DECISION = "2026-11-25-strict-route-inventory.json";
 export const ADMIN_RSVP_ROUTE_DECISION = "2026-11-25-admin-rsvp-endpoints.json";
 const STAGING_VOICE_ROUTE_DECISION = "2026-11-29-staging-voice-probes.json";
+export const ADMIN_ACTION_RETIREMENT = "2026-12-01-admin-action-retirement.json";
 const plan = (files) => ({
   client: {
     js: files[CLIENT_FILES[0]].client.js,
@@ -65,26 +66,37 @@ export function approvedClientPlan(root) {
     client: structuredClone(INITIAL_CLIENT_BUDGET),
     routeBudget: initialRouteBudget(root),
   };
-  const admissions = [
+  const inventoryDecisions = [
     RECONCILIATION_ROUTE_DECISION,
     ATTENDANCE_ROUTE_DECISION,
     STRICT_ROUTE_INVENTORY_DECISION,
     ADMIN_RSVP_ROUTE_DECISION,
     STAGING_VOICE_ROUTE_DECISION,
+    ADMIN_ACTION_RETIREMENT,
   ].filter((name) => decisions.includes(name));
-  while (pending.length || admissions.length) {
+  while (pending.length || inventoryDecisions.length) {
     const index = pending.findIndex((record) => isDeepStrictEqual(record.before, approved));
     if (index >= 0) {
       const [record] = pending.splice(index, 1);
       approved = record.after;
       continue;
     }
-    const name = admissions.shift();
+    const name = inventoryDecisions.shift();
     assert.ok(name, "measured client decisions do not extend the approved ceiling chain");
-    // Replay prior lowerings first. The reviewed admission only adds rows, then
-    // later lowerings must match the expanded plan in full.
-    const admission = validateRouteBudget(JSON.parse(readDecision(root, `${dir}/${name}`)));
-    for (const [id, route] of Object.entries(admission.routes)) {
+    // Replay prior lowerings first. Later lowerings must match the new plan.
+    const inventory = validateRouteBudget(JSON.parse(readDecision(root, `${dir}/${name}`)));
+    if (name === ADMIN_ACTION_RETIREMENT) {
+      const id = "/admin/[...action]";
+      assert.deepEqual(Object.keys(inventory.routes), [id], "unexpected Admin route retirement");
+      assert.deepEqual(
+        approved.routeBudget.routes[id],
+        inventory.routes[id],
+        "retired route ceiling differs from approved plan",
+      );
+      delete approved.routeBudget.routes[id];
+      continue;
+    }
+    for (const [id, route] of Object.entries(inventory.routes)) {
       assert.ok(!Object.hasOwn(approved.routeBudget.routes, id), "route already approved");
       for (const kind of ["js", "css"])
         for (const [metric, limit] of Object.entries(route[kind]))

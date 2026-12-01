@@ -77,6 +77,10 @@ with 303 after deleting the locked slot and committing its full snapshot audit.
 The commit retires the guest homepage cache. A repeat returns the branded 404.
 Installed parity lives in `ci/fixtures/kit-featured-delete-parity.mjs`.
 
+The event and featured collection and editor pages retain their default Kit
+actions for create and update. The global Kit hook forwards unowned Admin URLs
+and methods to Hono.
+
 ## Redirect map
 
 Legacy-only aliases ([TOG-11156](/TOG/issues/TOG-11156)); request proof:

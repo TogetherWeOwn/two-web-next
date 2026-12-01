@@ -19,9 +19,8 @@ import type { PageServerLoad } from "./$types";
 // database or classified outage 503); an uncaught load rejection would render
 // SvelteKit's 500 error page instead.
 //
-// The edit and delete forms follow the same Admin ownership gate as the GET.
-// The edit uses the shared form controller, and delete uses the separate
-// catch-all action endpoint. Both retain their Hono fallback in mixed mode.
+// The edit and delete forms use the Admin ownership gate. Edits use this
+// page's default action and deletes post to the dedicated delete endpoint.
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, params, setHeaders }) => {

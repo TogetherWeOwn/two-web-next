@@ -269,11 +269,6 @@
       "reads": "published event collection after the shared read budget and non-rotating session check"
     },
     {
-      "route": "POST /admin/*",
-      "binding": "web/src/routes/admin/[...action]/+page.server.ts",
-      "reads": "exact moderator form actions admitted by the hook before controller dispatch"
-    },
-    {
       "route": "GET /admin/affiliate-programs",
       "binding": "web/src/routes/admin/affiliate-programs/+server.ts",
       "reads": "bounded affiliate settings after moderator admission and access audit"
@@ -344,9 +339,9 @@
       "reads": "decideKitAdminGuard layout guard (all admin children)"
     },
     {
-      "route": "GET /admin/events",
+      "route": "GET/POST /admin/events",
       "binding": "web/src/routes/admin/events/+page.server.ts",
-      "reads": "events/list (audited)"
+      "reads": "audited events list or moderator admission before bounded draft creation"
     },
     {
       "route": "GET /admin/events/new",
@@ -359,9 +354,9 @@
       "reads": "moderator session admitted by the hook before the fixed redirect (no event lookup)"
     },
     {
-      "route": "GET /admin/events/:key",
+      "route": "GET/POST /admin/events/:key",
       "binding": "web/src/routes/admin/events/[key]/+page.server.ts",
-      "reads": "events/view + roster members (audited, failed audit refuses the render)"
+      "reads": "audited event and roster reads or moderator admission before bounded event update"
     },
     {
       "route": "GET /admin/events/:key/edit",
@@ -399,9 +394,9 @@
       "reads": "reconciliation view (audited)"
     },
     {
-      "route": "GET /admin/featured",
+      "route": "GET/POST /admin/featured",
       "binding": "web/src/routes/admin/featured/+page.server.ts",
-      "reads": "featured list (audited)"
+      "reads": "audited featured list or moderator admission before bounded slot creation"
     },
     {
       "route": "GET /admin/featured/new",
@@ -409,9 +404,9 @@
       "reads": "empty create view (no store read on fresh GET)"
     },
     {
-      "route": "GET /admin/featured/:id",
+      "route": "GET/POST /admin/featured/:id",
       "binding": "web/src/routes/admin/featured/[id]/+page.server.ts",
-      "reads": "featured view (audited)"
+      "reads": "audited featured view or moderator admission before bounded slot update"
     },
     {
       "route": "POST /admin/featured/:id/delete",
