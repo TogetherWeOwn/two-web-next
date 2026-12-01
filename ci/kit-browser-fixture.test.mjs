@@ -771,22 +771,50 @@ const calendarViewports = [
   ["narrow", { width: 320, height: 844 }],
 ];
 
-for (const scenario of ["never", "gap", "error", "partial", "miss", "game", "both"]) {
-  test(`calendar empty ${scenario} renders recovery links without JavaScript`, async () => {
-    const kind = ["game", "both"].includes(scenario) ? "miss" : scenario;
-    const query = ["miss", "both"].includes(scenario) ? "night" : "";
-    const game = ["game", "both"].includes(scenario) ? "Chess" : null;
-    await withKitOfflineBrowser(
-      {
-        page: `<script lang="ts">
+// Each family shares one scratch build. Every scenario gets its own SSR response
+// and starts at Chromium's default viewport before running its original checks.
+async function testCalendarVariants(t, scenarios, fixture, check) {
+  const searches = scenarios.map((scenario) => `?${new URLSearchParams({ scenario })}`);
+  const [search, ...otherSearches] = searches;
+  const page = fixture.replace(
+    '<script lang="ts">',
+    `<script lang="ts">
+import { page } from '$app/state';
+const scenario = page.url.searchParams.get('scenario') ?? '';
+if (!${JSON.stringify(scenarios)}.includes(scenario)) throw new Error('Unknown calendar fixture scenario');`,
+  );
+  await withKitOfflineBrowser({ page, search, searches: otherSearches }, async (browser) => {
+    const viewport = browser.page.viewportSize();
+    assert.ok(viewport);
+    for (const [index, scenario] of scenarios.entries()) {
+      await t.test(scenario, async () => {
+        await browser.page.setViewportSize(viewport);
+        const html = index === 0 ? browser.html : await browser.open(searches[index]);
+        await check({ page: browser.page, html }, scenario);
+      });
+    }
+  });
+}
+
+test(
+  "calendar empty variants render recovery links without JavaScript",
+  async (t) => {
+    await testCalendarVariants(
+      t,
+      ["never", "gap", "error", "partial", "miss", "game", "both"],
+      `<script lang="ts">
 import CalendarEmpty from '#lib/CalendarEmpty.svelte';
-const state = { view: 'list' as const, month: '2030-06', q: ${JSON.stringify(query)}, game: ${JSON.stringify(game || "")}, past: true, page: 2 };
+const kind = ['game', 'both'].includes(scenario) ? 'miss' : scenario;
+const query = ['miss', 'both'].includes(scenario) ? 'night' : '';
+const game = ['game', 'both'].includes(scenario) ? 'Chess' : null;
+const state = { view: 'list' as const, month: '2030-06', q: query, game: game || '', past: true, page: 2 };
 const past = Array.from({ length: 7 }, (_, i) => ({ eventKey: i === 1 ? 'game/night' : String(i), title: i === 0 ? 'Cancelled night' : 'Past night', status: i === 0 ? 'cancelled' : 'past', startsAt: new Date('2030-06-15T18:00:00Z'), timezone: 'UTC' }));
 </script>
 <svelte:head><link rel="stylesheet" href="/styles.css" /><link rel="stylesheet" href="/theme.css" /><link rel="stylesheet" href="/schedule-theme.css" /></svelte:head>
-<div class="base-theme schedule-theme"><main class="events-page"><CalendarEmpty kind="${kind}" {state} gameFilter={${JSON.stringify(game)}} {past} inviteUrl="https://discord.test/invite" /></main></div>`,
-      },
-      async ({ page, html }) => {
+<div class="base-theme schedule-theme"><main class="events-page"><CalendarEmpty kind={kind} {state} gameFilter={game} {past} inviteUrl="https://discord.test/invite" /></main></div>`,
+      async ({ page, html }, scenario) => {
+        const game = ["game", "both"].includes(scenario) ? "Chess" : null;
+        const query = ["miss", "both"].includes(scenario) ? "night" : "";
         const joinDiscord = page.getByTestId("discord-join");
         const retry = page.getByTestId("events-retry");
         const clearSearch = page.getByTestId("events-search-clear-empty");
@@ -885,23 +913,24 @@ const past = Array.from({ length: 7 }, (_, i) => ({ eventKey: i === 1 ? 'game/ni
         }
       },
     );
-  });
-}
+  },
+);
 
-for (const scenario of ["closed", "open", "search", "empty"]) {
-  test(`calendar past drawer renders ${scenario} without JavaScript`, async () => {
-    await withKitOfflineBrowser(
-      {
-        page: `<script lang="ts">
+test(
+  "calendar past drawer renders variants without JavaScript",
+  async (t) => {
+    await testCalendarVariants(
+      t,
+      ["closed", "open", "search", "empty"],
+      `<script lang="ts">
 import CalendarPastDrawer from '#lib/CalendarPastDrawer.svelte';
 import type { CalendarPersistedCard } from '#lib/calendar-list';
-const state = { view: 'list' as const, month: '2030-06', q: ${JSON.stringify(scenario === "search" ? "Game" : "")}, game: 'Chess', past: ${scenario !== "closed"}, page: 2 };
+const state = { view: 'list' as const, month: '2030-06', q: scenario === "search" ? "Game" : "", game: 'Chess', past: scenario !== "closed", page: 2 };
 const past: CalendarPersistedCard = { kind: 'event', key: 'past', eventKey: 'past', title: 'Past game night', titleSegments: null, zone: 'UTC', startsAt: new Date('2030-06-15T18:00:00Z'), endsAt: null, location: null, description: 'A past game night.', passage: null, availability: { state: 'past', text: 'Ended', ongoing: false }, status: 'past', game: null, host: '', goingCount: 1, goingOccupancy: 1, capacity: null };
 </script>
 <svelte:head><link rel="stylesheet" href="/styles.css" /><link rel="stylesheet" href="/theme.css" /><link rel="stylesheet" href="/schedule-theme.css" /></svelte:head>
-<div class="base-theme schedule-theme"><main class="events-page"><CalendarPastDrawer {state} past={${scenario === "empty" ? "[]" : "[past]"}} showPast={${scenario !== "closed"}} member={false} inviteUrl="https://discord.test/invite" loginReturnTo="/events?page=2" /></main></div>`,
-      },
-      async ({ page }) => {
+<div class="base-theme schedule-theme"><main class="events-page"><CalendarPastDrawer {state} past={scenario === "empty" ? [] : [past]} showPast={scenario !== "closed"} member={false} inviteUrl="https://discord.test/invite" loginReturnTo="/events?page=2" /></main></div>`,
+      async ({ page }, scenario) => {
         const list = page.getByRole("list", { name: "Past events", exact: true });
         const listCount = scenario === "closed" || scenario === "empty" ? 0 : 1;
         assert.equal(await list.count(), listCount);
@@ -938,36 +967,28 @@ const past: CalendarPersistedCard = { kind: 'event', key: 'past', eventKey: 'pas
         }
       },
     );
-  });
-}
+  },
+);
 
-for (const scenario of [
-  "populated",
-  "list",
-  "empty",
-  "gap",
-  "filtered",
-  "failure",
-  "partial",
-  "month-empty",
-]) {
-  test(`calendar screen renders ${scenario} without JavaScript`, async () => {
-    await withKitOfflineBrowser(
-      {
-        page: `<script lang="ts">
+test(
+  "calendar screen renders variants without JavaScript",
+  async (t) => {
+    await testCalendarVariants(
+      t,
+      ["populated", "list", "empty", "gap", "filtered", "failure", "partial", "month-empty"],
+      `<script lang="ts">
 import CalendarScreen from '#lib/CalendarScreen.svelte';
 import { monthGrid } from '../../../../src/islands/contracts';
-const state = { view: ${JSON.stringify(["filtered", "list", "gap"].includes(scenario) ? "list" : "calendar")} as const, month: '2026-06', q: ${JSON.stringify(scenario === "filtered" ? "chess" : "")}, game: '', past: false, page: 1 };
+const state = { view: ["filtered", "list", "gap"].includes(scenario) ? "list" as const : "calendar" as const, month: '2026-06', q: scenario === "filtered" ? "chess" : "", game: '', past: false, page: 1 };
 const now = new Date('2026-06-15T12:00:00Z');
 const event = { key: 'game', title: 'Game night', startsAt: new Date('2026-06-15T18:00:00Z'), zone: 'UTC', cancelled: false, ongoing: false, availability: '2 seats left' };
 const listEvent = { kind: 'event' as const, key: 'game', eventKey: 'game', title: 'Game night', titleSegments: null, zone: 'UTC', startsAt: event.startsAt, endsAt: null, location: null, description: null, passage: null, availability: { state: 'open' as const, text: 'Spots open', ongoing: false }, status: 'published', game: null, host: '', goingCount: 1, goingOccupancy: 1, capacity: null };
 const gapEvent = { eventKey: 'past', title: 'Previous game night', startsAt: new Date('2026-05-15T18:00:00Z'), timezone: 'UTC', status: 'published' };
-const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', ${scenario === "populated" || scenario === "partial" ? "[event]" : "[]"}]]));
+const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', scenario === "populated" || scenario === "partial" ? [event] : []]]));
 </script>
 <svelte:head><link rel="stylesheet" href="/styles.css" /><link rel="stylesheet" href="/theme-tokens.css" /><link rel="stylesheet" href="/theme.css" /><link rel="stylesheet" href="/schedule-theme.css" /></svelte:head>
-<div class="base-theme schedule-theme"><main class="events-page"><CalendarScreen {state} appUrl="https://example.test" games={[]} gameFilter={null} past={[]} gapPast={${scenario === "gap" ? "[gapEvent]" : "[]"}} upcoming={${scenario === "list" ? "[listEvent]" : "[]"}} totalPages={1} showPast={false} emptyState={${scenario === "empty" ? "'never'" : scenario === "gap" ? "'gap'" : scenario === "failure" ? "'error'" : "null"}} discordFailed={${scenario === "failure" || scenario === "partial"}} discordRead={${scenario === "failure" || scenario === "partial" ? -1 : 0}} hasVisibleResults={${scenario === "populated" || scenario === "list" || scenario === "partial" || scenario === "month-empty"}} outOfRange={false} searchMiss={${scenario === "filtered"}} monthEmpty={${scenario === "month-empty"}} inviteUrl="https://discord.test/invite" member={false} {weeks} zone="UTC" {now} /></main></div>`,
-      },
-      async ({ page, html }) => {
+<div class="base-theme schedule-theme"><main class="events-page"><CalendarScreen {state} appUrl="https://example.test" games={[]} gameFilter={null} past={[]} gapPast={scenario === "gap" ? [gapEvent] : []} upcoming={scenario === "list" ? [listEvent] : []} totalPages={1} showPast={false} emptyState={scenario === "empty" ? 'never' : scenario === "gap" ? 'gap' : scenario === "failure" ? 'error' : null} discordFailed={scenario === "failure" || scenario === "partial"} discordRead={scenario === "failure" || scenario === "partial" ? -1 : 0} hasVisibleResults={scenario === "populated" || scenario === "list" || scenario === "partial" || scenario === "month-empty"} outOfRange={false} searchMiss={scenario === "filtered"} monthEmpty={scenario === "month-empty"} inviteUrl="https://discord.test/invite" member={false} {weeks} zone="UTC" {now} /></main></div>`,
+      async ({ page, html }, scenario) => {
         assert.match(html, /data-island="events-calendar"/);
         assert.deepEqual(
           await page
@@ -1067,8 +1088,8 @@ const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', ${sce
         }
       },
     );
-  });
-}
+  },
+);
 
 test("calendar grid renders navigation and event states without JavaScript", async () => {
   await withKitOfflineBrowser(
@@ -1184,23 +1205,24 @@ const weeks = monthGrid(state.month, '2026-06-15', new Map<string, CalendarGridE
   );
 });
 
-for (const scenario of ["open", "closed", "search", "out-of-range"]) {
-  test(`calendar list renders ${scenario} without JavaScript`, async () => {
-    await withKitOfflineBrowser(
-      {
-        page: `<script lang="ts">
+test(
+  "calendar list renders variants without JavaScript",
+  async (t) => {
+    await testCalendarVariants(
+      t,
+      ["open", "closed", "search", "out-of-range"],
+      `<script lang="ts">
 import CalendarList from '#lib/CalendarList.svelte';
 import type { CalendarListCard, CalendarPersistedCard } from '#lib/calendar-list';
-const state = { view: 'list' as const, month: '2030-06', q: ${JSON.stringify(scenario === "search" ? "Game" : "")}, game: 'Chess', past: ${scenario !== "closed"}, page: ${scenario === "out-of-range" ? 9 : 2} };
-const event: CalendarPersistedCard = { kind: 'event', key: 'game', eventKey: 'game', title: 'Game night', titleSegments: ${scenario === "search" ? "[{ text: 'Game', match: true }, { text: ' night', match: false }]" : "null"}, zone: 'UTC', startsAt: new Date('2030-06-15T18:00:00Z'), endsAt: null, location: null, description: null, passage: null, availability: { state: 'open', text: 'Spots open', ongoing: false }, status: 'published', game: null, host: '', goingCount: 1, goingOccupancy: 1, capacity: null };
+const state = { view: 'list' as const, month: '2030-06', q: scenario === "search" ? "Game" : "", game: 'Chess', past: scenario !== "closed", page: scenario === "out-of-range" ? 9 : 2 };
+const event: CalendarPersistedCard = { kind: 'event', key: 'game', eventKey: 'game', title: 'Game night', titleSegments: scenario === "search" ? [{ text: 'Game', match: true }, { text: ' night', match: false }] : null, zone: 'UTC', startsAt: new Date('2030-06-15T18:00:00Z'), endsAt: null, location: null, description: null, passage: null, availability: { state: 'open', text: 'Spots open', ongoing: false }, status: 'published', game: null, host: '', goingCount: 1, goingOccupancy: 1, capacity: null };
 const discord: CalendarListCard = { kind: 'discord', key: 'discord', title: 'Discord event', titleSegments: null, zone: 'UTC', startsAt: new Date('2030-06-16T18:00:00Z'), endsAt: null, location: null, description: null, passage: null, availability: { state: 'transient', text: 'Via Discord', ongoing: false } };
 const cancelled: CalendarPersistedCard = { ...event, key: 'cancelled', eventKey: 'cancelled', title: 'Cancelled night', status: 'cancelled', availability: null };
 const past: CalendarPersistedCard = { ...event, key: 'past', eventKey: 'past', title: 'Past game night', status: 'past', availability: { state: 'past', text: 'Ended', ongoing: false } };
 </script>
 <svelte:head><link rel="stylesheet" href="/styles.css" /><link rel="stylesheet" href="/theme.css" /><link rel="stylesheet" href="/schedule-theme.css" /></svelte:head>
-<div class="base-theme schedule-theme"><main class="events-page"><CalendarList {state} zone="UTC" now={new Date('2030-06-15T12:00:00Z')} upcoming={${scenario === "out-of-range" ? "[]" : "[event, discord, cancelled]"}} past={[past]} totalPages={4} outOfRange={${scenario === "out-of-range"}} showPast={${scenario !== "closed"}} member={false} inviteUrl="https://discord.test/invite" loginReturnTo="/events?page=2" /></main></div>`,
-      },
-      async ({ page }) => {
+<div class="base-theme schedule-theme"><main class="events-page"><CalendarList {state} zone="UTC" now={new Date('2030-06-15T12:00:00Z')} upcoming={scenario === "out-of-range" ? [] : [event, discord, cancelled]} past={[past]} totalPages={4} outOfRange={scenario === "out-of-range"} showPast={scenario !== "closed"} member={false} inviteUrl="https://discord.test/invite" loginReturnTo="/events?page=2" /></main></div>`,
+      async ({ page }, scenario) => {
         assert.equal(
           await page.getByTestId("events-past-list").count(),
           scenario === "closed" ? 0 : 1,
@@ -1243,8 +1265,8 @@ const past: CalendarPersistedCard = { ...event, key: 'past', eventKey: 'past', t
         }
       },
     );
-  });
-}
+  },
+);
 
 test("Kit offline browser rejects unexpected external requests", async () => {
   await assert.rejects(
