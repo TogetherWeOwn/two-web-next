@@ -31,6 +31,7 @@ on:
       - "tsconfig.json"
       - "wrangler*.jsonc"
       - "ci/xfs-qualification-fixture*"
+      - "ci/xfs-qualification-scope.mjs"
       - "ci/kit-archive-delta.mjs"
       - "ci/kit-cutover-*"
       - "ci/fixtures/kit-auth-cutover.mjs"
@@ -99,8 +100,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Ready pull requests only. Each flag fails open: an unexpected merge ref
-  # selects every proof.
+  # Ready pull requests only. ci/xfs-qualification-scope.mjs lists the inputs.
+  # An unexpected merge ref or scope failure selects every proof.
   scope:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
@@ -120,18 +121,17 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          xfs='^(\.github/workflows/xfs-qualification\.yml|ci/xfs-qualification-fixture[^/]*|ci/kit-lock-xfs\.test\.mjs|web/scripts/kit-lock[^/]*)$'
-          live='^(\.github/workflows/xfs-qualification\.yml|\.npmrc|package(-lock)?\.json|web/\.npmrc|web/package(-lock)?\.json|wrangler[^/]*\.jsonc|web/wrangler[^/]*\.jsonc|drizzle/.*|migrations\.lock|src/live/.*|src/db/.*|src/env\.ts|src/http/.*|src/sessions[^/]*|src/worker\.ts|web/scripts/.*|web/src/hooks[^/]*|web/svelte\.config\.[^/]*|ci/kit-live-socket\.mjs|ci/fixtures/kit-live-[^/]*|ci/parity/fixture\.mjs|ci/kit-worker-e2e\.mjs|ci/kit-worker-installed-output\.[^/]*|ci/kit-worker-loopback\.[^/]*|ci/xfs-qualification-fixture\.sh|ci/disposable-runtime-role\.sql)$'
+          flags=
           if [[ "$(git rev-parse HEAD^2 2>/dev/null || true)" == "$HEAD_SHA" ]]; then
-            changed=$(git diff --no-ext-diff --no-renames --name-only HEAD^1 HEAD)
-          else
-            printf '%s\n' 'Merge ref does not pair the base with the PR head; selecting every proof' >&2
-            changed=.github/workflows/xfs-qualification.yml
+            flags=$(git diff -z --no-ext-diff --no-renames --name-only HEAD^1 HEAD |
+              node ci/xfs-qualification-scope.mjs) || flags=
           fi
-          pick() {
-            if grep -Eq "$2" <<< "$changed"; then echo "$1=true"; else echo "$1=false"; fi
-          }
-          { pick xfs_fixture "$xfs"; pick live_socket "$live"; } | tee -a "$GITHUB_OUTPUT"
+          valid=$'^xfs_fixture=(true|false)\nlive_socket=(true|false)$'
+          if [[ ! $flags =~ $valid ]]; then
+            printf '%s\n' 'Could not scope the merge diff; selecting every proof' >&2
+            flags=$'xfs_fixture=true\nlive_socket=true'
+          fi
+          printf '%s\n' "$flags" | tee -a "$GITHUB_OUTPUT"
 
   fixture:
     needs: scope

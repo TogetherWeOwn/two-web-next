@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { parse } from "yaml";
 
@@ -56,41 +56,62 @@ test("the scope job selects the mount and socket proofs from the merge diff and 
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
   };
+  const write = (file, text) => {
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    writeFileSync(join(repo, file), text);
+  };
   git("init", "-q", "-b", "main");
-  writeFileSync(join(repo, "README.md"), "base\n");
+  write(
+    "ci/xfs-qualification-scope.mjs",
+    readFileSync(new URL("./xfs-qualification-scope.mjs", import.meta.url)),
+  );
+  write("src/kit-worker-facade.ts", 'import { protect } from "./kit-worker-response";\n');
+  write("src/kit-worker-response.ts", "export const protect = 1;\n");
+  write("src/http/unrelated.ts", "export {};\n");
   git("add", ".");
   git("commit", "-qm", "base");
-  for (const [files, expected] of [
-    [["docs/kit-route-map.md"], "xfs_fixture=false\nlive_socket=false"],
-    [["web/src/routes/admin/+page.svelte"], "xfs_fixture=false\nlive_socket=false"],
-    [["src/live/sockets.ts"], "xfs_fixture=false\nlive_socket=true"],
-    [["web/scripts/kit-lock.mjs"], "xfs_fixture=true\nlive_socket=true"],
-    [["ci/xfs-qualification-fixture.sh"], "xfs_fixture=true\nlive_socket=true"],
-    [[".github/workflows/xfs-qualification.yml"], "xfs_fixture=true\nlive_socket=true"],
+  const failingNode = mkdtempSync(join(tmpdir(), "xfs-qualification-node-"));
+  t.after(() => rmSync(failingNode, { recursive: true, force: true }));
+  writeFileSync(join(failingNode, "node"), "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+  const every = "xfs_fixture=true\nlive_socket=true";
+  for (const [file, expected] of [
+    ["docs/kit-route-map.md", "xfs_fixture=false\nlive_socket=false"],
+    ["web/src/routes/admin/+page.svelte", "xfs_fixture=false\nlive_socket=false"],
+    ["src/http/unrelated.ts", "xfs_fixture=false\nlive_socket=false"],
+    ["src/live/sockets.ts", "xfs_fixture=false\nlive_socket=true"],
+    ["src/live/new\nline.ts", "xfs_fixture=false\nlive_socket=true"],
+    ["src/kit-worker-facade.ts", "xfs_fixture=false\nlive_socket=true"],
+    ["src/kit-worker-response.ts", "xfs_fixture=false\nlive_socket=true"],
+    ["web/scripts/kit-lock.mjs", every],
+    ["ci/xfs-qualification-scope.mjs", every],
+    [".github/workflows/xfs-qualification.yml", every],
   ]) {
     git("checkout", "-q", "-B", "head", "main");
-    for (const file of files) {
-      mkdirSync(join(repo, file, ".."), { recursive: true });
-      writeFileSync(join(repo, file), `${files.join()}\n`);
-    }
+    const path = join(repo, file);
+    write(file, `${existsSync(path) ? readFileSync(path, "utf8") : ""}// ${file}\n`);
     git("add", ".");
     git("commit", "-qm", "head");
     const head = git("rev-parse", "HEAD");
     git("checkout", "-q", "--detach", "main");
     git("merge", "-q", "--no-ff", "-m", "merge", head);
-    for (const [headSha, want] of [
-      [head, expected],
-      ["0".repeat(40), "xfs_fixture=true\nlive_socket=true"],
+    for (const [headSha, path, want] of [
+      [head, process.env.PATH, expected],
+      ["0".repeat(40), process.env.PATH, every],
+      [head, `${failingNode}:${process.env.PATH}`, every],
     ]) {
       const output = join(repo, ".output");
       writeFileSync(output, "");
       const result = spawnSync("bash", ["--noprofile", "--norc", "-c", run], {
         cwd: repo,
         encoding: "utf8",
-        env: { PATH: process.env.PATH, HEAD_SHA: headSha, GITHUB_OUTPUT: output },
+        env: { PATH: path, HEAD_SHA: headSha, GITHUB_OUTPUT: output },
       });
       assert.equal(result.status, 0, result.stderr);
-      assert.equal(readFileSync(output, "utf8").trim(), want, `${files} with head ${headSha}`);
+      assert.equal(
+        readFileSync(output, "utf8").trim(),
+        want,
+        `${JSON.stringify(file)} ${headSha} ${path === process.env.PATH ? "" : "failing node"}`,
+      );
     }
     git("checkout", "-q", "main");
     git("branch", "-qD", "head");
