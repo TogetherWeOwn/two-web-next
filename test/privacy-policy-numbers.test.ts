@@ -194,7 +194,7 @@ const V12_RETENTION = [
   ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
 ] as const;
 
-// Retention and timing commitments owned by the bot or service providers.
+// Retention and timing commitments from the bot, service providers, or privacy law.
 const OUT_OF_SCOPE = [
   {
     anchor: "Your event RSVPs",
@@ -245,6 +245,16 @@ const OUT_OF_SCOPE = [
     anchor: "You also have direct self-service opt-out",
     claim: "72 hours",
     reason: "bot-owned, DELETION_SLA_HOURS in two-bot-cutover::retention",
+  },
+  {
+    anchor: "Depending on where you live",
+    claim: "one month",
+    reason: "statutory deadline for EU and UK privacy requests",
+  },
+  {
+    anchor: "Depending on where you live",
+    claim: "45 days",
+    reason: "statutory deadline for US state privacy requests",
   },
   {
     anchor: "Version 8 names togetherweown.com",

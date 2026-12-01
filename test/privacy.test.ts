@@ -56,6 +56,7 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain("<h2>What we store</h2>");
     expect(html).toContain("<strong>Your Discord identity</strong>");
+    expect(html).toContain("is operated by TWO Gaming LLC, a Texas limited liability company");
     expect(html).toContain("<code>/cdn-cgi/rum</code>");
     expect(html).toContain(
       "If your browser sends a Global Privacy Control signal, we do not add this script.",

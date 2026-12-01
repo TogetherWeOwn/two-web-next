@@ -127,6 +127,7 @@ describe("md builders (pure, DB-free)", () => {
   it("privacy serves the policy source with its version, never member data", () => {
     const body = mdPrivacy(APP_URL);
     expect(body).toContain("\nVersion 12\n");
+    expect(body).toContain('writing to TWO Gaming LLC at the address under "Who we are"');
     expect(body).toContain("We never ask Discord for your email address");
     expect(body).toContain(`${APP_URL}/privacy`);
     for (const leak of ["@example.com", "user_id", "discord_event_id", "web_session"])
