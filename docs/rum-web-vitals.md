@@ -19,7 +19,7 @@ Owner decision (2026-12-01): we cannot improve what we do not measure, so the
 Cloudflare Web Analytics beacon runs on every page of `togetherweown.com`,
 member and admin pages included, with all of its features on. Disable a
 Cloudflare feature only when it has a cost that no use case justifies. Privacy
-policy v11 ("Cookies and tracking") covers this beacon.
+policy v12 covers this beacon.
 
 - **Zaraz stays off.** The zone Configuration Rule that disables Zaraz on the
   apex (legacy GA4, Google Ads and Meta tags) remains until an owner-approved
@@ -29,23 +29,30 @@ policy v11 ("Cookies and tracking") covers this beacon.
   appear in a URL path or query of an HTML page. One-time OAuth and OpenID
   values (`code`, `state`, `openid.*`) arrive only on the Discord and Steam
   callbacks (`/auth/discord/callback`, `/join/callback`, `/auth/steam/callback`),
-  which answer with redirects, not HTML. A new route that puts a credential in a URL must
-  strip it with a redirect before rendering a page.
-- **No host-wide or path-wide `disable_rum` rule.** The only exception is a
-  region rule (EU or GB), added only if Privacy & Legal rules that region
-  suppression is legally required.
+  which answer with redirects, not HTML. A new route that puts a credential in
+  a URL must strip it with a redirect before rendering a page.
+- **No secrets or message content in any beacon or log.** This covers
+  secrets, tokens, invite keys and message content, in the beacon and in every
+  log we configure.
+- **Global Privacy Control is honoured.** One zone Configuration Rule disables
+  RUM when the request header `Sec-GPC` equals `1`
+  (`any(http.request.headers["sec-gpc"][*] eq "1")` → `disable_rum`). Apart
+  from that rule there is no host-wide or path-wide `disable_rum` rule.
 
-**Enable** (production configuration change, release gate): save the
-Configuration Rules entrypoint, then delete the rule "Temporary production RUM
-privacy containment" (`(http.host eq "togetherweown.com")` → `disable_rum`).
+**Enable** (production configuration change, release gate). Privacy policy
+v12 must be live first: `/privacy` shows Version 12. Save the Configuration
+Rules entrypoint, add the GPC rule, then delete the rule "Temporary production
+RUM privacy containment" (`(http.host eq "togetherweown.com")` → `disable_rum`).
 Leave the apex Zaraz rule and the staging rule (`next.togetherweown.com` →
 RUM and Zaraz off) unchanged. Then, in a real browser on `/`, `/join`, an
 event page and a callback failure, confirm the beacon loads, reports to
-same-origin `/cdn-cgi/rum`, and carries no credential from the URL.
+same-origin `/cdn-cgi/rum`, and carries no credential from the URL. Also
+confirm that a request with `Sec-GPC: 1` gets no beacon.
 
-**Rollback:** recreate the rule with the same expression and action, then
-confirm fresh HTML has no beacon. Tabs opened before rollback keep their beacon
-until closed.
+**Rollback:** recreate the containment rule with the same expression and
+action, then confirm fresh HTML has no beacon. The GPC rule's rollback is to
+delete it, which also needs a policy text change. Tabs opened before rollback
+keep their beacon until closed.
 
 ## Two independent verdicts
 
