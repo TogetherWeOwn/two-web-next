@@ -8,6 +8,7 @@ import { events, rsvps } from "../../src/db/admin-schema";
 import { adminSchema, schema, type Db } from "../../src/db/index";
 import { joinAttempts, profiles, users } from "../../src/db/schema";
 import { clearAuditRows } from "./audit-rows";
+import { ciVitestPostgresHost } from "./ci-vitest-postgres";
 
 export function testDatabaseUrl(raw: string, runner = process.env): URL {
   const refuse = () => {
@@ -46,7 +47,7 @@ export function testDatabaseUrl(raw: string, runner = process.env): URL {
   const ciService =
     runner.GITHUB_ACTIONS === "true" &&
     runner.CI === "true" &&
-    url.hostname === "localhost" &&
+    (url.hostname === "localhost" || url.hostname === ciVitestPostgresHost(runner)) &&
     url.username === "postgres" &&
     url.password === "ci" &&
     url.pathname === "/postgres";

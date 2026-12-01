@@ -10,7 +10,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf
 
 test("disposable migration workflows prepare the role before migrations", () => {
   for (const [path, expected] of [
-    [".github/workflows/ci.yml", 3],
+    [".github/workflows/ci.yml", 1],
     [".github/workflows/e2e.yml", 1],
     [".github/workflows/kit-edit-regression-proof.yml", 1],
     [".github/workflows/discovery-title-evidence.yml", 1],
@@ -39,6 +39,17 @@ test("disposable migration workflows prepare the role before migrations", () => 
     }
   }
   const workflow = read(".github/workflows/ci.yml");
+  const { jobs } = parse(workflow);
+  for (const id of ["coverage-shard", "node22-shard"]) {
+    const steps = jobs[id].steps;
+    const prepare = steps.findIndex((step) => step.run === "bash ci/vitest-postgres.sh prepare");
+    const suite = steps.findIndex((step) => step.run?.includes('--shard="$SHARD/$SHARDS"'));
+    assert.ok(prepare >= 0 && prepare < suite, id);
+  }
+  assert.match(
+    read("ci/vitest-postgres.sh"),
+    /for host in 127\.0\.0\.2 127\.0\.0\.3; do\s+PGPASSWORD=ci psql[^\n]+\\\s+-f ci\/disposable-runtime-role\.sql -f ci\/disposable-runtime-role\.sql\s+DATABASE_URL="postgres:\/\/postgres:ci@\$host:5432\/postgres" npm run db:migrate/,
+  );
   assert.match(workflow, /catalog-postgres:\n\s+image: postgres:17/);
   assert.match(
     workflow,

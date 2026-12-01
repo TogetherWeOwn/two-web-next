@@ -69,4 +69,25 @@ describe("global test-database guard matrix", () => {
     expect(testDatabaseUrl(raw, { CI: "true", GITHUB_ACTIONS: "true" }).hostname).toBe("localhost");
     expect(() => testDatabaseUrl(raw, {})).toThrow("refusing before connecting");
   });
+
+  it.each([
+    ["1", "127.0.0.2", "127.0.0.3"],
+    ["2", "127.0.0.3", "127.0.0.2"],
+  ])("allows worker %s to use its own isolated CI Postgres endpoint", (slot, own, other) => {
+    const runner = {
+      CI: "true",
+      GITHUB_ACTIONS: "true",
+      CI_VITEST_POSTGRES_WORKERS: "2",
+      VITEST_POOL_ID: slot,
+    };
+    const url = (host: string) => `postgres://postgres:ci@${host}:5432/postgres`;
+    expect(testDatabaseUrl(url(own), runner).hostname).toBe(own);
+    expect(() => testDatabaseUrl(url(other), runner)).toThrow("refusing before connecting");
+    expect(() =>
+      testDatabaseUrl(url(own), { ...runner, CI_VITEST_POSTGRES_WORKERS: undefined }),
+    ).toThrow("refusing before connecting");
+    expect(() => testDatabaseUrl(url(own), { ...runner, GITHUB_ACTIONS: undefined })).toThrow(
+      "refusing before connecting",
+    );
+  });
 });
