@@ -182,12 +182,7 @@ export function bufferedMemberJson(
   return c.res;
 }
 
-export type ReadDeclaration = Omit<AccessDecl, "subjects"> & {
-  viewer: string | null;
-  // Some moderator-only configuration reads require an access receipt even
-  // though the classified query has no member subjects.
-  auditWithoutSubjects?: true;
-};
+export type ReadDeclaration = Omit<AccessDecl, "subjects"> & { viewer: string | null };
 export type MemberRead = Omit<ReadDeclaration, "viewer">;
 export type MemberReadMeta = { method: string; route: string; requestId?: string };
 

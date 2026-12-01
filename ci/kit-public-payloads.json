@@ -274,6 +274,16 @@
       "reads": "exact moderator form actions admitted by the hook before controller dispatch"
     },
     {
+      "route": "GET /admin/affiliate-programs",
+      "binding": "web/src/routes/admin/affiliate-programs/+server.ts",
+      "reads": "bounded affiliate settings after moderator admission and access audit"
+    },
+    {
+      "route": "PATCH /admin/affiliate-programs/:store",
+      "binding": "web/src/routes/admin/affiliate-programs/[store]/+server.ts",
+      "reads": "moderator session and locked store row for an audited change"
+    },
+    {
       "route": "POST /admin/events/:key/rsvp-pause",
       "binding": "web/src/routes/admin/events/[key]/rsvp-pause/+server.ts",
       "reads": "moderator session and locked event row before pausing RSVPs"
