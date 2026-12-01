@@ -166,13 +166,16 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
   try {
     const moderator = await session(sql, moderatorId, true);
     const member = await session(sql, memberId, false);
-    const [{ id: kitId }, { id: fallbackId }, { id: honoId }] = await sql`
+    const expired = await session(sql, moderatorId, true, undefined, -1);
+    const [{ id: kitId }, { id: fallbackId }, { id: honoId }, { id: kitDirectId }] = await sql`
       insert into featured_contents (title, is_published, created_by, updated_at)
       values (${title + " Kit"}, true, ${moderatorId}, '2020-01-01'),
              (${title + " fallback"}, true, ${moderatorId}, '2020-01-01'),
-             (${title + " Hono"}, true, ${moderatorId}, '2020-01-01') returning id
+             (${title + " Hono"}, true, ${moderatorId}, '2020-01-01'),
+             (${title + " Direct Kit"}, true, ${moderatorId}, '2020-01-01') returning id
     `;
     const listPath = "/admin/featured";
+    const recovery = "/auth/recover?next=%2Fadmin%2Ffeatured";
     const action = (id) => `${listPath}/${id}/unpublish`;
     const list = await visit(kit, `${listPath}?q=${encodeURIComponent(title)}`, 200, {
       headers: { ...html, cookie: moderator },
@@ -184,6 +187,11 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
       method: "POST",
       headers: { ...html, cookie, "cf-connecting-ip": ip, "x-forwarded-for": ip },
       body: new URLSearchParams(),
+    };
+    const json = {
+      ...form,
+      headers: { ...form.headers, "content-type": "application/json" },
+      body: "{}",
     };
 
     async function snapshot(id) {
@@ -204,19 +212,24 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
     }
 
     const homepage = () => visit(kit, "/", 200, { headers: html });
-    const warm = await homepage();
-    assert.ok(warm.text.includes(title + " Kit"), "the homepage caches the published Kit slot");
-    assert.ok(warm.text.includes(title + " fallback"));
-    // Change a second slot through SQL so only a cache refresh reveals its new body.
     const witness = `Refreshed homepage fixture ${moderatorId}`;
-    await sql`update featured_contents set body = ${witness} where id = ${fallbackId}`;
 
-    for (const [target, id] of [
+    // Run the extra direct withdrawal before the native case warms the Kit cache.
+    for (const [target, id, direct] of [
+      [kit, kitDirectId, true],
       [kit, kitId],
       [off, fallbackId],
       [hono, honoId],
     ]) {
       const owned = target === kit;
+      const checkCache = id === kitId;
+      if (checkCache) {
+        const warm = await homepage();
+        assert.ok(warm.text.includes(title + " Kit"), "the homepage caches the published Kit slot");
+        assert.ok(warm.text.includes(title + " fallback"));
+        // Change a second slot through SQL so only a cache refresh reveals its new body.
+        await sql`update featured_contents set body = ${witness} where id = ${fallbackId}`;
+      }
       const path = action(id);
       const before = await snapshot(id);
       assert.equal(before.row.is_published, true);
@@ -233,8 +246,28 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
         owned,
         headers: { ...html, referer: `${target.origin}${listPath}` },
       });
-      assert.equal(guest.headers.get("location"), "/auth/recover?next=%2Fadmin%2Ffeatured");
+      assert.equal(guest.headers.get("location"), recovery);
       assert.equal(guest.headers.getSetCookie().length, 1);
+      const expiredForm = await visit(target, path, 303, {
+        ...form,
+        owned,
+        headers: { ...form.headers, cookie: expired, referer: `${target.origin}${listPath}` },
+      });
+      assert.equal(expiredForm.headers.get("location"), recovery);
+      assert.equal(expiredForm.headers.getSetCookie().length, 1);
+      assert.match(expiredForm.headers.getSetCookie()[0], /^__Host-two_expired_write=/);
+      const expiredJson = await visit(target, path + directActionQuery, 401, {
+        ...json,
+        owned,
+        headers: { ...json.headers, cookie: expired, referer: `${target.origin}${listPath}` },
+      });
+      assert.deepEqual(JSON.parse(expiredJson.text), {
+        error: "unauthenticated",
+        recovery,
+        request_id: expiredJson.headers.get("x-request-id"),
+      });
+      assert.equal(expiredJson.headers.get("location"), null);
+      assert.equal(expiredJson.headers.getSetCookie().length, 0);
       const wrongMethod = await visit(target, path, 404, {
         method: "PUT",
         owned: false,
@@ -259,7 +292,7 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
         assert.match(invalid.text, /Featured content not found/);
       }
 
-      if (owned) {
+      if (checkCache) {
         await sql.begin(async (tx) => {
           await tx`select id from featured_contents where id = ${id} for update`;
           const busy = await visit(target, path, 503, { ...form, owned });
@@ -277,14 +310,16 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
       );
 
       const hitsBeforeSave = await throttleHits();
-      const saved = await visit(target, path, 303, {
-        ...form,
+      const submission = direct
+        ? json
+        : { ...form, body: new URLSearchParams({ pad: "x".repeat(4092) }) };
+      const saved = await visit(target, direct ? path + directActionQuery : path, 303, {
+        ...submission,
         owned,
-        body: new URLSearchParams({ pad: "x".repeat(4092) }),
       });
       assert.equal(saved.headers.get("location"), listPath);
       assert.equal(saved.headers.getSetCookie().length, 0);
-      assert.equal(await throttleHits(), hitsBeforeSave + 1, "an accepted form spends throttle");
+      assert.equal(await throttleHits(), hitsBeforeSave + 1, "an accepted POST spends throttle");
       const after = await snapshot(id);
       assert.equal(after.row.title, before.row.title);
       assert.equal(after.row.is_published, false);
@@ -299,17 +334,12 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
           },
         ],
       );
-      if (owned) {
+      if (checkCache) {
         const refreshed = await homepage();
         assert.ok(!refreshed.text.includes(before.row.title), "commit retires the cached slot");
         assert.ok(refreshed.text.includes(witness), "the cache refresh reads the other slot");
       }
-      const repeated = await visit(target, path, 303, {
-        ...form,
-        owned,
-        headers: { ...form.headers, "content-type": "application/json" },
-        body: "{}",
-      });
+      const repeated = await visit(target, path, 303, { ...(direct ? form : json), owned });
       assert.equal(repeated.headers.get("location"), listPath);
       assert.deepEqual(
         await snapshot(id),
@@ -347,7 +377,7 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
     }
   }
   console.log(
-    "PASS installed Worker featured unpublish form and direct submissions, cap, bounded write, audit, cache retirement, replay, and Hono fallback",
+    "PASS installed Worker featured unpublish native and direct withdrawals, recovery, cap, bounded write, audit, cache retirement, replay, and Hono fallback",
   );
 }
 

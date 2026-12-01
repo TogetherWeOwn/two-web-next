@@ -1353,8 +1353,9 @@ async function dispatchKitAdminRequest(
     });
     return finish(await deps.resolve(event));
   }
+  const featuredAction = kitFeaturedAction(formPath);
   const submit = () => {
-    if (kitFeaturedAction(formPath)) {
+    if (featuredAction) {
       return fetchKitFeaturedAction(request, env, admission.actor, requestId);
     }
     return fetchKitEventForm(request, env, admission.actor, requestId);
@@ -1362,6 +1363,10 @@ async function dispatchKitAdminRequest(
   if (isKitAdminRsvpForm(formPath)) {
     // Both native and direct POSTs use the dedicated Kit endpoints.
     Object.assign(event.locals as object, { runAdminRsvpForm: submit });
+    return finish(await deps.resolve(event));
+  }
+  if (featuredAction?.action === "unpublish") {
+    Object.assign(event.locals as object, { runAdminFeaturedUnpublish: submit });
     return finish(await deps.resolve(event));
   }
   if (legacyCreate || !usesKitDefaultAction(request)) return finish(await submit());

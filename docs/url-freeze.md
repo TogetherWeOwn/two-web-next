@@ -57,14 +57,17 @@ applies to the HTML adapter as to all cookie-authenticated mutations.
 
 `POST /admin/featured/:id/unpublish` is the moderator-only native form action
 for withdrawing one featured slot without resubmitting its other saved fields.
-The shared same-origin guard still applies. The action body cap precedes the
+Kit serves native forms and direct POSTs at the dedicated endpoint when
+Admin ownership admits the route. Hono serves it otherwise. The shared
+same-origin guard still applies. The action body cap precedes the
 shared admin-write throttle; non-canonical or unknown IDs return 404. Success
 returns 303 to `/admin/featured`, including an already-unpublished no-op. Only a
 changed withdrawal writes the dirty publication audit and retires the guest
 homepage cache after commit. The full edit and delete routes are unchanged.
 Endpoint and cache/row-state proofs live in
 `test/admin-featured-unpublish-acceptance.test.ts` and
-`test/admin-featured-unpublish-invariants.test.ts`.
+`test/admin-featured-unpublish-invariants.test.ts`. Installed Kit and Hono
+parity lives in `ci/fixtures/kit-admin-serving.mjs`.
 
 ## Redirect map
 
