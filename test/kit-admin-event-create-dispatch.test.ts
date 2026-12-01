@@ -225,6 +225,12 @@ describe("Kit admin event submissions", () => {
       cap: BODY_LIMIT_BYTES.action,
     },
     {
+      path: `${path}/seed-calendar-01/duplicate`,
+      id: "/admin/[...action]",
+      native: true,
+      cap: BODY_LIMIT_BYTES.action,
+    },
+    {
       path: `${path}/create`,
       id: "/admin/events/create",
       native: false,
