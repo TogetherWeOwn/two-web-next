@@ -296,13 +296,6 @@ describe("guest homepage featured images (speed-beacon boundary)", () => {
     "/media/123456789012345678/photo.webp",
     "/icons/icon-192.png",
   ];
-  const session = (member: boolean) => ({
-    userId: "1",
-    username: "viewer",
-    avatar: null,
-    member,
-    moderator: false,
-  });
   const homeFor = async (imageUrl: string, member?: boolean) => {
     fixture(null, imageUrl);
     const url = new URL(baseEnv.APP_URL);
@@ -314,7 +307,7 @@ describe("guest homepage featured images (speed-beacon boundary)", () => {
       setHeaders() {},
     });
     const html = kit.renderHome(
-      member === undefined ? data : { ...data, session: session(member) },
+      member === undefined ? data : { ...data, session: { userId: "1", member } },
     );
     const cards = html.match(
       /<article\b[^>]*data-testid="featured-item"[^>]*>[\s\S]*?<\/article>/g,
@@ -324,20 +317,18 @@ describe("guest homepage featured images (speed-beacon boundary)", () => {
     return { card: cards![0]! };
   };
 
-  it.each(images)("a guest sees the card without any image for %s", async (imageUrl) => {
-    const { card } = await homeFor(imageUrl);
-    expect(card).not.toMatch(/<img\b/);
-    expect(card).not.toContain(imageUrl);
+  it.each(images)("a guest or signed-in nonmember gets no image for %s", async (imageUrl) => {
+    for (const member of [undefined, false]) {
+      const { card } = await homeFor(imageUrl, member);
+      expect(card).not.toMatch(/<img\b/);
+      expect(card).not.toContain(imageUrl);
+    }
   });
 
   it.each(images)("the Hono guest homepage shows no image for %s", async (imageUrl) => {
     const html = await (await app.request("/", {}, fixture(null, imageUrl).env)).text();
     expect(html).toContain('data-testid="featured-item"');
     expect(html).not.toContain('class="featured-image"');
-  });
-
-  it.each(images)("a signed-in nonmember sees no featured image for %s", async (imageUrl) => {
-    expect((await homeFor(imageUrl, false)).card).not.toMatch(/<img\b/);
   });
 
   it("a member keeps the approved featured image", async () => {
