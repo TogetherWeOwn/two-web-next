@@ -182,7 +182,12 @@ export function bufferedMemberJson(
   return c.res;
 }
 
-export type ReadDeclaration = Omit<AccessDecl, "subjects"> & { viewer: string | null };
+export type ReadDeclaration = Omit<AccessDecl, "subjects"> & {
+  viewer: string | null;
+  // Some moderator-only configuration reads require an access receipt even
+  // though the classified query has no member subjects.
+  auditWithoutSubjects?: true;
+};
 export type MemberRead = Omit<ReadDeclaration, "viewer">;
 export type MemberReadMeta = { method: string; route: string; requestId?: string };
 
@@ -202,7 +207,7 @@ type Release = { released: true } | { released: false; outage: boolean };
 
 // The one audit decision both renderers share. A read is released only when
 // every query was permitted and classified, nothing is still pending, the
-// declaration names a valid viewer, and the audit row (if any subject) was written.
+// declaration names a valid viewer, and any required audit row was written.
 async function releaseAfterAudit(
   capture: Capture,
   declared: ReadDeclaration | undefined,
@@ -213,12 +218,14 @@ async function releaseAfterAudit(
   // null is deliberate; missing/invalid viewers never authorize member data.
   if (
     !declared ||
-    (declared.viewer === null ? capture.subjects.size > 0 : !/^\d{10,25}$/.test(declared.viewer))
+    (declared.viewer === null
+      ? capture.subjects.size > 0 || declared.auditWithoutSubjects
+      : !/^\d{10,25}$/.test(declared.viewer))
   )
     capture.failed = true;
   if (capture.failed || capture.pending !== 0) return { released: false, outage: false };
   const subjects = [...capture.subjects].filter((key) => key !== declared!.viewer).sort();
-  if (subjects.length === 0) return { released: true };
+  if (subjects.length === 0 && !declared!.auditWithoutSubjects) return { released: true };
   try {
     // Bounded wait: a never-settling audit refuses with the sanitized
     // 503/private-no-store outage response. The sink runs exactly once; a late
@@ -236,6 +243,7 @@ async function releaseAfterAudit(
           action: declared!.action,
           route: declared!.route,
           subjectUserIds: subjects,
+          ...(declared!.auditWithoutSubjects && { auditWithoutSubjects: true }),
         }),
       ),
     );

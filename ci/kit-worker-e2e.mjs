@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isLoopbackHostname } from "../lib/loopback-hosts.mjs";
 import { STAGING_STATIC_DOCUMENT_READY } from "../src/kit-staging-static.ts";
+import { assertKitAdminAffiliatePrograms } from "./fixtures/kit-admin-affiliate-programs.mjs";
 import { prepareAdminDuplicateProbe } from "./fixtures/kit-admin-duplicate.mjs";
 import { assertAdminEventRosterParity } from "./fixtures/kit-admin-event-roster.mjs";
 import {
@@ -1113,6 +1114,12 @@ export default {
         await listen(instance.child, instance.origin, () => instance.log);
         return { name: instance.name, origin: instance.origin };
       },
+    });
+    await assertKitAdminAffiliatePrograms({
+      kit: bookmarks,
+      fallback: kitWithSession,
+      hono: honoWithSession,
+      databaseUrl,
     });
     await runAdminRsvpControls();
 

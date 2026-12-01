@@ -4,6 +4,7 @@
 // untouched.
 
 import { sql } from "drizzle-orm";
+import type { AccessEntry } from "../access-log";
 import type { Db } from "../db/index";
 import { memberDataAccessLogs } from "../db/admin-schema";
 
@@ -18,9 +19,9 @@ export const ACCESS_LOG_DB_TIMEOUT_MS = 2000;
 
 /**
  * Access-log recorder (M5, ports AccessRecorder::flush). One row per request
- * that read member data — never per record. The viewer is excluded from the
- * subjects; an empty subject set writes no row; the write throws when the log
- * is down so the middleware can fail closed (503 under enforce).
+ * that read member data, or one explicitly requested configuration receipt.
+ * The viewer is excluded from the subjects. Empty subject sets otherwise write
+ * no row. A failed write propagates so the boundary can refuse the response.
  *
  * Cancellation note: the INSERT runs in a transaction with transaction-scoped
  * lock_timeout/statement_timeout, so Postgres cancels a blocked INSERT
@@ -32,19 +33,9 @@ export const ACCESS_LOG_DB_TIMEOUT_MS = 2000;
  * finish cannot replay the write; it only means the row may exist even though
  * the read was refused.
  */
-export async function recordAccess(
-  db: Db,
-  opts: {
-    viewerDiscordId: string;
-    viewerUserId: string | null;
-    resource: string;
-    action: string;
-    subjectUserIds: string[];
-    route: string | null;
-  },
-): Promise<boolean> {
+export async function recordAccess(db: Db, opts: AccessEntry): Promise<boolean> {
   const subjects = [...new Set(opts.subjectUserIds.filter((s) => s !== opts.viewerUserId))].sort();
-  if (subjects.length === 0) return false;
+  if (subjects.length === 0 && !opts.auditWithoutSubjects) return false;
   // Transaction-scoped guard: cancel lock waits/slow statements in Postgres,
   // not just the HTTP wait, and never alter pooled session settings. Drizzle
   // nests via savepoints, so calling with an outer test transaction is safe.

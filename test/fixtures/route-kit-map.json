@@ -262,11 +262,7 @@
       "auth": "moderator",
       "kind": "endpoint",
       "scope": "api",
-      "target": {
-        "state": "unresolved",
-        "decisionSource": "moderator JSON read and access-audit parity",
-        "alternatives": ["Kit endpoint at the existing URL"]
-      },
+      "target": "web/src/routes/admin/affiliate-programs/+server.ts",
       "slice": "API-5",
       "family": "admin",
       "hono405": false,
@@ -1301,11 +1297,7 @@
       "auth": "moderator",
       "kind": "endpoint",
       "scope": "api",
-      "target": {
-        "state": "unresolved",
-        "decisionSource": "moderator JSON write and transactional audit parity",
-        "alternatives": ["Kit endpoint at the existing URL"]
-      },
+      "target": "web/src/routes/admin/affiliate-programs/[store]/+server.ts",
       "slice": "API-5",
       "family": "admin",
       "hono405": false,

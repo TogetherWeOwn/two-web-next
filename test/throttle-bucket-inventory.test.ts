@@ -328,6 +328,7 @@ describe("throttle bucket inventory", () => {
     expect(found.get("admin-write")).toEqual([
       "src/admin/event-form.tsx",
       "src/admin/featured-actions.ts",
+      "src/admin/kit-affiliate-programs.ts",
       "src/admin/kit-queue-redispatch.ts",
       "src/admin/kit-reconciliation-write.ts",
     ]);

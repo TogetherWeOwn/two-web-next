@@ -50,7 +50,7 @@ import {
 import { refreshSessionRoles, roleRecheckConfigFor } from "../session-role-refresh";
 import { dbFor } from "./db";
 import { recordAccess } from "./store";
-import { memberReadBoundary } from "../member-reads";
+import { memberReadBoundary, type MemberRead } from "../member-reads";
 import { SESSION_COOKIE } from "../session-cookie";
 
 export type Actor = { id: string; username: string };
@@ -87,11 +87,7 @@ export function memoryStoreForTests(): SessionStore {
  * Observed keyed queries supply the subjects; unclassified reads/responses are
  * refused. Writes audit their changes (M7) in the store instead.
  */
-export type AccessDecl = {
-  resource: string;
-  action: "view" | "list";
-  route: string;
-};
+export type AccessDecl = MemberRead;
 
 /**
  * Optional overrides (tests only — production resolves through the seams):

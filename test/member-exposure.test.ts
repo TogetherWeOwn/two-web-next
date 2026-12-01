@@ -316,7 +316,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const audit = await db.select().from(memberDataAccessLogs);
         if (role !== "moderator") expect(audit).toHaveLength(0);
         else
-          expect(audit.some((row) => row.route === "admin.affiliate-programs.index")).toBe(false);
+          expect(audit.filter((row) => row.route === "admin.affiliate-programs.index")).toEqual([
+            expect.objectContaining({
+              viewerDiscordId: MODERATOR.userId,
+              subjectUserIds: [],
+              subjectCount: 0,
+            }),
+          ]);
       },
     );
 

@@ -19,9 +19,10 @@ export type AccessEntry = {
   action: string;
   subjectUserIds: string[];
   route: string | null;
+  auditWithoutSubjects?: true;
 };
 
-/** Returns true when a row was written (the viewer is never their own subject). */
+/** Returns true when a row was written. The viewer is never their own subject. */
 export type AccessSink = (entry: AccessEntry) => Promise<boolean>;
 
 /**

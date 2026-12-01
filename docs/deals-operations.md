@@ -49,8 +49,13 @@ same-origin JSON `PATCH /admin/affiliate-programs/<store-key>` after migration
 `1044` has been applied. Pass any of
 `enabled`, `affiliate_tag` and `utm_template`. Use `null` to clear a tag or
 template. Templates accept the five standard `utm_` keys with literal values.
+The list is private JSON in store-key order, limited to 20 programs. The
+response is released after the moderator's access receipt is recorded. The
+receipt has no member subjects or affiliate values.
 Each changed setting is written in the same transaction as its audit entry.
 The audit records whether an affiliate tag was present and omits its value.
+Replaying the saved settings returns the existing program without a new
+activity entry.
 
 Humble's Impact links use the tag as `subId1` and pass UTM values to the verified
 merchant landing page. Steam links go directly to the storefront. Before
