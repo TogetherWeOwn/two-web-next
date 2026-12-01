@@ -25,29 +25,35 @@ The origin CSP cannot gate it, because Cloudflare tags the injected script with
 a nonce it adds to the response CSP (observed 2026-11-04 below).
 
 The zone Configuration Rule "Temporary production RUM privacy containment" sets
-`disable_rum` for every request except a guest GET of an exact public page,
-with no query string, arriving from outside the site or from another such page.
-Configuration Rules win over Web Analytics rules. The staging and Zaraz-off
-rules stay unchanged.
+`disable_rum` for every request except a GET of an exact public page with no
+query string, carrying no app cookie (`__Host-two_*`), and either unreferred,
+referred from another site, or referred from another such page. A same-origin
+navigation that withholds its `Referer` is excluded; a request with neither
+`Referer` nor `Sec-Fetch-Site` counts as a direct visit. Configuration
+Rules win over Web Analytics rules. The staging and Zaraz-off rules stay
+unchanged.
 
 ```text
 http.host ne "togetherweown.com" or http.request.method ne "GET"
-or http.cookie contains "__Host-two_session=" or http.cookie contains "__Host-two_session_status="
-or http.request.uri.query ne ""
-or not (raw.http.request.uri.path in {"/" "/about" "/faq" "/rules" "/join" "/events"})
-or (http.referer wildcard "http*://togetherweown.com/*" and not (http.referer in {
-  "https://togetherweown.com/" "https://togetherweown.com/about" "https://togetherweown.com/faq"
-  "https://togetherweown.com/rules" "https://togetherweown.com/join" "https://togetherweown.com/events"}))
+or http.cookie contains "__Host-two_" or http.request.uri.query ne ""
+or not (raw.http.request.uri.path in {"/" "/about" "/faq" "/rules" "/join"})
+or (http.referer eq "" and any(http.request.headers["sec-fetch-site"][*] eq "same-origin"))
+or ((lower(http.referer) contains "togetherweown.com" or lower(http.referer) contains "two.gg")
+  and not (http.referer in {"https://togetherweown.com/" "https://togetherweown.com/about"
+  "https://togetherweown.com/faq" "https://togetherweown.com/rules" "https://togetherweown.com/join"}))
 ```
 
-Event pages stay off until the event route has a guest-only, published-only
-response gate. **Verify** with a browser User-Agent and `Accept: text/html`,
-because default curl gets no beacon: `/` carries one beacon tag with
-`integrity`. `/privacy`, `/events/past?q=x`, signed-in requests and requests
-referred from `/members/x` carry none. The next nightly run reports more than 0
-samples. **Rollback:** set the expression back to
-`(http.host eq "togetherweown.com")` (its value since 2026-11-04), which stops
-the beacon at the edge without a deploy.
+`/events` and event pages stay off: the calendar writes search text into the
+URL and Discord event IDs into the DOM. **Activation hold:** the beacon reports
+with `sendBeacon`, which sends cookies, so a guest page left open while the
+visitor signs in elsewhere reports with the new session cookie to Cloudflare's
+`/cdn-cgi/rum`. Cloudflare already receives that cookie on every request, but
+RUM stays off until Privacy & Legal rules on this residual. **Verify** with a
+browser User-Agent and `Accept: text/html` (default curl gets no beacon): `/`
+carries one beacon tag with `integrity`; `/privacy`, `/events`, `/?q=x`,
+requests with any `__Host-two_` cookie and requests referred from `/members/x`
+carry none. **Rollback:** set the expression back to
+`(http.host eq "togetherweown.com")` (its value since 2026-11-04).
 
 ## Two independent verdicts
 

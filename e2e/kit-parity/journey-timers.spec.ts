@@ -82,7 +82,8 @@ test.describe("CX journey timers", () => {
         expect(response?.status()).toBe(200);
         expect(response?.headers()["x-two-renderer"]).toBe("kit");
         await page.getByRole("heading", { level: 1, name: EVENT_TITLE }).waitFor();
-        await page.locator("main time").first().waitFor();
+        // The seeded event's own start (e2e/seed.mjs), not a neighbor's date.
+        await page.locator('main time[datetime^="2099-01-01T18:00"]').first().waitFor();
         const elapsed = Math.round(performance.now() - started);
         if (run > 0) samples.push(elapsed);
       } finally {
@@ -101,7 +102,10 @@ test.describe("CX journey timers", () => {
         const started = performance.now();
         // The Sign in link a guest follows to reach their profile.
         await page.goto("/auth/discord?next=%2Fprofile", { waitUntil: "commit" });
-        await page.getByRole("heading", { level: 1, name: MEMBER_NAME, exact: true }).waitFor();
+        // Bounded, so cleanup below always has time to revoke the session.
+        await page
+          .getByRole("heading", { level: 1, name: MEMBER_NAME, exact: true })
+          .waitFor({ timeout: 15_000 });
         const elapsed = Math.round(performance.now() - started);
         expect(new URL(page.url()).pathname).toBe("/profile");
         if (run > 0) samples.push(elapsed);
@@ -109,13 +113,19 @@ test.describe("CX journey timers", () => {
         // Revoke any session even when the page failed: POST /logout directly
         // (same-origin, never following a redirect), then close in all cases.
         try {
-          if ((await context.cookies()).some((c) => c.name === "__Host-two_session")) {
+          const session = (await context.cookies()).find((c) => c.name === "__Host-two_session");
+          if (session) {
             const logout = await context.request.post("/logout", {
               headers: { origin: KIT_ORIGIN },
               maxRedirects: 0,
             });
             expect(logout.status()).toBe(303);
-            const after = await context.request.get("/auth/status", { maxRedirects: 0 });
+            // Replay the captured cookie: the revoked session must not authenticate.
+            const after = await context.request.get("/auth/status", {
+              headers: { cookie: `${session.name}=${session.value}` },
+              maxRedirects: 0,
+            });
+            expect(after.status()).toBe(200);
             expect(await after.json()).toEqual({ authenticated: false });
           }
         } finally {

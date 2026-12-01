@@ -399,6 +399,9 @@ jobs:
           npx playwright test --config playwright.kit-parity.config.ts
           e2e/kit-parity/parity.spec.ts e2e/kit-parity/auth-boundaries.spec.ts
           e2e/kit-parity/moderator-dashboard.spec.ts e2e/kit-parity/journey-timers.spec.ts
+      - name: CX journey timers ran (no quiet green)
+        if: ${{ !cancelled() }}
+        run: for name in event-link sign-in home-weight; do test -s "test-results/journey-timers-$name.json"; done
       - name: Kit parity ledger (no quiet green)
         if: ${{ !cancelled() }}
         run: node ci/check-kit-parity.mjs
