@@ -11,6 +11,11 @@
 // link out to immutable public source snapshots, and the request path performs
 // zero reads of any kind.
 //
+// Publication evidence for v11: production release v2026.1201.1 points to
+// a02518592dd112dd5111b8a3fc46e9af38138a5d. The live HTML and Markdown
+// identified Version 11, and its source blob (86a454a1b8387c7ac20442075fe09ba3ee7bb311)
+// matches the v11 selector commit below.
+//
 // Publication evidence for v9: production run 46219594027 promoted d9cd170d4
 // to 100%. Its v9 source blob (bd808c7fca3d534d1139e6fddb9693404913f5e4)
 // matches the selector commit below. The public Markdown route served Version 9.
@@ -34,7 +39,7 @@
 // first v5 selector commit below, whose public blob URL was read without
 // authentication. v1-v4 are production-unverified (tracked file, lower number,
 // staging deploy or draft announcement is not publication evidence). Version 7
-// was an unpublished draft, and v11 is current.
+// was an unpublished draft, and v12 is current.
 //
 // Maintainer note: add an entry only with fresh production-publication
 // evidence (deploy/release/SHA linkage back to a served policy body), a full
@@ -56,6 +61,13 @@ export type PublishedPolicyVersion = {
 };
 
 export const PREVIOUS_PUBLISHED_POLICIES: readonly PublishedPolicyVersion[] = [
+  {
+    id: "v11",
+    version: 11,
+    sourcePath: "content/privacy-policy-v11.md",
+    sourceCommit: "11f3150857572ffc6d6cc6c57fe957acc9881475",
+    href: "https://github.com/TogetherWeOwn/two-web-next/blob/11f3150857572ffc6d6cc6c57fe957acc9881475/content/privacy-policy-v11.md",
+  },
   {
     id: "v9",
     version: 9,

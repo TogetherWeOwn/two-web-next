@@ -43,7 +43,7 @@ const noDbEnv = {
 } as unknown as Env;
 
 describe("/privacy versioned policy page (N1)", () => {
-  it("renders v11 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
+  it("renders v12 with zero queries: 200 with the app DB down, no cookies, CSP present", async () => {
     const res = await app.request("/privacy", {}, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
@@ -52,10 +52,15 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
     expect(html).toContain('data-testid="privacy-version"');
-    expect(html).toContain('data-testid="privacy-version">Version 11');
+    expect(html).toContain('data-testid="privacy-version">Version 12');
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain("<h2>What we store</h2>");
     expect(html).toContain("<strong>Your Discord identity</strong>");
+    expect(html).toContain("<code>/cdn-cgi/rum</code>");
+    expect(html).toContain(
+      "If your browser sends a Global Privacy Control signal, we do not add this script.",
+    );
+    expect(html).toContain("browser and device details and your IP address");
     expect(html).toContain("<code>identify</code>");
     expect(html).toContain("<code>guilds.join</code>");
     expect(html).toContain("Deletion");
@@ -92,7 +97,8 @@ describe("/privacy versioned policy page (N1)", () => {
       expect(disclosure).toMatch(
         /other members.*access log records who viewed, when, and whose records were read/i,
       );
-      expect(disclosure).toMatch(/also for 90 days/i);
+      expect(disclosure).toMatch(/it is kept for 25 months/i);
+      expect(disclosure).toMatch(/records were read, for 2 years/i);
       expect(disclosure).toMatch(
         /Hot-zone boards use the anonymous board-view log without member-data access auditing/,
       );
@@ -115,7 +121,7 @@ describe("/privacy versioned policy page (N1)", () => {
     const res = await app.request("/privacy", { headers: { cookie: forged } }, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.getSetCookie()).toHaveLength(0);
-    expect(await res.text()).toContain("Version 11");
+    expect(await res.text()).toContain("Version 12");
   });
 
   it("appears in the sitemap crawl set at 0.7 (parity matrix §1)", async () => {
@@ -125,9 +131,9 @@ describe("/privacy versioned policy page (N1)", () => {
 });
 
 describe("policy versioning contract", () => {
-  it("pins version 11 to its content file and retains v1 through v10", () => {
-    expect(POLICY_VERSION).toBe(11);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v11.md");
+  it("pins version 12 to its content file and retains v1 through v11", () => {
+    expect(POLICY_VERSION).toBe(12);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v12.md");
     expect(POLICY_MARKDOWN.startsWith("## Who we are")).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v1.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v2.md"))).toBe(true);
@@ -139,6 +145,7 @@ describe("policy versioning contract", () => {
     expect(existsSync(resolve(root, "content/privacy-policy-v8.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v9.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v10.md"))).toBe(true);
+    expect(existsSync(resolve(root, "content/privacy-policy-v11.md"))).toBe(true);
   });
 
   // v1 described the legacy stack (TOG-12553). These facts are false on Next.

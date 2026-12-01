@@ -1,4 +1,4 @@
-// Ties the durations in the public privacy policy to the constants and database floors that enforce them.
+// Pins published durations to policy commitments, service limits, and enforcement constants.
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,12 +11,7 @@ import {
   STATE_TTL_SECONDS as JOIN_STATE_TTL_SECONDS,
 } from "../src/join/route";
 import { THROTTLE_COUNTER_RETENTION_MINUTES } from "../src/join/service";
-import {
-  BOARD_VIEW_LOG_RETENTION_DAYS,
-  EVENT_SEARCH_LOG_RETENTION_DAYS,
-  JOIN_ATTEMPT_RETENTION_DAYS,
-  MEMBER_ACCESS_LOG_RETENTION_DAYS,
-} from "../src/jobs/constants";
+import { MEMBER_ACCESS_LOG_RETENTION_DAYS } from "../src/jobs/constants";
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../src/oauth-journeys";
 import { MEMBER_STATS_BUDGET_MS } from "../src/profiles/stats";
 import { POLICY_FILE, POLICY_VERSION } from "../src/privacy";
@@ -105,36 +100,6 @@ type Claim = { label: string; anchor: string; phrase: string; pin: string };
 
 const CLAIMS: Claim[] = [
   {
-    label: "Join attempts",
-    anchor: "Join attempts",
-    phrase: `${JOIN_ATTEMPT_RETENTION_DAYS} days`,
-    pin: "JOIN_ATTEMPT_RETENTION_DAYS, src/jobs/constants.ts",
-  },
-  {
-    label: "Event searches",
-    anchor: "Event searches",
-    phrase: `${EVENT_SEARCH_LOG_RETENTION_DAYS} days`,
-    pin: "EVENT_SEARCH_LOG_RETENTION_DAYS, src/jobs/constants.ts",
-  },
-  {
-    label: "Leaderboard views",
-    anchor: "Leaderboard views",
-    phrase: `${BOARD_VIEW_LOG_RETENTION_DAYS} days`,
-    pin: "BOARD_VIEW_LOG_RETENTION_DAYS, src/jobs/constants.ts",
-  },
-  {
-    label: "Access log, who looked",
-    anchor: "That access log",
-    phrase: `${MEMBER_ACCESS_LOG_RETENTION_DAYS} days`,
-    pin: "MEMBER_ACCESS_LOG_RETENTION_DAYS, src/jobs/constants.ts",
-  },
-  {
-    label: "Access log, deletion",
-    anchor: "The access log (who looked",
-    phrase: `${MEMBER_ACCESS_LOG_RETENTION_DAYS} days`,
-    pin: "MEMBER_ACCESS_LOG_RETENTION_DAYS, src/jobs/constants.ts",
-  },
-  {
     label: "Rate-limit counters",
     anchor: "Rate-limit counters",
     phrase: `${spell(THROTTLE_COUNTER_RETENTION_MINUTES)} minutes`,
@@ -208,32 +173,33 @@ const CLAIMS: Claim[] = [
   },
 ];
 
+// Version 12 applies these periods to newly collected records. Prune changes
+// follow publication and still enforce the earlier periods for older records.
+const V12_RETENTION = [
+  ["Community submissions, support tickets", "2 years"],
+  ["Private support-ticket transcripts live in Discord, not", "2 years"],
+  ["- **Discord server, voice, Join-to-Create", "13 months"],
+  ["- **Discord server, voice, Join-to-Create", "2 years"],
+  ["- **Discord server, voice, Join-to-Create", "25 months"],
+  ["Join attempts", "13 months"],
+  ["Event searches", "25 months"],
+  ["Leaderboard views", "25 months"],
+  ["Leaderboard views", "2 years"],
+  ["That access log", "2 years"],
+  ["The access log (who looked", "2 years"],
+  ["we keep anti-raid join-risk signals", "3 years after the event"],
+  ["Version 12 extends Cloudflare's cookieless measurement script", "13 months"],
+  ["Version 12 extends Cloudflare's cookieless measurement script", "2 years"],
+  ["Version 12 extends Cloudflare's cookieless measurement script", "25 months"],
+  ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
+] as const;
+
 // Retention and timing commitments owned by the bot or service providers.
 const OUT_OF_SCOPE = [
   {
     anchor: "Your event RSVPs",
     claim: "15 minutes",
     reason: "bot-owned, Discord reminder scheduler in two-bot-next",
-  },
-  {
-    anchor: "Community submissions, support tickets",
-    claim: "90 days",
-    reason: "bot-owned, retention runs in Discord",
-  },
-  {
-    anchor: "- **Discord server, voice, Join-to-Create",
-    claim: "30 days",
-    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
-  },
-  {
-    anchor: "- **Discord server, voice, Join-to-Create",
-    claim: "45 days",
-    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
-  },
-  {
-    anchor: "- **Discord server, voice, Join-to-Create",
-    claim: "90 days",
-    reason: "bot-owned, retention pruning in two-bot-cutover::retention",
   },
   {
     anchor: "Optional Steam and external account linking",
@@ -246,19 +212,29 @@ const OUT_OF_SCOPE = [
     reason: "external Cloudflare Workers Analytics Engine retention",
   },
   {
-    anchor: "Private support-ticket transcripts live in Discord, not",
-    claim: "90 days",
-    reason: "bot-owned, retention runs in Discord",
+    anchor: "Cookieless go.two.gg click counters",
+    claim: "7 days",
+    reason: "external Cloudflare Workers Logs retention",
   },
   {
-    anchor: "Cloudflare retains unsampled Web Analytics data",
+    anchor: "The search words can also appear in the page address",
+    claim: "7 days",
+    reason: "external Cloudflare Web Analytics and Workers Logs retention",
+  },
+  {
+    anchor: "Cloudflare keeps unsampled Web Analytics data",
     claim: "7 days",
     reason: "external Cloudflare Web Analytics retention",
   },
   {
-    anchor: "Cloudflare retains unsampled Web Analytics data",
+    anchor: "Cloudflare keeps unsampled Web Analytics data",
     claim: "6 months",
     reason: "external Cloudflare Web Analytics retention",
+  },
+  {
+    anchor: "To find and fix problems, our services keep request, error and trace logs",
+    claim: "7 days",
+    reason: "external Cloudflare Workers Logs retention",
   },
   {
     anchor: "Similarly, Steam sync diagnostic logs",
@@ -319,6 +295,11 @@ const OUT_OF_SCOPE = [
     anchor: "Version 10 replaces hyper-specific legacy restrictions",
     claim: "72 hours",
     reason: "bot-owned, DELETION_SLA_HOURS in two-bot-cutover::retention",
+  },
+  {
+    anchor: "Version 12 extends Cloudflare's cookieless measurement script",
+    claim: "7 days",
+    reason: "external Cloudflare Workers Logs retention",
   },
 ];
 
@@ -568,6 +549,10 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
     },
   );
 
+  it.each(V12_RETENTION)('states "%s" retention as "%s"', (anchor, phrase) => {
+    expect(mentions(paragraphNaming(anchor).text, phrase)).toBe(true);
+  });
+
   it("accounts for every duration sentence in the policy: pinned or out of scope", () => {
     const phrasesByParagraph = new Map<string, string[]>();
     const pinParagraph = (anchor: string, phrase: string) => {
@@ -575,6 +560,7 @@ describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
       phrasesByParagraph.set(text, [...(phrasesByParagraph.get(text) ?? []), phrase]);
     };
     for (const { anchor, phrase } of CLAIMS) pinParagraph(anchor, phrase);
+    for (const [anchor, phrase] of V12_RETENTION) pinParagraph(anchor, phrase);
     for (const { anchor, claim } of OUT_OF_SCOPE) pinParagraph(anchor, claim);
     const unaccounted = POLICY.flatMap(({ text }) =>
       unaccountedSentences(text, phrasesByParagraph.get(text) ?? []).map((sentence) =>

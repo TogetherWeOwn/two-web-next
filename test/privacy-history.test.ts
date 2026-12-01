@@ -15,7 +15,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("previous published policy metadata authority", () => {
   it("lists exactly the production-confirmed earlier set, newest-first, with stable ids", () => {
-    expect(PREVIOUS_PUBLISHED_POLICIES.map(({ id }) => id)).toEqual(["v9", "v8", "v6", "v5"]);
+    expect(PREVIOUS_PUBLISHED_POLICIES.map(({ id }) => id)).toEqual(["v11", "v9", "v8", "v6", "v5"]);
     for (const [index, entry] of PREVIOUS_PUBLISHED_POLICIES.entries()) {
       expect(entry.version).toBeLessThan(POLICY_VERSION);
       expect(entry.id).toBe(`v${entry.version}`);
@@ -52,7 +52,7 @@ describe("previous published policy metadata authority", () => {
     expect(checkPublishedPolicyTarget(entry.id)).toEqual({ ok: true, target: entry });
   });
 
-  it.each(["v1", "v2", "v3", "v4", "v7", "v11", "v0", "v999", "latest", ""])(
+  it.each(["v1", "v2", "v3", "v4", "v7", "v12", "v0", "v999", "latest", ""])(
     "refuses current/future/unpublished/unknown target %j locally with bounded remediation",
     (id) => {
       const result = checkPublishedPolicyTarget(id);
