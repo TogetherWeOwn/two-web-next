@@ -2161,7 +2161,7 @@ jobs:
           [ "$CHECK_RESULT" = success ] || fail "check did not succeed."
           # Unset or non-boolean queue verdicts read as false: the full suite is required.
           [ "${REUSED:=false}" != true ] || { [ "$DRAFT" = true ] && [ "$GITHUB_EVENT_NAME" = push ]; } || fail "reused outside a main-push draft."
-          [ "${QUEUED:=false}" != true ] || { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$DEFER" != off ]; } || fail "queued outside a pull request or after CI_MERGE_QUEUE_DEFER=off; re-run all jobs."
+          [ "${QUEUED:=false}" != true ] || { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${DEFER:-}" != off ]; } || fail "queued outside a pull request or after CI_MERGE_QUEUE_DEFER=off; re-run all jobs."
           selected_app_db() { [ "$QUEUED" != true ] && { [ "$FULL" = true ] || [ "$APP" = true ] || [ "$DB" = true ]; }; }
           selected_app() { [ "$QUEUED" != true ] && { [ "$FULL" = true ] || [ "$APP" = true ]; }; }
           # A skipped job passes when it was not selected, or on a draft

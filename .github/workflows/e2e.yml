@@ -546,7 +546,7 @@ jobs:
             success) echo "browser-smoke passed" ;;
             skipped)
               if [ "$SKIP_E2E" = true ] || [ "$DRAFT" = true ]; then echo "browser-smoke skipped by scope verdict/draft"
-              elif [ "$QUEUED" = true ]; then [ "$DEFER" != off ] || { echo "CI_MERGE_QUEUE_DEFER=off: re-run all jobs"; exit 1; }; echo "browser-smoke runs in the merge queue for this PR"
+              elif [ "$QUEUED" = true ]; then [ "${DEFER:-}" != off ] || { echo "CI_MERGE_QUEUE_DEFER=off: re-run all jobs"; exit 1; }; echo "browser-smoke runs in the merge queue for this PR"
               else echo "browser-smoke skipped without a scope verdict"; exit 1; fi ;;
             *) echo "browser-smoke result: $SMOKE"; exit 1 ;;
           esac

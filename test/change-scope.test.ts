@@ -898,7 +898,7 @@ describe("e2e-ok aggregator (required check)", () => {
     expect(agg).toContain(
       "needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true' }}",
     );
-    expect(agg).toContain('elif [ "$QUEUED" = true ]; then [ "$DEFER" != off ] || {');
+    expect(agg).toContain('elif [ "$QUEUED" = true ]; then [ "${DEFER:-}" != off ] || {');
   });
 
   it("fails on a failed scope and on a failed or cancelled smoke", () => {
