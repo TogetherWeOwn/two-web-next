@@ -1,7 +1,11 @@
 <script lang="ts">
 import AdminShell from "./AdminShell.svelte";
 
-let { title, editorHtml, statusHtml }: {
+let {
+  title,
+  editorHtml,
+  statusHtml,
+}: {
   title: string;
   editorHtml: string;
   statusHtml: string;
@@ -9,9 +13,12 @@ let { title, editorHtml, statusHtml }: {
 
 // Reuse the editor's progressive enhancements without a hydration payload.
 const editorScripts =
-  '<script type="module" src="/islands/admin-event-text-limits.js"></' + "script>" +
-  '<script src="/islands/admin-save-baseline.js" defer></' + "script>" +
-  '<script src="/islands/admin-event-editor.js" defer></' + "script>";
+  '<script type="module" src="/islands/admin-event-text-limits.js"></' +
+  "script>" +
+  '<script src="/islands/admin-save-baseline.js" defer></' +
+  "script>" +
+  '<script src="/islands/admin-event-editor.js" defer></' +
+  "script>";
 </script>
 
 <AdminShell title={`Edit ${title}`} watchAuth={false}>
