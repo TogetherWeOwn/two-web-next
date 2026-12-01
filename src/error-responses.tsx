@@ -93,7 +93,7 @@ export async function unhandledEndpointError(
   request: Request,
   route: string,
   inviteUrl: string,
-  requestId: string,
+  requestId: string | undefined,
 ): Promise<Response> {
   alertRequestError(err, { method: request.method, route, requestId });
   const headers = new Headers({ "cache-control": "no-store, private" });
@@ -136,8 +136,7 @@ export function varyAccept(c: Context) {
 // keep their non-HTML contract (same branch as 403/410): a throttled feed
 // reader's parser gets plain text, never the branded page or the envelope.
 export function rateLimitExceeded(c: Context, retryAfter = 60): Response | Promise<Response> {
-  const parsed = Math.floor(retryAfter);
-  const n = Number.isFinite(parsed) ? Math.max(1, parsed) : 60;
+  const n = clampOutageRetryAfter(retryAfter);
   c.header("Retry-After", String(n));
   c.header("cache-control", "no-store, private");
   varyAccept(c);
@@ -224,22 +223,34 @@ export function apiUploadRefusal(status: 400 | 413, requestId: string): Response
 // documented batch refusal in mcp/routes.ts. Transport failures happen before
 // any id is known, so the id is always null; data carries the machine
 // vocabulary's next action plus the request id for correlation.
-export const MCP_TRANSPORT_ERROR_CODE = -32600;
-
 function isMcpTransport(c: Context): boolean {
   return c.req.method.toUpperCase() === "POST" && c.req.path === "/mcp";
 }
 
-function mcpTransportError(c: Context, message: string, next: string): Response {
-  return c.json({
+export function mcpTransportErrorBody(
+  message: string,
+  next: string,
+  requestId: string | undefined,
+) {
+  return {
     jsonrpc: "2.0",
     id: null,
     error: {
-      code: MCP_TRANSPORT_ERROR_CODE,
+      code: -32600,
       message,
-      data: { next, request_id: c.get("requestId") },
+      data: { next, request_id: requestId },
     },
-  });
+  };
+}
+
+export function mcpUploadErrorBody(status: 400 | 413, requestId: string | undefined) {
+  return status === 413
+    ? mcpTransportErrorBody(
+        PAYLOAD_TOO_LARGE_MESSAGE,
+        "Reduce the request size and retry.",
+        requestId,
+      )
+    : mcpTransportErrorBody(BAD_REQUEST_MESSAGE, "Fix the request and retry.", requestId);
 }
 
 // Malformed input shares the established 403/413 negotiation, while feed
@@ -249,8 +260,7 @@ export function badRequest(c: Context): Response | Promise<Response> {
   c.header("cache-control", "no-store, private");
   varyAccept(c);
   c.status(400);
-  if (isMcpTransport(c))
-    return mcpTransportError(c, BAD_REQUEST_MESSAGE, "Fix the request and retry.");
+  if (isMcpTransport(c)) return c.json(mcpUploadErrorBody(400, c.get("requestId")));
   if (isFeedErrorPath(c.req.path)) {
     return memberReadActive()
       ? bufferedMemberText(c, "Bad request", 400)
@@ -364,8 +374,7 @@ export function payloadTooLarge(c: Context): Response | Promise<Response> {
   c.header("cache-control", "no-store, private");
   varyAccept(c);
   c.status(413);
-  if (isMcpTransport(c))
-    return mcpTransportError(c, PAYLOAD_TOO_LARGE_MESSAGE, "Reduce the request size and retry.");
+  if (isMcpTransport(c)) return c.json(mcpUploadErrorBody(413, c.get("requestId")));
   if (
     jsonOnlyEventRequest(c) ||
     c.req.path.startsWith("/api/") ||

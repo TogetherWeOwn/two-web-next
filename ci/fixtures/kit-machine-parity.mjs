@@ -166,6 +166,10 @@ async function checkMcpAdmission(send, owner, appUrl) {
   const anonymous = await post(call);
   checkMcpHeaders(anonymous, owner);
   const list = await anonymous.text();
+  const exactCap = call.padEnd(BODY_LIMIT_BYTES.mcp);
+  const atCap = await post(exactCap, { "content-length": String(exactCap.length) });
+  checkMcpHeaders(atCap, owner);
+  assert.equal(await atCap.text(), list, "exactly 32 KiB reaches the stateless handler");
   const frame = /^event: message\r?\ndata: (.+)\r?\n\r?\n$/.exec(list);
   assert.ok(frame, "MCP sent a tool list in one SSE message");
   assert.deepEqual(
@@ -195,11 +199,30 @@ async function checkMcpAdmission(send, owner, appUrl) {
   assert.equal(await credentialed.text(), list);
   assert.equal(sessionReads, 0, "credentials never reach the session store");
 
-  const preflight = await send(endpoint, {
-    method: "OPTIONS",
-    headers: { origin: "http://localhost:6274", "access-control-request-method": "POST" },
-  });
+  let preflightBudgetReads = 0;
+  let preflightDbReads = 0;
+  const preflight = await send(
+    endpoint,
+    {
+      method: "OPTIONS",
+      headers: { origin: "http://localhost:6274", "access-control-request-method": "POST" },
+    },
+    {
+      async THROTTLE_STORE() {
+        preflightBudgetReads++;
+        return null;
+      },
+      DB: {
+        get connectionString() {
+          preflightDbReads++;
+          return undefined;
+        },
+      },
+    },
+  );
   assert.equal(preflight.status, 200);
+  assert.equal(preflightBudgetReads, 0, "preflight must skip public-read admission");
+  assert.equal(preflightDbReads, 0, "preflight must skip tool factory setup");
   assert.equal(preflight.headers.get(renderer), owner);
   assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
   assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, POST, DELETE, OPTIONS");
@@ -246,7 +269,12 @@ async function checkMcpAdmission(send, owner, appUrl) {
     [brokenUpload, {}, 400, "Check your request"],
     ["[]", {}, 400, "Invalid Request: batched requests"],
   ]) {
-    await checkMcpRefusal(await post(body, headers), owner, status, message);
+    const response = await post(body, headers);
+    if (body !== "[]") {
+      assert.equal(response.headers.get("cache-control"), "no-store, private");
+      assert.equal(response.headers.get("vary"), "Accept");
+    }
+    await checkMcpRefusal(response, owner, status, message);
   }
 
   let budgetReads = 0;
@@ -266,11 +294,17 @@ async function checkMcpAdmission(send, owner, appUrl) {
       });
     },
   };
-  const overCap = await post(" ".repeat(BODY_LIMIT_BYTES.mcp + 1), budgetHeaders, spentBudget);
+  const overCap = await post(
+    "é".repeat(BODY_LIMIT_BYTES.mcp / 2 + 1),
+    { ...budgetHeaders, "content-length": "2" },
+    spentBudget,
+  );
   await checkMcpRefusal(overCap, owner, 413, "Reduce the size");
   assert.equal(budgetReads, 0, "the body cap runs before budget admission");
   const refused = await post("[]", budgetHeaders, spentBudget);
   assert.equal(refused.headers.get("retry-after"), "37");
+  assert.equal(refused.headers.get("cache-control"), "no-store, private");
+  assert.equal(refused.headers.get("vary"), "Accept");
   await checkMcpRefusal(refused, owner, 429, "Too many requests. Try again in 37 seconds.");
   assert.equal(budgetReads, 1, "budget admission runs before batch refusal");
   assert.deepEqual(budgetBuckets, ["events-read:192.0.2.180"], "MCP shares the public read bucket");
@@ -363,6 +397,7 @@ export function machineParityWorker(inner, probePath, kit) {
       return Response.json({
         agentCreate: 201,
         mcpAdmission: "verified",
+        mcpUploadBounds: "verified",
         mcpComplete: "eof",
         mcpReaderCancel: "cancelled",
         eventMarkdownErrors: [500, 503],

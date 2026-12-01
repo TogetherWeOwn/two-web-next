@@ -25,7 +25,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
 import { registerPublicApiRoutes } from "../src/public-data/routes";
-import { registerMcpRoutes } from "../src/mcp/routes";
+import { registerMcpRoutes } from "../src/mcp/hono-route";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
 

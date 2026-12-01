@@ -8,7 +8,7 @@ import { warnInvalidConfigOnce } from "../config-warn";
 import { loginUrl, wallDateIso, wallTimeHm } from "../islands/contracts";
 import { safeNext } from "../join/service";
 import { safeRequestId } from "../request-log";
-import { throttleGuard } from "../throttle";
+import { checkRequestThrottle, throttleGuard } from "../throttle";
 import {
   PUBLIC_DATA_ERROR_NEXT,
   PUBLIC_EVENT_STATUS,
@@ -23,6 +23,7 @@ export type App = Hono<{ Bindings: Env }>;
 export type SessionReader = (c: Ctx) => Promise<Session | null>;
 
 export const PUBLIC_EVENT_READS_PER_MINUTE = 60;
+const PUBLIC_READ_BUCKET = "events-read";
 
 /**
  * CI loopback override for the shared read budget. The sequential browser
@@ -49,8 +50,12 @@ export function publicReadBudget(env: Env): number {
 }
 
 /** One client budget across public pages and feeds, before event or session reads. */
+export function checkPublicReadBudget(request: Request, env: Env) {
+  return checkRequestThrottle(request, env, PUBLIC_READ_BUCKET, publicReadBudget(env));
+}
+
 export async function publicReadGuard(c: Ctx): Promise<Response | null> {
-  const limited = await throttleGuard(c, "events-read", publicReadBudget(c.env));
+  const limited = await throttleGuard(c, PUBLIC_READ_BUCKET, publicReadBudget(c.env));
   if (limited) limited.headers.set("cache-control", "no-store, private");
   return limited;
 }

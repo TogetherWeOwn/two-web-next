@@ -67,8 +67,9 @@ under the cap keep the existing throttle-then-work order. Unauthenticated QA
 probes still 404 at the gate before either. Source-read failures return a static
 400; downstream route and store exceptions still reach their existing handlers.
 
-`POST /mcp` is likewise cap-first: `requestBodyLimit("mcp")` runs before
-`mcpRefused()` in [`src/mcp/routes.ts`](../src/mcp/routes.ts), so an over-cap
+`POST /mcp` is likewise cap-first: [Hono's limiter](../src/mcp/hono-route.ts) and
+[Kit's limiter](../web/src/lib/server/mcp.ts) run before the
+[shared handler](../src/mcp/routes.ts), so an over-cap
 body returns 413 with zero shared `events-read` budget spend even when the
 bucket is exhausted. Bodies at or under the cap still run the shared
 public-read admission before any body parse or database read, retaining the
