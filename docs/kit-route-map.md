@@ -272,6 +272,13 @@ fixed review error codes for a stale baseline or validation refusal. The store
 checks the status and review baseline under the row lock, commits the event
 and audit together, then hands off the queue job.
 
+The event editor and events list submit native forms to `POST /admin/events/:key/cancel`.
+Under the Admin gate, Kit sends native forms and direct requests to the shared
+cancellation controller. Both owners apply the 4 KiB action cap before the
+shared throttle. The store checks the status under the row lock, commits the
+cancellation and audit together, then hands off the queue job. Success returns
+303 to the editor. A refused transition returns 422 with an editor link.
+
 The event editor's `POST /admin/events/:key/duplicate` has an exact dispatcher
 entry gated by `KIT_ROUTE_ADMIN`. With that flag enabled, Kit invokes the
 shared moderator copy-to-draft controller and returns its redirect or source
@@ -615,6 +622,12 @@ installed Kit ownership and installed Hono fallback. It checks native and
 direct submissions, the action cap before throttle, and editor and review
 redirects. The queue stub reads the committed event and the moderator's audit
 receipt through a separate database connection when it receives the job.
+
+The same fixture covers `POST /admin/events/:key/cancel` across those three
+owners. It submits the editor's native form and sends direct requests,
+checks the 4 KiB action boundary and transition refusals, and verifies that the
+queue sees the committed cancellation and audit receipt. It releases the
+trapped job lease before replay so a second dispatch could not be hidden.
 
 The installed Worker checks the `/admin/events/:key/edit` bookmark with
 `KIT_ROUTE_ADMIN` on and off and against direct Hono. It verifies moderator

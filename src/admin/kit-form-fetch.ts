@@ -3,6 +3,7 @@ import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
 import { type Actor, adminGuard } from "./guard";
 import {
+  ADMIN_EVENT_CANCEL_FORM_PATH,
   ADMIN_EVENT_CREATE_FORM_PATH,
   ADMIN_EVENT_PUBLISH_FORM_PATH,
   ADMIN_EVENT_UPDATE_FORM_PATH,
@@ -50,6 +51,7 @@ export async function fetchKitAdminForm(
     path === ADMIN_EVENT_CREATE_FORM_PATH ||
     path === ADMIN_EVENT_UPDATE_FORM_PATH ||
     path === ADMIN_EVENT_PUBLISH_FORM_PATH ||
+    path === ADMIN_EVENT_CANCEL_FORM_PATH ||
     kitFeaturedAction(path) ||
     (actor === null) !== isKitAdminRsvpForm(path)
   ) {

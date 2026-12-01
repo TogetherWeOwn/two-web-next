@@ -17,6 +17,11 @@ import {
   renderedElements,
   renderedText,
 } from "../rendered-page.mjs";
+import {
+  assertEventCancellation,
+  cancellationDirectIp,
+  cancellationFormIp,
+} from "./kit-admin-cancellation.mjs";
 import { assertAdminDuplicateServing } from "./kit-admin-duplicate.mjs";
 
 const editor = "/admin/events/new";
@@ -25,7 +30,11 @@ const operator = "/admin/ops-overrides";
 const html = { accept: "text/html" };
 const publishFormIp = "192.0.2.198";
 const publishDirectIp = "192.0.2.197";
-const publishDirectQuery = "?/unsupported";
+const directActionQuery = "?/unsupported";
+const lifecycleIps = {
+  publish: { native: publishFormIp, direct: publishDirectIp },
+  cancel: { native: cancellationFormIp, direct: cancellationDirectIp },
+};
 
 export async function prepareAdminFixture(worker, entry) {
   const bot = "https://fixture-operator-bot.invalid";
@@ -35,18 +44,11 @@ export async function prepareAdminFixture(worker, entry) {
   await writeFile(
     entry,
     `
-import { AsyncLocalStorage } from "node:async_hooks";
 import worker from ${JSON.stringify(worker)};
 import { env, withEnv } from "cloudflare:workers";
 import { withRecurringCreateProbe } from ${JSON.stringify(recurringProbe)};
-const cancellations = new AsyncLocalStorage();
 const transport = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
-  const capture = cancellations.getStore();
-  if (capture) {
-    capture.unexpectedHttp = true;
-    throw new Error("Unexpected outbound HTTP during fixture cancellation");
-  }
   if (input !== ${JSON.stringify(`${bot}/ops/config`)}) return transport(input, init);
   if (init?.method !== "GET" || init.redirect !== "manual" ||
       new Headers(init.headers).get("authorization") !== "Bearer " + env.OPS_CONTROL_TOKEN) {
@@ -67,28 +69,7 @@ export default {
       };
       return withEnv(home, () => admin.fetch(request, home, ctx));
     }
-    if (request.method !== "POST" ||
-        !/^\\/admin\\/events\\/[A-Za-z0-9_-]+\\/cancel$/.test(path)) {
-      return admin.fetch(request, bindings, ctx);
-    }
-    // Inject the same trap for the Kit form and for its default Hono handoff.
-    const capture = { messages: [], unexpectedHttp: false };
-    const fixtureBindings = {
-      ...bindings,
-      SYNC_EVENT_QUEUE: {
-        async send(message, options) {
-          capture.messages.push({ message, options });
-        },
-      },
-    };
-    if (request.headers.get("x-fixture-admin-off") === "1") delete fixtureBindings.KIT_ROUTE_ADMIN;
-    return cancellations.run(capture, async () => {
-      const response = await withEnv(fixtureBindings, () => admin.fetch(request, fixtureBindings, ctx));
-      if (capture.unexpectedHttp) throw new Error("Fixture cancellation attempted outbound HTTP");
-      const headers = new Headers(response.headers);
-      headers.set("x-fixture-cancel-sync", JSON.stringify(capture.messages));
-      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-    });
+    return admin.fetch(request, bindings, ctx);
   },
 };
 
@@ -102,26 +83,39 @@ export default {
   };
 }
 
-export async function prepareAdminPublishFixture(worker, entry) {
+export async function prepareAdminLifecycleFixture(worker, entry) {
   const postgresEntry = fileURLToPath(import.meta.resolve("postgres"));
   await writeFile(
     entry,
-    `import { withEnv } from "cloudflare:workers";
+    `import { AsyncLocalStorage } from "node:async_hooks";
+import { withEnv } from "cloudflare:workers";
 import postgres from ${JSON.stringify(postgresEntry)};
 import inner from ${JSON.stringify(worker)};
+
+const ips = ${JSON.stringify(lifecycleIps)};
+const cancellations = new AsyncLocalStorage();
+const transport = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const capture = cancellations.getStore();
+  if (capture) {
+    capture.unexpectedHttp = true;
+    throw new Error("Unexpected outbound HTTP during fixture cancellation");
+  }
+  return transport(input, init);
+};
 
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const path = url.pathname;
-    const key = path.split("/")[3];
-    if (request.method !== "POST" || path !== "/admin/events/" + key + "/publish") {
+    const match = /^\\/admin\\/events\\/([A-Za-z0-9_-]+)\\/(publish|cancel)$/.exec(url.pathname);
+    if (request.method !== "POST" || !match) {
       return inner.fetch(request, env, ctx);
     }
-    // Keep the real shared Postgres throttle, with a client for each ingress mode.
+    const [, key, action] = match;
+    // Keep the real shared Postgres throttle, with a client for each action and ingress.
     const input = new Request(request);
-    input.headers.set("cf-connecting-ip", url.search === ${JSON.stringify(publishDirectQuery)}
-      ? ${JSON.stringify(publishDirectIp)} : ${JSON.stringify(publishFormIp)});
+    input.headers.set("cf-connecting-ip", url.search === ${JSON.stringify(directActionQuery)}
+      ? ips[action].direct : ips[action].native);
     const attempts = [];
     const bindings = { ...env, SYNC_EVENT_QUEUE: {
       async send(message, options) {
@@ -142,9 +136,12 @@ export default {
         }
       },
     }};
-    const response = await withEnv(bindings, () => inner.fetch(input, bindings, ctx));
+    const capture = { unexpectedHttp: false };
+    const run = () => withEnv(bindings, () => inner.fetch(input, bindings, ctx));
+    const response = action === "cancel" ? await cancellations.run(capture, run) : await run();
+    if (capture.unexpectedHttp) throw new Error("Fixture cancellation attempted outbound HTTP");
     const headers = new Headers(response.headers);
-    headers.set("x-fixture-publish-queue", JSON.stringify(attempts));
+    headers.set("x-fixture-" + action + "-queue", JSON.stringify(attempts));
     return new Response(response.body, { status: response.status, headers });
   },
 };\n`,
@@ -1187,7 +1184,7 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
   try {
     for (const [target, query] of [kit, off, hono].flatMap((worker) => [
       [worker, ""],
-      [worker, publishDirectQuery],
+      [worker, directActionQuery],
     ])) {
       const draft = await seed("Fixture meeting place");
       const blank = await seed(null);
@@ -2020,7 +2017,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       }
     }
     console.log("PASS installed Worker legacy event-create redirect with Kit ownership off and on");
-    // Draft edits have no Discord mirror; the queue stub serves publish requests only.
+    // Draft edits have no Discord mirror.
     assert.ok(kitEdit, "the installed Kit editor was reached");
     await assertEventEditFallback({
       kit,
@@ -2033,14 +2030,17 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       member,
     });
 
-    const { assertEventCancellation } = await import("./kit-admin-cancellation.mjs");
     await assertEventCancellation({
       kit,
+      off,
+      hono,
       visit,
       sql,
-      moderator: await session(sql, moderatorId, true),
+      newModerator: () => session(sql, moderatorId, true),
+      renewedModerator,
       member,
       moderatorId,
+      directActionQuery,
     });
     await assertAdminPublish({ kit, off, hono, sql, moderatorId, member });
   } finally {

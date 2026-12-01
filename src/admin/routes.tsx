@@ -65,6 +65,7 @@ import {
   nonSensitiveRead,
 } from "../member-reads";
 import { errorPage, eventNotFound, eventTransitionRefused, writeUnavailable } from "./error-pages";
+import { submitEventCancel } from "./event-cancel";
 import { submitEventCreate } from "./event-form";
 import { submitEventPublish } from "./event-publish";
 import { eventValues, submitEventUpdate } from "./event-update";
@@ -100,7 +101,6 @@ import {
   listFeatured,
   NotFoundError,
   setRsvpOpen,
-  transitionEvent,
 } from "./store";
 import { topZeroResultSearches } from "../events/search-log";
 import { JOIN_OUTCOMES } from "../join/service";
@@ -404,7 +404,14 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     (c) => submitEventPublish(c, c.req.param("key")),
   );
 
-  for (const action of ["cancel", "rsvp-pause", "rsvp-reopen"] as const) {
+  admin.post(
+    "/events/:key/cancel",
+    requestBodyLimit("action"),
+    throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
+    (c) => submitEventCancel(c, c.req.param("key")),
+  );
+
+  for (const action of ["rsvp-pause", "rsvp-reopen"] as const) {
     // Action-class lifecycle write: wire cap before the shared throttle, so an
     // oversized moderator body 413s without spending admin-write budget.
     admin.post(
@@ -418,10 +425,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
         if (!eventKeyAllowed(key, c.env.APP_URL)) return eventNotFound(c);
         try {
           const actor = c.get("adminActor");
-          const { row, writeBack } =
-            action === "cancel"
-              ? await transitionEvent(db, actor, key, "cancelled", undefined)
-              : await setRsvpOpen(db, actor, key, action === "rsvp-reopen");
+          const { row, writeBack } = await setRsvpOpen(db, actor, key, action === "rsvp-reopen");
           if (writeBack) await dispatchWriteBack(c.env, writeBack, c.get("requestId"));
           return c.redirect(`/admin/events/${row.eventKey}`, 303);
         } catch (err) {
