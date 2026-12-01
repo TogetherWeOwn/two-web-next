@@ -12,77 +12,22 @@
 // are never read here: the tools close over env + the published-only reads,
 // never a session, so a cookie cannot change the result.
 import { createMcpHandler } from "agents/mcp/server";
-import type { Context, Hono } from "hono";
 import { dbFor } from "../admin/db";
 import { alertRequestError } from "../alerts";
-import { requestBodyLimit } from "../body-limit";
 import type { Env } from "../env";
-import { MCP_TRANSPORT_ERROR_CODE } from "../errors";
-import { safeRequestId } from "../request-log";
-import { admissionRetryAfter } from "../public-data/routes";
+import { clampOutageRetryAfter, mcpTransportErrorBody } from "../error-responses";
+import { checkPublicReadBudget } from "../events/routes-shared";
+import { safeRequestId } from "../http/request-log";
+import { parseRetryAfterSeconds } from "../jobs/retry-delay";
 import { createPublicMcpServer } from "./server";
 
-type Ctx = Context<{ Bindings: Env }>;
-
-/**
- * JSON-RPC batches (an array at the top level) would let one admitted POST
- * run hundreds of DB-backed tool calls for a single budget hit. The
- * 2025-06-18 protocol removed batching, so refuse arrays with -32600/400.
- * Takes the already-materialized body text: the caller reads the stream once
- * and reuses it for the handler, so there is exactly one materialization and
- * no clone().text().
- */
-function refuseMcpBatchText(text: string, c: Ctx): Response | null {
-  if (!text) return null;
-  let parsed: unknown;
+function isBatch(text: string): boolean {
   try {
-    parsed = JSON.parse(text);
+    return Array.isArray(JSON.parse(text));
   } catch {
-    return null;
+    // The SDK handles malformed JSON with its protocol error.
+    return false;
   }
-  if (!Array.isArray(parsed)) return null;
-  return c.json(
-    {
-      jsonrpc: "2.0",
-      id: null,
-      error: {
-        code: MCP_TRANSPORT_ERROR_CODE,
-        message: "Invalid Request: batched requests are not supported.",
-        data: { next: "Send one request per POST and retry.", request_id: c.get("requestId") },
-      },
-    },
-    400,
-  );
-}
-
-/**
- * Over-budget MCP POSTs answer a JSON-RPC error, not the REST envelope: the
- * transport speaks one shape whatever the failure. Same shared budget and the
- * same validated Retry-After as the REST 429; the id is null because the
- * refusal happens before any id is trusted.
- */
-async function mcpRefused(c: Ctx): Promise<Response | null> {
-  const retryAfterSeconds = await admissionRetryAfter(c);
-  if (retryAfterSeconds === null) return null;
-  return c.json(
-    {
-      jsonrpc: "2.0",
-      id: null,
-      error: {
-        code: MCP_TRANSPORT_ERROR_CODE,
-        message: `Too many requests. Try again in ${retryAfterSeconds} seconds.`,
-        data: {
-          next: "Wait for Retry-After, then retry.",
-          request_id: c.get("requestId"),
-        },
-      },
-    },
-    429,
-    {
-      "retry-after": String(retryAfterSeconds),
-      "cache-control": "no-store, private",
-    },
-  );
 }
 
 /**
@@ -91,7 +36,12 @@ async function mcpRefused(c: Ctx): Promise<Response | null> {
  * through a shared server. The factory still builds an isolated McpServer
  * per call, exactly as the Agents SDK requires for concurrent requests.
  */
-async function serveMcp(c: Ctx): Promise<Response> {
+function serveMcp(
+  request: Request,
+  env: Env,
+  requestId: string | undefined,
+  executionCtx?: ExecutionContext,
+): Promise<Response> {
   // The database resolves inside the factory so OPTIONS preflights never
   // open one; event tools report unavailable when it resolves to null.
   // No onerror hook: the SDK calls it for ordinary client protocol
@@ -101,11 +51,10 @@ async function serveMcp(c: Ctx): Promise<Response> {
   // route. Factory failures (dbFor/createPublicMcpServer throwing) are the
   // only server faults that bypass app.onError here, so alert on those
   // directly; tool errors already alert inside the tools.
-  const requestId = safeRequestId(c.get("requestId"));
   const handler = createMcpHandler(
     async () => {
       try {
-        return createPublicMcpServer({ env: c.env, db: await dbFor(c), requestId });
+        return createPublicMcpServer({ env, db: await dbFor({ env }), requestId });
       } catch (err) {
         alertRequestError(err, { method: "POST", route: "/mcp", requestId });
         throw err;
@@ -115,42 +64,59 @@ async function serveMcp(c: Ctx): Promise<Response> {
       route: "/mcp",
     },
   );
-  // Hono types the context minimally, and app.request (tests) carries
-  // none at all. The runtime object is the real worker context in
-  // production; the handler only inspects it for verified OAuth state
-  // (absent here: this endpoint takes no credentials) and never schedules
-  // background work, so an absent context is undefined, not a failure.
-  let executionCtx: ExecutionContext | undefined;
-  try {
-    executionCtx = c.executionCtx as unknown as ExecutionContext;
-  } catch {
-    executionCtx = undefined;
-  }
-  return handler(c.req.raw, c.env, executionCtx as unknown as ExecutionContext);
+  // Kit has no verified OAuth context. Keep the HTTP correlation ID in
+  // the factory closure, separate from the SDK's auth context.
+  return executionCtx ? handler(request, env, executionCtx) : handler.fetch(request);
 }
 
-export function registerMcpRoutes(app: Hono<{ Bindings: Env }>): void {
-  // CORS preflight for browser-based clients (MCP Inspector). No body, no
-  // admission burn: the handler answers with its CORS headers.
-  app.options("/mcp", (c) => serveMcp(c));
-  app.post("/mcp", requestBodyLimit("mcp"), async (c) => {
-    // The shared public-read budget first, before any body parse or database
-    // read. A 429 keeps the shared Retry-After with the JSON-RPC error shape,
-    // even for batch-shaped bodies.
-    const refused = await mcpRefused(c);
-    if (refused) return refused;
-    // Single body materialization: read once, refuse batches on the cached
-    // text, then replay it for the handler with no second network read and
-    // no clone().text().
-    let text: string;
-    try {
-      text = await c.req.raw.text();
-    } catch {
-      return serveMcp(c);
-    }
-    const batch = refuseMcpBatchText(text, c);
-    if (batch) return batch;
-    c.req.raw = new Request(c.req.raw, { body: text, duplex: "half" } as RequestInit);
-    return serveMcp(c);
-  });
+/** Shared transport after each adapter has bounded its POST upload. */
+export async function handleMcp(
+  request: Request,
+  env: Env,
+  httpRequestId: unknown,
+  executionCtx?: ExecutionContext,
+): Promise<Response> {
+  const requestId = safeRequestId(httpRequestId);
+  if (request.method === "OPTIONS") return serveMcp(request, env, requestId, executionCtx);
+
+  // Spend one public-read hit before parsing, including for rejected batches.
+  const verdict = await checkPublicReadBudget(request, env);
+  if (verdict.limited) {
+    const seconds = parseRetryAfterSeconds(String(clampOutageRetryAfter(verdict.retryAfter))) ?? 60;
+    return Response.json(
+      mcpTransportErrorBody(
+        `Too many requests. Try again in ${seconds} seconds.`,
+        "Wait for Retry-After, then retry.",
+        requestId,
+      ),
+      {
+        status: 429,
+        headers: {
+          "retry-after": String(seconds),
+          "cache-control": "no-store, private",
+          vary: "Accept",
+        },
+      },
+    );
+  }
+
+  let body: string;
+  try {
+    body = await request.text();
+  } catch {
+    return serveMcp(request, env, requestId, executionCtx);
+  }
+  // Reject batches (removed in MCP 2025-06-18) so one hit buys at most one call.
+  if (isBatch(body)) {
+    return Response.json(
+      mcpTransportErrorBody(
+        "Invalid Request: batched requests are not supported.",
+        "Send one request per POST and retry.",
+        requestId,
+      ),
+      { status: 400 },
+    );
+  }
+  const replay = new Request(request, { body, duplex: "half" } as RequestInit);
+  return serveMcp(replay, env, requestId, executionCtx);
 }

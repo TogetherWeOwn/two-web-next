@@ -534,12 +534,12 @@ ingress ownership switch is independent of the existing `AGENT_EVENTS_ENABLED`
 service gate. `reads: "public"` lets the shared route handler own admission
 without running the Kit browser-session bridge.
 
-- Reuse the Hono route admission and handlers under both owners. Preserve the
+- Both owners call the shared MCP transport and agent ingress handlers. Preserve the
   trusted host check, exact POST origin exemptions and MCP's own Origin
   policy. MCP is stateless and session-free. Its OPTIONS preflight spends no
   read budget and opens no database. Ingress uses its scoped machine bearer,
   grant checks, rate limits and idempotency independently of browser cookies.
-  See the [MCP registration](../src/mcp/routes.ts) and [ingress contract](agent-events.md).
+  See the [MCP transport](../src/mcp/routes.ts) and [ingress contract](agent-events.md).
 - Preserve the shared 32 KiB POST cap for both advertised and actual streamed
   bytes before parsing, budget charges or side effects. Keep 413 on overflow
   and 400 on a failed upload read. MCP spends the shared public-read budget

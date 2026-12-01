@@ -78,10 +78,12 @@ function normalizeClientIpUnbounded(ip: string): string {
  * `x-forwarded-for` hop and "anon" only matter off-edge (local runs, tests).
  * See docs/throttling.md for prefix sharing and rollout behaviour.
  */
-export const clientKey = (c: Context) => {
-  const cf = c.req.header("cf-connecting-ip")?.trim();
+export const clientKey = (c: Context) => requestClientKey(c.req.raw.headers);
+
+function requestClientKey(headers: Headers): string {
+  const cf = headers.get("cf-connecting-ip")?.trim();
   if (cf) return normalizeClientIp(cf) || "anon";
-  const xff = c.req.header("x-forwarded-for");
+  const xff = headers.get("x-forwarded-for");
   if (xff) {
     for (const hop of xff.split(",")) {
       const trimmed = hop.trim();
@@ -89,7 +91,7 @@ export const clientKey = (c: Context) => {
     }
   }
   return "anon";
-};
+}
 
 /** Class-only classification of a store rejection: never the message, which can quote statement bindings. */
 const MAX_THROTTLE_CLASS_LENGTH = 100;
@@ -108,14 +110,10 @@ function exceptionClass(err: unknown): string {
 
 const takeThrottleLogToken = createLogBudget("throttle.refused.shed");
 
-/** In-handler form for GET routes, where a middleware entry would widen the read inventory. */
-export async function throttleGuard<E extends { Bindings: Env }>(
-  c: Context<E>,
-  name: string,
-  max: number,
-): Promise<Response | null> {
-  const bucket = `${name}:${clientKey(c)}`;
-  const verdict = await throttleStore(c)
+/** Shared store policy and class-only telemetry for both HTTP adapters. */
+export async function checkRequestThrottle(request: Request, env: Env, name: string, max: number) {
+  const bucket = `${name}:${requestClientKey(request.headers)}`;
+  const verdict = await throttleStore({ env })
     .then((sql) => checkJoinThrottle(sql, bucket, max))
     .catch((err: unknown) => {
       // Fail open with a throttle-naming, class-only line: the client segment
@@ -130,14 +128,23 @@ export async function throttleGuard<E extends { Bindings: Env }>(
       });
       return { limited: false } as const;
     });
-  if (!verdict.limited) return null;
   // Refusal telemetry: route class + outcome only — never the "<name>:<client>"
   // bucket (the client segment is a member IP), never body bytes. One site
   // covers the middleware and in-handler forms, over-budget and busy-path
   // verdicts alike; the 429 itself is unchanged.
-  if (takeThrottleLogToken())
+  if (verdict.limited && takeThrottleLogToken())
     console.warn("throttle.refused", { throttle: name, outcome: "rate_limited" });
-  return rateLimitExceeded(c, verdict.retryAfter);
+  return verdict;
+}
+
+/** In-handler form for GET routes, where a middleware entry would widen the read inventory. */
+export async function throttleGuard<E extends { Bindings: Env }>(
+  c: Context<E>,
+  name: string,
+  max: number,
+): Promise<Response | null> {
+  const verdict = await checkRequestThrottle(c.req.raw, c.env, name, max);
+  return verdict.limited ? rateLimitExceeded(c, verdict.retryAfter) : null;
 }
 
 /**

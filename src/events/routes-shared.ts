@@ -8,14 +8,19 @@ import { warnInvalidConfigOnce } from "../config-warn";
 import { loginUrl, wallDateIso, wallTimeHm } from "../islands/contracts";
 import { safeNext } from "../join/service";
 import { safeRequestId } from "../request-log";
-import { throttleGuard } from "../throttle";
+import { checkRequestThrottle } from "../throttle";
 import {
   PUBLIC_DATA_ERROR_NEXT,
   PUBLIC_EVENT_STATUS,
   type PublicEventDto,
   type PublicEventId,
 } from "../public-data/contracts";
-import { clampOutageRetryAfter, OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
+import {
+  clampOutageRetryAfter,
+  OUTAGE_RETRY_AFTER_SECONDS,
+  rateLimitExceeded,
+  varyAccept,
+} from "../errors";
 import type { PublicEvent } from "./reads";
 
 export type Ctx = Context<{ Bindings: Env }>;
@@ -49,10 +54,13 @@ export function publicReadBudget(env: Env): number {
 }
 
 /** One client budget across public pages and feeds, before event or session reads. */
+export function checkPublicReadBudget(request: Request, env: Env) {
+  return checkRequestThrottle(request, env, "events-read", publicReadBudget(env));
+}
+
 export async function publicReadGuard(c: Ctx): Promise<Response | null> {
-  const limited = await throttleGuard(c, "events-read", publicReadBudget(c.env));
-  if (limited) limited.headers.set("cache-control", "no-store, private");
-  return limited;
+  const verdict = await checkPublicReadBudget(c.req.raw, c.env);
+  return verdict.limited ? rateLimitExceeded(c, verdict.retryAfter) : null;
 }
 
 /**

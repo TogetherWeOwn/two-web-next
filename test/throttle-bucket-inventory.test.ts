@@ -93,6 +93,10 @@ function mcpAdmissionOffsets(source: string): { capAt: number; admitAt: number }
       arg.arguments[0].value === "mcp",
   );
   const callback = post.arguments.find((arg) => arg.type === "ArrowFunctionExpression");
+  const sharedRoute = post.arguments.find(
+    (arg) => arg.type === "Identifier" && arg.name === "serveMcpRoute",
+  );
+  if (sharedRoute) return { capAt: cap?.start ?? -1, admitAt: sharedRoute.start ?? -1 };
   if (callback?.type !== "ArrowFunctionExpression" || callback.body.type !== "BlockStatement") {
     throw new Error("Expected an inline POST /mcp callback");
   }
@@ -141,14 +145,16 @@ function middlewareBuckets(): Map<string, { file: string; count: number }[]> {
   return out;
 }
 
-// In-handler guards: throttleGuard(c, "bucket", N). The definition in
-// src/throttle.ts takes a variable name, so it never matches.
+// In-handler guards and the shared native public-read guard.
+const literalGuard =
+  /\b(?:throttleGuard\(\s*c|checkRequestThrottle\(\s*request\s*,\s*env)\s*,\s*"([^"]+)"\s*,/;
+
 function guardBuckets(): Map<string, string[]> {
   const byBucket = new Map<string, Set<string>>();
   for (const full of srcFiles()) {
     const rel = full.slice(root.length + 1);
     const text = stripComments(readFileSync(full, "utf8"), full);
-    for (const match of text.matchAll(/\bthrottleGuard\(\s*c\s*,\s*"([^"]+)"\s*,/g)) {
+    for (const match of text.matchAll(new RegExp(literalGuard.source, "g"))) {
       const bucket = match[1]!;
       if (!byBucket.has(bucket)) byBucket.set(bucket, new Set());
       byBucket.get(bucket)!.add(rel);
@@ -187,8 +193,8 @@ function nonLiteralGuardSites(): Map<string, number> {
     const rel = full.slice(root.length + 1);
     if (rel === "src/throttle.ts") continue;
     const text = stripComments(readFileSync(full, "utf8"), full);
-    for (const call of text.matchAll(/\bthrottleGuard\(/g)) {
-      if (!/^throttleGuard\(\s*c\s*,\s*"[^"]+"\s*,/.test(text.slice(call.index))) {
+    for (const call of text.matchAll(/\b(?:throttleGuard|checkRequestThrottle)\(/g)) {
+      if (text.slice(call.index).search(literalGuard) !== 0) {
         counts.set(rel, (counts.get(rel) ?? 0) + 1);
       }
     }
@@ -480,9 +486,9 @@ describe("throttle bucket inventory", () => {
 
   it("documents the MCP cap-before-throttle order in docs/body-limits.md", () => {
     expect(bodyLimitsDoc).toContain("POST /mcp");
-    expect(bodyLimitsDoc).toContain("src/mcp/routes.ts");
+    expect(bodyLimitsDoc).toContain("src/mcp/hono-route.ts");
     const { capAt, admitAt } = mcpAdmissionOffsets(
-      readFileSync(resolve(root, "src/mcp/routes.ts"), "utf8"),
+      readFileSync(resolve(root, "src/mcp/hono-route.ts"), "utf8"),
     );
     expect(capAt).toBeGreaterThanOrEqual(0);
     expect(admitAt).toBeGreaterThanOrEqual(0);
@@ -495,7 +501,7 @@ describe("throttle bucket inventory", () => {
       ["docs/body-limits.md", bodyLimitsDoc],
     ] as const) {
       const pointers = new Set<string>();
-      for (const match of doc.matchAll(/src\/[A-Za-z0-9._/-]+\.(?:tsx?|md)/g)) {
+      for (const match of doc.matchAll(/(?:web\/)?src\/[A-Za-z0-9._/-]+\.(?:tsx?|md)/g)) {
         pointers.add(match[0]);
       }
       expect(pointers.size, `${name} has src pointers`).toBeGreaterThan(0);

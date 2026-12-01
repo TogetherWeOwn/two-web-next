@@ -1450,12 +1450,13 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
       assert.deepEqual(await response.json(), {
         agentCreate: 201,
         mcpAdmission: "verified",
+        mcpUploadBounds: "verified",
         mcpComplete: "eof",
         mcpReaderCancel: "cancelled",
         eventMarkdownErrors: [500, 503],
       });
       console.log(
-        `PASS ${name} agent JSON, MCP ownership, admission and SSE, and event Markdown error envelopes`,
+        `PASS ${name} agent JSON, MCP ownership, upload bounds, admission and SSE, and event Markdown error envelopes`,
       );
     }
     const { verifyKitMachineDisconnect } = await import("./fixtures/kit-machine-disconnect.mjs");
