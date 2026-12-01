@@ -54,16 +54,15 @@ http.host eq "togetherweown.com" and (
 
 **Before enabling,** on the exact release and before any public traffic:
 
-1. Record pass evidence for each sink that could keep data from `/cdn-cgi/rum`
-   requests (Privacy & Legal condition, 2026-12-01): every zone and account
-   Logpush job excludes that path or omits `Cookies`, `RequestHeaders`,
-   `ClientRequestReferer` and `ClientRequestUserAgent`; WAF payload logging is
-   off; Security Events sampled logs and Security Analytics (which covers
-   `/cdn-cgi/` traffic even when no rule fires) either exclude the path at
-   collection or keep no request headers, including `User-Agent`, in retained
-   records (a dashboard filter only hides them); the Worker, its Tail consumers
-   and Workers Logs never run for `/cdn-cgi/*`. If any sink cannot be
-   confirmed, RUM stays off.
+1. Record pass evidence that no log we configure keeps cookies or request
+   headers from `/cdn-cgi/rum` requests (Privacy & Legal condition, ruling
+   2026-12-01): every zone and account Logpush job or log export excludes that
+   path or omits `Cookies`, `RequestHeaders`, `ClientRequestReferer` and
+   `ClientRequestUserAgent`; WAF payload logging is off; the Worker, its Tail
+   consumers and Workers Logs never run for `/cdn-cgi/*`. Cloudflare's built-in
+   zone analytics (HTTP and Security Analytics, including the user agent of
+   `/cdn-cgi/rum` requests) are not a sink we configure and do not block. If
+   any configured sink cannot be confirmed, RUM stays off.
 2. Capture the beacon's requests in a controlled browser on each candidate
    page, through tab hide and onward navigation. Pass only if every report goes
    to same-origin `/cdn-cgi/rum` (the path the sink checks cover), every field
