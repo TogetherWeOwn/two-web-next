@@ -28,10 +28,11 @@ member path reaches the beacon as its page or referrer.
 
 1. **CSP.** `src/http/secure-headers.ts` (Kit, the Hono twin and `web/_headers`)
    adds only `https://static.cloudflareinsights.com/beacon.min.js` and
-   `…/beacon.min.js/`; excluded requests keep `script-src 'self'`. CSP skips the
+   `…/beacon.min.js/`; private prefixes keep `script-src 'self'`. It depends on
+   the path only, so cacheable responses never vary by cookie. CSP skips the
    path check after a redirect, so check the injected tag's `integrity` at
    rollout.
-2. **Edge.** Configuration Rules win over Web Analytics rules. The `disable_rum`
+2. **Edge (per request).** Configuration Rules win over Web Analytics rules. The `disable_rum`
    rule matches every request where any of these holds: the host is not
    `togetherweown.com`; `http.cookie` contains `__Host-two_session=`;
    `lower(http.request.uri.path)` starts with a private prefix; or

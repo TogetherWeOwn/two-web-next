@@ -66,38 +66,23 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
     expect(frameSrc("/events/past", "GET")).toBe("'none'");
   });
 
-  it("allows only the Cloudflare Web Analytics beacon paths, outside excluded pages", async () => {
-    const scriptSrc = (path: string, cookie?: string, referer?: string) =>
+  it("allows only the Cloudflare Web Analytics beacon paths, outside excluded pages", () => {
+    const scriptSrc = (path: string) =>
       /script-src ([^;]+)/.exec(
-        new Map(securityHeadersFor({ path, method: "GET", cookie, referer })).get(
-          "Content-Security-Policy",
-        )!,
+        new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy")!,
       )![1];
     const beacon =
       "'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/";
     for (const path of ["/", "/events", "/e/01J00000000000000000000001", "/join", "/about"]) {
       expect(scriptSrc(path), path).toBe(beacon);
     }
-    expect(scriptSrc("/", "theme=dark", "https://togetherweown.com/events")).toBe(beacon);
-    // Private prefixes, fail-closed variants, signed-in requests and private referrers.
-    for (const [path, cookie, referer] of [
+    // Private prefixes and fail-closed variants (decoded, case-folded, slash-collapsed).
+    for (const path of [
       ...["/admin/events/new", "/members/x", "/leaderboards/members", "/profile", "/auth/x"],
       ...["/privacy", "/join/callback", "/join/discord", "/%61dmin", "//members/x", "/%E0%A4%A"],
-      ["/", "a=1; __Host-two_session=token"],
-      ["/", undefined, "https://togetherweown.com/members/123456"],
-      ["/", undefined, "not a url"],
-    ].map((row) => (Array.isArray(row) ? row : [row]))) {
-      expect(scriptSrc(path!, cookie, referer), `${path} ${cookie} ${referer}`).toBe("'self'");
+    ]) {
+      expect(scriptSrc(path), path).toBe("'self'");
     }
-    // Hono decides on the same inputs.
-    const hono = await fetchApp(
-      new Request(`${env.APP_URL}/`, {
-        headers: { cookie: "__Host-two_session=token", referer: `${env.APP_URL}/admin` },
-      }),
-      env,
-      {} as ExecutionContext,
-    );
-    expect(hono.headers.get("content-security-policy")).toContain("script-src 'self'; ");
     expect(
       new Map(securityHeadersFor({ path: "/", method: "GET" })).get("Content-Security-Policy"),
     ).toContain("connect-src 'self';");

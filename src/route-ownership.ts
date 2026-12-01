@@ -873,12 +873,7 @@ function decorateKitResponse(
 ): Response {
   response.headers.set(KIT_RENDERER_HEADER, KIT_RENDERER_VALUE);
   for (const [name, value] of securityHeadersFor(
-    {
-      path: event.url.pathname,
-      method: event.request.method,
-      cookie: event.request.headers.get("cookie"),
-      referer: event.request.headers.get("referer"),
-    },
+    { path: event.url.pathname, method: event.request.method },
     featuredImageHosts,
   )) {
     response.headers.set(name, value);

@@ -150,11 +150,7 @@ app.use("*", (c, next) =>
       leafInlineStyleCsp(c);
       const csp = c.res.headers.get("Content-Security-Policy") ?? "";
       // The raw pathname, not Hono's decoded path, so malformed encoding fails closed.
-      const widened = withRumBeaconScriptSrc(csp, {
-        path: new URL(c.req.url).pathname,
-        cookie: c.req.header("cookie"),
-        referer: c.req.header("referer"),
-      });
+      const widened = withRumBeaconScriptSrc(csp, new URL(c.req.url).pathname);
       if (widened !== csp) c.res.headers.set("Content-Security-Policy", widened);
     } catch (err) {
       // Handler errors already became responses; one thrown by this
