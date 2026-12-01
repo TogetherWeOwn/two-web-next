@@ -13,9 +13,6 @@ AI and makes no network calls beyond the loopback fixture. Ceilings live in
 | First visit to `/`: all bytes | Each response a cold guest downloads from the site, weighed as brotli (quality 11) for text and raw for fonts and raster images. | see budget | 30 KB |
 | First visit to `/`: critical bytes | The document plus render-blocking stylesheets, weighed the same way. | see budget | 14 KB |
 
-Each sample has a fresh context and its own TEST-NET-3 address. Results go to
-the job log, the step summary and `test-results/journey-timers-<name>.json`.
-These are CI-runner numbers; field numbers come from
-[rum-web-vitals.md](rum-web-vitals.md), and the edge-added beacon (about 10 KB,
-deferred) is not weighed. Lower a ceiling to the measured value in the PR that
-earns it; raising one is its own reviewed PR.
+Results go to the job log, the step summary and
+`test-results/journey-timers-<name>.json`. Field numbers live in
+[rum-web-vitals.md](rum-web-vitals.md). Lower a ceiling in the PR that earns it.

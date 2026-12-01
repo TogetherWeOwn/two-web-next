@@ -1,6 +1,7 @@
 import { operatorImageHosts } from "../config-warn";
 import { gameSlugFromPath } from "../games/routes";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../leaf-critical-css";
+import { SESSION_COOKIE } from "../session-cookie";
 import { STEAM_CALLBACK_PATH } from "../steam/provider";
 
 export const SECURITY_HEADERS: Record<string, string> = {
@@ -23,46 +24,38 @@ export function isInlineCriticalCssPath(path: string): boolean {
   return INLINE_CRITICAL_CSS_PATHS.has(path);
 }
 
-// Cloudflare Web Analytics (docs/rum-web-vitals.md): the edge-injected beacon
-// reports to same-origin /cdn-cgi/rum (connect-src 'self'). Only the vendor
-// beacon paths are allowed, never the host, and never on excluded pages, so the
-// beacon cannot run there even if the edge rules change.
-const RUM_BEACON_SOURCES = [
-  "https://static.cloudflareinsights.com/beacon.min.js",
-  "https://static.cloudflareinsights.com/beacon.min.js/",
-];
-// Plain prefixes, like the zone Configuration Rule that keeps RUM off there:
-// `/privacy-history` is excluded too, which only costs a sample.
-const RUM_EXCLUDED_PREFIXES = [
-  "/admin",
-  "/members",
-  "/profile",
-  "/auth",
-  "/privacy",
-  // OAuth hops whose recovery pages render on the callback URL (code + state).
-  "/join/callback",
-  "/join/discord",
-];
+// Cloudflare Web Analytics (docs/rum-web-vitals.md): only the vendor beacon
+// paths, never the host; it reports to same-origin /cdn-cgi/rum. Signed-in
+// requests, private prefixes (decoded, case-folded, slash-collapsed; malformed
+// fails closed) and requests referred from a private prefix keep 'self' alone.
+const RUM_BEACON = "https://static.cloudflareinsights.com/beacon.min.js";
+const RUM_EXCLUDED_PREFIXES =
+  "/admin /members /leaderboards/members /profile /auth /privacy /join/callback /join/discord";
 
-export function allowsRumBeacon(path: string): boolean {
-  let normalized: string;
+function privatePath(raw: string): boolean {
   try {
-    normalized = decodeURIComponent(path);
+    const path = decodeURIComponent(raw)
+      .replace(/\/{2,}/g, "/")
+      .toLowerCase();
+    return RUM_EXCLUDED_PREFIXES.split(" ").some((prefix) => path.startsWith(prefix));
   } catch {
-    return false;
+    return true;
   }
-  normalized = normalized.replace(/\/{2,}/g, "/").toLowerCase();
-  return !RUM_EXCLUDED_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+}
+
+export type RumRequest = { path: string; cookie?: string | null; referer?: string | null };
+
+export function allowsRumBeacon({ path, cookie, referer }: RumRequest): boolean {
+  if (cookie?.split(";").some((part) => part.trim().startsWith(`${SESSION_COOKIE}=`))) return false;
+  if (referer && (!URL.canParse(referer) || privatePath(new URL(referer).pathname))) return false;
+  return !privatePath(path);
 }
 
 // Hono's static secureHeaders() policy emits `script-src 'self'` on every
-// route; this widens it exactly as securityHeadersFor does for the same path.
-export function withRumBeaconScriptSrc(csp: string, path: string): string {
-  if (!allowsRumBeacon(path)) return csp;
-  return csp.replace(
-    /script-src 'self'(?=;|$)/,
-    `script-src 'self' ${RUM_BEACON_SOURCES.join(" ")}`,
-  );
+// route; this widens it exactly as securityHeadersFor does for the same request.
+export function withRumBeaconScriptSrc(csp: string, request: RumRequest): string {
+  if (!allowsRumBeacon(request)) return csp;
+  return csp.replace(/script-src 'self'(?=;|$)/, `script-src 'self' ${RUM_BEACON} ${RUM_BEACON}/`);
 }
 
 const CSP_REPORT_ENDPOINT = "/csp-reports";
@@ -70,7 +63,7 @@ const CSP_REPORT_GROUP = "csp-endpoint";
 
 // Kit mirrors Hono's wire policy here. HSTS stays at the Cloudflare edge.
 export function securityHeadersFor(
-  request: { path: string; method: string },
+  request: RumRequest & { method: string },
   featuredImageHosts?: string,
 ): Array<[string, string]> {
   const framed = request.path === "/join" && ["GET", "HEAD"].includes(request.method);
@@ -89,7 +82,7 @@ export function securityHeadersFor(
     ["img-src", "'self'", ...images],
     ["frame-src", framed ? "https://discord.com/widget" : "'none'"],
     ["style-src", "'self'", ...leafStyle],
-    ["script-src", "'self'", ...(allowsRumBeacon(request.path) ? RUM_BEACON_SOURCES : [])],
+    ["script-src", "'self'", ...(allowsRumBeacon(request) ? [RUM_BEACON, `${RUM_BEACON}/`] : [])],
     ["font-src", "'self'"],
     ["frame-ancestors", "'none'"],
     ["form-action", "'self'"],

@@ -108,16 +108,18 @@ test.describe("CX journey timers", () => {
       } finally {
         // Revoke the session even when an assertion above failed. The mobile
         // header keeps Sign out in the closed menu, so submit its form.
-        const status = await context.request.get("/auth/status").catch(() => null);
-        if ((await status?.json().catch(() => null))?.authenticated === true) {
+        // Loopback only: never follow a redirect off the fixture.
+        const authStatus = () => context.request.get("/auth/status", { maxRedirects: 0 });
+        const status = await authStatus().catch(() => null);
+        if (status?.status() === 200 && (await status.json()).authenticated === true) {
           await page
             .locator('form[action="/logout"]')
             .first()
             .evaluate((f: HTMLFormElement) => f.submit());
           await page.waitForURL(`${KIT_ORIGIN}/`);
-          expect(await (await context.request.get("/auth/status")).json()).toEqual({
-            authenticated: false,
-          });
+          const after = await authStatus();
+          expect(after.status()).toBe(200);
+          expect(await after.json()).toEqual({ authenticated: false });
         }
         await context.close();
       }

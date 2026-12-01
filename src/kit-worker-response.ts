@@ -20,7 +20,12 @@ export async function protectKitWorkerResponse(
 ): Promise<Response> {
   const url = new URL(request.url);
   const security = securityHeadersFor(
-    { path: url.pathname, method: request.method },
+    {
+      path: url.pathname,
+      method: request.method,
+      cookie: request.headers.get("cookie"),
+      referer: request.headers.get("referer"),
+    },
     env.FEATURED_IMAGE_HOSTS,
   );
   if (security.every(([name]) => response.headers.get(name))) return response;
