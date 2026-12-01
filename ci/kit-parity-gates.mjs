@@ -64,7 +64,7 @@ export const PARITY_ROUTES = [
     expectStatus: 200,
     expectMarker: "manifest",
     contract: "join",
-    cache: ["no-store", "public, max-age=3600"],
+    cache: "private, no-store",
     compareSection: null,
   },
   // GET /auth/recover only: the one-use journey writes stay Hono-owned, so
@@ -740,12 +740,12 @@ function assertJoinContract(label, html, get, expected) {
   // carrying the one-shot banner is viewer-specific and never shared-cacheable.
   const cacheActual = get("cache-control") ?? "";
   const hasFlash = html.includes('data-testid="join-result"');
-  if (hasFlash && cacheActual !== "private, no-store")
-    failures.push(`${label}: flash view answers private, no-store`);
-  if (!hasFlash && hasPresence && cacheActual !== "no-store")
-    failures.push(`${label}: presence view answers no-store`);
-  if (!hasFlash && !hasPresence && cacheActual !== "public, max-age=3600")
-    failures.push(`${label}: static view keeps its shared-cache TTL`);
+  // Every variant is private, no-store (speed-beacon boundary,
+  // docs/rum-web-vitals.md): flash, presence and the static page alike.
+  if (cacheActual !== "private, no-store")
+    failures.push(
+      `${label}: ${hasFlash ? "flash" : hasPresence ? "presence" : "static"} view answers private, no-store`,
+    );
   return failures;
 }
 
@@ -1387,9 +1387,9 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     `<p class="strap" data-testid="join-widget-fallback">Live server preview is ` +
     `unavailable — the join button above still works.</p>`;
   const joinCases = [
-    ["unit/join cold facade", joinShell(joinFacade), "public, max-age=3600"],
-    ["unit/join warm presence", joinShell(joinPresence), "no-store"],
-    ["unit/join fallback", joinShell(joinFallback), "public, max-age=3600"],
+    ["unit/join cold facade", joinShell(joinFacade), "private, no-store"],
+    ["unit/join warm presence", joinShell(joinPresence), "private, no-store"],
+    ["unit/join fallback", joinShell(joinFallback), "private, no-store"],
   ];
   for (const [name, html, cache] of joinCases) {
     const failures = assertRouteContract({
@@ -1456,13 +1456,16 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     ["shared-cache-flash", () => joinFlashed],
   ];
   for (const [name, mutate] of joinMutants) {
+    // Only the shared-cache mutant serves a shared TTL; every other mutant
+    // carries the shipped header so only its planted break can fail it.
+    const cache = name === "shared-cache-flash" ? "public, max-age=3600" : "private, no-store";
     const failures = assertRouteContract({
       label: `unit/join-mutant-${name}`,
       html: mutate(joinShell(joinFacade)),
       headers: headerMap({
         "content-type": "text/html",
         "x-two-renderer": joinMarker,
-        "cache-control": "public, max-age=3600",
+        "cache-control": cache,
         vary: "Cookie",
       }),
       status: 200,
@@ -1470,7 +1473,7 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
         status: 200,
         marker: joinMarker,
         contract: "join",
-        cache: "public, max-age=3600",
+        cache,
       },
     });
     push(

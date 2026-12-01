@@ -11,7 +11,7 @@ import type { VoiceView } from "#lib/voice-view.ts";
 import { seatAvailability } from "../../../src/events/pages-calendar-row";
 import type { HomeUpcomingRow } from "../../../src/events/reads";
 import { groupTeaserEvents } from "../../../src/events/teaser-groups";
-import { featuredImageSrc, guestFeaturedImageSrc } from "../../../src/featured-image";
+import { featuredImageSrc } from "../../../src/featured-image";
 import type { HomeNotice } from "../../../src/home-copy";
 import {
   SPOTS_LEFT_TESTID,
@@ -211,10 +211,10 @@ const nextVoiceEvent = $derived.by(() => {
     <section aria-labelledby="featured-heading" data-testid="featured-content">
       <h2 id="featured-heading">From the community team</h2>
       <div class="facts">
+        <!-- Guests (the only viewers the edge speed beacon sees) get no featured
+             image, so no image URL can become a reported LCP URL. -->
         {#each featured as item (item.id)}
-          {@const src = item.imageUrl
-            ? (session?.member ? featuredImageSrc : guestFeaturedImageSrc)(item.imageUrl, appUrl, imageHosts)
-            : null}
+          {@const src = session?.member && item.imageUrl ? featuredImageSrc(item.imageUrl, appUrl, imageHosts) : null}
           <article class="card" data-testid="featured-item">
             <h3>{#if item.url}<a href={item.url}>{item.title}</a>{:else}{item.title}{/if}</h3>
             {#if item.body}<p>{item.body}</p>{/if}

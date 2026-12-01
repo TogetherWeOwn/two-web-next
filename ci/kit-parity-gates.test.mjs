@@ -1513,9 +1513,9 @@ test("join contract proves every widget state, the flash view and hostile next",
     `<p class="strap" data-testid="join-widget-fallback">Live server preview is ` +
     `unavailable — the join button above still works.</p>`;
   const goodCases = [
-    ["cold facade", shell(facade), "public, max-age=3600"],
-    ["warm presence", shell(presence), "no-store"],
-    ["fallback", shell(fallback), "public, max-age=3600"],
+    ["cold facade", shell(facade), "private, no-store"],
+    ["warm presence", shell(presence), "private, no-store"],
+    ["fallback", shell(fallback), "private, no-store"],
   ];
   for (const [name, html, cache] of goodCases) {
     const failures = assertRouteContract({
@@ -1558,6 +1558,22 @@ test("join contract proves every widget state, the flash view and hostile next",
     expected: { status: 200, marker: null, contract: "join", cache: "public, max-age=60" },
   });
   assert.ok(sharedPresence.length > 0, "shared-cache presence must fail independently of the pin");
+  // Every variant is private, no-store (speed-beacon boundary): the old cold
+  // static TTL and the bare presence no-store both fail, whatever the pin says.
+  for (const [name, html, cache] of [
+    ["static-shared-ttl", shell(facade), "public, max-age=3600"],
+    ["fallback-shared-ttl", shell(fallback), "public, max-age=3600"],
+    ["presence-bare-no-store", shell(presence), "no-store"],
+  ]) {
+    const failures = assertRouteContract({
+      label: `join/${name}`,
+      html,
+      headers: headers(cache),
+      status: 200,
+      expected: { status: 200, marker: null, contract: "join", cache },
+    });
+    assert.ok(failures.length > 0, `${name} must fail`);
+  }
   const mutants = [
     ["no-oneclick", (html) => html.replace('data-testid="join-oneclick"', 'data-testid="x"')],
     // Facade and fallback together: the page shows exactly one widget zone.
@@ -1575,9 +1591,9 @@ test("join contract proves every widget state, the flash view and hostile next",
     const failures = assertRouteContract({
       label: `join/mutant-${name}`,
       html: mutate(shell(facade)),
-      headers: headers("public, max-age=3600"),
+      headers: headers("private, no-store"),
       status: 200,
-      expected: { status: 200, marker: null, contract: "join", cache: "public, max-age=3600" },
+      expected: { status: 200, marker: null, contract: "join", cache: "private, no-store" },
     });
     assert.ok(failures.length > 0, `join mutant ${name} was NOT detected`);
   }

@@ -12,6 +12,22 @@ import { JOIN_PAGE_CACHE_CONTROL, parseJoinNotice } from "../src/join/kit-page";
 describe("Kit GET /join cache contract (Hono joinPage parity)", () => {
   it("every variant answers private, no-store", () => {
     expect(JOIN_PAGE_CACHE_CONTROL).toBe("private, no-store");
+    expect(JOIN_PAGE_CACHE_CONTROL).not.toMatch(/public|max-age/);
+  });
+
+  it("neither renderer selects a shared or presence-only cache value", () => {
+    const read = (path: string) => readFileSync(new NodeURL(path, import.meta.url), "utf8");
+    const core = read("../src/join/kit-page.ts");
+    const load = read("../web/src/routes/join/+page.server.ts");
+    const hono = read("../src/index.tsx");
+    expect(core).toContain('"cache-control": JOIN_PAGE_CACHE_CONTROL');
+    expect(core).not.toContain("max-age");
+    expect(load).not.toContain("max-age");
+    expect(load).not.toContain("snapshot: widgetSnapshot");
+    expect(hono).toMatch(
+      /joinPage: async[\s\S]{0,800}?c\.header\("cache-control", "private, no-store"\)/,
+    );
+    expect(hono).not.toMatch(/props\.widgetSnapshot\s*\?\s*"no-store"/);
   });
 });
 

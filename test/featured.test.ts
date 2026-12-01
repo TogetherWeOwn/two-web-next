@@ -5,11 +5,7 @@ import { featuredContents } from "../src/db/admin-schema";
 import { FEATURED_READ_DEADLINE_MS, listVisibleFeatured } from "../src/featured";
 import * as eventReads from "../src/events/reads";
 import * as featuredReads from "../src/featured";
-import {
-  featuredImageAllowed,
-  featuredImageSrc,
-  guestFeaturedImageSrc,
-} from "../src/featured-image";
+import { featuredImageAllowed, featuredImageSrc } from "../src/featured-image";
 import { adminApp } from "../src/admin/routes";
 import { serializeSigned } from "hono/utils/cookie";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -168,20 +164,6 @@ describe("featured homepage fallback (local fixtures)", () => {
     ["https://next.example.test//evil.test/photo.jpg", null],
   ])("renders a 'self'-safe src for %s", (url, src) => {
     expect(featuredImageSrc(url, env.APP_URL)).toBe(src);
-  });
-
-  // The guest homepage may carry the edge speed beacon, which reports the LCP
-  // element URL: only an ID- and query-free same-site path may render there.
-  it.each([
-    ["/local.jpg", "/local.jpg"],
-    ["https://next.example.test/photo.jpg", "/photo.jpg"],
-    ["https://next.example.test/photo.jpg?a=1", null],
-    ["/photo.jpg#frag", null],
-    ["https://cdn.discordapp.com/attachments/1/2/board.webp?ex=1&hm=2", null],
-    ["https://cdn.discordapp.com/attachments/photo.jpg", null],
-    ["https://next.example.test//evil.test/photo.jpg", null],
-  ])("renders a guest-homepage src for %s", (url, src) => {
-    expect(guestFeaturedImageSrc(url, env.APP_URL)).toBe(src);
   });
 });
 

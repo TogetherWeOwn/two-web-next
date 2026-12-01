@@ -74,6 +74,28 @@ describe("Kit GET /join response policy", () => {
     expect(deleted).toEqual([]);
   });
 
+  it("keeps a POST read private and leaves its flash pending", async () => {
+    const cookie = await signedFlash("added");
+    const { journey, deleted, headers } = responseHarness(
+      new Request("https://example.test/join", { method: "POST", headers: { cookie } }),
+    );
+
+    await expect(journey).resolves.toEqual({ joinResult: null });
+    expect(headers).toEqual({ "cache-control": "private, no-store", vary: "Cookie" });
+    expect(deleted).toEqual([]);
+  });
+
+  it("answers private, no-store for a tampered flash and does not delete it", async () => {
+    const cookie = (await signedFlash("added")).replace(/.$/, (c) => (c === "A" ? "B" : "A"));
+    const { journey, deleted, headers } = responseHarness(
+      new Request("https://example.test/join", { headers: { cookie } }),
+    );
+
+    await expect(journey).resolves.toEqual({ joinResult: null });
+    expect(headers).toEqual({ "cache-control": "private, no-store", vary: "Cookie" });
+    expect(deleted).toEqual([]);
+  });
+
   it("answers private, no-store without a flash and does not emit a delete", async () => {
     const { journey, deleted, headers } = responseHarness(new Request("https://example.test/join"));
 
