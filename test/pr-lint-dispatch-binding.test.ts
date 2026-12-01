@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
+import historicalHeadMoves from "./fixtures/pr-lint-head-moved.json";
 
 const repository = "TogetherWeOwn/two-web-next";
 const headSha = "a".repeat(40);
@@ -108,9 +109,10 @@ with open(os.environ['GH_CALL_LOG'], 'a') as log:
     log.write(json.dumps(args) + '\\n')
 if f.get('apiExit'):
     sys.exit(f['apiExit'])
-if args == ['api', 'repos/TogetherWeOwn/two-web-next/pulls/28']:
+pr = f['event'].get('number', 28)
+if args == ['api', f'repos/TogetherWeOwn/two-web-next/pulls/{pr}']:
     print(f.get('apiRaw', json.dumps(f['live'])))
-elif args == ['api', 'repos/TogetherWeOwn/two-web-next/git/commits/' + f['workflowSha']]:
+elif args == ['api', 'repos/TogetherWeOwn/two-web-next/git/commits/' + f.get('checkoutSha', f['workflowSha'])]:
     if f.get('mergeApiExit'):
         sys.exit(f['mergeApiExit'])
     print(f.get('mergeApiRaw', json.dumps(f.get('mergeCommit'))))
@@ -541,6 +543,39 @@ describe("PR lint dispatch binding (hermetic workflow/API fixtures)", () => {
     fixture.parents = [baseSha];
     modify(fixture);
     expectRejected(fixture);
+  });
+
+  // The archived job's binding diagnostic supplies the revisions. The PR
+  // title, body and successful API response are reconstructed fixture inputs.
+  it.each(historicalHeadMoves)("replays head-moved rejection from Actions job $job", (row) => {
+    const fixture = pullRequest();
+    const eventPr = fixture.event.pull_request!;
+    fixture.event.number = eventPr.number = fixture.live.number = row.pr;
+    fixture.workflowSha = row.workflow;
+    fixture.checkoutSha = fixture.checkedSha = eventPr.head.sha = row.badHead;
+    fixture.live.head.sha = row.movedHead;
+    eventPr.base.sha = row.eventBase;
+    fixture.live.base.sha = row.observedBaseSha;
+    fixture.parents = [row.parent];
+    fixture.mergeCommit = { sha: row.badHead, parents: [{ sha: row.parent }] };
+
+    const rejected = runWorkflow(fixture);
+    expect(rejected.status, rejected.stdout + rejected.stderr).toBe(1);
+    expect(rejected.stderr).toContain("PR binding failed: PR head moved since the event");
+    expect(rejected.output).toBe("");
+    expect(rejected.metadataFiles).toEqual([]);
+    expect(diagnostic(rejected)).toMatchObject({
+      workflow_sha: row.workflow,
+      checked_sha: row.badHead,
+      event_head_sha: row.badHead,
+      api_head_sha: row.movedHead,
+    });
+
+    fixture.checkoutSha = fixture.checkedSha = eventPr.head.sha = row.correctedHead;
+    fixture.live.head.sha = row.correctedHead;
+    const accepted = runWorkflow(fixture);
+    expect(accepted.status, accepted.stdout + accepted.stderr).toBe(0);
+    expect(accepted.stdout).toContain("PR conventions OK");
   });
 
   describe.each([false, true])("base snapshot timing (fork: %s)", (fork) => {
