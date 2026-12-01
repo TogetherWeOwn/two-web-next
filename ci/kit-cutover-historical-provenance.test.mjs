@@ -38,12 +38,13 @@ test("historical isolated cutover binds the selected checkout to the protected d
   const journal = join(root, "drizzle/meta/_journal.json");
   await writeJson(join(root, "wrangler.jsonc"), {
     main: "src/worker.ts",
+    assets: { run_worker_first: true },
     env: { production: { name } },
   });
   await writeJson(join(root, "web/wrangler.production.jsonc"), {
     name,
     main: ".svelte-kit/cloudflare/_worker.js",
-    assets: { directory: ".svelte-kit/cloudflare" },
+    assets: { directory: ".svelte-kit/cloudflare", run_worker_first: true },
     vars: Object.fromEntries(KIT_ROUTE_FLAGS.map((flag) => [flag, "false"])),
     triggers: { crons: [] },
     workers_dev: false,

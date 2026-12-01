@@ -22,7 +22,12 @@ import {
   normalizeSetCookie,
 } from "./normalize.mjs";
 import { readWranglerConfig } from "../wrangler-config.mjs";
-import { assertFixtureAdmission, comparePreHookAssets, productionTargets } from "./production.mjs";
+import {
+  assertFixtureAdmission,
+  compareEdgeAssets,
+  comparePreHookAssets,
+  productionTargets,
+} from "./production.mjs";
 import { signedCookieNames } from "./signed-cookies.mjs";
 import { buildVectors, concretePath, listPublicFiles, slug } from "./vectors.mjs";
 
@@ -61,6 +66,96 @@ test("production replay refuses missing/on flags, mismatched origin and wrong ou
     const production = { ...root.env.production, ...override };
     assert.throws(() => productionTargets({ ...root, env: { production } }, kit), /Hono/);
   }
+  for (const run_worker_first of [["/*"], undefined, "false"]) {
+    const assets = { ...kit.assets, run_worker_first };
+    assert.throws(
+      () => productionTargets(root, { ...kit, assets }),
+      /unreviewed Kit run_worker_first/,
+    );
+  }
+});
+
+test("edge assets need identical reads without the Worker and 405 refusals with headers", () => {
+  const path = "/styles.css";
+  const name = "content-security-policy";
+  const csp = "img-src 'self' https://cdn.discordapp.com";
+  const safe = { [name]: csp, "x-frame-options": "DENY" };
+  const body = { sha256: "a" };
+  const row = (status, headers, extra = {}) => ({
+    response: {
+      status,
+      headers,
+      setCookies: [],
+      route: null,
+      tailLabel: null,
+      body,
+      rawSha256: "raw-a",
+      ...extra,
+    },
+  });
+  const asset = { ...safe, "cache-control": "public, max-age=0, must-revalidate" };
+  const recording = (vectors) => new Map([[`static/${slug(path)}`, vectors]]);
+  const reads = [
+    "GET",
+    "HEAD",
+    "GET accept:html",
+    "GET accept:json",
+    "GET if-none-match:exact",
+    "GET if-none-match:weak",
+    "GET if-none-match:star",
+  ];
+  // Hono's recording of the same file: the Worker ran, so it has a request
+  // id, a harness route and a redacted Tail label.
+  const worker = { route: "/*", tailLabel: "[redacted]" };
+  const baseline = {
+    ...Object.fromEntries(
+      reads.map((id) => [id, row(200, { ...asset, "x-request-id": "<masked>" }, worker)]),
+    ),
+    POST: row(404, { ...safe, "x-request-id": "<masked>" }, worker),
+    "GET path:trailing-slash": row(404, { ...safe, "x-request-id": "<masked>" }, worker),
+  };
+  const good = {
+    ...Object.fromEntries(reads.map((id) => [id, row(200, asset)])),
+    POST: row(405, safe),
+    "GET path:trailing-slash": baseline["GET path:trailing-slash"],
+  };
+  const compare = (vectors) =>
+    compareEdgeAssets(
+      recording(baseline),
+      recording(vectors),
+      [path],
+      Object.keys(safe),
+      csp,
+    ).failures.map(({ key, field }) => `${key.split("#")[1]} ${field}`);
+  assert.deepEqual(compare(good), []);
+  // A read that ran the Worker, or that changed any header or byte, fails.
+  assert.deepEqual(compare({ ...good, GET: baseline.GET }), ["GET edge"]);
+  const workerRefusal = row(405, safe, { body: { kind: "empty" }, route: "/*" });
+  assert.deepEqual(compare({ ...good, POST: workerRefusal }), ["POST edge"]);
+  const cache = { ...asset, "cache-control": "public, max-age=31536000, immutable" };
+  assert.deepEqual(compare({ ...good, HEAD: row(200, cache) }), ["HEAD headers.cache-control"]);
+  const robots = { ...asset, "x-robots-tag": "noindex" };
+  assert.deepEqual(compare({ ...good, HEAD: row(200, robots) }), ["HEAD headers.x-robots-tag"]);
+  const text = row(200, asset, { body: { sha256: "b" } });
+  assert.deepEqual(compare({ ...good, "GET accept:html": text }), ["GET accept:html body"]);
+  // Raw bytes can differ while the normalised text hash matches.
+  const bytes = row(200, asset, { rawSha256: "raw-b" });
+  assert.deepEqual(compare({ ...good, "GET accept:json": bytes }), ["GET accept:json rawSha256"]);
+  const tail = row(200, asset, { tailLabel: "[redacted]" });
+  assert.deepEqual(compare({ ...good, "GET accept:json": tail }), ["GET accept:json edge"]);
+  // Refusals are 405 with the reviewed headers; Worker-first variants keep parity.
+  assert.deepEqual(compare({ ...good, POST: row(404, { [name]: csp }) }), [
+    "POST status",
+    "POST headers.x-frame-options",
+  ]);
+  const slash = row(404, safe);
+  assert.deepEqual(compare({ ...good, "GET path:trailing-slash": slash }), [
+    "GET path:trailing-slash route",
+    "GET path:trailing-slash tailLabel",
+    "GET path:trailing-slash headers.x-request-id",
+  ]);
+  const { "GET if-none-match:star": _, ...partial } = good;
+  assert.deepEqual(compare(partial), ["GET if-none-match:star missing"]);
 });
 
 test("production replay rejects matching but wrongly denied writes", () => {

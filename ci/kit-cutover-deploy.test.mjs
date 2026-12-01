@@ -198,8 +198,9 @@ test("failed Hono dry run removes build scratch without publishing a packet dige
   const siblingEvidence = join(runnerTemp, "hono-cutover-build-neighbor/evidence.txt");
   const name = "two-web-next-production";
   const wrangler = { version: "1.2.3" };
+  const workerFirst = { run_worker_first: true };
   const sourceFiles = {
-    "wrangler.jsonc": { env: { production: { name, main: "src/worker.ts" } } },
+    "wrangler.jsonc": { assets: workerFirst, env: { production: { name, main: "src/worker.ts" } } },
     "web/wrangler.production.jsonc": {
       name,
       main: ".svelte-kit/cloudflare/_worker.js",
@@ -207,7 +208,7 @@ test("failed Hono dry run removes build scratch without publishing a packet dige
       triggers: { crons: [] },
       workers_dev: false,
       preview_urls: false,
-      assets: { directory: ".svelte-kit/cloudflare" },
+      assets: { ...workerFirst, directory: ".svelte-kit/cloudflare" },
     },
     "drizzle/meta/_journal.json": { entries: [] },
     "package-lock.json": { packages: { "node_modules/wrangler": wrangler } },

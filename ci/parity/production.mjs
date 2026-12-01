@@ -8,12 +8,14 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMPANION_NAME, ENTRY_NAME } from "../../web/scripts/kit-facade-transaction.mjs";
+import { KIT_RUN_WORKER_FIRST, publicAssetPaths } from "../kit-asset-routing.mjs";
 import { packageCutover } from "../kit-cutover-package.mjs";
 import { prepareInstalledKitWorker } from "../kit-worker-installed-output.mjs";
 import { assertKitProductionCandidate } from "../production-deploy-gate.mjs";
 import { readWranglerConfig } from "../wrangler-config.mjs";
 import {
   compareRecordings,
+  diffResponse,
   EXCEPTIONS_DOC,
   loadRecording,
   parseExceptions,
@@ -21,7 +23,7 @@ import {
 } from "./compare.mjs";
 import { productionConfig, rehearsalContext, rehearseUpload } from "./upload-rehearsal.mjs";
 import { verifyUploadRehearsal } from "./verify-upload-rehearsal.mjs";
-import { listPublicFiles, slug } from "./vectors.mjs";
+import { listPublicFiles, METHODS, slug } from "./vectors.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
 const build = ".svelte-kit/cloudflare";
@@ -47,10 +49,13 @@ export function productionTargets(root, kit) {
   }
   assert.equal(kit.main, `${build}/${ENTRY_NAME}`);
   assert.equal(kit.assets?.directory, build);
-  for (const assets of [hono.assets, kit.assets]) {
-    assert.equal(assets?.binding, "ASSETS");
-    assert.equal(assets.run_worker_first, true);
-  }
+  for (const assets of [hono.assets, kit.assets]) assert.equal(assets?.binding, "ASSETS");
+  assert.equal(hono.assets.run_worker_first, true);
+  // Worker-first (inherited from Hono) or edge-served (ci/kit-asset-routing.mjs).
+  assert.ok(
+    [true, KIT_RUN_WORKER_FIRST].includes(kit.assets.run_worker_first),
+    "unreviewed Kit run_worker_first",
+  );
   // Select only runtime inputs consumed by the local recording harness.
   const local = (config, main, directory) => {
     const { compatibility_date, compatibility_flags, queues, vars } = config;
@@ -136,6 +141,69 @@ export function comparePreHookAssets(hono, kit, paths, headerNames, csp) {
         const expected = name === "content-security-policy" ? csp : before.headers[name];
         if (typeof before.headers[name] !== "string" || expected !== after.headers[name])
           fail(`headers.${name}`, expected, after.headers[name]);
+      }
+    }
+  }
+  return { rows, failures };
+}
+
+const EDGE_READS = new Set([
+  "GET",
+  "HEAD",
+  "GET accept:html",
+  "GET accept:json",
+  "GET if-none-match:exact",
+  "GET if-none-match:weak",
+  "GET if-none-match:star",
+]);
+const EDGE_REFUSALS = new Set(METHODS.filter((method) => !["GET", "HEAD"].includes(method)));
+
+// Edge-served public/ reads must match Hono's bytes and headers with no Worker
+// evidence (request id, route, Tail label); other methods get the edge's 405.
+// Non-file paths (trailing slash) still reach the Worker: full parity.
+export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
+  assert.ok(paths.length && csp && headerNames.includes("content-security-policy"));
+  const rows = [];
+  const failures = [];
+  for (const path of paths) {
+    const file = `static/${slug(path)}`;
+    const a = hono.get(file) ?? {};
+    const b = kit.get(file) ?? {};
+    for (const id of new Set([...EDGE_READS, ...Object.keys(a), ...Object.keys(b)])) {
+      const key = `${file}#${id}`;
+      const fail = (field, baseline, candidate) =>
+        failures.push({ key, field, baseline, candidate });
+      const before = a[id]?.response;
+      const after = b[id]?.response;
+      if (!before || !after) {
+        fail("missing", !!before, !!after);
+        continue;
+      }
+      rows.push({ key, path, hono: before.status, kit: after.status });
+      const ran = [after.headers["x-request-id"], after.route, after.tailLabel].some(
+        (v) => v != null,
+      );
+      if ((EDGE_READS.has(id) || EDGE_REFUSALS.has(id)) && ran)
+        fail("edge", "asset layer", "Worker");
+      if (EDGE_READS.has(id)) {
+        for (const diff of diffResponse(before, after)) {
+          if (["headers.x-request-id", "route", "tailLabel"].includes(diff.field)) continue;
+          fail(diff.field, diff.baseline, diff.candidate);
+        }
+        const bodied = id !== "HEAD" && after.status === 200;
+        if (bodied && (!before.rawSha256 || before.rawSha256 !== after.rawSha256))
+          fail("rawSha256", before.rawSha256, after.rawSha256);
+      } else if (EDGE_REFUSALS.has(id)) {
+        if (after.status !== 405) fail("status", 405, after.status);
+        if (after.setCookies?.length !== 0) fail("setCookies", 0, after.setCookies?.length);
+        for (const name of headerNames) {
+          const expected = name === "content-security-policy" ? csp : before.headers[name];
+          if (typeof before.headers[name] !== "string" || expected !== after.headers[name])
+            fail(`headers.${name}`, expected, after.headers[name]);
+        }
+      } else {
+        for (const diff of diffResponse(before, after))
+          fail(diff.field, diff.baseline, diff.candidate);
       }
     }
   }
@@ -270,11 +338,20 @@ async function main() {
     assert.equal(built.meta.vectorCount, baseline.meta.vectorCount);
     const finalFiles = await outputIdentity(installed);
     assert.deepEqual(finalFiles, files, "installed output changed during replay");
-    const assetFiles = new Set(paths.map((path) => `static/${slug(path)}`));
+    // Worker-first public/ files stay in the shared route comparison.
+    const publicPaths = candidate.assets.run_worker_first === false ? publicAssetPaths() : [];
+    const assetFiles = new Set([...paths, ...publicPaths].map((path) => `static/${slug(path)}`));
     const shared = (recording) => new Map([...recording].filter(([file]) => !assetFiles.has(file)));
     const exceptions = parseExceptions(readFileSync(join(repo, EXCEPTIONS_DOC), "utf8"));
     const diff = compareRecordings(shared(baseline.recording), shared(built.recording), exceptions);
-    const assets = comparePreHookAssets(baseline.recording, built.recording, paths, names, csp);
+    const preHook = comparePreHookAssets(baseline.recording, built.recording, paths, names, csp);
+    const edge = publicPaths.length
+      ? compareEdgeAssets(baseline.recording, built.recording, publicPaths, names, csp)
+      : { rows: [], failures: [] };
+    const assets = {
+      rows: [...preHook.rows, ...edge.rows],
+      failures: [...preHook.failures, ...edge.failures],
+    };
     const comparison = {
       ...context,
       kitConfigSha256: identity.kitConfigSha256,
@@ -287,7 +364,7 @@ async function main() {
     };
     await save("comparison.json", comparison);
     console.log(report(diff, "Hono vs installed Kit (production origin, all families off)"));
-    console.log(report({ ...assets, approved: [], unused: [] }, "pre-hook asset security headers"));
+    console.log(report({ ...assets, approved: [], unused: [] }, "pre-hook and edge asset parity"));
     if (diff.failures.length || assets.failures.length) {
       process.exitCode = 1;
       return;
