@@ -212,21 +212,24 @@ export async function assertFeaturedUnpublishParity({ kit, off, hono, databaseUr
     }
 
     const homepage = () => visit(kit, "/", 200, { headers: html });
-    const warm = await homepage();
-    assert.ok(warm.text.includes(title + " Kit"), "the homepage caches the published Kit slot");
-    assert.ok(warm.text.includes(title + " fallback"));
-    // Change a second slot through SQL so only a cache refresh reveals its new body.
     const witness = `Refreshed homepage fixture ${moderatorId}`;
-    await sql`update featured_contents set body = ${witness} where id = ${fallbackId}`;
 
+    // Run the extra direct withdrawal before the native case warms the Kit cache.
     for (const [target, id, direct] of [
+      [kit, kitDirectId, true],
       [kit, kitId],
       [off, fallbackId],
       [hono, honoId],
-      [kit, kitDirectId, true],
     ]) {
       const owned = target === kit;
       const checkCache = id === kitId;
+      if (checkCache) {
+        const warm = await homepage();
+        assert.ok(warm.text.includes(title + " Kit"), "the homepage caches the published Kit slot");
+        assert.ok(warm.text.includes(title + " fallback"));
+        // Change a second slot through SQL so only a cache refresh reveals its new body.
+        await sql`update featured_contents set body = ${witness} where id = ${fallbackId}`;
+      }
       const path = action(id);
       const before = await snapshot(id);
       assert.equal(before.row.is_published, true);
