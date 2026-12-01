@@ -388,4 +388,31 @@ describe("required checks always report", () => {
       rmSync(temp, { recursive: true, force: true });
     }
   });
+
+  // Merge-queue mode: the token never meets PR code, and only the browser
+  // jobs may defer to the merge group.
+  it("keeps merge-queue mode metadata-only and limited to the browser jobs", () => {
+    const ci = readFileSync(join(dir, "ci.yml"), "utf8");
+    const steps = job(ci, "queue-mode").split("\n      - ");
+    const checkout = steps.findIndex((step) => step.includes("actions/checkout@"));
+    expect(steps[checkout - 1]).toMatch(
+      /if: github.event_name == 'pull_request'\n[\s\S]*"\$DEFER" != off/,
+    );
+    for (const step of steps.slice(checkout))
+      expect(step).toContain("if: github.event_name == 'push'");
+    expect(job(ci, "scope")).toContain("needs: [pr-admission, queue-mode]\n");
+    const deferred =
+      "a11y bundle-budget lighthouse kit-browser-fixture kit-browser-calendar kit-browser-lifeline";
+    for (const id of [...ci.matchAll(/\n  ([\w-]+):\n    name:/g)].map((match) => match[1] ?? "")) {
+      const condition = job(ci, id).match(/\n    if: ([^\n]+)\n/)?.[1] ?? "";
+      expect(condition.includes("needs.scope.outputs.queued != 'true'"), id).toBe(
+        deferred.split(" ").includes(id),
+      );
+    }
+    // A same-named job must never exist on PR runs (a skipped one reads as passing).
+    const queue = readFileSync(join(dir, "pr-size-queue.yml"), "utf8");
+    expect(triggers(queue).trim()).toBe("merge_group:\n    types: [checks_requested]");
+    expect(job(queue, "pr-size-queue")).toContain("name: pr-size-gate / gate\n");
+    expect(readFileSync(join(dir, "pr-size.yml"), "utf8")).not.toContain("merge_group");
+  });
 });

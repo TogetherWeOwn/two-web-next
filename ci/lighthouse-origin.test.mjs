@@ -1271,7 +1271,7 @@ test("browser-smoke keeps the Ubuntu 24.04 visual baseline on both providers", a
   );
   assert.equal(
     workflow.jobs["browser-smoke"]["runs-on"],
-    "${{ github.event_name && (github.event_name != 'pull_request' " +
+    "${{ github.event_name && ((github.event_name != 'pull_request' && github.event_name != 'merge_group') " +
       "|| (github.repository && github.event.pull_request.head.repo.full_name == github.repository)) " +
       "&& vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404' " +
       "&& vars.CI_BLACKSMITH_2VCPU || 'ubuntu-24.04' }}",

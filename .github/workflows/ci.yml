@@ -97,6 +97,49 @@ jobs:
             exit 1
           fi
 
+  # Merge-queue mode (CONTRIBUTING); any error publishes false and runs the full
+  # suite. queued: defer PR-head browser jobs. reused: main push draft fast pass.
+  queue-mode:
+    name: queue-mode
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      queued: ${{ steps.queued.outputs.queued }}
+      reused: ${{ steps.reused.outputs.reused }}
+    steps:
+      # No checkout here: this token never meets PR code.
+      - id: queued
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFER: ${{ vars.CI_MERGE_QUEUE_DEFER }}
+        # Rollback sets DEFER=off first. A failed rules read finds no merge_queue rule.
+        run: |
+          queued=false
+          if [ "$BASE_REF" = main ] && [ "$DEFER" != off ] &&
+            rules=$(gh api --paginate "repos/$REPO/rules/branches/main?per_page=100" --jq '.[].type') && grep -qx merge_queue <<< "$rules"; then queued=true; fi
+          echo "queued=$queued" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: github.event_name == 'push'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: reused
+        if: github.event_name == 'push'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node ci/merge-queue-reuse.mjs
+
   # Cheap change-scope gate (TOG-11811): a PR that only touches prose
   # (`docs/**`, root `*.md`) that no gate, test or build reads fast-passes the
   # heavy jobs below instead of occupying two runner slots for 20 minutes.
@@ -105,7 +148,7 @@ jobs:
   # would leave it missing and block the PR, so it is deliberately not used).
   scope:
     name: scope
-    needs: pr-admission
+    needs: [pr-admission, queue-mode]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id || needs.pr-admission.result == 'success') }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
@@ -124,6 +167,8 @@ jobs:
       draft: ${{ steps.scope.outputs.draft }}
       isolated: ${{ steps.scope.outputs.isolated }}
       node22: ${{ steps.node22.outputs.node22 }}
+      queued: ${{ steps.scope.outputs.queued }}
+      reused: ${{ steps.scope.outputs.reused }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -169,8 +214,11 @@ jobs:
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          QUEUED: ${{ github.event_name == 'pull_request' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true' }}
+          REUSED: ${{ github.event_name == 'push' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}
         run: |
           set -euo pipefail
+          case "${QUEUED:=false}${REUSED:=false}" in falsefalse|truefalse|falsetrue) ;; *) echo "::error::unexpected queue mode; failing closed."; exit 1 ;; esac
           if [ "$EVENT_NAME" != pull_request ]; then
             # Main pushes, schedules and dispatches run everything (TOG-14877
             # safety net). No checkout on this path, so verdicts are constant:
@@ -181,8 +229,10 @@ jobs:
               echo "worker=true"
               echo "db=true"
               echo "full=true"
-              echo "draft=false"
+              echo "draft=$REUSED"
               echo "isolated=false"
+              echo "queued=false"
+              echo "reused=$REUSED"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -245,6 +295,8 @@ jobs:
             echo "draft=$verdict_draft"
             if [ "$full$verdict_app$verdict_db$verdict_worker$docs_only" != falsefalsefalsefalsefalse ]; then isolated=false; fi
             echo "isolated=$isolated"
+            echo "queued=$QUEUED"
+            echo "reused=false"
           } >> "$GITHUB_OUTPUT"
       # Node 22 engines-floor selection (FLOOR-CI-RUNS). Production runs on
       # workerd, and the Node 24 coverage shards run the same suite on every
@@ -450,7 +502,7 @@ jobs:
     # Audit the served surface when it or its inputs changed (app covers
     # test/helpers via the fixtures; db covers the migrations the fixtures
     # run). Drafts skip: undrafting re-runs via ready_for_review.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.db == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.db == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -1696,7 +1748,7 @@ jobs:
     name: bundle-budget
     needs: scope
     # Budgets only observe the served assets (app). Drafts skip.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -1743,7 +1795,7 @@ jobs:
     name: lighthouse
     needs: scope
     # Fixture worker serves the app over fixed routes (app only). Drafts skip.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -1822,7 +1874,7 @@ jobs:
   kit-browser-fixture:
     name: kit-browser-fixture
     needs: [scope]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -1868,7 +1920,7 @@ jobs:
   kit-browser-calendar:
     name: kit-browser-calendar
     needs: [scope]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') && needs.scope.outputs.queued != 'true' }}
     # Merge groups can include fork changes. Only same-repo PR events with both
     # actors on Boat's public CI allowlist may use the included capacity.
     runs-on: >-
@@ -1914,7 +1966,7 @@ jobs:
   kit-browser-lifeline:
     name: kit-browser-lifeline
     needs: [scope]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -2052,21 +2104,21 @@ jobs:
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
         env:
           A11Y_RESULT: ${{ needs.a11y.result }}
-          A11Y_SELECTED: ${{ needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.db == 'true' }}
+          A11Y_SELECTED: ${{ needs.scope.outputs.queued != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.db == 'true') }}
         run: test "$A11Y_RESULT" = success || { test "$A11Y_SELECTED" = false && test "$A11Y_RESULT" = skipped; }
       # Check out so the always-run performance gate below can report, even
       # when a gate above already failed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')
+        if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.queued != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')
+        if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.queued != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')
         with:
           node-version: 24
       # Only explicit success from both performance jobs may read green.
       - name: Performance gate (lighthouse + bundle-budget must succeed)
-        if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')
+        if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.queued != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')
         env:
           LIGHTHOUSE_RESULT: ${{ needs.lighthouse.result }}
           BUDGET_RESULT: ${{ needs.bundle-budget.result }}
@@ -2075,6 +2127,8 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           DRAFT: ${{ needs.scope.outputs.draft }}
+          QUEUED: ${{ needs.scope.outputs.queued }}
+          REUSED: ${{ needs.scope.outputs.reused }}
           DOCS_ONLY: ${{ needs.scope.outputs.docs_only }}
           FULL: ${{ needs.scope.outputs.full }}
           APP: ${{ needs.scope.outputs.app }}
@@ -2101,8 +2155,11 @@ jobs:
             esac
           done
           [ "$CHECK_RESULT" = success ] || fail "check did not succeed."
-          selected_app_db() { [ "$FULL" = true ] || [ "$APP" = true ] || [ "$DB" = true ]; }
-          selected_app() { [ "$FULL" = true ] || [ "$APP" = true ]; }
+          # Unset or non-boolean queue verdicts read as false: the full suite is required.
+          [ "${REUSED:=false}" != true ] || { [ "$DRAFT" = true ] && [ "$GITHUB_EVENT_NAME" = push ]; } || fail "reused outside a main-push draft."
+          [ "${QUEUED:=false}" != true ] || [ "$GITHUB_EVENT_NAME" = pull_request ] || fail "queued outside a pull request."
+          selected_app_db() { [ "$QUEUED" != true ] && { [ "$FULL" = true ] || [ "$APP" = true ] || [ "$DB" = true ]; }; }
+          selected_app() { [ "$QUEUED" != true ] && { [ "$FULL" = true ] || [ "$APP" = true ]; }; }
           # A skipped job passes when it was not selected, or on a draft
           # (drafts skip every heavy job; undrafting re-runs via
           # ready_for_review). Anything else fails: a cancelled or failed
@@ -2117,7 +2174,7 @@ jobs:
           }
           if selected_app_db; then A11Y_SEL=true; else A11Y_SEL=false; fi
           if selected_app; then PERF_SEL=true; else PERF_SEL=false; fi
-          if [ "$DOCS_ONLY" != true ] && { selected_app || [ "$WORKER" = true ]; }; then KIT_BROWSER_SEL=true; else KIT_BROWSER_SEL=false; fi
+          if [ "$DOCS_ONLY" != true ] && [ "$QUEUED" != true ] && { selected_app || [ "$WORKER" = true ]; }; then KIT_BROWSER_SEL=true; else KIT_BROWSER_SEL=false; fi
           check_job "$KIT_BROWSER_RESULT" "$KIT_BROWSER_SEL" kit-browser-fixture
           check_job "$KIT_CALENDAR_RESULT" "$KIT_BROWSER_SEL" kit-browser-calendar
           check_job "$KIT_LIFELINE_RESULT" "$KIT_BROWSER_SEL" kit-browser-lifeline

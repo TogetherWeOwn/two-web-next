@@ -183,16 +183,39 @@ jobs:
             echo "draft=$verdict_draft"
           } >> "$GITHUB_OUTPUT"
 
+  # Mirrors ci.yml `queue-mode`: a queued PR head defers browser-smoke to the
+  # merge group. Any error publishes false and runs the smoke.
+  queue-mode:
+    name: queue-mode
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      queued: ${{ steps.queued.outputs.queued }}
+    steps:
+      - id: queued
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.base_ref }}
+          DEFER: ${{ vars.CI_MERGE_QUEUE_DEFER }}
+        # Rollback sets DEFER=off first. A failed rules read finds no merge_queue rule.
+        run: |
+          queued=false
+          if [ "$BASE_REF" = main ] && [ "$DEFER" != off ] &&
+            rules=$(gh api --paginate "repos/$REPO/rules/branches/main?per_page=100" --jq '.[].type') && grep -qx merge_queue <<< "$rules"; then queued=true; fi
+          echo "queued=$queued" | tee -a "$GITHUB_OUTPUT"
+
   browser-smoke:
     name: browser-smoke
-    needs: scope
+    needs: [scope, queue-mode]
     # Drafts skip the 25-minute smoke; undrafting re-runs via ready_for_review.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.skip_e2e != 'true' && github.event.pull_request.draft != true }}
-    # The merge queue is disabled. Revisit this route before enabling it:
-    # merge_group can include fork changes without pull_request provenance.
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.skip_e2e != 'true' && github.event.pull_request.draft != true && !(needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true') }}
+    # merge_group can include fork changes without pull_request provenance, so
+    # merge-queue runs stay on GitHub-hosted Ubuntu 24.04, like fork PRs.
     # Preserve the Ubuntu 24.04 visual baseline on either provider, including at quota cutoff.
     runs-on: >-
-      ${{ github.event_name && (github.event_name != 'pull_request'
+      ${{ github.event_name && ((github.event_name != 'pull_request' && github.event_name != 'merge_group')
       || (github.repository && github.event.pull_request.head.repo.full_name == github.repository))
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
       && vars.CI_BLACKSMITH_2VCPU || 'ubuntu-24.04' }}
@@ -500,7 +523,7 @@ jobs:
   # concludes cancelled instead of failing (see the note on ci-ok in ci.yml).
   e2e-ok:
     name: e2e-ok
-    needs: [scope, browser-smoke]
+    needs: [scope, browser-smoke, queue-mode]
     if: ${{ !cancelled() }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
@@ -516,6 +539,7 @@ jobs:
           SMOKE: ${{ needs.browser-smoke.result }}
           SKIP_E2E: ${{ needs.scope.outputs.skip_e2e }}
           DRAFT: ${{ github.event.pull_request.draft }}
+          QUEUED: ${{ github.event_name == 'pull_request' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true' }}
         run: |
           set -euo pipefail
           [ "$SCOPE" = success ] || { echo "scope result: $SCOPE"; exit 1; }
@@ -523,6 +547,7 @@ jobs:
             success) echo "browser-smoke passed" ;;
             skipped)
               if [ "$SKIP_E2E" = true ] || [ "$DRAFT" = true ]; then echo "browser-smoke skipped by scope verdict/draft"
+              elif [ "$QUEUED" = true ]; then echo "browser-smoke runs in the merge queue for this PR"
               else echo "browser-smoke skipped without a scope verdict"; exit 1; fi ;;
             *) echo "browser-smoke result: $SMOKE"; exit 1 ;;
           esac

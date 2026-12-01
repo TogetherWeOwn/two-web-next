@@ -53,7 +53,7 @@ const pinnedHostedJobs = new Map([
   ["xfs-qualification.yml", "fixture"],
 ]);
 const browserSmokeRunner = [
-  "${{ github.event_name && (github.event_name != 'pull_request'",
+  "${{ github.event_name && ((github.event_name != 'pull_request' && github.event_name != 'merge_group')",
   "|| (github.repository && github.event.pull_request.head.repo.full_name == github.repository))",
   "&& vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'",
   "&& vars.CI_BLACKSMITH_2VCPU || 'ubuntu-24.04' }}",
@@ -211,6 +211,7 @@ describe("workflow runner labels", () => {
     expect(ciJobs.map(({ id }) => id)).toEqual([
       "join-evidence-source",
       "bot-contract-drift",
+      "queue-mode",
       "scope",
       "queue-syntax-smoke",
       "docs-links",
@@ -230,7 +231,11 @@ describe("workflow runner labels", () => {
       "ci-ok",
     ]);
     for (const { id, runsOn } of ciJobs) {
-      const expected = id === "kit-browser-calendar" ? calendarRunner : blacksmithRunner;
+      const runners: Record<string, string> = {
+        "kit-browser-calendar": calendarRunner,
+        "queue-mode": hosted,
+      };
+      const expected = runners[id] ?? blacksmithRunner;
       expect(runsOn, `ci.yml job ${id}`).toBe(expected);
     }
     expect(events(workflow!.source.on)).toContain("workflow_dispatch");

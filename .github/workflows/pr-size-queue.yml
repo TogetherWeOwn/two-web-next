@@ -1,0 +1,17 @@
+# `pr-size-gate / gate` on merge groups: queued heads already passed pr-size.yml.
+# Its own workflow, so no same-named skipped job ever appears on a PR.
+name: pr-size-queue
+
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+jobs:
+  pr-size-queue:
+    name: pr-size-gate / gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "pr-size-gate passes for merge_group; every queued PR passed it before admission."

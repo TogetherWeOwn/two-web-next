@@ -103,6 +103,58 @@ test("main push CI admits only the expected PR admission skip", async () => {
   await assert.rejects(admit(), /Ambiguous PR admission job/);
 });
 
+test("a reused main push is admitted only with exact merge-queue evidence", async () => {
+  const queueRun = {
+    ...run,
+    id: 77,
+    event: "merge_group",
+    head_branch: "gh-readonly-queue/main/pr-1",
+  };
+  const admit = (mutate = () => {}) => {
+    const push = fixture();
+    push.jobs.jobs[0].conclusion = "skipped"; // a11y deferred to the queue
+    const queue = { ...fixture(), current: structuredClone(queueRun) };
+    queue.runs.workflow_runs = [structuredClone(queueRun)];
+    const names = "ci-ok,static-check,dependency-admission,coverage-merge,node22-compat,lighthouse";
+    const kit = ["fixture", "calendar", "lifeline"].map((k) => `kit-browser-${k}`);
+    const shards = [1, 2, 3].flatMap((n) => [`coverage-shard (${n})`, `node22-shard (${n})`]);
+    const always =
+      "scope,docs-links,queue-syntax-smoke,join-evidence-source,bot-contract-drift,bundle-budget";
+    for (const name of [...names.split(","), ...always.split(","), ...kit, ...shards])
+      queue.jobs.jobs.push({ ...queue.jobs.jobs[1], name });
+    queue.jobs.total_count = queue.jobs.jobs.length;
+    for (const job of queue.jobs.jobs) job.run_id = 77;
+    mutate({ push, queue, queueRun: queue.runs.workflow_runs[0] });
+    const { runs, jobs, current, again = current } = queue;
+    const responses = [push.runs, push.jobs, runs, jobs, current, push.current, again];
+    return requireSuccessfulCi(context("workflow_run"), {
+      token: "offline-stub",
+      fetchImpl: async () => Response.json(responses.shift()),
+    });
+  };
+  assert.equal((await admit()).mergeGroupRunId, 77);
+  for (const rerun of [
+    (e) => (e.push.current.run_attempt = 2),
+    (e) => (e.queue.again = { ...e.queueRun, run_attempt: 2 }),
+  ])
+    await assert.rejects(admit(rerun), /CI changed/);
+  for (const mutate of [
+    (e) => Object.assign(e.queue.runs, { total_count: 0, workflow_runs: [] }),
+    (e) => (e.queue.runs.total_count = 2),
+    (e) => (e.queueRun.conclusion = "failure"),
+    (e) => (e.queueRun.event = "push"),
+    (e) => (e.queueRun.head_branch = "main"),
+    (e) => (e.queueRun.head_branch = "gh-readonly-queue/dev/pr-1"),
+    (e) => (e.queueRun.head_sha = otherSha),
+    (e) => (e.queue.jobs.jobs[0].conclusion = "skipped"),
+    (e) => (e.queue.current.run_attempt = 2),
+    (e) => e.queue.jobs.jobs.pop() && e.queue.jobs.total_count--,
+    (e) => (e.push.jobs.jobs[1].conclusion = "failure"),
+  ]) {
+    await assert.rejects(admit(mutate), /Full CI jobs are not successful/, String(mutate));
+  }
+});
+
 test("main push CI admits an unselected Node 22 matrix only beside a green verdict", async () => {
   const evidence = fixture();
   const template = evidence.jobs.jobs[0];

@@ -294,6 +294,12 @@ failed, and the newer run's `ci-ok` decides the merge. Main pushes and the night
 run the full suite, with the Node 22 replay selected as above. The `ci-ok`-as-required-check ruleset cutover is an
 OPERATOR step after merge plus green probes — never part of a PR.
 
+While `main` requires the merge queue, PR heads defer `a11y`, `lighthouse`, `bundle-budget`, the Kit
+browser jobs and `browser-smoke` to the merge group; a main push with complete exact-SHA merge-queue CI
+takes the draft fast pass, which the deploy gates re-verify. To leave the queue, set
+`CI_MERGE_QUEUE_DEFER=off` and disable the ruleset only after every open PR head has fresh green `ci`
+and `e2e` runs started after that (push a commit where reruns expired).
+
 During each Node 22 shard, `ci/node22-progress.mjs` emits a
 `[node22-progress]` JSON snapshot immediately and every 60 seconds, at most
 43 times (through minute 42). Each snapshot has at most 32 process rows and

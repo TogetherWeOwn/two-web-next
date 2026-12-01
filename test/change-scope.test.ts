@@ -799,6 +799,30 @@ describe("ci heavy-job scope gates", () => {
     expect(status({ ...ok, SCOPE_RESULT: "failure" })).toBe(1);
     // A selected area whose job was skipped must not read green.
     expect(status({ ...ok, APP: "true" })).toBe(1);
+    // Queued PR heads may skip, never fail, the deferred jobs; reuse needs a push draft.
+    const queued = {
+      ...ok,
+      FULL: "true",
+      APP: "true",
+      QUEUED: "true",
+      GITHUB_EVENT_NAME: "pull_request",
+    };
+    const reused = {
+      ...queued,
+      QUEUED: "false",
+      REUSED: "true",
+      DRAFT: "true",
+      GITHUB_EVENT_NAME: "push",
+    };
+    expect([status(queued), status(reused)]).toEqual([0, 0]);
+    for (const bad of [
+      { ...queued, A11Y_RESULT: "failure" },
+      { ...queued, GITHUB_EVENT_NAME: "merge_group" },
+      { ...reused, DRAFT: "false" },
+      { ...reused, GITHUB_EVENT_NAME: "pull_request" },
+    ]) {
+      expect(status(bad), JSON.stringify(bad)).toBe(1);
+    }
   });
 
   it("every check step respects the draft flag", () => {
@@ -839,7 +863,7 @@ describe("e2e scope gate", () => {
     expect(scopeJob).toContain("docs_only:");
     expect(scopeJob).toContain("skip_e2e:");
     expect(scopeJob).toContain("git show -s --format=%P HEAD");
-    expect(smoke).toMatch(/\n    needs: scope\n/);
+    expect(smoke).toMatch(/\n    needs: \[scope, queue-mode\]\n/);
     expect(smoke).toContain("needs.scope.outputs.skip_e2e != 'true'");
   });
 
@@ -871,10 +895,21 @@ describe("e2e scope gate", () => {
 describe("e2e-ok aggregator (required check)", () => {
   const e2e = readFileSync(".github/workflows/e2e.yml", "utf8");
   const agg = e2e.split("\n  e2e-ok:\n")[1] ?? "";
+  const smoke = e2e.split("\n  browser-smoke:\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
 
   it("runs unless its run was cancelled and depends on both scope and the smoke", () => {
-    expect(agg).toMatch(/\n    needs: \[scope, browser-smoke\]\n/);
+    expect(agg).toMatch(/\n    needs: \[scope, browser-smoke, queue-mode\]\n/);
     expect(agg).toMatch(/\n    if: \$\{\{ !cancelled\(\) \}\}\n/);
+  });
+
+  it("defers the smoke to the merge queue only on a queued pull request", () => {
+    expect(smoke).toContain(
+      "&& !(needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true') }}",
+    );
+    expect(agg).toContain(
+      "needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true' }}",
+    );
+    expect(agg).toContain('elif [ "$QUEUED" = true ]; then');
   });
 
   it("fails on a failed scope and on a failed or cancelled smoke", () => {
@@ -1267,6 +1302,8 @@ describe("scope token boundary and verdict validation", () => {
     rows: string[][];
     stub?: string;
     eventName?: string;
+    queued?: string;
+    reused?: string;
   }) {
     const root = dirname(repo);
     const runnerTemp = join(root, "runner-temp");
@@ -1294,6 +1331,8 @@ describe("scope token boundary and verdict validation", () => {
       EVENT_NAME: opts.eventName ?? "pull_request",
       CHANGED_FILES: String(opts.rows.length),
       DRAFT: "false",
+      QUEUED: opts.queued ?? "false",
+      REUSED: opts.reused ?? "false",
       RUNNER_TEMP: runnerTemp,
       GITHUB_OUTPUT: output,
     };
@@ -1322,7 +1361,7 @@ describe("scope token boundary and verdict validation", () => {
     });
     expect(result.status, result.stderr).toBe(0);
     const lines = result.outputs.trim().split("\n");
-    expect(lines).toHaveLength(8);
+    expect(lines).toHaveLength(10);
     for (const line of lines) expect(line).toMatch(/^[a-z0-9_]+=(true|false)$/);
     expect(lines).toContain("docs_only=true");
   });
@@ -1411,5 +1450,19 @@ describe("scope token boundary and verdict validation", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.outputs).toContain("docs_only=false");
     expect(result.outputs).toContain("full=true");
+    expect(result.outputs).toContain("draft=false\nisolated=false\nqueued=false\nreused=false\n");
+  });
+
+  it("maps queue mode onto the draft fast pass and refuses mixed verdicts", () => {
+    const base = { file: "ci.yml", scriptName: "change-scope.sh", rows: [["src/app.ts", ""]] };
+    const reused = runClassify({ ...base, rows: [], eventName: "push", reused: "true" });
+    expect(reused.outputs).toMatch(/draft=true\n[\s\S]*queued=false\nreused=true\n/);
+    expect(runClassify({ ...base, queued: "true" }).outputs).toMatch(
+      /draft=false\n[\s\S]*queued=true\nreused=false\n/,
+    );
+    expect(runClassify({ ...base, queued: "true", reused: "true" }).status).not.toBe(0);
+    expect(classifyStep("ci.yml")).toContain(
+      "REUSED: ${{ github.event_name == 'push' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}",
+    );
   });
 });
