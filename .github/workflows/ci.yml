@@ -1356,29 +1356,25 @@ jobs:
           POSTGRES_PASSWORD: ci
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      postgres-worker-2:
+        image: postgres:17@sha256:0d938e975177bef9f1f61f3f9dbcf2e0aa0a139568f66d3415ed8892eb97f6ac # 17.12-trixie
+        env:
+          POSTGRES_PASSWORD: ci
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Job-private localhost:5432 forward to the Postgres service
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          apt-get update -qq && apt-get install -y -qq --no-install-recommends socat postgresql-client >/dev/null
-          nohup setsid socat TCP-LISTEN:5432,bind=127.0.0.1,reuseaddr,fork TCP:postgres:5432 >/dev/null 2>&1 &
-          for i in $(seq 1 30); do pg_isready -q -h 127.0.0.1 -U postgres && exit 0; sleep 1; done
-          exit 1
+      - name: Forward and verify job-private Postgres worker endpoints
+        run: bash ci/vitest-postgres.sh forward
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix web --include=dev --no-audit --no-fund
-      - name: Prepare disposable runtime role
-        run: PGPASSWORD=ci psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 -f ci/disposable-runtime-role.sql -f ci/disposable-runtime-role.sql
-      - name: Apply migrations
-        run: npm run db:migrate
-        env:
-          DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+      - name: Prepare and migrate both disposable Postgres clusters
+        run: bash ci/vitest-postgres.sh prepare
       - name: Run Vitest coverage shard
         env:
-          DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
-          AUDIT_IMPORT_TEST_DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+          CI_VITEST_POSTGRES_WORKERS: "2"
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
           VITEST_COVERAGE_SHARD: "1"
@@ -1489,19 +1485,18 @@ jobs:
           POSTGRES_PASSWORD: ci
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      postgres-worker-2:
+        image: postgres:17@sha256:0d938e975177bef9f1f61f3f9dbcf2e0aa0a139568f66d3415ed8892eb97f6ac # 17.12-trixie
+        env:
+          POSTGRES_PASSWORD: ci
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Job-private localhost:5432 forward to the Postgres service
-        run: |
-          # On hosted/overflow runners the job container's root does not own the
-          # runner-owned checkout, so Git refuses it as dubious ownership.
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          apt-get update -qq && apt-get install -y -qq --no-install-recommends socat postgresql-client >/dev/null
-          nohup setsid socat TCP-LISTEN:5432,bind=127.0.0.1,reuseaddr,fork TCP:postgres:5432 >/dev/null 2>&1 &
-          for i in $(seq 1 30); do pg_isready -q -h 127.0.0.1 -U postgres && exit 0; sleep 1; done
-          exit 1
+      - name: Forward and verify job-private Postgres worker endpoints
+        run: bash ci/vitest-postgres.sh forward
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.0
@@ -1522,12 +1517,8 @@ jobs:
       # Kit workspace installs before the suite (same reason as `check`).
       - name: Install Kit workspace dependencies
         run: npm ci --prefix web --include=dev --no-audit --no-fund
-      - name: Prepare disposable runtime role
-        run: PGPASSWORD=ci psql -h postgres -U postgres -d postgres -v ON_ERROR_STOP=1 -f ci/disposable-runtime-role.sql -f ci/disposable-runtime-role.sql
-      - name: Apply migrations
-        run: npm run db:migrate
-        env:
-          DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+      - name: Prepare and migrate both disposable Postgres clusters
+        run: bash ci/vitest-postgres.sh prepare
       - name: Node 22 progress diagnostics selftests (local fixtures)
         if: matrix.shard == 1
         run: node --test ci/node22-progress.test.mjs
@@ -1541,8 +1532,7 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
-          DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
-          AUDIT_IMPORT_TEST_DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+          CI_VITEST_POSTGRES_WORKERS: "2"
       - name: Upload Node 22 shard report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -41,12 +41,29 @@ describe("CI workflow source boundaries", () => {
     ["ci", "check", "postgres"],
     ["ci", "check", "catalog-postgres"],
     ["ci", "coverage-shard", "postgres"],
+    ["ci", "coverage-shard", "postgres-worker-2"],
     ["ci", "node22-shard", "postgres"],
+    ["ci", "node22-shard", "postgres-worker-2"],
     ["e2e", "browser-smoke", "postgres"],
   ] as const)("pins the %s %s %s service to Postgres 17", (workflow, job, service) => {
     expect(workflows[workflow].getIn(["jobs", job, "services", service, "image"])).toMatch(
       /^postgres:17@sha256:[a-f0-9]{64}$/,
     );
+  });
+
+  it.each(["coverage-shard", "node22-shard"])("isolates both Postgres workers in %s", (job) => {
+    const { services, steps } = workflows.ci.toJS().jobs[job];
+    expect(services["postgres-worker-2"]).toEqual(services.postgres);
+    for (const service of Object.values(services)) expect(service).not.toHaveProperty("ports");
+    const filter = (command: string) =>
+      steps.findIndex((step: { run?: string }) => step.run?.includes(command));
+    const forward = filter("bash ci/vitest-postgres.sh forward");
+    const prepare = filter("bash ci/vitest-postgres.sh prepare");
+    const suite = filter('--shard="$SHARD/$SHARDS"');
+    expect(forward).toBeGreaterThanOrEqual(0);
+    expect(prepare).toBeGreaterThan(forward);
+    expect(suite).toBeGreaterThan(prepare);
+    expect(steps[suite].env.CI_VITEST_POSTGRES_WORKERS).toBe("2");
   });
 
   it("keeps the shard's suite and coverage settings identical except for final reporting", () => {

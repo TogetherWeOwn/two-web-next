@@ -1,6 +1,7 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
 const coverageShard = process.env.VITEST_COVERAGE_SHARD === "1";
+const parallelCi = process.env.CI_VITEST_POSTGRES_WORKERS === "2";
 
 export default defineConfig({
   test: {
@@ -16,15 +17,18 @@ export default defineConfig({
       "test/smoke-public-api-acceptance.test.mjs",
       "test/promotion-smoke-identity-acceptance.test.mjs",
     ],
-    // Live suites truncate shared tables in one database, so files run serially.
-    fileParallelism: false,
+    // Live suites truncate shared tables. Only the CI shards supply a separate
+    // Postgres service for each worker.
+    fileParallelism: parallelCi,
+    maxWorkers: parallelCi ? 2 : undefined,
     // TOG-12549: refuse non-test DATABASE_URLs before any suite connects.
     // globalSetup (not setupFiles): runs in a separate process, so importing
     // the helper here cannot bind the real `postgres` driver ahead of suites
     // that vi.mock it (e.g. test/member-data-fixture.test.ts).
     globalSetup: ["./test/global-test-db-guard.ts"],
     // The Discord events cache is module state shared across requests; reset it per case.
-    setupFiles: ["./test/setup-discord-events-cache.ts"],
+    setupFiles: ["./test/setup-ci-vitest-postgres.ts", "./test/setup-discord-events-cache.ts"],
+    sequence: { setupFiles: "list" },
     // Hang detectors, not performance budgets: shared self-hosted runners are 4-5x
     // slower than hosted ones and DB-heavy tests blew the 5s/10s defaults under load
     // (TOG-12177). Deliberate per-test limits and timing asserts are listed in

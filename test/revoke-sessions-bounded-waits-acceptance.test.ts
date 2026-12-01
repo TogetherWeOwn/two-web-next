@@ -9,6 +9,7 @@ import { createPostgresSessionStore, migrate, type Sql } from "../src/sessions";
 // biome-ignore format: keep the directive adjacent to TS7016 (wrapping detaches it)
 import { createRevokeClient } from "../bin/revoke-sessions.mjs";
 import { testDatabaseUrl } from "./helpers/member-data-db";
+import { ciVitestOperatorTestUrl } from "./helpers/ci-vitest-postgres";
 
 // Acceptance contract: the operator revoke-sessions CLI must bound its own
 // SQL waits with finite server-enforced statement and lock budgets, on both
@@ -175,7 +176,9 @@ describe.skipIf(!ambientUrl)(
     let created = false;
     const expiresLater = new Date(Date.now() + 3_600_000).toISOString();
     const expiresEarlier = new Date(Date.now() - 3_600_000).toISOString();
-    const cliEnv = () => ({ DATABASE_URL: derivedUrl(ambientUrl!, DB_NAME) });
+    const cliEnv = () => ({
+      DATABASE_URL: derivedUrl(ciVitestOperatorTestUrl(ambientUrl!), DB_NAME),
+    });
     const password = () => new URL(ambientUrl!).password;
 
     beforeAll(async () => {

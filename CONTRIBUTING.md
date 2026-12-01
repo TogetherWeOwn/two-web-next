@@ -253,6 +253,8 @@ cancelled and waits for `scope` and `dependency-admission`, not the independent
 accessibility or performance jobs. It skips heavy steps on docs-only and draft PRs.
 For non-draft code changes, static checks and coverage shards run in parallel after dependency admission.
 `ci-ok` requires static checks and coverage replay, which verifies shard inputs before enforcing unchanged floors.
+Each coverage and Node 22 shard uses two Vitest workers. Each worker gets its
+own job-private Postgres cluster and runs the files assigned to it serially.
 Three independent Kit browser jobs run alongside `check` for non-draft,
 non-docs-only full, app or worker scopes. `kit-browser-calendar` runs the
 shared fixture cases named `calendar …`; `kit-browser-fixture` runs the rest
@@ -263,8 +265,7 @@ the gate. The fixture and calendar jobs retain their screenshots in
 `kit-admin-event-fixture` and `kit-calendar-fixture`. The standalone Kit browser
 workflow runs the same fixture suite only on manual dispatch.
 The Node 22.23.0 `engines` floor is asserted in each of three `node22-shard`
-jobs. The first shard also runs lint and typecheck. Each runs its share of the
-unit suite serially against its own Postgres service. For a selected run,
+jobs. The first shard also runs lint and typecheck. For a selected run,
 `node22-compat` requires the matrix to succeed and checks that each Vitest
 report lists exactly the files assigned by the configured sequencer before
 replaying all three reports. It fast-passes on docs-only and draft PRs.

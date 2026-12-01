@@ -209,7 +209,7 @@ for (const name of ${JSON.stringify(names)}) {
   assert.equal(run({ ...skipped, SCOPE_RESULT: "failure" }), 1);
 });
 
-test("coverage shards preserve serial threads and the merge uses the canonical coverage config", async () => {
+test("coverage shards keep the thread pool and the merge uses the canonical coverage config", async () => {
   assert.equal(
     manifest.scripts["test:coverage"],
     `npm run generate:first-party && vitest ${args.join(" ")}`,
@@ -259,7 +259,9 @@ test("coverage shards preserve serial threads and the merge uses the canonical c
     config,
     /include: \["test\/\*\*\/\*\.test\.ts", "test\/\*\*\/\*\.test\.mjs", "ci\/audit-lifecycle\.test\.mjs"\]/,
   );
-  assert.match(config, /fileParallelism: false/);
+  assert.match(config, /const parallelCi = process\.env\.CI_VITEST_POSTGRES_WORKERS === "2"/);
+  assert.match(config, /fileParallelism: parallelCi/);
+  assert.match(config, /maxWorkers: parallelCi \? 2 : undefined/);
   assert.doesNotMatch(config, /\bisolate:\s*false/);
 });
 
