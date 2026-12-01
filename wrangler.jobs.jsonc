@@ -15,7 +15,6 @@
   "main": "src/jobs-worker.ts",
   "compatibility_date": "2026-09-29",
   "compatibility_flags": ["nodejs_compat"],
-
   // Staging database is PlanetScale us-east-1 and every statement is a round
   // trip through Hyperdrive: run the jobs Worker beside it, like the web Worker.
   "placement": { "region": "aws:us-east-1" },
@@ -93,7 +92,8 @@
       // message is acked as done and can never page.
       "vars": {
         "APP_URL": "https://two-web-jobs-preview.invalid"
-      }
+      },
+      "observability": { "enabled": true }
     },
     // Production jobs owner: consumes the production queues and owns both
     // production crons, mirroring the staging split (one consumer per queue,
