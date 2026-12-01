@@ -122,6 +122,7 @@
         "DISCORD_MODERATOR_ROLE_IDS": "1546777855801954408,1546777856984481792",
         "DISCORD_INVITE_URL": "https://discord.gg/4GwEDNRTtx"
       },
+      // Keep production trace collection off while privacy policy v11 is live.
       "observability": {
         "enabled": true,
         "redact_query_string": true,
@@ -131,7 +132,7 @@
           "invocation_logs": true,
           "persist": true
         },
-        "traces": { "enabled": true, "head_sampling_rate": 1.0, "persist": true }
+        "traces": { "enabled": false }
       }
     }
   }

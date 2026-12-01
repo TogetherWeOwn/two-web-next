@@ -155,17 +155,8 @@
         "STEAM_LINKING_ENABLED": "false",
         "APP_URL": "https://togetherweown.com"
       },
-      "observability": {
-        "enabled": true,
-        "redact_query_string": true,
-        "logs": {
-          "enabled": true,
-          "head_sampling_rate": 1.0,
-          "invocation_logs": true,
-          "persist": true
-        },
-        "traces": { "enabled": true, "head_sampling_rate": 1.0, "persist": true }
-      }
+      // Production jobs had no Workers Logs or Traces under privacy policy v11.
+      "observability": { "enabled": false }
     }
   },
   "observability": {
