@@ -12,6 +12,7 @@ import {
   OwnProfileOnlyPage,
   PayloadTooLargePage,
   RateLimitedPage,
+  renderErrorDocument,
 } from "./error-pages";
 import type { SuggestedEvent } from "./events/suggestions";
 import { negotiateErrorAccept } from "./http/accepts";
@@ -84,6 +85,30 @@ export function internalErrorHandler(
       supportReference={supportReference(c)}
     />,
   );
+}
+
+// Generic error fallback for endpoint failures outside a route's own error envelope.
+export async function unhandledEndpointError(
+  err: Error,
+  request: Request,
+  route: string,
+  inviteUrl: string,
+  requestId: string,
+): Promise<Response> {
+  alertRequestError(err, { method: request.method, route, requestId });
+  const headers = new Headers({ "cache-control": "no-store, private" });
+  const supportReference = safeRequestId(requestId);
+  const outage = isDatabaseUnavailable(err);
+  if (outage) {
+    headers.set("retry-after", String(OUTAGE_RETRY_AFTER_SECONDS));
+    headers.set("vary", "Accept");
+    if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json")
+      return Response.json(outageJsonBody(supportReference), { status: 503, headers });
+  }
+  const pageProps = { inviteUrl: inviteDestination(inviteUrl), supportReference };
+  const page = outage ? <MaintenancePage {...pageProps} /> : <InternalErrorPage {...pageProps} />;
+  headers.set("content-type", "text/html; charset=UTF-8");
+  return new Response(await renderErrorDocument(page), { status: outage ? 503 : 500, headers });
 }
 
 // Merge Accept into Vary (preserving any existing dimensions such as Origin
@@ -177,6 +202,23 @@ export function prefersHtmlError(c: Context): boolean {
 const BAD_REQUEST_MESSAGE = "Check your request and try again.";
 const PAYLOAD_TOO_LARGE_MESSAGE = "Reduce the size of your request and try again.";
 
+const badRequestBody = { error: "bad_request", message: BAD_REQUEST_MESSAGE };
+
+function payloadTooLargeBody(requestId: string | undefined) {
+  return {
+    reason: "payload_too_large",
+    message: PAYLOAD_TOO_LARGE_MESSAGE,
+    ...(requestId === undefined ? {} : { request_id: requestId }),
+  };
+}
+
+export function apiUploadRefusal(status: 400 | 413, requestId: string): Response {
+  return Response.json(
+    status === 413 ? payloadTooLargeBody(safeRequestId(requestId)) : badRequestBody,
+    { status, headers: { "cache-control": "no-store, private", vary: "Accept" } },
+  );
+}
+
 // JSON-RPC "Invalid Request": the one static transport code for early /mcp
 // refusals (over-cap 413, broken-stream 400, over-budget 429), matching the
 // documented batch refusal in mcp/routes.ts. Transport failures happen before
@@ -219,8 +261,7 @@ export function badRequest(c: Context): Response | Promise<Response> {
     c.req.path.startsWith("/api/") ||
     outageRepresentation(c) === "application/json"
   ) {
-    const body = { error: "bad_request", message: BAD_REQUEST_MESSAGE };
-    return memberReadActive() ? bufferedMemberJson(c, body, 400) : c.json(body);
+    return memberReadActive() ? bufferedMemberJson(c, badRequestBody, 400) : c.json(badRequestBody);
   }
   const page = <BadRequestPage />;
   return memberReadActive() ? bufferedMemberHtml(c, page, 400) : c.html(page);
@@ -249,7 +290,7 @@ export function databaseUnavailable(
   varyAccept(c);
   c.status(503);
   if (jsonOnly || jsonOnlyEventRequest(c) || outageRepresentation(c) === "application/json") {
-    return c.json(outageJsonBody(c));
+    return c.json(outageJsonBody(supportReference(c)));
   }
   return c.html(
     <MaintenancePage
@@ -259,8 +300,7 @@ export function databaseUnavailable(
   );
 }
 
-function outageJsonBody(c: Context) {
-  const requestId = supportReference(c);
+function outageJsonBody(requestId: string | undefined) {
   return {
     error: "db_unavailable",
     message: "The service is temporarily unavailable. Try again shortly.",
@@ -282,7 +322,7 @@ export function databaseUnavailableBuffered(
   varyAccept(c);
   c.status(503);
   if (jsonOnlyEventRequest(c) || outageRepresentation(c) === "application/json") {
-    return bufferedMemberJson(c, outageJsonBody(c), 503);
+    return bufferedMemberJson(c, outageJsonBody(supportReference(c)), 503);
   }
   return bufferedMemberHtml(
     c,
@@ -331,12 +371,7 @@ export function payloadTooLarge(c: Context): Response | Promise<Response> {
     c.req.path.startsWith("/api/") ||
     outageRepresentation(c) === "application/json"
   ) {
-    const requestId = supportReference(c);
-    return c.json({
-      reason: "payload_too_large",
-      message: PAYLOAD_TOO_LARGE_MESSAGE,
-      ...(requestId === undefined ? {} : { request_id: requestId }),
-    });
+    return c.json(payloadTooLargeBody(supportReference(c)));
   }
   const back = payloadTooLargeReturn(c.req.path);
   return c.html(

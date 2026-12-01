@@ -33,7 +33,7 @@
 // Required names mirror the required secret fields of `Env` in src/env.ts.
 // BOT_ENDPOINT_URL, BOT_SHARED_SECRET and BOT_KEY_ID are intentionally NOT
 // required: they are optional in Env and every deployed reader fails closed
-// when they are missing (src/agent-events/route.ts, src/jobs/worker.ts).
+// when they are missing (src/agent-events/handler.ts, src/jobs/worker.ts).
 // If any of them is ever made required, add it here in the same change.
 
 import { execFileSync } from "node:child_process";

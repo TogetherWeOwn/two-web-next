@@ -7,7 +7,7 @@
 // fail-open, fabricated membership, name-lenient intersection), wall-time
 // admission (`src/admin/validation-wall-time.ts`: fold preference, gap
 // refusal, unknown-zone refusal), and the agent-events ingress
-// (`src/agent-events/ingress.ts` admission plus `src/agent-events/route.ts`
+// (`src/agent-events/ingress.ts` admission plus `src/agent-events/handler.ts`
 // refusals).
 //
 // Each mutant weakens exactly one auth check (expired-session blindness, lost
@@ -324,21 +324,21 @@ export const MUTANTS = [
   },
   {
     id: "G1-disabled-proceeds",
-    file: "src/agent-events/route.ts",
+    file: "src/agent-events/handler.ts",
     note: "disabled ingress stays 404 and never reaches the store seam (refusal bypass)",
     find: "if (!cfg.enabled) {",
     replace: "if (false) {",
   },
   {
     id: "G2-unavailable-proceeds",
-    file: "src/agent-events/route.ts",
+    file: "src/agent-events/handler.ts",
     note: "unconfigured store stays 503 instead of proceeding (refusal bypass)",
     find: "if (!injected && !url)",
     replace: "if (false)",
   },
   {
     id: "G3-bearer-dropped",
-    file: "src/agent-events/route.ts",
+    file: "src/agent-events/handler.ts",
     note: "bearer credential reaches admission: a valid bearer stays past 401 (refusal bypass)",
     find: "return m ? m[1]! : null;",
     replace: "return null;",

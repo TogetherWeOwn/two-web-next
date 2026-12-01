@@ -19,7 +19,7 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { requestLog } from "../src/request-log";
-import { agentEventsAdmission, agentEventsRoute } from "../src/agent-events/route";
+import { registerAgentEventsRoute } from "../src/agent-events/route";
 import type { IngressEffects } from "../src/agent-events/service";
 import type { QueueMessage } from "../src/jobs/types";
 
@@ -74,7 +74,7 @@ afterEach(() => vi.restoreAllMocks());
 function makeApp(withRequestLog: boolean) {
   const app = new Hono<{ Bindings: Env }>();
   if (withRequestLog) app.use("*", requestLog);
-  app.post("/api/agent-events", agentEventsAdmission, agentEventsRoute);
+  registerAgentEventsRoute(app);
   return app;
 }
 

@@ -50,7 +50,7 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
-import type { EnvWithAgentStore } from "../src/agent-events/route";
+import type { EnvWithAgentStore } from "../src/agent-events/handler";
 import { DEFAULT_CONFIG } from "../src/agent-events/service";
 import type { Env } from "../src/env";
 import {

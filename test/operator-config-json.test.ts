@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ingressConfig } from "../src/agent-events/route";
+import { ingressConfig } from "../src/agent-events/handler";
 import { DEFAULT_CONFIG } from "../src/agent-events/service";
 import { parseCspSampleRate } from "../src/csp-reports";
 import type { Env } from "../src/env";

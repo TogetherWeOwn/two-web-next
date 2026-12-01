@@ -47,6 +47,11 @@ closed to guest sessions and unavailable DB features rather than crashing.
 
 ### Agent ingress boundaries
 
+The Kit endpoint and Hono fallback both enforce the upload cap before calling
+[handler.ts](../src/agent-events/handler.ts) with the request, HTTP request ID,
+bindings and Worker lifetime callback. The ownership hook selects Kit for the
+literal `POST /api/agent-events` when its flag is enabled.
+
 [src/agent-events/service.ts](../src/agent-events/service.ts) is the public
 re-export barrel; its numbered check-order header remains authoritative.
 [ingress.ts](../src/agent-events/ingress.ts) orchestrates admission and the
