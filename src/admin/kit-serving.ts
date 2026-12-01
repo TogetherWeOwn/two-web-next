@@ -11,13 +11,11 @@ export const KIT_ADMIN_OPS_ROUTES = ["GET", "POST", "PUT", "PATCH", "DELETE", "O
   (method) => ({ method, path: "/admin/ops-overrides", enabled: true, reads: "public" as const }),
 );
 
-const rsvpFormPaths = [
-  ["/admin/events/:key/rsvp-pause", "/admin/events/[key]/rsvp-pause"],
-  ["/admin/events/:key/rsvp-reopen", "/admin/events/[key]/rsvp-reopen"],
-] as const;
+export const ADMIN_EVENT_RSVP_PAUSE_FORM_PATH = "/admin/events/:key/rsvp-pause";
+export const ADMIN_EVENT_RSVP_REOPEN_FORM_PATH = "/admin/events/:key/rsvp-reopen";
 
-export function isKitAdminRsvpForm(path: string | undefined): boolean {
-  return rsvpFormPaths.some(([pattern]) => pattern === path);
+export function isKitAdminRsvpForm(path: string | undefined) {
+  return path === ADMIN_EVENT_RSVP_PAUSE_FORM_PATH || path === ADMIN_EVENT_RSVP_REOPEN_FORM_PATH;
 }
 
 const featuredForms = [
@@ -43,7 +41,8 @@ export const ADMIN_EVENT_DUPLICATE_FORM_PATH = "/admin/events/:key/duplicate";
 const formPaths = [
   [ADMIN_EVENT_CREATE_FORM_PATH, "/admin/events"],
   [ADMIN_EVENT_UPDATE_FORM_PATH, "/admin/events/[key]"],
-  ...rsvpFormPaths,
+  [ADMIN_EVENT_RSVP_PAUSE_FORM_PATH, "/admin/events/[key]/rsvp-pause"],
+  [ADMIN_EVENT_RSVP_REOPEN_FORM_PATH, "/admin/events/[key]/rsvp-reopen"],
   [ADMIN_EVENT_DUPLICATE_FORM_PATH, "/admin/[...action]"],
   [ADMIN_EVENT_PUBLISH_FORM_PATH, "/admin/[...action]"],
   [ADMIN_EVENT_CANCEL_FORM_PATH, "/admin/[...action]"],
