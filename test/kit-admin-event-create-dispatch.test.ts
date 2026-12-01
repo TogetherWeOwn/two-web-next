@@ -233,6 +233,12 @@ describe("Kit admin event submissions", () => {
       cap: BODY_LIMIT_BYTES.action,
     },
     {
+      path: "/admin/featured/12/unpublish",
+      id: "/admin/featured/[id]/unpublish",
+      binding: "endpoint",
+      cap: BODY_LIMIT_BYTES.action,
+    },
+    {
       path: `${path}/create`,
       id: "/admin/events/create",
       binding: "direct",
@@ -240,6 +246,7 @@ describe("Kit admin event submissions", () => {
     },
   ])("serves $path outside the Hono router", async ({ path, id, binding, cap }) => {
     const actionCalls = binding === "action" ? 1 : 0;
+    const unpublish = id === "/admin/featured/[id]/unpublish";
     const throttleStore = vi.fn(async () => null);
     const env = {
       ...baseEnv,
@@ -254,23 +261,28 @@ describe("Kit admin event submissions", () => {
         headers: { origin: loopback, accept: "text/html", "cf-ray": requestId },
         body,
       });
-    const unrelated = await fetchKitFeaturedAction(
-      form(new URLSearchParams()),
-      env,
-      { id: MOD_ID, username: "mod" },
-      requestId,
-    );
-    expect(unrelated.status).toBe(404);
+    if (!unpublish) {
+      const unrelated = await fetchKitFeaturedAction(
+        form(new URLSearchParams()),
+        env,
+        { id: MOD_ID, username: "mod" },
+        requestId,
+      );
+      expect(unrelated.status).toBe(404);
+    }
 
     const completeForm = vi.fn(() => {
       throw new Error("Kit action completed");
     });
     const resolve = vi.fn<HookDispatchDeps["resolve"]>(async ({ locals }) => {
-      const { runAdminForm, runAdminEventEditorAction, runAdminCancel } = locals as {
-        runAdminForm: () => Promise<never>;
-        runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
-        runAdminCancel: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
-      };
+      const { runAdminForm, runAdminEventEditorAction, runAdminCancel, runAdminFeaturedUnpublish } =
+        locals as {
+          runAdminForm: () => Promise<never>;
+          runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
+          runAdminCancel: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
+          runAdminFeaturedUnpublish: () => Promise<Response>;
+        };
+      if (unpublish) return runAdminFeaturedUnpublish();
       if (binding === "endpoint") {
         const run = id.endsWith("/cancel") ? runAdminCancel : runAdminEventEditorAction;
         return run(async () => {

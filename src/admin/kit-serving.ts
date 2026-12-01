@@ -21,11 +21,12 @@ export function isKitAdminRsvpForm(path: string | undefined) {
 const featuredForms = [
   { action: "create", path: "/admin/featured", routeId: "/admin/featured" },
   { action: "update", path: "/admin/featured/:id", routeId: "/admin/featured/[id]" },
-  ...(["delete", "unpublish"] as const).map((action) => ({
-    action,
-    path: `/admin/featured/:id/${action}`,
-    routeId: "/admin/[...action]",
-  })),
+  { action: "delete", path: "/admin/featured/:id/delete", routeId: "/admin/[...action]" },
+  {
+    action: "unpublish",
+    path: "/admin/featured/:id/unpublish",
+    routeId: "/admin/featured/[id]/unpublish",
+  },
 ] as const;
 
 export function kitFeaturedAction(path: string | undefined) {

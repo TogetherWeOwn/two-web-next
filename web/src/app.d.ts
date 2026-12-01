@@ -36,6 +36,7 @@ declare global {
       runAdminForm?: () => Promise<never>;
       runAdminCancel?: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
       runAdminEventEditorAction?: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
+      runAdminFeaturedUnpublish?: () => Promise<Response>;
       runAdminRsvpForm?: () => Promise<Response>;
       // The default profile action shares its admitted owner draft or final
       // HTTP response with the server renderer via this request's locals.

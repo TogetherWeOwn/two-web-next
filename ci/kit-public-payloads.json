@@ -414,6 +414,11 @@
       "reads": "featured view (audited)"
     },
     {
+      "route": "POST /admin/featured/:id/unpublish",
+      "binding": "web/src/routes/admin/featured/[id]/unpublish/+server.ts",
+      "reads": "moderator session and locked featured row before an audited withdrawal"
+    },
+    {
       "route": "GET /admin/featured-contents",
       "binding": "web/src/routes/admin/featured-contents/+server.ts",
       "reads": "moderator session admitted by the shared admin guard before the fixed redirect (no featured lookup)"

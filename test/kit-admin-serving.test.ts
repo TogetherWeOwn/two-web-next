@@ -506,6 +506,7 @@ const adminOwnershipCases = [
   { origin: loopback, host: "untrusted.example", owned: false },
   { origin: loopback, isDataRequest: true, owned: false },
   { origin: loopback, routeId: null, owned: false },
+  { origin: loopback, routeId: "/admin/[...action]", owned: false },
   { origin: "https://togetherweown.com", ember: "false", owned: false },
   { origin: "https://togetherweown.com", ember: "true", owned: true },
   { origin: cutover, ember: "false", owned: false },
@@ -515,7 +516,7 @@ const adminOwnershipCases = [
 
 it.each(
   [
-    { path: "/admin/featured/12/unpublish", route: "/admin/[...action]" },
+    { path: "/admin/featured/12/unpublish", route: "/admin/featured/[id]/unpublish" },
     { path: "/admin/events/12/publish", route: "/admin/events/[key]/publish" },
     { path: "/admin/events/12/cancel", route: "/admin/events/[key]/cancel" },
     { path: "/admin/events/12/duplicate", route: "/admin/events/[key]/duplicate" },

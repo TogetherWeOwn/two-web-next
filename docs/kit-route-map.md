@@ -214,10 +214,11 @@ existing Hono guard serves unowned admin paths.
 
 The featured create, update, delete and unpublish POSTs follow
 `KIT_ROUTE_ADMIN`, including the Ember requirement on production cutover
-origins. Clearing Admin ownership returns those POSTs to Hono. The Kit hook
-invokes the shared controllers for the browser's default form action and
-direct submissions. Same-origin and moderator admission precede the
-body cap, which runs before the admin-write throttle.
+origins. Clearing Admin ownership returns those POSTs to Hono. The dedicated
+Kit unpublish endpoint invokes the shared featured controller for native forms
+and direct POSTs. Create, update and delete use the Kit hook's form action
+dispatch. Same-origin and moderator admission precede the body cap, which runs
+before the admin-write throttle.
 
 `POST /admin/featured` and `POST /admin/featured/:id` use the 256 KiB
 editorial cap. They preserve form values on validation or baseline refusal and
