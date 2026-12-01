@@ -17,6 +17,12 @@ import { describe, expect, it } from "vitest";
 
 const root = new URL("../", import.meta.url);
 const THIS_FILE = "test/source-hostnames.test.ts";
+const termsSource = readFileSync(new URL("content/terms-of-use.md", root), "utf8");
+// Biome chooses single quotes for this generated string, which contains many double quotes.
+const termsSourceLine = JSON.stringify(termsSource)
+  .slice(1, -1)
+  .replaceAll('\\"', '"')
+  .replaceAll("'", "\\'");
 
 // Hosts are case-insensitive, and the optional backslash catches the escaped
 // form a RegExp would carry. `togetherweown.com` also covers every subdomain,
@@ -52,7 +58,7 @@ const REVIEWED_PINS: Pin[] = [
   },
   {
     file: "src/terms.ts",
-    line: `${JSON.stringify(readFileSync(new URL("content/terms-of-use.md", root), "utf8"))};`,
+    line: `'${termsSourceLine}';`,
     reason: "The Terms of Use name the canonical domain in published prose.",
   },
   {
