@@ -105,3 +105,21 @@ describe("Kit defensive patch pins", () => {
     expect(manifest.overrides).toMatchObject({ sharp: "0.35.5", undici: "7.30.1" });
   });
 });
+
+it.each([
+  [".", ["miniflare"]],
+  ["web", ["miniflare", "@cloudflare/vite-plugin"]],
+] as const)("keeps patched WebSocket copies in the %s lockfile", (directory, consumers) => {
+  const { overrides } = JSON.parse(readFileSync(`${directory}/package.json`, "utf8"));
+  const { packages } = JSON.parse(readFileSync(`${directory}/package-lock.json`, "utf8"));
+  expect(overrides).not.toHaveProperty("ws");
+  for (const consumer of consumers) expect(overrides[consumer]?.ws).toBe("8.23.1");
+  const copies = Object.entries<{ version: string }>(packages).filter(
+    ([name]) => name.endsWith("/node_modules/ws") || name === "node_modules/ws",
+  );
+  expect(copies.length).toBeGreaterThan(0);
+  for (const [name, { version }] of copies) {
+    const [major, minor = -1] = version.split(".").map(Number);
+    expect(major === 8 && minor >= 23, `${name}@${version}`).toBe(true);
+  }
+});
