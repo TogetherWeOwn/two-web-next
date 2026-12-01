@@ -67,6 +67,7 @@ import {
 } from "./admin/kit-serving";
 import { fetchKitEventForm } from "./admin/event-form";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
+import { KIT_AFFILIATE_PROGRAM_ROUTES } from "./admin/kit-affiliate-programs";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
 import { PLANNER_PATH } from "./timezone-planner";
@@ -1268,6 +1269,7 @@ async function dispatchOwnedRequest(
 const KIT_ADMIN_READS = ROUTE_MANIFEST.filter(({ path }) => isInNamespace(path, "/admin")).map(
   (entry) => ({ ...entry, enabled: entry.method === "GET" && typeof entry.reads === "object" }),
 );
+const KIT_ADMIN_ENDPOINTS = [...KIT_ADMIN_OPS_ROUTES, ...KIT_AFFILIATE_PROGRAM_ROUTES];
 
 async function dispatchKitAdminRequest(
   event: HookEventLike,
@@ -1276,8 +1278,8 @@ async function dispatchKitAdminRequest(
   queuePreview?: OwnedRoute,
 ): Promise<Response | null> {
   const { request, url } = event;
-  const operator = familyRouteFor(event, ROUTE_MANIFEST, [
-    { flag: env.KIT_ROUTE_ADMIN, routes: KIT_ADMIN_OPS_ROUTES },
+  const endpoint = familyRouteFor(event, ROUTE_MANIFEST, [
+    { flag: env.KIT_ROUTE_ADMIN, routes: KIT_ADMIN_ENDPOINTS },
   ]);
   const routeId = event.route?.id ?? null;
   const legacyCreate = routeId === ADMIN_EVENT_CREATE_REDIRECT && url.pathname === routeId;
@@ -1289,7 +1291,7 @@ async function dispatchKitAdminRequest(
       : undefined;
   const page = decideRoute(request, KIT_ADMIN_READS, url);
   const read = page && routeId === page.path.replace(/:(\w+)/g, "[$1]") ? page : undefined;
-  const route = queuePreview?.path ?? operator?.route.path ?? (formPath || read?.path);
+  const route = queuePreview?.path ?? endpoint?.route.path ?? formPath ?? read?.path;
   // Keep fixture-only reconciliation in its manifest and pass the other
   // unowned routes to their existing Hono guards.
   if (!route) return null;
@@ -1313,11 +1315,10 @@ async function dispatchKitAdminRequest(
   };
   const originRefused = await sameOrigin(context, async () => {});
   if (originRefused) return finish(originRefused);
-  if (queuePreview) {
+  if (queuePreview || endpoint) {
     event.locals = { ...(event.locals as object), requestId };
     return finish(await deps.resolve(event));
   }
-  if (operator) return finish(await deps.resolve(event));
   const admission = await kitAdminAdmission(context, () => deps.sessionFor?.(event));
   if (admission.kind === "refused") return finish(admission.response);
   event.locals = { ...(event.locals as object), ...admission.locals, requestId };

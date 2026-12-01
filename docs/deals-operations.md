@@ -49,6 +49,8 @@ same-origin JSON `PATCH /admin/affiliate-programs/<store-key>` after migration
 `1044` has been applied. Pass any of
 `enabled`, `affiliate_tag` and `utm_template`. Use `null` to clear a tag or
 template. Templates accept the five standard `utm_` keys with literal values.
+The private list returns up to 20 programs in store-key order after recording
+a moderator access receipt without member subjects or affiliate values.
 Each changed setting is written in the same transaction as its audit entry.
 The audit records whether an affiliate tag was present and omits its value.
 
