@@ -54,6 +54,7 @@ import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origi
 import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
 import { isTrustedHost } from "./trust-hosts";
 import {
+  ADMIN_EVENT_PUBLISH_FORM_PATH,
   adminFormPath,
   admitsKitAdmin,
   isKitAdminRsvpForm,
@@ -66,6 +67,7 @@ import {
   usesKitDefaultAction,
 } from "./admin/kit-serving";
 import { fetchKitEventForm } from "./admin/event-form";
+import type { RenderPublishRefusal } from "./admin/event-publish";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { KIT_AFFILIATE_PROGRAM_ROUTES } from "./admin/kit-affiliate-programs";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
@@ -1334,6 +1336,13 @@ async function dispatchKitAdminRequest(
     return privateAdminResponse(request, result);
   }
 
+  if (formPath === ADMIN_EVENT_PUBLISH_FORM_PATH) {
+    Object.assign(event.locals as object, {
+      runAdminPublish: (renderRefusal: RenderPublishRefusal) =>
+        fetchKitEventForm(request, env, admission.actor, requestId, renderRefusal),
+    });
+    return finish(await deps.resolve(event));
+  }
   const submit = () => {
     if (kitFeaturedAction(formPath)) {
       return fetchKitFeaturedAction(request, env, admission.actor, requestId);

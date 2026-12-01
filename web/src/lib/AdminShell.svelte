@@ -46,8 +46,9 @@ import { getContext, type Snippet } from "svelte";
 let {
   title,
   restoredWrite = false,
+  watchAuth = true,
   children,
-}: { title: string; restoredWrite?: boolean; children: Snippet } = $props();
+}: { title: string; restoredWrite?: boolean; watchAuth?: boolean; children: Snippet } = $props();
 
 const routeId = getContext<string | null | undefined>(adminRouteIdContext);
 </script>
@@ -57,7 +58,7 @@ const routeId = getContext<string | null | undefined>(adminRouteIdContext);
   <meta name="robots" content="noindex, nofollow" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/admin-rsvp-review.css" />
-  <script src="/islands/auth-status.js" defer data-testid="auth-tab-sync"></script>
+  {#if watchAuth}<script src="/islands/auth-status.js" defer data-testid="auth-tab-sync"></script>{/if}
 </svelte:head>
 
 <div class="kit-admin">

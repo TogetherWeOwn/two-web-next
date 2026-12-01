@@ -7,7 +7,7 @@ import { dbFor } from "./db";
 import { writeUnavailable } from "./error-pages";
 import { submitEventCancel } from "./event-cancel";
 import { submitEventDuplicate } from "./event-duplicate";
-import { submitEventPublish } from "./event-publish";
+import { type RenderPublishRefusal, submitEventPublish } from "./event-publish";
 import { submitEventRsvp } from "./event-rsvp";
 import { submitEventUpdate } from "./event-update";
 import { parsedForm } from "./form";
@@ -70,6 +70,7 @@ export async function fetchKitEventForm(
   env: Env,
   actor: Actor,
   requestId: string,
+  renderPublishRefusal?: RenderPublishRefusal,
 ): Promise<Response> {
   const pathname = new URL(request.url).pathname;
   const route = adminFormPath(pathname);
@@ -99,7 +100,8 @@ export async function fetchKitEventForm(
     if (limited) return limited;
     if (route === ADMIN_EVENT_CREATE_FORM_PATH) return await submitEventCreate(c);
     const key = pathname.split("/")[3] ?? "";
-    if (route === ADMIN_EVENT_PUBLISH_FORM_PATH) return await submitEventPublish(c, key);
+    if (route === ADMIN_EVENT_PUBLISH_FORM_PATH)
+      return await submitEventPublish(c, key, renderPublishRefusal);
     if (route === ADMIN_EVENT_CANCEL_FORM_PATH) return await submitEventCancel(c, key);
     if (route === ADMIN_EVENT_DUPLICATE_FORM_PATH) return await submitEventDuplicate(c, key);
     if (isKitAdminRsvpForm(route))

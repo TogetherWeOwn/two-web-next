@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateSignedCookie } from "hono/cookie";
@@ -83,6 +83,7 @@ export default {
   return {
     KIT_ROUTE_ADMIN: "true",
     KIT_PARITY_FIXTURE_ADMIN_DASHBOARD: "true",
+    KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
     BOT_ENDPOINT_URL: bot,
     OPS_CONTROL_TOKEN: FIXTURE_SECRETS.OPS_CONTROL_TOKEN,
   };
@@ -356,14 +357,20 @@ export function renewedModerator(headers) {
   return cookie.split(";", 1)[0];
 }
 
-export async function session(sql, userId, moderator, secret = FIXTURE_SECRETS.SESSION_SECRET) {
+export async function session(
+  sql,
+  userId,
+  moderator,
+  secret = FIXTURE_SECRETS.SESSION_SECRET,
+  expiresInMinutes = 60,
+) {
   const token = `two_${randomBytes(32).toString("base64url")}`;
   const hash = createHash("sha256").update(token).digest("hex");
   await sql`
     insert into web_sessions
       (token_hash, status_hash, user_id, username, member, moderator, expires_at, roles_checked_at)
     values (${hash}, ${hash}, ${userId}, 'Fixture admin serving', true, ${moderator},
-      now() + interval '1 hour', now())
+      now() + make_interval(mins => ${expiresInMinutes}), now())
   `;
   const cookie = await generateSignedCookie(SESSION_COOKIE, token, secret, {
     path: "/",
@@ -1146,8 +1153,10 @@ async function assertFeaturedAuditFallback({
 async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) {
   // The preceding GET checks rotate their own moderator session.
   const moderator = await session(sql, moderatorId, true);
+  const expired = await session(sql, moderatorId, true, undefined, -1);
   const keys = [];
   const title = "Synthetic publish draft";
+  const description = 'Saved notes with a <fixture-value> & "quotes"';
   const expectedAudit = [
     {
       description: `published event ${title}`,
@@ -1158,8 +1167,8 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
   async function seed(location, key = newEventKey()) {
     keys.push(key);
     const [row] = await sql`
-      insert into events (event_key, title, starts_at, ends_at, location, created_by)
-      values (${key}, ${title}, now() + interval '1 day', now() + interval '2 days',
+      insert into events (event_key, title, description, starts_at, ends_at, location, created_by)
+      values (${key}, ${title}, ${description}, now() + interval '1 day', now() + interval '2 days',
         ${location}, ${moderatorId})
       returning updated_at
     `;
@@ -1186,6 +1195,36 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
     return row.hits;
   }
 
+  async function renderedForm(target, record, review, disabled = false) {
+    const cookie = await session(sql, moderatorId, true);
+    const page = await visit(target, review ? `/e/${record.key}?review=1` : record.path, 200, {
+      owned: target === kit,
+      headers: { ...html, cookie },
+    });
+    const path = `${record.path}/publish`;
+    const forms = elements(parse(page.text)).filter(
+      (node) => node.tagName === "form" && attr(node, "action") === path,
+    );
+    assert.equal(forms.length, 1, `${target.name} renders one publish form at ${path}`);
+    assert.equal(attr(forms[0], "method"), "post");
+    const button = elements(forms[0]).find(
+      (node) => attr(node, "data-testid") === (review ? "publish-reviewed-event" : "publish-event"),
+    );
+    assert.ok(button, "the publish form has the expected submitter");
+    assert.equal(attr(button, "type"), "submit");
+    assert.equal(attr(button, "disabled") !== undefined, disabled);
+    const fields = submittedFields(forms[0]);
+    if (review) {
+      assert.deepEqual(fields, { review: "1", reviewed_updated_at: record.updatedAt });
+    } else {
+      assert.deepEqual(fields, {});
+    }
+    const renewed = page.headers
+      .getSetCookie()
+      .some((value) => value.startsWith(`${SESSION_COOKIE}=`));
+    return { fields, headers: { cookie: renewed ? renewedModerator(page.headers) : cookie } };
+  }
+
   try {
     for (const [target, query] of [kit, off, hono].flatMap((worker) => [
       [worker, ""],
@@ -1193,7 +1232,7 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
     ])) {
       const draft = await seed("Fixture meeting place");
       const blank = await seed(null);
-      const reviewed = await seed("Fixture review location");
+      let reviewed = await seed("Fixture review location");
       const invalidKey = await seed("Fixture meeting place", `malformed-${newEventKey()}`);
       const owned = target === kit;
       async function post(
@@ -1216,12 +1255,33 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
 
       const before = await snapshot(draft.key);
       assert.equal(before.event.status, "draft");
+      const bucket = `admin-write:${query ? publishDirectIp : publishFormIp}`;
+      const hits = await throttleHits(bucket);
       const guest = await post(draft.path, 303, {}, { headers: { cookie: "" } });
-      assert.equal(
-        guest.headers.get("location"),
-        `/auth/recover?next=${encodeURIComponent(draft.path)}`,
-      );
+      const recovery = `/auth/recover?next=${encodeURIComponent(draft.path)}`;
+      assert.equal(guest.headers.get("location"), recovery);
       assert.equal(guest.headers.getSetCookie().length, 1);
+      const expiredForm = await post(draft.path, 303, {}, { headers: { cookie: expired } });
+      assert.equal(expiredForm.headers.get("location"), recovery);
+      assert.equal(expiredForm.headers.getSetCookie().length, 1);
+      assert.match(expiredForm.headers.getSetCookie()[0], /^__Host-two_expired_write=/);
+      if (query) {
+        const expiredJson = await post(
+          draft.path,
+          401,
+          {},
+          {
+            headers: {
+              accept: "application/json",
+              "content-type": "application/json",
+              cookie: expired,
+            },
+            body: "{}",
+          },
+        );
+        assert.equal(JSON.parse(expiredJson.text).recovery, recovery);
+        assert.equal(expiredJson.headers.getSetCookie().length, 0);
+      }
       const denied = await post(draft.path, 403, {}, { headers: { cookie: member } });
       assert.match(denied.text, /You do not have access to this/);
       assert.doesNotMatch(denied.text, /Synthetic publish draft/);
@@ -1234,8 +1294,6 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
         { headers: { origin: "https://foreign.test" } },
       );
       assert.equal(foreign.headers.get("location"), null);
-      const bucket = `admin-write:${query ? publishDirectIp : publishFormIp}`;
-      const hits = await throttleHits(bucket);
       const oversized = await post(draft.path, 413, { pad: "x".repeat(4093) });
       assert.equal(oversized.headers.get("location"), null);
       assert.equal(await throttleHits(bucket), hits, "the action cap runs before throttle");
@@ -1252,16 +1310,51 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
       assert.deepEqual(await snapshot(draft.key), before);
 
       const beforeMalformed = await snapshot(invalidKey.key);
-      const malformed = await post(invalidKey.path, 404);
+      const malformed = await post(invalidKey.path, 404, { pad: "x".repeat(4092) });
       assert.match(malformed.text, /Event not found/);
       assert.equal(malformed.headers.get("location"), null);
+      assert.equal(await throttleHits(bucket), hits + 2, "the exact 4 KiB body reaches validation");
       assert.deepEqual(await snapshot(invalidKey.key), beforeMalformed);
 
       const beforeBlank = await snapshot(blank.key);
-      const missingLocation = await post(blank.path, 422);
+      const blankEditor = query
+        ? { fields: { description: "Ignore the submitted description" } }
+        : await renderedForm(target, blank, false);
+      const missingLocation = await post(blank.path, 422, blankEditor.fields, blankEditor);
       assert.match(missingLocation.text, /Add a location before publishing\./);
       assert.ok(missingLocation.text.includes(`action="${blank.path}"`));
       assert.equal(missingLocation.headers.get("location"), null);
+      assert.equal(missingLocation.headers.getSetCookie().length, 0);
+      assert.equal(missingLocation.headers.get("x-content-type-options"), "nosniff");
+      assert.match(
+        missingLocation.headers.get("content-type") ?? "",
+        /^text\/html; charset=utf-8$/i,
+      );
+      assert.match(missingLocation.text, /^<!doctype html>/i);
+      const document = elements(parse(missingLocation.text));
+      for (const href of ["/styles.css", "/admin-rsvp-review.css"]) {
+        assert.ok(document.some((node) => node.tagName === "link" && attr(node, "href") === href));
+      }
+      const fields = eventEditFields(missingLocation.text, blank.path);
+      assert.equal(fields.title, title);
+      assert.equal(fields.description, description);
+      assert.equal(fields.location, "");
+      assert.match(fields.saved_baseline, /^[0-9a-f]{64}$/);
+      assert.equal(
+        document.some((node) => node.tagName === "fixture-value"),
+        false,
+      );
+      const location = document.find((node) => attr(node, "id") === "f-location");
+      assert.ok(location, "the recovered location control is present");
+      assert.equal(attr(location, "aria-invalid"), "true");
+      assert.ok(attr(location, "aria-describedby")?.split(" ").includes("f-location-error"));
+      assert.ok(document.some((node) => attr(node, "href") === "#f-location"));
+      assert.ok(
+        document
+          .filter((node) => node.tagName === "script")
+          .every((node) => attr(node, "src")?.startsWith("/islands/")),
+      );
+      if (!query) await renderedForm(target, blank, true, true);
       const blankReview = await post(blank.path, 303, {
         review: "1",
         reviewed_updated_at: blank.updatedAt,
@@ -1272,27 +1365,32 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
       );
       assert.deepEqual(await snapshot(blank.key), beforeBlank);
 
-      const beforeReview = await snapshot(reviewed.key);
       const publicPath = `/e/${reviewed.key}`;
-      const staleRevision = new Date(Date.parse(reviewed.updatedAt) - 1_000).toISOString();
-      const stale = await post(reviewed.path, 303, {
-        review: "1",
-        reviewed_updated_at: staleRevision,
-      });
+      const reviewForm = (record) =>
+        query
+          ? { fields: { review: "1", reviewed_updated_at: record.updatedAt } }
+          : renderedForm(target, record, true);
+      const staleForm = await reviewForm(reviewed);
+      const [{ updated_at: updatedAt }] =
+        await sql`update events set updated_at = updated_at + interval '1 second'
+        where event_key = ${reviewed.key} returning updated_at`;
+      reviewed = { ...reviewed, updatedAt: updatedAt.toISOString() };
+      const beforeReview = await snapshot(reviewed.key);
+      const stale = await post(reviewed.path, 303, staleForm.fields, staleForm);
       assert.equal(stale.headers.get("location"), `${publicPath}?review=1&publish_error=stale`);
       assert.deepEqual(await snapshot(reviewed.key), beforeReview);
 
-      for (const [record, prior, fields, location] of [
-        [draft, before, { pad: "x".repeat(4092) }, draft.path],
+      for (const [record, prior, form, location] of [
         [
-          reviewed,
-          beforeReview,
-          { review: "1", reviewed_updated_at: reviewed.updatedAt },
-          `${publicPath}?published=1`,
+          draft,
+          before,
+          query ? { fields: { pad: "x".repeat(4092) } } : await renderedForm(target, draft, false),
+          draft.path,
         ],
+        [reviewed, beforeReview, await reviewForm(reviewed), `${publicPath}?published=1`],
       ]) {
         const hitsBeforePublish = await throttleHits(bucket);
-        const published = await post(record.path, 303, fields, { sends: 1 });
+        const published = await post(record.path, 303, form.fields, { ...form, sends: 1 });
         assert.equal(published.headers.get("location"), location);
         assert.equal(published.headers.getSetCookie().length, 0);
         assert.equal(await throttleHits(bucket), hitsBeforePublish + 1);
@@ -1323,6 +1421,22 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
         assert.deepEqual(await snapshot(record.key), committed);
       }
     }
+    const screenshotRoot = process.env.KIT_PUBLIC_VOICE_SCREENSHOTS;
+    if (screenshotRoot) {
+      const directory = join(screenshotRoot, "admin-event-publish");
+      await mkdir(directory, { recursive: true });
+      const blank = await seed(null);
+      const before = await snapshot(blank.key);
+      await assertPublishRecoveryInBrowser({
+        kit,
+        hono,
+        directory,
+        blank,
+        newModerator: () => session(sql, moderatorId, true),
+        description,
+      });
+      assert.deepEqual(await snapshot(blank.key), before);
+    }
   } finally {
     if (keys.length) {
       const queueKeys = keys.map((key) => `sync-event:${key}`);
@@ -1337,6 +1451,71 @@ async function assertAdminPublish({ kit, off, hono, sql, moderatorId, member }) 
   console.log(
     "PASS installed Worker admin publish forms and direct submissions, cap, admission, audit, and write-back",
   );
+}
+
+async function assertPublishRecoveryInBrowser({
+  kit,
+  hono,
+  directory,
+  blank,
+  newModerator,
+  description,
+}) {
+  const { chromium, expect } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    for (const [label, target] of [
+      ["hono", hono],
+      ["kit", kit],
+    ]) {
+      const page = await browser.newPage({ javaScriptEnabled: false });
+      try {
+        page.setDefaultTimeout(10_000);
+        const moderator = await newModerator();
+        await page.context().addCookies([
+          {
+            name: SESSION_COOKIE,
+            value: moderator.slice(SESSION_COOKIE.length + 1),
+            domain: new URL(target.origin).hostname,
+            path: "/",
+            secure: true,
+            httpOnly: true,
+          },
+        ]);
+        const publishUrl = `${target.origin}${blank.path}/publish`;
+        assert.equal((await page.goto(`${target.origin}${blank.path}`))?.status(), 200);
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (response) => response.url() === publishUrl && response.request().method() === "POST",
+          ),
+          page.getByTestId("publish-event").click(),
+        ]);
+        assert.equal(response.status(), 422);
+        assert.equal(await response.headerValue("x-two-renderer"), target === kit ? "kit" : null);
+        await expect(page.getByTestId("error-location")).toHaveText(
+          "Add a location before publishing.",
+        );
+        await expect(page.locator("textarea[name=description]")).toHaveValue(description);
+        await expect(page.locator("form[data-event-editor]")).toHaveAttribute("action", blank.path);
+        await expect(page.getByTestId("save-event")).toBeEnabled();
+        for (const viewport of [
+          { width: 1280, height: 800 },
+          { width: 390, height: 844 },
+        ]) {
+          await page.setViewportSize(viewport);
+          await page.screenshot({
+            path: join(directory, `${label}-${viewport.width}.png`),
+            fullPage: true,
+          });
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  console.log("PASS native publish recovery without JavaScript at desktop and mobile widths");
 }
 
 function eventEditFields(html, path) {

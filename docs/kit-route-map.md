@@ -264,13 +264,15 @@ create path follows the parameterized event form controller under the
 same Admin gate.
 
 The event editor and saved public review both send `POST /admin/events/:key/publish`.
-Under the Admin gate, Kit sends native forms and direct requests to the shared
-publish controller. Hono also calls it when serving the fallback. Both owners
-apply the 4 KiB action cap before the shared throttle. An editor publish
-redirects to the editor. A review publish redirects to the public event, with
-fixed review error codes for a stale baseline or validation refusal. The store
-checks the status and review baseline under the row lock, commits the event
-and audit together, then hands off the queue job.
+The dedicated Kit endpoint admits literal native and direct POSTs under the
+Admin and Ember origin rules. Hono handles fallback through the same publish
+controller. Both owners apply the 4 KiB action cap before the shared throttle.
+An editor publish redirects to the editor. If a location is missing, the POST
+returns a 422 editor document with saved values and their field errors. Kit
+renders that document from its endpoint. A review publish redirects to the
+public event, with fixed review error codes for a stale baseline or validation
+refusal. The store checks the status and review baseline under the row lock,
+commits the event and audit together, then hands off the queue job.
 
 The event editor and events list submit native forms to `POST /admin/events/:key/cancel`.
 Under the Admin gate, Kit sends native forms and direct requests to the shared
@@ -627,10 +629,13 @@ and GET renewal. It also checks the POST controller and trailing-slash,
 data suffix, percent-encoded, malformed and case-variant paths.
 
 For `POST /admin/events/:key/publish`, the fixture also compares direct Hono,
-installed Kit ownership and installed Hono fallback. It checks native and
-direct submissions, the action cap before throttle, and editor and review
-redirects. The queue stub reads the committed event and the moderator's audit
-receipt through a separate database connection when it receives the job.
+installed Kit ownership and installed Hono fallback. It reads the rendered
+editor and review forms and checks direct POSTs, guest and expired recovery,
+the action cap before throttle, editor and review redirects and the 422
+editor document. The queue stub reads the committed event and the moderator's
+audit receipt through a separate database connection when it receives the
+job. The installed browser fixture submits the editor form with JavaScript
+disabled and captures both renderers at desktop and mobile widths.
 
 The same fixture covers `POST /admin/events/:key/cancel` across those three
 owners. It submits the editor's native form and sends direct requests,

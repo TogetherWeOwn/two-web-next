@@ -1,3 +1,4 @@
+import type { RenderPublishRefusal } from "../../src/admin/event-publish";
 import type { Env as AppEnv } from "../../src/env";
 import type { KitHomePanels } from "../../src/kit-home-panels";
 import type { KitLocals } from "../../src/kit-session";
@@ -32,6 +33,7 @@ declare global {
       // lines carry this same value. Absent off the Kit branch.
       requestId?: string;
       runAdminForm?: () => Promise<never>;
+      runAdminPublish?: (renderRefusal: RenderPublishRefusal) => Promise<Response>;
       runAdminRsvpForm?: () => Promise<Response>;
       // The default profile action shares its admitted owner draft or final
       // HTTP response with the server renderer via this request's locals.

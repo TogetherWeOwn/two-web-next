@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { Context } from "hono";
 import { expect, it, vi } from "vitest";
 import { fetchKitEventForm } from "../src/admin/event-form";
+import type { RenderPublishRefusal } from "../src/admin/event-publish";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { fetchKitFeaturedLegacy } from "../src/admin/kit-featured-legacy";
 import {
@@ -55,7 +56,7 @@ it("requires the original path, origin and mounted form ID", () => {
   expect(admitsKitAdmin(request, new URL(request.url), false, STAGING_APP_URL, "true")).toBe(false);
   expect(adminFormPath(events, "/admin/[...action]")).toBeUndefined();
   expect(adminFormPath(events, events)).toBe(events);
-  expect(adminFormPath(events + "/seed-calendar-01/publish", "/admin/[...action]")).toBe(
+  expect(adminFormPath(events + "/seed-calendar-01/publish", "/admin/events/[key]/publish")).toBe(
     events + "/:key/publish",
   );
   expect(adminFormPath(events + "/%30/publish")).toBeUndefined();
@@ -384,7 +385,8 @@ it("opens only exact POST form controllers and keeps shared refusal behavior", a
   expect((await fetchKitFeaturedAction(post, env, actor, id)).status).toBe(404);
 });
 
-it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (action) => {
+const eventActions = ["publish", "rsvp-pause", "rsvp-reopen"];
+it.each(eventActions)("admits only the exact %s POST", async (action) => {
   const path = `/admin/events/seed-calendar-01/${action}`;
   const route = { id: `/admin/events/[key]/${action}` };
   expect(adminFormPath(path, route.id)).toBe(`/admin/events/:key/${action}`);
@@ -408,7 +410,15 @@ it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (a
 
   const honoFetch = vi.fn(async () => new Response("fallback"));
   const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ locals }) => {
-    const { runAdminRsvpForm } = locals as { runAdminRsvpForm: () => Promise<Response> };
+    const { runAdminPublish, runAdminRsvpForm } = locals as {
+      runAdminPublish: (renderRefusal: RenderPublishRefusal) => Promise<Response>;
+      runAdminRsvpForm: () => Promise<Response>;
+    };
+    if (action === "publish") {
+      return runAdminPublish(async () => {
+        throw new Error("An oversized body reached publish validation");
+      });
+    }
     return runAdminRsvpForm();
   });
   const journey = { returnTo: null, joinResult: null, expiredWrite: null };
@@ -428,7 +438,7 @@ it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (a
     admin: {
       env: bindings,
       completeForm: () => {
-        throw new Error("Dedicated RSVP endpoints do not use a page action");
+        throw new Error("Dedicated event action endpoints do not use a page action");
       },
     },
   } satisfies HookDispatchDeps;
@@ -481,14 +491,14 @@ it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (a
   expect(throttleStore).not.toHaveBeenCalled();
 });
 
-it.each([
+const adminOwnershipCases = [
   { origin: loopback, owned: true },
   { origin: STAGING_APP_URL, owned: true },
   { origin: STAGING_APP_URL, family: "false", owned: false },
   { origin: loopback, family: "TRUE", owned: false },
   { origin: loopback, method: "GET", owned: false },
-  { origin: loopback, path: "/admin/featured/12/unpublish/", owned: false },
-  { origin: loopback, path: "/admin/featured/%31/unpublish", owned: false },
+  { origin: loopback, trailingSlash: true, owned: false },
+  { origin: loopback, encoded: true, owned: false },
   { origin: loopback, host: "untrusted.example", owned: false },
   { origin: loopback, isDataRequest: true, owned: false },
   { origin: loopback, routeId: null, owned: false },
@@ -497,20 +507,31 @@ it.each([
   { origin: cutover, ember: "false", owned: false },
   { origin: cutover, ember: "true", owned: true },
   { origin: "https://untrusted.example", ember: "true", owned: false },
-])(
-  "routes featured unpublish through the existing Admin ownership gate (%j)",
+];
+
+it.each(
+  [
+    { path: "/admin/featured/12/unpublish", route: "/admin/[...action]" },
+    { path: "/admin/events/12/publish", route: "/admin/events/[key]/publish" },
+  ].flatMap((binding) => adminOwnershipCases.map((entry) => ({ ...binding, ...entry }))),
+)(
+  "routes the form through the existing Admin ownership gate (%j)",
   async ({
     origin,
     family = "true",
     ember,
-    path = "/admin/featured/12/unpublish",
+    path,
+    route,
+    trailingSlash,
+    encoded,
     host,
     method = "POST",
     isDataRequest = false,
-    routeId = "/admin/[...action]",
+    routeId = route,
     owned,
   }) => {
-    const url = new URL(path, origin);
+    const url = new URL(encoded ? path.replace("/12/", "/%312/") : path, origin);
+    if (trailingSlash) url.pathname += "/";
     const request = new Request(url, { method, headers: { origin, host: host ?? url.host } });
     const sessionFor = vi.fn(async () => ({
       status: "guest" as const,
