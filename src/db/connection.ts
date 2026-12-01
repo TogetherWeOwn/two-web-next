@@ -74,7 +74,7 @@ async function runBoundStatement<T>(
     const results = await connection.batch([
       connection.unsafe("begin"),
       connection.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL),
-      statement(connection) as postgres.PendingQuery<postgres.Row[]>,
+      statement(connection) as unknown as postgres.PendingQuery<postgres.Row[]>,
       connection.unsafe("commit"),
     ]);
     return results[2] as T;

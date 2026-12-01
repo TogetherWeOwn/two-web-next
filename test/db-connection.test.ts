@@ -60,7 +60,7 @@ describe("web database connection selection", () => {
 describe("per-request statement bound adapters (offline)", () => {
   // A reserved-connection double: queries are lazy descriptions, and batch
   // records the whole pipeline as one round trip, like postgres.js.
-  type Lazy = { text: string; values?: boolean; result: unknown };
+  type Lazy = { text: string; result: unknown };
   const reserveDouble = (calls: string[], fail?: { index: number; error: Error }) => {
     const connection = Object.assign(
       (strings: TemplateStringsArray, ..._values: unknown[]): Lazy => ({
@@ -73,7 +73,7 @@ describe("per-request statement bound adapters (offline)", () => {
             {
               text: `unsafe:${query}`,
               result: [{ query, params, options }],
-              values: () => ({ text: `unsafe:${query}`, values: true, result: [[query]] }),
+              values: () => ({ text: `unsafe:${query}`, result: [[query]] }),
               then: (resolve) => {
                 calls.push(`unsafe:${query}`);
                 resolve([]);
