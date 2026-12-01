@@ -85,8 +85,7 @@ async function listen(child, origin, getLog) {
 
 requireDisposableDatabase(databaseUrl);
 const args = process.argv.slice(2);
-// The existing hosted Chromium lane opts in with --public-voice-browser.
-// Manual cutover qualification does not install Chromium or run this lane.
+// Pull request qualification opts in to the public-voice browser proof.
 const mode = args.length === 2 && args[0] === "--installed-output" ? args[1] : undefined;
 const installedBrowser = mode === "--public-voice-browser";
 const installedAdminRsvp = mode === "--moderator-rsvp-only";
