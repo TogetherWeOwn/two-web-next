@@ -1,6 +1,7 @@
 // route-inventory: GET /terms
 // route-inventory: GET /terms.md
 import { readFileSync } from "node:fs";
+import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env";
 import { fetchKitStaticText } from "../src/static-public";
