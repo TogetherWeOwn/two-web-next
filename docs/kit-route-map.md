@@ -210,7 +210,10 @@ qualifies through the [production release gate](../CONTRIBUTING.md#production-re
 the operator overrides endpoint on canonical staging or HTTP loopback.
 
 The operator endpoint uses its bearer independently of the moderator cookie. The
-existing Hono guard serves unowned admin paths.
+global hook forwards unowned Admin paths and methods to the existing Hono guard.
+Event and featured create and update forms keep their default actions on the
+collection and editor pages. Other admitted Admin actions use their dedicated
+endpoints.
 
 The featured create, update, delete and unpublish POSTs follow
 `KIT_ROUTE_ADMIN`, including the Ember requirement on production cutover
@@ -614,7 +617,7 @@ without a family, including page cutover rows, appear under `unresolved`.
 
 `honoRemoval` links SSR `chunks` to Kit `entrypoints` and exact `units` with
 route-map registrations and owners. Page units include their `+page.server.ts`
-companions. API-10 covers the catch-all and the hook's Hono bridge import.
+companions. API-10 covers the global Hono fallback and the hook's bridge import.
 `lazyChunks` lists dynamic targets, importers and Hono-bearing static dependencies.
 `unownedImporters` names Kit sources without a mapped unit. Paths without a Kit
 entrypoint are `unowned`. Check shared exports and route parity before removal.

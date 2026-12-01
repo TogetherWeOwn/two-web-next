@@ -65,6 +65,11 @@ adds two measured rows to the approved plan. Replay applies lowerings for the
 original inventory first, then adds the two rows, then applies lowerings that
 match the expanded inventory. The automatic writer still only lowers ceilings.
 
+The [Admin action retirement decision](../ci/budgets/decisions/kit-perf/2026-12-01-admin-action-retirement.json)
+removes the deleted `/admin/[...action]` page from the plan once replay reaches
+its recorded ceiling. Replay retains the original admission for earlier
+decisions and uses the reduced inventory for subsequent lowerings.
+
 ## Route evidence and layout resets
 
 REA source: the installed SvelteKit

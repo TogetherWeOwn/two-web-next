@@ -18,6 +18,7 @@ import { gzipSync } from "node:zlib";
 import { parse } from "yaml";
 import { ROUTE_BUDGET, ROUTE_SCOPE } from "./check-kit-route-perf.mjs";
 import {
+  ADMIN_ACTION_RETIREMENT,
   ADMIN_RSVP_ROUTE_DECISION,
   approvedClientBudget,
   approvedRouteBudget,
@@ -638,6 +639,7 @@ function beforeReconciliationAdmission(source) {
     !source.endsWith(`/${ATTENDANCE_ROUTE_DECISION}`) &&
     !source.endsWith(`/${STRICT_ROUTE_INVENTORY_DECISION}`) &&
     !source.endsWith(`/${ADMIN_RSVP_ROUTE_DECISION}`) &&
+    !source.endsWith(`/${ADMIN_ACTION_RETIREMENT}`) &&
     !/\/auto-client-ratchet-[a-f0-9]{12}\.md$/.test(source)
   );
 }
@@ -669,6 +671,29 @@ test("reviewed attendance admission adds only its route after reconciliation", (
   assert.deepEqual(Object.keys(admission.routes), ["/admin/attendance"]);
   assert.deepEqual(approvedRouteBudget(root).routes, { ...prior.routes, ...admission.routes });
   assert.deepEqual(approvedClientBudget(root), INITIAL_CLIENT_BUDGET);
+});
+
+test("reviewed Admin action retirement preserves the rest of the approved plan", (t) => {
+  const root = decisionRoot(t);
+  const dir = "ci/budgets/decisions/kit-perf";
+  const copyDecision = (name) =>
+    cpSync(new URL(`../${dir}/${name}`, import.meta.url), join(root, dir, name));
+  const id = "/admin/[...action]";
+  copyDecision(STRICT_ROUTE_INVENTORY_DECISION);
+  const prior = approvedRouteBudget(root);
+  assert.ok(prior.routes[id]);
+
+  copyDecision(ADMIN_ACTION_RETIREMENT);
+  const expected = structuredClone(prior);
+  delete expected.routes[id];
+  assert.deepEqual(approvedRouteBudget(root), expected);
+  assert.deepEqual(approvedClientBudget(root), INITIAL_CLIENT_BUDGET);
+
+  const decision = join(root, dir, ADMIN_ACTION_RETIREMENT);
+  const retirement = JSON.parse(readFileSync(decision, "utf8"));
+  retirement.routes[id].js.maxFiles += 1;
+  writeFileSync(decision, JSON.stringify(retirement));
+  assert.throws(() => approvedRouteBudget(root), /retired route ceiling differs/);
 });
 
 test("reviewed reconciliation admission extends history before and after lower-only decisions", (t) => {

@@ -70,10 +70,6 @@
         "maxFiles": 3
       }
     },
-    "/admin/[...action]": {
-      "js": { "maxRawBytes": 152064, "maxGzipBytes": 59904, "maxFiles": 23 },
-      "css": { "maxRawBytes": 3584, "maxGzipBytes": 1280, "maxFiles": 2 }
-    },
     "/admin/activity-log": {
       "js": {
         "maxRawBytes": 146432,

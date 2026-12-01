@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "scope": "kit-immutable-route-closure-v1",
+  "routes": {
+    "/admin/[...action]": {
+      "js": { "maxRawBytes": 152064, "maxGzipBytes": 59904, "maxFiles": 23 },
+      "css": { "maxRawBytes": 3584, "maxGzipBytes": 1280, "maxFiles": 2 }
+    }
+  }
+}
