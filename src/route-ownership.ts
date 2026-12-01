@@ -54,6 +54,7 @@ import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origi
 import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
 import { isTrustedHost } from "./trust-hosts";
 import {
+  ADMIN_EVENT_CANCEL_FORM_PATH,
   ADMIN_EVENT_PUBLISH_FORM_PATH,
   adminFormPath,
   admitsKitAdmin,
@@ -66,6 +67,7 @@ import {
   privateAdminResponse,
   usesKitDefaultAction,
 } from "./admin/kit-serving";
+import type { RenderTransitionRefusal } from "./admin/error-pages";
 import { fetchKitEventForm } from "./admin/event-form";
 import type { RenderPublishRefusal } from "./admin/event-publish";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
@@ -218,7 +220,7 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
   },
   // Moderator event-edit form: same declaration as the Hono handler
   // (admin.events.edit, src/admin/routes.tsx). The Admin dispatcher also
-  // selects the shared update, publish, cancel and duplicate controllers for eligible POSTs.
+  // admits eligible POSTs before dispatch to their shared write controllers.
   {
     method: "GET",
     path: "/admin/events/:key",
@@ -1339,7 +1341,14 @@ async function dispatchKitAdminRequest(
   if (formPath === ADMIN_EVENT_PUBLISH_FORM_PATH) {
     Object.assign(event.locals as object, {
       runAdminPublish: (renderRefusal: RenderPublishRefusal) =>
-        fetchKitEventForm(request, env, admission.actor, requestId, renderRefusal),
+        fetchKitEventForm(request, env, admission.actor, requestId, { publish: renderRefusal }),
+    });
+    return finish(await deps.resolve(event));
+  }
+  if (formPath === ADMIN_EVENT_CANCEL_FORM_PATH) {
+    Object.assign(event.locals as object, {
+      runAdminCancel: (renderRefusal: RenderTransitionRefusal) =>
+        fetchKitEventForm(request, env, admission.actor, requestId, { cancel: renderRefusal }),
     });
     return finish(await deps.resolve(event));
   }

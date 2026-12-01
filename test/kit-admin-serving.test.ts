@@ -2,6 +2,7 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { Context } from "hono";
 import { expect, it, vi } from "vitest";
 import { fetchKitEventForm } from "../src/admin/event-form";
+import type { RenderTransitionRefusal } from "../src/admin/error-pages";
 import type { RenderPublishRefusal } from "../src/admin/event-publish";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { fetchKitFeaturedLegacy } from "../src/admin/kit-featured-legacy";
@@ -385,7 +386,7 @@ it("opens only exact POST form controllers and keeps shared refusal behavior", a
   expect((await fetchKitFeaturedAction(post, env, actor, id)).status).toBe(404);
 });
 
-const eventActions = ["publish", "rsvp-pause", "rsvp-reopen"];
+const eventActions = ["publish", "cancel", "rsvp-pause", "rsvp-reopen"];
 it.each(eventActions)("admits only the exact %s POST", async (action) => {
   const path = `/admin/events/seed-calendar-01/${action}`;
   const route = { id: `/admin/events/[key]/${action}` };
@@ -410,13 +411,15 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
 
   const honoFetch = vi.fn(async () => new Response("fallback"));
   const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ locals }) => {
-    const { runAdminPublish, runAdminRsvpForm } = locals as {
+    const { runAdminPublish, runAdminCancel, runAdminRsvpForm } = locals as {
       runAdminPublish: (renderRefusal: RenderPublishRefusal) => Promise<Response>;
+      runAdminCancel: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
       runAdminRsvpForm: () => Promise<Response>;
     };
-    if (action === "publish") {
-      return runAdminPublish(async () => {
-        throw new Error("An oversized body reached publish validation");
+    if (action === "publish" || action === "cancel") {
+      const run = action === "cancel" ? runAdminCancel : runAdminPublish;
+      return run(async () => {
+        throw new Error("An oversized body reached transition validation");
       });
     }
     return runAdminRsvpForm();
@@ -513,6 +516,7 @@ it.each(
   [
     { path: "/admin/featured/12/unpublish", route: "/admin/[...action]" },
     { path: "/admin/events/12/publish", route: "/admin/events/[key]/publish" },
+    { path: "/admin/events/12/cancel", route: "/admin/events/[key]/cancel" },
   ].flatMap((binding) => adminOwnershipCases.map((entry) => ({ ...binding, ...entry }))),
 )(
   "routes the form through the existing Admin ownership gate (%j)",

@@ -45,7 +45,7 @@ const formPaths = [
   [ADMIN_EVENT_RSVP_REOPEN_FORM_PATH, "/admin/events/[key]/rsvp-reopen"],
   [ADMIN_EVENT_DUPLICATE_FORM_PATH, "/admin/[...action]"],
   [ADMIN_EVENT_PUBLISH_FORM_PATH, "/admin/events/[key]/publish"],
-  [ADMIN_EVENT_CANCEL_FORM_PATH, "/admin/[...action]"],
+  [ADMIN_EVENT_CANCEL_FORM_PATH, "/admin/events/[key]/cancel"],
   ...featuredForms.map(({ path, routeId }) => [path, routeId] as const),
 ] as const;
 
