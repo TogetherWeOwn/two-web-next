@@ -15,7 +15,13 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("previous published policy metadata authority", () => {
   it("lists exactly the production-confirmed earlier set, newest-first, with stable ids", () => {
-    expect(PREVIOUS_PUBLISHED_POLICIES.map(({ id }) => id)).toEqual(["v11", "v9", "v8", "v6", "v5"]);
+    expect(PREVIOUS_PUBLISHED_POLICIES.map(({ id }) => id)).toEqual([
+      "v11",
+      "v9",
+      "v8",
+      "v6",
+      "v5",
+    ]);
     for (const [index, entry] of PREVIOUS_PUBLISHED_POLICIES.entries()) {
       expect(entry.version).toBeLessThan(POLICY_VERSION);
       expect(entry.id).toBe(`v${entry.version}`);
