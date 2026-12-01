@@ -18,30 +18,22 @@ toward them once at least 7 nightly runs have at least 50 samples each.
 
 ## Beacon boundary
 
-Privacy policy v11 ("Cookies and tracking") covers the Cloudflare Web
-Analytics beacon. These conditions are fixed:
+Privacy policy v11 ("Cookies and tracking") covers this beacon. Fixed
+conditions: only the Cloudflare Web Analytics beacon runs (Zaraz stays off, no
+other tag); it carries no custom data (no user, Discord or session IDs) and
+collects speed data only; it never runs on `/admin*`, `/members*`, `/profile*`,
+`/auth*` or `/privacy*`; and there is no first-party beacon to our Worker,
+database or Analytics Engine.
 
-- Only the Cloudflare Web Analytics beacon runs. Zaraz stays disabled, and no
-  other tag (GA4, Google Ads, Meta or similar) is added.
-- The beacon carries no custom data: no user IDs, Discord IDs or session data.
-  It collects speed data only (LCP, INP, CLS, page load), never visitor profiles.
-- It never runs on `/admin*`, `/members*`, `/profile*`, `/auth*` or `/privacy*`.
-- There is no first-party beacon: timings are never sent to our Worker, the
-  database or Analytics Engine.
-
-Two layers enforce the page exclusions:
-
-1. **CSP (code).** `securityHeadersFor` in `src/http/secure-headers.ts`, and
-   the `/_app/*` copy in `web/_headers`, add only the two vendor beacon
-   sources to `script-src`:
-   `https://static.cloudflareinsights.com/beacon.min.js` and `…/beacon.min.js/`.
-   They never add the host or `connect-src`. Excluded paths keep
-   `script-src 'self'` alone, so an injected beacon cannot run there even if
-   the dashboard rules change.
-2. **Cloudflare configuration (edge).** The zone Configuration Rule
-   "RUM off except public apex pages" sets `disable_rum` for every request that
-   is not a public apex page. Configuration Rules win over Web Analytics
-   rules. Its expression is:
+1. **CSP (code).** `src/http/secure-headers.ts` (Kit, the Hono twin and the
+   `/_app/*` copy in `web/_headers`) adds only
+   `https://static.cloudflareinsights.com/beacon.min.js` and `…/beacon.min.js/`
+   to `script-src`, never the host or `connect-src`. Excluded prefixes (matched
+   after decoding, case folding and slash collapsing; malformed paths fail
+   closed) keep `script-src 'self'` alone.
+2. **Edge.** Zone Configuration Rules win over Web Analytics rules. The rule
+   that sets `disable_rum` uses this expression; the staging rule and the
+   production Zaraz-off rule stay unchanged:
 
    ```text
    (http.host ne "togetherweown.com")
@@ -52,26 +44,13 @@ Two layers enforce the page exclusions:
    or starts_with(lower(http.request.uri.path), "/privacy")
    ```
 
-   The CSP uses the same plain prefixes after decoding, case folding and slash
-   collapsing, and fails closed on a malformed path. The staging rule
-   (`next.togetherweown.com`: RUM and Zaraz off) and the production Zaraz-off
-   rule stay unchanged. The Web Analytics site keeps its single include-all rule.
-
-Release order: the CSP change reaches production before RUM is turned back on.
-Otherwise an injected beacon is blocked and floods `/csp-reports`.
-
-**Verify after enabling:** a guest GET of `/` and of an
-event page on the apex contains exactly one
-`static.cloudflareinsights.com/beacon.min.js` script. A guest GET of
-`/privacy` contains none. `/admin*`, `/members*` and `/profile` redirect a
-guest, so check them by their `script-src 'self'` header and by reading back
-the Cloudflare rules. Staging HTML contains no beacon. The next nightly run
-reports more than 0 samples.
-
-**Rollback:** set that Configuration Rule's expression back to
-`(http.host eq "togetherweown.com")`, its value since 2026-11-04. That stops
-the beacon at the edge without a deploy. The CSP allowance is inert without an injected beacon, and
-reverting it is an ordinary PR.
+The CSP change reaches production before RUM is turned back on; otherwise the
+blocked beacon floods `/csp-reports`. **Verify:** guest HTML for `/` and an
+event page has exactly one beacon script, `/privacy` and staging have none,
+redirecting excluded paths send `script-src 'self'`, and the next nightly run
+reports more than 0 samples. **Rollback:** set the rule's expression back to
+`(http.host eq "togetherweown.com")` (its value since 2026-11-04). That stops
+the beacon at the edge without a deploy.
 
 ## Two independent verdicts
 

@@ -4,20 +4,9 @@ import { type Browser, type BrowserContext, expect, test } from "@playwright/tes
 import budget from "../../ci/journey-budget.json" with { type: "json" };
 import { KIT_ORIGIN } from "../kit-parity";
 
-// Synthetic CX journey timers (docs/journey-timers.md), measured against the
-// adapter-built Kit Worker that production serves. No AI and no network
-// beyond the loopback fixture: Discord authorize is answered in place with the
-// redirect Discord would send, and the fixture stubs the token and user calls.
-//
-// 1. Shared event link: a cold guest browser opens /e/<key> and the event
-//    title and time are visible.
-// 2. Discord sign-in: a guest opens /profile, is sent through Discord sign-in,
-//    and the profile heading is visible.
-// 3. First visit to /: the bytes a cold guest downloads, with critical
-//    (document + render-blocking CSS) reported separately.
-//
-// Every sample uses a fresh browser context (empty cache and cookie jar) and
-// its own TEST-NET-3 client address, so sign-in throttles never pool.
+// Synthetic CX journey timers against the built Kit Worker (docs/journey-timers.md).
+// Discord authorize is answered in place; the fixture stubs the token and user
+// calls. Each sample gets a fresh context and its own TEST-NET-3 address.
 
 const EVENT_PATH = "/e/01J00000000000000000000001";
 const EVENT_TITLE = "E2E Community Night";
@@ -26,14 +15,8 @@ const EVENT_SAMPLES = 7;
 const SIGN_IN_SAMPLES = 5;
 const OUTPUT = "test-results/journey-timers.json";
 
-interface JourneyResult {
-  journey: string;
-  samplesMs: number[];
-  p75Ms: number;
-  budgetMs: number;
-}
-
-const results: JourneyResult[] = [];
+const results: Array<{ journey: string; samplesMs: number[]; p75Ms: number; budgetMs: number }> =
+  [];
 let weight: Record<string, unknown> | undefined;
 let nextAddress = 40;
 
@@ -92,9 +75,7 @@ test.afterAll(() => {
         `| ${row.journey} | ${row.p75Ms} ms | ${row.budgetMs} ms | ${row.samplesMs.join(", ")} |`,
     ),
   ];
-  if (weight) {
-    lines.push("", "```json", JSON.stringify(weight, null, 2), "```");
-  }
+  if (weight) lines.push("", "```json", JSON.stringify(weight, null, 2), "```");
   appendFileSync(summary, `${lines.join("\n")}\n`);
 });
 
