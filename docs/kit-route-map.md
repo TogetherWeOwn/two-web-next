@@ -228,6 +228,14 @@ audit receipt and retires the guest homepage cache. A repeated withdrawal
 redirects to the list. A repeated deletion returns the branded 404. Neither
 repeat adds an audit row.
 
+`POST /admin/events` follows the same Admin and Ember origin rules. Kit invokes
+the shared event create controller for native forms and direct POSTs. Both
+owners apply the 64 KiB cap before the admin-write throttle and form parsing.
+Malformed multipart submissions return 400. Validation reports event and
+recurrence errors together at 422 and retains the submitted values. A successful
+create commits the draft or draft series with its audit receipts and redirects
+with 303 to the saved draft. Draft creation sends no write-back jobs.
+
 On canonical staging, `KIT_ROUTE_ADMIN_QUEUE_REDISPATCH=true` selects Kit
 for `POST /admin/queue/failed/:id/redispatch` with a literal path and a single
 selector segment. Clearing the flag returns the POST to Hono. Each owner

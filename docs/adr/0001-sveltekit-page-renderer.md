@@ -34,7 +34,7 @@ it and chose SvelteKit directly.
    method-aware ownership, same-origin, session, CSRF, body-limit and throttle
    rules stay as they are. A retained write handler that answers a rejected
    native form with an HTML page (for example the 422 page of
-   `POST /admin/events`) still renders that page through Hono until its write
+   `POST /admin/events/:key`) still renders that page through Hono until its write
    family migrates. The Kit page for the same form mirrors that response: the
    422 status, the entered values, the field errors and the no-JavaScript
    path. A page family counts toward M0 once its GET pages are Kit-served in

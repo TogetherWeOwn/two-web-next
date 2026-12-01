@@ -54,6 +54,7 @@ import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origi
 import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
 import { isTrustedHost } from "./trust-hosts";
 import {
+  ADMIN_EVENT_CREATE_FORM_PATH,
   adminFormPath,
   admitsKitAdmin,
   isKitAdminRsvpForm,
@@ -65,6 +66,7 @@ import {
   privateAdminResponse,
   usesKitDefaultAction,
 } from "./admin/kit-serving";
+import { fetchKitEventCreate } from "./admin/event-create";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { fetchKitAdminForm } from "./admin/kit-form-fetch";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
@@ -188,10 +190,8 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
     reads: { resource: "activity_log", action: "list", route: "admin.activity-log.index" },
   },
   // Moderator events list: same declaration as the Hono handler
-  // (admin.events.index, src/admin/routes.tsx). Only this GET migrates:
-  // POST /admin/events, /new and /:key stay Hono-owned, so the create form,
-  // edit form and every publish/cancel/RSVP action keep one authority until
-  // their own slices land. Off until the enablement review.
+  // (admin.events.index, src/admin/routes.tsx). The Admin dispatcher enables
+  // this GET and selects the shared event create controller for the POST.
   {
     method: "GET",
     path: "/admin/events",
@@ -199,11 +199,8 @@ export const ROUTE_MANIFEST: OwnedRoute[] = [
     reads: { resource: "events", action: "list", route: "admin.events.index" },
   },
   // Moderator event-create form: same declaration as the Hono handler
-  // (admin.events.create, src/admin/routes.tsx). Only this GET migrates:
-  // POST /admin/events stays Hono-owned, so draft-first creation, weekly
-  // recurrence (max 52), wall-time/timezone validation, body cap, throttle,
-  // error aggregation, retained values and the 303 keep one authority until
-  // the write slice lands. Off until the enablement review.
+  // (admin.events.create, src/admin/routes.tsx). The Admin dispatcher enables
+  // this GET. The form submits to POST /admin/events.
   {
     method: "GET",
     path: "/admin/events/new",
@@ -1347,10 +1344,15 @@ async function dispatchKitAdminRequest(
     return privateAdminResponse(request, result);
   }
 
-  const submit = () =>
-    kitFeaturedAction(formPath)
-      ? fetchKitFeaturedAction(request, env, admission.actor, requestId)
-      : fetchKitAdminForm(request, env, admission.actor, requestId);
+  const submit = () => {
+    if (formPath === ADMIN_EVENT_CREATE_FORM_PATH) {
+      return fetchKitEventCreate(request, env, admission.actor, requestId);
+    }
+    if (kitFeaturedAction(formPath)) {
+      return fetchKitFeaturedAction(request, env, admission.actor, requestId);
+    }
+    return fetchKitAdminForm(request, env, admission.actor, requestId);
+  };
   if (legacyCreate || !usesKitDefaultAction(request)) return finish(await submit());
   let outcome: Promise<Response> | undefined;
   Object.assign(event.locals as object, {

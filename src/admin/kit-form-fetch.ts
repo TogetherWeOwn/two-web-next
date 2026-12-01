@@ -2,7 +2,12 @@ import { Hono } from "hono";
 import type { Env } from "../env";
 import { internalErrorHandler } from "../errors";
 import { type Actor, adminGuard } from "./guard";
-import { adminFormPath, isKitAdminRsvpForm, kitFeaturedAction } from "./kit-serving";
+import {
+  ADMIN_EVENT_CREATE_FORM_PATH,
+  adminFormPath,
+  isKitAdminRsvpForm,
+  kitFeaturedAction,
+} from "./kit-serving";
 import type { QueuePreviewVars } from "./queue-preview";
 import { buildAdminApp } from "./routes";
 
@@ -40,6 +45,7 @@ export async function fetchKitAdminForm(
   if (
     request.method !== "POST" ||
     !path ||
+    path === ADMIN_EVENT_CREATE_FORM_PATH ||
     kitFeaturedAction(path) ||
     (actor === null) !== isKitAdminRsvpForm(path)
   ) {

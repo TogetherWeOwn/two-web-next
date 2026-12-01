@@ -31,9 +31,7 @@ import type { PageServerLoad } from "./$types";
 // like the Hono boundary's 500. Exactly one setHeaders call on the success
 // path: SvelteKit throws `header_already_set` on a double-set, so the error
 // paths set none.
-// POST /admin/events, /new and /:key stay Hono-owned: the manifest lists only
-// this GET, so the ported search/sort forms and the row publish/cancel/RSVP
-// forms keep submitting to the unchanged Hono handlers during mixed mode.
+// The Admin hook supplies the shared create controller for POST /admin/events.
 export const csr = false;
 
 export const load: PageServerLoad = async ({ parent, url, setHeaders }) => {

@@ -1592,6 +1592,31 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     assert.match(direct.text, /Give the event a title\./);
     assert.equal(invalid.headers.get("content-type"), direct.headers.get("content-type"));
 
+    // Keep these probes on one fixture client so they don't spend the later edit's budget.
+    const createProbe = {
+      ...form,
+      headers: { ...form.headers, "cf-connecting-ip": "192.0.2.186" },
+    };
+    const directKit = await visit(kit, "/admin/events?/unsupported", 422, {
+      ...createProbe,
+      body: new URLSearchParams({ description: "Keep this direct fixture draft" }),
+    });
+    assert.match(directKit.text, /Give the event a title\./);
+    assert.match(directKit.text, /Keep this direct fixture draft/);
+    assert.equal(directKit.headers.get("content-type"), direct.headers.get("content-type"));
+    assert.equal(directKit.headers.getSetCookie().length, 0);
+
+    for (const target of [kit, hono]) {
+      const malformed = await visit(target, "/admin/events", 400, {
+        ...createProbe,
+        owned: target === kit,
+        headers: { ...createProbe.headers, "content-type": "multipart/form-data; boundary=broken" },
+        body: '--broken\r\nContent-Disposition: form-data; name="title"\r\n\r\nunfinished',
+      });
+      assert.equal(malformed.headers.get("location"), null);
+      assert.equal(malformed.headers.getSetCookie().length, 0);
+    }
+
     const draft = await visit(kit, "/admin/events", 303, {
       ...form,
       body: new URLSearchParams({
@@ -1607,6 +1632,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     });
     const eventPath = draft.headers.get("location")?.split("?")[0];
     assert.match(eventPath ?? "", /^\/admin\/events\/[0-9A-Z]{26}$/);
+    assert.equal(draft.headers.get("location"), `${eventPath}?saved=1`);
     // Check the original draft before another fixture edits its title.
     // The missing-route probes can cache public suggestions, so they also
     // need to run before the duplication and publish fixtures seed public events.

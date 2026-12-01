@@ -50,7 +50,12 @@ export async function assertRecurringCreateParity({ kit, sql, visit, session, ac
         return response;
       }
 
-      const invalid = await post(422, { ...formFields, recurrence_ends_on: "2099-02-28" });
+      const invalid = await post(422, {
+        ...formFields,
+        ends_at: "2099-03-01T18:00",
+        recurrence_ends_on: "2099-02-28",
+      });
+      assert.match(invalid.text, /The end is after the start\./, label);
       assert.match(invalid.text, /The repeat-until date is before the first meeting\./, label);
       assert.ok(invalid.text.includes(formFields.title), label);
       assert.match(invalid.headers.get("content-type") ?? "", /^text\/html\b/, label);

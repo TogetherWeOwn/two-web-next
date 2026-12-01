@@ -66,6 +66,7 @@ import {
 } from "../member-reads";
 import { badRequest } from "../errors";
 import { errorPage, writeUnavailable } from "./error-pages";
+import { submitEventCreate } from "./event-create";
 import { submitFeaturedAction } from "./featured-actions";
 import { submitFeaturedCreate, submitFeaturedUpdate } from "./featured-write";
 import { parsedForm } from "./form";
@@ -93,7 +94,6 @@ import type { SessionStore } from "../sessions";
 import {
   type EventRow,
   type FeaturedEditRow,
-  createEvent,
   duplicateEvent,
   getEvent,
   getFeatured,
@@ -112,7 +112,6 @@ import { safeRequestId } from "../request-log";
 import { dashboardJoinFunnel, FUNNEL_READ_DEADLINE_MS } from "./join-funnel";
 import { getJoinAttempt, listActivityLog, listJoinAttempts, listRoster } from "./reads";
 import { parseRecordId } from "./record-id";
-import { parseRecurrenceForm } from "./recurrence";
 import {
   isKnownTimezone,
   parseHumanEventForm,
@@ -447,47 +446,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
     // admin-write spend and no store read; the guard above still runs first.
     requestBodyLimit("form"),
     throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-    async (c) => {
-      const db = await dbOr503(c);
-      if (!db) return writeUnavailable(c);
-      const values = await parsedForm(c);
-      if (!values) return badRequest(c);
-      let input;
-      let recurrence;
-      try {
-        // Both parsers run so one submit reports every field error; the event
-        // rules own starts/timezone errors, the recurrence rules own theirs.
-        const errors: Record<string, string> = {};
-        try {
-          input = parseHumanEventForm(values);
-        } catch (err) {
-          if (!(err instanceof ValidationError)) throw err;
-          Object.assign(errors, err.fields);
-        }
-        try {
-          recurrence = parseRecurrenceForm(values);
-        } catch (err) {
-          if (!(err instanceof ValidationError)) throw err;
-          Object.assign(errors, err.fields);
-        }
-        if (Object.keys(errors).length > 0) throw new ValidationError(errors);
-      } catch (err) {
-        if (err instanceof ValidationError) {
-          return formError(
-            c,
-            err,
-            (errors, v) => c.html(<EventFormPage mode="new" values={v} errors={errors} />),
-            values,
-          );
-        }
-        throw err;
-      }
-      const { row } = await createEvent(db, c.get("adminActor"), input!, recurrence ?? null);
-      return c.redirect(
-        `/admin/events/${row.eventKey}${row.status === "draft" ? "?saved=1" : ""}`,
-        303,
-      );
-    },
+    submitEventCreate,
   );
 
   admin.get("/events/:key", async (c) => {
