@@ -8,7 +8,7 @@ type Job = {
   "runs-on"?: unknown;
   uses?: string;
   with?: RunnerInputs;
-  steps?: { with?: RunnerInputs }[];
+  steps?: { id?: string; if?: string; run?: string; with?: RunnerInputs }[];
 };
 type Workflow = { jobs: Record<string, Job>; on: string | string[] | Record<string, unknown> };
 
@@ -331,6 +331,17 @@ describe("workflow runner labels", () => {
     expect(directJobs(workflow!.source).find(({ id }) => id === "fixture")?.runsOn).toBe(
       "ubuntu-24.04",
     );
+  });
+
+  it("installs Chromium before full XFS Worker proofs, including release dispatches", () => {
+    const workflow = workflows.find(({ name }) => name === "xfs-qualification.yml");
+    const steps = workflow?.source.jobs["kit-fatal-proof"]?.steps ?? [];
+    const install = steps.findIndex(
+      ({ run }) => run === "npx --no-install playwright install --with-deps chromium",
+    );
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(steps[install]?.if).toBe("env.MODERATOR_RSVP_ONLY != 'true'");
+    expect(steps.findIndex(({ id }) => id === "installed")).toBeGreaterThan(install);
   });
 
   it("recognizes only verified pinned same-repository calls", () => {

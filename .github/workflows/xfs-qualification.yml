@@ -163,8 +163,8 @@ jobs:
         run: node --test --test-timeout=90000 ci/kit-worker-loopback.test.mjs
       - name: Build stock Kit output
         run: npm run build --prefix web
-      - name: Install Chromium for the installed Kit homepage proof
-        if: github.event_name != 'workflow_dispatch'
+      - name: Install Chromium for installed Worker browser proofs
+        if: env.MODERATOR_RSVP_ONLY != 'true'
         run: npx --no-install playwright install --with-deps chromium
       - name: Prove installed Kit Worker fatal path and cleanup
         id: fatal
