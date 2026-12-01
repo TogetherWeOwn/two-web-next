@@ -30,6 +30,8 @@ const cases: Array<[string, string]> = [
   ["POST", "/join"],
   ["GET", "/rules"],
   ["GET", "/events/past"],
+  // Excluded from the Web Analytics beacon allowance on both renderers.
+  ["GET", "/privacy"],
   ["GET", "/no-such-page"],
   ["POST", "/api/agent-events"],
 ];

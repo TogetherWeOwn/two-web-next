@@ -40,6 +40,16 @@ export function allowsRumBeacon(path: string): boolean {
   return !RUM_EXCLUDED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
 }
 
+// Hono's static secureHeaders() policy emits `script-src 'self'` on every
+// route; this widens it exactly as securityHeadersFor does for the same path.
+export function withRumBeaconScriptSrc(csp: string, path: string): string {
+  if (!allowsRumBeacon(path)) return csp;
+  return csp.replace(
+    /script-src 'self'(?=;|$)/,
+    `script-src 'self' ${RUM_BEACON_SOURCES.join(" ")}`,
+  );
+}
+
 const CSP_REPORT_ENDPOINT = "/csp-reports";
 const CSP_REPORT_GROUP = "csp-endpoint";
 
