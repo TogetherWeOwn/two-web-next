@@ -40,7 +40,7 @@ export const Layout: FC<
   theme,
   markdownAlternate,
   head,
-  inlineCriticalCss,
+  inlineCriticalCss = theme === "content",
   children,
 }) => (
   <>
@@ -349,7 +349,7 @@ export const Leaf: FC<
     heading: string;
     inlineCriticalCss?: boolean;
   }>
-> = ({ title, canonical, description, headingId, heading, inlineCriticalCss = true, children }) => (
+> = ({ title, canonical, description, headingId, heading, inlineCriticalCss, children }) => (
   <Layout
     title={title}
     canonical={canonical}
