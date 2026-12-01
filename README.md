@@ -113,8 +113,8 @@ renders a zero UTC offset as `GMT+00:00`, as the test suite pins.
 Node 22.18.0 fails the suite (ICU 77 renders `GMT`) and its bundled
 npm 10.9.3 could not install the lockfile until its optional-peer
 entries were completed. The `node22-compat` CI leg proves the floor
-nightly and on every change to the manifests, lockfiles, Node version pins
-or `ci.yml`.
+nightly, on manual dispatch and on changes that can move it; see
+[CONTRIBUTING.md](CONTRIBUTING.md) for the selection rules.
 Install development dependencies even when
 `NODE_ENV` is inherited as `production`:
 

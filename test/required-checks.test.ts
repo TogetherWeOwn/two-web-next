@@ -283,6 +283,13 @@ describe("required checks always report", () => {
       /- name: Scope fast pass\n(?:.*\n){1,6}?.*test "\$SHARD_RESULT" = skipped\n/,
     );
     expect(leg).toContain('case "$NODE22_SELECTED" in true|false) ;; *) exit 1 ;; esac');
+    // Listing failures must select the replay, not fail scope.
+    for (const name of ["actions/checkout@", "name: List main-push or merge-queue changed files"]) {
+      const step = scope
+        .split("\n      - ")
+        .find((entry) => entry.includes(name) && entry.includes("merge_group"));
+      expect(step, name).toContain("continue-on-error: true\n");
+    }
     for (const step of leg.split("\n      - ").slice(1)) {
       if (step.includes("needs.scope.outputs.docs_only != 'true'")) {
         expect(step).toMatch(/ && needs\.scope\.outputs\.node22 == 'true'$/m);
@@ -333,6 +340,8 @@ describe("required checks always report", () => {
         "package-lock.json",
         "web/package.json",
         "web/package-lock.json",
+        "npm-shrinkwrap.json",
+        "web/npm-shrinkwrap.json",
         ".nvmrc",
         ".github/workflows/ci.yml",
         "ci/node22-progress.mjs",
@@ -352,6 +361,23 @@ describe("required checks always report", () => {
       expect(pick("pull_request", { pr: "", changed: 0 })).toBe("node22=true\n");
       expect(pick("push")).toBe("node22=true\n");
       expect(pick("merge_group")).toBe("node22=true\n");
+      // A completion marker without a readable list still selects the replay.
+      writeFileSync(join(temp, "event-files.txt.ok"), "");
+      rmSync(join(temp, "event-files.txt"), { force: true });
+      const output = join(temp, "output");
+      writeFileSync(output, "");
+      const orphan = spawnSync("bash", ["-c", script], {
+        env: {
+          PATH: process.env.PATH,
+          RUNNER_TEMP: temp,
+          GITHUB_OUTPUT: output,
+          EVENT_NAME: "push",
+          CHANGED_FILES: "",
+        },
+        encoding: "utf8",
+      });
+      expect(orphan.status, orphan.stderr).toBe(0);
+      expect(readFileSync(output, "utf8")).toBe("node22=true\n");
       expect(pick("push", { push: "src/a.ts\nweb/b.ts\n" })).toBe("node22=false\n");
     } finally {
       rmSync(temp, { recursive: true, force: true });

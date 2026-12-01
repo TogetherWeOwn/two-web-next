@@ -248,13 +248,18 @@ jobs:
       # this workflow. Anything this cannot list exactly selects the replay.
       # This path holds no token: it diffs the trusted event commit against
       # its base tree and executes no repository code.
+      # Both steps may fail without failing scope: the selector below trusts
+      # only the `.ok` marker written after a complete diff, and otherwise
+      # selects the replay.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'push' || github.event_name == 'merge_group'
+        continue-on-error: true
         with:
           fetch-depth: 1
           persist-credentials: false
       - name: List main-push or merge-queue changed files
         if: github.event_name == 'push' || github.event_name == 'merge_group'
+        continue-on-error: true
         env:
           BASE_SHA: ${{ github.event_name == 'push' && github.event.before || github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event_name == 'push' && github.sha || github.event.merge_group.head_sha }}
@@ -290,14 +295,14 @@ jobs:
           case "$EVENT_NAME" in
             pull_request)
               pr_files="$RUNNER_TEMP/pr-files.tsv"
-              if [ -s "$pr_files" ] && [ "$(wc -l < "$pr_files")" = "$CHANGED_FILES" ]; then
-                list=$(tr '\t' '\n' < "$pr_files")
+              if [ -s "$pr_files" ] && [ "$(wc -l < "$pr_files")" = "$CHANGED_FILES" ] &&
+                 list=$(tr '\t' '\n' < "$pr_files"); then
                 select=false
               fi
               ;;
             push|merge_group)
-              if [ -f "$RUNNER_TEMP/event-files.txt.ok" ]; then
-                list=$(cat "$RUNNER_TEMP/event-files.txt")
+              if [ -f "$RUNNER_TEMP/event-files.txt.ok" ] &&
+                 list=$(cat "$RUNNER_TEMP/event-files.txt"); then
                 select=false
               fi
               ;;
@@ -305,7 +310,8 @@ jobs:
           if [ "$select" = false ]; then
             while IFS= read -r path; do
               case "$path" in
-                package.json|package-lock.json|web/package.json|web/package-lock.json|\
+                package.json|package-lock.json|npm-shrinkwrap.json|\
+                web/package.json|web/package-lock.json|web/npm-shrinkwrap.json|\
                 .nvmrc|.node-version|.tool-versions|.npmrc|web/.npmrc|\
                 .github/workflows/ci.yml|ci/node22-progress*|ci/verify-vitest-shards.mjs)
                   select=true ;;
