@@ -103,6 +103,55 @@ test("main push CI admits only the expected PR admission skip", async () => {
   await assert.rejects(admit(), /Ambiguous PR admission job/);
 });
 
+test("main push CI admits an unselected Node 22 matrix only beside a green verdict", async () => {
+  const evidence = fixture();
+  const template = evidence.jobs.jobs[0];
+  const matrix = { ...template, name: "node22-shard (${{ matrix.shard }})", conclusion: "skipped" };
+  const verdict = { ...template, name: "node22-compat", conclusion: "success" };
+  const aggregate = { ...template, name: "ci-ok", conclusion: "success" };
+  evidence.jobs.jobs.push(matrix, verdict, aggregate);
+  evidence.jobs.total_count += 3;
+  const admit = () => {
+    const responses = Object.values(evidence);
+    return requireSuccessfulCi(context("workflow_run"), {
+      token: "offline-stub",
+      fetchImpl: async () => Response.json(responses.shift()),
+    });
+  };
+
+  assert.deepEqual(await admit(), { sha, runId: run.id, runAttempt: run.run_attempt });
+
+  verdict.conclusion = "failure";
+  await assert.rejects(admit(), /Full CI jobs are not successful/);
+  verdict.conclusion = "success";
+  verdict.name = "node22-compat-renamed";
+  await assert.rejects(admit(), /Missing or ambiguous node22-compat job/);
+  verdict.name = "node22-compat";
+  // A partial job list without the aggregate verdict never admits the skip.
+  aggregate.name = "ci-ok-partial";
+  await assert.rejects(admit(), /Missing or ambiguous ci-ok job/);
+  aggregate.name = "ci-ok";
+  aggregate.conclusion = "failure";
+  await assert.rejects(admit(), /Full CI jobs are not successful/);
+  aggregate.conclusion = "success";
+  const shard = { ...template, name: "node22-shard (2)", conclusion: "success" };
+  evidence.jobs.jobs.push(shard);
+  evidence.jobs.total_count += 1;
+  await assert.rejects(admit(), /Mixed Node 22 matrix evidence/);
+  evidence.jobs.jobs.pop();
+  evidence.jobs.total_count -= 1;
+  // An expanded shard name is a selected shard and must succeed.
+  matrix.name = "node22-shard (1)";
+  await assert.rejects(admit(), /Full CI jobs are not successful/);
+  matrix.name = "node22-shard (${{ matrix.shard }})";
+  matrix.conclusion = "failure";
+  await assert.rejects(admit(), /Full CI jobs are not successful/);
+  matrix.conclusion = "skipped";
+  evidence.jobs.jobs.push({ ...matrix });
+  evidence.jobs.total_count += 1;
+  await assert.rejects(admit(), /Ambiguous Node 22 matrix job/);
+});
+
 test("bounded CI admission refuses and cancels oversized evidence at every read", async () => {
   const evidence = Object.values(fixture());
   for (const [overLimit, path] of ciEvidencePaths.entries()) {
