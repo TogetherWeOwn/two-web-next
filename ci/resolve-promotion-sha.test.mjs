@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -764,26 +764,32 @@ test("a cancelled first attempt of the same commit does not disqualify its pass"
 function spawnResolverCli(env, stub) {
   const dir = mkdtempSync(join(tmpdir(), "resolver-cli-"));
   const output = join(dir, "output");
-  const result = spawnSync(
-    process.execPath,
-    ["--import", "./ci/test-fetch-stub.mjs", "ci/resolve-promotion-sha.mjs"],
-    {
-      env: {
-        ...process.env,
-        GITHUB_OUTPUT: output,
-        FETCH_STUB_JSON: JSON.stringify(stub),
-        ...env,
-      },
-      encoding: "utf8",
-    },
-  );
-  let written = "";
+  const summary = join(dir, "summary");
   try {
-    written = readFileSync(output, "utf8");
-  } catch {
-    written = "";
+    writeFileSync(output, "");
+    writeFileSync(summary, "");
+    const result = spawnSync(
+      process.execPath,
+      ["--import", "./ci/test-fetch-stub.mjs", "ci/resolve-promotion-sha.mjs"],
+      {
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: summary,
+          FETCH_STUB_JSON: JSON.stringify(stub),
+          ...env,
+        },
+        encoding: "utf8",
+      },
+    );
+    return {
+      ...result,
+      written: readFileSync(output, "utf8"),
+      summary: readFileSync(summary, "utf8"),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  return { ...result, written };
 }
 
 function cliRun(id, deployed, at) {
@@ -818,8 +824,15 @@ const cliBase = {
   GITHUB_REPOSITORY: "o/r",
   GITHUB_TOKEN: "t",
   INPUT_SHA: "",
+  PRODUCTION_AUTO_PROMOTE_DISABLED: "false",
   PRODUCTION_ACCEPTED_SHA: A,
 };
+
+function assertPromotionSkipped(result, code, reason) {
+  assert.equal(result.written, `sha=\npromotion=skipped\nskip_reason=${code}\n`);
+  assert.equal(result.summary, `## ⚠️ Production NOT promoted: ${reason}\n`);
+  assert.equal(result.stdout, `::warning title=Production not promoted::${reason}\n`);
+}
 
 test("automatic promotion requires an exact accepted SHA", () => {
   const oldAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
@@ -838,8 +851,15 @@ test("automatic promotion requires an exact accepted SHA", () => {
         stub,
       );
       assert.equal(result.status, 0, result.stderr);
-      assert.equal(result.written, `sha=${accepted === A ? A : ""}\n`, `${event}: ${accepted}`);
-      if (accepted !== A) assert.match(result.stdout, /does not match.*skipping/);
+      if (accepted === A) {
+        assert.equal(result.written, `sha=${A}\npromotion=selected\n`, event);
+      } else {
+        assertPromotionSkipped(
+          result,
+          "accepted-sha-mismatch",
+          "The selected staging commit does not match the accepted production SHA",
+        );
+      }
     }
   }
 });
@@ -856,7 +876,7 @@ test("manual dispatch ignores the accepted SHA", () => {
       [],
     );
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.written, `sha=${A}\n`);
+    assert.equal(result.written, `sha=${A}\npromotion=selected\n`);
   }
 });
 
@@ -872,8 +892,7 @@ test("resolver CLI disables only automatic promotion when the switch is true", (
       [],
     );
     assert.equal(result.status, 0, event);
-    assert.equal(result.written, "sha=\n", event);
-    assert.match(result.stdout, /Automatic production promotion is disabled/);
+    assertPromotionSkipped(result, "disabled", "Automatic production promotion is disabled");
   }
 });
 
@@ -888,7 +907,7 @@ test("resolver CLI allows manual dispatch with the automatic switch enabled", ()
     [],
   );
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.written, `sha=${A}\n`);
+  assert.equal(result.written, `sha=${A}\npromotion=selected\n`);
 });
 
 test("resolver CLI promotes a soaked green on automatic triggers", () => {
@@ -902,8 +921,10 @@ test("resolver CLI promotes a soaked green on automatic triggers", () => {
     { match: `/commits/${A}`, body: { commit: { committer: { date: oldAt } } } },
   ]);
   assert.equal(result.status, 0);
-  assert.equal(result.written, `sha=${A}\n`);
+  assert.equal(result.written, `sha=${A}\npromotion=selected\n`);
   assert.match(result.stdout, /Promoting/);
+  assert.doesNotMatch(result.stdout, /::warning/);
+  assert.equal(result.summary, "");
 });
 
 test("resolver CLI emits exactly one staging coverage notice for explicit and automatic selection", () => {
@@ -929,7 +950,7 @@ test("resolver CLI emits exactly one staging coverage notice for explicit and au
           ],
     );
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.written, `sha=${A}\n`);
+    assert.equal(result.written, `sha=${A}\npromotion=selected\n`);
     assert.equal(result.stderr, `${notice}\n`, explicit ? "explicit" : "automatic");
     assert.ok(!result.stdout.includes(notice), "do not duplicate the notice on stdout");
   }
@@ -948,8 +969,11 @@ test("resolver CLI skips cleanly on automatic triggers with nothing soaked and g
       cliJobs(7),
     ]);
     assert.equal(result.status, 0, event);
-    assert.equal(result.written, "sha=\n", event);
-    assert.match(result.stdout, /skipping/, event);
+    assertPromotionSkipped(
+      result,
+      "no-soaked-green",
+      "No staging commit passed the promotion checks and 30-minute soak",
+    );
   }
 });
 
@@ -972,6 +996,6 @@ test("resolver CLI deploys an explicit input sha without any staging lookup", ()
     [],
   );
   assert.equal(result.status, 0);
-  assert.equal(result.written, `sha=${B}\n`);
+  assert.equal(result.written, `sha=${B}\npromotion=selected\n`);
   assert.match(result.stdout, /requested commit/);
 });

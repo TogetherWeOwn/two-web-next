@@ -1,3 +1,4 @@
+# guards: release: production promotion qualification, deployment and rollback evidence
 name: deploy-production
 
 # Production promotion never runs on a push or PR. Automatic promotion runs when
@@ -67,6 +68,8 @@ jobs:
        github.event.workflow_run.head_repository.full_name == github.repository)
     outputs:
       sha: ${{ steps.target.outputs.sha }}
+      promotion: ${{ steps.target.outputs.promotion }}
+      skip_reason: ${{ steps.target.outputs.skip_reason }}
       already_live: ${{ steps.live.outputs.already_live }}
       live_sha: ${{ steps.live.outputs.live_sha }}
       rollback_version_id: ${{ steps.rollback-target.outputs.version_id }}
@@ -121,9 +124,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           DEPLOY_SHA: ${{ steps.target.outputs.sha }}
-      # Clean skip when automatic promotion has nothing soaked and green to
-      # promote: the resolver exits 0 with an empty sha, and every step below
-      # stands down so the run stays green without deploying.
+      # For an automatic skip, the resolver reports the reason and leaves sha
+      # empty so the promotion checks and deploy stand down.
       - name: Refuse ordinary Hono promotion when production serves Kit
         if: steps.target.outputs.sha != '' && steps.cutover.outputs.mode == 'ordinary'
         run: node ci/production-deploy-gate.mjs --ordinary-renderer
