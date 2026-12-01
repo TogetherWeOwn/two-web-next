@@ -20,7 +20,7 @@ import {
 import { pruneModelTables, runScheduled } from "../src/jobs/cron";
 import { pgPruneStores } from "../src/jobs/postgres";
 import type { PruneStores } from "../src/jobs/types";
-import { createMemorySessionStore, type SessionStore } from "../src/sessions";
+import { createMemorySessionStore } from "../src/sessions";
 import { clearAuditRows } from "./helpers/audit-rows";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
@@ -46,10 +46,7 @@ function memTable() {
   };
 }
 
-function memStores(now: Date): Omit<PruneStores, "sessions"> & {
-  sessions: SessionStore;
-  tables: Record<string, ReturnType<typeof memTable>>;
-} {
+function memStores(now: Date) {
   const tables = {
     agentEventAudits: memTable(),
     accessLog: memTable(),
@@ -226,6 +223,59 @@ describe("model:prune windows and sweep (memory, no DB)", () => {
       // pass runs one empty proving batch before reporting uncapped.
       expect(t.cutoffs, name).toEqual([edge, edge]);
     }
+  });
+
+  describe.each([
+    { table: "joinAttempts", newCutoff: "2028-02-29T12:34:56.789Z" },
+    { table: "searchLog", newCutoff: "2027-02-28T12:34:56.789Z" },
+    { table: "boardViews", newCutoff: "2027-02-28T12:34:56.789Z" },
+    { table: "accessLog", newCutoff: "2027-03-31T12:34:56.789Z" },
+  ] as const)("Policy v12 retention for $table", ({ table, newCutoff }) => {
+    const now = new Date("2029-03-31T12:34:56.789Z");
+    const oldCutoff = new Date(now.getTime() - 90 * DAY);
+
+    it("uses the strict 90-day cutoff when the cutover is unset", async () => {
+      const stores = memStores(now);
+      const rows = stores.tables[table].at;
+      rows.push(new Date(oldCutoff.getTime() - 1), oldCutoff);
+
+      expect((await pruneModelTables(stores, now))[table]).toBe(1);
+      expect(rows).toEqual([oldCutoff]);
+    });
+
+    it("retains pre-cutover rows through 90 days", async () => {
+      const v12EffectiveAt = new Date("2029-03-01T00:00:00Z");
+      const withinOldPeriod = new Date("2029-02-01T00:00:00Z");
+      const stores = memStores(now);
+      const rows = stores.tables[table].at;
+      rows.push(new Date(oldCutoff.getTime() - 1), oldCutoff, withinOldPeriod);
+
+      await pruneModelTables(stores, now, { v12EffectiveAt });
+      expect(rows).toEqual([oldCutoff, withinOldPeriod]);
+    });
+
+    it("applies the new period starting exactly at cutover", async () => {
+      const v12EffectiveAt = new Date("2028-06-01T00:00:00Z");
+      const afterCutover = new Date(v12EffectiveAt.getTime() + 1);
+      const stores = memStores(now);
+      const rows = stores.tables[table].at;
+      rows.push(new Date(v12EffectiveAt.getTime() - 1), v12EffectiveAt, afterCutover);
+
+      await pruneModelTables(stores, now, { v12EffectiveAt });
+      expect(rows).toEqual([v12EffectiveAt, afterCutover]);
+    });
+
+    it("deletes post-cutover rows strictly older than the new UTC calendar cutoff", async () => {
+      const v12EffectiveAt = new Date("2026-12-01T00:00:00Z");
+      const newEdge = new Date(newCutoff);
+      const withinNewPeriod = new Date(newEdge.getTime() + 1);
+      const stores = memStores(now);
+      const rows = stores.tables[table].at;
+      rows.push(new Date(newEdge.getTime() - 1), newEdge, withinNewPeriod);
+
+      await pruneModelTables(stores, now, { v12EffectiveAt });
+      expect(rows).toEqual([newEdge, withinNewPeriod]);
+    });
   });
 
   it("session sweep removes expired and exactly-now rows, keeps live ones", async () => {

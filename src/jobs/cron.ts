@@ -13,6 +13,7 @@ import {
   RECONCILE_REDISPATCH_PAGE_SIZE,
   SYNC_EVENT,
 } from "./constants";
+import { v12PruneCutoff } from "./retention";
 import { dispatchSyncEvent } from "./sync-event";
 import type {
   EventStore,
@@ -248,6 +249,7 @@ export async function pruneModelTables(
   stores: PruneStores,
   now: Date = new Date(),
   opts?: {
+    v12EffectiveAt?: Date;
     reportCap?: (capped: boolean) => void;
     reportFailures?: (failures: readonly PruneTableFailure[]) => void;
   },
@@ -278,7 +280,7 @@ export async function pruneModelTables(
   try {
     accessLog = await drainPruneTable(
       (c) => stores.accessLog.pruneOlderThan(c),
-      cutoff(now, MEMBER_ACCESS_LOG_RETENTION_DAYS),
+      v12PruneCutoff(now, cutoff(now, MEMBER_ACCESS_LOG_RETENTION_DAYS), 24, opts?.v12EffectiveAt),
       stores.accessLog.isolate,
     );
   } catch (error) {
@@ -288,7 +290,7 @@ export async function pruneModelTables(
   try {
     joinAttempts = await drainPruneTable(
       (c) => stores.joinAttempts.pruneOlderThan(c),
-      cutoff(now, JOIN_ATTEMPT_RETENTION_DAYS),
+      v12PruneCutoff(now, cutoff(now, JOIN_ATTEMPT_RETENTION_DAYS), 13, opts?.v12EffectiveAt),
       stores.joinAttempts.isolate,
     );
   } catch (error) {
@@ -308,7 +310,7 @@ export async function pruneModelTables(
   try {
     searchLog = await drainPruneTable(
       (c) => stores.searchLog.pruneOlderThan(c),
-      cutoff(now, EVENT_SEARCH_LOG_RETENTION_DAYS),
+      v12PruneCutoff(now, cutoff(now, EVENT_SEARCH_LOG_RETENTION_DAYS), 25, opts?.v12EffectiveAt),
       stores.searchLog.isolate,
     );
   } catch (error) {
@@ -318,7 +320,7 @@ export async function pruneModelTables(
   try {
     boardViews = await drainPruneTable(
       (c) => stores.boardViews.pruneOlderThan(c),
-      cutoff(now, BOARD_VIEW_LOG_RETENTION_DAYS),
+      v12PruneCutoff(now, cutoff(now, BOARD_VIEW_LOG_RETENTION_DAYS), 25, opts?.v12EffectiveAt),
       stores.boardViews.isolate,
     );
   } catch (error) {

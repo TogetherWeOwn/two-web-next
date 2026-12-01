@@ -273,6 +273,7 @@ describe("retention ledger doc rows", () => {
     for (const claim of [
       "`event_search_logs` (`public`, Drizzle `eventSearchLogs`)",
       "EVENT_SEARCH_LOG_RETENTION_DAYS = 90",
+      "25 months for records from the v12 cutover onward",
       "occurred_at < cutoff",
       "1,000",
       "100 batches per table per pass",
@@ -288,7 +289,7 @@ describe("retention ledger doc rows", () => {
       "select id from event_search_logs where occurred_at < ${cutoff}",
     );
     expect(read("src/jobs/cron.ts")).toContain(
-      "drainPruneTable(\n      (c) => stores.searchLog.pruneOlderThan(c),\n      cutoff(now, EVENT_SEARCH_LOG_RETENTION_DAYS),",
+      "drainPruneTable(\n      (c) => stores.searchLog.pruneOlderThan(c),\n      v12PruneCutoff(now, cutoff(now, EVENT_SEARCH_LOG_RETENTION_DAYS), 25, opts?.v12EffectiveAt),",
     );
   });
 
@@ -314,6 +315,7 @@ describe("retention ledger doc rows", () => {
     for (const claim of [
       "BOARD_VIEW_LOG_RETENTION_DAYS = 90",
       "90-day eligibility, not a deletion deadline",
+      "25 months for records from the v12 cutover onward",
       "Anonymous usage fields",
       ...fields.map((field) => `\`${field}\``),
       "no user ID, session, Discord ID, IP, or username",
@@ -366,6 +368,7 @@ describe("retention ledger doc rows", () => {
       ["src/leaderboards/routes.tsx", "if (!view || c.res.status !== 200) return;"],
       ["src/jobs/worker.ts", "jobUniqueLocks: pgPruneStores(dispatchClient).jobUniqueLocks"],
       ["src/jobs/worker.ts", "...pgPruneStores(db),"],
+      ["src/jobs/worker.ts", "v12EffectiveAt: V12_EFFECTIVE_AT,"],
       // The cap page fires only after the flight commits: the scheduled
       // prune reports the cap without paging inside the transaction, and the
       // handler pages post-commit so a commit failure cannot leave a cap page
@@ -380,7 +383,7 @@ describe("retention ledger doc rows", () => {
       'if (cron === PRUNE_CRON) return flight("model:prune", async (db) => void (await jobs.prune(db)));',
     );
     expect(cron).toContain(
-      "drainPruneTable(\n      (c) => stores.boardViews.pruneOlderThan(c),\n      cutoff(now, BOARD_VIEW_LOG_RETENTION_DAYS),",
+      "drainPruneTable(\n      (c) => stores.boardViews.pruneOlderThan(c),\n      v12PruneCutoff(now, cutoff(now, BOARD_VIEW_LOG_RETENTION_DAYS), 25, opts?.v12EffectiveAt),",
     );
     expect(cron).toContain('["boardViews", boardViews.capped]');
     expect(cron).toContain('alertScheduledFailing("model:prune", new PruneBatchCapError())');
