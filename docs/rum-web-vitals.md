@@ -108,7 +108,7 @@ through the normal PR gates (Lighthouse, visual regression, journeys).
    Read** for the production account. No other permission.
 2. Add it as the secret `CF_ANALYTICS_READ_TOKEN` in the `main-ci` and `production`
    Environments (both limited to `main`). Never as a repository secret: merge-queue
-   runs can read repository secrets.
+   runs can read repository secrets. When rotating, update both Environment copies.
 3. Add the repository variables `CF_RUM_ACCOUNT_ID` (the production account id)
    and `CF_RUM_SITE_TAG` (Web Analytics → the production site → site tag).
 

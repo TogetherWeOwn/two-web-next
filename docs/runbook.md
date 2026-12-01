@@ -989,8 +989,8 @@ Three consecutive readiness misses or a failed error-rate verdict set
 analytics query error only warns; a different live version makes the watch
 stand down. The `release` job tags only after the watch passes with an
 explicit `pass` verdict, so a superseded watch never tags the displaced
-commit. The watch reads only the repo-level read-only analytics token, binds
-no Environment, and needs no approval in either mode. The `auto-rollback`
+commit. The watch reads only the read-only analytics token from the main-only
+`main-ci` Environment (no reviewers), and needs no approval in either mode. The `auto-rollback`
 call restores through the production Environment binding, so in reviewer
 mode it waits for a reviewer like any other production mutation; in
 auto-approve mode it runs on its own. If `auto-rollback` itself fails (or
@@ -1098,7 +1098,7 @@ Before the deploy job, `deploy-production` runs two more gates
   ledger. After the rollback drill, run fresh E2E and soak. Exact main SHA
   manual E2E can qualify explicit selection. Re-run all jobs after failure.
 - `production-regression` (production Environment as the reviewer
-  checkpoint, analytics via the repo-level read-only token) downloads the
+  checkpoint, analytics via its own copy of the read-only token) downloads the
   `staging-passive-ledger-<run>` artifact that `e2e-staging` recorded for the
   candidate (`bin/smoke.mjs --ledger` and the GET-only guest journeys in
   `e2e/watch` against staging), runs the same set against the apex with the
@@ -1158,8 +1158,8 @@ production rollback (`rollback-notify`) runs `ci/deploy-notify.mjs`. It POSTs
 `{repo, event, outcome, sha, versionId, previousVersionId, runUrl, startedAt,
 finishedAt, reason}` to the Paperclip deploy-verification routine at the repo
 variable `PAPERCLIP_DEPLOY_WEBHOOK_URL`, signed with HMAC-SHA256 over
-`<unix seconds>.<body>` using the repo secret
-`PAPERCLIP_DEPLOY_WEBHOOK_SECRET` (`X-Paperclip-Timestamp`,
+`<unix seconds>.<body>` using `PAPERCLIP_DEPLOY_WEBHOOK_SECRET` from the
+main-only `main-ci` Environment (`X-Paperclip-Timestamp`,
 `X-Paperclip-Signature: sha256=<hex>`). The step is `continue-on-error`: a
 Paperclip outage never fails or blocks a deploy or rollback, and an
 unconfigured webhook only warns. Staging drills do not notify. A superseded
