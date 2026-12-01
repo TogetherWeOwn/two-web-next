@@ -123,6 +123,7 @@ jobs:
       full: ${{ steps.scope.outputs.full }}
       draft: ${{ steps.scope.outputs.draft }}
       isolated: ${{ steps.scope.outputs.isolated }}
+      node22: ${{ steps.node22.outputs.node22 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -240,6 +241,79 @@ jobs:
             if [ "$full$verdict_app$verdict_db$verdict_worker$docs_only" != falsefalsefalsefalsefalse ]; then isolated=false; fi
             echo "isolated=$isolated"
           } >> "$GITHUB_OUTPUT"
+      # Node 22 engines-floor selection (FLOOR-CI-RUNS). Production runs on
+      # workerd, and the Node 24 coverage shards run the same suite on every
+      # selected event. The Node 22 replay runs nightly, on dispatch, and when a
+      # change can move the floor: manifests, lockfiles, Node version pins or
+      # this workflow. Anything this cannot list exactly selects the replay.
+      # This path holds no token: it diffs the trusted event commit against
+      # its base tree and executes no repository code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push' || github.event_name == 'merge_group'
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: List main-push or merge-queue changed files
+        if: github.event_name == 'push' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event_name == 'push' && github.event.before || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event_name == 'push' && github.sha || github.event.merge_group.head_sha }}
+        run: |
+          set -euo pipefail
+          files="$RUNNER_TEMP/event-files.txt"
+          rm -f "$files" "$files.ok"
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+             [ "$BASE_SHA" = 0000000000000000000000000000000000000000 ] ||
+             [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+            echo "::notice::No exact comparison base; selecting the Node 22 replay."
+            exit 0
+          fi
+          if ! git fetch --no-tags --depth=1 origin "$BASE_SHA"; then
+            echo "::warning::Base commit fetch failed; selecting the Node 22 replay."
+            exit 0
+          fi
+          # A tree diff lists every changed path; --no-renames keeps both names.
+          if git diff --no-ext-diff --no-textconv --no-renames --name-only "$BASE_SHA" HEAD > "$files"; then
+            touch "$files.ok"
+          else
+            echo "::warning::Changed-file diff failed; selecting the Node 22 replay."
+          fi
+      - id: node22
+        name: Select the Node 22 engines-floor replay
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          set -euo pipefail
+          select=true
+          list=
+          case "$EVENT_NAME" in
+            pull_request)
+              pr_files="$RUNNER_TEMP/pr-files.tsv"
+              if [ -s "$pr_files" ] && [ "$(wc -l < "$pr_files")" = "$CHANGED_FILES" ]; then
+                list=$(tr '\t' '\n' < "$pr_files")
+                select=false
+              fi
+              ;;
+            push|merge_group)
+              if [ -f "$RUNNER_TEMP/event-files.txt.ok" ]; then
+                list=$(cat "$RUNNER_TEMP/event-files.txt")
+                select=false
+              fi
+              ;;
+          esac
+          if [ "$select" = false ]; then
+            while IFS= read -r path; do
+              case "$path" in
+                package.json|package-lock.json|web/package.json|web/package-lock.json|\
+                .nvmrc|.node-version|.tool-versions|.npmrc|web/.npmrc|\
+                .github/workflows/ci.yml|ci/node22-progress*|ci/verify-vitest-shards.mjs)
+                  select=true ;;
+              esac
+            done <<< "$list"
+          fi
+          echo "Node 22 engines-floor replay selected: $select"
+          echo "node22=$select" >> "$GITHUB_OUTPUT"
       # Tier 0 (pipeline review 2026-10-10): workflow logic was the largest class of review
       # findings a linter catches. scope gates ci-ok (fails closed), so a red lint blocks merge.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -1452,14 +1526,17 @@ jobs:
   # This leg pins the exact floor in the container image and setup-node and
   # asserts the running version. Shard 1 runs lint and typecheck. All shards
   # run unit tests using two separately migrated disposable Postgres clusters
-  # per shard, one for each Vitest worker. The `node22-compat` job replays all
-  # three shard reports on runs that select the suite. `ci-ok` requires a
+  # per shard, one for each Vitest worker. The scope job selects the suite
+  # nightly, on dispatch, and on changes that can move the floor (see the
+  # `node22` step there); the Node 24 coverage shards run the same suite on
+  # every other selected event. The `node22-compat` job replays all three
+  # shard reports on runs that select the suite. `ci-ok` requires a
   # successful compatibility verdict. test/required-checks.test.ts pins the
   # version and check wiring.
   node22-shard:
     name: node22-shard (${{ matrix.shard }})
     needs: [scope]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -1560,29 +1637,39 @@ jobs:
       - name: Require successful scope
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
-        run: test "$SCOPE_RESULT" = success
+          NODE22_SELECTED: ${{ needs.scope.outputs.node22 }}
+        run: |
+          test "$SCOPE_RESULT" = success
+          # An empty or unexpected selection must not read as unselected.
+          case "$NODE22_SELECTED" in true|false) ;; *) exit 1 ;; esac
+      # Unselected (docs-only, draft, isolated, or no change that can move the
+      # Node 22 floor): the matrix must have stayed skipped, never failed.
       - name: Scope fast pass
-        if: needs.scope.outputs.docs_only == 'true' || needs.scope.outputs.draft == 'true' || needs.scope.outputs.isolated == 'true'
-        run: echo "Scope excluded the unit suite; Node 22 compatibility leg passes without the suite."
+        if: needs.scope.outputs.docs_only == 'true' || needs.scope.outputs.draft == 'true' || needs.scope.outputs.isolated == 'true' || needs.scope.outputs.node22 != 'true'
+        env:
+          SHARD_RESULT: ${{ needs.node22-shard.result }}
+        run: |
+          test "$SHARD_RESULT" = skipped
+          echo "Scope excluded the Node 22 replay; the compatibility leg passes without the suite."
       - name: Require every selected Node 22 shard to succeed
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
         env:
           SHARD_RESULT: ${{ needs.node22-shard.result }}
         run: test "$SHARD_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
         with:
           persist-credentials: false
       - run: npm ci --no-audit --no-fund
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
         with:
           pattern: node22-vitest-*
           path: vitest-blob
           merge-multiple: true
       - name: Merge Node 22 Vitest reports
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
         run: |
           # Vitest can replay valid blobs that omit test files.
           set -- vitest-blob/*
@@ -1930,8 +2017,9 @@ jobs:
         env:
           DOCS_LINKS_RESULT: ${{ needs.docs-links.result }}
         run: test "$DOCS_LINKS_RESULT" = success
-      # node22-compat always reports like `check` (docs-only and draft PRs
-      # fast-pass inside the leg), so only an explicit success reads green.
+      # node22-compat always reports like `check` (docs-only, draft and
+      # Node 22-unselected runs fast-pass inside the leg), so only an explicit
+      # success reads green.
       - name: Require successful Node 22 compatibility leg
         env:
           NODE22_COMPAT_RESULT: ${{ needs.node22-compat.result }}

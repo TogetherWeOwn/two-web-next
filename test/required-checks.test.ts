@@ -243,7 +243,8 @@ describe("required checks always report", () => {
   // verified end to end against this repo's suite and lockfile); the 24
   // jobs alone ship the 22 range to developers unverified. The compat leg
   // pins the exact engines floor and ci-ok fails unless it succeeded, so
-  // the leg cannot silently drift to a newer 22.x or report skipped.
+  // the leg cannot silently drift to a newer 22.x or report skipped. The
+  // matrix runs nightly and on changes that can move the floor.
   it("node22-compat runs lint, typecheck and unit tests on the exact Node 22.23.0 floor", () => {
     const ci = readFileSync(join(dir, "ci.yml"), "utf8");
     const leg = job(ci, "node22-compat");
@@ -267,5 +268,93 @@ describe("required checks always report", () => {
     );
     expect(leg).toContain("needs.scope.outputs.draft != 'true'");
     expect(job(ci, "ci-ok")).toContain("Require successful Node 22 compatibility leg");
+  });
+
+  // The Node 22 replay is selected, not dropped: an unselected run must leave
+  // the matrix skipped, and any doubt about the changed files selects it.
+  it("selects the Node 22 matrix nightly and on changes that can move the floor", () => {
+    const ci = readFileSync(join(dir, "ci.yml"), "utf8");
+    const scope = job(ci, "scope");
+    expect(scope).toContain("node22: ${{ steps.node22.outputs.node22 }}");
+    expect(job(ci, "node22-shard")).toContain("&& needs.scope.outputs.node22 == 'true' }}");
+    const leg = job(ci, "node22-compat");
+    expect(leg).toContain("|| needs.scope.outputs.node22 != 'true'\n");
+    expect(leg).toMatch(
+      /- name: Scope fast pass\n(?:.*\n){1,6}?.*test "\$SHARD_RESULT" = skipped\n/,
+    );
+    expect(leg).toContain('case "$NODE22_SELECTED" in true|false) ;; *) exit 1 ;; esac');
+    for (const step of leg.split("\n      - ").slice(1)) {
+      if (step.includes("needs.scope.outputs.docs_only != 'true'")) {
+        expect(step).toMatch(/ && needs\.scope\.outputs\.node22 == 'true'$/m);
+      }
+    }
+    const select = scope
+      .split("      - id: node22\n")[1]
+      ?.split("        run: |\n")[1]
+      ?.split("\n      - ")[0];
+    expect(select).toBeDefined();
+    const script = (select ?? "exit 99")
+      .split("\n")
+      .map((line) => line.replace(/^ {10}/, ""))
+      .join("\n");
+    const temp = mkdtempSync(join(tmpdir(), "node22-select-"));
+    try {
+      const pick = (event: string, files?: { pr?: string; changed?: number; push?: string }) => {
+        rmSync(join(temp, "pr-files.tsv"), { force: true });
+        rmSync(join(temp, "event-files.txt"), { force: true });
+        rmSync(join(temp, "event-files.txt.ok"), { force: true });
+        if (files?.pr !== undefined) writeFileSync(join(temp, "pr-files.tsv"), files.pr);
+        if (files?.push !== undefined) {
+          writeFileSync(join(temp, "event-files.txt"), files.push);
+          writeFileSync(join(temp, "event-files.txt.ok"), "");
+        }
+        const output = join(temp, "output");
+        writeFileSync(output, "");
+        const run = spawnSync("bash", ["-c", script], {
+          env: {
+            PATH: process.env.PATH,
+            RUNNER_TEMP: temp,
+            GITHUB_OUTPUT: output,
+            EVENT_NAME: event,
+            CHANGED_FILES: String(files?.changed ?? ""),
+          },
+          encoding: "utf8",
+        });
+        expect(run.status, run.stderr).toBe(0);
+        return readFileSync(output, "utf8");
+      };
+      expect(pick("schedule")).toBe("node22=true\n");
+      expect(pick("workflow_dispatch")).toBe("node22=true\n");
+      expect(pick("pull_request", { pr: "src/a.ts\t\nweb/b.svelte\t\n", changed: 2 })).toBe(
+        "node22=false\n",
+      );
+      for (const path of [
+        "package.json",
+        "package-lock.json",
+        "web/package.json",
+        "web/package-lock.json",
+        ".nvmrc",
+        ".github/workflows/ci.yml",
+        "ci/node22-progress.mjs",
+      ]) {
+        expect(pick("pull_request", { pr: `src/a.ts\t\n${path}\t\n`, changed: 2 })).toBe(
+          "node22=true\n",
+        );
+        expect(pick("push", { push: `src/a.ts\n${path}\n` })).toBe("node22=true\n");
+        expect(pick("merge_group", { push: `${path}\n` })).toBe("node22=true\n");
+      }
+      // A rename away from a manifest still selects the replay.
+      expect(pick("pull_request", { pr: "src/a.ts\tpackage.json\n", changed: 1 })).toBe(
+        "node22=true\n",
+      );
+      // An incomplete or missing file list fails toward running the replay.
+      expect(pick("pull_request", { pr: "src/a.ts\t\n", changed: 2 })).toBe("node22=true\n");
+      expect(pick("pull_request", { pr: "", changed: 0 })).toBe("node22=true\n");
+      expect(pick("push")).toBe("node22=true\n");
+      expect(pick("merge_group")).toBe("node22=true\n");
+      expect(pick("push", { push: "src/a.ts\nweb/b.ts\n" })).toBe("node22=false\n");
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });

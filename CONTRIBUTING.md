@@ -268,12 +268,17 @@ The Node 22.23.0 `engines` floor is asserted in each of three `node22-shard`
 jobs. The first shard also runs lint and typecheck. For a selected run,
 `node22-compat` requires the matrix to succeed and checks that each Vitest
 report lists exactly the files assigned by the configured sequencer before
-replaying all three reports. It fast-passes on docs-only and draft PRs.
+replaying all three reports. The scope job selects the Node 22 matrix on the
+nightly schedule, on manual dispatch, and on any PR, merge-queue or main push
+that changes `package.json`, a lockfile, a Node version pin, `ci.yml` or the
+Node 22 helper scripts. Otherwise the Node 24 coverage shards run the same suite,
+the matrix must stay skipped, and `node22-compat` fast-passes. It also
+fast-passes on docs-only and draft PRs.
 The `ci-ok` aggregator requires `docs-links`, `node22-compat` and every
 selected job's result, and reports the overall conclusion. In a run
 cancelled by a newer run on the same PR, both conclude cancelled rather than
 failed, and the newer run's `ci-ok` decides the merge. Main pushes and the nightly schedule
-run the full suite. The `ci-ok`-as-required-check ruleset cutover is an
+run the full suite, with the Node 22 replay selected as above. The `ci-ok`-as-required-check ruleset cutover is an
 OPERATOR step after merge plus green probes — never part of a PR.
 
 During each Node 22 shard, `ci/node22-progress.mjs` emits a

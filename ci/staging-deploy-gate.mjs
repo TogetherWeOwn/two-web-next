@@ -7,6 +7,8 @@ import { readGitHubMetadataJson } from "./github-metadata-json.mjs";
 const ciPath = ".github/workflows/ci.yml";
 const shaPattern = /^[a-f0-9]{40}$/;
 const ciReadTimeoutMs = 10_000;
+// GitHub reports a matrix job skipped by its `if` once, under the unexpanded name.
+const unselectedNode22Matrix = "node22-shard (${{ matrix.shard }})";
 
 class CiReadTimeout extends Error {
   constructor(read) {
@@ -159,13 +161,27 @@ export async function requireSuccessfulMainPushCi(
     "Ambiguous PR admission job",
   );
   requireEvidence(
+    evidence.jobs.filter((job) => job.name === unselectedNode22Matrix).length <= 1,
+    "Ambiguous Node 22 matrix job",
+  );
+  if (evidence.jobs.some((job) => job.name === unselectedNode22Matrix)) {
+    // The success requirement below covers this verdict job's conclusion.
+    requireEvidence(
+      evidence.jobs.filter((job) => job.name === "node22-compat").length === 1,
+      "Missing or ambiguous node22-compat job",
+    );
+  }
+  requireEvidence(
     evidence.jobs.every(
       (job) =>
         job.head_sha === target &&
         job.status === "completed" &&
-        // ci.yml only executes pr-admission on pull requests.
         (job.conclusion === "success" ||
-          (job.name === "pr-admission" && job.conclusion === "skipped")),
+          // ci.yml only executes pr-admission on pull requests.
+          (job.name === "pr-admission" && job.conclusion === "skipped") ||
+          // ci.yml replays the Node 22 floor only when the scope selects it;
+          // node22-compat succeeds without it only if the matrix stayed skipped.
+          (job.name === unselectedNode22Matrix && job.conclusion === "skipped")),
     ),
     "Full CI jobs are not successful on the deployment SHA",
   );
