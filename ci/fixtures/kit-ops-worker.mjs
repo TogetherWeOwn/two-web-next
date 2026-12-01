@@ -20,6 +20,7 @@ const move = "/__probe/voice-move";
 const session = `${move}/session`;
 const requestId = "0123456789abcdef-IAD";
 const probeId = "12345678-1234-4234-8234-123456789abc";
+const expectedProbe = { kind: "alert-probe", probeId, requestId };
 const token = "ops-fixture-only-".repeat(2);
 const report = JSON.stringify({ "csp-report": { "script-sample": "synthetic" } });
 class FixtureQueueError extends Error {}
@@ -74,13 +75,13 @@ async function verifyOps(inner, env, ctx) {
   });
   const queue = {
     async send(envelope) {
-      assert.ok(isDeepStrictEqual(envelope, { kind: "alert-probe", probeId }), "probe envelope");
+      assert.ok(isDeepStrictEqual(envelope, expectedProbe), "probe envelope");
       queued++;
     },
   };
   const rejectingQueue = {
     async send(envelope) {
-      assert.ok(isDeepStrictEqual(envelope, { kind: "alert-probe", probeId }), "probe envelope");
+      assert.ok(isDeepStrictEqual(envelope, expectedProbe), "probe envelope");
       rejected++;
       throw new FixtureQueueError("synthetic queue rejection");
     },
