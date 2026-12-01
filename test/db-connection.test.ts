@@ -64,7 +64,7 @@ describe("per-request statement bound adapters (offline)", () => {
   const reserveDouble = (
     calls: string[],
     fail?: { index: number; error: Error },
-    beginError?: Error,
+    unsafeError?: { query: string; error: Error },
   ) => {
     const connection = Object.assign(
       (strings: TemplateStringsArray, ..._values: unknown[]): Lazy => ({
@@ -82,7 +82,7 @@ describe("per-request statement bound adapters (offline)", () => {
             values: () => ({ text: `unsafe:${query}`, result: [[query]] }),
             then: (resolve, reject) => {
               calls.push(`unsafe:${query}`);
-              if (beginError && query === "begin") reject(beginError);
+              if (unsafeError?.query === query) reject(unsafeError.error);
               else resolve([]);
             },
           };
@@ -103,21 +103,28 @@ describe("per-request statement bound adapters (offline)", () => {
       },
     };
   };
-  // BEGIN is acknowledged on its own first, then the rest goes as one batch.
+  // BEGIN is acknowledged on its own first, then the rest goes as one batch;
+  // a plain SELECT pipelines COMMIT into it.
   const pipeline = (statement: string) => [
     "unsafe:begin",
     `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | ${statement} | unsafe:commit`,
+  ];
+  // Anything else waits for its own result before COMMIT is sent.
+  const acknowledged = (statement: string) => [
+    "unsafe:begin",
+    `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | ${statement}`,
+    "unsafe:commit",
   ];
 
   const storeDouble = (
     calls: string[],
     fail?: { index: number; error: Error },
-    beginError?: Error,
+    unsafeError?: { query: string; error: Error },
   ) =>
     Object.assign(
       async () => [],
       { unsafe: async () => [] },
-      reserveDouble(calls, fail, beginError),
+      reserveDouble(calls, fail, unsafeError),
     );
 
   it("runs each Sql statement as BEGIN, then one batch of SET LOCAL, statement, COMMIT", async () => {
@@ -145,21 +152,62 @@ describe("per-request statement bound adapters (offline)", () => {
     ]);
   });
 
-  it("does not roll back after a failed COMMIT, which already ended the transaction", async () => {
+  it("sends COMMIT for a write only after the write's own result arrives", async () => {
+    const calls: string[] = [];
+    const bounded = withPerRequestStatementBound(storeDouble(calls) as unknown as Sql);
+    await bounded`UPDATE web_sessions SET token_hash = ${"h"}`;
+    await bounded`WITH moved AS (DELETE FROM t RETURNING 1) SELECT 1`;
+    expect(calls).toEqual([
+      "reserve",
+      ...acknowledged("query:UPDATE web_sessions SET token_hash = ?"),
+      "release",
+      "reserve",
+      ...acknowledged("query:WITH moved AS (DELETE FROM t RETURNING 1) SELECT 1"),
+      "release",
+    ]);
+  });
+
+  it("does not roll back after a failed pipelined COMMIT", async () => {
     const calls: string[] = [];
     const error = new Error("commit failed");
     const bounded = withPerRequestStatementBound(
       storeDouble(calls, { index: 2, error }) as unknown as Sql,
     );
+    await expect(bounded.unsafe("SELECT 3")).rejects.toBe(error);
+    expect(calls).toEqual(["reserve", ...pipeline("unsafe:SELECT 3"), "release"]);
+  });
+
+  it("does not roll back after a failed acknowledged COMMIT", async () => {
+    const calls: string[] = [];
+    const error = new Error("commit failed");
+    const bounded = withPerRequestStatementBound(
+      storeDouble(calls, undefined, { query: "commit", error }) as unknown as Sql,
+    );
     await expect(bounded.unsafe("UPDATE t SET x = 1")).rejects.toBe(error);
-    expect(calls).toEqual(["reserve", ...pipeline("unsafe:UPDATE t SET x = 1"), "release"]);
+    expect(calls).toEqual(["reserve", ...acknowledged("unsafe:UPDATE t SET x = 1"), "release"]);
+  });
+
+  it("rolls back a failed write on the same reservation, before any COMMIT", async () => {
+    const calls: string[] = [];
+    const error = Object.assign(new Error("lock timeout"), { code: "57014" });
+    const bounded = withPerRequestStatementBound(
+      storeDouble(calls, { index: 1, error }) as unknown as Sql,
+    );
+    await expect(bounded.unsafe("UPDATE t SET x = 1")).rejects.toBe(error);
+    expect(calls).toEqual([
+      "reserve",
+      "unsafe:begin",
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:UPDATE t SET x = 1`,
+      "unsafe:rollback",
+      "release",
+    ]);
   });
 
   it("rolls nothing back when BEGIN itself fails", async () => {
     const calls: string[] = [];
     const error = new Error("connection closed");
     const bounded = withPerRequestStatementBound(
-      storeDouble(calls, undefined, error) as unknown as Sql,
+      storeDouble(calls, undefined, { query: "begin", error }) as unknown as Sql,
     );
     await expect(bounded`SELECT 1`).rejects.toBe(error);
     expect(calls).toEqual(["reserve", "unsafe:begin", "release"]);
