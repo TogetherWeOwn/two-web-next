@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMPANION_NAME, ENTRY_NAME } from "../../web/scripts/kit-facade-transaction.mjs";
 import { KIT_RUN_WORKER_FIRST, publicAssetPaths } from "../kit-asset-routing.mjs";
@@ -267,23 +267,6 @@ export function compareGeneratedAssetReads(kit, paths, digests) {
   return failures;
 }
 
-// Every deployable asset must be Kit's /_app output, a reviewed public/ file
-// or a control file the upload ignores or parses. Anything else (web/static,
-// prerendered HTML, _redirects) would be edge-served without review.
-export function assertEdgeInventory(files, publicPaths) {
-  const prefix = `${basename(build)}/`;
-  const allowed = new Set([
-    ...publicPaths,
-    ...[ENTRY_NAME, COMPANION_NAME, "_headers", ".assetsignore"].map((name) => `/${name}`),
-  ]);
-  for (const name of Object.keys(files)) {
-    if (!name.startsWith(prefix)) continue;
-    const path = `/${name.slice(prefix.length).split(sep).join("/")}`;
-    const generated = path.startsWith("/_app/") && !/\.html?$/i.test(path);
-    assert.ok(generated || allowed.has(path), `unreviewed edge asset ${path}`);
-  }
-}
-
 export function assertFixtureAdmission(recording, target) {
   const status = (file, id) => recording.get(`routes/${file}`)?.[id]?.response.status;
   // Same authenticated reads as the Hono golden check.
@@ -363,7 +346,6 @@ async function main() {
   const context = rehearsalContext(head);
   const installed = await prepareInstalledKitWorker(repo, { productionCutover: true });
   const files = await outputIdentity(installed);
-  assertEdgeInventory(files, publicAssetPaths());
   const candidate = kit(installed.worker, installed.assets);
   const identity = {
     ...context,
@@ -391,6 +373,7 @@ async function main() {
         targetConfig,
         databaseUrl: process.env.PARITY_DATABASE_URL,
         extraPublicFiles: paths,
+        rawStaticBodies: true,
         beforeRecording:
           name === "kit"
             ? async (sql, readUp) => {

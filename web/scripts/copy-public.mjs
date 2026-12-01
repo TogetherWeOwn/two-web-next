@@ -16,7 +16,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
@@ -64,6 +64,17 @@ try {
       force: false,
       errorOnExist: true,
     });
+  }
+  // Deployed configs serve every file here from the edge without the Worker.
+  // Only Kit's /_app output, public/ copies and control files may land here;
+  // anything else (static dir, prerendered HTML, _redirects) fails the build.
+  const control = new Set(["_worker.js", "_headers", ".assetsignore"]);
+  for (const entry of readdirSync(client, { recursive: true, withFileTypes: true })) {
+    if (entry.isDirectory()) continue;
+    const name = relative(client, join(entry.parentPath, entry.name)).split(sep).join("/");
+    const kit = name.startsWith("_app/") && !/\.html?$/i.test(name);
+    if (!kit && !control.has(name) && !existsSync(join(src, name)))
+      throw new Error(`unreviewed edge asset in the Kit output: ${name}`);
   }
   if (lstatSync(runtime, { throwIfNoEntry: false })) {
     renameSync(runtime, join(scratch, "previous"));

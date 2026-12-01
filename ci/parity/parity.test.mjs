@@ -24,7 +24,6 @@ import {
 import { readWranglerConfig } from "../wrangler-config.mjs";
 import {
   assertFixtureAdmission,
-  assertEdgeInventory,
   compareEdgeAssets,
   compareGeneratedAssetReads,
   comparePreHookAssets,
@@ -198,19 +197,6 @@ test("generated /_app reads keep the built bytes and the production header polic
     "GET missing",
     "HEAD missing",
   ]);
-});
-
-test("the deployable asset inventory holds only /_app output, public/ files and controls", () => {
-  const ok = {
-    "cloudflare/_app/version.json": 1,
-    "cloudflare/styles.css": 1,
-    "cloudflare/_headers": 1,
-  };
-  assert.doesNotThrow(() => assertEdgeInventory({ ...ok, "output/x": 1 }, ["/styles.css"]));
-  for (const extra of ["members/1.html", "_redirects", "_app/x.html", "theme.css"]) {
-    const files = { ...ok, [`cloudflare/${extra}`]: 1 };
-    assert.throws(() => assertEdgeInventory(files, ["/styles.css"]), /unreviewed edge asset/);
-  }
 });
 
 test("production replay rejects matching but wrongly denied writes", () => {

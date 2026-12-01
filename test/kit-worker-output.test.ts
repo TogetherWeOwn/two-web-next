@@ -79,3 +79,33 @@ it("keeps the adapter Worker private and publishes the reviewed asset and entry 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+// Deployed configs edge-serve every Kit output file, so an unreviewed one
+// (static dir, prerendered HTML, _redirects) fails the build.
+it.each(["_redirects", "members/1.html", "_app/page.html"])("refuses unreviewed %s", (extra) => {
+  const root = mkdtempSync(join(tmpdir(), "two-web-kit-inventory-"));
+  try {
+    const web = join(root, "web");
+    const output = join(web, ".svelte-kit/cloudflare");
+    const configPath = "../../.svelte-kit/cloudflare/worker/wrangler.json";
+    const assets = { directory: "../client", binding: "ASSETS", run_worker_first: true };
+    const rules = [{ type: "ESModule", globs: ["**/*.js", "**/*.mjs"] }];
+    const config = { main: "index.js", no_bundle: true, assets, rules };
+    for (const dir of ["client", "worker", "../../.wrangler/deploy", "../../../public"])
+      mkdirSync(join(output, dir), { recursive: true });
+    mkdirSync(join(web, "scripts"));
+    copyFileSync("web/scripts/copy-public.mjs", join(web, "scripts/copy-public.mjs"));
+    writeFileSync(join(web, ".wrangler/deploy/config.json"), JSON.stringify({ configPath }));
+    writeFileSync(join(output, "worker/wrangler.json"), JSON.stringify(config));
+    writeFileSync(join(output, "worker/index.js"), "import { server } from './server.js';\n");
+    writeFileSync(join(output, "worker/server.js"), "export const server = 1;\n");
+    writeFileSync(join(output, "client/.assetsignore"), "_worker.js\n_headers\n");
+    mkdirSync(dirname(join(output, "client", extra)), { recursive: true });
+    writeFileSync(join(output, "client", extra), "unreviewed\n");
+    const run = () =>
+      execFileSync(process.execPath, ["scripts/copy-public.mjs"], { cwd: web, stdio: "pipe" });
+    expect(run).toThrow(/unreviewed edge asset in the Kit output/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

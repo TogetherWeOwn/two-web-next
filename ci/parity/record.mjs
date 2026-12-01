@@ -35,6 +35,7 @@ import {
   describeBody,
   maskAssetEtag,
   normalizeHeaders,
+  sha256,
   stableHex,
 } from "./normalize.mjs";
 import { goldenJson, packRecording } from "./golden.mjs";
@@ -243,6 +244,9 @@ async function runVector(port, vector, context, tailLabel) {
     outbound: normalized.outbound,
   };
   if (vector.repeat) response.repeatStatuses = statuses;
+  // Opt-in raw digest: the normalised body hash cannot prove byte equality.
+  if (context.rawStaticBodies && vector.file.startsWith("static/") && vector.method !== "HEAD")
+    response.rawSha256 = sha256(res.body);
   // The plain GET runs before its If-None-Match siblings (vectors.mjs order),
   // so the conditional vectors present the exact validator Hono just sent.
   if (vector.id === "GET") {
@@ -265,6 +269,7 @@ async function recordRun({
   tailLabel,
   meta,
   beforeRecording,
+  rawStaticBodies,
 }) {
   const admin = postgres(adminUrl.href, { max: 1, onnotice: () => {} });
   const runDb = `${template}_run${runIndex}`;
@@ -319,7 +324,12 @@ async function recordRun({
         }),
       );
     }
-    const context = { cookies: await identityCookies(), etags: new Map(), appUrl };
+    const context = {
+      cookies: await identityCookies(),
+      etags: new Map(),
+      appUrl,
+      rawStaticBodies,
+    };
     const files = new Map();
     for (const vector of vectors) {
       await resetState(clone);
@@ -366,6 +376,7 @@ export async function record({
   databaseUrl,
   extraPublicFiles = [],
   beforeRecording,
+  rawStaticBodies = false,
 }) {
   const adminUrl = requireDisposableDatabase(databaseUrl);
   const inputs = await loadVectorInputs(repo);
@@ -418,6 +429,7 @@ export async function record({
         tailLabel,
         meta,
         beforeRecording,
+        rawStaticBodies,
       });
       console.log(
         `route parity: recorded ${vectors.length} vectors from ${targetConfig} into ${dir}`,
