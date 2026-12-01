@@ -1,8 +1,15 @@
+# guards: release: Kit cutover qualification (main dispatch; nightly replay on main)
 # guards: paths
 name: XFS qualification fixture
 
+# Release qualification is the `qualify_cutover` dispatch from main, which
+# ci/kit-cutover-deploy.mjs pins by run ID. Pull requests run the installed
+# route proof once they are ready for review. The XFS mount fixture and the
+# live socket proof run on a pull request only when the scope job finds a
+# change to their inputs. The nightly run replays every proof on main.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/xfs-qualification.yml"
       - ".github/actions/gradual-promote/**"
@@ -24,6 +31,7 @@ on:
       - "tsconfig.json"
       - "wrangler*.jsonc"
       - "ci/xfs-qualification-fixture*"
+      - "ci/xfs-qualification-scope.mjs"
       - "ci/kit-archive-delta.mjs"
       - "ci/kit-cutover-*"
       - "ci/fixtures/kit-auth-cutover.mjs"
@@ -66,6 +74,8 @@ on:
       - "test/helpers/machine-requests.ts"
       - "test/helpers/throttle-tx-double.ts"
       - "test/helpers/up.ts"
+  schedule:
+    - cron: "41 3 * * *"
   workflow_dispatch:
     inputs:
       qualify_cutover:
@@ -90,7 +100,47 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Ready pull requests only. ci/xfs-qualification-scope.mjs lists the inputs.
+  # It reads the event's own base...head diff, so a rerun scopes the same
+  # revision. A dependent proof is skipped only on an explicit `false` from a
+  # successful scope job; any scope failure runs it.
+  scope:
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      xfs_fixture: ${{ steps.scope.outputs.xfs_fixture }}
+      live_socket: ${{ steps.scope.outputs.live_socket }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0 # The merge base of the event's base and head.
+          filter: blob:none
+          persist-credentials: false
+      - name: Select the proofs this change can affect
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          flags=
+          changed="$RUNNER_TEMP/xfs-scope-files"
+          if git diff -z --no-ext-diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" > "$changed"; then
+            flags=$(node ci/xfs-qualification-scope.mjs < "$changed") || flags=
+          fi
+          valid=$'^xfs_fixture=(true|false)\nlive_socket=(true|false)$'
+          if [[ ! $flags =~ $valid ]]; then
+            printf '%s\n' 'Could not scope the pull request; selecting every proof' >&2
+            flags=$'xfs_fixture=true\nlive_socket=true'
+          fi
+          printf '%s\n' "$flags" | tee -a "$GITHUB_OUTPUT"
+
   fixture:
+    needs: scope
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.scope.result != 'success' || needs.scope.outputs.xfs_fixture != 'false'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -123,6 +173,7 @@ jobs:
           test "$result" -eq 42
 
   kit-fatal-proof:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     outputs:
       cutover_digest: ${{ steps.production-parity.outputs.digest }}
     runs-on: ubuntu-latest
@@ -200,7 +251,7 @@ jobs:
         env:
           KIT_WORKER_TEST_DATABASE_URL: postgres://agent_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/two_web_next
           KIT_PUBLIC_VOICE_SCREENSHOTS: ${{ runner.temp }}/kit-public-voice
-          KIT_INSTALLED_LIVE_SOCKET_SEPARATE: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}
+          KIT_INSTALLED_LIVE_SOCKET_SEPARATE: ${{ github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}
         run: |
           result=0
           proof=()
@@ -286,7 +337,8 @@ jobs:
   # The socket deadlines consume over three minutes on their own. A separate
   # job lets both proofs finish tearing down their own fixtures.
   kit-live-socket-proof:
-    if: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only) }}
+    needs: scope
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.draft == false && (needs.scope.result != 'success' || needs.scope.outputs.live_socket != 'false')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only)) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
