@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
+import { KIT_RUN_WORKER_FIRST, assertCheckoutEdgeAssets } from "./kit-asset-routing.mjs";
 import { APEX_ORIGIN } from "./operator-constants.mjs";
 import {
   deployTitle,
@@ -1358,7 +1359,9 @@ const KIT_CONFIG_KEYS = new Set(
 // Validate the source-only Kit production config without building or deploying.
 // The candidate must name the production Worker, keep every Kit route family
 // off, own no crons or routes, and match the checked production bindings.
-export function assertKitProductionCandidate(rootText, kitText) {
+// checkoutRoot must be the checkout holding the configs; its public/ files and
+// route inventory decide whether edge serving is safe.
+export function assertKitProductionCandidate(rootText, kitText, checkoutRoot = undefined) {
   const root = readWranglerConfig(rootText);
   const production = root.env?.production;
   const kit = readWranglerConfig(kitText);
@@ -1388,11 +1391,21 @@ export function assertKitProductionCandidate(rootText, kitText) {
       throw new Error(`Kit candidate ${key} bindings differ from root env.production`);
     }
   }
-  const expectedAssets = {
+  // Current candidates serve Kit's existing files from the edge
+  // (ci/kit-asset-routing.mjs). Earlier candidates inherited Hono's
+  // Worker-first setting unchanged; they stay valid for historical re-issue.
+  const inherited = {
     ...(production.assets ?? root.assets),
     directory: ".svelte-kit/cloudflare",
   };
-  if (!isDeepStrictEqual(kit.assets, expectedAssets)) {
+  const edge = { ...inherited, run_worker_first: KIT_RUN_WORKER_FIRST };
+  if (isDeepStrictEqual(kit.assets, edge)) {
+    try {
+      assertCheckoutEdgeAssets(checkoutRoot);
+    } catch (error) {
+      throw new Error(`Kit candidate assets settings are unsafe: ${error.message}`);
+    }
+  } else if (!isDeepStrictEqual(kit.assets, inherited)) {
     throw new Error("Kit candidate assets settings differ from the expected production settings");
   }
   for (const key of Object.keys(kit)) {
@@ -1835,6 +1848,7 @@ async function runCli() {
       assertKitProductionCandidate(
         readFileSync("wrangler.jsonc", "utf8"),
         readFileSync("web/wrangler.production.jsonc", "utf8"),
+        resolve("."),
       );
       console.log("Inert Kit production candidate config matches root env.production");
     } else if (typeof process.argv[2] === "string" && process.argv[2].startsWith("-")) {

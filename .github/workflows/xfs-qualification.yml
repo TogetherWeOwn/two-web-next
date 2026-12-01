@@ -26,6 +26,7 @@ on:
       - "ci/xfs-qualification-fixture*"
       - "ci/kit-archive-delta.mjs"
       - "ci/kit-cutover-*"
+      - "ci/kit-asset-routing.*"
       - "ci/fixtures/kit-auth-cutover.mjs"
       - "ci/kit-live-socket.mjs"
       - "ci/kit-lock-xfs.test.mjs"

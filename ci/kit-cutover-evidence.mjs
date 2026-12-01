@@ -38,7 +38,7 @@ export async function sourceInputs(root = ".") {
   const rootBytes = await readFile(path("wrangler.jsonc"));
   const kitBytes = await readFile(path("web/wrangler.production.jsonc"));
   const journalBytes = await readFile(path("drizzle/meta/_journal.json"));
-  assertKitProductionCandidate(rootBytes.toString(), kitBytes.toString());
+  assertKitProductionCandidate(rootBytes.toString(), kitBytes.toString(), root);
   const rootConfig = readWranglerConfig(rootBytes.toString());
   const kit = readWranglerConfig(kitBytes.toString());
   const production = { ...rootConfig, ...rootConfig.env.production };

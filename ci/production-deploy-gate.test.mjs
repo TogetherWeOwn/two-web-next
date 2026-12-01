@@ -376,6 +376,10 @@ test("the reviewed Kit candidate passes; drift in name, flags, crons or bindings
     [(kit) => (kit.send_email = [{ name: "EMAIL" }]), /unreviewed config section send_email/],
     [(kit) => (kit.assets.binding = "STATIC"), /assets settings/],
     [(kit) => (kit.assets.directory = "./public"), /assets settings/],
+    [(kit) => delete kit.assets.run_worker_first, /assets settings/],
+    [(kit) => (kit.assets.run_worker_first = ["/*", "!/_app/*"]), /assets settings/],
+    [(kit) => (kit.assets.run_worker_first = "false"), /assets settings/],
+    [(kit) => (kit.assets.html_handling = "none"), /assets settings/],
     [(kit) => (kit.vars.APP_URL = "https://example.com"), /var APP_URL/],
     [(kit) => delete kit.vars.DISCORD_MODERATOR_ROLE_IDS, /var DISCORD_MODERATOR_ROLE_IDS/],
   ];
@@ -383,6 +387,13 @@ test("the reviewed Kit candidate passes; drift in name, flags, crons or bindings
     const { root, kit } = kitPair();
     mutate(kit);
     assert.throws(() => assertKitProductionCandidate(root, JSON.stringify(kit)), message);
+  }
+  // Worker-first (inherited from Hono, kept for historical re-issue) and
+  // edge-served existing files (checked against this checkout) both pass.
+  for (const run_worker_first of [true, false]) {
+    const pair = kitPair();
+    pair.kit.assets.run_worker_first = run_worker_first;
+    assert.doesNotThrow(() => assertKitProductionCandidate(pair.root, JSON.stringify(pair.kit)));
   }
 });
 
@@ -392,6 +403,14 @@ test("--kit-candidate CLI checks the working-directory checkout", () => {
     const script = fileURLToPath(new URL("./production-deploy-gate.mjs", import.meta.url));
     const { root, kit } = kitPair();
     mkdirSync(join(dir, "web"));
+    mkdirSync(join(dir, "test/fixtures"), { recursive: true });
+    cpSync(fileURLToPath(new URL("../public", import.meta.url)), join(dir, "public"), {
+      recursive: true,
+    });
+    cpSync(
+      fileURLToPath(new URL("../test/fixtures/route-inventory.json", import.meta.url)),
+      join(dir, "test/fixtures/route-inventory.json"),
+    );
     writeFileSync(join(dir, "wrangler.jsonc"), root);
     writeFileSync(join(dir, "web/wrangler.production.jsonc"), JSON.stringify(kit));
     const run = () =>
@@ -405,8 +424,25 @@ test("--kit-candidate CLI checks the working-directory checkout", () => {
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /::error::Kit candidate KIT_ROUTE_ARCHIVE/);
 
+    // Edge serving is checked against the checkout's own public/ files and
+    // route inventory: a file at a Worker route, or HTML, refuses.
     kit.vars.KIT_ROUTE_ARCHIVE = "false";
     kit.assets.run_worker_first = false;
+    writeFileSync(join(dir, "web/wrangler.production.jsonc"), JSON.stringify(kit));
+    for (const [file, message] of [
+      ["robots.txt", /would shadow the route \/robots\.txt/],
+      ["about.html", /not a reviewed static type/],
+    ]) {
+      writeFileSync(join(dir, "public", file), "");
+      const shadow = run();
+      assert.equal(shadow.status, 1, shadow.stdout);
+      assert.match(shadow.stderr, /::error::Kit candidate assets settings are unsafe/);
+      assert.match(shadow.stderr, message);
+      rmSync(join(dir, "public", file));
+    }
+    assert.equal(run().status, 0);
+
+    kit.assets.run_worker_first = ["/*"];
     writeFileSync(join(dir, "web/wrangler.production.jsonc"), JSON.stringify(kit));
     const badAssets = run();
     assert.equal(badAssets.status, 1, badAssets.stdout);
