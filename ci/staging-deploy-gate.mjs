@@ -202,9 +202,9 @@ export async function requireSuccessfulMainPushCi(
     (job) =>
       finished(job) &&
       (job.conclusion === "success" ||
-        // ci.yml only executes pr-admission on pull requests and queue-mode on
-        // pull requests and main pushes.
-        (["pr-admission", "queue-mode"].includes(job.name) && job.conclusion === "skipped") ||
+        // pr-admission runs only on PRs; queue-mode is advisory (a failure runs the full suite).
+        (job.name === "pr-admission" && job.conclusion === "skipped") ||
+        job.name === "queue-mode" ||
         // ci.yml replays the Node 22 floor only when the scope selects it;
         // node22-compat succeeds without it only if the matrix stayed skipped.
         (job.name === unselectedNode22Matrix && job.conclusion === "skipped")),

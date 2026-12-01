@@ -398,8 +398,9 @@ describe("required checks always report", () => {
       /if: github.event_name == 'pull_request'\n[\s\S]*"\$DEFER" != off/,
     );
     for (const step of steps.slice(checkout))
-      expect(step).toMatch(/if: github.event_name == 'push'\n {8}continue-on-error: true\n/);
+      expect(step).toContain("if: github.event_name == 'push'");
     expect(job(ci, "scope")).toContain("needs: [pr-admission, queue-mode]\n");
+    expect(job(ci, "queue-mode")).toContain("\n    continue-on-error: true\n");
     const deferred = /^(a11y|bundle-budget|lighthouse|kit-browser-(fixture|calendar|lifeline))$/;
     for (const id of [...ci.matchAll(/\n  ([\w-]+):\n    name:/g)].map((match) => match[1] ?? "")) {
       const condition = job(ci, id).match(/\n    if: ([^\n]+)\n/)?.[1] ?? "";
