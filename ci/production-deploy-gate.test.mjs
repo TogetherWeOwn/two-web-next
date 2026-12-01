@@ -411,6 +411,8 @@ test("--kit-candidate CLI checks the working-directory checkout", () => {
       fileURLToPath(new URL("../test/fixtures/route-inventory.json", import.meta.url)),
       join(dir, "test/fixtures/route-inventory.json"),
     );
+    // Kit route directory names reserve their namespace too.
+    mkdirSync(join(dir, "web/src/routes/deals"), { recursive: true });
     writeFileSync(join(dir, "wrangler.jsonc"), root);
     writeFileSync(join(dir, "web/wrangler.production.jsonc"), JSON.stringify(kit));
     const run = () =>
@@ -432,13 +434,16 @@ test("--kit-candidate CLI checks the working-directory checkout", () => {
     for (const [file, message] of [
       ["robots.txt", /would shadow the route \/robots\.txt/],
       ["about.html", /not a reviewed static type/],
+      ["api/missing.txt", /inside the Worker namespace \/api/],
+      ["deals/offer.css", /inside the Worker namespace \/deals/],
     ]) {
+      mkdirSync(dirname(join(dir, "public", file)), { recursive: true });
       writeFileSync(join(dir, "public", file), "");
       const shadow = run();
       assert.equal(shadow.status, 1, shadow.stdout);
       assert.match(shadow.stderr, /::error::Kit candidate assets settings are unsafe/);
       assert.match(shadow.stderr, message);
-      rmSync(join(dir, "public", file));
+      rmSync(join(dir, "public", file.split("/")[0]), { recursive: true });
     }
     assert.equal(run().status, 0);
 

@@ -50,12 +50,25 @@ function routePatterns(inventory) {
     });
 }
 
+/** First path segments the Worker owns: route inventory plus Kit route dirs. */
+function reservedSegments(inventory, kitRouteDirs) {
+  const segments = inventory.map(({ path }) => path.split("/")[1] ?? "");
+  return new Set(
+    [...segments, ...kitRouteDirs]
+      .filter((segment) => segment && !/^[*:[(]/.test(segment))
+      .map((segment) => segment.toLowerCase()),
+  );
+}
+
 /**
  * Throws unless every public/ file is a plain static asset that cannot answer
- * a Worker route. `inventory` is test/fixtures/route-inventory.json.
+ * a Worker path. `inventory` is test/fixtures/route-inventory.json and
+ * `kitRouteDirs` the directory names under web/src/routes. A file may not sit
+ * at, or under, any first segment the Worker owns (/api/..., /robots.txt).
  */
-export function assertEdgeServablePublicFiles(paths, inventory) {
+export function assertEdgeServablePublicFiles(paths, inventory, kitRouteDirs = []) {
   const routes = routePatterns(inventory);
+  const reserved = reservedSegments(inventory, kitRouteDirs);
   for (const path of paths) {
     if (!/^\/[\w./-]+$/.test(path) || path.startsWith("/_app/") || path.includes("/.")) {
       throw new Error(`Unsupported public asset path: ${path}`);
@@ -65,6 +78,9 @@ export function assertEdgeServablePublicFiles(paths, inventory) {
     }
     const owner = routes.find(({ pattern }) => pattern.test(path));
     if (owner) throw new Error(`public/ file ${path} would shadow the route ${owner.path}`);
+    const segment = path.split("/")[1].toLowerCase();
+    if (reserved.has(segment))
+      throw new Error(`public/ file ${path} is inside the Worker namespace /${segment}`);
   }
 }
 
@@ -73,5 +89,8 @@ export function assertCheckoutEdgeAssets(root = repo) {
   const inventory = JSON.parse(
     readFileSync(join(root, "test/fixtures/route-inventory.json"), "utf8"),
   );
-  assertEdgeServablePublicFiles(publicAssetPaths(join(root, "public")), inventory);
+  const kitRouteDirs = readdirSync(join(root, "web/src/routes"), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+  assertEdgeServablePublicFiles(publicAssetPaths(join(root, "public")), inventory, kitRouteDirs);
 }
