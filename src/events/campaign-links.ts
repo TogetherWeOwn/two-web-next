@@ -1,3 +1,5 @@
+import { loginUrl } from "../islands/contracts";
+
 export const FACEBOOK_EVENT_SOURCE = "fb_page_event";
 export type FacebookEventSource = typeof FACEBOOK_EVENT_SOURCE;
 
@@ -16,4 +18,3 @@ export function eventJoinHref(
       : `/join?next=${encodeURIComponent(returnTo)}`;
   return source ? `${href}${href.includes("?") ? "&" : "?"}source=${source}` : href;
 }
-import { loginUrl } from "../islands/contracts";
