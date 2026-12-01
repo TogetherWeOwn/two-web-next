@@ -50,18 +50,29 @@ http.host eq "togetherweown.com" and (
     "https://discord.com/"})))
 ```
 
-**Before enabling,** record pass evidence for each sink that could keep data
-from `/cdn-cgi/rum` requests (Privacy & Legal condition, 2026-12-01): every zone
-and account Logpush job either excludes that path or omits `Cookies`,
-`RequestHeaders`, `ClientRequestReferer` and `ClientRequestUserAgent`; WAF
-payload logging is off; the Worker, its Tail consumers and Workers Logs never
-run for `/cdn-cgi/*`. **Verify** in a browser on each enabled page that the
-beacon's payload and destination carry only the page path and speed data, and
-that `/admin/*`, `/members/*`, `/events`, a query URL, an app-cookie request, a
-`/members/x` referrer and a same-origin navigation without `Referer` get no
-beacon. **Rollback:** restore `(http.host eq "togetherweown.com")` and confirm
-fresh HTML has no beacon. Tabs opened before rollback can still send one final
-report when hidden; record that residual in the release decision.
+**Before enabling,** on the exact release and before any public traffic:
+
+1. Record pass evidence for each sink that could keep data from `/cdn-cgi/rum`
+   requests (Privacy & Legal condition, 2026-12-01): every zone and account
+   Logpush job excludes that path or omits `Cookies`, `RequestHeaders`,
+   `ClientRequestReferer` and `ClientRequestUserAgent`; WAF payload logging is
+   off; Security Events sampling excludes the path or keeps no request headers
+   (including `User-Agent`); the Worker, its Tail consumers and Workers Logs
+   never run for `/cdn-cgi/*`. If any sink cannot be confirmed, RUM stays off.
+2. Capture the beacon's requests in a controlled browser on each candidate
+   page. Pass only if every field is on an approved list (speed metrics, the
+   page path, an allowed referrer, element attribution free of identifiers,
+   and the site token and per-load ID Cloudflare adds) and no value carries a
+   member or session identifier or query text. Also start on the candidate
+   page and navigate, without a reload, to an excluded URL: activation is
+   blocked if that transition emits a report.
+3. Confirm that `/admin/*`, `/members/*`, `/events`, a query URL, an
+   app-cookie request, a `/members/x` referrer and a same-origin navigation
+   without `Referer` get no beacon.
+
+**Rollback:** restore `(http.host eq "togetherweown.com")` and confirm fresh
+HTML has no beacon. Tabs opened before rollback keep their beacon and may still
+report until closed; record that residual in the release decision.
 
 ## Two independent verdicts
 
