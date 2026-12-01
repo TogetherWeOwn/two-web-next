@@ -2,13 +2,16 @@ import type { Context } from "hono";
 import { eventKeyAllowed } from "../events/keys";
 import { dbFor } from "./db";
 import { eventNotFound, writeUnavailable } from "./error-pages";
-import { eventValues } from "./event-update";
-import { EventFormPage } from "./pages";
+import { type RenderEventEditorRefusal, eventEditorRefused } from "./event-editor-refusal";
 import type { QueuePreviewVars } from "./queue-preview";
-import { duplicateEvent, getEvent, NotFoundError } from "./store";
+import { duplicateEvent, NotFoundError } from "./store";
 import { ValidationError } from "./validation";
 
-export async function submitEventDuplicate(c: Context<QueuePreviewVars>, key: string) {
+export async function submitEventDuplicate(
+  c: Context<QueuePreviewVars>,
+  key: string,
+  renderRefusal?: RenderEventEditorRefusal,
+) {
   const db = await dbFor(c);
   if (!db) return writeUnavailable(c);
   if (!eventKeyAllowed(key, c.env.APP_URL)) return eventNotFound(c);
@@ -20,10 +23,6 @@ export async function submitEventDuplicate(c: Context<QueuePreviewVars>, key: st
     if (err instanceof NotFoundError) return eventNotFound(c);
     if (!(err instanceof ValidationError)) throw err;
     // Let the moderator repair the stored fields in the source editor.
-    const row = await getEvent(db, key);
-    if (!row) return eventNotFound(c);
-    const values = await eventValues(row);
-    c.status(422);
-    return c.html(<EventFormPage mode="edit" row={row} values={values} errors={err.fields} />);
+    return await eventEditorRefused(c, db, key, err.fields, renderRefusal);
   }
 }

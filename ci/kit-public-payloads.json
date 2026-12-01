@@ -294,6 +294,11 @@
       "reads": "moderator session and locked event row before cancelling, with links back to Admin on refusal"
     },
     {
+      "route": "POST /admin/events/:key/duplicate",
+      "binding": "web/src/routes/admin/events/[key]/duplicate/+server.ts",
+      "reads": "moderator session and committed source event row before copying to draft, with saved editor values on refusal"
+    },
+    {
       "route": "POST /admin/events/:key/rsvp-pause",
       "binding": "web/src/routes/admin/events/[key]/rsvp-pause/+server.ts",
       "reads": "moderator session and locked event row before pausing RSVPs"

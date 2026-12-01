@@ -2091,6 +2091,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       moderatorId,
       moderator,
       newModerator: () => session(sql, moderatorId, true),
+      expiredModerator: () => session(sql, moderatorId, true, undefined, -1),
       renewedModerator,
       member,
       visit,

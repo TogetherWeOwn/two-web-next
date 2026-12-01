@@ -1,5 +1,5 @@
 import type { RenderTransitionRefusal } from "../../src/admin/error-pages";
-import type { RenderPublishRefusal } from "../../src/admin/event-publish";
+import type { RenderEventEditorRefusal } from "../../src/admin/event-editor-refusal";
 import type { Env as AppEnv } from "../../src/env";
 import type { KitHomePanels } from "../../src/kit-home-panels";
 import type { KitLocals } from "../../src/kit-session";
@@ -35,7 +35,7 @@ declare global {
       requestId?: string;
       runAdminForm?: () => Promise<never>;
       runAdminCancel?: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
-      runAdminPublish?: (renderRefusal: RenderPublishRefusal) => Promise<Response>;
+      runAdminEventEditorAction?: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
       runAdminRsvpForm?: () => Promise<Response>;
       // The default profile action shares its admitted owner draft or final
       // HTTP response with the server renderer via this request's locals.

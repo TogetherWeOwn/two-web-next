@@ -3,7 +3,7 @@ import { Context } from "hono";
 import { expect, it, vi } from "vitest";
 import { fetchKitEventForm } from "../src/admin/event-form";
 import type { RenderTransitionRefusal } from "../src/admin/error-pages";
-import type { RenderPublishRefusal } from "../src/admin/event-publish";
+import type { RenderEventEditorRefusal } from "../src/admin/event-editor-refusal";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { fetchKitFeaturedLegacy } from "../src/admin/kit-featured-legacy";
 import {
@@ -310,10 +310,11 @@ it.each([legacyCreate, `${events}/:key`])(
   },
 );
 
-it("registers the exact event duplication path on the shared action route", () => {
+it("registers the exact event duplication path on its dedicated endpoint", () => {
   const path = `${events}/seed-calendar-01/duplicate`;
-  const id = "/admin/[...action]";
+  const id = `${events}/[key]/duplicate`;
   expect(adminFormPath(path, id)).toBe(`${events}/:key/duplicate`);
+  expect(adminFormPath(path, "/admin/[...action]")).toBeUndefined();
   expect(adminFormPath(path, `${events}/[key]`)).toBeUndefined();
   expect(adminFormPath(`${path}/`, id)).toBeUndefined();
   expect(adminFormPath(`${events}/seed-calendar-01/duplicate/extra`, id)).toBeUndefined();
@@ -386,7 +387,7 @@ it("opens only exact POST form controllers and keeps shared refusal behavior", a
   expect((await fetchKitFeaturedAction(post, env, actor, id)).status).toBe(404);
 });
 
-const eventActions = ["publish", "cancel", "rsvp-pause", "rsvp-reopen"];
+const eventActions = ["publish", "cancel", "duplicate", "rsvp-pause", "rsvp-reopen"];
 it.each(eventActions)("admits only the exact %s POST", async (action) => {
   const path = `/admin/events/seed-calendar-01/${action}`;
   const route = { id: `/admin/events/[key]/${action}` };
@@ -411,13 +412,13 @@ it.each(eventActions)("admits only the exact %s POST", async (action) => {
 
   const honoFetch = vi.fn(async () => new Response("fallback"));
   const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ locals }) => {
-    const { runAdminPublish, runAdminCancel, runAdminRsvpForm } = locals as {
-      runAdminPublish: (renderRefusal: RenderPublishRefusal) => Promise<Response>;
+    const { runAdminEventEditorAction, runAdminCancel, runAdminRsvpForm } = locals as {
+      runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
       runAdminCancel: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
       runAdminRsvpForm: () => Promise<Response>;
     };
-    if (action === "publish" || action === "cancel") {
-      const run = action === "cancel" ? runAdminCancel : runAdminPublish;
+    if (action === "publish" || action === "cancel" || action === "duplicate") {
+      const run = action === "cancel" ? runAdminCancel : runAdminEventEditorAction;
       return run(async () => {
         throw new Error("An oversized body reached transition validation");
       });
@@ -517,6 +518,7 @@ it.each(
     { path: "/admin/featured/12/unpublish", route: "/admin/[...action]" },
     { path: "/admin/events/12/publish", route: "/admin/events/[key]/publish" },
     { path: "/admin/events/12/cancel", route: "/admin/events/[key]/cancel" },
+    { path: "/admin/events/12/duplicate", route: "/admin/events/[key]/duplicate" },
   ].flatMap((binding) => adminOwnershipCases.map((entry) => ({ ...binding, ...entry }))),
 )(
   "routes the form through the existing Admin ownership gate (%j)",

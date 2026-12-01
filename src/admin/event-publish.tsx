@@ -3,24 +3,17 @@ import { badRequest } from "../errors";
 import { eventKeyAllowed } from "../events/keys";
 import { dbFor } from "./db";
 import { eventNotFound, eventTransitionRefused, writeUnavailable } from "./error-pages";
-import { eventValues } from "./event-update";
+import { type RenderEventEditorRefusal, eventEditorRefused } from "./event-editor-refusal";
 import { parsedForm } from "./form";
-import { EventFormPage } from "./pages";
 import type { QueuePreviewVars } from "./queue-preview";
-import { type EventRow, getEvent, NotFoundError, transitionEvent } from "./store";
+import { NotFoundError, transitionEvent } from "./store";
 import { ValidationError } from "./validation";
 import { dispatchWriteBack } from "./writeback";
-
-export type RenderPublishRefusal = (
-  row: EventRow,
-  values: Record<string, unknown>,
-  errors: Record<string, string>,
-) => Promise<Response>;
 
 export async function submitEventPublish(
   c: Context<QueuePreviewVars>,
   key: string,
-  renderRefusal?: RenderPublishRefusal,
+  renderRefusal?: RenderEventEditorRefusal,
 ) {
   const db = await dbFor(c);
   if (!db) return writeUnavailable(c);
@@ -66,11 +59,6 @@ export async function submitEventPublish(
     }
     if (!err.fields.location) return eventTransitionRefused(c, key, err);
     // Let the moderator fix the location in the editor without JavaScript.
-    const row = await getEvent(db, key);
-    if (!row) return eventNotFound(c);
-    const values = await eventValues(row);
-    if (renderRefusal) return await renderRefusal(row, values, err.fields);
-    c.status(422);
-    return c.html(<EventFormPage mode="edit" row={row} values={values} errors={err.fields} />);
+    return await eventEditorRefused(c, db, key, err.fields, renderRefusal);
   }
 }

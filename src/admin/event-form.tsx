@@ -7,7 +7,8 @@ import { dbFor } from "./db";
 import { type RenderTransitionRefusal, writeUnavailable } from "./error-pages";
 import { submitEventCancel } from "./event-cancel";
 import { submitEventDuplicate } from "./event-duplicate";
-import { type RenderPublishRefusal, submitEventPublish } from "./event-publish";
+import type { RenderEventEditorRefusal } from "./event-editor-refusal";
+import { submitEventPublish } from "./event-publish";
 import { submitEventRsvp } from "./event-rsvp";
 import { submitEventUpdate } from "./event-update";
 import { parsedForm } from "./form";
@@ -70,7 +71,7 @@ export async function fetchKitEventForm(
   env: Env,
   actor: Actor,
   requestId: string,
-  renderRefusal?: { publish?: RenderPublishRefusal; cancel?: RenderTransitionRefusal },
+  renderRefusal?: { editor?: RenderEventEditorRefusal; cancel?: RenderTransitionRefusal },
 ): Promise<Response> {
   const pathname = new URL(request.url).pathname;
   const route = adminFormPath(pathname);
@@ -101,10 +102,11 @@ export async function fetchKitEventForm(
     if (route === ADMIN_EVENT_CREATE_FORM_PATH) return await submitEventCreate(c);
     const key = pathname.split("/")[3] ?? "";
     if (route === ADMIN_EVENT_PUBLISH_FORM_PATH)
-      return await submitEventPublish(c, key, renderRefusal?.publish);
+      return await submitEventPublish(c, key, renderRefusal?.editor);
     if (route === ADMIN_EVENT_CANCEL_FORM_PATH)
       return await submitEventCancel(c, key, renderRefusal?.cancel);
-    if (route === ADMIN_EVENT_DUPLICATE_FORM_PATH) return await submitEventDuplicate(c, key);
+    if (route === ADMIN_EVENT_DUPLICATE_FORM_PATH)
+      return await submitEventDuplicate(c, key, renderRefusal?.editor);
     if (isKitAdminRsvpForm(route))
       return await submitEventRsvp(c, key, route === ADMIN_EVENT_RSVP_REOPEN_FORM_PATH);
     return await submitEventUpdate(c, key);

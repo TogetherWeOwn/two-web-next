@@ -1475,7 +1475,7 @@
       "auth": "moderator",
       "kind": "endpoint",
       "scope": "api",
-      "target": "web/src/routes/admin/[...action]/+page.svelte",
+      "target": "web/src/routes/admin/events/[key]/duplicate/+server.ts",
       "slice": "API-5",
       "family": "admin",
       "hono405": false,
