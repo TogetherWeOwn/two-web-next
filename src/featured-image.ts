@@ -43,3 +43,19 @@ export function featuredImageSrc(raw: string, appUrl: string, imageHosts?: strin
     return null;
   }
 }
+
+/**
+ * Render src for the guest homepage, where the edge may inject the speed-only
+ * Web Analytics beacon and report the LCP element URL (docs/rum-web-vitals.md).
+ * Only a same-site path without query or fragment qualifies: an external host
+ * (Discord CDN attachment paths carry snowflake IDs and signed query text) or a
+ * same-site URL with a query renders the card without its image.
+ */
+export function guestFeaturedImageSrc(
+  raw: string,
+  appUrl: string,
+  imageHosts?: string,
+): string | null {
+  const src = featuredImageSrc(raw, appUrl, imageHosts);
+  return src?.startsWith("/") && !/[?#]/.test(src) ? src : null;
+}

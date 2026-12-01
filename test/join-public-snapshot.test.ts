@@ -229,7 +229,7 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
 
     // Cold isolate: the probe is scheduled, never awaited — no presence yet.
     const cold = await load(args());
-    expect(headers.at(-1)?.["cache-control"]).toBe("public, max-age=3600");
+    expect(headers.at(-1)?.["cache-control"]).toBe("private, no-store");
     expect(cold.widgetSnapshot).toBeNull();
     expect(cold.widgetStale).toBe(false);
     expect(renderPage(cold)).not.toContain('data-testid="join-widget-presence"');
@@ -239,7 +239,7 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     // Anonymous follow-up: presence renders from the warmed verdict with the
     // same four fields and values the view read before (no view change).
     const data = await load(args());
-    expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
+    expect(headers.at(-1)?.["cache-control"]).toBe("private, no-store");
     expect(data.widgetSnapshot).not.toBeNull();
     expect(data.widgetStale).toBe(false);
     const freshHtml = renderPage(data);
@@ -280,7 +280,7 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
       vi.fn(async () => new Response(null, { status: 429 })),
     );
     const aged = await load(args());
-    expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
+    expect(headers.at(-1)?.["cache-control"]).toBe("private, no-store");
     expect(aged.widgetSnapshot).toEqual(data.widgetSnapshot);
     expect(aged.widgetStale).toBe(true);
     const staleHtml = renderPage(aged);
@@ -293,13 +293,13 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     // A completed 429 probe refreshes the verdict, not the presence data:
     // the same aggregates remain available and still need qualified copy.
     const preserved = await load(args());
-    expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
+    expect(headers.at(-1)?.["cache-control"]).toBe("private, no-store");
     expect(preserved.widgetSnapshot).toEqual(data.widgetSnapshot);
     expect(preserved.widgetStale).toBe(true);
 
     vi.setSystemTime(Date.now() + DISCORD_WIDGET_VERDICT_TTL_MS);
     const repeated = await load(args());
-    expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
+    expect(headers.at(-1)?.["cache-control"]).toBe("private, no-store");
     expect(repeated.widgetSnapshot).toEqual(data.widgetSnapshot);
     expect(repeated.widgetStale).toBe(true);
     expect(shared().pending).toHaveLength(3);
@@ -309,7 +309,7 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     expect(renderPage(await load(args()))).toContain("In Together We Own as of the last update");
     vi.setSystemTime(fetchedAt + 180_000);
     const expired = await load(args());
-    expect(headers.at(-1)?.["cache-control"]).toBe("public, max-age=3600");
+    expect(headers.at(-1)?.["cache-control"]).toBe("private, no-store");
     expect(expired.widgetSnapshot).toBeNull();
     expect(expired.widgetStale).toBe(false);
     const expiredHtml = renderPage(expired);
@@ -340,14 +340,14 @@ describe("Kit GET /join anonymous payload (SvelteKit __data.json)", () => {
     await load(args());
     await Promise.all(shared().pending);
     const empty = await load(args());
-    expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
+    expect(headers.at(-1)?.["cache-control"]).toBe("private, no-store");
     expect(empty.widgetSnapshot?.channels).toEqual([]);
     expect(empty.widgetStale).toBe(false);
     expect(renderPage(empty)).toContain("No voice channels open right now.");
 
     vi.setSystemTime(Date.now() + DISCORD_WIDGET_VERDICT_TTL_MS);
     const staleEmpty = await load(args());
-    expect(headers.at(-1)?.["cache-control"]).toBe("no-store");
+    expect(headers.at(-1)?.["cache-control"]).toBe("private, no-store");
     expect(staleEmpty.widgetSnapshot?.channels).toEqual([]);
     expect(staleEmpty.widgetStale).toBe(true);
     const staleEmptyHtml = renderPage(staleEmpty);

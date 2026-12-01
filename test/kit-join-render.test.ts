@@ -75,7 +75,6 @@ describe("Kit join SSR", () => {
       const data = await applyJoinPageResponsePolicy({
         request,
         sessionSecret,
-        snapshot: null,
         cookies,
         setHeaders,
       });

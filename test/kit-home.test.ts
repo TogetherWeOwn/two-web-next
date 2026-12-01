@@ -204,6 +204,9 @@ describe("Kit home port: header, hero and metadata chrome", () => {
   it("preserves the featured image host policy and event links", () => {
     const page = read(pagePath);
     expect(page).toContain('referrerpolicy="no-referrer"');
+    // Guests (the only viewers the edge speed beacon can see) get ID- and
+    // query-free featured image URLs; members keep the full host policy.
+    expect(page).toContain("(session?.member ? featuredImageSrc : guestFeaturedImageSrc)(");
     expect(page).toContain('loading="lazy"');
     expect(page).toContain('decoding="async"');
     expect(page).toContain('href="/discord"');

@@ -1,46 +1,17 @@
 // route-inventory: GET /join
 // SvelteKit migration: the Kit GET /join load keeps the Hono landing page's
-// cache contract byte-for-byte (src/index.tsx joinPage render). A consumed
-// one-shot flash makes the view viewer-specific (private, no-store); a
-// rendered presence snapshot says "now" (no-store); the static page without
-// presence keeps 3600 s. Vary stays on
-// every variant: the representation depends on the flash cookie even when the
-// view has nothing to consume.
+// cache contract byte-for-byte (src/index.tsx joinPage render): every variant
+// is private, no-store, so a page carrying the edge speed beacon is never
+// reused. Vary stays on every variant: the representation depends on the
+// flash cookie even when the view has nothing to consume.
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { DiscordWidgetSnapshot } from "../src/discord-widget";
-import { joinPageCacheControl, parseJoinNotice } from "../src/join/kit-page";
-
-const snapshot = {
-  guildId: "326474832151838730",
-  name: "Together We Own",
-  inviteUrl: null,
-  presenceCount: 42,
-  channels: [],
-  members: [],
-  fetchedAt: 0,
-} satisfies DiscordWidgetSnapshot;
+import { JOIN_PAGE_CACHE_CONTROL, parseJoinNotice } from "../src/join/kit-page";
 
 describe("Kit GET /join cache contract (Hono joinPage parity)", () => {
-  it("a consumed flash answers private, no-store even with a snapshot", () => {
-    expect(joinPageCacheControl("added", snapshot)).toBe("private, no-store");
-    expect(joinPageCacheControl("already_member", snapshot)).toBe("private, no-store");
-  });
-
-  it("a consumed flash answers private, no-store without a snapshot", () => {
-    expect(joinPageCacheControl("added", null)).toBe("private, no-store");
-  });
-
-  it("presence without a flash is never stored regardless of snapshot age", () => {
-    for (const fetchedAt of [0, 59_000, 60_000]) {
-      expect(joinPageCacheControl(null, { ...snapshot, fetchedAt })).toBe("no-store");
-    }
-  });
-
-  it("the static page without presence or flash keeps 3600 s", () => {
-    expect(joinPageCacheControl(null, null)).toBe("public, max-age=3600");
-    expect(joinPageCacheControl(null, undefined)).toBe("public, max-age=3600");
+  it("every variant answers private, no-store", () => {
+    expect(JOIN_PAGE_CACHE_CONTROL).toBe("private, no-store");
   });
 });
 
@@ -153,7 +124,6 @@ describe("Kit GET /join markup contract (src/screens/join.tsx parity)", () => {
     expect(load).toContain("csr = false");
     expect(load).toContain("safeNext");
     expect(load).toContain("applyJoinPageResponsePolicy");
-    expect(load).toContain("snapshot: widgetSnapshot");
     expect(load).toContain("cookies,");
     expect(load).toContain("setHeaders,");
     expect(load).not.toContain("SESSION_STORE");

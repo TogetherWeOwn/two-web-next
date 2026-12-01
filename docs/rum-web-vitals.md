@@ -1,7 +1,8 @@
 # Real-user Web Vitals (production)
 
-Cloudflare Web Analytics already measures real visitors (the edge injects the
-`/cdn-cgi/rum` beacon into every HTML response). `.github/workflows/rum-web-vitals.yml`
+Cloudflare Web Analytics measures real visitors: the edge injects its
+cookieless beacon into eligible HTML responses, and the beacon reports to
+same-origin `/cdn-cgi/rum`. `.github/workflows/rum-web-vitals.yml`
 reads the last 24 hours nightly (04:23 UTC) through the Cloudflare GraphQL
 Analytics API and fails when a 75th percentile exceeds its budget in
 `ci/rum-budget.json`:
@@ -11,6 +12,75 @@ Analytics API and fails when a 75th percentile exceeds its budget in
 | Largest Contentful Paint | 2500 ms |
 | Cumulative Layout Shift | 0.1 |
 | Interaction to Next Paint | 200 ms |
+
+## Beacon boundary
+
+Privacy policy v11 ("Cookies and tracking") covers this beacon. Only the
+Cloudflare Web Analytics beacon may run: Zaraz stays off, no other tag, no
+custom data, speed data only, no first-party beacon. The edge decides where it
+runs. The origin CSP cannot gate it, because Cloudflare tags the injected script
+with a nonce it adds to the response CSP (observed 2026-11-04 below).
+
+**RUM stays off.** The zone Configuration Rule "Temporary production RUM privacy
+containment" (`(http.host eq "togetherweown.com")` → `disable_rum`) remains until
+a page meets every condition below, each verified on the exact release:
+
+- Every guest variant of the page is `private, no-store`, so a browser never
+  reuses injected HTML under a different referrer. `/` and `/join` meet this
+  on every variant (`JOIN_PAGE_CACHE_CONTROL` in `src/join/kit-page.ts`);
+  `/about`, `/faq` and `/rules` are `public, max-age=3600` and do not.
+- Nothing the beacon reports (page URL, referrer, LCP element URL and selector)
+  can carry an identifier or query text. The guest homepage renders a featured
+  image only from a same-site path without query or fragment
+  (`guestFeaturedImageSrc` in `src/featured-image.ts`), so a Discord CDN URL
+  never becomes its LCP URL; guests see voice counts, never avatars.
+  `/events` writes search text into the URL and does not qualify.
+- No guest variant renders member- or session-specific content.
+
+The rule then disables RUM except on the qualifying pages (`<pages>` below),
+scoped to the apex, checked on both the original and the rewritten URL (URL
+Rewrite Rules run before Configuration Rules), and only for a GET with no app
+cookie and an empty, same-page or approved search-engine or Discord `Referer`:
+
+```text
+http.host eq "togetherweown.com" and (
+  http.request.method ne "GET" or http.cookie contains "__Host-two_"
+  or not (raw.http.request.uri in {<pages>}) or not (http.request.uri in {<pages>})
+  or (http.referer eq "" and any(http.request.headers["sec-fetch-site"][*] eq "same-origin"))
+  or (http.referer ne "" and not (http.referer in {<page URLs>
+    "https://www.google.com/" "https://www.bing.com/" "https://duckduckgo.com/"
+    "https://discord.com/"})))
+```
+
+**Before enabling,** on the exact release and before any public traffic:
+
+1. Record pass evidence for each sink that could keep data from `/cdn-cgi/rum`
+   requests (Privacy & Legal condition, 2026-12-01): every zone and account
+   Logpush job excludes that path or omits `Cookies`, `RequestHeaders`,
+   `ClientRequestReferer` and `ClientRequestUserAgent`; WAF payload logging is
+   off; Security Events sampled logs and Security Analytics (which covers
+   `/cdn-cgi/` traffic even when no rule fires) either exclude the path at
+   collection or keep no request headers, including `User-Agent`, in retained
+   records (a dashboard filter only hides them); the Worker, its Tail consumers
+   and Workers Logs never run for `/cdn-cgi/*`. If any sink cannot be
+   confirmed, RUM stays off.
+2. Capture the beacon's requests in a controlled browser on each candidate
+   page, through tab hide and onward navigation. Pass only if every report goes
+   to same-origin `/cdn-cgi/rum` (the path the sink checks cover), every field
+   is on an approved list (speed metrics, the page path, an allowed referrer,
+   element attribution free of identifiers, and the site token and per-load ID
+   Cloudflare adds), and no value carries a member or session identifier or
+   query text.
+3. From each candidate page, navigate without a reload to each reachable
+   excluded URL class, then hide the tab and navigate again; activation is
+   blocked if any report carries data from an excluded route. Also confirm that
+   direct loads of `/admin/*`, `/members/*`, `/events`, a query URL, an
+   app-cookie request, a `/members/x` referrer and a same-origin navigation
+   without `Referer` get no beacon.
+
+**Rollback:** restore `(http.host eq "togetherweown.com")` and confirm fresh
+HTML has no beacon. Tabs opened before rollback keep their beacon and may still
+report until closed; record that residual in the release decision.
 
 ## Two independent verdicts
 

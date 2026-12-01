@@ -183,13 +183,13 @@ describe("/join widget.json presence (server-side cache only)", () => {
   it("never caches presence, including near and beyond the verdict boundary", async () => {
     const h = harness(async () => Response.json(widgetPayload()));
     const first = await h.join();
-    expect(first.cacheControl).toBe("public, max-age=3600");
+    expect(first.cacheControl).toBe("private, no-store");
     await Promise.all(first.pending);
     for (const advance of [0, 59_000, 1_000]) {
       h.advance(advance);
       const response = await h.join();
       expect(response.html).toContain('data-testid="join-widget-presence"');
-      expect(response.cacheControl).toBe("no-store");
+      expect(response.cacheControl).toBe("private, no-store");
       await Promise.all(response.pending);
     }
   });
@@ -223,7 +223,7 @@ describe("/join widget.json presence (server-side cache only)", () => {
     await Promise.all((await h.join()).pending);
     const limited = await h.join();
     expect(limited.status).toBe(200);
-    expect(limited.cacheControl).toBe("no-store");
+    expect(limited.cacheControl).toBe("private, no-store");
     expect(limited.html).toContain('data-testid="join-widget-presence"');
     expect(limited.html).toContain("stage-night");
     expect(limited.html).toContain("42");
@@ -233,7 +233,7 @@ describe("/join widget.json presence (server-side cache only)", () => {
     // Further rate limits must not extend the lifetime of old presence data.
     h.advance(60_000);
     const repeated = await h.join();
-    expect(repeated.cacheControl).toBe("no-store");
+    expect(repeated.cacheControl).toBe("private, no-store");
     expect(repeated.html).toContain("In Together We Own as of the last update");
     await Promise.all(repeated.pending);
     h.advance(59_999);
@@ -241,7 +241,7 @@ describe("/join widget.json presence (server-side cache only)", () => {
     h.advance(1);
     await Promise.all((await h.join()).pending);
     const expired = await h.join();
-    expect(expired.cacheControl).toBe("public, max-age=3600");
+    expect(expired.cacheControl).toBe("private, no-store");
     expect(expired.html).not.toContain('data-testid="join-widget-presence"');
     expect(expired.html).not.toContain("stage-night");
     expect(expired.html).not.toContain('data-testid="join-widget-online"');
@@ -258,7 +258,7 @@ describe("/join widget.json presence (server-side cache only)", () => {
 
     h.advance(60_000);
     const stale = await h.join();
-    expect(stale.cacheControl).toBe("no-store");
+    expect(stale.cacheControl).toBe("private, no-store");
     expect(stale.html).toContain("In Together We Own as of the last update");
     expect(stale.html).toContain("No voice channels open as of the last update.");
     expect(stale.html).not.toContain("No voice channels open right now.");

@@ -585,10 +585,8 @@ for (const target of targets) {
       );
       const hasPresence = body.includes('data-testid="join-widget-presence"');
       if (hasPresence) expect(hasLoad).toBe(true);
-      // No flash cookies are sent on this journey; presence must not be stored.
-      expect(response.headers()["cache-control"]).toBe(
-        hasPresence ? "no-store" : "public, max-age=3600",
-      );
+      // No variant is stored, with or without presence (speed-beacon boundary).
+      expect(response.headers()["cache-control"]).toBe("private, no-store");
       expect(response.headers()["vary"] ?? "").toMatch(/cookie/i);
     });
 

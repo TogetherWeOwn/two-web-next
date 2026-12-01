@@ -426,7 +426,7 @@ describe("join_result flash (legacy AlreadyMemberReinviteTest)", () => {
     expect(html).toContain("Rejoin with the Discord invite");
   });
 
-  it("/join renders the banner and drops its public cache for that view", async () => {
+  it("/join renders the banner once and never stores any variant", async () => {
     const { env } = isolated();
     const { jar } = await runJoin(env, 204);
     const page = await app.request("/join", { headers: { cookie: sendJar(jar) } }, env);
@@ -435,7 +435,7 @@ describe("join_result flash (legacy AlreadyMemberReinviteTest)", () => {
     expect(html).toContain('data-testid="join-result"');
     expect(html).toContain('data-testid="reinvite-link"');
     const plain = await app.request("/join", {}, env);
-    expect(plain.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(plain.headers.get("cache-control")).toBe("private, no-store");
     expect(await plain.text()).not.toContain('data-testid="join-result"');
   });
 

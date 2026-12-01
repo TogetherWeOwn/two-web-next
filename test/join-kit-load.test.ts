@@ -1,6 +1,5 @@
 import { serializeSigned } from "hono/utils/cookie";
 import { describe, expect, it } from "vitest";
-import type { DiscordWidgetSnapshot } from "../src/discord-widget";
 import { JOIN_RESULT_COOKIE } from "../src/return-journey";
 import { applyJoinPageResponsePolicy } from "../src/join/kit-page";
 
@@ -17,13 +16,12 @@ async function signedFlash(result: "added" | "already_member"): Promise<string> 
   ).split(";")[0]!;
 }
 
-function responseHarness(request: Request, snapshot: DiscordWidgetSnapshot | null = null) {
+function responseHarness(request: Request) {
   const deleted: Array<{ name: string; options: Record<string, unknown> }> = [];
   const headers: Record<string, string> = {};
   const journey = applyJoinPageResponsePolicy({
     request,
     sessionSecret: SECRET,
-    snapshot,
     cookies: {
       delete: (name, options) => deleted.push({ name, options }),
     },
@@ -59,7 +57,7 @@ describe("Kit GET /join response policy", () => {
     ]);
   });
 
-  it("leaves HEAD flash pending and keeps the public static TTL", async () => {
+  it("leaves HEAD flash pending and still answers private, no-store", async () => {
     const cookie = await signedFlash("already_member");
     const { journey, deleted, headers } = responseHarness(
       new Request("https://example.test/join", {
@@ -70,41 +68,18 @@ describe("Kit GET /join response policy", () => {
 
     await expect(journey).resolves.toEqual({ joinResult: null });
     expect(headers).toEqual({
-      "cache-control": "public, max-age=3600",
+      "cache-control": "private, no-store",
       vary: "Cookie",
     });
     expect(deleted).toEqual([]);
   });
 
-  it("does not store a presence snapshot response", async () => {
-    const snapshot = {
-      guildId: "326474832151838730",
-      name: "Together We Own",
-      inviteUrl: null,
-      presenceCount: 42,
-      channels: [],
-      members: [],
-      fetchedAt: 0,
-    } satisfies DiscordWidgetSnapshot;
-    const { journey, deleted, headers } = responseHarness(
-      new Request("https://example.test/join"),
-      snapshot,
-    );
-
-    await expect(journey).resolves.toEqual({ joinResult: null });
-    expect(headers).toEqual({
-      "cache-control": "no-store",
-      vary: "Cookie",
-    });
-    expect(deleted).toEqual([]);
-  });
-
-  it("keeps a request without a flash public and does not emit a delete", async () => {
+  it("answers private, no-store without a flash and does not emit a delete", async () => {
     const { journey, deleted, headers } = responseHarness(new Request("https://example.test/join"));
 
     await expect(journey).resolves.toEqual({ joinResult: null });
     expect(headers).toEqual({
-      "cache-control": "public, max-age=3600",
+      "cache-control": "private, no-store",
       vary: "Cookie",
     });
     expect(deleted).toEqual([]);

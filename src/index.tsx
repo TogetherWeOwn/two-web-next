@@ -322,22 +322,13 @@ registerJoinRoutes(
   { storeFor, issueSession },
   {
     joinPage: async (c, props) => {
-      // Carrying the join-result flash makes the response viewer-specific:
-      // the static page keeps its shared-cache TTL only when there is nothing
-      // to consume (otherwise a guest could read another member's banner).
-      // Vary stays on every variant: the representation depends on the flash
-      // cookie even when this view has nothing to consume. A presence snapshot
-      // can already be old at render time, so never cache the response; the
-      // static page without presence keeps its 3600 s TTL.
+      // Every variant is private, no-store (Kit parity: JOIN_PAGE_CACHE_CONTROL
+      // in src/join/kit-page.ts). A join-result flash is viewer-specific, a
+      // presence snapshot says "now", and an edge-injected speed beacon must
+      // never be reused under another referrer. Vary stays on every variant:
+      // the representation depends on the flash cookie.
       const joinResult = await takeJoinResult(c);
-      c.header(
-        "cache-control",
-        joinResult
-          ? "private, no-store"
-          : props.widgetSnapshot
-            ? "no-store"
-            : "public, max-age=3600",
-      );
+      c.header("cache-control", "private, no-store");
       c.header("vary", "Cookie");
       return c.html(
         <Join

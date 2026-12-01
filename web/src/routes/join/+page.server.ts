@@ -54,7 +54,6 @@ export const load: PageServerLoad = async ({ url, request, cookies, setHeaders }
   const { joinResult } = await applyJoinPageResponsePolicy({
     request,
     sessionSecret: env.SESSION_SECRET,
-    snapshot: widgetSnapshot,
     cookies,
     setHeaders,
   });
