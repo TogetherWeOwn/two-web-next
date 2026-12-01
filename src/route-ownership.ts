@@ -1365,8 +1365,8 @@ async function dispatchKitAdminRequest(
     Object.assign(event.locals as object, { runAdminRsvpForm: submit });
     return finish(await deps.resolve(event));
   }
-  if (featuredAction?.action === "unpublish") {
-    Object.assign(event.locals as object, { runAdminFeaturedUnpublish: submit });
+  if (featuredAction?.action === "unpublish" || featuredAction?.action === "delete") {
+    Object.assign(event.locals as object, { runAdminFeaturedAction: submit });
     return finish(await deps.resolve(event));
   }
   if (legacyCreate || !usesKitDefaultAction(request)) return finish(await submit());

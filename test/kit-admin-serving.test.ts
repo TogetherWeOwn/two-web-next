@@ -516,6 +516,7 @@ const adminOwnershipCases = [
 
 it.each(
   [
+    { path: "/admin/featured/12/delete", route: "/admin/featured/[id]/delete" },
     { path: "/admin/featured/12/unpublish", route: "/admin/featured/[id]/unpublish" },
     { path: "/admin/events/12/publish", route: "/admin/events/[key]/publish" },
     { path: "/admin/events/12/cancel", route: "/admin/events/[key]/cancel" },

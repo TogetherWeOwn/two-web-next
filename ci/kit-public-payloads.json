@@ -414,6 +414,11 @@
       "reads": "featured view (audited)"
     },
     {
+      "route": "POST /admin/featured/:id/delete",
+      "binding": "web/src/routes/admin/featured/[id]/delete/+server.ts",
+      "reads": "moderator session and locked featured row before an audited deletion"
+    },
+    {
       "route": "POST /admin/featured/:id/unpublish",
       "binding": "web/src/routes/admin/featured/[id]/unpublish/+server.ts",
       "reads": "moderator session and locked featured row before an audited withdrawal"

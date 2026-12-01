@@ -215,8 +215,8 @@ existing Hono guard serves unowned admin paths.
 The featured create, update, delete and unpublish POSTs follow
 `KIT_ROUTE_ADMIN`, including the Ember requirement on production cutover
 origins. Clearing Admin ownership returns those POSTs to Hono. The dedicated
-Kit unpublish endpoint invokes the shared featured controller for native forms
-and direct POSTs. Create, update and delete use the Kit hook's form action
+Kit delete and unpublish endpoints invoke the shared featured controller for
+native forms and direct POSTs. Create and update use the Kit hook's form action
 dispatch. Same-origin and moderator admission precede the body cap, which runs
 before the admin-write throttle.
 
@@ -225,9 +225,9 @@ editorial cap. They preserve form values on validation or baseline refusal and
 redirect to the saved record with 303. Update checks a canonical ID and
 rechecks the save baseline in the transaction. Delete and unpublish use a
 4 KiB cap and redirect to the list with 303. A committed change writes one
-audit receipt and retires the guest homepage cache. A repeated withdrawal
-redirects to the list. A repeated deletion returns the branded 404. Neither
-repeat adds an audit row.
+audit receipt and retires the guest homepage cache. Deletion records the full
+locked slot snapshot. A repeated withdrawal redirects to the list. A repeated
+deletion returns the branded 404. Neither repeat adds an audit row.
 
 `POST /admin/events` follows the same Admin and Ember origin rules. Kit invokes
 the shared event create controller for native forms and direct POSTs. Both

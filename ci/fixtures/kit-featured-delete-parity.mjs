@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { parse } from "parse5";
 import postgres from "postgres";
-import { session, visit } from "./kit-admin-serving.mjs";
+import { attr, elements, submittedFields } from "../../test/helpers/kit-edit-controls.ts";
+import { renewedModerator, session, visit } from "./kit-admin-serving.mjs";
 
 export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
   const actor = 900000000000000000n + BigInt(`0x${randomBytes(7).toString("hex")}`);
@@ -11,10 +13,17 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
   const bucket = `admin-write:${ip}`;
   const sql = postgres(databaseUrl, { max: 1 });
   const title = `Disposable featured delete fixture ${moderatorId}`;
-  const witness = `${title} fallback`;
+  const witness = `Refreshed delete homepage fixture ${moderatorId}`;
   const body = "Synthetic copy for the delete receipt";
+  const url = "https://example.invalid/featured";
+  const imageUrl = "https://example.invalid/featured.png";
+  const imageAlt = "Synthetic featured image";
   const startsAt = "2000-01-01 12:00:00.123456";
-  const homepage = () => visit(kit, "/", 200, { headers: { accept: "text/html" } });
+  const endsAt = "2099-01-01 12:00:00.654321";
+  const position = 3;
+  const list = "/admin/featured";
+  const html = { accept: "text/html" };
+  const homepage = () => visit(kit, "/", 200, { headers: html });
 
   async function snapshot(id) {
     const [row] = await sql`select * from featured_contents where id = ${id}`;
@@ -34,31 +43,81 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
   try {
     const moderator = await session(sql, moderatorId, true);
     const member = await session(sql, memberId, false);
-    // A published row inserted after the homepage read appears only on cache refresh.
-    assert.ok(!(await homepage()).text.includes(witness), "the warm cache predates the witness");
-    const [kitRow, honoRow] = await sql`
-      insert into featured_contents (title, body, starts_at, is_published, created_by)
-      values (${title}, ${body}, ${`${startsAt}+00`}, false, ${moderatorId}),
-             (${witness}, ${body}, ${`${startsAt}+00`}, true, ${moderatorId}) returning id
+    const expired = await session(sql, moderatorId, true, undefined, -1);
+    const [nativeRow, directRow, honoRow] = await sql`
+      insert into featured_contents
+        (title, body, url, image_url, image_alt, starts_at, ends_at, position, is_published, created_by)
+      select seed.title, ${body}, ${url}, ${imageUrl}, ${imageAlt}, ${`${startsAt}+00`}::timestamptz,
+        ${`${endsAt}+00`}::timestamptz, ${position}, seed.published, ${moderatorId}
+      from (values (${title + " native"}::text, true), (${title + " direct"}, false),
+                   (${title + " fallback"}, true)) as seed(title, published)
+      returning id, title
     `;
-    const list = "/admin/featured";
+    const editorPath = `${list}/${nativeRow.id}`;
+    const editor = await visit(kit, editorPath, 200, { headers: { ...html, cookie: moderator } });
+    const forms = elements(parse(editor.text)).filter(
+      (node) => node.tagName === "form" && attr(node, "action") === `${editorPath}/delete`,
+    );
+    assert.equal(forms.length, 1, "the Kit editor renders one delete form");
+    const [deleteForm] = forms;
+    assert.equal(attr(deleteForm, "method"), "post");
+    const cookie = renewedModerator(editor.headers);
 
-    for (const [target, id] of [
-      [kit, kitRow.id],
-      [off, honoRow.id],
+    // The direct Kit deletion retires any homepage cache left by earlier fixtures.
+    for (const [target, id, native] of [
+      [kit, directRow.id, false],
+      [kit, nativeRow.id, true],
+      [off, honoRow.id, false],
     ]) {
       const owned = target === kit;
-      const path = `${list}/${id}/delete`;
-      const headers = { accept: "text/html", "cf-connecting-ip": ip, "x-forwarded-for": ip };
+      const editPath = `${list}/${id}`;
+      const path = `${editPath}/delete`;
+      const directPath = path + "?/unsupported";
+      const headers = { ...html, "cf-connecting-ip": ip, "x-forwarded-for": ip };
       const form = { method: "POST", owned, body: new URLSearchParams() };
-      const admitted = { ...form, headers: { ...headers, cookie: moderator } };
+      const admitted = { ...form, headers: { ...headers, cookie } };
+      const json = {
+        ...admitted,
+        headers: { ...admitted.headers, "content-type": "application/json" },
+        body: JSON.stringify({ pad: "x".repeat(4086) }),
+      };
       const before = await snapshot(id);
       assert.equal(before.row.created_by, moderatorId);
       assert.deepEqual(before.receipts, []);
 
+      if (native) {
+        const warm = await homepage();
+        assert.ok(warm.text.includes(nativeRow.title), "the homepage caches the published slot");
+        assert.ok(warm.text.includes(honoRow.title), "the warm cache includes the witness row");
+        assert.ok(!warm.text.includes(witness), "the warm cache predates the witness change");
+        await sql`update featured_contents set body = ${witness} where id = ${honoRow.id}`;
+      }
+
+      const hits = await throttleHits();
       const guest = await visit(target, path, 303, { ...form, headers });
       assert.equal(guest.headers.get("location"), "/auth/recover?next=%2Fadmin%2Ffeatured");
       assert.equal(guest.headers.getSetCookie().length, 1);
+      const referer = target.origin + editPath;
+      const recovery = `/auth/recover?next=${encodeURIComponent(editPath)}`;
+      const expiredForm = await visit(target, path, 303, {
+        ...form,
+        headers: { ...headers, cookie: expired, referer },
+      });
+      assert.equal(expiredForm.headers.get("location"), recovery);
+      const expiredCookies = expiredForm.headers.getSetCookie();
+      assert.equal(expiredCookies.length, 1);
+      assert.ok(expiredCookies[0].startsWith("__Host-two_expired_write="));
+      const expiredJson = await visit(target, directPath, 401, {
+        ...json,
+        headers: { ...json.headers, cookie: expired, referer },
+      });
+      assert.deepEqual(JSON.parse(expiredJson.text), {
+        error: "unauthenticated",
+        recovery,
+        request_id: expiredJson.headers.get("x-request-id"),
+      });
+      assert.equal(expiredJson.headers.get("location"), null);
+      assert.equal(expiredJson.headers.getSetCookie().length, 0);
       const denied = await visit(target, path, 403, {
         ...form,
         headers: { ...headers, cookie: member },
@@ -70,7 +129,7 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
         ...admitted,
         headers: { ...admitted.headers, origin: "https://cross-origin.invalid" },
       });
-      const hits = await throttleHits();
+      assert.equal(await throttleHits(), hits, "admission refusals do not spend throttle");
       await visit(target, path, 413, {
         ...admitted,
         body: new URLSearchParams({ pad: "x".repeat(4093) }),
@@ -89,17 +148,17 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
         assert.doesNotMatch(busy.text, /55P03|57014|select.+featured_contents/i);
       });
       assert.deepEqual(await snapshot(id), before, "refusals leave the row and audit untouched");
-      if (owned) {
-        assert.ok(!(await homepage()).text.includes(witness), "a failed delete keeps the cache");
+      if (native) {
+        const held = await homepage();
+        assert.ok(held.text.includes(nativeRow.title), "a failed delete keeps the slot visible");
+        assert.ok(!held.text.includes(witness), "a failed delete keeps the warm cache");
       }
 
       const hitsBeforeDelete = await throttleHits();
-      const deleted = await visit(target, path, 303, {
-        ...admitted,
-        // The installed admin journey also submits the browser's default form.
-        headers: { ...admitted.headers, "content-type": "application/json" },
-        body: JSON.stringify({ pad: "x".repeat(4086) }),
-      });
+      const submission = native
+        ? { ...admitted, body: new URLSearchParams(submittedFields(deleteForm)) }
+        : json;
+      const deleted = await visit(target, native ? path : directPath, 303, submission);
       assert.equal(deleted.headers.get("location"), list);
       assert.equal(deleted.headers.getSetCookie().length, 0);
       assert.equal(await throttleHits(), hitsBeforeDelete + 1, "an accepted form spends throttle");
@@ -112,15 +171,21 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
           description: `deleted featured content ${before.row.title}`,
           properties: {
             title: { before: before.row.title, after: null },
-            body: { before: body, after: null },
-            isPublished: { before: !owned, after: null },
-            position: { before: 0, after: null },
+            body: { before: before.row.body, after: null },
+            url: { before: url, after: null },
+            imageUrl: { before: imageUrl, after: null },
+            imageAlt: { before: imageAlt, after: null },
+            isPublished: { before: before.row.is_published, after: null },
+            position: { before: position, after: null },
             startsAt: { before: startsAt, after: null },
+            endsAt: { before: endsAt, after: null },
           },
         },
       ]);
-      if (owned) {
-        assert.ok((await homepage()).text.includes(witness), "commit refreshes the homepage cache");
+      if (native) {
+        const refreshed = await homepage();
+        assert.ok(!refreshed.text.includes(nativeRow.title), "commit retires the cached slot");
+        assert.ok(refreshed.text.includes(witness), "commit refreshes the homepage cache");
       }
 
       for (const replayTarget of [kit, off]) {
@@ -144,6 +209,6 @@ export async function assertFeaturedDeleteParity({ kit, off, databaseUrl }) {
     }
   }
   console.log(
-    "PASS installed Worker featured delete admission, direct submission, transaction audit, and Hono fallback",
+    "PASS installed Worker featured delete native and direct submissions, recovery, cap, bounded write, full snapshot audit, cache retirement, replay, and Hono fallback",
   );
 }

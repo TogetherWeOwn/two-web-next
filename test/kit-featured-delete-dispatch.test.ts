@@ -9,7 +9,7 @@ const loopback = "http://127.0.0.1:8787";
 const apex = "https://togetherweown.com";
 const cutover = "https://two-web-kit-cutover-proof-101-1.fixture.workers.dev";
 const path = "/admin/featured/42/delete";
-const actionRoute = "/admin/[...action]";
+const deleteRoute = "/admin/featured/[id]/delete";
 
 it.each([
   { name: "Admin on at HTTP loopback", owned: true },
@@ -24,6 +24,7 @@ it.each([
   { name: "foreign origin", appUrl: "https://foreign.invalid", ember: "true" },
   { name: "mismatched Host", host: "foreign.invalid" },
   { name: "wrong HTTP method", method: "DELETE" },
+  { name: "old Admin action route id", routeId: "/admin/[...action]" },
   { name: "wrong Kit route id", routeId: "/[...path]" },
   { name: "encoded action segment", routePath: "/admin/featured/42/%64elete" },
   { name: "encoded ID", routePath: "/admin/featured/%34%32/delete" },
@@ -58,7 +59,7 @@ it.each([
     {
       request,
       url,
-      route: { id: test.routeId ?? actionRoute },
+      route: { id: test.routeId ?? deleteRoute },
       isDataRequest: test.isDataRequest,
     },
     {
@@ -95,10 +96,10 @@ it.each([
 it.each([
   ["/admin/featured", "/admin/featured", "featured"],
   ["/admin/featured/42", "/admin/featured/[id]", "featured"],
-  ["/admin/featured/42/delete", actionRoute, "action"],
+  ["/admin/featured/42/delete", deleteRoute, "action"],
   ["/admin/featured/42/unpublish", "/admin/featured/[id]/unpublish", "action"],
 ] as const)("keeps both Kit submission paths for %s", async (path, routeId, bodyClass) => {
-  const endpoint = routeId === "/admin/featured/[id]/unpublish";
+  const endpoint = bodyClass === "action";
   const throttleStore = vi.fn(async () => null);
   const env = {
     ...baseEnv,
@@ -122,11 +123,11 @@ it.each([
     throw new Error("Kit action completed");
   });
   const resolve = vi.fn<HookDispatchDeps["resolve"]>(async ({ locals }) => {
-    const { runAdminForm, runAdminFeaturedUnpublish } = locals as {
+    const { runAdminForm, runAdminFeaturedAction } = locals as {
       runAdminForm: () => Promise<never>;
-      runAdminFeaturedUnpublish: () => Promise<Response>;
+      runAdminFeaturedAction: () => Promise<Response>;
     };
-    if (endpoint) return runAdminFeaturedUnpublish();
+    if (endpoint) return runAdminFeaturedAction();
     await expect(runAdminForm()).rejects.toThrow("Kit action completed");
     return new Response(null, { status: 303 });
   });

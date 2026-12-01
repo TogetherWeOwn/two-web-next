@@ -1,0 +1,10 @@
+import type { RequestHandler } from "@sveltejs/kit";
+
+export const trailingSlash = "ignore";
+
+export const POST: RequestHandler = ({ locals }) => {
+  if (!locals.runAdminFeaturedAction) {
+    throw new Error("Admin featured delete endpoint reached without admission");
+  }
+  return locals.runAdminFeaturedAction();
+};
