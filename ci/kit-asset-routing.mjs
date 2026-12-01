@@ -17,7 +17,6 @@ export const KIT_RUN_WORKER_FIRST = false;
 
 const STATIC_EXTENSION = /\.(?:css|js|woff2|png|svg|ico|webmanifest|txt)$/;
 
-/** Sorted URL paths of every file in public/. */
 export function publicAssetPaths(root = join(repo, "public")) {
   const out = [];
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
@@ -28,7 +27,6 @@ export function publicAssetPaths(root = join(repo, "public")) {
   return out.sort();
 }
 
-/** Exact (non-wildcard) route templates as anchored, case-insensitive patterns. */
 function routePatterns(inventory) {
   return inventory
     .map(({ path }) => path)
@@ -54,12 +52,8 @@ function reservedSegments(inventory, kitRouteDirs) {
   );
 }
 
-/**
- * Throws unless every public/ file is a plain static asset that cannot answer
- * a Worker path. `inventory` is test/fixtures/route-inventory.json and
- * `kitRouteDirs` the directory names under web/src/routes. A file may not sit
- * at, or under, any first segment the Worker owns (/api/..., /robots.txt).
- */
+// Throws unless every public/ file is a plain static asset outside any Worker
+// route or first segment (route inventory plus web/src/routes dir names).
 export function assertEdgeServablePublicFiles(paths, inventory, kitRouteDirs = []) {
   const routes = routePatterns(inventory);
   const reserved = reservedSegments(inventory, kitRouteDirs);
