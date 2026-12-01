@@ -202,8 +202,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.env.PRODUCTION_AUTO_PROMOTE_DISABLED === "true" &&
       process.env.GITHUB_EVENT_NAME !== "workflow_dispatch"
     ) {
-      console.log("Automatic production promotion is disabled; skipping");
-      appendFileSync(process.env.GITHUB_OUTPUT, "sha=\n");
+      reportPromotionSkip("disabled", "Automatic production promotion is disabled");
       process.exit(0);
     }
     const input = (process.env.INPUT_SHA ?? "").replace(/\s+/g, "").toLowerCase();
@@ -220,10 +219,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // empty sha so the workflow skips the deploy instead of going red.
       // A manual dispatch with no candidate is still an error.
       if (!input && process.env.GITHUB_EVENT_NAME !== "workflow_dispatch") {
-        console.log(
-          "No soaked green staging commit to promote (need a 30-minute-old first-attempt success with no red or re-run staging run on it or newer); skipping",
+        reportPromotionSkip(
+          "no-soaked-green",
+          "No staging commit passed the promotion checks and 30-minute soak",
         );
-        appendFileSync(process.env.GITHUB_OUTPUT, "sha=\n");
         process.exit(0);
       }
       throw new Error(
@@ -234,8 +233,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.env.GITHUB_EVENT_NAME !== "workflow_dispatch" &&
       sha !== process.env.PRODUCTION_ACCEPTED_SHA
     ) {
-      console.log("The soaked staging commit does not match the accepted production SHA; skipping");
-      appendFileSync(process.env.GITHUB_OUTPUT, "sha=\n");
+      reportPromotionSkip(
+        "accepted-sha-mismatch",
+        "The selected staging commit does not match the accepted production SHA",
+      );
       process.exit(0);
     }
     console.log(
@@ -243,9 +244,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         ? `Deploying the requested commit ${sha}`
         : `Promoting ${sha}: its staging journeys passed`,
     );
-    appendFileSync(process.env.GITHUB_OUTPUT, `sha=${sha}\n`);
+    appendFileSync(process.env.GITHUB_OUTPUT, `sha=${sha}\npromotion=selected\n`);
   } catch (error) {
     console.error(`::error::${error.message}`);
     process.exitCode = 1;
   }
+}
+
+function reportPromotionSkip(code, reason) {
+  appendFileSync(process.env.GITHUB_OUTPUT, `sha=\npromotion=skipped\nskip_reason=${code}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ⚠️ Production NOT promoted: ${reason}\n`);
+  }
+  console.log(`::warning title=Production not promoted::${reason}`);
 }
