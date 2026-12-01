@@ -124,6 +124,22 @@ it.each([
   expect(waitlist.waitlistPosition).not.toHaveBeenCalled();
 });
 
+it("sends public share links to the event page without reading JSON or a session", async () => {
+  const { compare, readSession } = fixture(null);
+  const share = `/events/${KEY.toLowerCase()}?share=1&review=1&next=https://example.com`;
+  for (const method of ["GET", "HEAD"] as const) {
+    const result = await compare(302, { method, path: share, key: KEY.toLowerCase() });
+    expect(result.headers.get("location")).toBe(`/e/${KEY}`);
+    expect(result.headers.get("cache-control")).toBe("no-store");
+    expect(result.bytes).toHaveLength(0);
+  }
+  await compare(401, { path: `${PATH}?share=0`, accept: "application/json" });
+  await compare(401, { path: "/events/invalid?share=1", key: "invalid" });
+  expect(readSession).not.toHaveBeenCalled();
+  expect(reads.getPublicEvent).not.toHaveBeenCalled();
+  expect(waitlist.waitlistPosition).not.toHaveBeenCalled();
+});
+
 it("keeps the field allowlist, HEAD metadata and viewer-specific validators", async () => {
   const { compare } = fixture();
   const get = await compare(200, { actor: MEMBER, accept: "text/html" });

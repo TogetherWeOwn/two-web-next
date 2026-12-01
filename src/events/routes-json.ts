@@ -25,9 +25,13 @@ export async function eventDetailJson(
   const limited = await publicReadGuard(c);
   if (limited) return limited;
   const key = readKey();
+  const canonical = canonicalEventKey(key);
+  if (canonical && c.req.query("share") === "1") {
+    c.header("cache-control", "no-store");
+    return c.redirect(`/e/${canonical}`, 302);
+  }
   // Canonicalize ULIDs before session or event reads. Demo keys and
   // unrecognized keys continue to the usual session gate and key check.
-  const canonical = canonicalEventKey(key);
   if (canonical && canonical !== key) {
     const search = new URL(c.req.url).search;
     return c.redirect(`/events/${encodeURIComponent(canonical)}${search}`, 301);

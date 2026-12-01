@@ -254,7 +254,7 @@ Public routes may read optional sessions; this does not promise zero DB queries.
 | `GET /events.md` | public | ai-friendly-md: published-upcoming Markdown collection, feed TTL, staging noindex |
 | `GET /events.ics` | public | event-feeds: subscription |
 | `GET /events.json` | session | events: paginated JSON; JSON guest 401 / browser guest guarded OAuth 302 |
-| `GET /events/:key` | session | events: JSON show; draft moderator-only, cancelled 410, private ETag/304 |
+| `GET /events/:key` | session | events: JSON show; draft moderator-only, cancelled 410, private ETag/304. For ULIDs, `?share=1` is a public redirect to the event page at `/e/:key`. |
 | `GET /events.rss` | public | event-feeds: RSS |
 | `GET /events/:file{.+\.ics}` | public-draft-moderator | event-feeds: legacy `/events/{event}.ics` |
 | `GET /events/past` | public | events: archive |
