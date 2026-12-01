@@ -1,5 +1,5 @@
 import type { RequestHandler } from "@sveltejs/kit";
-import { renderEventEditorRefusal } from "#lib/admin-event-editor-refusal.server";
+import { renderEventEditorRefusal } from "#lib/admin-event-editor-refusal.server.ts";
 
 export const trailingSlash = "ignore";
 
