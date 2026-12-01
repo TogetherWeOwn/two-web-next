@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 
 import { ENTRY_NAME } from "../web/scripts/kit-facade-transaction.mjs";
+import { KIT_RUN_WORKER_FIRST } from "./kit-asset-routing.mjs";
 import { kitRouteFlagsForFamily } from "./kit-route-flags.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
@@ -49,7 +50,8 @@ test("inert Kit production config mirrors the production web Worker without depl
     keep_vars: production.keep_vars ?? root.keep_vars,
     triggers: { crons: [] },
     queues: { producers: production.queues.producers },
-    assets: { ...(production.assets ?? root.assets), directory: adapterOutput },
+    // Kit serves its existing files from the edge; Hono stays Worker-first.
+    assets: { directory: adapterOutput, binding: "ASSETS", run_worker_first: KIT_RUN_WORKER_FIRST },
     hyperdrive: production.hyperdrive,
   });
   assert.equal(kit.name, WEB_SCRIPT);
