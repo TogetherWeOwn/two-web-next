@@ -144,8 +144,13 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
-            git diff --no-ext-diff --no-textconv --name-status -M "$BASE_SHA" HEAD |
-              awk -F'\t' '{if ($1 ~ /^R/) print $3 "\t" $2; else print $2 "\t"}' > "$RUNNER_TEMP/pr-files.tsv"
+            # A failed diff publishes an empty list, which the scope and Node 22
+            # selections below treat as unknown and run everything.
+            if ! git diff --no-ext-diff --no-textconv --name-status -M "$BASE_SHA" HEAD |
+              awk -F'\t' '{if ($1 ~ /^R/) print $3 "\t" $2; else print $2 "\t"}' > "$RUNNER_TEMP/pr-files.tsv"; then
+              echo "::warning::Changed-file diff failed; running every selected area."
+              : > "$RUNNER_TEMP/pr-files.tsv"
+            fi
           else
             : > "$RUNNER_TEMP/pr-files.tsv"
           fi
@@ -313,7 +318,8 @@ jobs:
                 package.json|package-lock.json|npm-shrinkwrap.json|\
                 web/package.json|web/package-lock.json|web/npm-shrinkwrap.json|\
                 .nvmrc|.node-version|.tool-versions|.npmrc|web/.npmrc|\
-                vitest.config.*|vitest.workspace.*|web/vitest.config.*|\
+                vitest.config.*|vitest.workspace.*|web/vitest.config.*|tier0/vitest.config.*|\
+                ci/build-ember-tokens.mjs|ci/build-leaf-css.mjs|ci/build-events-css.mjs|ci/css-dictionary.mjs|\
                 .github/workflows/ci.yml|ci/node22-progress*|ci/verify-vitest-shards.mjs|\
                 ci/vitest-postgres.sh)
                   select=true ;;
