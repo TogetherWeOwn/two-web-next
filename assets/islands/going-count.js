@@ -160,7 +160,7 @@
     });
   }
 
-  function showStale(key, nodes) {
+  function showStale(key, nodes, reference) {
     revealSeatCount(nodes);
     try {
       if (document.querySelector('[data-testid="' + STALE_TESTID + '"]')) return;
@@ -179,7 +179,7 @@
     // Direct text carries the stale copy so behavior-level readers match it
     // without depending on the retry control's label; the testid marker is
     // the second signal.
-    note.textContent = STALE_COPY;
+    note.textContent = reference ? STALE_COPY + " Reference: " + reference : STALE_COPY;
     var retry = null;
     try {
       retry = document.createElement("button");
@@ -269,7 +269,11 @@
       signal: controller ? controller.signal : undefined,
     })
       .then(function (res) {
-        if (!res.ok) throw new Error("events " + res.status);
+        if (!res.ok) {
+          var error = new Error("Events unavailable");
+          error.requestReference = res.headers?.get?.("x-request-id");
+          throw error;
+        }
         return res.json();
       })
       .then(function (rows) {
@@ -381,12 +385,12 @@
           releaseRead(key, request);
         }
       })
-      .catch(function () {
+      .catch(function (error) {
         releaseRead(key, request);
         // Keep the last known-good numbers, qualified as stale. A superseded
         // read (aborted by a newer broadcast, or rejected after its own
         // deadline already signaled) leaves the outcome to the current owner.
-        if (latest.get(key) === request) showStale(key, nodes);
+        if (latest.get(key) === request) showStale(key, nodes, error?.requestReference);
       });
   }
 

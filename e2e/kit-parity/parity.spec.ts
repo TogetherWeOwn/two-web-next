@@ -805,6 +805,32 @@ for (const target of targets) {
       }
     });
 
+    for (const { name, size } of PARITY_VIEWPORTS) {
+      test(`shows the error reference on ${name}`, async ({ browser }, testInfo) => {
+        const context = await browser.newContext({
+          viewport: size,
+          ignoreHTTPSErrors: target.ignoreHTTPSErrors,
+        });
+        try {
+          const page = await context.newPage();
+          const response = await page.goto(`${target.origin}/hotzones?season=bogus`);
+          expect(response?.status()).toBe(400);
+          const reference = await response!.headerValue("x-request-id");
+          expect(reference).toMatch(
+            /^(?:[a-fA-F0-9]{16}(?:-[A-Z]{3})?|[0-7][0-9A-HJKMNP-TV-Z]{25})$/,
+          );
+          await expect(page.getByTestId("error-support-reference")).toHaveText(reference!);
+          await expect(page.getByText(/^(?:Support reference|Reference):/)).toBeVisible();
+          await page.screenshot({
+            animations: "disabled",
+            path: testInfo.outputPath("attachments", `kit-review-${target.name}-error-${name}.png`),
+          });
+        } finally {
+          await context.close();
+        }
+      });
+    }
+
     test("unknown signal falls through to the Hono 404", async () => {
       const response = await api(target).get("/hotzones/bogus");
       expect(response.status()).toBe(404);

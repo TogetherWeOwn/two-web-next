@@ -49,6 +49,11 @@
     return;
 
   // Keep the server-rendered tab stop only when the grid can scroll.
+  function referenceSuffix(response) {
+    var id = response.headers?.get?.("x-request-id") ?? response.headers?.get?.("cf-ray");
+    return id ? " Reference: " + id : "";
+  }
+
   function syncGridTabStop() {
     var scroll = root.querySelector('[data-testid="events-calendar-scroll"]');
     if (!scroll) return;
@@ -354,6 +359,7 @@
     // The owned deadline covers the whole read: headers plus body. On expiry
     // this request no longer owns the zones: release active first so its late
     // abort/completion stays silent, then restore the last good view.
+    var reference = "";
     var deadlineTimer = null;
     // 429 backoff belongs to this read only: a missing or hostile
     // Retry-After leaves the explicit retry immediate.
@@ -361,7 +367,7 @@
     // HTTP, transport, fragment and deadline failures share the same retained
     // page/revision boundary. Back/forward still reconciles through SSR.
     function failRead(cooldownMs) {
-      feedback.textContent = root.dataset.loadError;
+      feedback.textContent = root.dataset.loadError + reference;
       setLoading(false);
       if (!push || renderedAddress !== pageAddress(new URL(window.location.href))) {
         window.location.assign(window.location.href);
@@ -395,6 +401,7 @@
         headers: { accept: "text/html", "x-two-island": "events-calendar" },
         signal: controller.signal,
       });
+      reference = referenceSuffix(response);
       if (!response.ok) {
         if (
           response.status === 429 &&
@@ -546,7 +553,7 @@
         error &&
         error.message === "HTML too large"
       ) {
-        feedback.textContent = root.dataset.loadError;
+        feedback.textContent = root.dataset.loadError + reference;
         setLoading(false);
         window.location.assign(url.pathname + url.search + url.hash);
         return;

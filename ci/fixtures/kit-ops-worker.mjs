@@ -517,13 +517,18 @@ async function verifyOps(inner, env, ctx) {
     assert.equal(alertId, fatalId, "late error handler reuses the completion reference");
     const protectedFatal = await protectKitWorkerResponse(
       fatal,
-      new Response(null, { status: 500 }),
+      Response.json({ error: "synthetic_internal_error" }, { status: 500 }),
       bindings,
     );
     assert.equal(
       protectedFatal.headers.get("x-request-id"),
       fatalId,
       "fatal response reuses the reference",
+    );
+    assert.equal(
+      (await protectedFatal.json()).request_id,
+      fatalId,
+      "JSON error carries the reference",
     );
     return { ...counts, queued, voice };
   } finally {

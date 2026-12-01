@@ -389,6 +389,23 @@ nothing: both `tail()` and `scheduled()` return early with no outbound work.
 Production/cutover remains separately gated: staging probe success does not
 approve a production deploy, credential change or production test.
 
+## Find a failed web request
+
+Copy the reference from the error document or feedback. JSON callers use
+`request_id` in the error body or `X-Request-ID` in the headers. Search the
+Worker's Workers Logs for the exact `request_id`. The `http.request` completion
+record contains the registered route, HTTP status, Worker version ID, build SHA,
+and duration. For caught exceptions it also includes the error class and any
+matching bundle locations from the stack. Alert muting does not remove the
+completion record. A queue failure may carry the same originating request ID.
+
+For staging qualification, send one authorized `POST /__probe/alert` with an
+HTML Accept header, confirm the rendered reference equals `X-Request-ID` and
+`CF-Ray`, and look up that exact reference in staging Workers Logs. Retain the
+matching `http.request` record with status 500, `AlertProbeError`, the Worker
+version, duration and a bundle stack location. Keep the QA credential, all
+other request headers and the full response body out of the evidence.
+
 ## Probe parity: request error + self-failing queued job
 
 `POST /__probe/alert` exists only when `qaEnabled(APP_URL, QA_AUTH_TOKEN)` is true:
@@ -413,7 +430,7 @@ unauthenticated same-origin POST and checks the branded 404, `no-store`,
 cookie absence and selected renderer. The drill still requires the staging
 QA gate even when Kit handles the request.
 
-An authorized call enqueues `{ kind: "alert-probe", probeId }` on the staging internal
+An authorized call enqueues `{ kind: "alert-probe", probeId, requestId }` on the staging internal
 queue, then throws `AlertProbeError` through the real 500 handler. **500 is the
 expected response, not proof of delivery.** An absent queue returns 503.
 A rejected queue send follows the ordinary error handler and produces no

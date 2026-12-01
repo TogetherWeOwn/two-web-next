@@ -147,7 +147,7 @@
     }
   }
 
-  function showStale(key) {
+  function showStale(key, reference) {
     try {
       if (document.querySelector('[data-testid="' + STALE_TESTID + '"]')) return;
     } catch (_guardLookupIgnored) {
@@ -165,7 +165,8 @@
     // Direct text carries the stale copy so behavior-level readers match it
     // without depending on the retry control's label; the testid marker is
     // the second signal.
-    note.textContent = "Attendees could not refresh. ";
+    note.textContent =
+      "Attendees could not refresh. " + (reference ? "Reference: " + reference + " " : "");
     var retry = null;
     try {
       retry = document.createElement("button");
@@ -404,7 +405,7 @@
     }
   }
 
-  function onFailure(state) {
+  function onFailure(state, reference) {
     if (current !== state) return;
     clearStateTimeout(state);
     if (state.seq < MAX_ATTEMPTS) {
@@ -413,7 +414,7 @@
         // Without timers there is no deferred retry: surface the signal now
         // rather than leaving a silent contradiction.
         current = null;
-        showStale(state.key);
+        showStale(state.key, reference);
         return;
       }
       state.retry = setTimeout(function () {
@@ -423,7 +424,7 @@
       }, RETRY_DELAY_MS);
     } else {
       current = null;
-      showStale(state.key);
+      showStale(state.key, reference);
     }
   }
 
@@ -489,7 +490,7 @@
         // body is read (below) or fails (onFailure), so a stalled body still
         // retries instead of hanging silently.
         if (!res || !res.ok) {
-          onFailure(state);
+          onFailure(state, res?.headers?.get?.("x-request-id"));
           return;
         }
         var text = null;

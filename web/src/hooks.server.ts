@@ -1,6 +1,7 @@
 import { captureRefusal, captureResponse } from "../../src/render-clock";
 import { redirect } from "@sveltejs/kit";
 import { alertRequestError } from "../../src/alerts";
+import { withErrorReference } from "../../src/http/error-reference";
 import * as observation from "../../src/http/request-observation";
 import { type Handle, type HandleServerError, sequence } from "@sveltejs/kit/hooks";
 import { env } from "cloudflare:workers";
@@ -210,7 +211,11 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     // member-read boundary released a 200 (no-op for every other route).
     afterMemberRead: (event, response) =>
       recordQueuedBoardView(event.locals, response.status, recordBoardView),
-  });
+  }).then((result) =>
+    event.isDataRequest && !honoOwned
+      ? result
+      : withErrorReference(event.request, result, observation.requestReference(event.request)),
+  );
   const result =
     typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
       ? captureResponse(event.request, env, response)
@@ -230,12 +235,23 @@ const observeResponse: Handle = ({ event, resolve }) =>
 
 export const handle: Handle = sequence(admitCapture, observeResponse, dispatchWithSecurity);
 
+declare global {
+  namespace App {
+    interface Error {
+      request_id?: string;
+    }
+  }
+}
+
 export const handleError: HandleServerError = ({ error, event, kind }) => {
-  if (kind !== "unknown") return;
-  alertRequestError(error, {
-    method: event.request.method,
-    route: observation.kitLogRoute(event.route),
-    request: event.request,
-    requestId: observation.requestReference(event.request),
-  });
+  const requestId = observation.requestReference(event.request);
+  if (kind === "unknown") {
+    alertRequestError(error, {
+      method: event.request.method,
+      route: observation.kitLogRoute(event.route),
+      request: event.request,
+      requestId,
+    });
+  }
+  return { request_id: requestId };
 };

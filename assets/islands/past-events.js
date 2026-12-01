@@ -68,6 +68,11 @@
   // the pre-deadline admission behavior.
   var canTimeout = typeof setTimeout !== "undefined" && typeof clearTimeout !== "undefined";
 
+  function referenceSuffix(response) {
+    var id = response.headers?.get?.("x-request-id") ?? response.headers?.get?.("cf-ray");
+    return id ? " Reference: " + id : "";
+  }
+
   function pageAddress(url) {
     return url.pathname + url.search;
   }
@@ -185,6 +190,7 @@
       document.removeEventListener("focusin", trackFocus);
     };
     root.setAttribute("aria-busy", "true");
+    var reference = "";
     feedback.textContent = "Loading past events…";
     // The owned deadline covers the whole read: headers plus body. On expiry
     // the read no longer owns content, history or metadata — late completions
@@ -200,6 +206,7 @@
         headers: { accept: "text/html", "x-two-island": "past-events" },
         signal: controller.signal,
       });
+      reference = referenceSuffix(response);
       if (!response.ok) throw new Error("Archive unavailable");
       var html = await readHtml(response, controller.signal);
       if (active !== controller || controller.signal.aborted) return;
@@ -279,7 +286,7 @@
       if (ownsFocus || focusInsideSwap) heading.focus();
     } catch (error) {
       if (active !== controller || error.name === "AbortError") return;
-      feedback.textContent = root.dataset.loadError;
+      feedback.textContent = root.dataset.loadError + reference;
       // A click may have aborted a Back/forward read after the address changed.
       if (!push || pageAddress(new URL(window.location.href)) !== renderedAddress)
         window.location.assign(window.location.href);

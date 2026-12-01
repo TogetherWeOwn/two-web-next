@@ -7,6 +7,7 @@ import {
   securityHeadersFor,
   withKitFallbackStyleCsp,
 } from "./headers";
+import { withErrorReference } from "./http/error-reference";
 import { requestReference, safeRequestId } from "./request-log";
 
 // Kit can replace a hook response, or render error.html after the hook throws.
@@ -23,7 +24,12 @@ export async function protectKitWorkerResponse(
     { path: url.pathname, method: request.method },
     env.FEATURED_IMAGE_HOSTS,
   );
-  if (security.every(([name]) => response.headers.get(name))) return response;
+  const id = response.status >= 400 ? requestReference(request) : undefined;
+  if (security.every(([name]) => response.headers.get(name))) {
+    return id && response.headers.get("x-request-id") !== id
+      ? withErrorReference(request, response, id)
+      : response;
+  }
 
   // ASSETS/fetch responses may have immutable headers. Preserve the stream and
   // every non-security header, especially separate Set-Cookie values.
@@ -34,7 +40,7 @@ export async function protectKitWorkerResponse(
   headers.set("x-two-origin", "two-web-next");
   headers.set(
     "x-request-id",
-    safeRequestId(response.headers.get("x-request-id")) ?? requestReference(request),
+    id ?? safeRequestId(response.headers.get("x-request-id")) ?? requestReference(request),
   );
   const contentType = headers.get("content-type") ?? "";
   if (contentType === "text/html" || contentType.toLowerCase() === "text/html; charset=utf-8") {
@@ -61,9 +67,10 @@ export async function protectKitWorkerResponse(
       }
     }
   }
-  return new Response(response.body, {
+  const protectedResponse = new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
     headers,
   });
+  return id ? withErrorReference(request, protectedResponse, id) : protectedResponse;
 }
