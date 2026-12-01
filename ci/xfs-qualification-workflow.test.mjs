@@ -132,12 +132,17 @@ test("the scope job selects the mount and socket proofs from the event's diff an
     ["tsconfig.json", live],
     ["drizzle.config.ts", live],
     ["src/live/wire.ts", live, "docs/wire.md"],
+    ["ci/kit-live-socket.mjs", live, "-"],
+    ["src/session-cookie.ts", live, "-"],
+    ["ci/fixtures/kit-live-frames.json", live, "-"],
     ["web/scripts/kit-lock.mjs", every],
     [script, every],
     [".github/workflows/xfs-qualification.yml", every],
   ]) {
     git("checkout", "-q", "--detach", base);
-    if (target) {
+    if (target === "-") {
+      git("rm", "-q", file);
+    } else if (target) {
       git("mv", file, target);
     } else {
       mkdirSync(dirname(join(repo, file)), { recursive: true });

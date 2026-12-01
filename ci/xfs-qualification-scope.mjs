@@ -37,14 +37,16 @@ const LIVE_ENTRIES = [
 const IMPORT = /(?:\bfrom|\bimport|\bnew URL)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g;
 const EXTENSIONS = ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"];
 
-function resolveImport(from, specifier) {
+// A missing target still counts as an input: deleting a file the socket
+// proof loads must select the proof.
+function importTargets(from, specifier) {
   const target = normalize(join(dirname(from), specifier));
-  for (const extension of EXTENSIONS) {
-    const candidate = target + extension;
+  const candidates = EXTENSIONS.map((extension) => target + extension);
+  const found = candidates.find((candidate) => {
     const path = join(root, candidate);
-    if (existsSync(path) && statSync(path).isFile()) return candidate;
-  }
-  return undefined;
+    return existsSync(path) && statSync(path).isFile();
+  });
+  return found ? [found] : candidates;
 }
 
 function importClosure(entries) {
@@ -52,14 +54,12 @@ function importClosure(entries) {
   const pending = [...entries];
   while (pending.length) {
     const file = pending.pop();
-    if (seen.has(file)) continue;
-    const path = join(root, file);
-    if (!existsSync(path)) continue;
+    if (seen.has(file) || relative(".", file).startsWith("..")) continue;
     seen.add(file);
-    if (!/\.(ts|tsx|mjs|js)$/.test(file)) continue;
+    const path = join(root, file);
+    if (!/\.(ts|tsx|mjs|js)$/.test(file) || !existsSync(path)) continue;
     for (const [, specifier] of readFileSync(path, "utf8").matchAll(IMPORT)) {
-      const resolved = resolveImport(file, specifier);
-      if (resolved && !relative(".", resolved).startsWith("..")) pending.push(resolved);
+      pending.push(...importTargets(file, specifier));
     }
   }
   return seen;
