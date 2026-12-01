@@ -647,11 +647,11 @@ describe("refused-write and invite-config warning docs", () => {
     expect(budget).toContain("console.warn");
     expect(budget).toContain("{ dropped }");
     // /discord pages a broken config once per window; serving is unchanged.
-    const leaves = readFileSync("src/static-leaves.tsx", "utf8");
+    const leaves = readFileSync("src/static-public.ts", "utf8");
     expect(leaves).toContain("InviteConfigError");
     expect(leaves).toContain("alertRequestError");
     expect(leaves).toContain("inviteAlerts");
-    expect(leaves).toContain("c.redirect(destination, 302)");
+    expect(leaves).toContain("privateRedirect(destination)");
   });
 });
 
