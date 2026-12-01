@@ -64,11 +64,12 @@ import {
   bufferedMemberText,
   nonSensitiveRead,
 } from "../member-reads";
-import { errorPage, eventNotFound, eventTransitionRefused, writeUnavailable } from "./error-pages";
+import { errorPage, eventNotFound } from "./error-pages";
 import { submitEventCancel } from "./event-cancel";
 import { submitEventDuplicate } from "./event-duplicate";
 import { submitEventCreate } from "./event-form";
 import { submitEventPublish } from "./event-publish";
+import { submitEventRsvp } from "./event-rsvp";
 import { eventValues, submitEventUpdate } from "./event-update";
 import { submitFeaturedAction } from "./featured-actions";
 import { submitFeaturedCreate, submitFeaturedUpdate } from "./featured-write";
@@ -93,15 +94,7 @@ import {
   legacyRedirect,
 } from "./legacy-bookmarks";
 import type { SessionStore } from "../sessions";
-import {
-  type FeaturedEditRow,
-  getEvent,
-  getFeatured,
-  listEvents,
-  listFeatured,
-  NotFoundError,
-  setRsvpOpen,
-} from "./store";
+import { type FeaturedEditRow, getEvent, getFeatured, listEvents, listFeatured } from "./store";
 import { topZeroResultSearches } from "../events/search-log";
 import { JOIN_OUTCOMES } from "../join/service";
 import { databaseUrl } from "../db/connection";
@@ -110,8 +103,6 @@ import { safeRequestId } from "../request-log";
 import { dashboardJoinFunnel, FUNNEL_READ_DEADLINE_MS } from "./join-funnel";
 import { getJoinAttempt, listActivityLog, listJoinAttempts, listRoster } from "./reads";
 import { parseRecordId } from "./record-id";
-import { ValidationError } from "./validation";
-import { dispatchWriteBack } from "./writeback";
 import { featuredSaveBaseline, SAVE_BASELINE_FIELD } from "./save-baseline";
 import {
   ActivityLogPage,
@@ -404,22 +395,7 @@ export function buildAdminApp(admit: MiddlewareHandler<Vars>) {
       `/events/:key/${action}`,
       requestBodyLimit("action"),
       throttle("admin-write", WRITE_THROTTLE_PER_MINUTE),
-      async (c) => {
-        const db = await dbOr503(c);
-        if (!db) return writeUnavailable(c);
-        const key = c.req.param("key");
-        if (!eventKeyAllowed(key, c.env.APP_URL)) return eventNotFound(c);
-        try {
-          const actor = c.get("adminActor");
-          const { row, writeBack } = await setRsvpOpen(db, actor, key, action === "rsvp-reopen");
-          if (writeBack) await dispatchWriteBack(c.env, writeBack, c.get("requestId"));
-          return c.redirect(`/admin/events/${row.eventKey}`, 303);
-        } catch (err) {
-          if (err instanceof NotFoundError) return eventNotFound(c);
-          if (err instanceof ValidationError) return eventTransitionRefused(c, key, err);
-          throw err;
-        }
-      },
+      (c) => submitEventRsvp(c, c.req.param("key"), action === "rsvp-reopen"),
     );
   }
 

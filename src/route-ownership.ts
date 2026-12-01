@@ -54,11 +54,6 @@ import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origi
 import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
 import { isTrustedHost } from "./trust-hosts";
 import {
-  ADMIN_EVENT_CANCEL_FORM_PATH,
-  ADMIN_EVENT_CREATE_FORM_PATH,
-  ADMIN_EVENT_DUPLICATE_FORM_PATH,
-  ADMIN_EVENT_PUBLISH_FORM_PATH,
-  ADMIN_EVENT_UPDATE_FORM_PATH,
   adminFormPath,
   admitsKitAdmin,
   isKitAdminRsvpForm,
@@ -72,7 +67,6 @@ import {
 } from "./admin/kit-serving";
 import { fetchKitEventForm } from "./admin/event-form";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
-import { fetchKitAdminForm } from "./admin/kit-form-fetch";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
 import { PLANNER_PATH } from "./timezone-planner";
@@ -1324,12 +1318,6 @@ async function dispatchKitAdminRequest(
     return finish(await deps.resolve(event));
   }
   if (operator) return finish(await deps.resolve(event));
-  if (isKitAdminRsvpForm(formPath)) {
-    // The endpoint delegates moderator admission and the write to Hono.
-    event.locals = { ...(event.locals as object), requestId };
-    return finish(await deps.resolve(event));
-  }
-
   const admission = await kitAdminAdmission(context, () => deps.sessionFor?.(event));
   if (admission.kind === "refused") return finish(admission.response);
   event.locals = { ...(event.locals as object), ...admission.locals, requestId };
@@ -1346,20 +1334,16 @@ async function dispatchKitAdminRequest(
   }
 
   const submit = () => {
-    if (
-      formPath === ADMIN_EVENT_CREATE_FORM_PATH ||
-      formPath === ADMIN_EVENT_UPDATE_FORM_PATH ||
-      formPath === ADMIN_EVENT_PUBLISH_FORM_PATH ||
-      formPath === ADMIN_EVENT_CANCEL_FORM_PATH ||
-      formPath === ADMIN_EVENT_DUPLICATE_FORM_PATH
-    ) {
-      return fetchKitEventForm(request, env, admission.actor, requestId);
-    }
     if (kitFeaturedAction(formPath)) {
       return fetchKitFeaturedAction(request, env, admission.actor, requestId);
     }
-    return fetchKitAdminForm(request, env, admission.actor, requestId);
+    return fetchKitEventForm(request, env, admission.actor, requestId);
   };
+  if (isKitAdminRsvpForm(formPath)) {
+    // Both native and direct POSTs use the dedicated Kit endpoints.
+    Object.assign(event.locals as object, { runAdminRsvpForm: submit });
+    return finish(await deps.resolve(event));
+  }
   if (legacyCreate || !usesKitDefaultAction(request)) return finish(await submit());
   let outcome: Promise<Response> | undefined;
   Object.assign(event.locals as object, {

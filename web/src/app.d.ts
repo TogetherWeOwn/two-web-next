@@ -32,6 +32,7 @@ declare global {
       // lines carry this same value. Absent off the Kit branch.
       requestId?: string;
       runAdminForm?: () => Promise<never>;
+      runAdminRsvpForm?: () => Promise<Response>;
       // The default profile action shares its admitted owner draft or final
       // HTTP response with the server renderer via this request's locals.
       profileWriteDraft?: KitProfileWriteDraft;

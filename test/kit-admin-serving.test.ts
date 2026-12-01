@@ -1,7 +1,8 @@
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { Context } from "hono";
 import { expect, it, vi } from "vitest";
-import { fetchKitAdminForm } from "../src/admin/kit-form-fetch";
+import { fetchKitEventForm } from "../src/admin/event-form";
+import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { fetchKitFeaturedLegacy } from "../src/admin/kit-featured-legacy";
 import {
   adminFormPath,
@@ -374,13 +375,13 @@ it("opens only exact POST form controllers and keeps shared refusal behavior", a
   const actor = { id: MODERATOR.userId, username: MODERATOR.username };
   const id = "0123456789abcdef";
   const update = `${loopback}${events}/seed-calendar-01`;
-  expect((await fetchKitAdminForm(new Request(update), env, actor, id)).status).toBe(404);
+  expect((await fetchKitEventForm(new Request(update), env, actor, id)).status).toBe(404);
   expect(
-    (await fetchKitAdminForm(new Request(loopback + operator, { method: "POST" }), env, actor, id))
+    (await fetchKitEventForm(new Request(loopback + operator, { method: "POST" }), env, actor, id))
       .status,
   ).toBe(404);
   const post = new Request(update, { method: "POST", body: new URLSearchParams() });
-  expect((await fetchKitAdminForm(post, env, actor, id)).status).toBe(404);
+  expect((await fetchKitFeaturedAction(post, env, actor, id)).status).toBe(404);
 });
 
 it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (action) => {
@@ -390,27 +391,34 @@ it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (a
   expect(adminFormPath(path, "/admin/[...action]")).toBeUndefined();
   const actor = { id: MODERATOR.userId, username: MODERATOR.username };
   const context = (request: Request) => ({ request, url: new URL(request.url), route });
-  const request = (method: string, suffix = "", origin = loopback) =>
-    new Request(`${loopback}${path}${suffix}`, { method, headers: { origin } });
+  const request = (method: string, suffix = "", origin = loopback, body?: BodyInit) =>
+    new Request(`${loopback}${path}${suffix}`, { method, headers: { origin }, body });
   const requestId = "0123456789abcdef";
-  expect((await fetchKitAdminForm(request("POST"), env, actor, requestId)).status).toBe(404);
+  expect((await fetchKitEventForm(request("GET"), env, actor, requestId)).status).toBe(404);
   expect(
     (
-      await fetchKitAdminForm(
-        new Request(loopback + events, { method: "POST" }),
+      await fetchKitEventForm(
+        new Request(`${loopback}${path.replace("seed", "%73eed")}`, { method: "POST" }),
         env,
-        null,
+        actor,
         requestId,
       )
     ).status,
   ).toBe(404);
 
   const honoFetch = vi.fn(async () => new Response("fallback"));
-  const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ request, locals }) => {
-    const { requestId } = locals as { requestId: string };
-    return fetchKitAdminForm(request, env, null, requestId);
+  const resolve = vi.fn<HookDispatchDeps["resolve"]>(({ locals }) => {
+    const { runAdminRsvpForm } = locals as { runAdminRsvpForm: () => Promise<Response> };
+    return runAdminRsvpForm();
   });
-  const sessionFor = vi.fn<NonNullable<HookDispatchDeps["sessionFor"]>>();
+  const journey = { returnTo: null, joinResult: null, expiredWrite: null };
+  const sessionFor = vi.fn<NonNullable<HookDispatchDeps["sessionFor"]>>(async () => ({
+    ...journey,
+    status: "guest",
+    session: null,
+  }));
+  const throttleStore = vi.fn(async () => null);
+  const bindings = { ...env, KIT_ROUTE_ADMIN: "true", THROTTLE_STORE: throttleStore };
   const deps = {
     appUrl: loopback,
     featuredImageHosts: "",
@@ -418,13 +426,18 @@ it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (a
     resolve,
     sessionFor,
     admin: {
-      env: { ...env, KIT_ROUTE_ADMIN: "true" },
+      env: bindings,
       completeForm: () => {
         throw new Error("Dedicated RSVP endpoints do not use a page action");
       },
     },
   } satisfies HookDispatchDeps;
-  for (const fallback of [request("GET"), request("POST", "/"), request("POST", "/extra")]) {
+  for (const fallback of [
+    request("GET"),
+    request("POST", "/"),
+    request("POST", "/extra"),
+    new Request(`${loopback}${path.replace("seed", "%73eed")}`, { method: "POST" }),
+  ]) {
     expect(await (await dispatchHookRequest(context(fallback), deps)).text()).toBe("fallback");
     expect(honoFetch).toHaveBeenLastCalledWith(fallback);
   }
@@ -440,6 +453,7 @@ it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (a
   );
   expect(cross.status).toBe(403);
   expect(resolve).not.toHaveBeenCalled();
+  expect(sessionFor).not.toHaveBeenCalled();
 
   const guest = await dispatchHookRequest(context(request("POST")), deps);
   expect(guest.status).toBe(303);
@@ -447,8 +461,24 @@ it.each(["rsvp-pause", "rsvp-reopen"])("admits only the exact %s POST", async (a
     "/auth/recover?next=%2Fadmin%2Fevents%2Fseed-calendar-01",
   );
   expect(guest.headers.get("x-two-renderer")).toBe("kit");
+  expect(sessionFor).toHaveBeenCalledOnce();
+  expect(resolve).not.toHaveBeenCalled();
+
+  sessionFor.mockResolvedValue({
+    ...journey,
+    status: "authenticated",
+    session: {
+      userId: MODERATOR.userId,
+      username: MODERATOR.username,
+      avatar: null,
+      moderator: true,
+      member: true,
+    },
+  });
+  const overCap = request("POST", "", loopback, new URLSearchParams({ pad: "x".repeat(4093) }));
+  expect((await dispatchHookRequest(context(overCap), deps)).status).toBe(413);
   expect(resolve).toHaveBeenCalledOnce();
-  expect(sessionFor).not.toHaveBeenCalled();
+  expect(throttleStore).not.toHaveBeenCalled();
 });
 
 it.each([

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { fetchKitAdminForm } from "../src/admin/kit-form-fetch";
+import { fetchKitEventForm } from "../src/admin/event-form";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import { STAGING_APP_URL } from "../src/qa";
 import { type HookDispatchDeps, dispatchHookRequest } from "../src/route-ownership";
@@ -114,8 +114,8 @@ it.each([
       headers: { origin: loopback, accept: "text/html", "cf-ray": requestId },
       body,
     });
-  const retired = await fetchKitAdminForm(form(new URLSearchParams()), env, actor, requestId);
-  expect(retired.status).toBe(404);
+  const unrelated = await fetchKitEventForm(form(new URLSearchParams()), env, actor, requestId);
+  expect(unrelated.status).toBe(404);
 
   const completeForm = vi.fn(() => {
     throw new Error("Kit action completed");

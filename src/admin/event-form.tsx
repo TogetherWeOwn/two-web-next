@@ -8,6 +8,7 @@ import { writeUnavailable } from "./error-pages";
 import { submitEventCancel } from "./event-cancel";
 import { submitEventDuplicate } from "./event-duplicate";
 import { submitEventPublish } from "./event-publish";
+import { submitEventRsvp } from "./event-rsvp";
 import { submitEventUpdate } from "./event-update";
 import { parsedForm } from "./form";
 import {
@@ -15,8 +16,10 @@ import {
   ADMIN_EVENT_CREATE_FORM_PATH,
   ADMIN_EVENT_DUPLICATE_FORM_PATH,
   ADMIN_EVENT_PUBLISH_FORM_PATH,
+  ADMIN_EVENT_RSVP_REOPEN_FORM_PATH,
   ADMIN_EVENT_UPDATE_FORM_PATH,
   adminFormPath,
+  isKitAdminRsvpForm,
 } from "./kit-serving";
 import { EventFormPage } from "./pages";
 import type { QueuePreviewVars } from "./queue-preview";
@@ -76,7 +79,8 @@ export async function fetchKitEventForm(
       route !== ADMIN_EVENT_UPDATE_FORM_PATH &&
       route !== ADMIN_EVENT_PUBLISH_FORM_PATH &&
       route !== ADMIN_EVENT_CANCEL_FORM_PATH &&
-      route !== ADMIN_EVENT_DUPLICATE_FORM_PATH)
+      route !== ADMIN_EVENT_DUPLICATE_FORM_PATH &&
+      !isKitAdminRsvpForm(route))
   ) {
     return new Response(null, { status: 404 });
   }
@@ -98,6 +102,8 @@ export async function fetchKitEventForm(
     if (route === ADMIN_EVENT_PUBLISH_FORM_PATH) return await submitEventPublish(c, key);
     if (route === ADMIN_EVENT_CANCEL_FORM_PATH) return await submitEventCancel(c, key);
     if (route === ADMIN_EVENT_DUPLICATE_FORM_PATH) return await submitEventDuplicate(c, key);
+    if (isKitAdminRsvpForm(route))
+      return await submitEventRsvp(c, key, route === ADMIN_EVENT_RSVP_REOPEN_FORM_PATH);
     return await submitEventUpdate(c, key);
   } catch (error) {
     if (!(error instanceof Error)) throw error;

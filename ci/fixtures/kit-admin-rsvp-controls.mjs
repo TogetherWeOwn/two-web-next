@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { generateSignedCookie } from "hono/cookie";
 import postgres from "postgres";
 import { FIXTURE_SECRETS, SESSION_COOKIE } from "../parity/fixture.mjs";
+import { parseRenderedPage, renderedAttribute, renderedElements } from "../rendered-page.mjs";
 
 export async function prepareAdminRsvpFixture(worker, entry) {
+  const postgresEntry = fileURLToPath(import.meta.resolve("postgres"));
   await writeFile(
     entry,
     `import inner from ${JSON.stringify(worker)};
 import { withEnv } from "cloudflare:workers";
+import postgres from ${JSON.stringify(postgresEntry)};
 let attempts = 0;
 globalThis.fetch = async () => {
   attempts++;
@@ -22,7 +26,28 @@ export default {
       ...env,
       KIT_ROUTE_ADMIN: request.headers.get("x-fixture-admin") === "on" ? "true" : "false",
       DISCORD_BOT_TOKEN: "",
-      SYNC_EVENT_QUEUE: { async send(message, options) { sends.push({ message, options }); } },
+      SYNC_EVENT_QUEUE: {
+        async send(message, options) {
+          const receipt = { message, options, committed: null };
+          sends.push(receipt);
+          const sql = postgres(env.DATABASE_URL, { max: 1 });
+          try {
+            // A separate connection sees only committed event, audit and RSVP rows.
+            const [row] = await sql\`
+              select e.rsvp_open,
+                (select jsonb_agg(jsonb_build_object('causer_id', causer_id::text,
+                  'description', description, 'properties', properties) order by id)
+                  from activity_log where subject_type = 'Event' and subject_id = e.event_key) as audits,
+                array(select user_id::text from rsvps where event_id = e.id and status = 'going'
+                  order by created_at, id) as going
+              from events e where e.event_key = \${message.eventKey}
+            \`;
+            receipt.committed = row ?? null;
+          } finally {
+            await sql.end({ timeout: 1 });
+          }
+        },
+      },
     };
     request = new Request(request);
     request.headers.delete("x-fixture-admin");
@@ -62,8 +87,8 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
     return cookie.split(";", 1)[0];
   }
 
-  async function seed(status, ended = false) {
-    const key = randomBytes(13).toString("hex").toUpperCase();
+  async function seed(status, ended = false, keyPrefix = "") {
+    const key = keyPrefix + randomBytes(13).toString("hex").toUpperCase();
     keys.push(key);
     const year = ended ? "2001" : "2099";
     const [{ id }] = await sql`insert into events
@@ -126,15 +151,43 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
     return { text, headers: response.headers, sends };
   }
 
-  async function assertQueued(result, event) {
-    const [{ message, options }] = result.sends;
+  async function assertQueued(result, event, expectedCommit) {
+    const [{ message, options, committed }] = result.sends;
     assert.equal(message.eventKey, event.key);
     assert.equal(message.kind, "sync-event");
     assert.equal(message.requestId, result.headers.get("x-request-id"));
     assert.equal(options.delaySeconds, 10);
+    assert.deepEqual(committed, expectedCommit, "the queue sees committed RSVP state");
     assert.deepEqual((await snapshot(event)).jobs, [
       { job_id: message.jobId, kind: "sync-event", key: event.jobKey },
     ]);
+  }
+
+  async function settleJob(jobKey) {
+    await sql`delete from queue_jobs where key = ${jobKey}`;
+    await sql`delete from job_unique_locks where key = ${jobKey}`;
+  }
+
+  async function renderedFormAction(worker, pagePath, target, action) {
+    // Admin GETs can rotate the bearer. Use a separate session for the render.
+    const { text } = await send(worker, pagePath, 200, {
+      method: "GET",
+      headers: { cookie: await session(moderatorId, true) },
+    });
+    const page = parseRenderedPage(text);
+    const form = [...renderedElements(page, { tag: "form" })].find(
+      (element) => renderedAttribute(element, "action") === target,
+    );
+    assert.ok(form, `${worker.name} ${pagePath} renders ${target}`);
+    assert.equal(renderedAttribute(form, "method"), "post");
+    assert.ok(
+      [...renderedElements(form, { tag: "button" })].some(
+        (button) =>
+          renderedAttribute(button, "type") === "submit" &&
+          renderedAttribute(button, "data-testid") === action,
+      ),
+    );
+    return renderedAttribute(form, "action");
   }
 
   const audit = (before, after) => ({
@@ -151,7 +204,9 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
     const member = { cookie: memberCookie };
     const draft = await seed("draft");
     const ended = await seed("published", true);
-    const invalidBefore = [await snapshot(draft), await snapshot(ended)];
+    const malformed = await seed("published", false, "malformed-");
+    const invalidEvents = [draft, ended, malformed];
+    const invalidBefore = await Promise.all(invalidEvents.map(snapshot));
 
     for (const worker of [hono, off, on]) {
       const event = await seed("published");
@@ -169,6 +224,14 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
         const guest = await send(worker, target, 303, { body: new URLSearchParams() });
         assert.equal(guest.headers.get("location"), recovery);
         assert.equal(guest.headers.getSetCookie().length, 1);
+        assert.match(guest.headers.getSetCookie()[0], /^__Host-two_expired_write=/);
+        const expiredForm = await send(worker, target, 303, {
+          headers: { cookie: expiredCookie },
+          body: new URLSearchParams(),
+        });
+        assert.equal(expiredForm.headers.get("location"), recovery);
+        assert.equal(expiredForm.headers.getSetCookie().length, 1);
+        assert.match(expiredForm.headers.getSetCookie()[0], /^__Host-two_expired_write=/);
         const expired = await send(worker, target, 401, {
           headers: { ...json, cookie: expiredCookie },
         });
@@ -187,13 +250,14 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
         0,
         "admission and body-cap refusals spend no admin quota",
       );
-      const missing = await send(
-        worker,
-        `/admin/events/${"0".repeat(26)}/rsvp-reopen`,
-        404,
-        moderator,
-      );
+      const missing = await send(worker, `/admin/events/${"0".repeat(26)}/rsvp-reopen`, 404, {
+        headers: moderator.headers,
+        body: new URLSearchParams({ pad: "x".repeat(4092) }),
+      });
       assert.match(missing.text, /Event not found/);
+      const badKey = await send(worker, `${malformed.path}/rsvp-pause`, 404, moderator);
+      assert.match(badKey.text, /Event not found/);
+      assert.equal(await adminHits(worker), 2, "at-cap and malformed-key requests reach throttle");
       for (const invalid of [draft, ended]) {
         for (const action of ["rsvp-pause", "rsvp-reopen"]) {
           const result = await send(worker, `${invalid.path}/${action}`, 422, moderator);
@@ -205,22 +269,27 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
           assert.ok(result.text.includes('href="/admin/events"'));
         }
       }
-      assert.deepEqual([await snapshot(draft), await snapshot(ended)], invalidBefore);
+      assert.deepEqual(await Promise.all(invalidEvents.map(snapshot)), invalidBefore);
       assert.deepEqual(await snapshot(event), before);
 
       const beforePause = await adminHits(worker);
-      const paused = await send(worker, pause, 303, moderator, 1);
+      const pauseForm = await renderedFormAction(worker, path, pause, "rsvp-pause");
+      const paused = await send(worker, pauseForm, 303, moderator, 1);
       assert.equal(await adminHits(worker), beforePause + 1, "pause charges the admin bucket");
       assert.equal(paused.headers.get("location"), path);
       assert.equal(paused.headers.getSetCookie().length, 0);
-      await assertQueued(paused, event);
+      await assertQueued(paused, event, {
+        rsvp_open: false,
+        audits: [audit(true, false)],
+        going: [holderId],
+      });
       const pausedState = await snapshot(event);
       assert.equal(pausedState.event.rsvp_open, false);
       assert.equal(pausedState.event.status, "published");
       assert.notEqual(pausedState.event.updated_at, before.event.updated_at);
       assert.deepEqual(pausedState.answers, before.answers);
       assert.deepEqual(pausedState.audits, [audit(true, false)]);
-      await send(worker, pause, 303, moderator);
+      await send(worker, pause, 303, { headers: { ...json, cookie: modCookie } });
       assert.deepEqual(await snapshot(event), pausedState, "pause replay is a no-op");
 
       const rsvp = `/events/${key}/rsvp`;
@@ -236,9 +305,20 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
       assert.deepEqual(withdrawn.audits, pausedState.audits);
       assert.deepEqual(withdrawn.jobs, pausedState.jobs, "pending sync coalesces the withdrawal");
       // Simulate settlement of this fixture's queued job without running the consumer.
-      await sql`delete from queue_jobs where key = ${jobKey}`;
-      await sql`delete from job_unique_locks where key = ${jobKey}`;
+      await settleJob(jobKey);
+      await send(worker, pause, 303, moderator);
+      assert.deepEqual(
+        await snapshot(event),
+        { ...withdrawn, jobs: [] },
+        "pause replay queues nothing",
+      );
 
+      const reopenForm = await renderedFormAction(
+        worker,
+        "/admin/events?q=Synthetic+RSVP+controls&status=published&rsvp_open=0",
+        reopen,
+        "rsvp-reopen",
+      );
       const beforeReopen = await adminHits(worker);
       const opened = await send(
         worker,
@@ -250,7 +330,11 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
       assert.equal(await adminHits(worker), beforeReopen + 1, "reopen charges the admin bucket");
       assert.equal(opened.headers.get("location"), path);
       assert.equal(opened.headers.getSetCookie().length, 0);
-      await assertQueued(opened, event);
+      await assertQueued(opened, event, {
+        rsvp_open: true,
+        audits: [audit(true, false), audit(false, true)],
+        going: [headId],
+      });
       const reopened = await snapshot(event);
       assert.equal(reopened.event.rsvp_open, true);
       assert.equal(reopened.event.status, "published");
@@ -264,8 +348,13 @@ export async function assertKitAdminRsvpControls({ hono, off, on, databaseUrl })
         },
         before.answers[2],
       ]);
-      await send(worker, reopen, 303, moderator);
-      assert.deepEqual(await snapshot(event), reopened, "reopen replay is a no-op");
+      await settleJob(jobKey);
+      await send(worker, reopenForm, 303, moderator);
+      assert.deepEqual(
+        await snapshot(event),
+        { ...reopened, jobs: [] },
+        "reopen replay is a no-op",
+      );
     }
   } finally {
     try {

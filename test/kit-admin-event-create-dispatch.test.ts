@@ -9,7 +9,7 @@
 // the real declaration instead of a copy.
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
-import { fetchKitAdminForm } from "../src/admin/kit-form-fetch";
+import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { KitLocals } from "../src/kit-session";
 import { STAGING_APP_URL } from "../src/qa";
@@ -251,13 +251,13 @@ describe("Kit admin event submissions", () => {
         headers: { origin: loopback, accept: "text/html", "cf-ray": requestId },
         body,
       });
-    const retired = await fetchKitAdminForm(
+    const unrelated = await fetchKitFeaturedAction(
       form(new URLSearchParams()),
       env,
       { id: MOD_ID, username: "mod" },
       requestId,
     );
-    expect(retired.status).toBe(404);
+    expect(unrelated.status).toBe(404);
 
     const completeForm = vi.fn(() => {
       throw new Error("Kit action completed");

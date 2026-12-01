@@ -286,9 +286,16 @@ action cap before the shared throttle. Success commits the copy and audit
 together and returns 303 to the new draft, with zero write-back. A validation
 refusal returns 422 with field errors and a save form for the source event.
 
-The `POST /admin/events/:key/rsvp-pause` and `POST /admin/events/:key/rsvp-reopen`
-endpoints use the shared Hono moderator guard and transition controller. With
-Admin ownership off, the Hono app serves both POSTs directly.
+The event editor and events list submit native forms to
+`POST /admin/events/:key/rsvp-pause` and `POST /admin/events/:key/rsvp-reopen`.
+Kit admits those forms and direct POSTs through the same Admin and Ember origin
+rules as the other event forms and calls the shared RSVP transition controller
+from its dedicated endpoints. Hono calls it on fallback. Both owners apply the
+4 KiB action cap before the admin-write throttle and redirect to the editor
+with 303 on success. A refused transition returns 422 with links to the editor
+and events list. The store commits a changed RSVP flag, audit and any FIFO
+promotion together before queue handoff. Replaying a transition on an eligible
+event returns the same redirect with no additional audit or queue job.
 
 #### Legacy featured-content bookmarks
 
@@ -635,6 +642,12 @@ For `POST /admin/events/:key/duplicate`, the installed fixture submits the
 rendered editor form and direct JSON POSTs across all three owners. It checks
 admission, the action cap and throttle spend, the source editor's field error,
 and one new draft and audit per accepted request with zero outbound dispatch.
+
+The [RSVP controls fixture](../ci/fixtures/kit-admin-rsvp-controls.mjs) submits
+rendered editor and list forms and direct JSON POSTs across the same three
+owners. It checks expired-session recovery, the exact action cap, transition
+refusals and replay after job settlement. At queue handoff a separate database
+connection verifies the committed event flag, audit and FIFO promotion.
 
 The installed Worker checks the `/admin/events/:key/edit` bookmark with
 `KIT_ROUTE_ADMIN` on and off and against direct Hono. It verifies moderator
