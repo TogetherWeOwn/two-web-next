@@ -106,22 +106,21 @@ test.describe("CX journey timers", () => {
         expect(new URL(page.url()).pathname).toBe("/profile");
         if (run > 0) samples.push(elapsed);
       } finally {
-        // Revoke the session even when an assertion above failed. The mobile
-        // header keeps Sign out in the closed menu, so submit its form.
-        // Loopback only: never follow a redirect off the fixture.
-        const authStatus = () => context.request.get("/auth/status", { maxRedirects: 0 });
-        const status = await authStatus().catch(() => null);
-        if (status?.status() === 200 && (await status.json()).authenticated === true) {
-          await page
-            .locator('form[action="/logout"]')
-            .first()
-            .evaluate((f: HTMLFormElement) => f.submit());
-          await page.waitForURL(`${KIT_ORIGIN}/`);
-          const after = await authStatus();
-          expect(after.status()).toBe(200);
-          expect(await after.json()).toEqual({ authenticated: false });
+        // Revoke any session even when the page failed: POST /logout directly
+        // (same-origin, never following a redirect), then close in all cases.
+        try {
+          if ((await context.cookies()).some((c) => c.name === "__Host-two_session")) {
+            const logout = await context.request.post("/logout", {
+              headers: { origin: KIT_ORIGIN },
+              maxRedirects: 0,
+            });
+            expect(logout.status()).toBe(303);
+            const after = await context.request.get("/auth/status", { maxRedirects: 0 });
+            expect(await after.json()).toEqual({ authenticated: false });
+          }
+        } finally {
+          await context.close();
         }
-        await context.close();
       }
     }
     record("sign-in", "Discord sign-in → profile", samples, budget.signInToProfileP75Ms);
@@ -132,7 +131,8 @@ test.describe("CX journey timers", () => {
     try {
       const page = await context.newPage();
       const failed: string[] = [];
-      const pending: Array<Promise<{ type: string; path: string; raw: number; wire: number }>> = [];
+      const pending: Array<Promise<{ type: string; path: string; raw: number; brotli: number }>> =
+        [];
       page.on("requestfailed", (request) => failed.push(request.url()));
       page.on("response", (response) => {
         const url = new URL(response.url());
@@ -146,11 +146,11 @@ test.describe("CX journey timers", () => {
           response.body().then((body) => {
             // Fonts and raster images ship already compressed; text ships brotli at the edge.
             const compressible = !["font", "image"].includes(type) || url.pathname.endsWith(".svg");
-            const wire = compressible
+            const brotli = compressible
               ? brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } })
                   .length
               : body.length;
-            return { type, path: url.pathname, raw: body.length, wire };
+            return { type, path: url.pathname, raw: body.length, brotli };
           }),
         );
       });
@@ -164,25 +164,27 @@ test.describe("CX journey timers", () => {
       expect([...types], "document, CSS and fonts weighed").toEqual(
         expect.arrayContaining(["document", "stylesheet", "font"]),
       );
-      const sum = (rows: typeof resources) => rows.reduce((total, row) => total + row.wire, 0);
+      const sum = (rows: typeof resources) => rows.reduce((total, row) => total + row.brotli, 0);
       const critical = resources.filter((row) => ["document", "stylesheet"].includes(row.type));
       const weight = {
         page: "/",
-        totalWireBytes: sum(resources),
-        criticalWireBytes: sum(critical),
-        fontWireBytes: sum(resources.filter((row) => row.type === "font")),
+        totalBrotliEstimateBytes: sum(resources),
+        criticalBrotliEstimateBytes: sum(critical),
+        fontBytes: sum(resources.filter((row) => row.type === "font")),
         requests: resources.length,
-        resources: resources.sort((a, b) => b.wire - a.wire),
+        resources: resources.sort((a, b) => b.brotli - a.brotli),
       };
       publish("home-weight", weight, [
-        `**First visit to /**: ${weight.totalWireBytes} wire bytes (budget ${budget.homeFirstVisitWireBytes}), critical ${weight.criticalWireBytes} (budget ${budget.homeCriticalWireBytes}), fonts ${weight.fontWireBytes}, ${weight.requests} requests`,
+        `**First visit to /**: ${weight.totalBrotliEstimateBytes} estimated brotli bytes (budget ${budget.homeFirstVisitBrotliEstimateBytes}), critical ${weight.criticalBrotliEstimateBytes} (budget ${budget.homeCriticalBrotliEstimateBytes}), fonts ${weight.fontBytes}, ${weight.requests} requests`,
       ]);
-      expect(weight.totalWireBytes, "first-visit wire bytes for /").toBeLessThanOrEqual(
-        budget.homeFirstVisitWireBytes,
-      );
-      expect(weight.criticalWireBytes, "critical wire bytes for /").toBeLessThanOrEqual(
-        budget.homeCriticalWireBytes,
-      );
+      expect(
+        weight.totalBrotliEstimateBytes,
+        "first-visit estimated brotli bytes for /",
+      ).toBeLessThanOrEqual(budget.homeFirstVisitBrotliEstimateBytes);
+      expect(
+        weight.criticalBrotliEstimateBytes,
+        "critical estimated brotli bytes for /",
+      ).toBeLessThanOrEqual(budget.homeCriticalBrotliEstimateBytes);
     } finally {
       await context.close();
     }

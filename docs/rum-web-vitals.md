@@ -32,13 +32,13 @@ member path reaches the beacon as its page or referrer.
    the path only, so cacheable responses never vary by cookie. CSP skips the
    path check after a redirect, so check the injected tag's `integrity` at
    rollout.
-2. **Edge (per request).** Configuration Rules win over Web Analytics rules. The `disable_rum`
-   rule matches every request where any of these holds: the host is not
-   `togetherweown.com`; `http.cookie` contains `__Host-two_session=`;
-   `lower(http.request.uri.path)` starts with a private prefix; or
-   `lower(http.referer)` contains one. The staging rule and the production
-   Zaraz-off rule stay unchanged. The exact expression applied is recorded on
-   the release PR.
+2. **Edge (per request).** Configuration Rules win over Web Analytics rules.
+   The `disable_rum` rule matches when the host is not `togetherweown.com`,
+   `http.cookie` contains `__Host-two_session=`, or a private prefix is
+   contained in `lower(url_decode(http.request.uri.path))` or
+   `lower(url_decode(http.referer))`, so encoded aliases match too. The staging
+   and Zaraz-off rules stay unchanged; the applied expression and a check with
+   canonical and encoded private referrers are recorded on the release PR.
 
 The CSP reaches production before RUM is turned back on; otherwise the blocked
 beacon floods `/csp-reports`. **Verify:** guest `/` and event HTML carry one
