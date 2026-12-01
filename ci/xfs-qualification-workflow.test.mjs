@@ -135,13 +135,28 @@ test("the scope job selects the mount and socket proofs from the event's diff an
     ["ci/kit-live-socket.mjs", live, "-"],
     ["src/session-cookie.ts", live, "-"],
     ["ci/fixtures/kit-live-frames.json", live, "-"],
+    // A surviving .js fallback must not hide the deleted .ts it shadowed.
+    ["src/session-cookie.ts", live, "shadow"],
+    // A directory where a module was must not abort the walk.
+    ["src/session-cookie.ts", live, "dir"],
     ["web/scripts/kit-lock.mjs", every],
     [script, every],
     [".github/workflows/xfs-qualification.yml", every],
   ]) {
     git("checkout", "-q", "--detach", base);
-    if (target === "-") {
+    let eventBase = main;
+    if (target === "shadow") {
+      writeFileSync(join(repo, file.replace(/\.ts$/, ".js")), "export {};\n");
+      git("add", "-A");
+      git("commit", "-qm", "fallback");
+      eventBase = git("rev-parse", "HEAD");
+    }
+    if (target === "-" || target === "shadow") {
       git("rm", "-q", file);
+    } else if (target === "dir") {
+      git("rm", "-q", file);
+      mkdirSync(join(repo, file));
+      writeFileSync(join(repo, file, "index.ts"), "export {};\n");
     } else if (target) {
       git("mv", file, target);
     } else {
@@ -153,10 +168,10 @@ test("the scope job selects the mount and socket proofs from the event's diff an
     const head = git("rev-parse", "HEAD");
     const label = JSON.stringify([file, target]);
     // The event's base is the newer main; base...head is still the PR's own diff.
-    assert.equal(scope(main, head), expected, label);
+    assert.equal(scope(eventBase, head), expected, label);
     assert.equal(scope("0".repeat(40), head), every, `${label} with an unknown base`);
     assert.equal(
-      scope(main, head, `${failingNode}:${process.env.PATH}`),
+      scope(eventBase, head, `${failingNode}:${process.env.PATH}`),
       every,
       `${label} failing`,
     );

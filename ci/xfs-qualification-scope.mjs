@@ -37,32 +37,34 @@ const LIVE_ENTRIES = [
 const IMPORT = /(?:\bfrom|\bimport|\bnew URL)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g;
 const EXTENSIONS = ["", ".ts", ".tsx", ".mjs", ".js", "/index.ts"];
 
-// A missing target still counts as an input: deleting a file the socket
-// proof loads must select the proof.
-function importTargets(from, specifier) {
-  const target = normalize(join(dirname(from), specifier));
-  const candidates = EXTENSIONS.map((extension) => target + extension);
-  const found = candidates.find((candidate) => {
-    const path = join(root, candidate);
-    return existsSync(path) && statSync(path).isFile();
-  });
-  return found ? [found] : candidates;
-}
+const isFile = (file) => {
+  const path = join(root, file);
+  return existsSync(path) && statSync(path).isFile();
+};
 
+// Every resolution candidate counts as an input, found or not: deleting a
+// file the socket proof loads, or one that shadows a fallback, selects the
+// proof. The walk follows the candidate that resolves on this tree.
 function importClosure(entries) {
-  const seen = new Set();
+  const inputs = new Set();
+  const visited = new Set();
   const pending = [...entries];
+  for (const entry of entries) inputs.add(entry);
   while (pending.length) {
     const file = pending.pop();
-    if (seen.has(file) || relative(".", file).startsWith("..")) continue;
-    seen.add(file);
-    const path = join(root, file);
-    if (!/\.(ts|tsx|mjs|js)$/.test(file) || !existsSync(path)) continue;
-    for (const [, specifier] of readFileSync(path, "utf8").matchAll(IMPORT)) {
-      pending.push(...importTargets(file, specifier));
+    if (visited.has(file)) continue;
+    visited.add(file);
+    if (!/\.(ts|tsx|mjs|js)$/.test(file) || !isFile(file)) continue;
+    for (const [, specifier] of readFileSync(join(root, file), "utf8").matchAll(IMPORT)) {
+      const target = normalize(join(dirname(file), specifier));
+      if (relative(".", target).startsWith("..")) continue;
+      const candidates = EXTENSIONS.map((extension) => target + extension);
+      for (const candidate of candidates) inputs.add(candidate);
+      const resolved = candidates.find(isFile);
+      if (resolved) pending.push(resolved);
     }
   }
-  return seen;
+  return inputs;
 }
 
 function selectProofs(changed) {
