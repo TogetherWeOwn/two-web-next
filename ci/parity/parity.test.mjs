@@ -172,7 +172,11 @@ test("generated /_app reads keep the built bytes and the production header polic
   const chunk = "/_app/immutable/chunks/a.js";
   const version = "/_app/version.json";
   const read = (headers, rawSha256) => ({ response: { headers, rawSha256 } });
-  const vectors = (headers, raw) => ({ GET: read(headers, raw), HEAD: read(headers) });
+  const vectors = (headers, raw) => ({
+    GET: read(headers, raw),
+    HEAD: read(headers),
+    "GET if-none-match:exact": read(headers),
+  });
   const { immutable, mutable } = GENERATED_ASSET_HEADERS;
   const kit = new Map([
     [`static/${slug(chunk)}`, vectors(immutable, "c")],
@@ -188,14 +192,20 @@ test("generated /_app reads keep the built bytes and the production header polic
   const noRobots = { ...immutable, "x-robots-tag": undefined };
   const shortCache = { ...immutable, "cache-control": "public, max-age=0, must-revalidate" };
   const drift = new Map([
-    [`static/${slug(chunk)}`, { GET: read(noRobots, "c"), HEAD: read(shortCache) }],
+    [
+      `static/${slug(chunk)}`,
+      { GET: read(noRobots, "c"), HEAD: read(shortCache), "GET if-none-match:exact": read({}) },
+    ],
     [`static/${slug(version)}`, {}],
   ]);
   assert.deepEqual(fields(drift), [
     "GET headers.x-robots-tag",
     "HEAD headers.cache-control",
+    "GET if-none-match:exact headers.cache-control",
+    "GET if-none-match:exact headers.x-robots-tag",
     "GET missing",
     "HEAD missing",
+    "GET if-none-match:exact missing",
   ]);
 });
 

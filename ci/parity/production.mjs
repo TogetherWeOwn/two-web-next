@@ -239,7 +239,7 @@ export function compareGeneratedAssetReads(kit, paths, digests) {
     const expected = path.startsWith("/_app/immutable/")
       ? GENERATED_ASSET_HEADERS.immutable
       : GENERATED_ASSET_HEADERS.mutable;
-    for (const id of ["GET", "HEAD"]) {
+    for (const id of ["GET", "HEAD", "GET if-none-match:exact"]) {
       const key = `${file}#${id}`;
       const response = kit.get(file)?.[id]?.response;
       if (!response) {

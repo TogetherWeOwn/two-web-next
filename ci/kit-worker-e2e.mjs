@@ -858,16 +858,17 @@ export default {
         fetch(`${origin}${path}`, init),
       ]);
       const label = `${method} ${path} ${validator ?? "unconditional"}`;
+      // Every response (200, 304, 405) keeps production's cache and robots policy.
+      const cache = path === immutable ? "public, immutable, max-age=31536000" : "no-cache";
+      assert.equal(built.headers.get("cache-control"), cache, `${label}: cache`);
+      const robots = built.headers.get("x-robots-tag");
+      assert.equal(robots, "noindex, noindex, nofollow", `${label}: robots`);
       if (["GET", "HEAD"].includes(method)) {
         assert.equal(built.status, validator === etag ? 304 : 200, `${label}: asset status`);
       } else {
-        // The edge refuses other methods on an existing file. The 405 carries
-        // the file's _headers cache policy; caches never reuse it for a GET.
+        // The edge refuses other methods on an existing file; caches never
+        // reuse that 405 for a GET.
         assert.equal(built.status, 405, `${label}: edge refusal`);
-        const cache = path === immutable ? "public, immutable, max-age=31536000" : "no-cache";
-        assert.equal(built.headers.get("cache-control"), cache, `${label}: refusal cache`);
-        const robots = built.headers.get("x-robots-tag");
-        assert.equal(robots, "noindex, noindex, nofollow", `${label}: refusal robots`);
         assert.equal((await built.arrayBuffer()).byteLength, 0, `${label}: empty refusal`);
       }
       assertAssetHeaders(direct.headers, built.headers, label);

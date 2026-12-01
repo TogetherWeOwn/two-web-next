@@ -284,9 +284,10 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
 The staging target is the reviewed Kit config
 [`web/wrangler.staging.jsonc`](../web/wrangler.staging.jsonc): Worker
 `two-web-next`, custom domain `next.togetherweown.com`, Hyperdrive bindings
-`DB` and `BOT_DB`, Tail consumer and worker-first assets. It is distinct from
-the Kit preview config [`web/wrangler.jsonc`](../web/wrangler.jsonc), which is
-never the staging deploy target. The root [wrangler.jsonc](../wrangler.jsonc)
+`DB` and `BOT_DB`, Tail consumer and edge-served assets (`run_worker_first:
+false`). It is distinct from the Worker-first Kit preview config
+[`web/wrangler.jsonc`](../web/wrangler.jsonc), which is never the staging
+deploy target. The root [wrangler.jsonc](../wrangler.jsonc)
 remains the Hono config and the production config (never the staging target).
 `two-web-next-staging`
 is a Hyperdrive resource description, **not** a Worker name or a Wrangler
