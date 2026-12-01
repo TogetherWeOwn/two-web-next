@@ -1,8 +1,7 @@
 # Real-user Web Vitals (production)
 
-Cloudflare Web Analytics measures real visitors: the edge injects its
-cookieless beacon into eligible HTML responses, and the beacon reports to
-same-origin `/cdn-cgi/rum`. `.github/workflows/rum-web-vitals.yml`
+Cloudflare Web Analytics already measures real visitors (the edge injects the
+`/cdn-cgi/rum` beacon into every HTML response). `.github/workflows/rum-web-vitals.yml`
 reads the last 24 hours nightly (04:23 UTC) through the Cloudflare GraphQL
 Analytics API and fails when a 75th percentile exceeds its budget in
 `ci/rum-budget.json`:
@@ -12,48 +11,6 @@ Analytics API and fails when a 75th percentile exceeds its budget in
 | Largest Contentful Paint | 2500 ms |
 | Cumulative Layout Shift | 0.1 |
 | Interaction to Next Paint | 200 ms |
-
-The ceiling targets are LCP 1,000 ms, CLS 0.02 and INP 100 ms. Lower a budget
-toward them once at least 7 nightly runs have at least 50 samples each.
-
-## Beacon boundary
-
-Privacy policy v11 ("Cookies and tracking") covers this beacon. Only the
-Cloudflare Web Analytics beacon runs: Zaraz stays off, no other tag, no custom
-data, speed data only, no first-party beacon. The edge decides where it runs.
-The origin CSP cannot gate it, because Cloudflare tags the injected script with
-a nonce it adds to the response CSP (observed 2026-11-04 below).
-
-The zone Configuration Rule "Temporary production RUM privacy containment" sets
-`disable_rum` for every request except a GET of an exact public page with no
-query string, carrying no app cookie (`__Host-two_*`), and either unreferred,
-referred from another site, or referred from another such page. A same-origin
-navigation that withholds its `Referer` is excluded; a request with neither
-`Referer` nor `Sec-Fetch-Site` counts as a direct visit. Configuration
-Rules win over Web Analytics rules. The staging and Zaraz-off rules stay
-unchanged.
-
-```text
-http.host ne "togetherweown.com" or http.request.method ne "GET"
-or http.cookie contains "__Host-two_" or http.request.uri.query ne ""
-or not (raw.http.request.uri.path in {"/" "/about" "/faq" "/rules" "/join"})
-or (http.referer eq "" and any(http.request.headers["sec-fetch-site"][*] eq "same-origin"))
-or ((lower(http.referer) contains "togetherweown.com" or lower(http.referer) contains "two.gg")
-  and not (http.referer in {"https://togetherweown.com/" "https://togetherweown.com/about"
-  "https://togetherweown.com/faq" "https://togetherweown.com/rules" "https://togetherweown.com/join"}))
-```
-
-`/events` and event pages stay off: the calendar writes search text into the
-URL and Discord event IDs into the DOM. **Activation hold:** the beacon reports
-with `sendBeacon`, which sends cookies, so a guest page left open while the
-visitor signs in elsewhere reports with the new session cookie to Cloudflare's
-`/cdn-cgi/rum`. Cloudflare already receives that cookie on every request, but
-RUM stays off until Privacy & Legal rules on this residual. **Verify** with a
-browser User-Agent and `Accept: text/html` (default curl gets no beacon): `/`
-carries one beacon tag with `integrity`; `/privacy`, `/events`, `/?q=x`,
-requests with any `__Host-two_` cookie and requests referred from `/members/x`
-carry none. **Rollback:** set the expression back to
-`(http.host eq "togetherweown.com")` (its value since 2026-11-04).
 
 ## Two independent verdicts
 

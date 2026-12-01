@@ -101,8 +101,8 @@ test.describe("CX journey timers", () => {
       try {
         const started = performance.now();
         // The Sign in link a guest follows to reach their profile.
-        await page.goto("/auth/discord?next=%2Fprofile", { waitUntil: "commit" });
-        // Bounded, so cleanup below always has time to revoke the session.
+        await page.goto("/auth/discord?next=%2Fprofile", { waitUntil: "commit", timeout: 15_000 });
+        // Bounded (with the navigation above), so cleanup always has time to revoke the session.
         await page
           .getByRole("heading", { level: 1, name: MEMBER_NAME, exact: true })
           .waitFor({ timeout: 15_000 });
