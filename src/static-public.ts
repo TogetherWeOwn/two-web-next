@@ -1,4 +1,3 @@
-import { Context } from "hono";
 import {
   llmsTxt,
   mdAbout,
@@ -9,29 +8,57 @@ import {
   STATIC_MD_CACHE,
 } from "./ai-friendly/md";
 import { markdownOk } from "./ai-friendly/response";
+import { AlertRateLimit, alertRequestError } from "./alerts";
+import { discordRedirectLocationFor } from "./auth/discord-redirect";
 import type { Env } from "./env";
-import { internalErrorHandler } from "./errors";
+import { unhandledEndpointError } from "./error-responses";
 import { safeRequestId } from "./http/request-log";
-import { inviteDestination } from "./invite";
+import { InviteConfigError, inviteDestination, isInviteConfigUsable } from "./invite";
 import { rulesLastUpdated } from "./rules-last-updated";
-import { vanityRedirects } from "./static-leaves";
 
-type Ctx = Context<{ Bindings: Env }>;
-
-export async function mdOk(c: Ctx, body: string, cache: string): Promise<Response> {
-  const response = await markdownOk(c.req.raw, c.env.APP_URL, body, cache);
-  return c.newResponse(response.body, response);
+function staticMarkdownOk(request: Request, env: Env, body: string): Promise<Response> {
+  return markdownOk(request, env.APP_URL, body, STATIC_MD_CACHE);
 }
 
 export const staticMarkdown = {
-  "/llms.txt": (c: Ctx) => mdOk(c, llmsTxt(c.env.APP_URL), STATIC_MD_CACHE),
-  "/about.md": (c: Ctx) => mdOk(c, mdAbout(c.env.APP_URL), STATIC_MD_CACHE),
-  "/faq.md": (c: Ctx) => mdOk(c, mdFaq(c.env.APP_URL), STATIC_MD_CACHE),
-  "/rules.md": (c: Ctx) =>
-    mdOk(c, mdRules(c.env.APP_URL, rulesLastUpdated(c.env.RULES_LAST_UPDATED)), STATIC_MD_CACHE),
-  "/privacy.md": (c: Ctx) => mdOk(c, mdPrivacy(c.env.APP_URL), STATIC_MD_CACHE),
-  "/join.md": (c: Ctx) =>
-    mdOk(c, mdJoin(c.env.APP_URL, inviteDestination(c.env.DISCORD_INVITE_URL)), STATIC_MD_CACHE),
+  "/llms.txt": (request: Request, env: Env) => staticMarkdownOk(request, env, llmsTxt(env.APP_URL)),
+  "/about.md": (request: Request, env: Env) => staticMarkdownOk(request, env, mdAbout(env.APP_URL)),
+  "/faq.md": (request: Request, env: Env) => staticMarkdownOk(request, env, mdFaq(env.APP_URL)),
+  "/rules.md": (request: Request, env: Env) =>
+    staticMarkdownOk(request, env, mdRules(env.APP_URL, rulesLastUpdated(env.RULES_LAST_UPDATED))),
+  "/privacy.md": (request: Request, env: Env) =>
+    staticMarkdownOk(request, env, mdPrivacy(env.APP_URL)),
+  "/join.md": (request: Request, env: Env) =>
+    staticMarkdownOk(request, env, mdJoin(env.APP_URL, inviteDestination(env.DISCORD_INVITE_URL))),
+};
+
+function privateRedirect(location: string): Response {
+  return new Response(null, {
+    status: 302,
+    headers: { location, "cache-control": "no-store, private" },
+  });
+}
+
+// A broken invite has its own mute window so its alerts cannot compete
+// with unrelated request errors. The dynamic clock also supports time control.
+const inviteAlerts = new AlertRateLimit(undefined, () => Date.now());
+
+export const vanityRedirects = {
+  "/discord": (request: Request, env: Env, requestId?: string) => {
+    const configured = env.DISCORD_INVITE_URL;
+    const destination = inviteDestination(configured);
+    if (!isInviteConfigUsable(configured)) {
+      alertRequestError(
+        new InviteConfigError(),
+        { method: request.method, route: "/discord", requestId },
+        { limiter: inviteAlerts },
+      );
+    }
+    return privateRedirect(destination);
+  },
+  // Only the OAuth entry point starts a sign-in journey and issues cookies.
+  "/login": (request: Request) => privateRedirect(discordRedirectLocationFor(request)),
+  "/community": () => privateRedirect("/"),
 };
 
 const handlers = new Map(Object.entries({ ...staticMarkdown, ...vanityRedirects }));
@@ -40,8 +67,7 @@ export const KIT_STATIC_TEXT_ROUTES = [...handlers.keys()].map(
   (path) => ({ method: "GET", path, enabled: true, reads: "public" }) as const,
 );
 
-// The public endpoint selector owns ingress. Use the same response context
-// as the Hono registrations, including query parsing and redirect serialization.
+// The public endpoint selector owns ingress and the global response headers.
 export async function fetchKitStaticText(
   request: Request,
   env: Env,
@@ -51,15 +77,13 @@ export async function fetchKitStaticText(
   const { pathname } = new URL(request.url);
   const handler = handlers.get(pathname);
   if (!handler) return null;
-  const c = new Context<{ Bindings: Env }>(request, { env, path: pathname });
   const id = safeRequestId(requestId);
-  if (id !== undefined) c.set("requestId", id);
   let response: Response;
   try {
-    response = await handler(c);
+    response = await handler(request, env, id);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    response = await internalErrorHandler(error, c, pathname);
+    response = await unhandledEndpointError(error, request, pathname, env.DISCORD_INVITE_URL, id);
   }
   return request.method === "HEAD" ? new Response(null, response) : response;
 }

@@ -385,6 +385,7 @@ Clearing it returns the next uncached request to Hono. Encoded aliases,
 trailing slashes, Kit data URLs, other methods, and event Markdown stay
 with their existing owner.
 
+Kit and Hono call the same Request/Response handlers for these nine routes.
 The shared Markdown responses retain their byte-derived validators, staging
 noindex policy, and one-hour public cache. Vanity redirects stay private and
 uncacheable, with the existing invite fallback and safe login destination.

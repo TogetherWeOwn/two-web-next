@@ -1178,7 +1178,7 @@ cookies, secrets, the configured invite value, or member data.
 | `invite.config.shed` | Invite-leg log-budget drops were shed: at most one line per 3-second window per isolate. | Warn only: every request still serves the fallback. | Same config read as the row above; a shed with flat warns means the burst spent the budget. | `dropped` (positive integer count, never request content) |
 
 A broken invite config also fires one `error.alert` per five minutes from
-`GET /discord` (`src/static-leaves.tsx`, fingerprint
+`GET /discord` (`src/static-public.ts`, fingerprint
 `InviteConfigError@/discord`, via a dedicated `AlertRateLimit`), so a bad
 deploy pages instead of flooding: see
 [`error.alert`](runbook-alerts.md#source-lines). The warn above stays
