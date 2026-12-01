@@ -1,7 +1,6 @@
 import { Context } from "hono";
 import {
   llmsTxt,
-  MARKDOWN_MIME,
   mdAbout,
   mdFaq,
   mdJoin,
@@ -9,10 +8,9 @@ import {
   mdRules,
   STATIC_MD_CACHE,
 } from "./ai-friendly/md";
+import { markdownOk } from "./ai-friendly/response";
 import type { Env } from "./env";
 import { internalErrorHandler } from "./errors";
-import { stagingRobots } from "./headers";
-import { etagFor, matchesIfNoneMatch } from "./http/conditional";
 import { safeRequestId } from "./http/request-log";
 import { inviteDestination } from "./invite";
 import { rulesLastUpdated } from "./rules-last-updated";
@@ -20,21 +18,9 @@ import { vanityRedirects } from "./static-leaves";
 
 type Ctx = Context<{ Bindings: Env }>;
 
-// Strong byte validator shared by static and event Markdown. A 304 retains
-// the cache policy, robots tag and validator, and carries no body or media type.
-export async function mdOk(
-  c: Ctx,
-  body: string,
-  cache: string,
-  robots?: string,
-): Promise<Response> {
-  const tag = robots ?? stagingRobots(c);
-  if (tag) c.header("x-robots-tag", tag);
-  c.header("cache-control", cache);
-  const etag = await etagFor(body, "SHA-1");
-  c.header("etag", etag);
-  if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) return c.body(null, 304);
-  return c.body(body, 200, { "content-type": MARKDOWN_MIME });
+export async function mdOk(c: Ctx, body: string, cache: string): Promise<Response> {
+  const response = await markdownOk(c.req.raw, c.env.APP_URL, body, cache);
+  return c.newResponse(response.body, response);
 }
 
 export const staticMarkdown = {
