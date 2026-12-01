@@ -21,7 +21,7 @@ import {
   assertKitQueuePreviewServing,
   assertMixedAdminAuthRollback,
   prepareAdminFixture,
-  prepareAdminPublishFixture,
+  prepareAdminLifecycleFixture,
 } from "./fixtures/kit-admin-serving.mjs";
 import {
   assertKitAdminRsvpControls,
@@ -960,14 +960,14 @@ export default {
   const honoWithSession = await startAdminProbe(
     "hono-session",
     args.length
-      ? await prepareAdminPublishFixture(honoEntry, join(scratch, "hono-publish.mjs"))
+      ? await prepareAdminLifecycleFixture(honoEntry, join(scratch, "hono-lifecycle.mjs"))
       : honoEntry,
     join(repo, "public"),
   );
   const kitWithSession = await startAdminProbe(
     "kit-session",
     args.length
-      ? await prepareAdminPublishFixture(worker, join(scratch, "kit-off-publish.mjs"))
+      ? await prepareAdminLifecycleFixture(worker, join(scratch, "kit-off-lifecycle.mjs"))
       : worker,
     assets,
   );
@@ -1045,8 +1045,11 @@ export default {
     });
     const entry = join(scratch, "kit-admin.mjs");
     const vars = await prepareAdminFixture(worker, entry);
-    const publishEntry = await prepareAdminPublishFixture(entry, join(scratch, "kit-publish.mjs"));
-    const adminStart = startAdminProbe("kit-admin", publishEntry, assets, vars);
+    const lifecycleEntry = await prepareAdminLifecycleFixture(
+      entry,
+      join(scratch, "kit-lifecycle.mjs"),
+    );
+    const adminStart = startAdminProbe("kit-admin", lifecycleEntry, assets, vars);
     const bookmarksStart = startKit("kit-admin-bookmarks", {
       KIT_ROUTE_ADMIN: "true",
     });
