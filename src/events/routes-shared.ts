@@ -8,19 +8,14 @@ import { warnInvalidConfigOnce } from "../config-warn";
 import { loginUrl, wallDateIso, wallTimeHm } from "../islands/contracts";
 import { safeNext } from "../join/service";
 import { safeRequestId } from "../request-log";
-import { checkRequestThrottle } from "../throttle";
+import { checkRequestThrottle, throttleGuard } from "../throttle";
 import {
   PUBLIC_DATA_ERROR_NEXT,
   PUBLIC_EVENT_STATUS,
   type PublicEventDto,
   type PublicEventId,
 } from "../public-data/contracts";
-import {
-  clampOutageRetryAfter,
-  OUTAGE_RETRY_AFTER_SECONDS,
-  rateLimitExceeded,
-  varyAccept,
-} from "../errors";
+import { clampOutageRetryAfter, OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
 import type { PublicEvent } from "./reads";
 
 export type Ctx = Context<{ Bindings: Env }>;
@@ -28,6 +23,7 @@ export type App = Hono<{ Bindings: Env }>;
 export type SessionReader = (c: Ctx) => Promise<Session | null>;
 
 export const PUBLIC_EVENT_READS_PER_MINUTE = 60;
+const PUBLIC_READ_BUCKET = "events-read";
 
 /**
  * CI loopback override for the shared read budget. The sequential browser
@@ -55,12 +51,13 @@ export function publicReadBudget(env: Env): number {
 
 /** One client budget across public pages and feeds, before event or session reads. */
 export function checkPublicReadBudget(request: Request, env: Env) {
-  return checkRequestThrottle(request, env, "events-read", publicReadBudget(env));
+  return checkRequestThrottle(request, env, PUBLIC_READ_BUCKET, publicReadBudget(env));
 }
 
 export async function publicReadGuard(c: Ctx): Promise<Response | null> {
-  const verdict = await checkPublicReadBudget(c.req.raw, c.env);
-  return verdict.limited ? rateLimitExceeded(c, verdict.retryAfter) : null;
+  const limited = await throttleGuard(c, PUBLIC_READ_BUCKET, publicReadBudget(c.env));
+  if (limited) limited.headers.set("cache-control", "no-store, private");
+  return limited;
 }
 
 /**

@@ -324,7 +324,6 @@ describe("throttle bucket inventory", () => {
     expect([...found.keys()].sort()).toEqual([
       "admin-write",
       "event-write",
-      "events-read",
       "login-callback",
       "login-recover",
       "login-redirect",
@@ -341,7 +340,6 @@ describe("throttle bucket inventory", () => {
     expect(found.get("login-redirect")).toEqual(["src/auth/discord-login.ts"]);
     expect(found.get("login-callback")).toEqual(["src/auth/routes.ts"]);
     expect(found.get("login-recover")).toEqual(["src/write-recovery.tsx"]);
-    expect(found.get("events-read")).toEqual(["src/events/routes-shared.ts"]);
     expect(found.get("event-write")).toEqual(["src/events/kit-event-write-fetch.ts"]);
     expect(found.get("logout")).toEqual(["src/kit-sign-out.ts"]);
     expect(found.get("qa-login")).toEqual(["src/auth/qa-login.ts"]);
@@ -356,7 +354,15 @@ describe("throttle bucket inventory", () => {
       "src/profiles/patch-core.ts": 1,
       "src/profiles/routes-admission.ts": 2,
     });
-    expect(Object.fromEntries(nonLiteralGuardSites())).toEqual({});
+    expect(Object.fromEntries(nonLiteralGuardSites())).toEqual({
+      "src/events/routes-shared.ts": 2,
+    });
+    const publicReads = stripComments(
+      readFileSync(resolve(root, "src/events/routes-shared.ts"), "utf8"),
+    );
+    expect(publicReads).toContain('PUBLIC_READ_BUCKET = "events-read"');
+    expect(publicReads).toContain("checkRequestThrottle(request, env, PUBLIC_READ_BUCKET,");
+    expect(publicReads).toContain("throttleGuard(c, PUBLIC_READ_BUCKET,");
   });
 
   it("pins join, profile-write and rsvp-write buckets to their call sites", () => {
