@@ -10,7 +10,7 @@ const dir = ".github/workflows";
 // Actions resolves context and function names case-insensitively; a computed
 // index (secrets[format(...)], secrets[env.X]) can name any secret, so it fails.
 const secretRef =
-  /(?<![\w/.-])secrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*\\?['"]([^'"\\]+)\\?['"]\s*\]|\[)|tojson\(\s*secrets\s*\)/gi;
+  /(?<![\w/.-])secrets\s*(?:\.\s*([A-Za-z_]\w*)|\[\s*\\?['"]([^'"\\]+)\\?['"]\s*\]|\[)|tojson\s*\(\s*secrets\s*\)/gi;
 const absenceCheck = /^\$\{\{\s*secrets\.\w+ != ''(?:\s*\|\|\s*secrets\.\w+ != '')*\s*\}\}$/i;
 // Reusable-workflow calls pass these by name; each called job binds its own
 // Environment (production or staging), whose secret takes precedence. The

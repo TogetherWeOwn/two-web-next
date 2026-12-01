@@ -72,10 +72,10 @@ on:
         description: "Production Cloudflare account id (production Environment secret), for environment production only"
         required: false
       CLOUDFLARE_API_TOKEN:
-        description: "Staging Cloudflare API token (repo secret), for environment staging only"
+        description: "Staging Cloudflare API token (staging Environment secret), for environment staging only"
         required: false
       CLOUDFLARE_ACCOUNT_ID:
-        description: "Staging Cloudflare account id (repo secret), for environment staging only"
+        description: "Staging Cloudflare account id (staging Environment secret), for environment staging only"
         required: false
       PAPERCLIP_DEPLOY_WEBHOOK_SECRET:
         description: "Paperclip deploy-notify HMAC key (main-ci Environment secret), production notify only"
