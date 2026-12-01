@@ -7,11 +7,21 @@ import { eventValues } from "./event-update";
 import { parsedForm } from "./form";
 import { EventFormPage } from "./pages";
 import type { QueuePreviewVars } from "./queue-preview";
-import { getEvent, NotFoundError, transitionEvent } from "./store";
+import { type EventRow, getEvent, NotFoundError, transitionEvent } from "./store";
 import { ValidationError } from "./validation";
 import { dispatchWriteBack } from "./writeback";
 
-export async function submitEventPublish(c: Context<QueuePreviewVars>, key: string) {
+export type RenderPublishRefusal = (
+  row: EventRow,
+  values: Record<string, unknown>,
+  errors: Record<string, string>,
+) => Promise<Response>;
+
+export async function submitEventPublish(
+  c: Context<QueuePreviewVars>,
+  key: string,
+  renderRefusal?: RenderPublishRefusal,
+) {
   const db = await dbFor(c);
   if (!db) return writeUnavailable(c);
   if (!eventKeyAllowed(key, c.env.APP_URL)) return eventNotFound(c);
@@ -59,6 +69,7 @@ export async function submitEventPublish(c: Context<QueuePreviewVars>, key: stri
     const row = await getEvent(db, key);
     if (!row) return eventNotFound(c);
     const values = await eventValues(row);
+    if (renderRefusal) return await renderRefusal(row, values, err.fields);
     c.status(422);
     return c.html(<EventFormPage mode="edit" row={row} values={values} errors={err.fields} />);
   }
