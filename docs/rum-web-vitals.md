@@ -56,17 +56,23 @@ http.host eq "togetherweown.com" and (
    requests (Privacy & Legal condition, 2026-12-01): every zone and account
    Logpush job excludes that path or omits `Cookies`, `RequestHeaders`,
    `ClientRequestReferer` and `ClientRequestUserAgent`; WAF payload logging is
-   off; Security Events sampling excludes the path or keeps no request headers
-   (including `User-Agent`); the Worker, its Tail consumers and Workers Logs
-   never run for `/cdn-cgi/*`. If any sink cannot be confirmed, RUM stays off.
+   off; Security Events sampled logs and Security Analytics (which covers
+   `/cdn-cgi/` traffic even when no rule fires) either exclude the path at
+   collection or keep no request headers, including `User-Agent`, in retained
+   records (a dashboard filter only hides them); the Worker, its Tail consumers
+   and Workers Logs never run for `/cdn-cgi/*`. If any sink cannot be
+   confirmed, RUM stays off.
 2. Capture the beacon's requests in a controlled browser on each candidate
-   page. Pass only if every field is on an approved list (speed metrics, the
-   page path, an allowed referrer, element attribution free of identifiers,
-   and the site token and per-load ID Cloudflare adds) and no value carries a
-   member or session identifier or query text. Also start on the candidate
-   page and navigate, without a reload, to an excluded URL: activation is
-   blocked if that transition emits a report.
-3. Confirm that `/admin/*`, `/members/*`, `/events`, a query URL, an
+   page, through tab hide and onward navigation. Pass only if every report goes
+   to same-origin `/cdn-cgi/rum` (the path the sink checks cover), every field
+   is on an approved list (speed metrics, the page path, an allowed referrer,
+   element attribution free of identifiers, and the site token and per-load ID
+   Cloudflare adds), and no value carries a member or session identifier or
+   query text.
+3. From each candidate page, navigate without a reload to each reachable
+   excluded URL class, then hide the tab and navigate again; activation is
+   blocked if any report carries data from an excluded route. Also confirm that
+   direct loads of `/admin/*`, `/members/*`, `/events`, a query URL, an
    app-cookie request, a `/members/x` referrer and a same-origin navigation
    without `Referer` get no beacon.
 
