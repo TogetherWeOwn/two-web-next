@@ -5,7 +5,7 @@
 // no database — these handlers stay 200→302 when everything behind them is
 // down. One register function behind the same barrel pattern as the event
 // routes; `src/index.tsx` only calls it.
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { CROSSPLAY_PATH, crossplayCache, crossplayResults } from "./crossplay";
 import type { Env } from "./env";
 import { Layout, SiteFooter, SiteHeader } from "./page-shell";
@@ -26,13 +26,18 @@ import {
 } from "./timezone-planner";
 import { TimezonePlanner } from "./timezone-planner-view";
 
+function legacyRedirect(path: keyof typeof vanityRedirects) {
+  return (c: Context<{ Bindings: Env }>) => {
+    const response = vanityRedirects[path](c.req.raw, c.env, c.get("requestId"));
+    return c.newResponse(response.body, response);
+  };
+}
+
 export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
-  for (const [path, redirect] of Object.entries(vanityRedirects)) {
-    app.get(path, (c) => {
-      const response = redirect(c.req.raw, c.env, c.get("requestId"));
-      return c.newResponse(response.body, response);
-    });
-  }
+  // The web-standards link checker reads literal route registrations.
+  app.get("/discord", legacyRedirect("/discord"));
+  app.get("/login", legacyRedirect("/login"));
+  app.get("/community", legacyRedirect("/community"));
   app.get(CROSSPLAY_PATH, (c) => {
     const { searchParams } = new URL(c.req.url);
     c.header("cache-control", crossplayCache(searchParams));

@@ -16,13 +16,21 @@ async function mdOk(c: Context<{ Bindings: Env }>, body: string): Promise<Respon
   return c.newResponse(response.body, response);
 }
 
+function legacyStaticMarkdown(path: keyof typeof staticMarkdown) {
+  return async (c: Context<{ Bindings: Env }>) => {
+    const response = await staticMarkdown[path](c.req.raw, c.env);
+    return c.newResponse(response.body, response);
+  };
+}
+
 export function registerAiFriendlyRoutes(app: App): void {
-  for (const [path, read] of Object.entries(staticMarkdown)) {
-    app.get(path, async (c) => {
-      const response = await read(c.req.raw, c.env);
-      return c.newResponse(response.body, response);
-    });
-  }
+  // The web-standards link checker reads literal route registrations.
+  app.get("/llms.txt", legacyStaticMarkdown("/llms.txt"));
+  app.get("/about.md", legacyStaticMarkdown("/about.md"));
+  app.get("/faq.md", legacyStaticMarkdown("/faq.md"));
+  app.get("/rules.md", legacyStaticMarkdown("/rules.md"));
+  app.get("/privacy.md", legacyStaticMarkdown("/privacy.md"));
+  app.get("/join.md", legacyStaticMarkdown("/join.md"));
   app.get(CROSSPLAY_MARKDOWN, (c) => mdOk(c, mdCrossplay()));
   app.get(PLANNER_MARKDOWN, (c) => mdOk(c, mdTimezonePlanner(c.env.APP_URL)));
 
