@@ -12,11 +12,14 @@ import {
 const targets = parityTargets();
 const AUTHORIZE_URL = "https://discord.com/oauth2/authorize";
 
-async function isolatedPage(browser: Browser, target: (typeof targets)[number]) {
+async function isolatedPage(browser: Browser, target: (typeof targets)[number], clientIp?: string) {
   const { origin } = target;
   const context = await browser.newContext({
     baseURL: origin,
     ignoreHTTPSErrors: target.ignoreHTTPSErrors,
+    extraHTTPHeaders: clientIp
+      ? { "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp }
+      : undefined,
   });
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -162,7 +165,10 @@ for (const target of targets) {
   test(`${target.name}: recovery and failed callback preserve Hono status/cache without a session`, async ({
     browser,
   }) => {
-    const context = await isolatedPage(browser, target);
+    // Both loopback workers share Postgres. Give each recovery journey its own
+    // client budget so earlier Join requests cannot rate-limit the outage case.
+    const clientIp = target.name === "hono" ? "192.0.2.117" : "192.0.2.118";
+    const context = await isolatedPage(browser, target, clientIp);
     try {
       const page = await context.newPage();
       const query = "?next=%2Fprofile%3Fedit%3D1";
