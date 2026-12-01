@@ -1398,7 +1398,12 @@ export function assertKitProductionCandidate(rootText, kitText, checkoutRoot = u
     ...(production.assets ?? root.assets),
     directory: ".svelte-kit/cloudflare",
   };
-  const edge = { ...inherited, run_worker_first: KIT_RUN_WORKER_FIRST };
+  // Pinned literally so no other asset option rides along from the root config.
+  const edge = {
+    directory: ".svelte-kit/cloudflare",
+    binding: "ASSETS",
+    run_worker_first: KIT_RUN_WORKER_FIRST,
+  };
   if (isDeepStrictEqual(kit.assets, edge)) {
     try {
       assertCheckoutEdgeAssets(checkoutRoot);

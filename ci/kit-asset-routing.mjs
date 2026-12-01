@@ -11,7 +11,7 @@
 // and nothing at a route the route inventory declares. The production deploy
 // gate and test/kit-staging-rollout.test.ts enforce that against the
 // candidate checkout.
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -86,6 +86,8 @@ export function assertEdgeServablePublicFiles(paths, inventory, kitRouteDirs = [
 
 /** Reads public/ and the route inventory from one checkout and checks them. */
 export function assertCheckoutEdgeAssets(root = repo) {
+  // Kit's static dir would also land in the asset directory, unreviewed.
+  if (existsSync(join(root, "web/static"))) throw new Error("web/static is not edge-reviewed");
   const inventory = JSON.parse(
     readFileSync(join(root, "test/fixtures/route-inventory.json"), "utf8"),
   );

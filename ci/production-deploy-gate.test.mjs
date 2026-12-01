@@ -380,6 +380,14 @@ test("the reviewed Kit candidate passes; drift in name, flags, crons or bindings
     [(kit) => (kit.assets.run_worker_first = ["/*", "!/_app/*"]), /assets settings/],
     [(kit) => (kit.assets.run_worker_first = "false"), /assets settings/],
     [(kit) => (kit.assets.html_handling = "none"), /assets settings/],
+    [
+      (kit) =>
+        Object.assign(kit.assets, {
+          run_worker_first: false,
+          not_found_handling: "single-page-application",
+        }),
+      /assets settings/,
+    ],
     [(kit) => (kit.vars.APP_URL = "https://example.com"), /var APP_URL/],
     [(kit) => delete kit.vars.DISCORD_MODERATOR_ROLE_IDS, /var DISCORD_MODERATOR_ROLE_IDS/],
   ];
@@ -445,6 +453,9 @@ test("--kit-candidate CLI checks the working-directory checkout", () => {
       assert.match(shadow.stderr, message);
       rmSync(join(dir, "public", file.split("/")[0]), { recursive: true });
     }
+    mkdirSync(join(dir, "web/static"));
+    assert.match(run().stderr, /web\/static is not edge-reviewed/);
+    rmSync(join(dir, "web/static"), { recursive: true });
     assert.equal(run().status, 0);
 
     kit.assets.run_worker_first = ["/*"];
