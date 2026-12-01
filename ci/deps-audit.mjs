@@ -199,7 +199,7 @@ function sleepSync(ms) {
 
 // Only these GitHub events tolerate an exhausted registry outage as a warning.
 // push (main), schedule, workflow_dispatch and local/unknown runs fail closed.
-const outageTolerantEvents = new Set(["pull_request", "merge_group"]);
+const outageTolerantEvents = new Set(["pull_request"]);
 
 export function isOutageTolerantEvent(eventName = process.env.GITHUB_EVENT_NAME ?? "") {
   return outageTolerantEvents.has(eventName);
@@ -439,7 +439,7 @@ export function runAudit({ timeoutMs = auditTimeoutMs, retryDelaysMs = auditRetr
     const warnOutage = ({ label, kind, attempts }) =>
       console.error(
         `::warning::Dependency audit unavailable for "${label}" after ${attempts} attempts (${kind}); ` +
-          "audit marked unavailable, not clean. Registry outages warn on pull_request/merge_group and fail closed elsewhere.",
+          "audit marked unavailable, not clean. Registry outages warn on pull_request and fail closed elsewhere.",
       );
     if (
       Object.values(results).some(

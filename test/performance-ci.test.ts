@@ -894,7 +894,7 @@ describe("performance CI", () => {
       ciOk.slice(performanceGateIndex + performanceGateMarker.length).split("\n      - name:")[0] ??
       "";
     const performanceGateCondition =
-      "always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')";
+      "always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.queued != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')";
     const checkoutStep =
       ciOkBeforePerformanceGate
         .split("\n      - uses: actions/checkout@")[1]

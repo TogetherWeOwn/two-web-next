@@ -42,7 +42,7 @@ test("Kit browser shards partition the fixture workload and fail closed in ci-ok
   ];
   assert.equal(
     fixture.if,
-    "${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') }}",
+    "${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') && needs.scope.outputs.queued != 'true' }}",
   );
   assert.deepEqual(fixture.steps[0].with, {
     ref: "${{ github.sha }}",

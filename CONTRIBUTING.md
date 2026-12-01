@@ -294,6 +294,10 @@ failed, and the newer run's `ci-ok` decides the merge. Main pushes and the night
 run the full suite, with the Node 22 replay selected as above. The `ci-ok`-as-required-check ruleset cutover is an
 OPERATOR step after merge plus green probes — never part of a PR.
 
+While `main` requires the merge queue, PR heads defer `a11y`, `lighthouse`, `bundle-budget`, the Kit browser jobs and `browser-smoke` to the merge group;
+a main push with complete exact-SHA merge-queue CI takes the draft fast pass, which the deploy gates re-verify. To leave the queue, set `CI_MERGE_QUEUE_DEFER=off`
+and disable the ruleset only after every open PR head has fresh full green `ci` and `e2e` runs (re-run all jobs, or push); `ci-ok` and `e2e-ok` refuse partial reruns of queued runs.
+
 During each Node 22 shard, `ci/node22-progress.mjs` emits a
 `[node22-progress]` JSON snapshot immediately and every 60 seconds, at most
 43 times (through minute 42). Each snapshot has at most 32 process rows and
@@ -439,7 +443,7 @@ transport evidence. Invalid responses remain blocking even if npm later stalls;
 a timeout before any observed bulk request and mixed crash/outage exhaustion also
 remain blocking. Policy schema, duplicates and expiry are validated before any
 audit, independently of availability. The gate still audits the other lockfile,
-so an advisory there keeps blocking. On `pull_request` and `merge_group` an outage with no blocking
+so an advisory there keeps blocking. On `pull_request` (not `merge_group`) an outage with no blocking
 finding annotates a bounded, redacted `::warning::` (lockfile, kind, attempts;
 no URLs, bodies, or tokens) and exits 0. On `push` (main), `schedule`,
 `workflow_dispatch`, and local runs the same outage fails closed with exit 1.

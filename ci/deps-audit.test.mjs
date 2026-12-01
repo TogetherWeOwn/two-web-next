@@ -1418,7 +1418,7 @@ exit "$AUDIT_STATUS"
   }
 });
 
-// --- Registry-outage classification: warn on pull_request/merge_group, fail closed elsewhere ---
+// --- Registry-outage classification: warn on pull_request, fail closed elsewhere ---
 
 const invalidBoundary = JSON.stringify({
   version: 1,
@@ -1919,9 +1919,9 @@ test("transport classification requires preload observation and the bulk endpoin
   }
 });
 
-test("only pull_request and merge_group tolerate registry outages", () => {
+test("only pull_request tolerates registry outages", () => {
   assert.equal(isOutageTolerantEvent("pull_request"), true);
-  assert.equal(isOutageTolerantEvent("merge_group"), true);
+  assert.equal(isOutageTolerantEvent("merge_group"), false);
   for (const event of [
     "push",
     "schedule",
@@ -1934,7 +1934,7 @@ test("only pull_request and merge_group tolerate registry outages", () => {
   }
   const previous = process.env.GITHUB_EVENT_NAME;
   try {
-    process.env.GITHUB_EVENT_NAME = "merge_group";
+    process.env.GITHUB_EVENT_NAME = "pull_request";
     assert.equal(isOutageTolerantEvent(), true);
     delete process.env.GITHUB_EVENT_NAME;
     assert.equal(isOutageTolerantEvent(), false);
@@ -2045,7 +2045,7 @@ async function withBlockedRegistry(run) {
   }
 }
 
-for (const event of ["pull_request", "merge_group"]) {
+for (const event of ["pull_request"]) {
   test(`blocked registry warns with exit 0 on ${event} after 3 attempts per lockfile`, {
     timeout: 60_000,
   }, async () => {
@@ -2074,7 +2074,7 @@ for (const event of ["pull_request", "merge_group"]) {
   });
 }
 
-for (const event of ["push", "schedule"]) {
+for (const event of ["merge_group", "push", "schedule"]) {
   test(`blocked registry fails closed on ${event} after 3 attempts per lockfile`, {
     timeout: 60_000,
   }, async () => {
