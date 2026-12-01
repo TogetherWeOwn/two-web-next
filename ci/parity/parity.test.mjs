@@ -25,7 +25,9 @@ import { readWranglerConfig } from "../wrangler-config.mjs";
 import {
   assertFixtureAdmission,
   compareEdgeAssets,
+  compareGeneratedAssetReads,
   comparePreHookAssets,
+  GENERATED_ASSET_HEADERS,
   productionTargets,
 } from "./production.mjs";
 import { signedCookieNames } from "./signed-cookies.mjs";
@@ -156,6 +158,37 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
   ]);
   const { "GET if-none-match:star": _, ...partial } = good;
   assert.deepEqual(compare(partial), ["GET if-none-match:star missing"]);
+});
+
+test("generated /_app reads keep the built bytes and the production header policy", () => {
+  const chunk = "/_app/immutable/chunks/a.js";
+  const version = "/_app/version.json";
+  const read = (headers, rawSha256) => ({ response: { headers, rawSha256 } });
+  const vectors = (headers, raw) => ({ GET: read(headers, raw), HEAD: read(headers) });
+  const { immutable, mutable } = GENERATED_ASSET_HEADERS;
+  const kit = new Map([
+    [`static/${slug(chunk)}`, vectors(immutable, "c")],
+    [`static/${slug(version)}`, vectors(mutable, "v")],
+  ]);
+  const digests = { [chunk]: "c", [version]: "v" };
+  const fields = (recording, sums = digests) =>
+    compareGeneratedAssetReads(recording, [chunk, version], sums).map(
+      ({ key, field }) => `${key.split("#")[1]} ${field}`,
+    );
+  assert.deepEqual(fields(kit), []);
+  assert.deepEqual(fields(kit, { ...digests, [chunk]: "other" }), ["GET rawSha256"]);
+  const noRobots = { ...immutable, "x-robots-tag": undefined };
+  const shortCache = { ...immutable, "cache-control": "public, max-age=0, must-revalidate" };
+  const drift = new Map([
+    [`static/${slug(chunk)}`, { GET: read(noRobots, "c"), HEAD: read(shortCache) }],
+    [`static/${slug(version)}`, {}],
+  ]);
+  assert.deepEqual(fields(drift), [
+    "GET headers.x-robots-tag",
+    "HEAD headers.cache-control",
+    "GET missing",
+    "HEAD missing",
+  ]);
 });
 
 test("production replay rejects matching but wrongly denied writes", () => {

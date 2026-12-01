@@ -210,6 +210,53 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
   return { rows, failures };
 }
 
+// Kit's own /_app files have no Hono counterpart, so pin their reads to the
+// built bytes and to the generated header policy production serves today
+// (adapter rules merged with web/_headers). The same check holds whether the
+// Worker or the edge answers, so it proves the switch keeps them identical.
+export const GENERATED_ASSET_HEADERS = {
+  immutable: {
+    "cache-control": "public, immutable, max-age=31536000",
+    "x-robots-tag": "noindex, noindex, nofollow",
+  },
+  mutable: { "cache-control": "no-cache", "x-robots-tag": "noindex, noindex, nofollow" },
+};
+
+export function compareGeneratedAssetReads(kit, paths, digests) {
+  const failures = [];
+  for (const path of paths) {
+    const file = `static/${slug(path)}`;
+    const expected = path.startsWith("/_app/immutable/")
+      ? GENERATED_ASSET_HEADERS.immutable
+      : GENERATED_ASSET_HEADERS.mutable;
+    for (const id of ["GET", "HEAD"]) {
+      const key = `${file}#${id}`;
+      const response = kit.get(file)?.[id]?.response;
+      if (!response) {
+        failures.push({ key, field: "missing", baseline: true, candidate: false });
+        continue;
+      }
+      for (const [name, value] of Object.entries(expected)) {
+        if (response.headers[name] !== value)
+          failures.push({
+            key,
+            field: `headers.${name}`,
+            baseline: value,
+            candidate: response.headers[name],
+          });
+      }
+      if (id === "GET" && (!digests[path] || response.rawSha256 !== digests[path]))
+        failures.push({
+          key,
+          field: "rawSha256",
+          baseline: digests[path],
+          candidate: response.rawSha256,
+        });
+    }
+  }
+  return failures;
+}
+
 export function assertFixtureAdmission(recording, target) {
   const status = (file, id) => recording.get(`routes/${file}`)?.[id]?.response.status;
   // Same authenticated reads as the Hono golden check.
@@ -345,6 +392,9 @@ async function main() {
     const exceptions = parseExceptions(readFileSync(join(repo, EXCEPTIONS_DOC), "utf8"));
     const diff = compareRecordings(shared(baseline.recording), shared(built.recording), exceptions);
     const preHook = comparePreHookAssets(baseline.recording, built.recording, paths, names, csp);
+    const digests = {};
+    for (const path of paths) digests[path] = hash(await readFile(join(installed.assets, path)));
+    preHook.failures.push(...compareGeneratedAssetReads(built.recording, paths, digests));
     const edge = publicPaths.length
       ? compareEdgeAssets(baseline.recording, built.recording, publicPaths, names, csp)
       : { rows: [], failures: [] };

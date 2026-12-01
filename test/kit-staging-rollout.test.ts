@@ -606,6 +606,7 @@ describe("Kit staging Wrangler config", () => {
     refuse("/robots.txt", /shadow the route \/robots\.txt/);
     refuse("/Llms.txt", /shadow the route \/llms\.txt/);
     refuse("/about.html", /reviewed static type/);
+    refuse("/api/public/missing.txt", /Worker namespace \/api/);
     refuse("/events", /reviewed static type/);
     refuse("/_app/x.js", /Unsupported/);
     refuse("/.well-known/security.txt", /Unsupported/);

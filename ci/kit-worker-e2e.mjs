@@ -860,6 +860,10 @@ export default {
       const label = `${method} ${path} ${validator ?? "unconditional"}`;
       if (["GET", "HEAD"].includes(method)) {
         assert.equal(built.status, validator === etag ? 304 : 200, `${label}: asset status`);
+      } else {
+        // The edge refuses other methods on an existing file. The 405 carries
+        // the file's _headers cache policy; caches never reuse it for a GET.
+        assert.equal(built.status, 405, `${label}: edge refusal`);
       }
       assertAssetHeaders(direct.headers, built.headers, label);
       await Promise.all([direct.arrayBuffer(), built.arrayBuffer()]);
