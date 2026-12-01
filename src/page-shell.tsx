@@ -26,12 +26,8 @@ export const Layout: FC<
     markdownAlternate?: string;
     head?: Child;
     /**
-     * Inline the shared critical-CSS bundle instead of linking it. Only the
-     * homepage sets this: it reuses the exact leaf bundle (styles.css +
-     * theme-tokens.css + theme.css), so first paint needs zero render-blocking
-     * stylesheet requests. Recovery/error shells keep theme="home" without the
-     * flag and stay on external stylesheets, so the CSP hash allowlist stays
-     * scoped to "/" plus the content leaves.
+     * Inline the shared critical-CSS bundle instead of linking it. The
+     * homepage and the CSP-allowlisted leaves use this for first paint.
      */
     inlineCriticalCss?: boolean;
   }>
@@ -110,7 +106,7 @@ export const Layout: FC<
             href={markdownAlternate}
           />
         ) : null}
-        {theme === "content" || inlineCriticalCss ? (
+        {inlineCriticalCss ? (
           // Content leaves inline the three stylesheets: the mobile audit
           // measured ~150 ms of render-blocking savings on /rules, while
           // preload hints for the same files measured zero. The homepage
@@ -128,7 +124,7 @@ export const Layout: FC<
         )}
         {theme ? (
           <>
-            {!inlineCriticalCss && theme !== "content" ? (
+            {!inlineCriticalCss ? (
               <>
                 <link rel="stylesheet" href="/theme-tokens.css" />
                 <link rel="stylesheet" href="/theme.css" />
@@ -351,13 +347,15 @@ export const Leaf: FC<
     description?: string;
     headingId: string;
     heading: string;
+    inlineCriticalCss?: boolean;
   }>
-> = ({ title, canonical, description, headingId, heading, children }) => (
+> = ({ title, canonical, description, headingId, heading, inlineCriticalCss = true, children }) => (
   <Layout
     title={title}
     canonical={canonical}
     shareDescription={description}
     theme="content"
+    inlineCriticalCss={inlineCriticalCss}
     markdownAlternate={leafMarkdownAlternate(canonical)}
   >
     <SiteHeader joinAction />

@@ -17,7 +17,6 @@ const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set([
   "/faq",
   "/rules",
   "/privacy",
-  "/terms",
 ]);
 
 export function isInlineCriticalCssPath(path: string): boolean {

@@ -99,8 +99,10 @@ test("footer remains usable at desktop and mobile widths", { timeout: 120000 }, 
           );
           assert.equal(
             await footer.locator("p").textContent(),
-            "Together We Own · adult gaming community · © TWO Gaming LLC",
+            "Together We Own · adult gaming community",
           );
+          assert.equal(await footer.getByText("© TWO Gaming LLC", { exact: false }).count(), 1);
+          assert.ok(!(await footer.textContent()).includes("76541"));
           const nav = footer.getByRole("navigation", { name: "Footer" });
           const evidence = `artifacts/kit-footer/${viewport.width}-${javaScriptEnabled ? "js" : "no-js"}`;
           await page.screenshot({ path: `${evidence}.png` });

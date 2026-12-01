@@ -1,10 +1,13 @@
 // route-inventory: GET /tools/crossplay-checker
 // route-inventory: GET /tools/crossplay-checker.md
+// route-inventory: GET /terms
+// route-inventory: GET /terms.md
+import { readFileSync } from "node:fs";
+import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { llmsTxt } from "../src/ai-friendly/md";
 import { CROSSPLAY_MARKDOWN, CROSSPLAY_PATH } from "../src/crossplay";
 import type { Env } from "../src/env";
-import { requestApp } from "./helpers/fetch-app";
 import { buildSitemapUrls, crawlableEvents, renderSitemap } from "../src/seo";
 import {
   PUBLIC_ROUTE_SLOTS,
@@ -14,6 +17,10 @@ import {
   supportedToolSlots,
   type ToolSlot,
 } from "../src/seo-slots";
+
+import { fetchKitStaticText } from "../src/static-public";
+import { TERMS_EFFECTIVE_DATE_UTC } from "../src/terms";
+import { requestApp } from "./helpers/fetch-app";
 
 const APP_URL = "https://next.example.test";
 
@@ -189,5 +196,107 @@ describe("public crossplay discovery", () => {
     expect(await llms.text()).toContain(`[Crossplay checker](${origin}${CROSSPLAY_PATH})`);
     const sitemap = await requestApp("/sitemap_index.xml", {}, env);
     expect(await sitemap.text()).toContain(`<loc>${origin}${CROSSPLAY_PATH}</loc>`);
+  });
+});
+
+describe("Terms of Use", () => {
+  const unavailable = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error("Terms routes must be independent of data stores");
+      },
+    },
+  );
+  const termsEnv = {
+    APP_URL,
+    DB: unavailable,
+    ADMIN_DB: unavailable,
+    SESSION_STORE: unavailable,
+    ROSTER_STORE: unavailable,
+  } as unknown as Env;
+
+  const source = readFileSync(new URL("../content/terms-of-use.md", import.meta.url), "utf8");
+
+  it("serves static HTML with the date, fourteen sections and Markdown discovery", async () => {
+    const response = await requestApp(
+      "/terms",
+      {
+        headers: { cookie: "__Host-two_session=invalid.fixture" },
+      },
+      termsEnv,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(response.headers.get("content-type")).toContain("text/html");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(response.headers.get("content-security-policy")).toContain("style-src 'self';");
+    const html = await response.text();
+    expect(html).toContain('<h1 id="terms-heading">Together We Own Terms of Use</h1>');
+    expect(html).toContain(
+      `<time datetime="${TERMS_EFFECTIVE_DATE_UTC}">${TERMS_EFFECTIVE_DATE_UTC}</time>`,
+    );
+    expect(html).toContain(`rel="canonical" href="${APP_URL}/terms"`);
+    expect(html).toMatch(/<link[^>]+type="text\/markdown"[^>]+href="\/terms\.md"/);
+    expect(html).toContain('<a href="/privacy">Privacy Policy</a>');
+    expect(html).toContain("<ul>\n<li>harass");
+    expect(html).toContain('<link rel="stylesheet" href="/theme.css"');
+    expect(html).not.toContain("<style");
+    expect(html).not.toContain("<script");
+    expect(html.match(/<h2>\d+\. /g)).toHaveLength(14);
+    const addressSections = html
+      .split("<h2>")
+      .slice(1)
+      .filter((section) => section.includes("76541"))
+      .map((section) => section.split(".")[0]);
+    expect(addressSections).toEqual(["1", "8", "14"]);
+  });
+
+  it("serves the source verbatim as Markdown with matching validators on both renderers", async () => {
+    const request = new Request(`${APP_URL}/terms.md`);
+    const hono = await requestApp(request, {}, termsEnv);
+    const kit = await fetchKitStaticText(request, termsEnv);
+    expect(hono.status).toBe(200);
+    expect(kit?.status).toBe(200);
+    expect(hono.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(hono.headers.get("cache-control")).toBe("public, max-age=3600");
+    expect(hono.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(hono.headers.getSetCookie()).toEqual([]);
+    const markdown = await hono.text();
+    expect(markdown).toBe(
+      source.replace("{date the page goes live}", TERMS_EFFECTIVE_DATE_UTC) +
+        `\n> Canonical page: ${APP_URL}/terms · Markdown alternate: ${APP_URL}/terms.md\n`,
+    );
+    expect(await kit?.text()).toBe(markdown);
+    const etag = hono.headers.get("etag") ?? "";
+    expect(etag).toMatch(/^"[0-9a-f]{40}"$/);
+    expect(kit?.headers.get("etag")).toBe(etag);
+    const head = await fetchKitStaticText(new Request(request, { method: "HEAD" }), termsEnv);
+    expect(head?.status).toBe(200);
+    expect(head?.headers.get("etag")).toBe(etag);
+    expect(await head?.text()).toBe("");
+    const cached = await requestApp("/terms.md", { headers: { "if-none-match": etag } }, termsEnv);
+    expect(cached.status).toBe(304);
+    expect(await cached.text()).toBe("");
+  });
+
+  it("lists Terms in the sitemap and links both representations from llms.txt", async () => {
+    const sitemap = await requestApp("/sitemap_index.xml", {}, { APP_URL } as Env);
+    expect(sitemap.status).toBe(200);
+    expect(await sitemap.text()).toContain(`<loc>${APP_URL}/terms</loc>`);
+    const response = await requestApp("/llms.txt", {}, termsEnv);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(
+      `- [Terms of Use](${APP_URL}/terms): Terms for using Together We Own, operated by TWO Gaming LLC. Markdown: ${APP_URL}/terms.md`,
+    );
+  });
+
+  it("shows the operator and both legal links in the public footer", async () => {
+    const response = await requestApp("/terms", {}, termsEnv);
+    const footer = (await response.text()).match(/<footer>[\s\S]*?<\/footer>/)?.[0];
+    expect(footer).toContain("© TWO Gaming LLC");
+    expect(footer).toContain('<a href="/privacy">Privacy</a>');
+    expect(footer).toContain('<a href="/terms">Terms</a>');
+    expect(footer).not.toContain("76541");
   });
 });

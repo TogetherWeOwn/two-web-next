@@ -12,11 +12,14 @@
 import type { Hono } from "hono";
 import type { Env } from "./env";
 import { cspReportsRoute } from "./csp-reports";
+import { Leaf } from "./page-shell";
 import { Privacy } from "./pages";
 import { POLICY_VERSION, renderPolicyMarkdown } from "./privacy";
 import { POLICY_MARKDOWN } from "./privacy-content";
-import { Terms } from "./screens/terms";
+import { canonicalUrl } from "./seo";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
+import { staticMarkdown } from "./static-public";
+import { TERMS_DESCRIPTION, TERMS_EFFECTIVE_DATE_UTC, TERMS_HTML, TERMS_TITLE } from "./terms";
 
 // Pre-rendered once at module load, so the request path performs zero reads
 // of any kind (see the `/privacy` comment below).
@@ -37,8 +40,23 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
 
   app.get("/terms", (c) => {
     c.header("cache-control", "public, max-age=3600");
-    return c.html(<Terms appUrl={c.env.APP_URL} />);
+    return c.html(
+      <Leaf
+        title={TERMS_TITLE}
+        canonical={canonicalUrl(c.env.APP_URL, "/terms")}
+        description={TERMS_DESCRIPTION}
+        headingId="terms-heading"
+        heading={TERMS_TITLE}
+        inlineCriticalCss={false}
+      >
+        <p class="strap">
+          — Effective <time datetime={TERMS_EFFECTIVE_DATE_UTC}>{TERMS_EFFECTIVE_DATE_UTC}</time>
+        </p>
+        <div data-testid="terms-of-use" dangerouslySetInnerHTML={{ __html: TERMS_HTML }} />
+      </Leaf>,
+    );
   });
+  app.get("/terms.md", staticMarkdown["/terms.md"]);
 
   // Sitemap: published /e/{key} rows plus the static entries.
   // Drafts (403) and cancelled events (410) stay out of the index.
