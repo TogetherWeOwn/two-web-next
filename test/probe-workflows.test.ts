@@ -742,13 +742,13 @@ describe("native automatic production promotion", () => {
     );
   });
 
-  it("exits cleanly with no deploy when there is nothing soaked and green to promote", () => {
-    // The resolver exits 0 with an empty sha on automatic triggers (never on
-    // manual dispatch), and every later preflight step stands down on empty.
-    const resolver = read("ci/resolve-promotion-sha.mjs");
-    expect(resolver).toContain('GITHUB_EVENT_NAME !== "workflow_dispatch"');
-    expect(resolver).toContain('appendFileSync(process.env.GITHUB_OUTPUT, "sha=\\n")');
+  it("exposes resolver outputs and keeps deployment gated on a nonempty SHA", () => {
+    // The resolver CLI selftest covers when the resolver emits an empty SHA.
+    expect(production).toContain("run: node ci/resolve-promotion-sha.mjs");
     expect(production).toContain("id: target");
+    expect(production).toContain("sha: ${{ steps.target.outputs.sha }}");
+    expect(production).toContain("promotion: ${{ steps.target.outputs.promotion }}");
+    expect(production).toContain("skip_reason: ${{ steps.target.outputs.skip_reason }}");
     expect(production).toContain("if: steps.target.outputs.sha != ''");
     // The deploy job stands down on empty sha or an already-live target.
     const deploy = production.slice(
