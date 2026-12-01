@@ -1,6 +1,6 @@
 // route-inventory: POST /api/agent-events
 // Agent-events route refusal (nightly mutation G1/G2/G3): pins the
-// `src/agent-events/handler.ts` refusal paths through the mounted app with no
+// `src/agent-events/route.ts` refusal paths through the mounted app with no
 // database behind them.
 //
 // A weakened check must be killed here:
@@ -17,7 +17,7 @@
 // and stubbed fetch only, no DATABASE_URL, no Discord, no database. Matches
 // the sessions-join nightly contract exactly.
 //
-// Scope guard: must not import `src/agent-events/handler.ts` bearer internals
+// Scope guard: must not import `src/agent-events/route.ts` bearer internals
 // or `src/agent-events/ingress.ts` directly. Use the mounted app via
 // `requestApp` with minimal env.
 import { afterEach, describe, expect, it, vi } from "vitest";

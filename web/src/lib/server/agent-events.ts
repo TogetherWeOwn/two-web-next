@@ -1,6 +1,6 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
-import { AGENT_EVENTS_PATH, handleAgentEvents } from "../../../../src/agent-events/handler";
+import { AGENT_EVENTS_PATH, handleAgentEvents } from "../../../../src/agent-events/route";
 import { apiUploadRefusal, unhandledEndpointError } from "../../../../src/error-responses";
 import { limitRequestBody } from "../../../../src/http/body-limit";
 

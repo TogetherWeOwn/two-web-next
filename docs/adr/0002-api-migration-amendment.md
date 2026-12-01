@@ -73,7 +73,7 @@ an implemented runtime change.
    databaseUrl(env)`; the ordinary resolver prefers `DATABASE_URL`, then
    `DB.connectionString`. Fallback occurs only when the dedicated connection
    string is nullish, not when empty or its connection fails. See the
-   [ingress handler](../../src/agent-events/handler.ts) and
+   [ingress handler](../../src/agent-events/route.ts) and
    [ordinary resolver](../../src/db/connection.ts). The test-store seam is not a
    production binding, and source evidence uses the ordinary resolver. No
    `AGENT_DB` binding was found in tracked Wrangler configurations at the source

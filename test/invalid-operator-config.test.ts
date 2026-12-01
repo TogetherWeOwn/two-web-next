@@ -16,7 +16,7 @@ async function readIntegerSetting(variable: (typeof numericSettings)[number], va
     const { publicReadBudget } = await import("../src/events/routes-shared");
     return publicReadBudget(env);
   }
-  const { ingressConfig } = await import("../src/agent-events/handler");
+  const { ingressConfig } = await import("../src/agent-events/route");
   const config = ingressConfig(env);
   expect(config.enabled).toBe(false);
   return config.routePerMinute;

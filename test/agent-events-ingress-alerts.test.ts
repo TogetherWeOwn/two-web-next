@@ -1,5 +1,5 @@
 // route-inventory: POST /api/agent-events
-// Agent-events ingress error alerts: `src/agent-events/handler.ts`
+// Agent-events ingress error alerts: `src/agent-events/route.ts`
 // pages through `alertRequestError` (method POST, route
 // `/api/agent-events`, the HTTP request id) before the DB-unavailable branch,
 // while shield-refusal 4xx shapes stay silent.

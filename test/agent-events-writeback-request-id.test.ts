@@ -19,7 +19,7 @@ import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { requestLog } from "../src/request-log";
-import { registerAgentEventsRoute } from "../src/agent-events/route";
+import { registerAgentEventsRoute } from "../src/agent-events/hono-route";
 import type { IngressEffects } from "../src/agent-events/service";
 import type { QueueMessage } from "../src/jobs/types";
 

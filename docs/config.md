@@ -284,7 +284,7 @@ Do not assume setting `DATABASE_URL` overrides every binding:
 | Event write-back producer, queue/scheduled jobs | Nonempty `DATABASE_URL`, then `DB.connectionString`, then legacy `HYPERDRIVE.connectionString` | [`src/db/connection.ts`](../src/db/connection.ts), [`src/jobs/worker.ts`](../src/jobs/worker.ts) |
 | `/up` DB/schema readiness and queue-depth read | Nonempty `DATABASE_URL`, then `DB.connectionString` (one client for both reads) | [`src/up-response.ts`](../src/up-response.ts) |
 | Generic human-route throttle | Nonempty `DATABASE_URL`, then `DB.connectionString`; fail-open when neither source is configured or the selected store errors, with no retry against the other source | [`src/throttle.ts`](../src/throttle.ts) |
-| Agent-event ingress | `AGENT_DB` when bound, otherwise nonempty `DATABASE_URL`, then `DB.connectionString` (same as public events) | [`src/agent-events/handler.ts`](../src/agent-events/handler.ts) |
+| Agent-event ingress | `AGENT_DB` when bound, otherwise nonempty `DATABASE_URL`, then `DB.connectionString` (same as public events) | [`src/agent-events/route.ts`](../src/agent-events/route.ts) |
 | Homepage bot counts and profile stats (`web_v1`) | Nonempty `BOT_DATABASE_URL`, then `BOT_DB.connectionString`; no web-DB fallback (the web database holds no `web_v1` views) | [`src/db/connection.ts`](../src/db/connection.ts), [`src/counts.ts`](../src/counts.ts), [`src/profiles/routes-stores.ts`](../src/profiles/routes-stores.ts) |
 
 Local development must keep **all** supplied bindings test-only, not just the
