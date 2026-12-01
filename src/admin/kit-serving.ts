@@ -36,15 +36,15 @@ export function kitFeaturedAction(path: string | undefined) {
 
 export const ADMIN_EVENT_CREATE_FORM_PATH = "/admin/events";
 export const ADMIN_EVENT_UPDATE_FORM_PATH = "/admin/events/:key";
+export const ADMIN_EVENT_PUBLISH_FORM_PATH = "/admin/events/:key/publish";
 
 const formPaths = [
   [ADMIN_EVENT_CREATE_FORM_PATH, "/admin/events"],
   [ADMIN_EVENT_UPDATE_FORM_PATH, "/admin/events/[key]"],
   ...rsvpFormPaths,
   ["/admin/events/:key/duplicate", "/admin/[...action]"],
-  ...["publish", "cancel"].map(
-    (action) => [`/admin/events/:key/${action}`, "/admin/[...action]"] as const,
-  ),
+  [ADMIN_EVENT_PUBLISH_FORM_PATH, "/admin/[...action]"],
+  ["/admin/events/:key/cancel", "/admin/[...action]"],
   ...featuredForms.map(({ path, routeId }) => [path, routeId] as const),
 ] as const;
 

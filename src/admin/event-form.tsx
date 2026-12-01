@@ -5,10 +5,12 @@ import { badRequest, internalErrorHandler } from "../errors";
 import { throttleGuard, WRITE_THROTTLE_PER_MINUTE } from "../throttle";
 import { dbFor } from "./db";
 import { writeUnavailable } from "./error-pages";
+import { submitEventPublish } from "./event-publish";
 import { submitEventUpdate } from "./event-update";
 import { parsedForm } from "./form";
 import {
   ADMIN_EVENT_CREATE_FORM_PATH,
+  ADMIN_EVENT_PUBLISH_FORM_PATH,
   ADMIN_EVENT_UPDATE_FORM_PATH,
   adminFormPath,
 } from "./kit-serving";
@@ -53,6 +55,7 @@ export async function submitEventCreate(c: Context<QueuePreviewVars>) {
 }
 
 const capEventForm = requestBodyLimit<QueuePreviewVars>("form");
+const capEventAction = requestBodyLimit<QueuePreviewVars>("action");
 
 // The Kit hook has already admitted the origin and moderator.
 export async function fetchKitEventForm(
@@ -65,7 +68,9 @@ export async function fetchKitEventForm(
   const route = adminFormPath(pathname);
   if (
     request.method !== "POST" ||
-    (route !== ADMIN_EVENT_CREATE_FORM_PATH && route !== ADMIN_EVENT_UPDATE_FORM_PATH)
+    (route !== ADMIN_EVENT_CREATE_FORM_PATH &&
+      route !== ADMIN_EVENT_UPDATE_FORM_PATH &&
+      route !== ADMIN_EVENT_PUBLISH_FORM_PATH)
   ) {
     return new Response(null, { status: 404 });
   }
@@ -74,12 +79,15 @@ export async function fetchKitEventForm(
   c.set("requestId", requestId);
   c.set("adminActor", actor);
   try {
-    const overCap = await capEventForm(c, async () => {});
+    const cap = route === ADMIN_EVENT_PUBLISH_FORM_PATH ? capEventAction : capEventForm;
+    const overCap = await cap(c, async () => {});
     if (overCap) return overCap;
     const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
     if (limited) return limited;
     if (route === ADMIN_EVENT_CREATE_FORM_PATH) return await submitEventCreate(c);
-    return await submitEventUpdate(c, pathname.slice(ADMIN_EVENT_CREATE_FORM_PATH.length + 1));
+    const key = pathname.split("/")[3] ?? "";
+    if (route === ADMIN_EVENT_PUBLISH_FORM_PATH) return await submitEventPublish(c, key);
+    return await submitEventUpdate(c, key);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     return internalErrorHandler(error, c, route);

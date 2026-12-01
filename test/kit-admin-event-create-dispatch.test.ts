@@ -205,10 +205,26 @@ describe("Kit admin event submissions", () => {
   });
 
   it.each([
-    { path, id: path, native: true },
-    { path: `${path}/seed-calendar-01`, id: "/admin/events/[key]", native: true },
-    { path: `${path}/create`, id: "/admin/events/create", native: false },
-  ])("runs submissions to $path outside the Hono form router", async ({ path, id, native }) => {
+    { path, id: path, native: true, cap: BODY_LIMIT_BYTES.form },
+    {
+      path: `${path}/seed-calendar-01`,
+      id: "/admin/events/[key]",
+      native: true,
+      cap: BODY_LIMIT_BYTES.form,
+    },
+    {
+      path: `${path}/seed-calendar-01/publish`,
+      id: "/admin/[...action]",
+      native: true,
+      cap: BODY_LIMIT_BYTES.action,
+    },
+    {
+      path: `${path}/create`,
+      id: "/admin/events/create",
+      native: false,
+      cap: BODY_LIMIT_BYTES.form,
+    },
+  ])("serves $path outside the Hono router", async ({ path, id, native, cap }) => {
     const throttleStore = vi.fn(async () => null);
     const env = {
       ...baseEnv,
@@ -245,10 +261,7 @@ describe("Kit admin event submissions", () => {
       dispatchHookRequest({ request, url: new URL(request.url), route: { id } }, deps);
 
     for (const query of ["", "?/unsupported"]) {
-      const oversized = form(
-        new URLSearchParams({ pad: "x".repeat(BODY_LIMIT_BYTES.form) }),
-        query,
-      );
+      const oversized = form(new URLSearchParams({ pad: "x".repeat(cap) }), query);
       expect((await submit(oversized)).status).toBe(413);
     }
     expect(throttleStore).not.toHaveBeenCalled();

@@ -263,6 +263,15 @@ and Kit data requests, Hono handles the bookmarks. POST to the literal
 create path follows the parameterized event form controller under the
 same Admin gate.
 
+The event editor and saved public review both send `POST /admin/events/:key/publish`.
+Under the Admin gate, Kit sends native forms and direct requests to the shared
+publish controller. Hono also calls it when serving the fallback. Both owners
+apply the 4 KiB action cap before the shared throttle. An editor publish
+redirects to the editor. A review publish redirects to the public event, with
+fixed review error codes for a stale baseline or validation refusal. The store
+checks the status and review baseline under the row lock, commits the event
+and audit together, then hands off the queue job.
+
 The event editor's `POST /admin/events/:key/duplicate` has an exact dispatcher
 entry gated by `KIT_ROUTE_ADMIN`. With that flag enabled, Kit invokes the
 shared moderator copy-to-draft controller and returns its redirect or source
@@ -602,9 +611,10 @@ and GET renewal. It also checks the POST controller and trailing-slash,
 data suffix, percent-encoded, malformed and case-variant paths.
 
 For `POST /admin/events/:key/publish`, the fixture also compares direct Hono,
-installed Kit ownership and installed Hono fallback. It checks no-JS success
-and refusals with synthetic drafts, and verifies that the committed event and
-its audit row are visible before the stubbed write-back queue receives the job.
+installed Kit ownership and installed Hono fallback. It checks native and
+direct submissions, the action cap before throttle, and editor and review
+redirects. The queue stub reads the committed event and the moderator's audit
+receipt through a separate database connection when it receives the job.
 
 The installed Worker checks the `/admin/events/:key/edit` bookmark with
 `KIT_ROUTE_ADMIN` on and off and against direct Hono. It verifies moderator
