@@ -1,34 +1,36 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
-import { Hono } from "hono";
-import { registerAgentEventsRoute } from "../../../../src/agent-events/route";
-import type { Env } from "../../../../src/env";
-import { internalErrorHandler } from "../../../../src/error-responses";
+import { AGENT_EVENTS_PATH, handleAgentEvents } from "../../../../src/agent-events/route";
+import { apiUploadRefusal, unhandledEndpointError } from "../../../../src/error-responses";
+import { limitRequestBody } from "../../../../src/http/body-limit";
 
 const routes = [
-  { method: "POST", path: "/api/agent-events", enabled: true, reads: "public" },
+  { method: "POST", path: AGENT_EVENTS_PATH, enabled: true, reads: "public" },
 ] as const;
-
-const ingress = new Hono<{ Bindings: Env }>();
-ingress.use("*", async (c, next) => {
-  c.set("requestId", c.executionCtx.props.requestId);
-  await next();
-});
-ingress.onError((err, c) => internalErrorHandler(err, c));
-registerAgentEventsRoute(ingress);
 
 export function kitAgentEventsFamily() {
   return { flag: env.KIT_ROUTE_AGENT_EVENTS, routes };
 }
 
 // The hook owns exact routing, host trust and response decoration.
-export function respondToAgentEvents({
+export async function respondToAgentEvents({
   request,
   locals,
 }: Pick<RequestEvent, "request" | "locals">) {
-  return ingress.fetch(request, env, {
-    waitUntil,
-    passThroughOnException() {},
-    props: { requestId: locals.requestId },
-  });
+  const { requestId } = locals;
+  if (!requestId) throw new Error("Agent events require an admitted request");
+  try {
+    const limited = await limitRequestBody(request, "agent");
+    if (!limited.ok) return apiUploadRefusal(limited.status, requestId);
+    return await handleAgentEvents(limited.request, env, requestId, waitUntil);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    return unhandledEndpointError(
+      error,
+      request,
+      AGENT_EVENTS_PATH,
+      env.DISCORD_INVITE_URL,
+      requestId,
+    );
+  }
 }

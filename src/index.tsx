@@ -6,7 +6,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { adminApp } from "./admin/routes";
 import { registerAuthRoutes } from "./auth/routes";
 import { authHooks, issueSession, storeFor } from "./auth/session-hooks";
-import { registerAgentEventsRoute } from "./agent-events/route";
+import { registerAgentEventsRoute } from "./agent-events/hono-route";
 import { registerAlertProbe } from "./alert-probe";
 import { readCounts } from "./counts";
 import { isDatabaseUnavailable } from "./db/errors";

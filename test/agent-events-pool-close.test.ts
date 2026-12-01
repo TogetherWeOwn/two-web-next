@@ -1,17 +1,18 @@
-// Regression: pool close failure in `agentEventsAdmission`'s `finally`
+// Regression: pool close failure in `handleAgentEvents`'s `finally`
 // resolves silently on every exit path.
 //
 // A rejecting `sql.end()` must never surface as an unhandled rejection,
 // whether admission admits, shield-refuses, throws, or downstream answers
-// 413 / 400 after `next()`. The middleware still answers normally.
+// 413 / 400 after admission. The route still answers normally.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
-import { agentEventsAdmission } from "../src/agent-events/route";
+import { registerAgentEventsRoute } from "../src/agent-events/hono-route";
 
 const state = vi.hoisted(() => ({
   endCalls: 0,
   admitMode: "admit" as "admit" | "shield" | "throw",
+  downstreamStatus: 200,
 }));
 
 // Non-injected pool double: every statement succeeds; only `end` fails.
@@ -35,7 +36,7 @@ vi.mock("../src/agent-events/service", async (importOriginal) => {
     admitAgentEvent: async () => {
       if (state.admitMode === "shield") return { status: 429, body: { reason: "rate_limited" } };
       if (state.admitMode === "throw") throw new Error("service boom");
-      return { handle: async () => ({ status: 200, body: { ok: true } }) };
+      return { handle: async () => ({ status: state.downstreamStatus, body: { ok: true } }) };
     },
   };
 });
@@ -59,13 +60,10 @@ function execution() {
   return { ctx, waited };
 }
 
-function mount(downstreamStatus?: number) {
+function mount(downstreamStatus = 200) {
   const app = new Hono<{ Bindings: Env }>();
-  app.post("/api/agent-events", agentEventsAdmission, async (c) => {
-    if (downstreamStatus !== undefined)
-      return c.json({ reason: "downstream" }, downstreamStatus as 200);
-    return c.json({ ok: true }, 200);
-  });
+  state.downstreamStatus = downstreamStatus;
+  registerAgentEventsRoute(app);
   return app;
 }
 

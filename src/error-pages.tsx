@@ -1,4 +1,5 @@
 import type { FC, PropsWithChildren } from "hono/jsx";
+import type { JSX } from "hono/jsx/jsx-runtime";
 import { HtmlEscapedCallbackPhase, resolveCallback } from "hono/utils/html";
 import type { AdminWayBack } from "./admin-wayback";
 import type { SuggestedEvent } from "./events/suggestions";
@@ -122,15 +123,12 @@ export const NotFoundPage: FC<{ suggestions?: SuggestedEvent[] }> = ({ suggestio
 );
 
 // Same JSX serialization as c.html for callers without a Hono context.
-export async function renderNotFoundDocument(suggestions: SuggestedEvent[] = []): Promise<string> {
-  return String(
-    await resolveCallback(
-      <NotFoundPage suggestions={suggestions} />,
-      HtmlEscapedCallbackPhase.Stringify,
-      false,
-      {},
-    ),
-  );
+export async function renderErrorDocument(page: JSX.Element): Promise<string> {
+  return String(await resolveCallback(page, HtmlEscapedCallbackPhase.Stringify, false, {}));
+}
+
+export function renderNotFoundDocument(suggestions: SuggestedEvent[] = []): Promise<string> {
+  return renderErrorDocument(<NotFoundPage suggestions={suggestions} />);
 }
 
 const SupportReference: FC<{ reference?: string }> = ({ reference }) =>

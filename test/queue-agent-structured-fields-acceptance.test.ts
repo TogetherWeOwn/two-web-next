@@ -5,7 +5,7 @@
 // - "queue ledger compensation failed" gains { job_id, exception }
 // - "queue lock release timed out" gains { scope }
 // - "queue lock release failed" gains { scope, exception } (single object)
-// - "agent-events failed" (admission + route sites) gains { exception } via a
+// - "agent-events failed" (admission and operation failures) gains { exception } via a
 //   bounded class helper (non-Error throws log their type, never undefined)
 // - "sync terminal claim reopen timed out" gains { scope } (sanitized)
 //
@@ -18,7 +18,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import type { Env } from "../src/env";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
-import { agentEventsRoute } from "../src/agent-events/route";
+import { handleAgentEvents } from "../src/agent-events/route";
+import * as agentEventsService from "../src/agent-events/service";
 import { consume } from "../src/jobs/consumer";
 import { SYNC_EVENT } from "../src/jobs/constants";
 import { trackingQueue } from "../src/jobs/ledger";
@@ -375,6 +376,20 @@ const ingressEnv = {
 } as Env;
 const execution = () => ({ waitUntil: vi.fn(), passThroughOnException: vi.fn(), props: {} });
 
+function callAdmitted(handle: (body: unknown) => Promise<never>) {
+  vi.spyOn(agentEventsService, "admitAgentEvent").mockResolvedValueOnce({ handle });
+  const request = new Request(new URL("/api/agent-events", testEnv.APP_URL), {
+    method: "POST",
+    body: "{}",
+  });
+  return handleAgentEvents(
+    request,
+    ingressEnv,
+    "test-request-id-acceptance",
+    execution().waitUntil,
+  );
+}
+
 describe("agent-events failures carry a named exception", () => {
   beforeEach(() => {
     grantFixture.failMode = "ok";
@@ -442,32 +457,15 @@ describe("agent-events failures carry a named exception", () => {
     const handler = async (_body: unknown): Promise<never> => {
       throw thrown;
     };
-    const seen: Array<{ body: unknown; status: number }> = [];
-    const c = {
-      req: { json: async () => ({}) },
-      get: (key: string) => (key === "agentEventHandler" ? handler : "test-request-id-acceptance"),
-      json: (body: unknown, status: number) => {
-        seen.push({ body, status });
-        return new Response(JSON.stringify(body), { status });
-      },
-      header: () => {},
-      executionCtx: execution(),
-    };
-
-    const response = await agentEventsRoute(c as never);
+    const response = await callAdmitted(handler);
     expect(response.status).toBe(500);
-    expect(seen).toEqual([
-      {
-        body: {
-          code: "internal_error",
-          reason: "internal_error",
-          message: "The agent event ingress failed.",
-          request_id: "test-request-id-acceptance",
-          next: "Retry shortly; report if it persists.",
-        },
-        status: 500,
-      },
-    ]);
+    expect(await response.json()).toEqual({
+      code: "internal_error",
+      reason: "internal_error",
+      message: "The agent event ingress failed.",
+      request_id: "test-request-id-acceptance",
+      next: "Retry shortly; report if it persists.",
+    });
 
     const lines = errorsFor(AGENT_FAILED);
     expect(lines).toHaveLength(1);
@@ -479,15 +477,7 @@ describe("agent-events failures carry a named exception", () => {
     const handler = async (_body: unknown): Promise<never> => {
       throw leakMessage("string handler failure");
     };
-    const c = {
-      req: { json: async () => ({}) },
-      get: (key: string) => (key === "agentEventHandler" ? handler : "test-request-id-acceptance"),
-      json: (body: unknown, status: number) => new Response(JSON.stringify(body), { status }),
-      header: () => {},
-      executionCtx: execution(),
-    };
-
-    const response = await agentEventsRoute(c as never);
+    const response = await callAdmitted(handler);
     expect(response.status).toBe(500);
 
     const lines = errorsFor(AGENT_FAILED);

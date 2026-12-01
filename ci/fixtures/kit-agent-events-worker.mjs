@@ -81,6 +81,9 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
     }
     const edgeId = /^0123456789abcdef-IAD$/;
     const payload = JSON.stringify(agentCreate);
+    const cap = 32 * 1024;
+    const paddedPayload = payload.padEnd(cap, " ");
+    assert.equal(new TextEncoder().encode(paddedPayload).byteLength, cap);
     const authorized = { body: payload, headers: { authorization } };
     const disabled = { AGENT_EVENTS_ENABLED: "false" };
     for (const flag of [undefined, "false", "1", "TRUE", "true"]) {
@@ -134,20 +137,94 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
         disabled_at: null,
       });
       checkDenial(await json(flag, 503, authorized), "ingress_unavailable", edgeId);
-      for (const [body, length] of [
-        [payload, "32769"],
-        ["x".repeat(32769), "1"],
+      for (const [body, length, overrides] of [
+        [payload, String(cap + 1), disabled],
+        ["é".repeat(cap / 2 + 1), "1", undefined],
       ]) {
-        const refusal = await json(
-          flag,
-          413,
-          { db, body, headers: { authorization, "content-length": length } },
-          "no-store, private",
-        );
-        assert.equal(refusal.reason, "payload_too_large");
-        assert.equal(refusal.request_id, requestId);
+        const response = await send(flag, 413, {
+          db,
+          body,
+          headers: { authorization, "content-length": length },
+          overrides,
+        });
+        assert.equal(response.headers.get("content-type"), "application/json");
+        assert.equal(response.headers.get("cache-control"), "no-store, private");
+        assert.equal(response.headers.get("vary"), "Accept");
+        assert.deepEqual(await response.json(), {
+          reason: "payload_too_large",
+          message: "Reduce the size of your request and try again.",
+          request_id: requestId,
+        });
       }
-      assert.equal(db.hits.length, 0, "byte limits run before admission");
+      const brokenUpload = new ReadableStream({
+        pull(controller) {
+          controller.error(new Error("synthetic agent upload failure"));
+        },
+      });
+      assert.deepEqual(
+        await json(flag, 400, { db, ...authorized, body: brokenUpload }, "no-store, private"),
+        { error: "bad_request", message: "Check your request and try again." },
+      );
+      assert.equal(db.hits.length, 0, "upload refusals run before admission");
+      assert.equal(db.audits.length, 0, "upload refusals never enter the audit path");
+
+      const storeFailure = (error) => ({
+        AGENT_EVENT_SQL: {
+          async begin() {
+            throw error;
+          },
+        },
+      });
+      const outage = Object.assign(new Error("synthetic store failure"), { code: "ECONNREFUSED" });
+      checkDenial(
+        await json(
+          flag,
+          503,
+          { ...authorized, overrides: storeFailure(outage) },
+          "no-store, private",
+        ),
+        "ingress_unavailable",
+        edgeId,
+      );
+      checkDenial(
+        await json(flag, 500, {
+          ...authorized,
+          overrides: storeFailure(new Error("synthetic store failure")),
+        }),
+        "internal_error",
+        edgeId,
+      );
+
+      const bindingFailure = (error) => ({
+        AGENT_DB: {
+          get connectionString() {
+            throw error;
+          },
+        },
+      });
+      const setupOutage = await send(flag, 503, {
+        ...authorized,
+        headers: { authorization, accept: "application/json" },
+        overrides: bindingFailure(outage),
+      });
+      assert.equal(setupOutage.headers.get("retry-after"), "60");
+      assert.equal(setupOutage.headers.get("vary"), "Accept");
+      assert.equal(setupOutage.headers.get("cache-control"), "no-store, private");
+      assert.deepEqual(await setupOutage.json(), {
+        error: "db_unavailable",
+        message: "The service is temporarily unavailable. Try again shortly.",
+        request_id: requestId,
+      });
+      const setupError = await send(flag, 500, {
+        ...authorized,
+        overrides: bindingFailure(new Error("synthetic binding failure")),
+      });
+      assert.match(setupError.headers.get("content-type"), /^text\/html/);
+      assert.equal(setupError.headers.get("cache-control"), "no-store, private");
+      const errorPage = await setupError.text();
+      assert.match(errorPage, /Something broke on our side/);
+      assert.ok(errorPage.includes(requestId), "the recovery page includes the support reference");
+      assert.doesNotMatch(errorPage, /synthetic binding failure/);
 
       checkDenial(
         await json(flag, 401, {
@@ -159,6 +236,15 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
       );
       assert.equal(db.audits.length, 0, "unknown credentials leave no audit row");
       checkDenial(
+        await json(flag, 403, {
+          db,
+          ...authorized,
+          body: JSON.stringify({ ...agentCreate, guild_id: "123456789012345679" }),
+        }),
+        "wrong_guild",
+      );
+      assert.equal(db.audits.at(-1)?.reason, "wrong_guild");
+      checkDenial(
         await json(flag, 422, { db, body: "{", headers: { authorization } }),
         "validation_failed",
       );
@@ -167,6 +253,7 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
       const { request_id, event_key, proof_marker, ...draft } = await json(flag, 201, {
         db,
         ...authorized,
+        body: paddedPayload,
         headers: { authorization, origin: "https://foreign.example.test" },
       });
       assert.match(request_id, ulid);
