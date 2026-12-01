@@ -81,7 +81,9 @@ export async function requestLog(c: Context, next: Next): Promise<void> {
 
 async function logHono(c: Context, next: Next): Promise<Response> {
   const started = performance.now();
-  const requestId = requestReference(c.req.raw);
+  // Hono may replace c.req.raw while buffering an upload.
+  const originalRequest = c.req.raw;
+  const requestId = requestReference(originalRequest);
   c.set("requestId", requestId);
   if (
     (c.env as { APP_URL?: unknown } | undefined)?.APP_URL === STAGING_APP_URL &&
@@ -104,7 +106,7 @@ async function logHono(c: Context, next: Next): Promise<Response> {
   await next();
   c.header("x-request-id", requestId);
   writeHttpRequestLog(
-    c.req.raw,
+    originalRequest,
     requestId,
     requestRoute(c),
     c.res.status,
