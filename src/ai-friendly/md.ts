@@ -18,6 +18,7 @@ import { fmt } from "../events/pages-shared";
 import { POLICY_VERSION } from "../privacy";
 import { POLICY_MARKDOWN } from "../privacy-content";
 import { PREVIOUS_PUBLISHED_POLICIES } from "../privacy-history";
+import { TERMS_MARKDOWN } from "./terms";
 import { FAQS } from "../faq-content";
 import { JOIN_INTRO } from "../screens/join";
 import { RULES, RULES_INTRO } from "../rules-content";
@@ -248,6 +249,10 @@ export function mdPrivacy(appUrl: string): string {
     leafFooter(appUrl),
     "",
   ].join("\n");
+}
+
+export function mdTerms(appUrl: string): string {
+  return [TERMS_MARKDOWN.trimEnd(), "", sourceLine(appUrl, "/terms"), ""].join("\n");
 }
 
 export function mdJoin(appUrl: string, inviteUrl: string): string {

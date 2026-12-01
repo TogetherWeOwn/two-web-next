@@ -1,11 +1,15 @@
 <footer class="ember-footer">
   <div class="footer-content">
-    <p>Together We Own · adult gaming community</p>
+    <div class="footer-copy">
+      <p>Together We Own · adult gaming community</p>
+      <span>· © TWO Gaming LLC</span>
+    </div>
     <nav aria-label="Footer">
       <a href="/about">About</a>
       <a href="/faq">FAQ</a>
       <a href="/rules">House rules</a>
       <a href="/privacy">Privacy</a>
+      <a href="/terms">Terms</a>
     </nav>
   </div>
 </footer>
@@ -31,7 +35,8 @@
     max-width: calc(var(--two-layout-container) - 2 * var(--two-layout-gutter-wide));
   }
 
-  .footer-content p { color: inherit; margin: 0; }
+  .footer-copy p { color: inherit; display: inline; margin: 0; }
+  .footer-copy span { display: inline-block; }
   footer.ember-footer nav { display: flex; flex-wrap: wrap; gap: var(--two-space-5); justify-content: normal; margin-top: 0; }
   footer.ember-footer a { align-items: center; color: var(--two-color-text-link); display: inline-flex; min-height: var(--two-size-target-min); text-decoration: none; }
   footer.ember-footer a:hover, footer.ember-footer a:focus-visible { text-decoration: underline; }
