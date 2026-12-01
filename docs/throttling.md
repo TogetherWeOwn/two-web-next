@@ -133,11 +133,11 @@ static guard (`e2e/qa-login-budget.test.mjs`, shipped with the local-smoke
 budget fix #665): it totals `qaLogin` call sites across the journey specs and
 pins every login outside them — the DB-direct teardown sweep, which holds no
 login call site at all, plus the parity step's one (pinned exactly; the
-renewal session is DB-minted) and the auth-perf step's pair. A 70 s workflow
-pacing sleep stands between the browser suite, the parity step, and the
-auth-perf step, so each 60 s window holds only its own step's logins. It fails
-when a run would exceed the budget — merge journeys onto fewer logins instead
-of retrying across the window. Bounded retry handling for an
+renewal session is DB-minted) and the auth-perf step's pair. The browser
+suite and parity share one 60 s window. A 70 s workflow sleep clears it
+before auth-perf. The guard checks the combined journey and parity total
+and the separate auth-perf total. Merge journeys onto fewer logins when
+either total would exceed the budget. Bounded retry handling for an
 already-throttled staging login lives in
 [`e2e/qa-login-retry.mjs`](../e2e/qa-login-retry.mjs); the local `qaLogin`
 fails hard on the first 429. The public-reads budget has the same CI-sharing

@@ -4,12 +4,10 @@
 // (AUTH_THROTTLE_PER_MINUTE per runner IP, src/throttle.ts) across the whole
 // sequential browser-smoke job, and every login call spends it — good, bad, or
 // otherwise. A Retry-After wait long enough to cross the window boundary does
-// not fit the 30 s test timeout, so each step must stay at or under the
-// budget. The job runs three login-bearing steps behind 70 s workflow sleeps
-// (.github/workflows/e2e.yml) so each 60 s rolling window holds only its own
-// step's logins; this static test counts every login site in every step and
-// fails loudly when a new site would push any step over, pointing at the fix
-// direction (fewer logins, not retries). The parity login is pinned exactly,
+// not fit the 30 s test timeout. The browser journeys and parity share a
+// window. A 70 s workflow sleep clears it before auth-perf. This static
+// test counts login sites and fails when either window exceeds the budget.
+// The parity login is pinned exactly,
 // not just bounded, and direct, non-inline, and helper-form logins are pinned
 // to zero wherever they would spend the throttle invisibly to the census.
 
@@ -124,18 +122,16 @@ function pacingPositions() {
   const workflow = readFileSync(new URL("../.github/workflows/e2e.yml", import.meta.url), "utf8");
   const journeys = workflow.indexOf("name: Critical browser journeys");
   // The read-only viewport capture also uses the parity config, before journeys.
-  // Only the login-bearing parity step belongs between the pacing sleeps.
+  // Only the login-bearing parity step must precede the pacing sleep.
   const parity = workflow.indexOf("name: Kit journey parity (Hono vs built Kit Worker)");
   const authPerf = workflow.indexOf("name: Authenticated perf budgets");
   // Anchored to real `run:` lines so a comment mentioning the sleep cannot
-  // stand in for one, and located relative to the login-bearing steps: a
-  // sleep only paces the window it sits between, so position — not a total
-  // count — is what keeps each 60 s window to its own step's logins.
+  // stand in for one. Its position determines which steps share a window.
   const sleeps = [...workflow.matchAll(/^\s*run: sleep 70\s*$/gm)].map((m) => m.index ?? -1);
   return { journeys, parity, authPerf, sleeps };
 }
 
-test("every browser-smoke step holds its own QA logins under the throttle budget", () => {
+test("each browser-smoke QA login window stays within the throttle budget", () => {
   const budget = readBudget();
   const specs = countSpecLogins();
   const specTotal = specs.reduce((sum, row) => sum + row.count, 0);
@@ -179,22 +175,17 @@ test("every browser-smoke step holds its own QA logins under the throttle budget
       `purpose, teach pacingPositions the new marker; otherwise the guard is ` +
       `blind to the step order.`,
   );
-  const sleepAfterJourneys = pacing.sleeps.find((pos) => pos > pacing.journeys) ?? -1;
   const sleepAfterParity = pacing.sleeps.find((pos) => pos > pacing.parity) ?? -1;
   assert.ok(
-    sleepAfterJourneys !== -1 &&
-      sleepAfterJourneys < pacing.parity &&
-      sleepAfterParity !== -1 &&
+    pacing.journeys < pacing.parity &&
+      sleepAfterParity > pacing.parity &&
       sleepAfterParity < pacing.authPerf,
-    `e2e.yml must hold a 70 s throttle pacing sleep between the browser suite ` +
-      `and parity, and another between parity and auth-perf: without them the ` +
-      `steps share one 60 s window and their combined logins 429. A sleep ` +
-      `moved elsewhere in the job paces nothing.`,
+    "e2e.yml must run the journeys, parity, a 70 s throttle pacing sleep, and auth-perf in order.",
   );
   assert.ok(
-    specTotal <= budget,
-    `browser suite performs ${specTotal} QA logins against the shared qa-login ` +
-      `throttle (${budget}/min per runner IP): ${specBreakdown}. Merge journeys ` +
+    specTotal + parityTotal <= budget,
+    `browser suite and parity perform ${specTotal + parityTotal} QA logins against the shared qa-login ` +
+      `throttle (${budget}/min per runner IP): journeys ${specBreakdown}; parity ${parityBreakdown}. Merge journeys ` +
       `onto fewer logins (one login per file where the flow allows) rather ` +
       `than retrying across the window — the wait does not fit the 30 s test ` +
       `timeout.`,

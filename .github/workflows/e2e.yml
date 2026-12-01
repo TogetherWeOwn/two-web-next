@@ -370,15 +370,9 @@ jobs:
       - name: Critical browser journeys
         if: ${{ !cancelled() }}
         run: npm run e2e
-      # Throttle pacing: POST /auth/qa/:identity shares the 10/min rolling
-      # `qa-login` window across the whole job, and the browser suite just
-      # spent 9 logins. Sleep past the 60 s window (70 s for clock margin)
-      # so the parity step below starts with an empty bucket instead of
-      # racing the suite's tail. This is workflow pacing between steps, not
-      # an in-test Retry-After wait: no test timeout covers it.
-      - name: Let the QA-login throttle window expire
-        if: ${{ !cancelled() }}
-        run: sleep 70
+      # The browser suite and parity share one 10-login throttle window.
+      # e2e/qa-login-budget.test.mjs checks their combined spend even if the
+      # two steps finish inside the same 60 s window.
       # Kit journey parity (docs/kit-parity-gates.md): these parity journeys
       # run against Hono and the built Kit Worker on the same seeded disposable
       # Postgres after the browser suite. Reuse the successful Kit build from
@@ -407,8 +401,8 @@ jobs:
       - name: Kit parity ledger (no quiet green)
         if: ${{ !cancelled() }}
         run: node ci/check-kit-parity.mjs
-      # Throttle pacing: the parity step just spent 1 QA login. Sleep past
-      # the 60 s window so the perf gate below starts with an empty bucket.
+      # Sleep past the 60 s window (70 s for clock margin) after the shared
+      # journey and parity logins so auth-perf starts with an empty bucket.
       - name: Let the QA-login throttle window expire before auth-perf
         if: ${{ !cancelled() }}
         run: sleep 70

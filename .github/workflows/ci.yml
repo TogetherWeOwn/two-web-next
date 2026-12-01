@@ -1449,14 +1449,13 @@ jobs:
   # optional-peer tree, and its ICU 77 renders a zero UTC offset as `GMT`
   # where the suite and Node 24 pin `GMT+00:00`), so the floor is corrected
   # to 22.23.0, the 22.x release verified end to end (npm 10.9.8, ICU 78).
-  # This leg
-  # pins that exact floor (container image and setup-node), asserts the
-  # running version, and runs lint, typecheck and the unit suite against the
-  # same migrated Postgres `check` uses. Name pinned equal to the id. It
-  # always reports like `check` (docs-only and draft PRs fast-pass) and
-  # `ci-ok` fails unless it succeeds, so a red or skipped leg blocks the
-  # merge instead of reading green. test/required-checks.test.ts pins the
-  # floor and the surface.
+  # This leg pins the exact floor in the container image and setup-node and
+  # asserts the running version. Shard 1 runs lint and typecheck. All shards
+  # run unit tests using two separately migrated disposable Postgres clusters
+  # per shard, one for each Vitest worker. The `node22-compat` job replays all
+  # three shard reports on runs that select the suite. `ci-ok` requires a
+  # successful compatibility verdict. test/required-checks.test.ts pins the
+  # version and check wiring.
   node22-shard:
     name: node22-shard (${{ matrix.shard }})
     needs: [scope]
