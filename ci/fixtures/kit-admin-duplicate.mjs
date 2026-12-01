@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { serializeOuter } from "parse5";
+import { SESSION_COOKIE } from "../parity/fixture.mjs";
 import {
   parseRenderedPage,
   renderedAttribute,
@@ -9,6 +12,9 @@ import {
 } from "../rendered-page.mjs";
 
 const dispatchHeader = "x-fixture-duplicate-dispatches";
+const invalidTitle = "   ";
+const invalidDescription = "Repair this source <fixture-value>";
+const titleError = "Give the event a title.";
 export const duplicateIp = "192.0.2.195";
 
 export async function prepareAdminDuplicateProbe(worker, entry) {
@@ -73,6 +79,7 @@ export async function assertAdminDuplicateServing({
   moderatorId,
   moderator,
   newModerator,
+  expiredModerator,
   renewedModerator,
   member,
   visit,
@@ -90,7 +97,8 @@ export async function assertAdminDuplicateServing({
                         status, rsvp_open, discord_event_id, created_by)
     values (${sourceKey}, ${title}, 'Copy this detail', '2099-10-01T12:00:00Z', '2099-10-01T13:00:00Z',
             'UTC', 'Fixture venue', 'published', false, ${moderatorId}, ${moderatorId}),
-           (${invalidKey}, '   ', 'Repair this source', '2099-10-02T12:00:00Z', '2099-10-02T13:00:00Z',
+           (${invalidKey}, ${invalidTitle}, ${invalidDescription},
+            '2099-10-02T12:00:00Z', '2099-10-02T13:00:00Z',
             'UTC', 'Fixture venue', 'draft', true, null, ${moderatorId}),
            (${malformedKey}, 'Malformed fixture key', 'Key admission probe', '2099-10-03T12:00:00Z',
             '2099-10-03T13:00:00Z', 'UTC', 'Fixture venue', 'draft', true, null, ${moderatorId})
@@ -125,6 +133,7 @@ export async function assertAdminDuplicateServing({
   const overCap = `pad=${"x".repeat(4093)}`;
   const invalidPath = `/admin/events/${invalidKey}`;
   const recovery = `/auth/recover?next=${encodeURIComponent(sourcePath)}`;
+  const expired = await expiredModerator();
   const cases = [
     { status: 403, cookie: member, body: overCap, message: /You do not have access to this/ },
     {
@@ -195,7 +204,7 @@ export async function assertAdminDuplicateServing({
       ? { status: 401, json: { error: "unauthenticated", recovery } }
       : { status: 303, location: recovery, cookies: 1 };
     const refusals = [];
-    for (const test of [guest, ...cases]) {
+    for (const test of [guest, { ...guest, cookie: expired }, ...cases]) {
       const { headers, text } = await post(test.path ?? duplicate, test.status, {
         ...test,
         hits: test.hits ?? 0,
@@ -203,6 +212,9 @@ export async function assertAdminDuplicateServing({
       assert.equal(headers.get(dispatchHeader), "0", `${target.name}: refusal sends`);
       assert.equal(headers.get("location"), test.location ?? null);
       assert.equal(headers.getSetCookie().length, test.cookies ?? 0);
+      if (test.cookies) {
+        assert.match(headers.getSetCookie()[0], /^__Host-two_expired_write=/);
+      }
       if (test.json) {
         assert.deepEqual(JSON.parse(text), {
           ...test.json,
@@ -210,27 +222,40 @@ export async function assertAdminDuplicateServing({
         });
       }
       if (test.message) assert.match(text, test.message);
+      let parityBody = text;
       if (test.status === 422) {
+        assert.match(text, /^<!doctype html>/i);
+        assert.match(headers.get("content-type") ?? "", /^text\/html; charset=utf-8$/i);
+        assert.equal(headers.get("x-content-type-options"), "nosniff");
         const page = parseRenderedPage(text);
+        const [heading] = renderedElements(page, { tag: "h1" });
         const [titleInput] = renderedElements(page, { tag: "input", id: "f-title" });
+        const [description] = renderedElements(page, { tag: "textarea", id: "f-description" });
         const [fieldError] = renderedElements(page, { id: "f-title-error" });
+        assert.equal(renderedText(heading).trim(), "Edit");
         assert.ok(titleInput && fieldError, `${label} renders the title field and its error`);
+        assert.equal(renderedAttribute(titleInput, "value"), invalidTitle);
+        assert.equal(renderedText(description), invalidDescription);
         assert.equal(renderedAttribute(titleInput, "aria-invalid"), "true");
         assert.match(renderedAttribute(titleInput, "aria-describedby"), /\bf-title-error\b/);
         assert.match(renderedText(fieldError), test.message);
-        assert.ok(
-          [...renderedElements(page, { tag: "form" })].some(
-            (form) =>
-              renderedAttribute(form, "method") === "post" &&
-              renderedAttribute(form, "action") === invalidPath,
-          ),
-          `${label} renders the source save form`,
+        const saveForm = [...renderedElements(page, { tag: "form" })].find(
+          (form) => renderedAttribute(form, "action") === invalidPath,
         );
+        assert.ok(saveForm, `${label} renders the source save form`);
+        assert.equal(renderedAttribute(saveForm, "method"), "post");
+        assert.ok(
+          [...renderedElements(page, { tag: "link" })].some(
+            (link) => renderedAttribute(link, "href") === "/styles.css",
+          ),
+        );
+        // The two shells differ. Compare the entire shared editor form.
+        parityBody = serializeOuter(saveForm);
       }
       refusals.push({
         type: headers.get("content-type"),
         cache: headers.get("cache-control"),
-        body: text
+        body: parityBody
           .replaceAll(target.origin, "ORIGIN")
           .replaceAll(headers.get("x-request-id"), "REQUEST_ID"),
       });
@@ -305,7 +330,88 @@ export async function assertAdminDuplicateServing({
     if (baseline) assert.deepEqual(contract, baseline, `${label} response and audit parity`);
     else parity.set(direct, contract);
   }
+
+  const screenshotRoot = process.env.KIT_PUBLIC_VOICE_SCREENSHOTS;
+  if (screenshotRoot) {
+    const directory = join(screenshotRoot, "admin-event-duplicate");
+    await mkdir(directory, { recursive: true });
+    const before = await snapshot();
+    await assertDuplicateRecoveryInBrowser({ kit, hono, directory, invalidPath, newModerator });
+    assert.deepEqual(
+      await snapshot(),
+      before,
+      "browser recovery preserved events, audit and queues",
+    );
+  }
   console.log(
     "PASS installed Worker duplicate native and direct submissions, admission, cap, draft, audit and zero dispatch",
   );
+}
+
+async function assertDuplicateRecoveryInBrowser({
+  kit,
+  hono,
+  directory,
+  invalidPath,
+  newModerator,
+}) {
+  const { chromium, expect } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    for (const [renderer, worker] of [
+      ["hono", hono],
+      ["kit", kit],
+    ]) {
+      const page = await browser.newPage({ javaScriptEnabled: false });
+      try {
+        page.setDefaultTimeout(10_000);
+        const cookie = await newModerator();
+        await page.context().addCookies([
+          {
+            name: SESSION_COOKIE,
+            value: cookie.slice(SESSION_COOKIE.length + 1),
+            domain: new URL(worker.origin).hostname,
+            path: "/",
+            secure: true,
+            httpOnly: true,
+          },
+        ]);
+        assert.equal((await page.goto(worker.origin + invalidPath))?.status(), 200);
+        const url = `${worker.origin}${invalidPath}/duplicate`;
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (result) => result.url() === url && result.request().method() === "POST",
+          ),
+          page.getByTestId("duplicate-event").click(),
+        ]);
+        assert.equal(response.status(), 422);
+        assert.equal(await response.headerValue("x-two-renderer"), worker === kit ? "kit" : null);
+        assert.equal(await response.headerValue(dispatchHeader), "0");
+        await expect(page).toHaveURL(url);
+        await expect(page.getByTestId("error-title")).toHaveText(titleError);
+        await expect(page.locator("#f-title")).toHaveValue(invalidTitle);
+        await expect(page.locator("#f-description")).toHaveValue(invalidDescription);
+        await expect(page.locator("form[data-event-editor]")).toHaveAttribute(
+          "action",
+          invalidPath,
+        );
+        await expect(page.getByTestId("save-event")).toBeEnabled();
+        for (const viewport of [
+          { width: 1280, height: 800 },
+          { width: 390, height: 844 },
+        ]) {
+          await page.setViewportSize(viewport);
+          await page.screenshot({
+            path: join(directory, `${renderer}-${viewport.width}.png`),
+            fullPage: true,
+          });
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+  console.log("PASS native duplicate recovery without JavaScript at desktop and mobile widths");
 }

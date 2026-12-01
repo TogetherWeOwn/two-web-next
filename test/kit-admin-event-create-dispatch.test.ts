@@ -10,7 +10,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import type { AccessEntry } from "../src/access-log";
 import type { RenderTransitionRefusal } from "../src/admin/error-pages";
-import type { RenderPublishRefusal } from "../src/admin/event-publish";
+import type { RenderEventEditorRefusal } from "../src/admin/event-editor-refusal";
 import { fetchKitFeaturedAction } from "../src/admin/featured-actions";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { KitLocals } from "../src/kit-session";
@@ -228,8 +228,8 @@ describe("Kit admin event submissions", () => {
     },
     {
       path: `${path}/seed-calendar-01/duplicate`,
-      id: "/admin/[...action]",
-      binding: "action",
+      id: "/admin/events/[key]/duplicate",
+      binding: "endpoint",
       cap: BODY_LIMIT_BYTES.action,
     },
     {
@@ -266,13 +266,13 @@ describe("Kit admin event submissions", () => {
       throw new Error("Kit action completed");
     });
     const resolve = vi.fn<HookDispatchDeps["resolve"]>(async ({ locals }) => {
-      const { runAdminForm, runAdminPublish, runAdminCancel } = locals as {
+      const { runAdminForm, runAdminEventEditorAction, runAdminCancel } = locals as {
         runAdminForm: () => Promise<never>;
-        runAdminPublish: (renderRefusal: RenderPublishRefusal) => Promise<Response>;
+        runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
         runAdminCancel: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
       };
       if (binding === "endpoint") {
-        const run = id.endsWith("/cancel") ? runAdminCancel : runAdminPublish;
+        const run = id.endsWith("/cancel") ? runAdminCancel : runAdminEventEditorAction;
         return run(async () => {
           throw new Error("An oversized or unavailable submission reached transition validation");
         });

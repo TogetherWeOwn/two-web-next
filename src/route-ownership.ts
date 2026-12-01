@@ -55,6 +55,7 @@ import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
 import { isTrustedHost } from "./trust-hosts";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
+  ADMIN_EVENT_DUPLICATE_FORM_PATH,
   ADMIN_EVENT_PUBLISH_FORM_PATH,
   adminFormPath,
   admitsKitAdmin,
@@ -68,8 +69,8 @@ import {
   usesKitDefaultAction,
 } from "./admin/kit-serving";
 import type { RenderTransitionRefusal } from "./admin/error-pages";
+import type { RenderEventEditorRefusal } from "./admin/event-editor-refusal";
 import { fetchKitEventForm } from "./admin/event-form";
-import type { RenderPublishRefusal } from "./admin/event-publish";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { KIT_AFFILIATE_PROGRAM_ROUTES } from "./admin/kit-affiliate-programs";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
@@ -1338,10 +1339,10 @@ async function dispatchKitAdminRequest(
     return privateAdminResponse(request, result);
   }
 
-  if (formPath === ADMIN_EVENT_PUBLISH_FORM_PATH) {
+  if (formPath === ADMIN_EVENT_PUBLISH_FORM_PATH || formPath === ADMIN_EVENT_DUPLICATE_FORM_PATH) {
     Object.assign(event.locals as object, {
-      runAdminPublish: (renderRefusal: RenderPublishRefusal) =>
-        fetchKitEventForm(request, env, admission.actor, requestId, { publish: renderRefusal }),
+      runAdminEventEditorAction: (renderRefusal: RenderEventEditorRefusal) =>
+        fetchKitEventForm(request, env, admission.actor, requestId, { editor: renderRefusal }),
     });
     return finish(await deps.resolve(event));
   }

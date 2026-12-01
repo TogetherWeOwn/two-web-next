@@ -283,12 +283,14 @@ audit together, then hands off the queue job. Draft and published events redirec
 with 303 to the editor. For past and already cancelled events, Kit renders the
 branded 422 at the POST URL with links to the editor, events list and dashboard.
 
-The event editor's native form and direct `POST /admin/events/:key/duplicate`
-requests use the shared duplicate-as-draft controller under the Admin gate.
-Hono uses the same controller for fallback. Both owners apply the 4 KiB
-action cap before the shared throttle. Success commits the copy and audit
-together and returns 303 to the new draft, with zero write-back. A validation
-refusal returns 422 with field errors and a save form for the source event.
+The dedicated Kit endpoint admits literal native and direct
+`POST /admin/events/:key/duplicate` requests under the Admin and Ember origin rules.
+Hono uses the same duplicate-as-draft controller for fallback. Both owners apply
+the 4 KiB action cap before the shared throttle. The store reads the committed
+source without locking it. Success commits the copy and audit together and
+returns 303 to the new draft, with zero write-back. Invalid stored fields
+return a branded 422 at the duplicate POST URL with the source values,
+field errors and a save form for the source event.
 
 The event editor and events list submit native forms to
 `POST /admin/events/:key/rsvp-pause` and `POST /admin/events/:key/rsvp-reopen`.
@@ -649,8 +651,10 @@ JavaScript and captures both refusal states at desktop and mobile widths.
 
 For `POST /admin/events/:key/duplicate`, the installed fixture submits the
 rendered editor form and direct JSON POSTs across all three owners. It checks
-admission, the action cap and throttle spend, the source editor's field error,
-and one new draft and audit per accepted request with zero outbound dispatch.
+guest and expired-session recovery, the action cap and throttle spend, and one
+new draft and audit per accepted request with zero outbound dispatch. The
+browser fixture submits the native form with JavaScript disabled and captures
+the 422 recovery document at desktop and mobile widths.
 
 The [RSVP controls fixture](../ci/fixtures/kit-admin-rsvp-controls.mjs) submits
 rendered editor and list forms and direct JSON POSTs across the same three
