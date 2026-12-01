@@ -12,16 +12,37 @@ vi.mock("drizzle-orm/postgres-js", async (importOriginal) => ({
   drizzle: makeDb,
 }));
 
-const txUnsafe = vi.fn();
-const tx = { unsafe: txUnsafe };
+// A reserved connection whose queries are lazy text and whose batch records
+// the whole pipeline, like postgres.js.
+const sent: string[][] = [];
+const reserved = Object.assign((strings: TemplateStringsArray) => strings.join("?"), {
+  unsafe: (query: string) => query,
+  batch: async (queries: string[]) => {
+    sent.push(queries);
+    return queries.map(() => []);
+  },
+  release: vi.fn(),
+});
+const bounded = (statement: string) => [
+  "begin",
+  PER_REQUEST_STATEMENT_TIMEOUT_LOCAL,
+  statement,
+  "commit",
+];
 const rawUnsafe = vi.fn();
 const rawBegin = vi.fn();
+const rawReserve = vi.fn();
 
 beforeEach(() => {
   vi.resetAllMocks();
-  txUnsafe.mockResolvedValue([]);
-  rawBegin.mockImplementation(async (run: (tx: unknown) => Promise<unknown>) => run(tx));
-  makeSql.mockReturnValue({ client: true, unsafe: rawUnsafe, begin: rawBegin });
+  sent.length = 0;
+  rawReserve.mockResolvedValue(reserved);
+  makeSql.mockReturnValue({
+    client: true,
+    unsafe: rawUnsafe,
+    begin: rawBegin,
+    reserve: rawReserve,
+  });
   makeDb.mockReturnValue({ db: true });
 });
 
@@ -54,7 +75,8 @@ describe("dbFor connection wiring", () => {
       fetch_types: false,
     });
     // The bound lives in short transactions, not the client options: drizzle
-    // receives the same client with unsafe/begin wrapped to install SET LOCAL.
+    // receives the same client with unsafe/begin wrapped to install SET LOCAL,
+    // and a top-level statement goes out as one bound batch.
     expect(makeDb).toHaveBeenCalledWith(expect.objectContaining({ client: true }), {
       schema: expect.any(Object),
     });
@@ -65,9 +87,10 @@ describe("dbFor connection wiring", () => {
     expect(passed.unsafe).not.toBe(rawUnsafe);
     expect(passed.begin).not.toBe(rawBegin);
     await passed.unsafe("SELECT 1");
-    expect(rawBegin).toHaveBeenCalledTimes(1);
-    expect(txUnsafe).toHaveBeenNthCalledWith(1, PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
-    expect(txUnsafe).toHaveBeenNthCalledWith(2, "SELECT 1");
+    expect(rawReserve).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([bounded("SELECT 1")]);
+    expect(reserved.release).toHaveBeenCalledTimes(1);
+    expect(rawUnsafe).not.toHaveBeenCalled();
   });
 
   it("returns null without either source", async () => {
@@ -99,17 +122,7 @@ describe("admin session store wiring", () => {
     // sessionStoreFor mirrors storeForEnv's construction, including the
     // per-request statement bound: every statement runs in a short
     // transaction starting with SET LOCAL statement_timeout.
-    const queries: string[] = [];
-    const txSql = Object.assign(
-      async (strings: TemplateStringsArray) => {
-        queries.push(strings.join("?"));
-        return [];
-      },
-      { unsafe: txUnsafe },
-    );
-    const client = Object.assign(txSql, {
-      begin: async (run: (tx: unknown) => Promise<unknown>) => run(txSql),
-    });
+    const client = Object.assign(async () => [], { unsafe: rawUnsafe, reserve: rawReserve });
     makeSql.mockReturnValueOnce(client);
     const store = await sessionStoreFor({
       env: { DB: { connectionString: "postgres://hyperdrive.test/db" } } as Env,
@@ -123,7 +136,8 @@ describe("admin session store wiring", () => {
       fetch_types: false,
     });
     await expect(store!.statusHash("nope")).resolves.toBeNull();
-    expect(txUnsafe).toHaveBeenNthCalledWith(1, PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
-    expect(queries).toHaveLength(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toEqual(bounded(sent[0]![2]!));
+    expect(rawUnsafe).not.toHaveBeenCalled();
   });
 });

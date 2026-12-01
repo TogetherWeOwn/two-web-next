@@ -51,49 +51,86 @@ export const PER_REQUEST_STATEMENT_TIMEOUT_MS = 5_000;
 /** The bound as one install statement, shared by every choke point. */
 export const PER_REQUEST_STATEMENT_TIMEOUT_LOCAL = `SET LOCAL statement_timeout = '${PER_REQUEST_STATEMENT_TIMEOUT_MS}ms'`;
 
-type BeginCapableSql = Sql & {
-  begin: <T>(run: (tx: Sql) => Promise<T>) => Promise<T>;
-};
+/** The slice of a reserved postgres.js connection one bound statement needs. */
+type BoundConnection = Pick<postgres.ReservedSql, "unsafe" | "batch" | "release">;
+
+/**
+ * Run one statement in its own explicit transaction that starts with the
+ * SET LOCAL bound, in a single round trip: BEGIN, SET LOCAL, the statement
+ * and COMMIT go out as one pipelined batch on a reserved connection, instead
+ * of four sequential round trips through `begin`. The explicit BEGIN keeps
+ * the shape Hyperdrive already sees today, so these statements stay out of
+ * its query cache. A failure before COMMIT leaves the transaction aborted
+ * after the batch's Sync, so it is rolled back on the same reservation
+ * before the connection returns to the client; the reservation also keeps
+ * other statements on a shared `max: 1` client from landing inside it.
+ */
+async function runBoundStatement<T>(
+  reserve: () => Promise<BoundConnection>,
+  statement: (connection: BoundConnection) => PromiseLike<T>,
+): Promise<T> {
+  const connection = await reserve();
+  try {
+    const results = await connection.batch([
+      connection.unsafe("begin"),
+      connection.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL),
+      statement(connection) as postgres.PendingQuery<postgres.Row[]>,
+      connection.unsafe("commit"),
+    ]);
+    return results[2] as T;
+  } catch (error) {
+    // A failed COMMIT (index 3) already ended the transaction.
+    if ((error as { index?: number }).index !== 3) {
+      try {
+        await connection.unsafe("rollback");
+      } catch {
+        // The original error is the outcome; a rollback on a dead connection
+        // must not replace it.
+      }
+    }
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+type ReserveCapableSql = Sql & { reserve: () => Promise<BoundConnection> };
 
 /**
  * Bound Sql-seam adapter: every statement runs in its own short transaction
- * starting with SET LOCAL statement_timeout. One statement per transaction
- * keeps each statement's snapshot exactly as today (autocommit), so wrapping
- * changes nothing but the bound. Minimal injected doubles without `begin`
- * (the roster.ts precedent) run unmodified: production builders always pass
- * a native postgres.js client, and store injection is tests-only. Wrapping
- * twice is a no-op: the adapter exposes no `begin`, so an outer wrap passes
- * it through to the single inner bound.
+ * starting with SET LOCAL statement_timeout, sent as one round trip (see
+ * runBoundStatement). One statement per transaction keeps each statement's
+ * snapshot exactly as autocommit would, so wrapping changes nothing but the
+ * bound. Minimal injected doubles without `reserve` (the roster.ts
+ * precedent) run unmodified: production builders always pass a native
+ * postgres.js client, and store injection is tests-only. Wrapping twice is a
+ * no-op: the adapter exposes no `reserve`, so an outer wrap passes it
+ * through to the single inner bound.
  */
 export function withPerRequestStatementBound(sql: Sql): Sql {
-  const store = sql as Partial<BeginCapableSql>;
-  if (typeof store.begin !== "function") return sql;
-  const begin = store.begin.bind(sql);
+  const store = sql as Partial<ReserveCapableSql>;
+  if (typeof store.reserve !== "function") return sql;
+  const reserve = store.reserve.bind(sql);
   const call = (<T>(strings: TemplateStringsArray, ...values: unknown[]): Promise<T> =>
-    begin(async (tx) => {
-      await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
-      return tx<T>(strings, ...values);
-    })) as Sql;
+    runBoundStatement(reserve, (connection) =>
+      (connection as unknown as Sql)<T>(strings, ...values),
+    )) as Sql;
   call.unsafe = (query: string) =>
-    begin(async (tx) => {
-      await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
-      return tx.unsafe(query);
-    });
+    runBoundStatement(reserve, (connection) => connection.unsafe(query));
   return call;
 }
 
 /**
  * Install the per-request statement bound on an owned, freshly created
  * postgres.js client (the dbFor path): top-level `unsafe` queries each run
- * in a short transaction starting with SET LOCAL statement_timeout, and
- * `begin` injects the same statement first so transaction bodies are bounded
- * too. Mutates and returns the client — call only on a client nothing else
- * holds. The `unsafe` replacement keeps the PendingQuery surface the two
- * consumers need: await plus `.values()` for drizzle's mapped rows, and
- * `.execute()` passed straight through to the native client for postgres.js
- * `begin` internals (begin opens its transaction via
- * `sql.unsafe('begin ...').execute()`); every other member passes through to
- * the native client untouched.
+ * in a short transaction starting with SET LOCAL statement_timeout, one
+ * round trip each (runBoundStatement), and `begin` injects the same statement
+ * first so transaction bodies are bounded too. Mutates and returns the
+ * client — call only on a client nothing else holds. The `unsafe`
+ * replacement keeps the PendingQuery surface the two consumers need: await
+ * plus `.values()` for drizzle's mapped rows, and `.execute()` passed
+ * straight through to the native client for postgres.js `begin` internals;
+ * every other member passes through to the native client untouched.
  */
 export function installPerRequestStatementBound<TClient extends postgres.Sql>(
   client: TClient,
@@ -104,11 +141,7 @@ export function installPerRequestStatementBound<TClient extends postgres.Sql>(
   const rawBegin = client.begin.bind(client) as unknown as (
     ...call: [...unknown[], (tx: postgres.Sql) => Promise<unknown>]
   ) => Promise<unknown>;
-  const runBound = (work: (tx: postgres.Sql) => Promise<unknown>): Promise<unknown> =>
-    rawBegin(async (tx: postgres.Sql) => {
-      await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
-      return work(tx);
-    });
+  const reserve = client.reserve.bind(client) as () => Promise<BoundConnection>;
   const boundUnsafe = ((...args: Parameters<postgres.Sql["unsafe"]>) => {
     let plain: Promise<unknown> | undefined;
     let valued: Promise<unknown> | undefined;
@@ -117,8 +150,14 @@ export function installPerRequestStatementBound<TClient extends postgres.Sql>(
       execute: () => Promise<unknown>;
     } = {
       then: (onfulfilled, onrejected) =>
-        (plain ??= runBound(async (tx) => tx.unsafe(...args))).then(onfulfilled, onrejected),
-      values: () => (valued ??= runBound(async (tx) => tx.unsafe(...args).values())),
+        (plain ??= runBoundStatement(reserve, (connection) => connection.unsafe(...args))).then(
+          onfulfilled,
+          onrejected,
+        ),
+      values: () =>
+        (valued ??= runBoundStatement(reserve, (connection) =>
+          connection.unsafe(...args).values(),
+        )),
       execute: () => rawUnsafe(...args).execute(),
     };
     return pending;

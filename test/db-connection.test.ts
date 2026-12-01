@@ -58,54 +58,94 @@ describe("web database connection selection", () => {
 });
 
 describe("per-request statement bound adapters (offline)", () => {
-  const txDouble = (calls: string[]) => {
-    const tx = Object.assign(
-      async (strings: TemplateStringsArray, ..._values: unknown[]) => {
-        calls.push(`query:${strings.join("?")}`);
-        return [{ ok: true }];
-      },
+  // A reserved-connection double: queries are lazy descriptions, and batch
+  // records the whole pipeline as one round trip, like postgres.js.
+  type Lazy = { text: string; values?: boolean; result: unknown };
+  const reserveDouble = (calls: string[], fail?: { index: number; error: Error }) => {
+    const connection = Object.assign(
+      (strings: TemplateStringsArray, ..._values: unknown[]): Lazy => ({
+        text: `query:${strings.join("?")}`,
+        result: [{ ok: true }],
+      }),
       {
-        unsafe: async (query: string) => {
-          calls.push(`unsafe:${query}`);
-          return [];
+        unsafe: (query: string, params?: unknown, options?: unknown) => {
+          const lazy: Lazy & { values: () => Lazy; then: (resolve: (v: unknown) => void) => void } =
+            {
+              text: `unsafe:${query}`,
+              result: [{ query, params, options }],
+              values: () => ({ text: `unsafe:${query}`, values: true, result: [[query]] }),
+              then: (resolve) => {
+                calls.push(`unsafe:${query}`);
+                resolve([]);
+              },
+            };
+          return lazy;
         },
+        batch: async (queries: Lazy[]) => {
+          calls.push(`batch:${queries.map((q) => q.text).join(" | ")}`);
+          if (fail) throw Object.assign(fail.error, { index: fail.index });
+          return queries.map((q) => q.result);
+        },
+        release: () => calls.push("release"),
       },
     );
-    return Object.assign(tx, {
-      begin: async <T>(run: (tx: unknown) => Promise<T>): Promise<T> => {
-        calls.push("begin");
-        try {
-          return await run(tx);
-        } finally {
-          calls.push("end");
-        }
+    return {
+      reserve: async () => {
+        calls.push("reserve");
+        return connection;
       },
-    });
+    };
   };
+  const pipeline = (statement: string) =>
+    `batch:unsafe:begin | unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | ${statement} | unsafe:commit`;
 
-  it("runs each Sql statement in a transaction starting with SET LOCAL", async () => {
+  const storeDouble = (calls: string[], fail?: { index: number; error: Error }) =>
+    Object.assign(async () => [], { unsafe: async () => [] }, reserveDouble(calls, fail));
+
+  it("runs each Sql statement in one round trip: BEGIN, SET LOCAL, statement, COMMIT", async () => {
     const calls: string[] = [];
-    const bounded = withPerRequestStatementBound(txDouble(calls) as unknown as Sql);
-    await bounded`SELECT 1`;
-    expect(calls).toEqual([
-      "begin",
-      `unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL}`,
-      "query:SELECT 1",
-      "end",
-    ]);
+    const bounded = withPerRequestStatementBound(storeDouble(calls) as unknown as Sql);
+    await expect(bounded`SELECT ${1}`).resolves.toEqual([{ ok: true }]);
+    expect(calls).toEqual(["reserve", pipeline("query:SELECT ?"), "release"]);
     calls.length = 0;
     await bounded.unsafe("SELECT 2");
+    expect(calls).toEqual(["reserve", pipeline("unsafe:SELECT 2"), "release"]);
+  });
+
+  it("rolls back a failed statement on the same reservation, then rethrows it", async () => {
+    const calls: string[] = [];
+    const error = Object.assign(new Error("canceling statement"), { code: "57014" });
+    const bounded = withPerRequestStatementBound(
+      storeDouble(calls, { index: 2, error }) as unknown as Sql,
+    );
+    await expect(bounded`SELECT pg_sleep(10)`).rejects.toBe(error);
     expect(calls).toEqual([
-      "begin",
-      `unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL}`,
-      "unsafe:SELECT 2",
-      "end",
+      "reserve",
+      pipeline("query:SELECT pg_sleep(10)"),
+      "unsafe:rollback",
+      "release",
     ]);
   });
 
-  it("leaves minimal doubles without begin unmodified", () => {
+  it("does not roll back after a failed COMMIT, which already ended the transaction", async () => {
+    const calls: string[] = [];
+    const error = new Error("commit failed");
+    const bounded = withPerRequestStatementBound(
+      storeDouble(calls, { index: 3, error }) as unknown as Sql,
+    );
+    await expect(bounded.unsafe("UPDATE t SET x = 1")).rejects.toBe(error);
+    expect(calls).toEqual(["reserve", pipeline("unsafe:UPDATE t SET x = 1"), "release"]);
+  });
+
+  it("leaves minimal doubles without reserve unmodified", () => {
     const bare = Object.assign(async () => [], { unsafe: async () => [] });
     expect(withPerRequestStatementBound(bare as unknown as Sql)).toBe(bare);
+  });
+
+  it("wrapping twice binds once", async () => {
+    const calls: string[] = [];
+    const once = withPerRequestStatementBound(storeDouble(calls) as unknown as Sql);
+    expect(withPerRequestStatementBound(once)).toBe(once);
   });
 
   const clientDouble = () => {
@@ -116,16 +156,14 @@ describe("per-request statement bound adapters (offline)", () => {
       return { execute };
     });
     const tx = {
-      unsafe: (query: string, params?: unknown, options?: unknown) => {
+      unsafe: async (query: string) => {
         calls.push(`unsafe:${query}`);
-        return {
-          then: (resolve: (value: unknown) => void) => resolve([{ query, params, options }]),
-          values: async () => [[query]],
-        };
+        return [];
       },
     };
     const client = {
       unsafe: rawUnsafe,
+      ...reserveDouble(calls),
       begin: async (first: unknown, second?: unknown) => {
         const run = (typeof first === "function" ? first : second) as (
           tx: unknown,
@@ -141,7 +179,7 @@ describe("per-request statement bound adapters (offline)", () => {
     execute: () => Promise<unknown>;
   };
 
-  it("runs top-level unsafe queries in a bound transaction, forwarding arguments", async () => {
+  it("runs top-level unsafe queries as one bound round trip, forwarding arguments", async () => {
     const { client, calls, rawUnsafe } = clientDouble();
     const out = installPerRequestStatementBound(client as unknown as postgres.Sql);
     expect(out).toBe(client);
@@ -149,11 +187,7 @@ describe("per-request statement bound adapters (offline)", () => {
       prepare: false,
     });
     expect(rows).toEqual([{ query: "SELECT 1", params: [1], options: { prepare: false } }]);
-    expect(calls).toEqual([
-      "begin",
-      `unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL}`,
-      "unsafe:SELECT 1",
-    ]);
+    expect(calls).toEqual(["reserve", pipeline("unsafe:SELECT 1"), "release"]);
     expect(rawUnsafe).not.toHaveBeenCalled();
   });
 
@@ -163,11 +197,7 @@ describe("per-request statement bound adapters (offline)", () => {
     await expect((out.unsafe as unknown as UnsafeDouble)("SELECT 2").values()).resolves.toEqual([
       ["SELECT 2"],
     ]);
-    expect(calls).toEqual([
-      "begin",
-      `unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL}`,
-      "unsafe:SELECT 2",
-    ]);
+    expect(calls).toEqual(["reserve", pipeline("unsafe:SELECT 2"), "release"]);
     expect(rawUnsafe).not.toHaveBeenCalled();
   });
 
