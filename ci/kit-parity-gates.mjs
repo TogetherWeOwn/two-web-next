@@ -696,9 +696,9 @@ function oneClickHrefOf(html) {
 // member names never reach this logged-out page (privacy policy v2).
 function assertJoinContract(label, html, get, expected) {
   const failures = [];
-  // Cache acceptance: public 3600 only without a flash, otherwise
-  // private/no-store. Vary stays on every variant: the representation depends
-  // on the flash cookie even when the view has nothing to consume.
+  // Cache acceptance: private, no-store on every variant (speed-beacon
+  // boundary). Vary stays on every variant: the representation depends on
+  // the flash cookie even when the view has nothing to consume.
   if (expected.cache !== undefined && expected.cache !== null) {
     const actual = get("cache-control") ?? "";
     const allowed = Array.isArray(expected.cache) ? expected.cache : [expected.cache];

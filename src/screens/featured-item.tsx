@@ -6,8 +6,10 @@ export const FeaturedContentItem: FC<{
   row: VisibleFeatured;
   appUrl: string;
   imageHosts?: string;
-}> = ({ row, appUrl, imageHosts }) => {
-  const src = row.imageUrl ? featuredImageSrc(row.imageUrl, appUrl, imageHosts) : null;
+  showImage?: boolean;
+}> = ({ row, appUrl, imageHosts, showImage = true }) => {
+  const src =
+    showImage && row.imageUrl ? featuredImageSrc(row.imageUrl, appUrl, imageHosts) : null;
   return (
     <article class="card" data-testid="featured-item">
       <h3>{row.url ? <a href={row.url}>{row.title}</a> : row.title}</h3>

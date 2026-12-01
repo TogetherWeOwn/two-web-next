@@ -30,10 +30,8 @@ a page meets every condition below, each verified on the exact release:
   on every variant (`JOIN_PAGE_CACHE_CONTROL` in `src/join/kit-page.ts`);
   `/about`, `/faq` and `/rules` are `public, max-age=3600` and do not.
 - Nothing the beacon reports (page URL, referrer, LCP element URL and selector)
-  can carry an identifier or query text. The guest homepage renders no
-  featured image (only members get them, `web/src/routes/+page.svelte`), so no
-  Discord CDN or other image URL can become its LCP URL; guests see voice
-  counts, never avatars.
+  can carry an identifier or query text. Guests get no featured image or
+  avatar on `/` (Kit and Hono), so no image URL can become the LCP URL.
   `/events` writes search text into the URL and does not qualify.
 - No guest variant renders member- or session-specific content.
 
@@ -79,11 +77,9 @@ http.host eq "togetherweown.com" and (
 
 **Rollback:** restore `(http.host eq "togetherweown.com")` and confirm fresh
 HTML has no beacon. Tabs opened before rollback keep their beacon and may still
-report until closed; record that residual in the release decision. The rule
-matches URLs, not Worker versions: restore the apex-wide rule *before* any
-Worker rollback or deploy to a version older than the one that qualified the
-pages (one that lets `/join` be shared-cacheable or renders guest featured
-images), and re-qualify on the new version before narrowing it again.
+report until closed; record that residual in the release decision. Restore
+the apex-wide rule *before* any Worker rollback to a version older than the
+one that qualified the pages; re-qualify before narrowing it again.
 
 ## Two independent verdicts
 

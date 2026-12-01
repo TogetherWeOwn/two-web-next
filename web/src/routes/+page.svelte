@@ -211,8 +211,6 @@ const nextVoiceEvent = $derived.by(() => {
     <section aria-labelledby="featured-heading" data-testid="featured-content">
       <h2 id="featured-heading">From the community team</h2>
       <div class="facts">
-        <!-- Guests (the only viewers the edge speed beacon sees) get no featured
-             image, so no image URL can become a reported LCP URL. -->
         {#each featured as item (item.id)}
           {@const src = session?.member && item.imageUrl ? featuredImageSrc(item.imageUrl, appUrl, imageHosts) : null}
           <article class="card" data-testid="featured-item">

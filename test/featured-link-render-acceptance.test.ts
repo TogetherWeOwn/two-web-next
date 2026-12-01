@@ -330,6 +330,12 @@ describe("guest homepage featured images (speed-beacon boundary)", () => {
     expect(card).not.toContain(imageUrl);
   });
 
+  it.each(images)("the Hono guest homepage shows no image for %s", async (imageUrl) => {
+    const html = await (await app.request("/", {}, fixture(null, imageUrl).env)).text();
+    expect(html).toContain('data-testid="featured-item"');
+    expect(html).not.toContain('class="featured-image"');
+  });
+
   it.each(images)("a signed-in nonmember sees no featured image for %s", async (imageUrl) => {
     expect((await homeFor(imageUrl, false)).card).not.toMatch(/<img\b/);
   });

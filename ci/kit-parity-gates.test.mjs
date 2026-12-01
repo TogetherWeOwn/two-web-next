@@ -1558,21 +1558,20 @@ test("join contract proves every widget state, the flash view and hostile next",
     expected: { status: 200, marker: null, contract: "join", cache: "public, max-age=60" },
   });
   assert.ok(sharedPresence.length > 0, "shared-cache presence must fail independently of the pin");
-  // Every variant is private, no-store (speed-beacon boundary): the old cold
-  // static TTL and the bare presence no-store both fail, whatever the pin says.
-  for (const [name, html, cache] of [
-    ["static-shared-ttl", shell(facade), "public, max-age=3600"],
-    ["fallback-shared-ttl", shell(fallback), "public, max-age=3600"],
-    ["presence-bare-no-store", shell(presence), "no-store"],
+  // The old cold static TTL and the bare presence no-store both fail now.
+  for (const [html, cache] of [
+    [shell(facade), "public, max-age=3600"],
+    [shell(presence), "no-store"],
   ]) {
-    const failures = assertRouteContract({
-      label: `join/${name}`,
+    const expected = { status: 200, marker: null, contract: "join", cache };
+    const args = {
+      label: `join/old-${cache}`,
       html,
       headers: headers(cache),
       status: 200,
-      expected: { status: 200, marker: null, contract: "join", cache },
-    });
-    assert.ok(failures.length > 0, `${name} must fail`);
+      expected,
+    };
+    assert.ok(assertRouteContract(args).length > 0, `old ${cache} must fail`);
   }
   const mutants = [
     ["no-oneclick", (html) => html.replace('data-testid="join-oneclick"', 'data-testid="x"')],

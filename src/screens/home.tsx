@@ -149,6 +149,7 @@ export const Home: FC<{
                   row={item}
                   appUrl={appUrl}
                   imageHosts={imageHosts}
+                  showImage={session?.member === true}
                 />
               ))}
             </div>
