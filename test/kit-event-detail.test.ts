@@ -949,7 +949,7 @@ describe("Kit detail presentation", () => {
   it("preserves Facebook event attribution on guest join and sign-in links", async () => {
     const { outcome } = await resolve(
       KEY,
-      fakeStore(),
+      fakeStore({ event: { ...row(), goingCount: 3, goingOccupancy: 3 } }),
       GUEST,
       null,
       "?source=fb_page_event&next=https://example.com",
