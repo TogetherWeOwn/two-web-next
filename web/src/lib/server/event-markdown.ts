@@ -1,7 +1,6 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
-import { Context } from "hono";
-import { getPath } from "hono/utils/url";
+import { readEventMarkdown } from "../../../../src/ai-friendly/event-markdown";
 import {
   EVENT_MARKDOWN_PATH,
   EVENTS_MARKDOWN_PATH,
@@ -9,9 +8,7 @@ import {
   kitEventMarkdownKey,
   legacyEventMarkdownKey,
 } from "../../../../src/ai-friendly/kit-event-markdown-routes";
-import { eventMarkdownHandlers } from "../../../../src/ai-friendly/routes";
-import type { Env } from "../../../../src/env";
-import { internalErrorHandler } from "../../../../src/errors";
+import { unhandledEndpointError } from "../../../../src/error-responses";
 import { safeRequestId } from "../../../../src/http/request-log";
 
 export const trailingSlash = "ignore";
@@ -21,18 +18,20 @@ async function respondToMarkdown(
   requestId: unknown,
   keyFor?: () => string,
 ): Promise<Response> {
-  const c = new Context<{ Bindings: Env }>(request, { env, path: getPath(request) });
   const id = safeRequestId(requestId);
-  if (id !== undefined) c.set("requestId", id);
-
-  const read = keyFor
-    ? eventMarkdownHandlers.detail(c, keyFor)
-    : eventMarkdownHandlers.collection(c);
-  const response = await read.catch((error: unknown) => {
+  try {
+    return await readEventMarkdown(request, env, id, keyFor);
+  } catch (error) {
     if (!(error instanceof Error)) throw error;
-    return internalErrorHandler(error, c, keyFor ? EVENT_MARKDOWN_PATH : EVENTS_MARKDOWN_PATH);
-  });
-  return request.method === "HEAD" ? new Response(null, response) : response;
+    const response = await unhandledEndpointError(
+      error,
+      request,
+      keyFor ? EVENT_MARKDOWN_PATH : EVENTS_MARKDOWN_PATH,
+      env.DISCORD_INVITE_URL,
+      id,
+    );
+    return request.method === "HEAD" ? new Response(null, response) : response;
+  }
 }
 
 export function eventMarkdown(kind: "collection" | "detail"): RequestHandler {

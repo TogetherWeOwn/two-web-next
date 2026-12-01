@@ -134,10 +134,17 @@ describe("Kit event URL boundaries", () => {
     }
   });
 
-  it("dispatches legacy Markdown reads to the shared handler before catch-all resolution", async () => {
+  it("dispatches literal and legacy event Markdown before catch-all resolution", async () => {
+    const collection = "/events.md?crawler=%2F";
     const nested = "/e/a/b.md?crawler=%2F";
     const alias = "/e/a%2fb%2Emd";
     const cases = [
+      [collection, "/events.md", "GET", "true", "example.com", "kit"],
+      [collection, "/events.md", "HEAD", "true", "example.com", "kit"],
+      [collection, "/events.md", "HEAD", undefined, "example.com", "hono"],
+      [collection, "/events.md", "POST", "true", "example.com", "hono"],
+      ["/%65vents.md", "/events.md", "GET", "true", "example.com", "hono"],
+      ["/events%2Emd", "/events.md", "HEAD", "true", "example.com", "hono"],
       [nested, "/[...path]", "GET", "true", "example.com", "legacy"],
       [alias, "/e/[key].md", "HEAD", "true", "example.com", "legacy"],
       ["/e/bad%ZZ.md", null, "GET", "true", "example.com", "legacy"],

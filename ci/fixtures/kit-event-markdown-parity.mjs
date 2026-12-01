@@ -192,6 +192,14 @@ export async function assertEventMarkdownParity({
 
     const path = detail(keys.published);
     const query = "?crawler=%2F&crawler=2";
+    await parity(`/%65vents.md${query}`, { status: 200, native: false });
+    await parity(`/events%2Emd${query}`, {
+      status: 304,
+      native: false,
+      method: "HEAD",
+      headers: { "if-none-match": "*" },
+    });
+    await parity("/events.md", { status: 404, native: false, method: "POST" });
     const redirected = await parity(`${detail(keys.published.toLowerCase())}${query}`, {
       status: 301,
     });
@@ -274,9 +282,9 @@ export async function assertEventMarkdownParity({
         await sql`select count(*)::int from web_throttle_hits where bucket = ${bucket}`;
       assert.equal(count, expected, "one shared events-read charge per admitted read");
     }
-    for (const [conditionalPath, limitedPath] of [
-      [path, path],
-      [suffixAlias, nested],
+    for (const [conditionalPath, limitedPath, method] of [
+      [path, detail(keys.published.toLowerCase()), "GET"],
+      [suffixAlias, nested, "HEAD"],
     ]) {
       const headers = { ...fixtureClient(), accept: "application/json" };
       const bucket = buckets.at(-1);
@@ -293,12 +301,17 @@ export async function assertEventMarkdownParity({
       for (const target of [off, on]) {
         const result = await request(target, limitedPath, {
           status: 429,
+          method,
           owner: target === on ? "kit" : null,
           headers: { ...headers, "if-none-match": "*" },
         });
         assert.match(result.headers.get("retry-after"), /^[1-9]\d*$/);
         assert.equal(result.headers.get("cache-control"), "no-store, private");
+        assert.equal(result.headers.get("content-type"), "text/plain; charset=UTF-8");
+        assert.equal(result.headers.get("vary"), "Accept");
         assert.equal(result.headers.get("etag"), null);
+        assert.equal(result.headers.get("location"), null);
+        if (method === "GET") assert.equal(result.body, "Too many requests");
       }
       await hits(bucket, 3);
     }

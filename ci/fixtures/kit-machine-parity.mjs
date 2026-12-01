@@ -327,13 +327,15 @@ async function checkMarkdownErrors(read, expectedOwner) {
       ],
       [503, "Events temporarily unavailable", {}],
     ]) {
-      const response = await read(path, fixture);
-      checkHeaders(response, status, "text/markdown");
-      assert.equal(response.headers.get("x-two-renderer"), expectedOwner);
-      assert.equal(response.headers.get("cache-control"), "no-store, private");
-      assert.equal(response.headers.get("etag"), null);
-      assert.equal(response.headers.get("vary"), null);
-      assert.equal(await response.text(), body);
+      for (const method of ["GET", "HEAD"]) {
+        const response = await read(path, method, fixture);
+        checkHeaders(response, status, "text/markdown");
+        assert.equal(response.headers.get("x-two-renderer"), expectedOwner);
+        assert.equal(response.headers.get("cache-control"), "no-store, private");
+        assert.equal(response.headers.get("etag"), null);
+        assert.equal(response.headers.get("vary"), null);
+        assert.equal(await response.text(), method === "HEAD" ? "" : body);
+      }
     }
   }
 }
@@ -365,9 +367,10 @@ export function machineParityWorker(inner, probePath, kit) {
           },
           fixture,
         );
-      const read = (path, fixture) => {
+      const read = (path, method, fixture) => {
         const bindings = { APP_URL, KIT_ROUTE_EVENT_MARKDOWN: "true", ...fixture };
         const input = new Request(new URL(path, APP_URL), {
+          method,
           headers: { accept: "application/json", "if-none-match": "*" },
         });
         return withEnv(bindings, () => inner.fetch(input, bindings, ctx));
@@ -400,7 +403,7 @@ export function machineParityWorker(inner, probePath, kit) {
         mcpUploadBounds: "verified",
         mcpComplete: "eof",
         mcpReaderCancel: "cancelled",
-        eventMarkdownErrors: [500, 503],
+        eventMarkdownErrors: { GET: [500, 503], HEAD: [500, 503] },
       });
     },
   };
