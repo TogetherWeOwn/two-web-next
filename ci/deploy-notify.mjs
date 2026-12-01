@@ -3,7 +3,7 @@
 // Release Manager verifies it and writes the release log.
 //
 // The routine URL is the repo variable PAPERCLIP_DEPLOY_WEBHOOK_URL and the
-// HMAC key the repo secret PAPERCLIP_DEPLOY_WEBHOOK_SECRET. The body is
+// HMAC key the main-ci Environment secret PAPERCLIP_DEPLOY_WEBHOOK_SECRET. The body is
 // signed as HMAC-SHA256(secret, "<unix seconds>.<exact body>") and sent with
 // X-Paperclip-Timestamp and X-Paperclip-Signature: sha256=<hex>. The secret
 // and the signature are never printed.
