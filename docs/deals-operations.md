@@ -75,25 +75,29 @@ in Worker config, never only in the dashboard.
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet
    built without that define.
-3. Where a separate jobs Worker owns the crons, as on staging, enable both
-   flags and the product map there first, and enable the web flags only after
-   a scheduled refresh has populated the launch catalog with IGDB data and
-   current Steam offers. Staging rehearses with both enabled in one deploy
-   because it is not member-facing. The job runs every ten minutes and fetches
-   20 games per run, so the 27 launch games take two runs. Where the web
-   Worker owns the crons, as in production today, one release enables both.
-   Game pages return 404 and `/deals` shows no offers until their refresh, so
-   verify 30 minutes after the release.
-4. Confirm the affiliate disclosure appears above the fold and the privacy
-   policy covering affiliate links is live. Verify `/deals` and a known game
+3. On staging, the jobs Worker runs the catalog and price refreshes. The
+   regular staging deployment rehearses with the web flags enabled. For
+   production, qualify the exact build in `xfs-qualification` with
+   `qualify_cutover=true` and `cutover_profile=catalog`. Isolated staging
+   rehearses the catalog and Auth-on rollback against the full `1045` ledger.
+   After the protected migration and independent release review, dispatch
+   `deploy-production` in `catalog` mode with the candidate SHA, proof pin
+   and live Auth-on rollback UUID and manifest digest. This profile uses the
+   verified Steam product map from `wrangler.jobs.jsonc` and enables the web
+   and cron flags on the production web Worker. The job runs every ten minutes
+   and fetches 20 games per run, so the 27 launch games take two runs.
+4. Confirm the live privacy policy covers affiliate links and that pages with
+   affiliate offers place the disclosure above the fold. After the 30-minute
+   watch, the protected workflow checks that `/deals` and a known game
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,
    and the sitemap lists `/deals` and each fetched game. Only the Kit sitemap
    lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback
    omits them.
 
-Release with both flags set to `false`, or roll back to the previous version,
-to withdraw the public routes. Pause a single store through the moderator API.
-Keep CheapShark and ITAD links as provided.
+To withdraw the public routes, use the protected [Worker rollback](runbook.md#production-one-click-workflow)
+to restore the recorded flag-off version. The Worker rollback leaves the
+database ledger and catalog data in place. Pause a single store through the
+moderator API. Keep CheapShark and ITAD links as provided.
 
 Prices are US dollars and expire within 30 minutes of an observation or sooner
 if the merchant reports an earlier expiry. Historical lows are TWO's own

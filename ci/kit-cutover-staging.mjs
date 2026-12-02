@@ -10,15 +10,18 @@ import {
   fixtureDatabase,
   fixtureNames,
   removeFixture,
+  seedCatalogFixture,
   stagingConfig,
 } from "./kit-cutover-database.mjs";
 import { smoke } from "../bin/smoke.mjs";
 import { REQUIRED_PRODUCTION_SECRETS } from "./check-production-secrets.mjs";
+import { verifyCatalogServing } from "./kit-catalog-serving.mjs";
 import { assertStagedAdminServing } from "./fixtures/kit-admin-serving.mjs";
 import { stagedAuthJourney } from "./fixtures/kit-auth-cutover.mjs";
 import {
   ADMIN_STAGING_CHECKS,
   AUTH_STAGING_CHECKS,
+  CATALOG_CUTOVER_VARS,
   EMBER_CUTOVER_VARS,
   LEDGER_STATES,
   STAGING_WORKER,
@@ -39,7 +42,13 @@ const cutoverProfile = process.env.CUTOVER_PROFILE || "all-off";
 const MAX_WORKERS_RESPONSE_BYTES = 1024 * 1024;
 
 const baselineFor = (profile) =>
-  profile === "auth" ? "admin" : profile === "admin" ? "ember" : "hono";
+  profile === "catalog"
+    ? "auth"
+    : profile === "auth"
+      ? "admin"
+      : profile === "admin"
+        ? "ember"
+        : "hono";
 const configFor = (profile) =>
   profile === "kit" || profile === "hono" ? "wrangler.json" : `wrangler.${profile}.json`;
 
@@ -185,7 +194,12 @@ export function verifyStagedBindings(version, id, config) {
   if (config.vars.KIT_ROUTE_ADMIN === "true") assert.equal(operator?.type, "secret_text");
   else assert.equal(operator, undefined);
   assert.ok(bindings.has("CF_VERSION_METADATA"), "staged version metadata binding missing");
-  for (const flag of [...KIT_ROUTE_FLAGS, ...Object.keys(EMBER_CUTOVER_VARS)]) {
+  for (const flag of new Set([
+    ...KIT_ROUTE_FLAGS,
+    ...Object.keys(EMBER_CUTOVER_VARS),
+    ...Object.keys(CATALOG_CUTOVER_VARS),
+    "DEALS_PRODUCT_MAP",
+  ])) {
     const expected = config.vars[flag];
     assert.equal(bindings.get(flag)?.text, expected, "staged rollout flag differs");
     if (expected === undefined) assert.ok(!bindings.has(flag), "unexpected staged rollout flag");
@@ -203,7 +217,7 @@ function context(env) {
   const runId = env.GITHUB_RUN_ID;
   const runAttempt = env.GITHUB_RUN_ATTEMPT;
   assert.ok(
-    ["all-off", "ember", "admin", "auth"].includes(cutoverProfile),
+    ["all-off", "ember", "admin", "auth", "catalog"].includes(cutoverProfile),
     "invalid isolated cutover profile",
   );
   const names = fixtureNames(runId, runAttempt);
@@ -342,7 +356,8 @@ export async function exercise(
     authJourney = stagedAuthJourney,
   } = {},
 ) {
-  const auth = profile === "auth";
+  const catalog = profile === "catalog";
+  const auth = profile === "auth" || catalog;
   const admin = profile === "admin" || auth;
   const ember = profile === "ember";
   const baseline = baselineFor(profile);
@@ -352,11 +367,13 @@ export async function exercise(
   const config = join(dir, artifact, configFor(baseline));
   const run = (...args) => runWrangler(artifact, [...args, "--config", config]);
   const deployments = () => JSON.parse(run("deployments", "list", "--json"));
-  const authCheck = auth ? authJourney({ origin, owner, secrets }) : undefined;
+  const authCheck = auth
+    ? authJourney({ origin, owner, secrets, authOnRollback: catalog })
+    : undefined;
   const capture = async (state, step, version) => {
     assert.equal(liveVersion(deployments()), version);
     let renderer = admin || (ember && step === "kit") ? "kit" : "hono";
-    if (auth) renderer = step === "kit" ? "auth" : "auth-undo";
+    if (auth) renderer = catalog || step === "kit" ? "auth" : "auth-undo";
     else if (admin && step === "kit") renderer = "admin";
     const routes = await serve(origin, prefixes, identity, version, state, renderer);
     proof.routeCount ??= routes;
@@ -365,8 +382,9 @@ export async function exercise(
     console.info(`Isolated ${state} ${step}: ${version} passed ${routes} routes and readiness`);
     if (admin) await checkAdmin({ origin, owner, secrets, enabled: auth || step === "kit" });
     await authCheck?.(step);
+    if (catalog) await verifyCatalogServing(origin, { enabled: step === "kit", fixture: true });
   };
-  for (const state of admin ? ["1037"] : LEDGER_STATES) {
+  for (const state of catalog ? ["1045"] : admin ? ["1037"] : LEDGER_STATES) {
     if (!admin && state === "1037") {
       await advanceFixture(owner, prefixes[state], names.login, prefixes[1033].length);
     }
@@ -388,6 +406,7 @@ export async function exercise(
   }
   if (admin) proof.adminChecks = ADMIN_STAGING_CHECKS;
   if (auth) proof.authChecks = AUTH_STAGING_CHECKS;
+  if (catalog) proof.catalogChecks = "passed";
 }
 
 export async function finalizeIsolatedCutover(owner, scratch, publishProof) {
@@ -405,9 +424,9 @@ export async function finalizeIsolatedCutover(owner, scratch, publishProof) {
 
 async function qualify(dir, proofPath, ctx) {
   const { identity, worker } = ctx;
-  const inputs = await sourceInputs();
+  const inputs = await sourceInputs(".", { catalog: cutoverProfile === "catalog" });
   await verifyPackage(dir, identity, inputs);
-  const prefixes = ledgerPrefixes(inputs.journal);
+  const prefixes = ledgerPrefixes(inputs.journal, cutoverProfile);
   const database = databaseUrl();
   const api = cloudflare();
   const subdomain = (await api("subdomain"))?.subdomain;
@@ -436,9 +455,10 @@ export async function rehearseIsolatedCutover(
   proofPath,
   { identity, worker, names, claim },
   { inputs, prefixes, database, api, origin, runnerTemp, profile },
-  { allocate, advance, deploy, runChecks },
+  { allocate, advance, deploy, runChecks, seedCatalog = seedCatalogFixture },
 ) {
-  const admin = profile === "admin" || profile === "auth";
+  const catalog = profile === "catalog";
+  const admin = profile === "admin" || profile === "auth" || catalog;
   const baseline = baselineFor(profile);
   const scratch = await mkdtemp(join(runnerTemp, "kit-cutover-staging-"));
   const proof = {
@@ -458,7 +478,8 @@ export async function rehearseIsolatedCutover(
       writeFile(claim, worker, { flag: "wx", mode: 0o600 }),
     );
     owner = fixture.owner;
-    await advance(owner, prefixes[admin ? "1037" : "1033"], names.login, 0);
+    await advance(owner, prefixes[catalog ? "1045" : admin ? "1037" : "1033"], names.login, 0);
+    if (catalog) await seedCatalog(owner);
     const secrets = {
       runtimeUrl: fixture.runtimeUrl,
       SESSION_SECRET: randomUUID(),

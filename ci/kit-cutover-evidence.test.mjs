@@ -11,6 +11,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { cutoverFixtures, joinAction, smokeFixtures } from "../test/fixtures/smoke-routes.mjs";
 import { startSmokeFixture } from "../test/helpers/smoke-http.mjs";
 import { stagingConfig } from "./kit-cutover-database.mjs";
+import { verifyCatalogServing } from "./kit-catalog-serving.mjs";
 import {
   LEDGER_STATES,
   STAGING_WORKER,
@@ -1808,6 +1809,96 @@ test("Ember cutover configuration opts in only the Ember documents", () => {
     ...allOff,
     vars: { ...vars, KIT_ROUTE_ADMIN: "true", KIT_ROUTE_AUTH: "true" },
   });
+});
+
+test("catalog qualification requires the full ledger and enables the Steam map only in the catalog profile", async () => {
+  const catalogInputs = await sourceInputs(".", { catalog: true });
+  const prefixes = ledgerPrefixes(ledgerJournal, "catalog");
+  const ready = { db: "ok", pending_migrations: 0, migration_ledger: prefixes[1045] };
+  assert.equal(verifyReady(200, ready, prefixes), "1045");
+  assert.throws(
+    () => verifyReady(200, { ...ready, migration_ledger: prefixes[1045].slice(0, -1) }, prefixes),
+    /1045/,
+  );
+  assert.throws(
+    () => verifyReady(503, { ...ready, pending_migrations: 1 }, prefixes, { allowDeferred: true }),
+    /deferred/,
+  );
+
+  const baseline = productionUploadConfig("kit", catalogInputs, "auth");
+  const candidate = productionUploadConfig("kit", catalogInputs, "catalog");
+  assert.deepEqual(candidate, {
+    ...baseline,
+    vars: {
+      ...baseline.vars,
+      DEALS_HUB_ENABLED: "true",
+      IGDB_GAMES_ENABLED: "true",
+      KIT_ROUTE_SEO: "true",
+      DEALS_PRODUCT_MAP: catalogInputs.catalogProductMap,
+    },
+  });
+  assert.equal(
+    stagingConfig("kit", catalogInputs, STAGING_WORKER, readyOrigin, "catalog").vars
+      .DEALS_PRODUCT_MAP,
+    candidate.vars.DEALS_PRODUCT_MAP,
+  );
+  assert.throws(
+    () =>
+      productionUploadConfig(
+        "kit",
+        { ...catalogInputs, catalogProductMap: '{"humble":{}}' },
+        "catalog",
+      ),
+    /Steam-only/,
+  );
+
+  const proof = {
+    schema: 1,
+    identity,
+    worker: `${STAGING_WORKER}-${identity.runId}-${identity.runAttempt}`,
+    auth: hono,
+    kit,
+    configs: { auth: digest, kit: digest },
+    routeCount: 1,
+    bindingCheck: "isolated-and-catalog",
+    kitReadinessSamples: 3,
+    checks: ["auth", "kit", "undo"].map((step) => ({
+      state: "1045",
+      step,
+      version: step === "kit" ? kit : hono,
+      status: 200,
+      pending: 0,
+      smoke: "passed",
+    })),
+    adminChecks: ["default-denied", "credential-separation", "ownership-undo"],
+    authChecks: ["session-continuity", "one-shot-oauth-both-directions", "logout-after-undo"],
+    catalogChecks: "passed",
+  };
+  const pin = { ...identity, mode: "catalog" };
+  verifyStagingProof(proof, pin);
+  assert.throws(
+    () => verifyStagingProof({ ...proof, catalogChecks: undefined }, pin),
+    /catalog and sitemap/,
+  );
+  assert.throws(() => verifyStagingProof(proof, { ...pin, mode: "auth-refresh" }));
+});
+
+test("catalog serving requires current Steam offers, IGDB attribution and both sitemap URLs", async () => {
+  const game = "/games/cyberpunk-2077";
+  const sitemap = `<urlset><loc>${readyOrigin}/deals</loc><loc>${readyOrigin}${game}</loc></urlset>`;
+  const pages = new Map([
+    ["/deals", "Price checked https://store.steampowered.com/app/1091500/"],
+    [game, "Cyberpunk 2077 Game data from https://www.igdb.com/"],
+    ["/sitemap_index.xml", sitemap],
+  ]);
+  const fetchImpl = async (url) =>
+    new Response(pages.get(url.pathname), { status: pages.has(url.pathname) ? 200 : 404 });
+  await verifyCatalogServing(readyOrigin, { fetchImpl });
+  pages.set("/sitemap_index.xml", sitemap.replace(`<loc>${readyOrigin}${game}</loc>`, ""));
+  await assert.rejects(verifyCatalogServing(readyOrigin, { fetchImpl }), /sitemap entry/);
+  pages.set("/sitemap_index.xml", sitemap);
+  pages.set("/deals", "There are no verified deals available right now.");
+  await assert.rejects(verifyCatalogServing(readyOrigin, { fetchImpl }), /no current Steam offer/);
 });
 
 test("all-off Hono fallback retains session settings and restores Hono route ownership", () => {

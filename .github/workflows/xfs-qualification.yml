@@ -33,6 +33,7 @@ on:
       - "ci/xfs-qualification-fixture*"
       - "ci/xfs-qualification-scope.mjs"
       - "ci/kit-archive-delta.mjs"
+      - "ci/kit-catalog-serving.mjs"
       - "ci/kit-cutover-*"
       - "ci/kit-asset-routing.*"
       - "ci/fixtures/kit-auth-cutover.mjs"
@@ -80,13 +81,13 @@ on:
   workflow_dispatch:
     inputs:
       qualify_cutover:
-        description: "Retain the parity-tested all-off Kit and compatible Hono build packet"
+        description: "Retain the parity-tested Kit and compatible Hono build packet"
         type: boolean
         default: false
       cutover_profile:
         description: "Runtime profile to qualify on isolated staging when retaining a packet"
         type: choice
-        options: [all-off, ember, admin, auth]
+        options: [all-off, ember, admin, auth, catalog]
         default: all-off
       moderator_rsvp_only:
         description: "On a PR branch, run focused moderator RSVP installed parity without cutover qualification"
@@ -278,13 +279,14 @@ jobs:
         if: env.MODERATOR_RSVP_ONLY != 'true'
         run: npm run build --prefix web
         env:
-          TWO_WEB_1033_COMPAT: "true"
+          TWO_WEB_1033_COMPAT: ${{ !(github.event_name == 'workflow_dispatch' && inputs.qualify_cutover && inputs.cutover_profile == 'catalog') && 'true' || 'false' }}
       - name: Record all-off production Kit parity
         if: env.MODERATOR_RSVP_ONLY != 'true'
         id: production-parity
         shell: bash
         env:
           CUTOVER_PACKET_DIR: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.qualify_cutover && format('{0}/kit-cutover-packet', runner.temp) || '' }}
+          CUTOVER_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.qualify_cutover && inputs.cutover_profile || 'all-off' }}
           PARITY_DATABASE_URL: postgres://agent_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/two_web_next
         run: |
           out=artifacts/production-kit-parity

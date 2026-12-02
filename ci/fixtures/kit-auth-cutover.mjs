@@ -5,7 +5,7 @@ import { renewedModerator, session, visit } from "./kit-admin-serving.mjs";
 const callback = "/auth/discord/callback";
 const stateCookie = "__Host-two_oauth_state";
 
-export function stagedAuthJourney({ origin, owner, secrets }) {
+export function stagedAuthJourney({ origin, owner, secrets, authOnRollback = false }) {
   const worker = { name: "isolated Auth cutover", origin };
   const moderatorId = String(900000000000000000n + BigInt(`0x${randomBytes(7).toString("hex")}`));
   let cookie;
@@ -19,7 +19,7 @@ export function stagedAuthJourney({ origin, owner, secrets }) {
   }
 
   return async (step) => {
-    const owned = step === "kit";
+    const owned = authOnRollback || step === "kit";
     cookie ??= await session(owner, moderatorId, true, secrets.SESSION_SECRET);
     await status({ cookie }, true, owned);
     await status({ authorization: `Bearer ${secrets.OPS_CONTROL_TOKEN}` }, false, owned);
@@ -38,7 +38,7 @@ export function stagedAuthJourney({ origin, owner, secrets }) {
             (line) =>
               line.startsWith(`${stateCookie}=`) && /(?:^|;\s*)max-age=0(?:;|$)/i.test(line),
           ),
-        "the other renderer consumed the OAuth journey",
+        "the next Worker version consumed the OAuth journey",
       );
       const replay = await visit(worker, path, 302, { headers, owned });
       assert.equal(replay.headers.get("location"), "/?n=signin_denied");

@@ -13,18 +13,18 @@ on:
         type: string
         default: ""
       cutover_mode:
-        description: "Explicit staged artifact selection. hono prepares undo, kit selects all-off, ember selects Ember documents, admin adds Kit admin, auth adds Kit Auth, auth-refresh keeps Kit Auth live"
+        description: "Select a staged artifact. Catalog keeps Kit Auth and adds deals, game pages and Kit SEO after the full migration ledger."
         type: choice
-        options: [ordinary, hono, kit, ember, admin, auth, auth-refresh]
+        options: [ordinary, hono, kit, ember, admin, auth, auth-refresh, catalog]
         default: ordinary
       cutover_pin:
         description: "Successful isolated staging run:attempt:manifest SHA-256 from its proof"
         type: string
       cutover_undo_version:
-        description: "Exact serving rollback UUID. Hono for kit or ember, Ember for admin, Ember and Admin for auth, Auth-on Kit for auth-refresh"
+        description: "Exact serving rollback UUID. Hono for kit or ember, Ember for admin, Ember and Admin for auth, Auth-on Kit for auth-refresh or catalog"
         type: string
       cutover_undo_digest:
-        description: "For admin, auth or auth-refresh, manifest SHA-256 of the separately approved live rollback version"
+        description: "For admin, auth, auth-refresh or catalog, manifest SHA-256 of the separately approved live rollback version"
         type: string
       reissue_version:
         description: "Auth refresh only. Re-upload the original packet for this exact serving version"
@@ -211,7 +211,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           # Explicit SHA selects the packet. Refresh still requires forward ancestry.
-          INPUT_SHA: ${{ steps.cutover.outputs.mode != 'auth-refresh' && inputs.sha || '' }}
+          INPUT_SHA: ${{ !contains(fromJSON('["auth-refresh","catalog"]'), steps.cutover.outputs.mode) && inputs.sha || '' }}
           DEPLOY_SHA: ${{ steps.target.outputs.sha }}
           LIVE_SHA: ${{ steps.rollback-target.outputs.commit }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -398,7 +398,7 @@ jobs:
     timeout-minutes: 30
     env:
       CUTOVER_MODE: ${{ needs.preflight.outputs.cutover_mode }}
-      KIT_AUTH_ON: ${{ contains(fromJSON('["auth","auth-refresh"]'), needs.preflight.outputs.cutover_mode) && 'true' || 'false' }}
+      KIT_AUTH_ON: ${{ contains(fromJSON('["auth","auth-refresh","catalog"]'), needs.preflight.outputs.cutover_mode) && 'true' || 'false' }}
       CUTOVER_ATTEMPT: ${{ needs.preflight.outputs.cutover_attempt }}
       CUTOVER_PIN: ${{ inputs.cutover_pin }}
       CUTOVER_UNDO_VERSION: ${{ inputs.cutover_undo_version }}
@@ -811,7 +811,8 @@ jobs:
         env:
           PROMOTED_VERSION_ID: ${{ needs.deploy-production.outputs.promoted_version_id }}
           WORKER_NAME: two-web-next-production
-          WATCH_REQUIRE_ZERO_ERRORS: ${{ contains(fromJSON('["auth","auth-refresh"]'), needs.preflight.outputs.cutover_mode) && 'true' || 'false' }}
+          WATCH_REQUIRE_ZERO_ERRORS: ${{ contains(fromJSON('["auth","auth-refresh","catalog"]'), needs.preflight.outputs.cutover_mode) && 'true' || 'false' }}
+          WATCH_CATALOG: ${{ needs.preflight.outputs.cutover_mode == 'catalog' && 'true' || 'false' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_ANALYTICS_READ_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_RUM_ACCOUNT_ID }}
 

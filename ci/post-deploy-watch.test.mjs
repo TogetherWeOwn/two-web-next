@@ -181,6 +181,27 @@ test("a healthy release passes after 30 minutes of minute probes and five-minute
   assert.equal(first.attempts, 1);
 });
 
+test("the catalog watch probes after reconciliation and breaches only for its own serving version", async () => {
+  for (const [state, verdict] of [
+    ["ok", "breach"],
+    ["superseded", "superseded"],
+  ]) {
+    const run = harness({
+      probes: (count) => (count === 32 ? { state, reason: "fixture" } : { state: "ok" }),
+    });
+    const checkCatalog = async () => {
+      assert.equal(run.elapsed(), 30 * 60);
+      throw new Error("catalog probe failed");
+    };
+    const result = await watchProduction(
+      { ...config, catalog: true },
+      { ...run.deps, checkCatalog },
+    );
+    assert.equal(result.verdict, verdict);
+    assert.equal(run.calls.probe, 32);
+  }
+});
+
 test("watch scheduling stays anchored despite realistic probe and query latency", async () => {
   const { deps, calls, elapsed } = harness({
     probeSeconds: () => 9,
