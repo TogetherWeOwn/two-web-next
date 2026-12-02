@@ -3,7 +3,11 @@
 import type { Context } from "hono";
 import type { Env } from "../env";
 import type { EventReadWire } from "../events/read-request";
-import { PUBLIC_DATA_ERROR_NEXT, type PublicDataErrorCode } from "./contracts";
+import {
+  PUBLIC_DATA_ERROR_NEXT,
+  type PublicDataErrorCode,
+  type PublicDataErrorDto,
+} from "./contracts";
 
 type Ctx = Context<{ Bindings: Env }>;
 
@@ -20,6 +24,8 @@ export function apiError(
       message,
       request_id: c.requestId,
       next,
+    } satisfies Omit<PublicDataErrorDto["error"], "request_id"> & {
+      request_id: string | undefined;
     },
   };
   return c.json(body, status, { "cache-control": "no-store, private" });
