@@ -40,10 +40,6 @@ GRANT INSERT ON TABLE "public"."game_page_views" TO "two_web_app";
 --> statement-breakpoint
 GRANT UPDATE (views) ON TABLE "public"."game_page_views" TO "two_web_app";
 --> statement-breakpoint
-INSERT INTO igdb_sync_queue (igdb_id)
-SELECT igdb_id FROM games WHERE allowlisted
-ON CONFLICT DO NOTHING;
---> statement-breakpoint
 CREATE TABLE "game_steam_apps" (
 	"app_id" bigint PRIMARY KEY NOT NULL,
 	"next_players_at" timestamp with time zone DEFAULT now() NOT NULL,
