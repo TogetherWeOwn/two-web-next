@@ -34,6 +34,7 @@ const cases: Array<[string, string]> = [
   ["POST", "/api/agent-events"],
   ["GET", "/join/callback"],
   ["GET", "/auth/discord/callback"],
+  ["GET", "/about?code=fixture"],
 ];
 
 describe("securityHeadersFor matches hono secureHeaders", () => {
@@ -45,7 +46,9 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
           { ...env, FEATURED_IMAGE_HOSTS: featured },
           {} as ExecutionContext,
         );
-        const expected = securityHeadersFor({ path, method }, featured);
+        const url = new URL(path, env.APP_URL);
+        const request = { path: url.pathname, method, search: url.search };
+        const expected = securityHeadersFor(request, featured);
         for (const [name, value] of expected) expect(res.headers.get(name), name).toBe(value);
         const emitted = [...res.headers.keys()].filter((name) => SECURITY_HEADER.test(name)).sort();
         expect(emitted).toEqual(expected.map(([name]) => name.toLowerCase()).sort());
