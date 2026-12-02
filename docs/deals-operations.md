@@ -78,10 +78,12 @@ in Worker config, never only in the dashboard.
 3. Where a separate jobs Worker owns the crons, as on staging, enable both
    flags and the product map there first, and enable the web flags only after
    a scheduled refresh has populated the launch catalog with IGDB data and
-   current Steam offers. The job runs every ten minutes. Where the web Worker
-   owns the crons, as in production today, one release enables both. Game
-   pages return 404 and `/deals` shows no offers until the first refresh, so
-   verify within 20 minutes of the release.
+   current Steam offers. Staging rehearses with both enabled in one deploy
+   because it is not member-facing. The job runs every ten minutes and fetches
+   20 games per run, so the 27 launch games take two runs. Where the web
+   Worker owns the crons, as in production today, one release enables both.
+   Game pages return 404 and `/deals` shows no offers until their refresh, so
+   verify 30 minutes after the release.
 4. Confirm the affiliate disclosure appears above the fold and the privacy
    policy covering affiliate links is live. Verify `/deals` and a known game
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,

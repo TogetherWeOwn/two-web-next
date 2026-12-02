@@ -1,12 +1,12 @@
 import { z } from "zod";
 
 const FETCH_TIMEOUT_MS = 5_000;
-// The largest record the schema below accepts, with every character escaped as
-// \uXXXX (6 bytes): name 500, summary 25,000, two lists of 100 names of 200.
+// A large record: name 500, summary 25,000 and two lists of 100 names of 200
+// characters, each escaped as \uXXXX. Escaped supplementary characters can be
+// larger still, so settle() splits any response over the cap.
 const MAX_RECORD_BYTES = 6 * (500 + 25_000 + 2 * 100 * 200) + 8 * 1024;
 const MAX_CATALOG_BYTES = 8 * 1024 * 1024;
-// Size batches so any schema-valid response fits the cap and the queue always
-// makes progress. One batch runs per ten-minute cron.
+// One batch runs per ten-minute cron.
 export const IGDB_BATCH_SIZE = Math.floor((MAX_CATALOG_BYTES - 64 * 1024) / MAX_RECORD_BYTES);
 const MAX_TOKEN_BYTES = 16 * 1024;
 // A valid catalog response nests at most six levels: tuple, query, result,
