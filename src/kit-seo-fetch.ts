@@ -23,7 +23,7 @@ export async function fetchKitSeo(
   try {
     response =
       pathname === KIT_SEO_PATHS.robots
-        ? robotsResponse(env)
+        ? robotsResponse(env, true)
         : await sitemapResponse(request, env, id, true);
   } catch (error) {
     if (!(error instanceof Error)) throw error;

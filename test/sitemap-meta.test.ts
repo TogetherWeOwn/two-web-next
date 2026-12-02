@@ -31,7 +31,9 @@ import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { fetchKitSeo } from "../src/kit-seo-fetch";
+import { KIT_SEO_ROUTES } from "../src/kit-seo-routes";
 import { JOIN_INTRO } from "../src/pages";
+import { dispatchHookRequest } from "../src/route-ownership";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
 import { isEventProjection, projectEventRow } from "./helpers/pg-proxy-event-projection";
@@ -180,9 +182,63 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(response?.status).toBe(200);
     const xml = await response?.text();
     expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
+    expect(xml).toContain(`<loc>${APP_URL}/deals?view=games</loc>`);
     expect(xml).toContain(`<loc>${APP_URL}/games/game-night</loc>`);
     expect(xml).not.toContain("bad/slug");
     expect(queryGames).toHaveBeenCalledTimes(1);
+  });
+
+  it("advertises a catalog index that continues beyond the flat sitemap's first page", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([{ total: 1001 }])
+      .mockResolvedValueOnce([{ slug: "first-game" }])
+      .mockResolvedValueOnce([{ slug: "last-game" }])
+      .mockResolvedValueOnce([]);
+    const db = Object.assign(
+      drizzle(async () => ({ rows: [] })),
+      { execute },
+    );
+    const env = {
+      ...harness([]).env,
+      ADMIN_DB: db,
+      DEALS_HUB_ENABLED: "true",
+      IGDB_GAMES_ENABLED: "true",
+    };
+    const get = (path: string) => {
+      const request = new Request(`${APP_URL}${path}`);
+      const id = new URL(request.url).pathname;
+      return dispatchHookRequest(
+        { request, url: new URL(request.url), route: { id }, locals: {} },
+        {
+          appUrl: APP_URL,
+          apiFamilies: [{ flag: "true", routes: KIT_SEO_ROUTES }],
+          resolve: async (event) => {
+            const response = await fetchKitSeo(event.request, env);
+            if (!response) throw new Error("Unmapped catalog sitemap");
+            return response;
+          },
+          honoFetch: () => {
+            throw new Error("Catalog sitemap must resolve in Kit");
+          },
+        },
+      );
+    };
+    const robots = await get("/robots.txt");
+    expect(await robots?.text()).toContain(`Sitemap: ${APP_URL}/sitemap_index.xml?catalog=index`);
+    const index = await get("/sitemap_index.xml?catalog=index");
+    expect(index?.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    const xml = await index?.text();
+    expect(xml).toContain("<sitemapindex");
+    for (const child of ["/sitemap_index.xml?catalog=1", "/sitemap_index.xml?catalog=2"]) {
+      expect(xml).toContain(`<loc>${APP_URL}${child}</loc>`);
+    }
+    expect(xml).not.toContain("/sitemap_index.xml?catalog=3");
+    expect(await (await get("/sitemap_index.xml?catalog=1"))?.text()).toContain(
+      "/games/first-game",
+    );
+    expect(await (await get("/sitemap_index.xml?catalog=2"))?.text()).toContain("/games/last-game");
+    expect((await get("/sitemap_index.xml?catalog=3"))?.status).toBe(404);
   });
 
   it("refuses an exhausted budget before acquiring either sitemap query", async () => {

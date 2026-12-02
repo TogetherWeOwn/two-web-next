@@ -100,6 +100,7 @@ export const catalogPayloads = [
     },
     expected: {
       gamesEnabled: false,
+      directory: null,
       hasAffiliateLinks: true,
       deals: [
         {

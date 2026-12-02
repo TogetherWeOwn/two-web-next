@@ -7,6 +7,9 @@ import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./a
 const igdbCover =
   /^https:\/\/images\.igdb\.com\/igdb\/image\/upload\/t_cover_big\/[a-z0-9]{1,32}\.jpg$/;
 
+export const CATALOG_SITEMAP_SIZE = 1000;
+export const CATALOG_DIRECTORY_SIZE = 100;
+
 function coverUrl(value: string | null): string | null {
   return value && igdbCover.test(value) ? value : null;
 }
@@ -128,8 +131,23 @@ export async function loadCatalogDeals(db: Db, slug?: string) {
 
 export type CatalogDeal = Awaited<ReturnType<typeof loadCatalogDeals>>[number];
 
-export async function listVerifiedGameSlugs(db: Db) {
+const publishedGames = sql`allowlisted AND fetched_at IS NOT NULL`;
+
+export async function countCatalogGames(db: Db) {
+  const [result] = await db.execute<{ total: number }>(
+    sql`SELECT count(*)::int AS total FROM games WHERE ${publishedGames}`,
+  );
+  return result?.total ?? 0;
+}
+
+export async function listVerifiedGameSlugs(db: Db, page: number) {
   return await db.execute<{ slug: string }>(sql`
-    SELECT slug FROM games WHERE allowlisted AND fetched_at IS NOT NULL
-    ORDER BY slug LIMIT 1000`);
+    SELECT slug FROM games WHERE ${publishedGames}
+    ORDER BY slug LIMIT ${CATALOG_SITEMAP_SIZE} OFFSET ${(page - 1) * CATALOG_SITEMAP_SIZE}`);
+}
+
+export async function listCatalogGames(db: Db, page: number) {
+  return await db.execute<{ slug: string; name: string }>(sql`
+    SELECT slug, name FROM games WHERE ${publishedGames}
+    ORDER BY slug LIMIT ${CATALOG_DIRECTORY_SIZE + 1} OFFSET ${(page - 1) * CATALOG_DIRECTORY_SIZE}`);
 }

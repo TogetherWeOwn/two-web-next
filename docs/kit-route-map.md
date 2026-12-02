@@ -368,6 +368,11 @@ use the configured `APP_URL` and keep the one-hour public cache policy. Robots
 is database-free. The sitemap charges the shared public events-read budget
 once and lists the static URLs plus the bounded, renderable published events.
 
+With the catalog enabled, Kit lists the first 1,000 game URLs in the flat
+sitemap. Robots also advertises `/sitemap_index.xml?catalog=index`, which
+indexes numbered `catalog` queries of up to 1,000 eligible games each.
+The directory at `/deals?view=games` links to the same games in pages of 100.
+
 Before activating the binding, qualify the exact candidate through the
 [production release gate](../CONTRIBUTING.md#production-release-gate). Verify
 both endpoints return to Hono when the binding is cleared, accounting for

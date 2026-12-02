@@ -985,6 +985,32 @@ describe("Kit catalog anonymous payloads", () => {
     expect(execute).toHaveBeenCalledTimes(2);
     assertNoMemberBytes(serializePayload(data), "/games/example-game");
   });
+
+  it("GET /deals?view=games paginates the public projection and normalizes its canonical", async () => {
+    const origin = "https://next.example.test";
+    const execute = vi.fn().mockResolvedValue(
+      Array.from({ length: 101 }, (_, i) => ({
+        slug: `game-${i}`,
+        name: `Game ${i}`,
+        poisonedMember: PROBE_USERNAME,
+      })),
+    );
+    useEnv(
+      baseEnv({ IGDB_GAMES_ENABLED: "true", DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }),
+    );
+    const data = await loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=2&ref=example`));
+    expect(data).toMatchObject({
+      canonical: `${origin}/deals?view=games&page=2`,
+      directory: { page: 2, hasNext: true },
+    });
+    expect(data.directory).toMatchObject({ games: expect.any(Array) });
+    expect((data.directory as { games: unknown[] }).games).toHaveLength(100);
+    assertNoMemberBytes(serializePayload(data), "/deals?view=games");
+    await expect(
+      loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=02`)),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Kit static-leaf anonymous payloads", () => {
