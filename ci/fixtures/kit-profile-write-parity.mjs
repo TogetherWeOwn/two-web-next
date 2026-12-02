@@ -27,6 +27,7 @@ const base = "Synthetic saved profile";
 const draft = "Synthetic rejected draft <example>";
 const updated = "Synthetic native-form save";
 const fallbackBio = "Synthetic fallback form save";
+const requestId = "0123456789abcdef";
 const viewports = [
   { width: 1280, height: 800 },
   { width: 390, height: 844 },
@@ -37,35 +38,37 @@ async function send(origin, path, { cookie, body, method, headers } = {}) {
     redirect: "manual",
     method,
     body,
-    headers: { origin, ...(cookie ? { cookie } : {}), ...headers },
+    headers: { origin, "cf-ray": requestId, ...(cookie ? { cookie } : {}), ...headers },
     signal: AbortSignal.timeout(20_000),
   });
 }
 
 async function envelope(response) {
   const type = response.headers.get("content-type") ?? "";
-  const requestId = response.headers.get("x-request-id");
-  const body = type.includes("application/json")
-    ? await response.json()
-    : (await response.text()).replaceAll(requestId ?? "never-a-request-id", "[request-id]");
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const text = bytes.toString("utf8");
+  const body = type.includes("application/json") ? JSON.parse(text) : text;
   if (typeof body === "object" && body?.request_id) {
     assert.equal(body.request_id, response.headers.get("x-request-id"));
-    delete body.request_id;
   }
   return {
     status: response.status,
     body,
-    headers: ["allow", "vary", "cache-control", "retry-after", "location"].map((name) => {
-      const value = response.headers.get(name);
-      // Cache-Control directive order has no wire meaning. Match Allow and Vary exactly.
-      return name === "cache-control" && value
-        ? value
-            .split(",")
-            .map((directive) => directive.trim())
-            .sort()
-            .join(", ")
-        : value;
-    }),
+    bodySha256: createHash("sha256").update(bytes).digest("hex"),
+    cookies: response.headers.getSetCookie(),
+    headers: ["allow", "vary", "cache-control", "retry-after", "location", "content-type"].map(
+      (name) => {
+        const value = response.headers.get(name);
+        // Cache-Control directive order has no wire meaning. Match Allow and Vary exactly.
+        return name === "cache-control" && value
+          ? value
+              .split(",")
+              .map((directive) => directive.trim())
+              .sort()
+              .join(", ")
+          : value;
+      },
+    ),
   };
 }
 
@@ -319,10 +322,33 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
         "GET, PATCH, POST",
       ],
       [{ method: "PATCH", body: "{", headers: json, cookie }, 400, "Accept", null],
+      [
+        { method: "PATCH", body: "{", headers: json, cookie: `${cookie}; ${moderatorCookie}` },
+        400,
+        "Accept",
+        null,
+      ],
       [{ method: "PATCH", body: "[]", headers: json, cookie }, 400, "Accept", null],
       [{ method: "PATCH", body: " ".repeat(65_537), headers: json, cookie }, 413, "Accept", null],
       [{ method: "PATCH", body: "{}", headers: json, cookie }, 422, null, null],
       [{ method: "PATCH", body: "{}", headers: json }, 401, "Cookie", null],
+      [
+        {
+          method: "PATCH",
+          body: "bio=refused",
+          headers: { ...form, "content-type": "text/plain" },
+          cookie,
+        },
+        415,
+        "Accept",
+        null,
+      ],
+      [
+        { method: "POST", body: "_method=PATCH&_method=PATCH", headers: form, cookie },
+        405,
+        "Accept",
+        "GET, PATCH, POST",
+      ],
       [
         { method: "PATCH", body: "{}", headers: json, cookie: moderatorCookie },
         403,
@@ -344,6 +370,37 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
       ]);
       assert.deepEqual(actual, legacy);
     }
+    const guest = { method: "POST", body: "_method=PATCH", headers: form };
+    const [guestKit, guestHono] = await Promise.all(
+      [kit, hono].map((origin) => send(origin, profilePath, guest).then(envelope)),
+    );
+    assert.equal(guestKit.status, 303);
+    assert.equal(guestKit.headers[4], "/auth/recover?next=%2Fprofile");
+    assert.equal(guestKit.cookies.length, 1);
+    assert.match(guestKit.cookies[0], /^__Host-two_expired_write=/);
+    assert.deepEqual(guestKit, guestHono);
+
+    const escapedOwner = `/members/%39${owner.slice(1)}`;
+    const encoded = { method: "PATCH", body: "{", headers: json, cookie };
+    const [encodedKit, encodedHono] = await Promise.all(
+      [kit, hono].map(async (origin) => {
+        const response = await send(origin, escapedOwner, encoded);
+        if (origin === kit) assert.equal(response.headers.get("x-two-renderer"), "kit");
+        return envelope(response);
+      }),
+    );
+    assert.equal(encodedKit.status, 400);
+    assert.deepEqual(encodedKit, encodedHono);
+
+    const deniedFeed = { method: "PATCH", body: "{}", headers: json, cookie: outsiderCookie };
+    const [feedKit, feedHono] = await Promise.all(
+      [kit, hono].map((origin) =>
+        send(origin, "/members/synthetic%2Emd", deniedFeed).then(envelope),
+      ),
+    );
+    assert.equal(feedKit.status, 403);
+    assert.equal(feedKit.body, "Forbidden");
+    assert.deepEqual(feedKit, feedHono);
     for (const [path, accept] of [
       [profilePath, "*/*"],
       [`${profilePath}?/unknown`, "text/html"],
