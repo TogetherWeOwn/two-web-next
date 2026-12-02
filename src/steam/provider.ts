@@ -180,7 +180,7 @@ async function steamPublicSummary<T>(
     {
       headers: {
         accept: "application/json",
-        "user-agent": "TogetherWeOwnCatalog/1.0 (+https://togetherweown.com/about)",
+        "user-agent": "TogetherWeOwnCatalog/1.0",
       },
     },
     cap,
