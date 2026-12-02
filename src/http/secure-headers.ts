@@ -11,8 +11,9 @@ export const SECURITY_HEADERS: Record<string, string> = {
 };
 
 // OAuth and OpenID callbacks carry one-time credentials (code, state,
-// openid.*) in the query. Every response to those paths (any trailing-slash
-// variant) or to any URL carrying those parameters sends no Referer: neither
+// openid.*) in the query. Every response to those paths (any trailing-slash,
+// case or percent-encoded variant) or to any URL carrying those parameters or
+// a signed Steam notice sends no Referer: neither
 // onward navigation nor the edge Web Analytics beacon may carry the URL
 // (docs/rum-web-vitals.md).
 export const NO_REFERRER_PATHS: ReadonlySet<string> = new Set([
@@ -21,10 +22,20 @@ export const NO_REFERRER_PATHS: ReadonlySet<string> = new Set([
   "/join/callback",
 ]);
 
+// Signed values that ride a URL onto an HTML page (the Steam link notice).
+const CREDENTIAL_QUERY_KEYS: ReadonlySet<string> = new Set(["code", "state", "steam_notice"]);
+
 export function sendsNoReferrer(path: string, search = ""): boolean {
-  if (NO_REFERRER_PATHS.has(path.replace(/\/+$/, "").toLowerCase())) return true;
+  let decoded = path;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    // A malformed escape still gets the raw-path check below.
+  }
+  for (const candidate of [path, decoded])
+    if (NO_REFERRER_PATHS.has(candidate.replace(/\/+$/, "").toLowerCase())) return true;
   for (const key of new URLSearchParams(search).keys())
-    if (key === "code" || key === "state" || key.startsWith("openid.")) return true;
+    if (CREDENTIAL_QUERY_KEYS.has(key) || key.startsWith("openid.")) return true;
   return false;
 }
 

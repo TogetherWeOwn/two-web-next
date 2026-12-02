@@ -38,10 +38,12 @@ policy v12 covers this beacon.
   URL as they are, so no route may put a credential in a path or in an image
   URL; a new route that receives one in a URL redirects to a clean URL before
   rendering a page.
-- **Signed-in beacons carry cookies.** `sendBeacon` sends credentials, so the
-  session cookie (path `/`) reaches Cloudflare's `/cdn-cgi/rum` endpoint.
-  Privacy & Legal accepted that residual (ruling 2026-12-01); no log we
-  configure may keep it.
+- **Beacon requests carry cookies.** `sendBeacon` sends credentials, so every
+  `Path=/` cookie reaches Cloudflare's `/cdn-cgi/rum` endpoint: the session
+  cookie and, while a Discord sign-in or join is pending, the signed OAuth
+  state cookie. Cloudflare's edge already receives these cookies on every
+  request it proxies. Privacy & Legal accepted the credentialed beacon
+  residual (ruling 2026-12-01); no log we configure may keep it.
 - **No secrets or message content in any beacon or log.** This covers
   secrets, tokens, invite keys and message content, in the beacon and in every
   log we configure.
