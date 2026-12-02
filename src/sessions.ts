@@ -197,6 +197,23 @@ function toRow(r: Record<string, unknown>): DbSessionRow {
   };
 }
 
+/** What the statement behind one Postgres get() also observed about its token:
+ * the answers statusHash() and roleRecheckDue() would give, read on the same
+ * row in the same statement, so callers skip those round trips. */
+export type SessionReadFacts = { statusHash: string | null; roleRecheckDue: boolean };
+
+// Keyed by the exact row object get() returned, plus the token it was read
+// for. Rows from injected doubles, copies, or other tokens carry no facts,
+// and callers then ask the store as before.
+const readFacts = new WeakMap<DbSessionRow, SessionReadFacts & { tokenHash: string }>();
+
+export function sessionReadFacts(row: DbSessionRow, tokenHash: string): SessionReadFacts | null {
+  const facts = readFacts.get(row);
+  return facts?.tokenHash === tokenHash
+    ? { statusHash: facts.statusHash, roleRecheckDue: facts.roleRecheckDue }
+    : null;
+}
+
 export function createPostgresSessionStore(sql: Sql): SessionStore {
   return {
     journeys: createPostgresOAuthJourneyStore(sql),
@@ -235,37 +252,61 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
           roles_checked_at = clock_timestamp()`;
     },
     async get(tokenHash) {
-      const rows = await sql<
-        Record<string, unknown>[]
-      >`select user_id, username, avatar, member, moderator
-        from web_sessions
-        where token_hash = ${tokenHash} and revoked_at is null and expires_at > now()
-          and created_at > now() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
-      const row = rows[0];
-      if (row) return toRow(row);
-      // Immediate-predecessor grace: same member and lineage, only while the
-      // successor is live, unexpired and unrevoked. Fixed 10s deadline from the
-      // winning rotation plus the predecessor's own expiry; exact deadline is
-      // guest (`>` throughout). No status-key fallback and no history walk.
-      // The successor liveness check carries the absolute age cap, so grace
-      // dies with the lineage past the cap without its own age column.
-      const grace = await sql<
-        Record<string, unknown>[]
-      >`select g.user_id, g.username, g.avatar, g.member, g.moderator
-        from web_session_grace g
-        where g.predecessor_hash = ${tokenHash}
-          and g.grace_expires_at > clock_timestamp()
-          and g.expires_at > clock_timestamp()
-          and exists (
-            select 1 from web_sessions s
-            where s.token_hash = g.successor_hash
-              and s.revoked_at is null and s.expires_at > clock_timestamp()
-              and s.created_at > clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})
-              and s.user_id = g.user_id
-              and coalesce(s.status_hash, s.token_hash) = g.status_hash
-          )`;
-      const g = grace[0];
-      return g ? toRow(g) : null;
+      // One statement: the live row, else the immediate-predecessor grace.
+      // The live branch also answers statusHash() and roleRecheckDue() for
+      // this token on the same row (same clauses, same clocks), so a
+      // request's session read, role cadence and lineage key cost one
+      // round trip instead of three.
+      //
+      // Grace: same member and lineage, only while the successor is live,
+      // unexpired and unrevoked. Fixed 10s deadline from the winning
+      // rotation plus the predecessor's own expiry; exact deadline is guest
+      // (`>` throughout). No status-key fallback and no history walk. The
+      // successor liveness check carries the absolute age cap, so grace dies
+      // with the lineage past the cap without its own age column. A grace
+      // read has no current bearer: no status key and never a recheck due.
+      // A live row always wins over grace (source order).
+      const rows = await sql<Record<string, unknown>[]>`select
+          user_id, username, avatar, member, moderator, status_hash, role_recheck_due
+        from (
+          select 0 as source, user_id, username, avatar, member, moderator,
+            case when expires_at > clock_timestamp()
+              and created_at > clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})
+              then coalesce(status_hash, token_hash) end as status_hash,
+            (member or moderator)
+              and expires_at > clock_timestamp()
+              and created_at > clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})
+              and coalesce(roles_checked_at, created_at) <= clock_timestamp() - make_interval(secs => ${SESSION_ROLE_RECHECK_SECONDS})
+              as role_recheck_due
+          from web_sessions
+          where token_hash = ${tokenHash} and revoked_at is null and expires_at > now()
+            and created_at > now() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})
+          union all
+          select 1, g.user_id, g.username, g.avatar, g.member, g.moderator, null::text, false
+          from web_session_grace g
+          where g.predecessor_hash = ${tokenHash}
+            and g.grace_expires_at > clock_timestamp()
+            and g.expires_at > clock_timestamp()
+            and exists (
+              select 1 from web_sessions s
+              where s.token_hash = g.successor_hash
+                and s.revoked_at is null and s.expires_at > clock_timestamp()
+                and s.created_at > clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})
+                and s.user_id = g.user_id
+                and coalesce(s.status_hash, s.token_hash) = g.status_hash
+            )
+        ) candidate
+        order by source
+        limit 1`;
+      const found = rows[0];
+      if (!found) return null;
+      const row = toRow(found);
+      readFacts.set(row, {
+        tokenHash,
+        statusHash: found.status_hash == null ? null : String(found.status_hash),
+        roleRecheckDue: found.role_recheck_due === true,
+      });
+      return row;
     },
     async getLive(tokenHash, options) {
       type LiveRow = { user_id: string; member: boolean; remaining_ms: number };

@@ -6,6 +6,7 @@ import {
   SESSION_ABSOLUTE_MAX_AGE_SECONDS,
   SESSION_ROLE_RECHECK_SECONDS,
   type Sql,
+  sessionReadFacts,
 } from "../src/sessions";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
@@ -184,6 +185,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await s.roleRecheckDue!("unprivileged-stale")).toBe(false);
         expect(await s.roleRecheckDue!("expired-stale")).toBe(false);
         expect(await s.roleRecheckDue!("missing")).toBe(false);
+        // get() answers the same questions in its own statement.
+        for (const hash of [
+          "fresh-login",
+          "legacy-stale",
+          "stamped-fresh",
+          "stamped-stale",
+          "unprivileged-stale",
+        ]) {
+          expect(sessionReadFacts((await s.get(hash))!, hash)).toEqual({
+            statusHash: await s.statusHash(hash),
+            roleRecheckDue: await s.roleRecheckDue!(hash),
+          });
+        }
       });
 
       it("apply with bits rewrites them and restamps; apply with null only restamps", async () => {
