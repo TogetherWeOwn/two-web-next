@@ -52,9 +52,12 @@ async function pipelinedTransaction(
       return await connection.batch([...parts, connection.unsafe("commit")]);
     } catch (error) {
       if ((error as { index?: number }).index !== parts.length) {
-        // The original error is the outcome; a rollback on a dead
-        // connection must not replace it.
-        await connection.unsafe("rollback").catch(() => undefined);
+        try {
+          await connection.unsafe("rollback");
+        } catch {
+          // The original error is the outcome; a rollback on a dead
+          // connection must not replace it.
+        }
       }
       throw error;
     }
