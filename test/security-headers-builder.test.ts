@@ -53,11 +53,12 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
     }
   }
 
-  it("sends no Referer from credential callbacks, and keeps the default elsewhere", () => {
+  it("sends only the origin from credential URLs, and keeps the default elsewhere", () => {
     const policy = (path: string) =>
       new Map(securityHeadersFor({ path, method: "GET" })).get("Referrer-Policy");
-    for (const path of ["/join/callback", "/auth/discord/callback", "/auth/steam/callback"])
-      expect(policy(path), path).toBe("no-referrer");
+    expect(policy("/auth/steam/callback")).toBe("no-referrer");
+    for (const path of ["/join/callback", "/auth/discord/callback"])
+      expect(policy(path), path).toBe("strict-origin");
     expect(policy("/join")).toBe("strict-origin-when-cross-origin");
     expect(policy("/auth/discord")).toBe("strict-origin-when-cross-origin");
     for (const path of [
@@ -66,11 +67,11 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
       "/Join/Callback",
       "/join/%63allback",
     ])
-      expect(policy(path), path).toBe("no-referrer");
+      expect(policy(path), path).toBe("strict-origin");
     const withQuery = (search: string) =>
       new Map(securityHeadersFor({ path: "/", method: "GET", search })).get("Referrer-Policy");
     for (const search of ["?code=c", "?state=s", "?openid.sig=x", "?a=1&code=", "?steam_notice=n"])
-      expect(withQuery(search), search).toBe("no-referrer");
+      expect(withQuery(search), search).toBe("strict-origin");
     expect(withQuery("?q=night")).toBe("strict-origin-when-cross-origin");
   });
 

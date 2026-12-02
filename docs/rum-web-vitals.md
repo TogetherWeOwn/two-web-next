@@ -30,14 +30,15 @@ policy v12 covers this beacon.
   values (`code`, `state`, `openid.*`) arrive only on the Discord and Steam
   callbacks (`/auth/discord/callback`, `/join/callback`, `/auth/steam/callback`).
   The beacon strips the query from the page URL and referrer it reports, and
-  every response to those callbacks (any trailing-slash variant) or to any URL
-  with `code`, `state` or `openid.*` parameters sends
-  `Referrer-Policy: no-referrer` (`sendsNoReferrer` in
-  `src/http/secure-headers.ts`), so neither the beacon request nor onward
-  navigation carries the URL. The beacon keeps the path and the LCP resource
-  URL as they are, so no route may put a credential in a path or in an image
-  URL; a new route that receives one in a URL redirects to a clean URL before
-  rendering a page.
+  every response to those callbacks (any trailing-slash, case or encoded
+  variant) or to any URL with `code`, `state`, `openid.*` or `steam_notice`
+  parameters sends `Referrer-Policy: strict-origin` (`referrerPolicyFor` in
+  `src/http/secure-headers.ts`), so the beacon request and onward navigation
+  carry only the origin. Not `no-referrer`: that would send `Origin: null` on
+  form posts, which the same-origin guards refuse. The beacon keeps the path
+  and the LCP resource URL as they are, so no route may put a credential in a
+  path or in an image URL; a new route that receives one in a URL redirects to
+  a clean URL before rendering a page.
 - **Beacon requests carry cookies.** `sendBeacon` sends credentials, so every
   `Path=/` cookie reaches Cloudflare's `/cdn-cgi/rum` endpoint: the session
   cookie and, while a Discord sign-in or join is pending, the signed OAuth

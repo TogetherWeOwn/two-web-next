@@ -454,8 +454,8 @@ async function assertDiscordCallbackFailures(request, query, issued, hits, excha
     assert.equal(response.headers.has("set-cookie"), false);
     assert.equal(response.headers.has("x-fixture-issued"), false);
     assert.equal(response.headers.get("x-fixture-journey-calls"), "consume:auth");
-    // The callback URL carries code and state: no Referer may carry it onward.
-    assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+    // The callback URL carries code and state: Referer carries only the origin.
+    assert.equal(response.headers.get("referrer-policy"), "strict-origin");
     assert.equal(hits(response, "login-callback"), index + 1);
     assert.equal(exchanges(response), issued.exchanges);
     if (!outage) {
