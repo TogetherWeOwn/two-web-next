@@ -1,13 +1,10 @@
 // Shared event-route middleware and serializers. Split out of
 // src/events/routes.tsx so each route group registers from its own module;
 // this file holds what at least two groups use. Re-exported from the barrel.
-import type { Context, Hono, MiddlewareHandler } from "hono";
+import type { Context, Hono } from "hono";
 import type { Env, Session } from "../env";
-import { etagFor, matchesIfNoneMatch } from "../http/conditional";
 import { warnInvalidConfigOnce } from "../config-warn";
-import { loginUrl, wallDateIso, wallTimeHm } from "../islands/contracts";
-import { safeNext } from "../join/service";
-import { safeRequestId } from "../request-log";
+import { wallDateIso, wallTimeHm } from "../islands/contracts";
 import { checkRequestThrottle, throttleGuard } from "../throttle";
 import {
   PUBLIC_DATA_ERROR_NEXT,
@@ -15,7 +12,9 @@ import {
   type PublicEventDto,
   type PublicEventId,
 } from "../public-data/contracts";
-import { clampOutageRetryAfter, OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
+import { OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
+import { publicRateLimitResponse, varyErrorAccept } from "../error-responses";
+import { safeRequestId } from "../http/request-log";
 import type { PublicEvent } from "./reads";
 
 export type Ctx = Context<{ Bindings: Env }>;
@@ -60,45 +59,30 @@ export async function publicReadGuard(c: Ctx): Promise<Response | null> {
   return limited;
 }
 
-/**
- * Internal-only seed header carrying the dispatch-minted request id into the
- * Kit guard apps (kit-past-events.ts, kit-events.ts), whose bare Hono context
- * otherwise renders 429 pages with no support reference. Never trusted from
- * the client: seedGuardRequestId overwrites any client-sent value with the
- * validated dispatch id, or strips it when no id is passed, and the
- * middleware re-validates the shape before merging it into context.
- */
-export const GUARD_REQUEST_ID_HEADER = "x-two-guard-request-id";
-
-/**
- * Clone a request for the guard apps with the dispatch id seeded (or the
- * header stripped when the id is absent or hostile). Rebuilt from URL +
- * method + headers: the guard reads no body (client key, path and Accept
- * only), and cloning a body-bearing request would need a duplex stream the
- * guard never consumes.
- */
-export function seedGuardRequestId(request: Request, requestId: unknown): Request {
-  const headers = new Headers(request.headers);
-  const id = safeRequestId(requestId);
-  if (id === undefined) headers.delete(GUARD_REQUEST_ID_HEADER);
-  else headers.set(GUARD_REQUEST_ID_HEADER, id);
-  return new Request(request.url, { method: request.method, headers });
+export async function fetchPublicReadGuard(
+  request: Request,
+  env: Env,
+  requestId?: unknown,
+  format?: "feed",
+): Promise<Response | null> {
+  const verdict = await checkPublicReadBudget(request, env);
+  if (!verdict.limited) return null;
+  const refused = await publicRateLimitResponse(
+    request,
+    env.DISCORD_INVITE_URL,
+    requestId,
+    verdict.retryAfter,
+    format,
+  );
+  return request.method === "HEAD" ? new Response(null, refused) : refused;
 }
-
-/** Merge the seeded dispatch id into the guard context for 429 pages. */
-export const guardRequestId: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
-  const id = safeRequestId(c.req.header(GUARD_REQUEST_ID_HEADER));
-  if (id !== undefined) c.set("requestId", id);
-  await next();
-};
 
 /**
  * True only when the caller explicitly lists application/json with q>0 (same
- * quality grammar as jsonSession below): absent, wildcard, feed-native and
+ * quality grammar as the session-gated JSON reads): absent, wildcard, feed-native and
  * q=0-excluded callers stay on the plaintext feed contract.
  */
-function feedJsonRequested(c: Ctx): boolean {
-  const accept = c.req.header("accept");
+function feedJsonRequested(accept: string | null): boolean {
   if (!accept) return false;
   return accept
     .toLowerCase()
@@ -122,28 +106,45 @@ function feedJsonRequested(c: Ctx): boolean {
  * either way, with Vary: Accept merged since the representation negotiates.
  * Throttled feeds (429) keep their plaintext refusal on every Accept.
  */
-export function unavailableFeed(c: Ctx, message: string, retryAfter?: number): Response {
-  varyAccept(c);
-  if (retryAfter !== undefined) c.header("Retry-After", String(retryAfter));
-  if (feedJsonRequested(c)) {
-    return c.json(
+export function unavailableFeed(
+  request: Request,
+  requestId: string | undefined,
+  headers: Headers,
+  message: string,
+  retryAfter?: number,
+): Response {
+  varyErrorAccept(headers);
+  headers.set("cache-control", "no-store");
+  if (retryAfter !== undefined) headers.set("Retry-After", String(retryAfter));
+  if (feedJsonRequested(request.headers.get("accept"))) {
+    return Response.json(
       {
         error: {
           code: "unavailable",
           message,
-          request_id: c.get("requestId"),
+          request_id: safeRequestId(requestId),
           next: PUBLIC_DATA_ERROR_NEXT.unavailable,
         },
       },
-      503,
-      { "cache-control": "no-store" },
+      { status: 503, headers },
     );
   }
-  return c.text(message, 503, { "cache-control": "no-store" });
+  headers.set("content-type", "text/plain; charset=UTF-8");
+  return new Response(message, { status: 503, headers });
 }
 
-export const eventsUnavailable = (c: Ctx, retryAfter: number = OUTAGE_RETRY_AFTER_SECONDS) =>
-  unavailableFeed(c, "Events temporarily unavailable", clampOutageRetryAfter(retryAfter));
+export function eventsUnavailable(c: Ctx): Response {
+  const response = unavailableFeed(
+    c.req.raw,
+    c.get("requestId"),
+    new Headers(),
+    "Events temporarily unavailable",
+    OUTAGE_RETRY_AFTER_SECONDS,
+  );
+  varyAccept(c);
+  response.headers.delete("vary");
+  return c.newResponse(response.body, response);
+}
 
 /**
  * Inline no-database refusal for the JSON-only event legs: the exact legacy
@@ -189,48 +190,6 @@ export function publicEventJson(e: PublicEvent): PublicEventDto {
     event_key: e.eventKey as PublicEventId,
     status: PUBLIC_EVENT_STATUS,
   };
-}
-
-export async function jsonSession(
-  c: Ctx,
-  readFragmentSession: SessionReader,
-): Promise<Session | Response> {
-  c.header("cache-control", "private, no-store");
-  c.header("vary", "Cookie, Accept");
-  // Non-rotating: JSON polling must not consume the browser's session cookie.
-  const session = await readFragmentSession(c);
-  if (session) return session;
-  const ranges = (c.req.header("accept") ?? "")
-    .toLowerCase()
-    .split(",")
-    .map((range) => {
-      const [type, ...parameters] = range.split(";").map((part) => part.trim());
-      const weights = parameters.filter((parameter) => /^q\s*=/.test(parameter));
-      const quality = weights[0]?.replace(/^q\s*=\s*/, "") ?? "1";
-      const accepted =
-        weights.length <= 1 &&
-        /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/.test(quality) &&
-        Number(quality) > 0;
-      return { type, accepted };
-    });
-  // Any explicit JSON range keeps mixed clients on the JSON refusal path.
-  if (
-    ranges.some((range) => range.type === "text/html" && range.accepted) &&
-    !ranges.some((range) => range.type === "application/json")
-  ) {
-    const url = new URL(c.req.url);
-    return c.redirect(loginUrl(safeNext(url.pathname + url.search)), 302);
-  }
-  return c.json({ error: "unauthenticated" }, 401);
-}
-
-export async function jsonResponse(c: Ctx, value: unknown): Promise<Response> {
-  const body = JSON.stringify(value);
-  const etag = await etagFor(body, "SHA-1");
-  c.header("cache-control", "private, no-cache");
-  c.header("etag", etag);
-  if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) return c.body(null, 304);
-  return c.body(body, 200, { "content-type": "application/json; charset=UTF-8" });
 }
 
 export async function body(

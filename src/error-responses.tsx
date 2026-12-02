@@ -94,21 +94,44 @@ export async function unhandledEndpointError(
   route: string,
   inviteUrl: string,
   requestId: string | undefined,
+  headers = new Headers(),
 ): Promise<Response> {
   alertRequestError(err, { method: request.method, route, requestId });
-  const headers = new Headers({ "cache-control": "no-store, private" });
-  const supportReference = safeRequestId(requestId);
-  const outage = isDatabaseUnavailable(err);
-  if (outage) {
-    headers.set("retry-after", String(OUTAGE_RETRY_AFTER_SECONDS));
-    headers.set("vary", "Accept");
-    if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json")
-      return Response.json(outageJsonBody(supportReference), { status: 503, headers });
-  }
-  const pageProps = { inviteUrl: inviteDestination(inviteUrl), supportReference };
-  const page = outage ? <MaintenancePage {...pageProps} /> : <InternalErrorPage {...pageProps} />;
+  if (isDatabaseUnavailable(err))
+    return endpointDatabaseUnavailable(request, inviteUrl, requestId, headers);
+  headers.set("cache-control", "no-store, private");
   headers.set("content-type", "text/html; charset=UTF-8");
-  return new Response(await renderErrorDocument(page), { status: outage ? 503 : 500, headers });
+  const supportReference = safeRequestId(requestId);
+  const page = (
+    <InternalErrorPage
+      inviteUrl={inviteDestination(inviteUrl)}
+      supportReference={supportReference}
+    />
+  );
+  return new Response(await renderErrorDocument(page), { status: 500, headers });
+}
+
+export async function endpointDatabaseUnavailable(
+  request: Request,
+  inviteUrl: string,
+  requestId: string | undefined,
+  headers: Headers,
+): Promise<Response> {
+  const path = new URL(request.url).pathname;
+  headers.set("cache-control", "no-store, private");
+  headers.set("retry-after", String(OUTAGE_RETRY_AFTER_SECONDS));
+  varyErrorAccept(headers);
+  const supportReference = safeRequestId(requestId);
+  if (
+    jsonOnlyEventPath(path, request.method) ||
+    negotiateErrorAccept(request.headers.get("Accept")).type === "application/json"
+  )
+    return Response.json(outageJsonBody(supportReference), { status: 503, headers });
+  const page = (
+    <MaintenancePage inviteUrl={inviteDestination(inviteUrl)} supportReference={supportReference} />
+  );
+  headers.set("content-type", "text/html; charset=UTF-8");
+  return new Response(await renderErrorDocument(page), { status: 503, headers });
 }
 
 /** Fetch twin of the same-origin refusal for Ops routes. */
@@ -144,6 +167,13 @@ export function varyAccept(c: Context) {
     }
   } else {
     c.header("Vary", "Accept");
+  }
+}
+
+export function varyErrorAccept(headers: Headers): void {
+  const current = headers.get("vary");
+  if (!current?.split(",").some((part) => part.trim().toLowerCase() === "accept")) {
+    headers.set("vary", current ? `${current}, Accept` : "Accept");
   }
 }
 
@@ -193,8 +223,9 @@ function rateLimitJsonBody(retryAfter: number, requestId: string | undefined) {
 export async function publicRateLimitResponse(
   request: Request,
   inviteUrl: string,
-  requestId: string | undefined,
+  requestId: unknown,
   retryAfter: number,
+  format?: "feed",
 ): Promise<Response> {
   const n = clampOutageRetryAfter(retryAfter);
   const headers = new Headers({
@@ -203,7 +234,15 @@ export async function publicRateLimitResponse(
     vary: "Accept",
   });
   const reference = safeRequestId(requestId);
-  if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json") {
+  const path = new URL(request.url).pathname;
+  if (format === "feed" || isFeedErrorPath(path)) {
+    headers.set("content-type", "text/plain; charset=UTF-8");
+    return new Response("Too many requests", { status: 429, headers });
+  }
+  if (
+    jsonOnlyEventPath(path, request.method) ||
+    negotiateErrorAccept(request.headers.get("Accept")).type === "application/json"
+  ) {
     return Response.json(rateLimitJsonBody(n, reference), { status: 429, headers });
   }
   const page = (
@@ -216,8 +255,11 @@ export async function publicRateLimitResponse(
 // Match the JSON-only event contracts before a handler can run (e.g. session
 // lookup failure). GET /events and admin/profile browser forms still negotiate.
 function jsonOnlyEventRequest(c: Context): boolean {
-  const path = c.req.path;
-  const method = c.req.method.toUpperCase();
+  return jsonOnlyEventPath(c.req.path, c.req.method);
+}
+
+function jsonOnlyEventPath(path: string, method: string): boolean {
+  method = method.toUpperCase();
   if (method === "GET" || method === "HEAD") return path === "/events.json";
   if (method === "POST") {
     return (

@@ -1,34 +1,24 @@
 import type { RequestHandler } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
-import { Context } from "hono";
-import type { Env } from "../../../../src/env";
-import { internalErrorHandler } from "../../../../src/errors";
-import { safeRequestId } from "../../../../src/http/request-log";
+import { fetchEventRead, type EventRead } from "../../../../src/events/read-request";
 import { PUBLIC_API_PATHS } from "../../../../src/public-data/kit-routes";
 import { publicApiHandlers } from "../../../../src/public-data/routes";
-import type { Ctx } from "../../../../src/public-data/unknown-path";
 
 export const trailingSlash = "ignore";
 
 export function jsonRead(
   route: string,
-  respond: (c: Ctx, key: string) => Promise<Response>,
+  respond: (input: EventRead, key: string) => Promise<Response>,
 ): RequestHandler {
-  return async ({ request, params, locals }) => {
-    const c = new Context<{ Bindings: Env }>(request, { env, path: new URL(request.url).pathname });
-    const id = safeRequestId(locals.requestId);
-    if (id !== undefined) c.set("requestId", id);
-    const response = await respond(c, params.key ?? "").catch((error: unknown) => {
-      if (!(error instanceof Error)) throw error;
-      return internalErrorHandler(error, c, route);
-    });
-    return request.method === "HEAD" ? new Response(null, response) : response;
-  };
+  return ({ request, params, locals }) =>
+    fetchEventRead(request, env, route, locals.requestId, (input) =>
+      respond(input, params.key ?? ""),
+    );
 }
 
 export const publicEvents = jsonRead(PUBLIC_API_PATHS.events, publicApiHandlers.events);
-export const publicEvent = jsonRead(PUBLIC_API_PATHS.event, (c, key) =>
-  publicApiHandlers.event(c, () => key),
+export const publicEvent = jsonRead(PUBLIC_API_PATHS.event, (input, key) =>
+  publicApiHandlers.event(input, () => key),
 );
 export const publicCommunity = jsonRead(PUBLIC_API_PATHS.community, publicApiHandlers.community);
 export const publicJoin = jsonRead(PUBLIC_API_PATHS.join, publicApiHandlers.join);
