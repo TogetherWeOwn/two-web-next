@@ -158,6 +158,7 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
             "1043_steam-library-sync",
             "1044_affiliate-program-writes",
             "1045_launch-game-catalog",
+            "1046_game-details",
           ].includes(tag),
       );
       const applied = new Set(expected?.map(({ tag }) => tag));

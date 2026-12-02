@@ -22,6 +22,9 @@ const DEAL_PRICE_RIGHTS = {
   "public.game_price_history": ["INSERT"],
 };
 const RIGHTS_EXTENSIONS = {
+  "drizzle/1046_game-details.sql": {
+    "public.games": ["UPDATE(details)", "UPDATE(steam_app_id)"],
+  },
   "drizzle/1041_deal-price-tracking.sql": DEAL_PRICE_RIGHTS,
   "drizzle/1044_affiliate-program-writes.sql": {
     "public.store_affiliate_configs": [
@@ -84,6 +87,10 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.store_affiliate_configs": ["SELECT"],
   "public.game_deals": ["SELECT"],
   "public.game_price_history": [],
+  "public.game_member_stats": ["INSERT", "SELECT", "UPDATE"],
+  "public.game_page_views": ["INSERT", "SELECT", "UPDATE(views)"],
+  "public.game_steam_apps": ["INSERT", "SELECT", "UPDATE"],
+  "public.game_steam_player_samples": ["DELETE", "INSERT", "SELECT"],
 });
 
 export const SEQUENCE_RIGHTS = Object.freeze(

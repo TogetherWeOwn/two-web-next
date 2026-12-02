@@ -8,6 +8,7 @@ import { fetchPureHonoRecoveryRun } from "./pure-hono-recovery-run.mjs";
 import { PRODUCTION_ORIGIN, assertRollbackVersionId } from "./production-deploy-gate.mjs";
 import {
   CATALOG_CUTOVER_VARS,
+  CATALOG_LEDGER_STATE,
   ledgerPrefixes,
   productionUploadConfig,
   readReady,
@@ -310,7 +311,7 @@ async function main() {
   const inputs = await sourceInputs(".", { catalog });
   const prefixes = ledgerPrefixes(inputs.journal, pin.reissue ? "reissue" : pin.mode);
   const state = catalog
-    ? "1045"
+    ? CATALOG_LEDGER_STATE
     : pin.mode === "admin" || authModes.includes(pin.mode)
       ? "1037"
       : undefined;

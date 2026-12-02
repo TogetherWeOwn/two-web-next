@@ -21,6 +21,7 @@ import {
   ADMIN_STAGING_CHECKS,
   AUTH_STAGING_CHECKS,
   CATALOG_CUTOVER_VARS,
+  CATALOG_LEDGER_STATE,
   EMBER_CUTOVER_VARS,
   LEDGER_STATES,
   STAGING_WORKER,
@@ -409,7 +410,7 @@ export async function exercise(
     if (admin) await checkAdmin({ origin, owner, secrets, enabled: auth || step === "kit" });
     await authCheck?.(step);
   };
-  for (const state of catalog ? ["1045"] : admin ? ["1037"] : LEDGER_STATES) {
+  for (const state of catalog ? [CATALOG_LEDGER_STATE] : admin ? ["1037"] : LEDGER_STATES) {
     if (!admin && state === "1037") {
       await advanceFixture(owner, prefixes[state], names.login, prefixes[1033].length);
     }
@@ -502,7 +503,12 @@ export async function rehearseIsolatedCutover(
       writeFile(claim, worker, { flag: "wx", mode: 0o600 }),
     );
     owner = fixture.owner;
-    await advance(owner, prefixes[catalog ? "1045" : admin ? "1037" : "1033"], names.login, 0);
+    await advance(
+      owner,
+      prefixes[catalog ? CATALOG_LEDGER_STATE : admin ? "1037" : "1033"],
+      names.login,
+      0,
+    );
     if (catalog) await seedCatalogFixture(owner);
     const secrets = {
       runtimeUrl: fixture.runtimeUrl,

@@ -84,6 +84,7 @@ export const memberSteamGames = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.memberId, t.appId] }),
+    index("member_steam_games_app_id_idx").on(t.appId),
     check("member_steam_games_app_id_check", sql`${t.appId} BETWEEN 1 AND 4294967295`),
     check("member_steam_games_playtime_check", sql`${t.playtimeMinutes} >= 0`),
     check("member_steam_games_playtime_2w_check", sql`${t.playtime2wMinutes} >= 0`),

@@ -1,5 +1,6 @@
 // Hosted, source-only replay at the production origin. The replay transport and
 // DB stay on loopback. Only the credential-free upload dry run uses raw config.
+import { CATALOG_LEDGER_STATE } from "../kit-cutover-evidence.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -293,8 +294,8 @@ async function checkCutoverReadiness(sql, readUp, catalog) {
     return index;
   };
   const through = (prefix) => entries.slice(0, end(prefix) + 1).map(({ when }) => String(when));
-  const first = catalog ? "1045" : "1033";
-  const last = catalog ? "1045" : "1037";
+  const first = catalog ? CATALOG_LEDGER_STATE : "1033";
+  const last = catalog ? CATALOG_LEDGER_STATE : "1037";
   const transition = catalog
     ? ["short-1037", through("1037"), 503, end(last) - end("1037")]
     : ["transition-1037", through("1037"), 200, 0];

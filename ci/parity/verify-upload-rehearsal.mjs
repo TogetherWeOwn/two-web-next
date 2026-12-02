@@ -1,3 +1,4 @@
+import { CATALOG_LEDGER_STATE } from "../kit-cutover-evidence.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -32,12 +33,12 @@ export function verifyUploadRehearsal(
     assert.deepEqual(rows, [], "expected clean parity without exceptions");
   }
   const transition = catalog
-    ? { name: "short-1037", status: 503, pending: 8 }
+    ? { name: "short-1037", status: 503, pending: 9 }
     : { name: "transition-1037", status: 200, pending: 0 };
   assert.deepEqual(
     parity.cutoverReadiness,
     [
-      { name: catalog ? "prefix-1045" : "prefix-1033", status: 200, pending: 0 },
+      { name: catalog ? `prefix-${CATALOG_LEDGER_STATE}` : "prefix-1033", status: 200, pending: 0 },
       transition,
       { name: "missing-1034", status: 503, pending: 1 },
       { name: "malformed", status: 503, pending: null },
