@@ -20,6 +20,8 @@ const SIGNED_FIELDS = [
 ];
 const NONCE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z[\x21-\x7e]{0,100}$/;
 export const MAX_STEAM_LIBRARY_SIZE = 10_000;
+// At most 25 UTC hour buckets intersect any 24-hour interval.
+export const STEAM_CALLS_PER_UTC_HOUR = 3_600;
 const UPSTREAM_TIMEOUT_MS = 5_000;
 
 export const STEAM_CALLBACK_PATH = "/auth/steam/callback";
@@ -159,6 +161,90 @@ function retrySeconds(header: string | null) {
       ? Number(header)
       : Math.ceil((Date.parse(header ?? "") - Date.now()) / 1_000);
   return Math.min(86_400, Math.max(60, Number.isNaN(seconds) ? 600 : seconds));
+}
+
+export type PublicSteamResult<T> =
+  | { kind: "ok"; value: T }
+  | { kind: "rate-limited"; retryAfterSeconds: number }
+  | { kind: "unavailable" };
+
+async function steamPublicSummary<T>(
+  url: URL,
+  cap: number,
+  parse: (document: unknown) => T | null,
+  fetcher: typeof fetch,
+): Promise<PublicSteamResult<T>> {
+  let backoff: number | undefined;
+  const text = await steamText(
+    url.href,
+    {
+      headers: {
+        accept: "application/json",
+        "user-agent": "TogetherWeOwnCatalog/1.0 (+https://togetherweown.com/about)",
+      },
+    },
+    cap,
+    fetcher,
+    (header) => {
+      backoff = retrySeconds(header);
+    },
+  );
+  if (backoff !== undefined) return { kind: "rate-limited", retryAfterSeconds: backoff };
+  if (text !== null) {
+    try {
+      const value = parse(JSON.parse(text));
+      if (value !== null) return { kind: "ok", value };
+    } catch {
+      return { kind: "unavailable" };
+    }
+  }
+  return { kind: "unavailable" };
+}
+
+export async function fetchSteamCurrentPlayers(
+  appId: number,
+  fetcher = fetch,
+): Promise<PublicSteamResult<number>> {
+  if (!integer(appId, 1, 4_294_967_295)) return { kind: "unavailable" };
+  const url = new URL("https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/");
+  url.searchParams.set("appid", String(appId));
+  return steamPublicSummary(
+    url,
+    16_384,
+    (doc) => {
+      if (!record(doc) || !record(doc.response) || doc.response.result !== 1) return null;
+      return integer(doc.response.player_count, 0, 2_147_483_647)
+        ? doc.response.player_count
+        : null;
+    },
+    fetcher,
+  );
+}
+
+export async function fetchSteamReviewSummary(
+  appId: number,
+  fetcher = fetch,
+): Promise<PublicSteamResult<{ total: number; positive: number }>> {
+  if (!integer(appId, 1, 4_294_967_295)) return { kind: "unavailable" };
+  const url = new URL(`https://store.steampowered.com/appreviews/${appId}`);
+  url.search = new URLSearchParams({
+    json: "1",
+    num_per_page: "0",
+    purchase_type: "all",
+    language: "all",
+  }).toString();
+  return steamPublicSummary(
+    url,
+    256 * 1024,
+    (doc) => {
+      if (!record(doc) || doc.success !== 1 || !record(doc.query_summary)) return null;
+      const { total_reviews: total, total_positive: positive } = doc.query_summary;
+      return integer(total, 0, 2_147_483_647) && integer(positive, 0, total)
+        ? { total, positive }
+        : null;
+    },
+    fetcher,
+  );
 }
 
 export function steamGame(appId: unknown, playtimeMinutes: unknown): SteamGame | null {

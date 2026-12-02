@@ -10,7 +10,13 @@ import {
 import { keyedMemberRead } from "../member-reads";
 import { OAUTH_JOURNEY_TTL_SECONDS } from "../oauth-journeys";
 
-import { isSteamId64, MAX_STEAM_LIBRARY_SIZE, steamGame, type SteamGame } from "./provider";
+import {
+  isSteamId64,
+  MAX_STEAM_LIBRARY_SIZE,
+  STEAM_CALLS_PER_UTC_HOUR,
+  steamGame,
+  type SteamGame,
+} from "./provider";
 
 const pending = memberSteamLinkRequests;
 const links = memberSteamLinks;
@@ -20,8 +26,6 @@ const currentHour = sql`floor(extract(epoch from statement_timestamp()) / 3600):
 const dayStart = sql`date_trunc('day', statement_timestamp(), 'UTC')`;
 const currentMember = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${links.memberId} AND ${users.member})`;
 const dailyDue = or(isNull(links.syncStartedAt), lt(links.syncStartedAt, dayStart));
-// At most 25 UTC hour buckets intersect any 24-hour interval (90,000 calls).
-const callsPerHour = 3_600;
 const quotaExhausted = new Error("Steam Web API quota or backoff");
 
 function liveRequest(memberId: string, stateHash: string, claimed: boolean) {
@@ -72,7 +76,7 @@ async function claimSync(db: Db, memberId: string, token: string, daily: boolean
             calls: sql`CASE WHEN ${budget.hour} < ${currentHour} THEN 1 ELSE ${budget.calls} + 1 END`,
           },
           setWhere: sql`(${budget.blockedUntil} IS NULL OR ${budget.blockedUntil} <= clock_timestamp())
-            AND (${budget.hour} < ${currentHour} OR (${budget.hour} = ${currentHour} AND ${budget.calls} < ${callsPerHour}))`,
+            AND (${budget.hour} < ${currentHour} OR (${budget.hour} = ${currentHour} AND ${budget.calls} < ${STEAM_CALLS_PER_UTC_HOUR}))`,
         })
         .returning({ id: budget.id });
       // Roll back the per-member lease if the shared budget refuses the call.
