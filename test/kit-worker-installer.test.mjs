@@ -132,12 +132,19 @@ describe("installWorkerFacade", () => {
       expect(alerts).not.toHaveBeenCalled();
       const background = [];
       const ctx = { waitUntil: (work) => background.push(work) };
-      await expect(worker.scheduled({ cron: RECONCILE_CRON }, env, ctx)).rejects.toThrow(
+      // Enabled catalog jobs fail here (no Twitch credentials, no database), but
+      // they settle beside reconcile with a fixed warning and never reject.
+      const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const catalogEnv = { ...env, IGDB_GAMES_ENABLED: "true", DEALS_HUB_ENABLED: "true" };
+      await expect(worker.scheduled({ cron: RECONCILE_CRON }, catalogEnv, ctx)).rejects.toThrow(
         missingDatabase,
       );
-      // The flag-gated catalog jobs run beside reconcile and never reject.
       expect(background).toHaveLength(2);
       await expect(Promise.all(background)).resolves.toEqual([undefined, undefined]);
+      expect(warnings.mock.calls.filter(([line]) => line === "Catalog job failed.")).toHaveLength(
+        2,
+      );
+      warnings.mockRestore();
       expect(alerts).toHaveBeenCalledTimes(1);
       expect(JSON.parse(alerts.mock.calls[0][0])).toMatchObject({
         event: "scheduled.failing",
