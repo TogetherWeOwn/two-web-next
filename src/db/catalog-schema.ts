@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -30,11 +31,15 @@ export const games = pgTable(
     genres: text("genres").array().notNull().default(sql`'{}'`),
     releaseDate: date("release_date"),
     summary: text("summary"),
+    details: jsonb("details"),
+    publicSignals: jsonb("public_signals"), // Reserved for chart and stream providers.
+    steamAppId: bigint("steam_app_id", { mode: "number" }),
     fetchedAt: instant("fetched_at"),
     staleAt: instant("stale_at"),
   },
   (t) => [
     check("games_igdb_id_positive", sql`${t.igdbId} > 0`),
+    check("games_steam_app_id_valid", sql`${t.steamAppId} BETWEEN 1 AND 4294967295`),
     check("games_slug_valid", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
     // NULL timestamps represent an approved identifier awaiting hydration.
     check(
@@ -69,6 +74,72 @@ export const igdbSyncState = pgTable(
     consecutiveLimits: integer("consecutive_limits").notNull().default(0),
   },
   (t) => [check("igdb_sync_state_singleton", sql`${t.singleton}`)],
+);
+
+export const gameStatScope = pgEnum("game_stat_scope", ["global", "community"]);
+
+// Public Steam metrics have their own cadence and never contain account data.
+export const gameSteamApps = pgTable(
+  "game_steam_apps",
+  {
+    appId: bigint("app_id", { mode: "number" }).primaryKey(),
+    nextPlayersAt: instant("next_players_at").notNull().defaultNow(),
+    nextReviewsAt: instant("next_reviews_at").notNull().defaultNow(),
+    reviewTotal: integer("review_total"),
+    reviewPositive: integer("review_positive"),
+    reviewsFetchedAt: instant("reviews_fetched_at"),
+  },
+  (t) => [
+    check("game_steam_apps_valid_id", sql`${t.appId} BETWEEN 1 AND 4294967295`),
+    check("game_steam_apps_reviews_valid", sql`${t.reviewPositive} BETWEEN 0 AND ${t.reviewTotal}`),
+  ],
+);
+
+export const gameSteamPlayerSamples = pgTable(
+  "game_steam_player_samples",
+  {
+    appId: bigint("app_id", { mode: "number" })
+      .notNull()
+      .references(() => gameSteamApps.appId, { onDelete: "cascade" }),
+    observedAt: instant("observed_at").notNull(),
+    players: integer("players").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.appId, t.observedAt] }),
+    index("game_steam_player_samples_retention").on(t.observedAt),
+    check("game_steam_players_nonnegative", sql`${t.players} >= 0`),
+  ],
+);
+
+// Each metric has its own freshness window. Producers publish aggregate values only.
+export const gameMemberStats = pgTable(
+  "game_member_stats",
+  {
+    igdbId: integer("igdb_id")
+      .notNull()
+      .references(() => games.igdbId, { onDelete: "cascade" }),
+    scope: gameStatScope("scope").notNull(),
+    metric: text("metric").notNull(),
+    value: bigint("value", { mode: "bigint" }),
+    sourceAppId: bigint("source_app_id", { mode: "number" }),
+    observedAt: instant("observed_at").notNull(),
+    validUntil: instant("valid_until").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.igdbId, t.scope, t.metric] }),
+    check("game_member_stats_nonnegative", sql`${t.value} >= 0`),
+  ],
+);
+
+export const gamePageViews = pgTable(
+  "game_page_views",
+  {
+    igdbId: integer("igdb_id")
+      .primaryKey()
+      .references(() => games.igdbId, { onDelete: "cascade" }),
+    views: bigint("views", { mode: "bigint" }).notNull(),
+  },
+  (t) => [check("game_page_views_nonnegative", sql`${t.views} >= 0`)],
 );
 
 export const affiliateNetwork = pgEnum("affiliate_network", [
