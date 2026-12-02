@@ -17,7 +17,7 @@ export const FAQS: Array<{
     items: [
       [
         "What is Together We Own?",
-        "A close-knit gaming clan, running since 1998, mostly evenings, 18+. We spent most of our life private; now the lobby is open and you can just turn up. Small enough that people notice when you come back.",
+        "A close-knit gaming clan for adults 18+, mostly evenings. We spent most of our life private; now the lobby is open and you can just turn up. Small enough that people notice when you come back.",
       ],
       [
         "How do I join?",

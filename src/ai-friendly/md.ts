@@ -1,9 +1,10 @@
 // AI-friendly machine formats (A2): curated Markdown alternates + /llms.txt.
 //
-// Pure builders: no I/O, no session, no database. FAQ/rules bodies share the
-// exact source arrays the HTML screens render, so copy cannot drift; the
+// Pure builders: no I/O, no session, no database. About/FAQ/rules bodies share
+// the copy the HTML screens render, so it cannot drift; the
 // routes in ./routes.ts only add headers and reads. Public fields only —
 // never attendee identities, RSVP records, waitlist state, or raw Discord ids.
+import { aboutPageData } from "../about-content";
 import {
   CROSSPLAY_GAMES,
   CROSSPLAY_JOIN,
@@ -170,27 +171,17 @@ export function mdCrossplay(): string {
 }
 
 export function mdAbout(appUrl: string): string {
+  const { strap, lead, facts } = aboutPageData(appUrl);
   return [
     "# About Together We Own",
     "",
     sourceLine(appUrl, "/about"),
     "",
-    "Est. 1998",
+    strap,
     "",
-    "An adult gaming community that spent most of its life private. Now the doors are open: turn up, say hello, come back.",
+    lead,
     "",
-    "## Voice-first",
-    "",
-    "The community lives in voice. Turn up, say hello, and come back — that is the whole membership path.",
-    "",
-    "## No application, no interview",
-    "",
-    "You start as a Prospect. Show up a few times, play, become a Member. The ladder records trust and time, not grind.",
-    "",
-    "## From forum threads to voice rooms",
-    "",
-    "Founded in 1998. Forum years, then voice years — duos, trios, quads, squads. Today: doors open.",
-    "",
+    ...facts.flatMap(([term, definition]) => [`## ${term}`, "", definition, ""]),
     leafFooter(appUrl),
     "",
   ].join("\n");

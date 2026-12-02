@@ -77,10 +77,11 @@ describe("md builders (pure, DB-free)", () => {
     const body = mdAbout(APP_URL);
     for (const phrase of [
       "About Together We Own",
-      "Est. 1998",
+      "18+ · Mostly evenings",
       "Voice-first",
       "No application, no interview",
       "From forum threads to voice rooms",
+      "Forum years, then voice years",
       `${APP_URL}/about`,
       `${APP_URL}/about.md`,
       `${APP_URL}/join`,
@@ -352,8 +353,8 @@ describe("md builders (pure, DB-free)", () => {
 
 describe("static .md routes (DB-free)", () => {
   it.each([
-    ["/about.md", ["Voice-first", "Est. 1998"]],
-    ["/faq.md", ["How do I join?", "Prospect"]],
+    ["/about.md", ["Voice-first", "18+ · Mostly evenings"]],
+    ["/faq.md", ["How do I join?", "Prospect", "A close-knit gaming clan for adults 18+"]],
     ["/rules.md", ["18+ only", "1 September 2026"]],
     ["/privacy.md", ["Version 11", "email address"]],
     ["/join.md", ["Approve once with Discord"]],
@@ -367,6 +368,7 @@ describe("static .md routes (DB-free)", () => {
     expect(res.headers.get("x-robots-tag")).toBeNull();
     const body = await res.text();
     for (const phrase of phrases) expect(body).toContain(phrase);
+    expect(body).not.toContain("1998");
   });
 
   it("answers 503 Markdown, never HTML, when the database is down", async () => {

@@ -1,12 +1,12 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`machine-doc validator: /about.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"9438d43bd6c3f55a7b9530374039e7ad6b7fc8c4999309e96381208d31e8451a"`;
+exports[`machine-doc validator: /about.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"30af7c8a88c578791d1170b31fe4649e478a06560a8d58269746e460170c42cf"`;
 
 exports[`machine-doc validator: /e/00000000000000000000000081.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"821dd982480a38472552c6e7a5b3a637d6c1bac1244125ddb64d076c241accd1"`;
 
 exports[`machine-doc validator: /events.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"2392bf675f367c094bd4be4021d93ddd0ed064d3de319cdaeabe464fedff14b5"`;
 
-exports[`machine-doc validator: /faq.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"012905b89bdb7161f0957137d82f51edd96d43fc9be8e64ad5cd8e674f2dd057"`;
+exports[`machine-doc validator: /faq.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"9caac88da364baa2dcf9f39012811bb39f3ffa9469e72b90ff232d2bc2e43038"`;
 
 exports[`machine-doc validator: /join.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"8df4a54e475da6f75f05398eebc1844351e4b1099a0bc3a6eb0a6b8c56a84895"`;
 

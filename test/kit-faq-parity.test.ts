@@ -243,6 +243,8 @@ describe("Kit /faq parity with Hono", () => {
     expect(html).toContain(`<link rel="canonical" href="${canonicalUrl(APP_URL, "/faq")}"`);
     expect(html).toContain('<h1 id="faq-heading">Frequently asked questions</h1>');
     expect(html).toContain('<p class="strap">New here? Start here</p>');
+    expect(html).toContain("A close-knit gaming clan for adults 18+, mostly evenings.");
+    expect(html).not.toContain("1998");
     expect(html.match(/<section aria-labelledby=/g)).toHaveLength(SECTION_IDS.length);
     for (const id of SECTION_IDS) expect(html).toContain(`id="${id}"`);
     for (const question of QUESTIONS) expect(html).toContain(question);

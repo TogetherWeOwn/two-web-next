@@ -1,8 +1,8 @@
 // route-inventory: GET /about
 // Kit parity slice.
 // The Kit about page (web/src/routes/about/) renders the same content
-// contract as the Hono leaf (src/screens/about.tsx): the strap, lead and
-// three fact cards from the shared source (src/about-content.ts), and the
+// structure as the Hono leaf (src/screens/about.tsx), with current Kit
+// copy from the shared source (src/about-content.ts), and the
 // exact public URL/canonical/cache contract with no session or database
 // behavior.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 // @ts-expect-error Standalone CI helper has no declaration file.
-import { parseRenderedPage, renderedElements } from "../ci/rendered-page.mjs";
+import { parseRenderedPage, renderedElements, renderedText } from "../ci/rendered-page.mjs";
 import { ABOUT_FACTS, ABOUT_LEAD, ABOUT_STRAP, aboutPageData } from "../src/about-content";
 import { transformContentLeafChunk } from "../src/kit-content-chunk";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
@@ -158,15 +158,21 @@ describe("about manifest ownership", () => {
 });
 
 describe("about shared content source", () => {
-  it("serves the strap, lead and three fact cards both renderers share", () => {
+  it("serves the Kit copy and preserves the Hono copy exports", () => {
     expect(ABOUT_STRAP).toBe("Est. 1998");
     expect(ABOUT_LEAD).toContain("An adult gaming community");
     expect(ABOUT_FACTS.map(([term]) => term)).toEqual(FACT_TERMS);
     expect(aboutPageData(APP_URL)).toEqual({
       appUrl: APP_URL,
-      strap: ABOUT_STRAP,
+      strap: "18+ · Mostly evenings",
       lead: ABOUT_LEAD,
-      facts: ABOUT_FACTS,
+      facts: [
+        ...ABOUT_FACTS.slice(0, -1),
+        [
+          FACT_TERMS.at(-1),
+          "Forum years, then voice years — duos, trios, quads, squads. Today: doors open.",
+        ],
+      ],
     });
   });
 
@@ -214,10 +220,14 @@ describe("Kit /about parity with Hono", () => {
     expect(forbidden).toEqual([]);
   });
 
-  it("matches the About content and renders the Kit footer copy", async () => {
-    const kitHtml = renderPage(aboutPageData(APP_URL));
+  it("shares the About structure and renders the Kit copy", async () => {
+    const data = aboutPageData(APP_URL);
+    const kitHtml = renderPage(data);
     const { html: honoHtml } = await honoAbout();
-    expect(contentSectionOf(kitHtml)).toBe(contentSectionOf(honoHtml));
+    const honoWithKitCopy = contentSectionOf(honoHtml)
+      .replace(ABOUT_STRAP, data.strap)
+      .replace(ABOUT_FACTS.at(-1)![1], data.facts.at(-1)![1]);
+    expect(contentSectionOf(kitHtml)).toBe(honoWithKitCopy);
     const footers: DefaultTreeAdapterMap["element"][] = [
       ...renderedElements(parseRenderedPage(kitHtml), { tag: "footer" }),
     ];
@@ -239,7 +249,14 @@ describe("Kit /about parity with Hono", () => {
     expect(html.match(/<link rel="canonical"/g)).toHaveLength(1);
     expect(html).toContain(`<link rel="canonical" href="${canonicalUrl(APP_URL, "/about")}"`);
     expect(html).toContain('<h1 id="about-heading">About Together We Own</h1>');
-    expect(html).toContain('<p class="strap">Est. 1998</p>');
+    const paragraphs: DefaultTreeAdapterMap["element"][] = [
+      ...renderedElements(parseRenderedPage(html), { tag: "p" }),
+    ];
+    const straps = paragraphs.filter((p) =>
+      p.attrs.some(({ name, value }) => name === "class" && value === "strap"),
+    );
+    expect(straps.map(renderedText)).toEqual(["18+ · Mostly evenings"]);
+    expect(html).not.toContain("1998");
     expect(html).toContain("An adult gaming community");
     for (const term of FACT_TERMS) expect(html).toContain(term);
     expect(html.match(/<div class="card">/g)).toHaveLength(3);
