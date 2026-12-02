@@ -131,8 +131,10 @@ export async function assertStaticTextParity(fetchWorker) {
     console.error = logError;
   }
   assert.equal(alerts.length, 1, "both owners share the invite alert mute window");
-  const { build_sha, release, ...alert } = alerts[0];
+  const { build_sha, release, worker_version_id, duration_ms, ...alert } = alerts[0];
   assert.equal(build_sha, release);
+  if (worker_version_id !== undefined) assert.match(worker_version_id, /^[0-9a-f-]{36}$/i);
+  assert.ok(Number.isFinite(duration_ms) && duration_ms >= 0, "invite alert duration");
   assert.deepEqual(alert, {
     level: "critical",
     event: "error.alert",
@@ -142,6 +144,7 @@ export async function assertStaticTextParity(fetchWorker) {
     method: "GET",
     route: "/discord",
     request_id: requestId,
+    status: 302,
   });
 
   for (const [path, location] of [
