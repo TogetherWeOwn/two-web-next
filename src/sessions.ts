@@ -197,6 +197,23 @@ function toRow(r: Record<string, unknown>): DbSessionRow {
   };
 }
 
+/** What the statement behind one Postgres get() also observed about its token:
+ * the answers statusHash() and roleRecheckDue() would give, read on the same
+ * row in the same statement, so callers skip those round trips. */
+export type SessionReadFacts = { statusHash: string | null; roleRecheckDue: boolean };
+
+// Keyed by the exact row object get() returned, plus the token it was read
+// for. Rows from injected doubles, copies, or other tokens carry no facts,
+// and callers then ask the store as before.
+const readFacts = new WeakMap<DbSessionRow, SessionReadFacts & { tokenHash: string }>();
+
+export function sessionReadFacts(row: DbSessionRow, tokenHash: string): SessionReadFacts | null {
+  const facts = readFacts.get(row);
+  return facts?.tokenHash === tokenHash
+    ? { statusHash: facts.statusHash, roleRecheckDue: facts.roleRecheckDue }
+    : null;
+}
+
 export function createPostgresSessionStore(sql: Sql): SessionStore {
   return {
     journeys: createPostgresOAuthJourneyStore(sql),
@@ -235,20 +252,56 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
           roles_checked_at = clock_timestamp()`;
     },
     async get(tokenHash) {
-      const rows = await sql<
-        Record<string, unknown>[]
-      >`select user_id, username, avatar, member, moderator
+      // The live row answers statusHash() and roleRecheckDue() for this token
+      // in the same statement (same clauses, same clocks), so a request's
+      // session read, role cadence and lineage key cost one round trip.
+      const live = () => sql<Record<string, unknown>[]>`select
+          user_id, username, avatar, member, moderator,
+          case when expires_at > clock_timestamp()
+            and created_at > clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})
+            then coalesce(status_hash, token_hash) end as status_hash,
+          (member or moderator)
+            and expires_at > clock_timestamp()
+            and created_at > clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})
+            and coalesce(roles_checked_at, created_at) <= clock_timestamp() - make_interval(secs => ${SESSION_ROLE_RECHECK_SECONDS})
+            as role_recheck_due
         from web_sessions
         where token_hash = ${tokenHash} and revoked_at is null and expires_at > now()
           and created_at > now() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
-      const row = rows[0];
-      if (row) return toRow(row);
+      let rows: Record<string, unknown>[];
+      try {
+        rows = await live();
+      } catch (err) {
+        // A schema predating roles_checked_at (migration 1033) still reads
+        // the row as before, with no facts: the role refresh then asks the
+        // store, fails, warns and keeps the stored bits (docs/runbook-logs.md).
+        if ((err as { code?: unknown })?.code !== "42703") throw err;
+        rows = await sql<
+          Record<string, unknown>[]
+        >`select user_id, username, avatar, member, moderator
+          from web_sessions
+          where token_hash = ${tokenHash} and revoked_at is null and expires_at > now()
+            and created_at > now() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})`;
+      }
+      const found = rows[0];
+      if (found) {
+        const row = toRow(found);
+        if ("role_recheck_due" in found) {
+          readFacts.set(row, {
+            tokenHash,
+            statusHash: found.status_hash == null ? null : String(found.status_hash),
+            roleRecheckDue: found.role_recheck_due === true,
+          });
+        }
+        return row;
+      }
       // Immediate-predecessor grace: same member and lineage, only while the
       // successor is live, unexpired and unrevoked. Fixed 10s deadline from the
       // winning rotation plus the predecessor's own expiry; exact deadline is
       // guest (`>` throughout). No status-key fallback and no history walk.
       // The successor liveness check carries the absolute age cap, so grace
-      // dies with the lineage past the cap without its own age column.
+      // dies with the lineage past the cap without its own age column. A grace
+      // read has no current bearer: no status key and never a recheck due.
       const grace = await sql<
         Record<string, unknown>[]
       >`select g.user_id, g.username, g.avatar, g.member, g.moderator
@@ -265,7 +318,10 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
               and coalesce(s.status_hash, s.token_hash) = g.status_hash
           )`;
       const g = grace[0];
-      return g ? toRow(g) : null;
+      if (!g) return null;
+      const row = toRow(g);
+      readFacts.set(row, { tokenHash, statusHash: null, roleRecheckDue: false });
+      return row;
     },
     async getLive(tokenHash, options) {
       type LiveRow = { user_id: string; member: boolean; remaining_ms: number };

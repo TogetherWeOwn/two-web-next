@@ -14,6 +14,7 @@ import {
   SESSION_TTL_SECONDS,
   type SessionStore,
   type Sql,
+  sessionReadFacts,
 } from "../sessions";
 import { signedCookiePairs, verifySignedCookie } from "./signed-cookie";
 
@@ -230,7 +231,10 @@ export async function readSession(
   // by its own expiry) while the successor stays live. Rotation errors are
   // outages, not guest reads: preserve classified database errors and normalize
   // the rest to plain Error for the caller's existing outage boundary.
-  const statusKey = await store.statusHash(await hashToken(token));
+  // The lineage key never changes across rotation, so the key get() read on
+  // this row is the one a successful rotate keeps; a failed rotate ignores it.
+  const facts = sessionReadFacts(storedRow, tokenHash);
+  const statusKey = facts ? facts.statusHash : await store.statusHash(tokenHash);
   const replacement = newSessionToken();
   let rotated: boolean;
   try {
