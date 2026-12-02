@@ -4,12 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Provision or revoke the approved repair executor membership
+        description: Change approved repair executor or restore authority memberships
         required: true
         type: choice
         options:
           - provision
           - revoke
+          - restore-provision
+          - restore-revoke
 
 permissions: {}
 

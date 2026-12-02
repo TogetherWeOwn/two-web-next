@@ -295,6 +295,90 @@ const runAuthority = (connect, operation) => {
   );
 };
 
+test("restore authority provisions both ADMIN-only edges and revokes only those edges", async (t) => {
+  const directory = mkdtempSync("/tmp/two-web-restore-authority-");
+  let cluster;
+  t.after(() => {
+    cluster?.stop();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  cluster = fixtureCluster(join(directory, "cluster"));
+  const receiver = "pscale_api_123456789abc";
+  const password = newPassword();
+  await withClient(cluster.admin(), async (sql) => {
+    await sql`create role ${sql(app)} login`;
+    await sql`create role ${sql(migrator)} login`;
+    await sql`create role ${sql(provisioner)} login createrole`;
+    await sql`create role ${sql(receiver)} login createrole`;
+    await setPassword(sql, provisioner, password);
+    await sql`grant ${sql(app)}, ${sql(migrator)} to ${sql(provisioner)}
+      with admin true, inherit false, set false`;
+  });
+  const snapshot = () =>
+    withClient(
+      cluster.admin(),
+      (sql) => sql`
+    select target.rolname as role, member.rolname as member, issuer.rolname as issuer,
+           a.admin_option as admin, a.inherit_option as inherit, a.set_option as can_set
+      from pg_auth_members a join pg_roles target on target.oid = a.roleid
+      join pg_roles member on member.oid = a.member join pg_roles issuer on issuer.oid = a.grantor
+     where target.rolname in (${app}, ${migrator})
+     order by target.rolname, member.rolname, issuer.rolname`,
+    );
+  const run = (operation) => {
+    const plan = JSON.stringify({ operation, executor: receiver, identity: identity(provisioner) });
+    return runExecutorAuthority(
+      operation,
+      {
+        PRODUCTION_DB_EXECUTOR_PLAN: plan,
+        PRODUCTION_DB_EXECUTOR_PLAN_SHA256: hash(plan),
+        PRODUCTION_DB_EXECUTOR_DATABASE_URL: planUrl,
+      },
+      () => cluster.connect(provisioner, password),
+    );
+  };
+  const original = await snapshot();
+  await run("restore-provision");
+  const provisioned = await snapshot();
+  assert.deepEqual(
+    provisioned.filter(({ member }) => member === receiver),
+    [
+      {
+        role: app,
+        member: receiver,
+        issuer: provisioner,
+        admin: true,
+        inherit: false,
+        can_set: false,
+      },
+      {
+        role: migrator,
+        member: receiver,
+        issuer: provisioner,
+        admin: true,
+        inherit: false,
+        can_set: false,
+      },
+    ],
+  );
+  await run("restore-provision");
+  assert.deepEqual(await snapshot(), provisioned);
+  await run("restore-revoke");
+  assert.deepEqual(await snapshot(), original);
+  await run("restore-revoke");
+  assert.deepEqual(await snapshot(), original);
+
+  await withClient(
+    cluster.admin(),
+    (sql) => sql`grant ${sql(app)} to ${sql(receiver)}
+    with admin true, inherit false, set false`,
+  );
+  const foreign = await snapshot();
+  await assert.rejects(run("restore-provision"), { code: "ERR_ASSERTION" });
+  await assert.rejects(run("restore-revoke"), { code: "ERR_ASSERTION" });
+  assert.deepEqual(await snapshot(), foreign);
+});
+
 async function assertExecutorLockRefused(restore, connect, operation) {
   await withClient(restore.admin(), (holder) =>
     holder.begin(async (tx) => {
