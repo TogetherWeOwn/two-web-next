@@ -216,6 +216,14 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   });
 
   it("batches verified games with durable pacing and rate-limit backoff", async () => {
+    // Migration 1045 queues its unfetched launch catalog. Clear it so this
+    // drain sees only the fixture IDs below.
+    expect(
+      await sql`select count(*)::int as games, count(q.igdb_id)::int as queued
+      from games g left join igdb_sync_queue q using (igdb_id)
+      where g.allowlisted and g.fetched_at is null and g.igdb_id < 9000000`,
+    ).toEqual([{ games: 27, queued: 27 }]);
+    await sql`delete from igdb_sync_queue where igdb_id < 9000000`;
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at) values
       (9000001, 'verified-catalog', true, 'Old Name', now() - interval '2 days', now() - interval '1 day'),
       (9000002, 'pending-catalog', true, null, null, null),

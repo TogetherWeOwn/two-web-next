@@ -56,4 +56,19 @@ describe("IGDB multiquery", () => {
     await expect(games([1])).rejects.toThrow("Unexpected IGDB game identifier");
     await expect(games([1])).rejects.toThrow("Invalid IGDB multiquery response");
   });
+
+  it("stops reading oversized token and catalog bodies", async () => {
+    const padded = (bytes: number, value: object) =>
+      new Response(`${" ".repeat(bytes)}${JSON.stringify(value)}`, {
+        headers: { "content-type": "application/json" },
+      });
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(padded(16 * 1024, { access_token: "fixture", expires_in: 1_000 }))
+      .mockResolvedValueOnce(Response.json({ access_token: "fixture", expires_in: 1_000 }))
+      .mockResolvedValueOnce(padded(4 * 1024 * 1024, upstreamResponse));
+    const games = createIgdbClient("client", "fixture", fetcher);
+    await expect(games([1])).rejects.toThrow("IGDB response exceeded the size limit");
+    await expect(games([1])).rejects.toThrow("IGDB response exceeded the size limit");
+  });
 });

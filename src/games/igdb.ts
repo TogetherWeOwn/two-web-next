@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const IGDB_BATCH_SIZE = 500;
 const FETCH_TIMEOUT_MS = 5_000;
+// Decoded body caps: a token is tiny; a full 500-game batch stays well under 4 MiB.
+const MAX_TOKEN_BYTES = 16 * 1024;
+const MAX_CATALOG_BYTES = 4 * 1024 * 1024;
 const gameId = z.number().int().min(1).max(2_147_483_647);
 const pgText = z
   .string()
@@ -58,9 +61,35 @@ export function createIgdbClient(
     }
   }
 
-  async function json(response: Response): Promise<unknown> {
+  async function json(response: Response, maxBytes: number): Promise<unknown> {
+    if (!response.body) throw new Error("IGDB returned invalid JSON");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+    let text = "";
+    let size = 0;
     try {
-      return await response.json();
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+          text += decoder.decode();
+          break;
+        }
+        size += chunk.value.byteLength;
+        if (size > maxBytes) {
+          void reader.cancel().catch(() => {});
+          throw new Error("IGDB response exceeded the size limit");
+        }
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message === "IGDB response exceeded the size limit")
+        throw error;
+      throw new Error("IGDB returned invalid JSON");
+    } finally {
+      reader.releaseLock();
+    }
+    try {
+      return JSON.parse(text) as unknown;
     } catch {
       throw new Error("IGDB returned invalid JSON");
     }
@@ -85,7 +114,7 @@ export function createIgdbClient(
       );
       if (response.status === 429) return { retryAfter: response.headers.get("retry-after") };
       if (!response.ok) throw new Error(`Twitch token request failed (${response.status})`);
-      const parsed = appToken.safeParse(await json(response));
+      const parsed = appToken.safeParse(await json(response, MAX_TOKEN_BYTES));
       if (!parsed.success) throw new Error("Invalid Twitch token response");
       token = {
         value: parsed.data.access_token,
@@ -101,7 +130,7 @@ export function createIgdbClient(
     if (response.status === 429) return { retryAfter: response.headers.get("retry-after") };
     if (response.status === 401) token = undefined;
     if (!response.ok) throw new Error(`IGDB multiquery failed (${response.status})`);
-    const parsed = upstreamGames.safeParse(await json(response));
+    const parsed = upstreamGames.safeParse(await json(response, MAX_CATALOG_BYTES));
     if (!parsed.success) throw new Error("Invalid IGDB multiquery response");
     const remaining = new Set(ids);
     const games: IgdbGame[] = [];
