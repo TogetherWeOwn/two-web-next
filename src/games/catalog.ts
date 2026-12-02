@@ -142,7 +142,8 @@ export async function loadSponsoredDeal(db: Db, id: string) {
   const [offer] = await db.execute<Offer>(
     offerQuery(sql`d.id = ${id} AND s.store_key = ${HUMBLE_STORE_KEY}`),
   );
-  const link = offer && offerLink(offer);
+  if (!offer) return null;
+  const link = offerLink(offer);
   return link?.sponsored ? { href: link.href, slug: offer.slug, store: offer.storeKey } : null;
 }
 
@@ -154,7 +155,7 @@ export async function countCatalogGames(db: Db) {
   const [result] = await db.execute<{ total: number }>(
     sql`SELECT count(*)::int AS total FROM games WHERE ${publishedGames}`,
   );
-  return result.total;
+  return result?.total ?? 0;
 }
 
 export async function listVerifiedGameSlugs(db: Db, page: number) {

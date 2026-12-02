@@ -31,7 +31,7 @@ export function sponsoredDealFromPath(path: string) {
   const match = /^\/deals\/out\/(hub|game)\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(
     path,
   );
-  if (match) return { source: match[1], id: match[2] };
+  if (match?.[1] && match[2]) return { source: match[1], id: match[2] };
 }
 
 export function catalogNotFound(request: Request): Response {

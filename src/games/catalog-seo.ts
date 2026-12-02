@@ -28,9 +28,19 @@ function offerNode(offer: CatalogDeal) {
   };
 }
 
+function groupOffers(offers: CatalogDeal[], by: "currency" | "slug") {
+  const grouped = new Map<string, [CatalogDeal, ...CatalogDeal[]]>();
+  for (const offer of offers) {
+    const key = offer[by];
+    const group = grouped.get(key);
+    if (group) group.push(offer);
+    else grouped.set(key, [offer]);
+  }
+  return grouped;
+}
+
 function aggregateOffers(offers: CatalogDeal[]) {
-  const currencies = Map.groupBy(offers, (offer) => offer.currency);
-  const aggregates = Array.from(currencies, ([currency, priced]) => ({
+  const aggregates = Array.from(groupOffers(offers, "currency"), ([currency, priced]) => ({
     "@type": "AggregateOffer",
     priceCurrency: currency,
     lowPrice: Math.min(...priced.map((offer) => offer.amount)),
@@ -66,7 +76,7 @@ export function gameJsonLd(canonical: string, game: CatalogGame, offers: Catalog
 }
 
 export function dealsJsonLd(canonical: string, deals: CatalogDeal[], gamesEnabled: boolean) {
-  const games = Map.groupBy(deals, (deal) => deal.slug);
+  const games = groupOffers(deals, "slug");
   return safeJsonLd({
     "@context": context,
     "@graph": [
