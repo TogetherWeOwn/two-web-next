@@ -7,10 +7,7 @@ import { handleQueue, handleScheduled } from "./jobs/worker";
 
 // A catalog job failure must not fail the shared cron invocation or reach the
 // reconcile paging path. Log a fixed job label and the exception class only.
-const catalogJob = (
-  job: "igdb" | "deals" | "steam-popularity",
-  work: Promise<unknown>,
-) =>
+const catalogJob = (job: "igdb" | "deals" | "steam-popularity", work: Promise<unknown>) =>
   work.catch((error: unknown) => {
     console.warn("Catalog job failed.", { job, exception: exceptionClass(error) });
   });
