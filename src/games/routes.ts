@@ -22,12 +22,6 @@ export function catalogPageNumber(value: string): number | undefined {
   return Number(value);
 }
 
-export function catalogSitemapFromPath(path: string): "index" | number | undefined {
-  if (path === "/sitemap-games.xml") return "index";
-  const page = /^\/sitemap-games-([1-9][0-9]{0,4})\.xml$/.exec(path)?.[1];
-  if (page && Number(page) <= 50_000) return Number(page);
-}
-
 export function catalogNotFound(request: Request): Response {
   return new Response(request.method === "HEAD" ? null : "Not found", {
     status: 404,

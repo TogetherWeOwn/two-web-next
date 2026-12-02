@@ -4,8 +4,9 @@ import { publicRateLimitResponse } from "./error-responses";
 import { sitemapEvents } from "./events/reads";
 import { checkPublicReadBudget } from "./events/routes-shared";
 import { CATALOG_SITEMAP_SIZE, countCatalogGames, listVerifiedGameSlugs } from "./games/catalog";
-import { catalogNotFound, catalogSitemapFromPath, gameSlugFromPath } from "./games/routes";
+import { catalogNotFound, gameSlugFromPath } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
+import { catalogSitemapFromPath } from "./kit-seo-routes";
 import {
   buildRobots,
   buildSitemapUrls,

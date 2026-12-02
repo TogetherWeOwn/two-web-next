@@ -1,8 +1,7 @@
 import type { Env } from "./env";
 import { unhandledEndpointError } from "./error-responses";
-import { catalogSitemapFromPath } from "./games/routes";
 import { safeRequestId } from "./http/request-log";
-import { KIT_SEO_PATHS } from "./kit-seo-routes";
+import { catalogSitemapFromPath, KIT_SEO_PATHS } from "./kit-seo-routes";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
 
 /**
