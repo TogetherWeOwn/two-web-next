@@ -11,6 +11,7 @@
 // before the session-touching join/auth handlers).
 import type { Hono } from "hono";
 import { mdTerms, STATIC_MD_CACHE } from "./ai-friendly/md";
+import { markdownOk } from "./ai-friendly/response";
 import type { Env } from "./env";
 import { cspReportsRoute } from "./csp-reports";
 import { Leaf } from "./page-shell";
@@ -19,7 +20,6 @@ import { POLICY_VERSION, renderPolicyMarkdown } from "./privacy";
 import { POLICY_MARKDOWN } from "./privacy-content";
 import { canonicalUrl } from "./seo";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
-import { mdOk } from "./static-public";
 import {
   TERMS_DESCRIPTION,
   TERMS_EFFECTIVE_DATE_UTC,
@@ -62,7 +62,11 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
       </Leaf>,
     );
   });
-  app.get("/terms.md", (c) => mdOk(c, mdTerms(c.env.APP_URL), STATIC_MD_CACHE));
+  app.get("/terms.md", async (c) => {
+    const appUrl = c.env.APP_URL;
+    const response = await markdownOk(c.req.raw, appUrl, mdTerms(appUrl), STATIC_MD_CACHE);
+    return c.newResponse(response.body, response);
+  });
 
   // Sitemap: published /e/{key} rows plus the static entries.
   // Drafts (403) and cancelled events (410) stay out of the index.
