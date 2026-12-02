@@ -84,11 +84,10 @@ in Worker config, never only in the dashboard.
    Worker owns the crons, as in production today, one release enables both.
    Game pages return 404 and `/deals` shows no offers until their refresh, so
    verify 30 minutes after the release.
-   Qualify with `xfs-qualification` using `qualify_cutover=true` and
+   Qualify the staging Steam map with `xfs-qualification` using `qualify_cutover=true` and
    `cutover_profile=catalog`. After the [release gate](../CONTRIBUTING.md#production-release-gate),
    dispatch `deploy-production` in `catalog` mode with the candidate SHA,
    isolated proof pin, serving Auth-on rollback UUID and manifest digest.
-   This profile enables Kit SEO and uses the staging Steam map.
 4. Confirm the live privacy policy covers affiliate links and that pages with
    affiliate offers place the disclosure above the fold. Verify `/deals` and a known game
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,

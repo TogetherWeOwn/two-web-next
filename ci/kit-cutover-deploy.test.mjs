@@ -531,7 +531,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   verifyAuthVersion(catalogVersion, catalog);
   bindings.pop();
   assert.throws(() => verifyAuthVersion(catalogVersion, catalog), /missing catalog secret/);
-
   verifyCutoverUndo(version(kit, undoDigest, "true"), pin, sourceSha);
   assert.throws(() => verifyCutoverUndo(version(kit, undoDigest, "false"), pin, sourceSha));
   assert.throws(() => verifyCutoverUndo(version(kit, digest, "true"), pin, sourceSha));
