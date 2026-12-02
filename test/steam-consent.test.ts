@@ -188,6 +188,22 @@ describe("Steam route and consent guardrails", () => {
     ]);
   });
 
+  it("sets the Community snapshot opt-out without changing Steam sync consent", async () => {
+    const f = setup();
+    const save = (value: string) =>
+      handleSteamRequest("consent", post("consent", new URLSearchParams(value)), env, f.deps);
+    expect((await save("preference=community-snapshots&sync=1")).status).toBe(400);
+    expect((await save("preference=community-snapshots&opt_out=1")).status).toBe(303);
+    expect((await save("preference=community-snapshots")).status).toBe(303);
+    f.isActive.mockResolvedValueOnce(false);
+    expect((await save("preference=community-snapshots&opt_out=1")).status).toBe(401);
+    expect(f.store.setCommunitySnapshotsOptOut.mock.calls).toEqual([
+      [memberId, true],
+      [memberId, false],
+    ]);
+    expect(f.store.setConsent).not.toHaveBeenCalled();
+  });
+
   it("clears a private library without committing malformed or revoked-session results", async () => {
     const f = setup();
     f.fetcher.mockResolvedValueOnce(Response.json({ response: {} }));
