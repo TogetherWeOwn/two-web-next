@@ -859,7 +859,7 @@ test("static-leaf contracts pass good fixtures and fail planted mutants", () => 
       html: shell(
         "/about",
         `<h1 id="about-heading">About Together We Own</h1>` +
-          `<p class="strap">Est. 1998</p>` +
+          `<p class="strap">18+ · Mostly evenings</p>` +
           `<dl data-testid="about-facts" class="facts"></dl>` +
           `<p><a class="btn" href="/join" data-testid="about-join">Join with Discord</a></p>`,
       ),

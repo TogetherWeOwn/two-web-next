@@ -159,7 +159,7 @@ describe("about manifest ownership", () => {
 
 describe("about shared content source", () => {
   it("serves the strap, lead and three fact cards both renderers share", () => {
-    expect(ABOUT_STRAP).toBe("Est. 1998");
+    expect(ABOUT_STRAP).toBe("18+ · Mostly evenings");
     expect(ABOUT_LEAD).toContain("An adult gaming community");
     expect(ABOUT_FACTS.map(([term]) => term)).toEqual(FACT_TERMS);
     expect(aboutPageData(APP_URL)).toEqual({
@@ -239,7 +239,8 @@ describe("Kit /about parity with Hono", () => {
     expect(html.match(/<link rel="canonical"/g)).toHaveLength(1);
     expect(html).toContain(`<link rel="canonical" href="${canonicalUrl(APP_URL, "/about")}"`);
     expect(html).toContain('<h1 id="about-heading">About Together We Own</h1>');
-    expect(html).toContain('<p class="strap">Est. 1998</p>');
+    expect(html).toContain('<p class="strap">18+ · Mostly evenings</p>');
+    expect(html).not.toContain("1998");
     expect(html).toContain("An adult gaming community");
     for (const term of FACT_TERMS) expect(html).toContain(term);
     expect(html.match(/<div class="card">/g)).toHaveLength(3);

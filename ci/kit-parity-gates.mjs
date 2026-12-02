@@ -972,7 +972,7 @@ function assertAboutContract(label, html, get, expected) {
   return assertLeafContract(label, html, get, expected, {
     headingId: "about-heading",
     heading: "About Together We Own",
-    strap: "Est. 1998",
+    strap: "18+ · Mostly evenings",
     testids: ["about-facts"],
     joinTestid: "about-join",
     extras: [],
@@ -2154,7 +2154,7 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       leafShell(
         "/about",
         `<h1 id="about-heading">About Together We Own</h1>` +
-          `<p class="strap">Est. 1998</p><p class="lead">An adult gaming community</p>` +
+          `<p class="strap">18+ · Mostly evenings</p><p class="lead">An adult gaming community</p>` +
           `<dl data-testid="about-facts" class="facts"></dl>` +
           `<p><a class="btn" href="/join" data-testid="about-join">Join with Discord</a></p>`,
       ),

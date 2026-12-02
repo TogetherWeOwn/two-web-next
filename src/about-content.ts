@@ -5,7 +5,7 @@
 // both renderers stay byte-identical too; change them here once and both
 // renderers follow.
 
-export const ABOUT_STRAP = "Est. 1998";
+export const ABOUT_STRAP = "18+ · Mostly evenings";
 
 export const ABOUT_LEAD =
   "An adult gaming community that spent most of its life private. Now the doors are open: turn up, say hello, come back.";
@@ -21,7 +21,7 @@ export const ABOUT_FACTS: Array<[string, string]> = [
   ],
   [
     "From forum threads to voice rooms",
-    "Founded in 1998. Forum years, then voice years — duos, trios, quads, squads. Today: doors open.",
+    "Forum years, then voice years — duos, trios, quads, squads. Today: doors open.",
   ],
 ];
 
