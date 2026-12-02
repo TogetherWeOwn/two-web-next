@@ -968,11 +968,15 @@ function assertLeafContract(label, html, get, expected, leaf) {
   return failures;
 }
 
+function aboutStrap(marker) {
+  return marker === "kit" ? "18+ · Mostly evenings" : "Est. 1998";
+}
+
 function assertAboutContract(label, html, get, expected) {
   return assertLeafContract(label, html, get, expected, {
     headingId: "about-heading",
     heading: "About Together We Own",
-    strap: expected.marker === "kit" ? "18+ · Mostly evenings" : "Est. 1998",
+    strap: aboutStrap(expected.marker),
     testids: ["about-facts"],
     joinTestid: "about-join",
     extras: [],
@@ -2154,7 +2158,8 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       leafShell(
         "/about",
         `<h1 id="about-heading">About Together We Own</h1>` +
-          `<p class="strap">18+ · Mostly evenings</p><p class="lead">An adult gaming community</p>` +
+          `<p class="strap">${aboutStrap(expectedMarkerFor(manifestSource, "/about"))}</p>` +
+          `<p class="lead">An adult gaming community</p>` +
           `<dl data-testid="about-facts" class="facts"></dl>` +
           `<p><a class="btn" href="/join" data-testid="about-join">Join with Discord</a></p>`,
       ),
