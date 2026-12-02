@@ -54,12 +54,11 @@ function catalogGameSitemapUrls(appUrl: string, rows: { slug: string }[]): Sitem
   });
 }
 
-function sitemapXml(xml: string, request: Request, env: Env): Response {
+function sitemapXml(xml: string, robots?: string | null): Response {
   const headers = new Headers({
     "content-type": "application/xml; charset=UTF-8",
     "cache-control": SEO_CACHE,
   });
-  const robots = robotsTagFor(env.APP_URL, new URL(request.url).hostname);
   if (robots) headers.set("X-Robots-Tag", robots);
   return new Response(xml, { headers });
 }
@@ -67,16 +66,17 @@ function sitemapXml(xml: string, request: Request, env: Env): Response {
 async function catalogSitemapResponse(request: Request, env: Env, page: "index" | number) {
   const db = await dbFor({ env });
   if (!db) throw new Error("Sitemap catalog DB unavailable");
+  const robots = robotsTagFor(env.APP_URL, new URL(request.url).hostname);
   if (page === "index") {
     const gamePages = Math.ceil((await countCatalogGames(db)) / CATALOG_SITEMAP_SIZE);
     if (!gamePages) return catalogNotFound(request);
     const pages = Array.from({ length: gamePages }, (_, i) =>
       canonicalUrl(env.APP_URL, `${catalogSitemapPath}${i + 1}`),
     );
-    return sitemapXml(renderSitemapIndex(pages), request, env);
+    return sitemapXml(renderSitemapIndex(pages), robots);
   }
   const urls = catalogGameSitemapUrls(env.APP_URL, await listVerifiedGameSlugs(db, page));
-  return urls.length ? sitemapXml(renderSitemap(urls), request, env) : catalogNotFound(request);
+  return urls.length ? sitemapXml(renderSitemap(urls), robots) : catalogNotFound(request);
 }
 
 export async function sitemapResponse(
@@ -136,7 +136,7 @@ export async function sitemapResponse(
       console.warn("Sitemap games read.", { outcome: "read_failed", exception: "ReadFailure" });
     }
   }
-  return sitemapXml(renderSitemap(urls), request, env);
+  return sitemapXml(renderSitemap(urls));
 }
 
 export function robotsResponse(env: Env, kitCatalog = false): Response {
