@@ -2144,6 +2144,7 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
   const leavesListed = parseManifestEntries(manifestSource).some(
     (entry) => entry.path === "/about" || entry.path === "/faq",
   );
+  const aboutMarker = leavesListed ? expectedMarkerFor(manifestSource, "/about") : null;
   const leafShell = (path, inner) =>
     `<html><head><link rel="canonical" href="https://next.togetherweown.com${path}"></head>` +
     `<body><a class="skip-link" href="#main">Skip</a>` +
@@ -2158,7 +2159,7 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
       leafShell(
         "/about",
         `<h1 id="about-heading">About Together We Own</h1>` +
-          `<p class="strap">${aboutStrap(expectedMarkerFor(manifestSource, "/about"))}</p>` +
+          `<p class="strap">${aboutStrap(aboutMarker)}</p>` +
           `<p class="lead">An adult gaming community</p>` +
           `<dl data-testid="about-facts" class="facts"></dl>` +
           `<p><a class="btn" href="/join" data-testid="about-join">Join with Discord</a></p>`,
