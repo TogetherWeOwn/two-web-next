@@ -12,12 +12,19 @@ const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: 
 const decimal = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const galleryUrl = "https://images.igdb.com/igdb/image/upload";
 const websiteLabels = {
-  official: "Official site", facebook: "Facebook", twitter: "X / Twitter", twitch: "Twitch",
-  instagram: "Instagram", youtube: "YouTube", reddit: "Reddit", discord: "Discord", bluesky: "Bluesky",
+  official: "Official site",
+  facebook: "Facebook",
+  twitter: "X / Twitter",
+  twitch: "Twitch",
+  instagram: "Instagram",
+  youtube: "YouTube",
+  reddit: "Reddit",
+  discord: "Discord",
+  bluesky: "Bluesky",
 };
 
 function multiplayerFeatures(mode: GameDetails["multiplayer"][number]) {
-  const capacity = (label: string, count?: number) => count ? `${label} (up to ${count})` : label;
+  const capacity = (label: string, count?: number) => (count ? `${label} (up to ${count})` : label);
   return [
     (mode.onlinemax ?? 0) > 1 && capacity("Online multiplayer", mode.onlinemax),
     (mode.offlinemax ?? 0) > 1 && capacity("Local multiplayer", mode.offlinemax),
@@ -31,16 +38,22 @@ function multiplayerFeatures(mode: GameDetails["multiplayer"][number]) {
   ].filter((item): item is string => typeof item === "string");
 }
 
-const multiplayer = $derived(details?.multiplayer.flatMap((mode) => {
-  const features = multiplayerFeatures(mode);
-  return features.length ? [{ platform: mode.platform?.name, features }] : [];
-}) ?? []);
-const related = $derived(details ? [
-  { title: "DLC", games: details.dlcs },
-  { title: "Expansions", games: details.expansions },
-  { title: "Bundles", games: details.bundles },
-  { title: "Editions", games: details.editions },
-].filter(({ games }) => games.length > 0) : []);
+const multiplayer = $derived(
+  details?.multiplayer.flatMap((mode) => {
+    const features = multiplayerFeatures(mode);
+    return features.length ? [{ platform: mode.platform?.name, features }] : [];
+  }) ?? [],
+);
+const related = $derived(
+  details
+    ? [
+        { title: "DLC", games: details.dlcs },
+        { title: "Expansions", games: details.expansions },
+        { title: "Bundles", games: details.bundles },
+        { title: "Editions", games: details.editions },
+      ].filter(({ games }) => games.length > 0)
+    : [],
+);
 const playtimes = $derived([
   { label: "Main story", seconds: details?.timeToBeat?.main },
   { label: "Main story and extras", seconds: details?.timeToBeat?.extras },
