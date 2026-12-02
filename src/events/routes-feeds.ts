@@ -1,7 +1,9 @@
 // Shared calendar and RSS handlers plus their existing Hono registrations.
 import { dbFor } from "../admin/db";
 import { isDatabaseUnavailable } from "../db/errors";
-import { databaseUnavailable, notFoundHandler } from "../errors";
+import type { Session } from "../env";
+import { honoReadWire, type EventReadWire } from "./read-request";
+import { OUTAGE_RETRY_AFTER_SECONDS } from "../error-responses";
 import { etagFor, matchesIfNoneMatch } from "../http/conditional";
 import {
   IcsSequenceRangeError,
@@ -16,18 +18,11 @@ import {
 import { canonicalEventKey, eventKeyAllowed } from "./keys";
 import { EVENT_CALENDAR_ROUTE } from "./kit-event-calendar-route";
 import { getEventRow, listFeed } from "./reads";
-import {
-  eventsUnavailable,
-  publicReadGuard,
-  unavailableFeed,
-  type App,
-  type Ctx,
-  type SessionReader,
-} from "./routes-shared";
+import { unavailableFeed, type App, type SessionReader } from "./routes-shared";
 
 /** Strong validator over the bytes; preserve queued headers, but never read or issue a session here. */
 async function feedResponse(
-  c: Ctx,
+  c: EventReadWire,
   body: string,
   headers: Record<string, string>,
 ): Promise<Response> {
@@ -39,7 +34,7 @@ async function feedResponse(
 }
 
 async function calendarFeedResponse(
-  c: Ctx,
+  c: EventReadWire,
   build: () => string,
   headers: Record<string, string>,
 ): Promise<Response> {
@@ -55,11 +50,12 @@ async function calendarFeedResponse(
 }
 
 export const feedHandlers = {
-  async rss(c: Ctx): Promise<Response> {
-    const limited = await publicReadGuard(c);
+  async rss(c: EventReadWire): Promise<Response> {
+    const limited = await c.admit();
     if (limited) return limited;
     const db = await dbFor(c);
-    if (!db) return eventsUnavailable(c);
+    if (!db)
+      return unavailableFeed(c, "Events temporarily unavailable", OUTAGE_RETRY_AFTER_SECONDS);
     // Same status scope as the ICS collection: cancelled rows ship marked
     // (`Cancelled: ` title prefix plus the one-line description note), so RSS
     // subscribers never keep a stale "it's on" entry.
@@ -77,8 +73,8 @@ export const feedHandlers = {
     });
   },
 
-  async calendar(c: Ctx): Promise<Response> {
-    const limited = await publicReadGuard(c);
+  async calendar(c: EventReadWire): Promise<Response> {
+    const limited = await c.admit();
     if (limited) return limited;
     // Scope validation precedes any read and any conditional success: a
     // malformed scope refuses instead of 304ing, with no reflected input.
@@ -87,7 +83,8 @@ export const feedHandlers = {
       return c.text("Invalid game filter.", 400, { "cache-control": "no-store" });
     }
     const db = await dbFor(c);
-    if (!db) return eventsUnavailable(c);
+    if (!db)
+      return unavailableFeed(c, "Events temporarily unavailable", OUTAGE_RETRY_AFTER_SECONDS);
     const rows = await listFeed(db, ["published", "cancelled"], new Date(), scope);
     return feedResponse(c, eventsIcsCollection(rows, c.env.APP_URL, scope), {
       "content-type": "text/calendar; charset=utf-8",
@@ -99,11 +96,11 @@ export const feedHandlers = {
   // Same view policy as /e/:key: drafts are moderator-only; cancelled/past download fine.
   // Missing keys use the branded 404 (suggestions + noindex), never bare plaintext.
   async eventCalendar(
-    c: Ctx,
+    c: EventReadWire,
     readKey: () => string,
-    readSession: SessionReader,
+    readSession: () => Promise<Session | null>,
   ): Promise<Response> {
-    const limited = await publicReadGuard(c);
+    const limited = await c.admit();
     if (limited) return limited;
     const key = readKey();
     // One canonical key form per event, mirroring /e/:key: a valid key in
@@ -117,19 +114,20 @@ export const feedHandlers = {
     }
     if (!eventKeyAllowed(key, c.env.APP_URL)) {
       c.header("x-robots-tag", "noindex, nofollow");
-      return notFoundHandler(c);
+      return c.notFound();
     }
     const db = await dbFor(c);
-    if (!db) return eventsUnavailable(c);
+    if (!db)
+      return unavailableFeed(c, "Events temporarily unavailable", OUTAGE_RETRY_AFTER_SECONDS);
     const e = await getEventRow(db, key);
     if (!e) {
       c.header("x-robots-tag", "noindex, nofollow");
-      return notFoundHandler(c);
+      return c.notFound();
     }
     if (e.status === "draft") {
       let session;
       try {
-        session = await readSession(c);
+        session = await readSession();
       } catch (err) {
         // Rotation errors arrive already normalized (classified outage or
         // plain Error) and answer 503, never a silent guest; rotate resolving
@@ -141,7 +139,7 @@ export const feedHandlers = {
         console.error("draft ICS could not resolve the session; refusing.", {
           exception: err instanceof Error ? err.constructor.name : "unknown",
         });
-        return databaseUnavailable(c);
+        return c.databaseUnavailable();
       }
       if (!session?.moderator) return c.text("Forbidden", 403);
     }
@@ -157,9 +155,13 @@ export const feedHandlers = {
 };
 
 export function registerFeedRoutes(app: App, readSession: SessionReader): void {
-  app.get("/events.rss", feedHandlers.rss);
-  app.get("/events.ics", feedHandlers.calendar);
+  app.get("/events.rss", (c) => feedHandlers.rss(honoReadWire(c)));
+  app.get("/events.ics", (c) => feedHandlers.calendar(honoReadWire(c)));
   app.get(EVENT_CALENDAR_ROUTE, (c) =>
-    feedHandlers.eventCalendar(c, () => c.req.param("file").slice(0, -4), readSession),
+    feedHandlers.eventCalendar(
+      honoReadWire(c),
+      () => c.req.param("file").slice(0, -4),
+      () => readSession(c),
+    ),
   );
 }

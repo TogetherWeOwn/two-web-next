@@ -39,6 +39,7 @@ import { waitlistPosition } from "./waitlist";
 import { recordAccess } from "../admin/store";
 import { EventGonePage, EventPage } from "./pages";
 import { eventDetailJson } from "./routes-json";
+import { honoReadWire } from "./read-request";
 import { publicReadGuard, type App, type SessionReader } from "./routes-shared";
 
 // The per-event block stays a top-level Event (existing readers pin that
@@ -57,7 +58,13 @@ export function registerDetailRoutes(
   readSession: SessionReader,
   readFragmentSession: SessionReader,
 ): void {
-  app.get("/events/:key", (c) => eventDetailJson(c, () => c.req.param("key"), readFragmentSession));
+  app.get("/events/:key", (c) =>
+    eventDetailJson(
+      honoReadWire(c),
+      () => c.req.param("key"),
+      () => readFragmentSession(c),
+    ),
+  );
 
   app.get("/e/:key", async (c) => {
     const now =

@@ -5,7 +5,7 @@ import type { Env } from "../env";
 import type { EventReadWire } from "../events/read-request";
 import { PUBLIC_DATA_ERROR_NEXT, type PublicDataErrorCode } from "./contracts";
 
-export type Ctx = Context<{ Bindings: Env }>;
+type Ctx = Context<{ Bindings: Env }>;
 
 export function apiError(
   c: Pick<EventReadWire, "requestId" | "json">,

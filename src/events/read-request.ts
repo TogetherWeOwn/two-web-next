@@ -1,6 +1,13 @@
 import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 import type { Env } from "../env";
-import { unhandledEndpointError } from "../error-responses";
+import { renderNotFoundDocument } from "../error-pages";
+import {
+  databaseUnavailable,
+  endpointFailure,
+  notFoundHandler,
+  unhandledEndpointError,
+} from "../error-responses";
+import { BRANDED_NOT_FOUND } from "../http/not-found";
 import { safeRequestId } from "../http/request-log";
 import { fetchPublicReadGuard, publicReadGuard, type Ctx } from "./routes-shared";
 
@@ -8,6 +15,7 @@ import { fetchPublicReadGuard, publicReadGuard, type Ctx } from "./routes-shared
 export interface EventReadWire {
   env: Env;
   req: {
+    raw: Request;
     url: string;
     path: string;
     method: string;
@@ -19,6 +27,10 @@ export interface EventReadWire {
   header(name: string, value: string): void;
   body(body: string | null, status?: StatusCode, headers?: Record<string, string>): Response;
   json(body: object, status?: ContentfulStatusCode, headers?: Record<string, string>): Response;
+  text(body: string, status: ContentfulStatusCode, headers?: Record<string, string>): Response;
+  redirect(location: string, status: 301 | 302): Response;
+  notFound(): Promise<Response>;
+  databaseUnavailable(): Response | Promise<Response>;
   admit(): Promise<Response | null>;
 }
 
@@ -28,6 +40,7 @@ export async function fetchEventRead(
   route: string,
   dispatchId: unknown,
   read: (input: EventReadWire) => Promise<Response>,
+  format?: "feed",
 ): Promise<Response> {
   const requestId = safeRequestId(dispatchId);
   const headers = new Headers();
@@ -40,6 +53,7 @@ export async function fetchEventRead(
   const input: EventReadWire = {
     env,
     req: {
+      raw: request,
       url: request.url,
       path: url.pathname,
       method: request.method,
@@ -51,7 +65,26 @@ export async function fetchEventRead(
     header: (name, value) => headers.set(name, value),
     body: (body, status, extra) => new Response(body, { status, headers: withHeaders(extra) }),
     json: (body, status, extra) => Response.json(body, { status, headers: withHeaders(extra) }),
-    admit: () => fetchPublicReadGuard(request, env, requestId),
+    text: (body, status, extra) =>
+      new Response(body, {
+        status,
+        headers: withHeaders({ "content-type": "text/plain; charset=UTF-8", ...extra }),
+      }),
+    redirect: (location, status) =>
+      new Response(null, {
+        status,
+        headers: withHeaders({
+          location: /[^\x00-\xFF]/.test(location) ? encodeURI(location) : location,
+        }),
+      }),
+    notFound: async () =>
+      new Response(await renderNotFoundDocument(), {
+        status: BRANDED_NOT_FOUND.status,
+        headers: withHeaders(BRANDED_NOT_FOUND.headers),
+      }),
+    databaseUnavailable: () =>
+      endpointFailure(request, env.DISCORD_INVITE_URL, requestId, headers, true),
+    admit: () => fetchPublicReadGuard(request, env, requestId, format),
   };
   let response: Response;
   try {
@@ -81,6 +114,10 @@ export function honoReadWire(c: Ctx): EventReadWire {
     header: c.header,
     body: c.newResponse,
     json: c.json,
+    text: c.text,
+    redirect: c.redirect,
+    notFound: () => notFoundHandler(c),
+    databaseUnavailable: () => databaseUnavailable(c),
     admit: () => publicReadGuard(c),
   };
 }

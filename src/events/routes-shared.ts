@@ -17,6 +17,7 @@ import {
 import { clampOutageRetryAfter, OUTAGE_RETRY_AFTER_SECONDS, varyAccept } from "../errors";
 import { publicRateLimitResponse } from "../error-responses";
 import type { PublicEvent } from "./reads";
+import type { EventReadWire } from "./read-request";
 
 export type Ctx = Context<{ Bindings: Env }>;
 export type App = Hono<{ Bindings: Env }>;
@@ -64,6 +65,7 @@ export async function fetchPublicReadGuard(
   request: Request,
   env: Env,
   requestId?: unknown,
+  format?: "feed",
 ): Promise<Response | null> {
   const verdict = await checkPublicReadBudget(request, env);
   if (!verdict.limited) return null;
@@ -72,6 +74,7 @@ export async function fetchPublicReadGuard(
     env.DISCORD_INVITE_URL,
     requestId,
     verdict.retryAfter,
+    format,
   );
   return request.method === "HEAD" ? new Response(null, refused) : refused;
 }
@@ -81,7 +84,7 @@ export async function fetchPublicReadGuard(
  * quality grammar as jsonSession below): absent, wildcard, feed-native and
  * q=0-excluded callers stay on the plaintext feed contract.
  */
-function feedJsonRequested(c: Ctx): boolean {
+function feedJsonRequested(c: Pick<EventReadWire, "req">): boolean {
   const accept = c.req.header("accept");
   if (!accept) return false;
   return accept
@@ -106,7 +109,11 @@ function feedJsonRequested(c: Ctx): boolean {
  * either way, with Vary: Accept merged since the representation negotiates.
  * Throttled feeds (429) keep their plaintext refusal on every Accept.
  */
-export function unavailableFeed(c: Ctx, message: string, retryAfter?: number): Response {
+export function unavailableFeed(
+  c: Pick<EventReadWire, "req" | "res" | "header" | "requestId" | "json" | "text">,
+  message: string,
+  retryAfter?: number,
+): Response {
   varyAccept(c);
   if (retryAfter !== undefined) c.header("Retry-After", String(retryAfter));
   if (feedJsonRequested(c)) {
@@ -115,7 +122,7 @@ export function unavailableFeed(c: Ctx, message: string, retryAfter?: number): R
         error: {
           code: "unavailable",
           message,
-          request_id: c.get("requestId"),
+          request_id: c.requestId,
           next: PUBLIC_DATA_ERROR_NEXT.unavailable,
         },
       },
@@ -127,13 +134,24 @@ export function unavailableFeed(c: Ctx, message: string, retryAfter?: number): R
 }
 
 export const eventsUnavailable = (c: Ctx, retryAfter: number = OUTAGE_RETRY_AFTER_SECONDS) =>
-  unavailableFeed(c, "Events temporarily unavailable", clampOutageRetryAfter(retryAfter));
+  unavailableFeed(
+    {
+      req: c.req,
+      res: c.res,
+      header: c.header,
+      requestId: c.get("requestId"),
+      json: c.json,
+      text: c.text,
+    },
+    "Events temporarily unavailable",
+    clampOutageRetryAfter(retryAfter),
+  );
 
 /**
  * Inline no-database refusal for the JSON-only event legs: the exact legacy
  * `{error: "db_unavailable"}` bytes plus the outage Retry-After header.
  */
-export function dbUnavailableJson(c: Pick<Ctx, "json">): Response {
+export function dbUnavailableJson(c: Pick<EventReadWire, "json">): Response {
   return c.json({ error: "db_unavailable" }, 503, {
     "Retry-After": String(OUTAGE_RETRY_AFTER_SECONDS),
   });
@@ -176,13 +194,13 @@ export function publicEventJson(e: PublicEvent): PublicEventDto {
 }
 
 export async function jsonSession(
-  c: Ctx,
-  readFragmentSession: SessionReader,
+  c: EventReadWire,
+  readFragmentSession: () => Promise<Session | null>,
 ): Promise<Session | Response> {
   c.header("cache-control", "private, no-store");
   c.header("vary", "Cookie, Accept");
   // Non-rotating: JSON polling must not consume the browser's session cookie.
-  const session = await readFragmentSession(c);
+  const session = await readFragmentSession();
   if (session) return session;
   const ranges = (c.req.header("accept") ?? "")
     .toLowerCase()
@@ -208,7 +226,7 @@ export async function jsonSession(
   return c.json({ error: "unauthenticated" }, 401);
 }
 
-export async function jsonResponse(c: Ctx, value: unknown): Promise<Response> {
+export async function jsonResponse(c: EventReadWire, value: unknown): Promise<Response> {
   const body = JSON.stringify(value);
   const etag = await etagFor(body, "SHA-1");
   c.header("cache-control", "private, no-cache");

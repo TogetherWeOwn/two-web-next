@@ -305,6 +305,17 @@ export async function assertEventReadsParity({
       beforeCollection.map(({ bucket, hits }) => ({ bucket, hits: hits + 8 })),
     );
 
+    const invalidCookie = `${SESSION_COOKIE}=invalid.fixture`;
+    for (const [cookie, status] of [
+      [`${invalidCookie}; ${member.cookie}`, 401],
+      [`${member.cookie}; ${invalidCookie}`, 200],
+    ]) {
+      await compare(collectionUrl, status, {
+        headers: { ...member, cookie },
+        cache: status === 401 ? "private, no-store" : privateCache,
+      });
+    }
+
     const before = await hitCounts();
     assert.equal(before.length, workers.length);
     await compare(event(published), 401, { cache: "private, no-store" });
@@ -457,6 +468,10 @@ export async function assertEventReadsParity({
         });
       }
     }
+    await compare(collection, 429, {
+      headers: { accept: "text/html", cookie: moderator.cookie },
+      cache: "no-store, private",
+    });
     // Warm public API entries still admit first and answer JSON for HTML clients.
     await compare(publicEvent(published), 429, {
       headers: { accept: "text/html", cookie: moderator.cookie, "if-none-match": "*" },
