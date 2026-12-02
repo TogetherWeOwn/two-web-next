@@ -1,6 +1,10 @@
+import { Context } from "hono";
+import { html } from "hono/html";
 import { describe, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/http/body-limit";
 import { PROFILE_COPY, PROFILE_MIN_FILL_MS } from "../src/islands/contracts-member-profile";
+import { profileDraftHeaders, renderProfileWriteDraft } from "../src/profiles/kit-write";
+import { ProfilePage } from "../src/profiles/pages";
 import { baseline, fixture, OWNER, PATH, REQUEST_ID, response } from "./fixtures/kit-profile-write";
 
 describe("Kit profile write refusals", () => {
@@ -157,16 +161,40 @@ describe("Kit profile write refusals", () => {
     onTestFinished(() => {
       log.mockRestore();
     });
-    const { write, save, store } = await fixture();
-    const form = new URLSearchParams({ _method: "PATCH", bio: "Retained draft", timezone: "UTC" });
+    const { env, write, save, store } = await fixture();
+    const form = new FormData();
+    form.append("_method", "PATCH");
+    form.append("bio", "Retained <draft>");
+    form.append("timezone", "UTC");
     save.mockRejectedValueOnce(Object.assign(new Error("failed"), { code: "ECONNRESET" }));
     const rejected = await write(form, "POST", { accept: "text/html" });
     expect(rejected).toMatchObject({
       status: 503,
       member: baseline,
       errors: { save: PROFILE_COPY.saveFailed },
-      values: { bio: "Retained draft" },
+      values: { bio: "Retained <draft>" },
     });
+    if (rejected instanceof Response) throw new Error("Expected a retained draft");
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    onTestFinished(() => clock.mockRestore());
+    const rendered = await renderProfileWriteDraft(env, rejected);
+    const previous = await new Context(new Request(env.APP_URL + PATH)).html(
+      html`${ProfilePage({
+        member: rejected.member,
+        stats: rejected.stats,
+        isOwner: true,
+        isModerator: rejected.isModerator,
+        appUrl: env.APP_URL,
+        statsDraftWarning: true,
+        errors: rejected.errors,
+        values: rejected.values,
+      })}`,
+      rejected.status,
+      profileDraftHeaders(rejected.status),
+    );
+    expect(rendered.status).toBe(503);
+    expect([...rendered.headers]).toEqual([...previous.headers]);
+    expect(await rendered.text()).toBe(await previous.text());
     expect(save).toHaveBeenCalledOnce();
     expect(store.rows.get(OWNER)).toEqual(baseline);
   });

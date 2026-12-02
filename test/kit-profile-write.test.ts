@@ -72,6 +72,45 @@ describe("Kit profile write HTTP adapter", () => {
     expect(throttle.mock.calls).toEqual(role === "moderator" ? [[`profile-write:${id}`]] : []);
   });
 
+  it("keeps feed-shaped refusals after decoding the route path", async () => {
+    const path = "/members/synthetic%2Emd";
+    const outsider = await fixture("non-member");
+    const denied = response(await outsider.write("{}", "PATCH", {}, path));
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).toBe("Forbidden");
+
+    const owner = await fixture();
+    owner.throttle.mockResolvedValueOnce({ limited: true, retryAfter: 9 });
+    const limited = response(await owner.write("{}", "PATCH", {}, path));
+    expect(limited.status).toBe(429);
+    expect(await limited.text()).toBe("Too many requests");
+
+    const broken = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.error(new Error("synthetic upload failure")),
+    });
+    const malformed = response(await owner.write(broken, "PATCH", {}, path));
+    expect(malformed.status).toBe(400);
+    expect(await malformed.text()).toBe("Bad request");
+    expect(owner.find).not.toHaveBeenCalled();
+  });
+
+  it("retains the recovery cookie and safe destination for native writes", async () => {
+    const { env, write, sessionGet } = await fixture("guest");
+    const result = response(
+      await write(new URLSearchParams({ _method: "PATCH" }), "POST", {
+        accept: "text/html",
+        referer: `${env.APP_URL}/profile?settings=1`,
+      }),
+    );
+    expect(result.status).toBe(303);
+    expect(result.headers.get("location")).toBe("/auth/recover?next=%2Fprofile%3Fsettings%3D1");
+    expect(result.headers.get("set-cookie")).toMatch(
+      /^__Host-two_expired_write=pending%7C%2Fprofile%3Fsettings%3D1\..+; Max-Age=600; Path=\/; HttpOnly; Secure; SameSite=Lax$/,
+    );
+    expect(await result.text()).toBe("");
+    expect(sessionGet).not.toHaveBeenCalled();
+  });
+
   it("keeps malformed request contents out of diagnostics", async ({ onTestFinished }) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     onTestFinished(() => {

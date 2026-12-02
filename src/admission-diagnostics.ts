@@ -1,4 +1,3 @@
-import type { Context } from "hono";
 import { safeRequestId } from "./request-log";
 
 // Fixed categories only: even an error name/constructor can carry member data
@@ -22,11 +21,11 @@ export function admissionExceptionClass(err: unknown): string {
 
 /** Only the two existing throw-to-allow admissions use these warning codes. */
 export function warnAdmissionStoreFailure(
-  c: Context,
+  id: unknown,
   throttle: "join" | "profile-write",
   err: unknown,
 ): void {
-  const requestId = safeRequestId(c.get("requestId"));
+  const requestId = safeRequestId(id);
   console.warn(
     JSON.stringify({
       event: throttle === "join" ? "join.throttle.store_failed" : "profile.throttle.store_failed",

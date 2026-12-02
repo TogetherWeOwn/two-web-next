@@ -342,8 +342,9 @@ or session access.
 
 `KIT_ROUTE_PROFILE_WRITES=true` admits PATCH and the default form POST on
 `/members/:user`. The shared host and origin gates precede the body cap, then
-the shared signed session, per-viewer throttle and owner checks. The native
-POST retains the `_method=PATCH` form contract. GET and HEAD on `/members/:user`
+the shared signed session, per-viewer throttle and owner checks. The Kit
+write handlers use Fetch requests and responses. The native POST retains the
+`_method=PATCH` form contract. GET and HEAD on `/members/:user`
 stay on Hono. Leave the flag unset in deployed configuration until activation is
 qualified.
 
