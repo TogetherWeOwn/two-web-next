@@ -145,15 +145,7 @@ export function rateLimitExceeded(c: Context, retryAfter = 60): Response | Promi
     return c.text("Too many requests", 429);
   }
   if (jsonOnlyEventRequest(c) || outageRepresentation(c) === "application/json") {
-    const requestId = supportReference(c);
-    return c.json({
-      code: "rate_limited",
-      reason: "rate_limited",
-      message: `Too many requests. Try again in ${n} seconds.`,
-      retry_after: n,
-      next: "Wait for Retry-After, then retry.",
-      ...(requestId === undefined ? {} : { request_id: requestId }),
-    });
+    return c.json(rateLimitJsonBody(n, supportReference(c)));
   }
   return c.html(
     <RateLimitedPage
@@ -162,6 +154,41 @@ export function rateLimitExceeded(c: Context, retryAfter = 60): Response | Promi
       adminBack={adminWayBack(c.req.path) ?? undefined}
     />,
   );
+}
+
+function rateLimitJsonBody(retryAfter: number, requestId: string | undefined) {
+  return {
+    code: "rate_limited",
+    reason: "rate_limited",
+    message: `Too many requests. Try again in ${retryAfter} seconds.`,
+    retry_after: retryAfter,
+    next: "Wait for Retry-After, then retry.",
+    ...(requestId === undefined ? {} : { request_id: requestId }),
+  };
+}
+
+/** Negotiated refusal for public endpoints that use the branded 429 contract. */
+export async function publicRateLimitResponse(
+  request: Request,
+  inviteUrl: string,
+  requestId: string | undefined,
+  retryAfter: number,
+): Promise<Response> {
+  const n = clampOutageRetryAfter(retryAfter);
+  const headers = new Headers({
+    "cache-control": "no-store, private",
+    "retry-after": String(n),
+    vary: "Accept",
+  });
+  const reference = safeRequestId(requestId);
+  if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json") {
+    return Response.json(rateLimitJsonBody(n, reference), { status: 429, headers });
+  }
+  const page = (
+    <RateLimitedPage inviteUrl={inviteDestination(inviteUrl)} supportReference={reference} />
+  );
+  headers.set("content-type", "text/html; charset=UTF-8");
+  return new Response(await renderErrorDocument(page), { status: 429, headers });
 }
 
 // Match the JSON-only event contracts before a handler can run (e.g. session

@@ -6,17 +6,15 @@
 // down. One register function behind the same barrel pattern as the event
 // routes; `src/index.tsx` only calls it.
 import type { Context, Hono } from "hono";
-import { AlertRateLimit, alertRequestError } from "./alerts";
 import { CROSSPLAY_PATH, crossplayCache, crossplayResults } from "./crossplay";
 import type { Env } from "./env";
-import { InviteConfigError, inviteDestination, isInviteConfigUsable } from "./invite";
-import { safeNext } from "./join/service";
 import { Layout, SiteFooter, SiteHeader } from "./page-shell";
 import { About, Faq, Rules } from "./pages";
 import { faqLastReviewed } from "./faq-last-reviewed";
 import { rulesLastUpdated } from "./rules-last-updated";
 import { CrossplayChecker } from "./screens/crossplay-checker";
 import { PLANNER_CANONICAL, plannerJsonLd } from "./seo-json-ld";
+import { vanityRedirects } from "./static-public";
 import {
   PLANNER_CACHE,
   PLANNER_DESCRIPTION,
@@ -28,45 +26,18 @@ import {
 } from "./timezone-planner";
 import { TimezonePlanner } from "./timezone-planner-view";
 
-type Ctx = Context<{ Bindings: Env }>;
-
-// A broken invite has its own mute window so its alerts cannot compete
-// with unrelated request errors. The dynamic clock also supports time control.
-const inviteAlerts = new AlertRateLimit(undefined, () => Date.now());
-
-export const vanityRedirects = {
-  "/discord": (c: Ctx) => {
-    c.header("cache-control", "no-store, private");
-    const configured = c.env.DISCORD_INVITE_URL;
-    const destination = inviteDestination(configured);
-    if (!isInviteConfigUsable(configured)) {
-      alertRequestError(
-        new InviteConfigError(),
-        { method: c.req.method, route: "/discord", requestId: c.get("requestId") },
-        { limiter: inviteAlerts },
-      );
-    }
-    return c.redirect(destination, 302);
-  },
-  "/login": (c: Ctx) => {
-    // Only the OAuth entry point starts a sign-in journey and issues cookies.
-    const next = safeNext(c.req.query("next"));
-    c.header("cache-control", "no-store, private");
-    return c.redirect(
-      next ? `/auth/discord?${new URLSearchParams({ next })}` : "/auth/discord",
-      302,
-    );
-  },
-  "/community": (c: Ctx) => {
-    c.header("cache-control", "no-store, private");
-    return c.redirect("/", 302);
-  },
-};
+function legacyRedirect(path: keyof typeof vanityRedirects) {
+  return (c: Context<{ Bindings: Env }>) => {
+    const response = vanityRedirects[path](c.req.raw, c.env, c.get("requestId"));
+    return c.newResponse(response.body, response);
+  };
+}
 
 export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
-  app.get("/discord", vanityRedirects["/discord"]);
-  app.get("/login", vanityRedirects["/login"]);
-  app.get("/community", vanityRedirects["/community"]);
+  // The web-standards link checker reads literal route registrations.
+  app.get("/discord", legacyRedirect("/discord"));
+  app.get("/login", legacyRedirect("/login"));
+  app.get("/community", legacyRedirect("/community"));
   app.get(CROSSPLAY_PATH, (c) => {
     const { searchParams } = new URL(c.req.url);
     c.header("cache-control", crossplayCache(searchParams));

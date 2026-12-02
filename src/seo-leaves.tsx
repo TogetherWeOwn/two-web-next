@@ -68,11 +68,11 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
   // Drafts (403) and cancelled events (410) stay out of the index.
   // W6 adds /join (changefreq monthly, priority 0.9 — same as legacy).
   app.get("/sitemap.xml", (c) => c.redirect("/sitemap_index.xml", 301));
-  app.get("/sitemap_index.xml", (c) => sitemapResponse(c));
+  app.get("/sitemap_index.xml", (c) => sitemapResponse(c.req.raw, c.env, c.get("requestId")));
 
   // robots.txt is dynamic, not a static file in public/ (TOG-7071): the Sitemap line names this
   // environment's APP_URL host, so each environment advertises itself.
-  app.get("/robots.txt", robotsResponse);
+  app.get("/robots.txt", (c) => robotsResponse(c.env));
 
   // CSP violation sink (TOG-10107 — ports two-web routes/funnel.php's
   // `POST /csp-reports`). Funnel posture by placement: registered before any
