@@ -1093,6 +1093,26 @@ describe("Kit games browse anonymous payloads", () => {
     assertNoMemberBytes(serializePayload(data), "/games");
   });
 
+  it("hides Community counts off the Steam-linking origin and noindexes later pages", async () => {
+    const setHeaders = vi.fn();
+    useEnv(
+      baseEnv({
+        IGDB_GAMES_ENABLED: "true",
+        GAMES_INDEX_ENABLED: "true",
+        STEAM_LINKING_ENABLED: "true",
+        ADMIN_DB: { execute: vi.fn().mockResolvedValue(rows) },
+      }),
+    );
+    const data = (await loads.gamesLoad({
+      ...guestArgs("https://mirror.example.test/games?page=2"),
+      setHeaders,
+    })) as { games: { community: unknown }[]; canonical: string };
+    expect(data.canonical).toBe(`${origin}/games?page=2`);
+    expect(data.games.every(({ community }) => community === null)).toBe(true);
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    expect(setHeaders).not.toHaveBeenCalledWith({ "cache-control": "no-store" });
+  });
+
   it("refuses the flag-off page and noncanonical parameters before a read", async () => {
     const execute = vi.fn();
     useEnv(baseEnv({ IGDB_GAMES_ENABLED: "true", ADMIN_DB: { execute } }));

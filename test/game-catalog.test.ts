@@ -32,7 +32,9 @@ describe("catalog route and affiliate boundaries", () => {
       expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
       expect(response.headers.get("cache-control")).toBe("no-store");
     }
-    expect(await responses.at(-1)?.text()).toBe("");
+    for (const [i, [, , method]] of catalogFixtures.catalogRefusals.entries()) {
+      if (method === "HEAD") expect(await responses[i]?.text()).toBe("");
+    }
     expect(resolve).not.toHaveBeenCalled();
     expect(honoFetch).not.toHaveBeenCalled();
     expect(sessionFor).not.toHaveBeenCalled();

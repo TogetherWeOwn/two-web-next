@@ -10,7 +10,7 @@ export type GamesIndexSort = (typeof GAMES_INDEX_SORTS)[number];
 // Popularity orders by the published, rounded count only, so ranks never
 // reveal a count below the small-count threshold.
 const orderBy = {
-  popular: sql`(community->>'owned')::int DESC NULLS LAST, name, slug`,
+  popular: sql`(community->>'owned')::bigint DESC NULLS LAST, name, slug`,
   release: sql`release_date DESC NULLS LAST, name, slug`,
   name: sql`name, slug`,
 } satisfies Record<GamesIndexSort, unknown>;

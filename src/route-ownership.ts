@@ -1156,7 +1156,9 @@ async function dispatchOwnedRequest(
       path === "/deals"
         ? catalog?.deals === "true"
         : catalog?.games === "true" &&
-          (path === "/games" ? catalog.index === "true" : gameSlugFromPath(path));
+          (path === "/games"
+            ? catalog.index === "true" && method === "GET"
+            : gameSlugFromPath(path));
     const requestId = requestReference(event.request);
     if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
       return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);

@@ -365,10 +365,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         (9000024, 'browse-d', false, 'Browse Delta', now(), now() + interval '1 day', null, 54),
         (9000025, 'browse-e', true, 'Browse Epsilon', now(), now() + interval '1 day', null, 55)`;
     await sql`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
-      values (9000021, 'community', 'owned', 27, 51, now(), now() + interval '1 day'),
+      values (9000021, 'community', 'owned', 26, 51, now(), now() + interval '1 day'),
         (9000021, 'community', 'played_this_month', 9, 51, now(), now() + interval '1 day'),
-        (9000022, 'community', 'owned', 12, 52, now(), now() + interval '1 day'),
-        (9000023, 'community', 'owned', 9, 53, now(), now() + interval '1 day'),
+        (9000022, 'community', 'owned', 29, 52, now(), now() + interval '1 day'),
+        (9000023, 'community', 'owned', 30, 53, now(), now() + interval '1 day'),
         (9000024, 'community', 'owned', 500, 54, now(), now() + interval '1 day'),
         (9000025, 'community', 'owned', 100, 99, now(), now() + interval '1 day')`;
     const browse = async (sort: GamesIndexSort, community = true) => {
@@ -381,11 +381,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       return games.filter((game) => game.slug.startsWith("browse-"));
     };
     const popular = await browse("popular");
+    // Alpha (26) and Beta (29) share the published bucket of 25, so name breaks the tie.
     expect(popular.map(({ slug, community }) => [slug, community])).toEqual([
+      ["browse-c", { owned: 30 }],
       ["browse-a", { owned: 25 }],
-      ["browse-b", { owned: 10 }],
+      ["browse-b", { owned: 25 }],
       ["browse-e", null],
-      ["browse-c", null],
     ]);
     expect((await browse("release")).map(({ slug }) => slug)).toEqual([
       "browse-b",

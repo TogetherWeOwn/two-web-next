@@ -46,7 +46,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   const { games, hasNext } = await listGamesIndex(await catalogDb(env), { sort, page, community });
   if (!games.length && page > 1) error(404, "Games page not found");
   if (community) setHeaders({ "cache-control": "no-store" });
-  if (!games.length || sort !== "popular") setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  if (!games.length || sort !== "popular" || page > 1) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   return {
     games,
     sort,
