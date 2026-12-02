@@ -82,6 +82,7 @@ export const catalogPayloads = [
       steamPopularity: null,
       about:
         "IGDB lists Example Game under Adventure. Listed platforms include PC (Microsoft Windows).",
+      crossplay: { href: "/tools/crossplay-checker" },
     },
   },
   {

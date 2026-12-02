@@ -1,6 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
+import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameJsonLd } from "../../../../../src/games/catalog-seo";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
@@ -43,12 +44,21 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     .filter(Boolean)
     .join(" ");
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
+  const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
   if (game.community) setHeaders({ "cache-control": "no-store" });
   return {
     ...game,
     slug,
     dealsEnabled,
     about,
+    crossplay: crossplay
+      ? {
+          href: crossplay.href,
+          activity: crossplay.activity,
+          pools: crossplay.partyPools,
+          note: crossplay.note,
+        }
+      : { href: CROSSPLAY_PATH },
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled),
