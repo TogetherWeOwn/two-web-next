@@ -218,8 +218,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   });
 
   it("batches verified games with durable pacing and rate-limit backoff", async () => {
-    // Migration 1045 queues its unfetched launch catalog. Clear it so this
-    // drain sees only the fixture IDs below.
+    // Migration 1045 queues the unfetched launch catalog. Verify enrichment
+    // requeues a cached launch game, then isolate the pacing fixture.
     expect(
       await sql`select count(*)::int as games, count(q.igdb_id)::int as queued
       from games g left join igdb_sync_queue q using (igdb_id)
@@ -234,7 +234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(
       await sql`select igdb_id from igdb_sync_queue where igdb_id = ${missing.igdb_id}`,
     ).toEqual([missing]);
-    await sql`delete from igdb_sync_queue where igdb_id < 9000000`;
+    await sql`delete from igdb_sync_queue`;
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at) values
       (9000001, 'verified-catalog', true, 'Old Name', now(), now() + interval '24 hours'),
       (9000002, 'pending-catalog', true, null, null, null),
