@@ -3,6 +3,7 @@ import { llmsTxt } from "../src/ai-friendly/md";
 import type { Db } from "../src/db";
 import { affiliateProductUrl } from "../src/games/affiliate";
 import { loadCatalogDeals } from "../src/games/catalog";
+import { dealsHubLinked } from "../src/games/routes";
 import { sponsoredDealLocation } from "../src/games/sponsored-deal";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
@@ -161,5 +162,13 @@ describe("catalog route and affiliate boundaries", () => {
     } finally {
       telemetry.mockRestore();
     }
+  });
+});
+
+describe("deals hub chrome link", () => {
+  it("links /deals only for the exact enabled flag", () => {
+    expect(dealsHubLinked("true")).toBe(true);
+    for (const flag of [undefined, "", "false", "TRUE", "1"])
+      expect(dealsHubLinked(flag)).toBe(false);
   });
 });

@@ -65,6 +65,7 @@ export const catalogPayloads = [
       genres: ["Adventure"],
       release_date: "2025-02-01",
       stale: false,
+      related: [{ slug: "other-game", name: "Other Game" }],
     },
     expected: {
       name: "Example Game",
@@ -77,6 +78,7 @@ export const catalogPayloads = [
       platforms: ["PC (Microsoft Windows)"],
       genres: ["Adventure"],
       releaseDate: "2025-02-01",
+      related: [{ slug: "other-game", name: "Other Game" }],
     },
   },
   {

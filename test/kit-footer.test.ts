@@ -36,3 +36,20 @@ describe("Ember footer", () => {
     expect(footer).not.toContain("76541");
   });
 });
+
+describe("footer deals link", () => {
+  it("stays off without the layout's deals bit", () => {
+    expect(html).not.toContain('href="/deals"');
+  });
+
+  it("links the deals hub from both site footers when the layout enables it", async () => {
+    const renderer = await createKitSsrRenderer("test/fixtures/kit-footer-deals.svelte");
+    try {
+      const footers = renderer.renderPage({}).match(/<footer\b[\s\S]*?<\/footer>/g) ?? [];
+      expect(footers).toHaveLength(2);
+      for (const footer of footers) expect(footer).toContain('<a href="/deals">Game deals</a>');
+    } finally {
+      renderer.cleanup();
+    }
+  });
+});

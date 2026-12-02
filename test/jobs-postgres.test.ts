@@ -296,6 +296,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       genres: [],
       releaseDate: null,
       deals: [],
+      related: expect.not.arrayContaining([expect.objectContaining({ slug: "cached-blocked" })]),
     });
     await load("cached-allowed");
     await Promise.all(queued);
@@ -303,6 +304,26 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`select igdb_id from igdb_sync_queue where igdb_id in (9000007, 9000008)`,
     ).toEqual([{ igdb_id: 9000007 }]);
     expect(await sql`select igdb_id from games where slug = 'made-up-game'`).toEqual([]);
+  });
+
+  it("links published games that share the most genres, never itself or unpublished games", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at) values
+      (9000011, 'related-source', true, 'Source', '{Puzzle,Indie}', now(), now() + interval '1 day'),
+      (9000012, 'related-both', true, 'Both', '{Indie,Puzzle}', now(), now() + interval '1 day'),
+      (9000013, 'related-one', true, 'One', '{Indie}', now(), now() + interval '1 day'),
+      (9000014, 'related-hidden', false, 'Hidden', '{Puzzle,Indie}', now(), now() + interval '1 day')`;
+    await sql`insert into games (igdb_id, slug, allowlisted) values (9000015, 'related-unfetched', true)`;
+    const game = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
+    const slugs = game!.related.map(({ slug }) => slug);
+    expect(game!.related.slice(0, 2)).toEqual([
+      { slug: "related-both", name: "Both" },
+      { slug: "related-one", name: "One" },
+    ]);
+    expect(slugs.length).toBeLessThanOrEqual(6);
+    expect(slugs).not.toContain("related-source");
+    expect(slugs).not.toContain("related-hidden");
+    expect(slugs).not.toContain("related-unfetched");
+    expect(await loadCatalogGame(fixture!.db, "related-source", vi.fn())).toEqual(game);
   });
 
   it("serializes concurrent announcement claims and counts only acquired sends", async () => {
