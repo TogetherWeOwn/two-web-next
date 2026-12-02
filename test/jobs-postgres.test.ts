@@ -317,7 +317,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at)
         values (${9000020 + n}, ${slug}, true, ${`One ${n}`}, '{Indie}', now(), now() + interval '1 day')`;
     }
-    await sql`insert into games (igdb_id, slug, allowlisted) values (9000015, 'related-unfetched', true)`;
+    await sql`insert into games (igdb_id, slug, allowlisted, genres) values (9000015, 'related-unfetched', true, '{Puzzle,Indie}')`;
     const game = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
     // Ties on shared genres follow md5("<page slug>/<other slug>"), so the
     // seventh one-genre game is the one the hash order drops.

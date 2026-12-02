@@ -51,7 +51,8 @@ describe("footer deals link through the root layout", () => {
   it("links the deals hub from both site footers when layout data enables it", () => {
     const enabled = footers({ requestId: undefined, restoredWrite: false, dealsLinked: true });
     expect(enabled).toHaveLength(2);
-    for (const footer of enabled) expect(footer).toContain('<a href="/deals">Game deals</a>');
+    for (const footer of enabled)
+      expect(footer).toMatch(/<a\b[^>]*\bhref="\/deals"[^>]*>Game deals<\/a>/);
   });
 
   it("omits the link when layout data lacks the bit or is absent", () => {
