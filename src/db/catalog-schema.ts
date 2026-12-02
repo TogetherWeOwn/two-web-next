@@ -16,6 +16,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { GameDetails } from "../games/igdb-details";
 
 const instant = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -31,7 +32,7 @@ export const games = pgTable(
     genres: text("genres").array().notNull().default(sql`'{}'`),
     releaseDate: date("release_date"),
     summary: text("summary"),
-    details: jsonb("details"),
+    details: jsonb("details").$type<GameDetails>(),
     publicSignals: jsonb("public_signals"), // Reserved for chart and stream providers.
     steamAppId: bigint("steam_app_id", { mode: "number" }),
     fetchedAt: instant("fetched_at"),

@@ -228,7 +228,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     ).toEqual([{ games: 27, queued: 27 }]);
     await sql`delete from igdb_sync_queue where igdb_id < 9000000`;
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at) values
-      (9000001, 'verified-catalog', true, 'Old Name', now() - interval '2 days', now() - interval '1 day'),
+      (9000001, 'verified-catalog', true, 'Old Name', now(), now() + interval '24 hours'),
       (9000002, 'pending-catalog', true, null, null, null),
       (9000003, 'unverified-catalog', false, null, null, null)`;
     await sql`insert into igdb_sync_queue (igdb_id) values (9000001), (9000002), (9000003)`;
@@ -268,9 +268,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await reopen();
     expect(await drainIgdbQueue(sql, async () => ({ games: [game] }))).toBe(1);
     expect(
-      await sql`select name, stale_at - fetched_at = interval '24 hours' as fresh
+      await sql`select name, details->'developers' as developers, steam_app_id = 42 as mapped,
+        stale_at - fetched_at = interval '24 hours' as fresh
       from games where igdb_id = 9000001`,
-    ).toEqual([{ name: "Current Name", fresh: true }]);
+    ).toEqual([
+      { name: "Current Name", developers: ["Example Studio"], mapped: true, fresh: true },
+    ]);
     expect(
       await sql`select igdb_id, available_at > now() + interval '23 hours' as delayed
       from igdb_sync_queue where igdb_id <> 9000003`,
