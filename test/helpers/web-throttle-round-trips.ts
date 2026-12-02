@@ -41,6 +41,8 @@ export function webThrottleRoundTrips(raw: string, schemaName: string) {
             roundTrips -= parts.length - 1;
             return connection.batch(parts as never);
           },
+          // Builds a parameter, not a query: forwarded uncounted.
+          typed: connection.typed,
           release: () => connection.release(),
         });
       };
@@ -86,8 +88,8 @@ export function webThrottleRoundTrips(raw: string, schemaName: string) {
       // The refusal charged nothing, and the prune removed the expired hit.
       expect(counts).toEqual({ hits: 2, stale: 0 });
       expect(untypedArgs).toBe(0);
-      // A budget above int4 still compares instead of erroring open.
-      expect(await checkJoinThrottle(sql, "rtt:large-budget", 2_147_483_648)).toEqual({
+      // A budget beyond int4 and bigint still compares instead of erroring open.
+      expect(await checkJoinThrottle(sql, "rtt:large-budget", 1e20)).toEqual({
         limited: false,
       });
       // It was charged, so the statement ran rather than failing open.
