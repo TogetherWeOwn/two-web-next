@@ -23,3 +23,18 @@ export function headerIndexingRules(header) {
   }
   return rules;
 }
+
+export function hasExpectedSitemaps(body, origin) {
+  const primary = `${origin}/sitemap_index.xml`;
+  const catalog = `${primary}?catalog=index`;
+  // Strip comments before matching. Horizontal whitespace keeps a split
+  // directive and URL from being parsed as a single Sitemap line.
+  const withoutComments = body
+    .split(/\r?\n/)
+    .map((line) => line.split("#", 1)[0])
+    .join("\n");
+  const sitemaps = [...withoutComments.matchAll(/^[ \t]*Sitemap:[ \t]*(\S+)[ \t]*$/gim)].map(
+    (match) => match[1],
+  );
+  return sitemaps.includes(primary) && sitemaps.every((url) => url === primary || url === catalog);
+}
