@@ -15,6 +15,8 @@ async function jsonErrorWithReference(response: Response, id: string): Promise<s
     if (!text) return undefined;
     const body = jsonObject(JSON.parse(text));
     if (!body) return undefined;
+    // The session-status probe uses one fixed Boolean field even during an outage.
+    if (body.authenticated === false && Object.keys(body).length === 1) return undefined;
     const error = jsonObject(body.error);
     // Preserve the public API's nested error envelope and JSON-RPC's data slot.
     const target =

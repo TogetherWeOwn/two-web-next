@@ -392,7 +392,7 @@ approve a production deploy, credential change or production test.
 ## Find a failed web request
 
 Copy the reference from the error document or feedback. JSON callers use
-`request_reference` when present, otherwise `request_id` or the `X-Request-ID` header. Search the
+`request_reference` when present, otherwise `request_id` or the `X-Request-ID` header. The session-status probe carries its reference in the header. Search the
 Worker's Workers Logs for the exact `request_id`. The `http.request` completion
 record contains the registered route, HTTP status, Worker version ID, build SHA,
 and duration. For caught exceptions it also includes the error class and any
