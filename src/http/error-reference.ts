@@ -21,8 +21,11 @@ async function jsonErrorWithReference(response: Response, id: string): Promise<s
       body.jsonrpc === "2.0" && error
         ? jsonObject(error.data ?? (error.data = {}))
         : (error ?? body);
-    if (!target || target.request_id === id) return undefined;
-    target.request_id = id;
+    if (!target) return undefined;
+    const existingId = safeRequestId(target.request_id);
+    if (existingId === id) return undefined;
+    if (existingId) target.request_reference = id;
+    else target.request_id = id;
     return JSON.stringify(body);
   } catch {
     // Malformed or unreadable bodies still retain the header reference.
