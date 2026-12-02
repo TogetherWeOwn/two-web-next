@@ -39,6 +39,16 @@ let { data }: PageProps = $props();
       <p><a href="/deals">Browse all game deals</a></p>
     </section>
   {/if}
+  {#if data.related.length}
+    <section aria-labelledby="related-games">
+      <h2 id="related-games">Similar games</h2>
+      <ul class="wrap-anywhere">
+        {#each data.related as game (game.slug)}
+          <li><a href={`/games/${game.slug}`}>{game.name}</a></li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
   <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>.</p>
   <p><a href={`/join?source=seo_game_${data.slug}`}>Join TWO Discord</a></p>
 </Shell>

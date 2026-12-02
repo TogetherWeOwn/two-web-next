@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
+import { sessionStatementBudget } from "./helpers/session-statement-budget";
 import {
   createMemorySessionStore,
   createPostgresSessionStore,
@@ -254,6 +255,7 @@ describe.skipIf(!url)("postgres", () => {
     await sql`delete from web_sessions`;
   });
   contract("postgres", () => createPostgresSessionStore(sql));
+  sessionStatementBudget(() => sql);
 
   it("stores only hashes: the bearer token never appears in the table", async () => {
     const store = createPostgresSessionStore(sql);

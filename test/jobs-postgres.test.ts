@@ -1,4 +1,5 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
+import { createHash } from "node:crypto";
 import { sql as query } from "drizzle-orm";
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
@@ -376,6 +377,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       genres: [],
       releaseDate: null,
       deals: [],
+      related: expect.not.arrayContaining([expect.objectContaining({ slug: "cached-blocked" })]),
     });
     await load("cached-allowed");
     await Promise.all(queued);
@@ -383,6 +385,26 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`select igdb_id from igdb_sync_queue where igdb_id in (9000007, 9000008)`,
     ).toEqual([{ igdb_id: 9000007 }]);
     expect(await sql`select igdb_id from games where slug = 'made-up-game'`).toEqual([]);
+  });
+
+  it("links published games that share the most genres, never itself or unpublished games", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at) values
+      (9000011, 'related-source', true, 'Source', '{Puzzle,Indie}', now(), now() + interval '1 day'),
+      (9000012, 'related-both', true, 'Both', '{Indie,Puzzle}', now(), now() + interval '1 day'),
+      (9000014, 'related-hidden', false, 'Hidden', '{Puzzle,Indie}', now(), now() + interval '1 day')`;
+    const tied = Array.from({ length: 7 }, (_, n) => `related-one-${n}`);
+    for (const [n, slug] of tied.entries()) {
+      await sql`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at)
+        values (${9000020 + n}, ${slug}, true, ${`One ${n}`}, '{Indie}', now(), now() + interval '1 day')`;
+    }
+    await sql`insert into games (igdb_id, slug, allowlisted, genres) values (9000015, 'related-unfetched', true, '{Puzzle,Indie}')`;
+    const game = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
+    // Ties on shared genres follow md5("<page slug>/<other slug>"), so the
+    // seventh one-genre game is the one the hash order drops.
+    const md5 = (slug: string) => createHash("md5").update(`related-source/${slug}`).digest("hex");
+    const expected = tied.sort((a, b) => md5(a).localeCompare(md5(b))).slice(0, 5);
+    expect(game!.related.map(({ slug }) => slug)).toEqual(["related-both", ...expected]);
+    expect(game!.related[0]).toEqual({ slug: "related-both", name: "Both" });
   });
 
   it("serializes concurrent announcement claims and counts only acquired sends", async () => {

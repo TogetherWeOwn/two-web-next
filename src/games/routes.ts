@@ -1,3 +1,12 @@
+declare const __TWO_WEB_1033_COMPAT__: boolean;
+
+// Site chrome links the deals hub only when /deals itself would render: the
+// 1033 compat packet forces the catalog off regardless of the flag.
+export function dealsHubLinked(flag: string | undefined): boolean {
+  const compat = typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__;
+  return !compat && flag === "true";
+}
+
 const catalogPrefix = /^\/(?:deals|games(?:[./]|$))/;
 export function catalogNamespace(path: string): boolean {
   if (catalogPrefix.test(path)) return true;
