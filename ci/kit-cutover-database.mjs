@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import postgres from "postgres";
-import { productionUploadConfig } from "./kit-cutover-evidence.mjs";
+import { CATALOG_CUTOVER_VARS, productionUploadConfig } from "./kit-cutover-evidence.mjs";
 
 export function fixtureDatabase(value, host) {
   assert.match(host ?? "", /^ep-[a-z0-9-]+\.[a-z0-9.-]+\.neon\.tech$/);
@@ -145,6 +145,17 @@ export async function advanceFixture(owner, expected, runtimeLogin, expectedStar
   );
 }
 
+export async function seedCatalogFixture(owner) {
+  await owner`WITH fixture_game AS (
+    UPDATE games SET name = 'Catalog cutover fixture',
+      fetched_at = now(), stale_at = now() + interval '2 days'
+    WHERE slug = 'cyberpunk-2077' AND allowlisted RETURNING igdb_id
+  ) INSERT INTO game_deals
+    (igdb_id, store_key, offer_key, currency, price_minor, product_url, is_discounted, observed_at, valid_until)
+  SELECT igdb_id, 'steam', '1091500', 'USD', 1234, 'https://store.steampowered.com/app/1091500/',
+    true, now(), now() + interval '30 minutes' FROM fixture_game`;
+}
+
 export function stagingConfig(profile, inputs, worker, origin, mode) {
   const config = productionUploadConfig(profile, inputs, mode);
   return {
@@ -161,7 +172,11 @@ export function stagingConfig(profile, inputs, worker, origin, mode) {
     vars: {
       ...Object.fromEntries(
         Object.entries(config.vars).filter(
-          ([name]) => name.startsWith("KIT_ROUTE_") || name === "DISCORD_LIVE_SOCKET_ENABLED",
+          ([name]) =>
+            name.startsWith("KIT_ROUTE_") ||
+            name === "DISCORD_LIVE_SOCKET_ENABLED" ||
+            name === "DEALS_PRODUCT_MAP" ||
+            Object.hasOwn(CATALOG_CUTOVER_VARS, name),
         ),
       ),
       APP_URL: origin,

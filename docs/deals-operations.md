@@ -70,7 +70,7 @@ packet runs the jobs Worker's scheduled handlers. Set the flags and product map
 in Worker config, never only in the dashboard.
 
 1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the cron owner.
-   Verify that the credentials can obtain a token and query IGDB.
+   Use a protected `auth-refresh` reissue for the production web Worker. Verify the IGDB token and query.
 2. Apply every web migration to the target database. The Kit packet built with
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet
@@ -84,8 +84,12 @@ in Worker config, never only in the dashboard.
    Worker owns the crons, as in production today, one release enables both.
    Game pages return 404 and `/deals` shows no offers until their refresh, so
    verify 30 minutes after the release.
-4. Confirm the affiliate disclosure appears above the fold and the privacy
-   policy covering affiliate links is live. Verify `/deals` and a known game
+   Qualify the staging Steam map with `xfs-qualification` using `qualify_cutover=true` and
+   `cutover_profile=catalog`. After the [release gate](../CONTRIBUTING.md#production-release-gate),
+   dispatch `deploy-production` in `catalog` mode with the candidate SHA,
+   isolated proof pin, serving Auth-on rollback UUID and manifest digest.
+4. Confirm the live privacy policy covers affiliate links and that pages with
+   affiliate offers place the disclosure above the fold. Verify `/deals` and a known game
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,
    and the sitemap lists `/deals` and each fetched game. Only the Kit sitemap
    lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback

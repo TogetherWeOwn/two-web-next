@@ -31,6 +31,7 @@ test("ready PRs keep the route proof, nightly and release dispatch keep every pr
     "ember",
     "admin",
     "auth",
+    "catalog",
   ]);
   const ready = "github.event.pull_request.draft == false";
   assert.equal(jobs.scope.if, `github.event_name == 'pull_request' && ${ready}`);

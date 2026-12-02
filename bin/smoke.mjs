@@ -360,11 +360,14 @@ export async function smoke(
   }
   if (
     expectedCutoverRenderer !== undefined &&
-    !["hono", "kit", "admin", "auth", "auth-undo"].includes(expectedCutoverRenderer)
+    !["hono", "kit", "admin", "auth", "auth-undo", "catalog"].includes(expectedCutoverRenderer)
   ) {
-    throw new Error("SMOKE_EXPECT_CUTOVER_RENDERER must be hono, kit, admin, auth or auth-undo");
+    throw new Error(
+      "SMOKE_EXPECT_CUTOVER_RENDERER must be hono, kit, admin, auth, auth-undo or catalog",
+    );
   }
-  const authCutover = ["auth", "auth-undo"].includes(expectedCutoverRenderer);
+  const catalogCutover = expectedCutoverRenderer === "catalog";
+  const authCutover = catalogCutover || ["auth", "auth-undo"].includes(expectedCutoverRenderer);
   const baseline = failedBaseline === undefined ? undefined : assertFailedBaseline(failedBaseline);
   const overrideVersionId =
     versionOverride === undefined ? undefined : versionIdFromOverride(versionOverride);
@@ -832,7 +835,8 @@ export async function smoke(
             cutoverPosts.includes(route)) &&
             expectedCutoverRenderer !== "hono") ||
           (route.path === "/admin" && (expectedCutoverRenderer === "admin" || authCutover)) ||
-          (route === authRedirect && expectedCutoverRenderer === "auth");
+          (route === authRedirect && (expectedCutoverRenderer === "auth" || catalogCutover)) ||
+          (catalogCutover && ["/robots.txt", "/sitemap_index.xml"].includes(route.path));
         expectedRenderer = kitRoute ? "kit" : "hono";
       }
       if (expectedRenderer !== undefined) {

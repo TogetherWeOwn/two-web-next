@@ -949,7 +949,7 @@ test("recorded-live ancestry is a hard workflow-head gate after capture and befo
   assert.match(step, /DEPLOY_SHA: \$\{\{ steps\.target\.outputs\.sha \}\}/);
   assert.match(
     step,
-    /INPUT_SHA: \$\{\{ steps\.cutover\.outputs\.mode != 'auth-refresh' && inputs\.sha \|\| '' \}\}/,
+    /INPUT_SHA: \$\{\{ !contains\(fromJSON\('\["auth-refresh","catalog"\]'\), steps\.cutover\.outputs\.mode\) && inputs\.sha \|\| '' \}\}/,
     "a refresh checks forward ancestry even with an explicit candidate SHA",
   );
   assert.match(step, /GITHUB_EVENT_NAME: \$\{\{ github\.event_name \}\}/);

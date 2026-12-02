@@ -13,7 +13,14 @@ import {
   wranglerVersion,
 } from "./upload-rehearsal.mjs";
 
-export function verifyUploadRehearsal(receipt, parity, identity, context, configBytes) {
+export function verifyUploadRehearsal(
+  receipt,
+  parity,
+  identity,
+  context,
+  configBytes,
+  { catalog = false } = {},
+) {
   assert.equal(receipt?.schema, rehearsalSchema, "invalid receipt schema");
   assert.equal(receipt.outcome, "matched", "upload rehearsal refused; see upload-rehearsal.json");
   checkRehearsalInput(identity, context, configBytes, identity.files);
@@ -24,11 +31,14 @@ export function verifyUploadRehearsal(receipt, parity, identity, context, config
   for (const rows of [parity.failures, parity.approved, parity.assets.failures]) {
     assert.deepEqual(rows, [], "expected clean parity without exceptions");
   }
+  const transition = catalog
+    ? { name: "short-1037", status: 503, pending: 8 }
+    : { name: "transition-1037", status: 200, pending: 0 };
   assert.deepEqual(
     parity.cutoverReadiness,
     [
-      { name: "prefix-1033", status: 200, pending: 0 },
-      { name: "transition-1037", status: 200, pending: 0 },
+      { name: catalog ? "prefix-1045" : "prefix-1033", status: 200, pending: 0 },
+      transition,
       { name: "missing-1034", status: 503, pending: 1 },
       { name: "malformed", status: 503, pending: null },
     ],
@@ -65,6 +75,8 @@ if (import.meta.main) {
   const identity = await read("identity.json");
   const configBytes = await readFile(join(import.meta.dirname, "../..", productionConfig));
   const context = rehearsalContext(process.env.EXPECTED_HEAD_SHA);
-  verifyUploadRehearsal(receipt, parity, identity, context, configBytes);
-  console.log("Verified matched upload rehearsal receipt against the exact all-off parity replay");
+  verifyUploadRehearsal(receipt, parity, identity, context, configBytes, {
+    catalog: process.env.CUTOVER_PROFILE === "catalog",
+  });
+  console.log("Verified matched upload rehearsal receipt against the exact parity replay");
 }

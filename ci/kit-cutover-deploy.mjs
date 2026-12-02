@@ -7,6 +7,7 @@ import { verifyVersion } from "../bin/version-check.mjs";
 import { fetchPureHonoRecoveryRun } from "./pure-hono-recovery-run.mjs";
 import { PRODUCTION_ORIGIN, assertRollbackVersionId } from "./production-deploy-gate.mjs";
 import {
+  CATALOG_CUTOVER_VARS,
   ledgerPrefixes,
   productionUploadConfig,
   readReady,
@@ -28,7 +29,8 @@ import {
 export const STAGING_WORKFLOW = ".github/workflows/xfs-qualification.yml";
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const tagSuffix = /^[1-9]\d{0,14}-[1-9]\d{0,14}$/;
-const authModes = ["auth", "auth-refresh"];
+const refreshModes = ["auth-refresh", "catalog"];
+const authModes = ["auth", ...refreshModes];
 
 export function selection(env) {
   const mode = env.CUTOVER_MODE || "ordinary";
@@ -43,7 +45,7 @@ export function selection(env) {
   }
   if (mode === "admin" || authModes.includes(mode))
     assert.match(undoDigest, /^[a-f0-9]{64}$/, "invalid Kit undo digest");
-  else assert.equal(undoDigest, "", "Kit undo digest requires admin, auth or auth-refresh mode");
+  else assert.equal(undoDigest, "", "Kit undo digest requires an admin or Auth rollout mode");
   if (mode === "ordinary") {
     assert.ok(!pin && !undo, "cutover inputs require an explicit cutover mode");
     return { mode };
@@ -144,11 +146,36 @@ export function verifyEmberUndoVersion(version, { undo, undoDigest }, commit) {
   );
 }
 
-export function verifyAuthVersion(version, { id, commit, digest, auth }) {
+export function verifyAuthVersion(version, { id, commit, digest, auth, catalogMap, allowCatalog }) {
   const lookup = kitVersionBindings(version, id, commit, digest);
   assert.equal(lookup("KIT_ROUTE_ADMIN"), "true", "Auth cutover requires Kit Admin");
   assert.equal(lookup("KIT_ROUTE_AUTH"), String(auth), "unexpected Auth rollout flag");
   const active = new Set(["KIT_ROUTE_EMBER_PAGES", "KIT_ROUTE_ADMIN", "KIT_ROUTE_AUTH"]);
+  const catalogEnabled =
+    catalogMap !== undefined || (allowCatalog && lookup("KIT_ROUTE_SEO") === "true");
+  if (catalogEnabled) {
+    for (const [name, value] of Object.entries(CATALOG_CUTOVER_VARS)) {
+      assert.equal(lookup(name), value, `unexpected catalog rollout binding ${name}`);
+      active.add(name);
+    }
+    const map = lookup("DEALS_PRODUCT_MAP");
+    assert.ok(
+      map && (catalogMap === undefined || map === catalogMap),
+      "unexpected Steam product map",
+    );
+    const bindings = versionBindings(version);
+    for (const name of ["TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET"]) {
+      const type = bindings.get(name)?.type;
+      assert.ok(type === "secret_text", `missing catalog secret binding ${name}`);
+    }
+  } else {
+    for (const name of ["DEALS_HUB_ENABLED", "IGDB_GAMES_ENABLED"]) {
+      assert.ok(
+        [undefined, "false"].includes(lookup(name)),
+        `unexpected catalog rollout binding ${name}`,
+      );
+    }
+  }
   for (const { name } of version.resources.bindings) {
     if (
       (name.startsWith("KIT_ROUTE_") && !active.has(name)) ||
@@ -165,7 +192,8 @@ export function verifyCutoverUndo(version, pin, commit) {
       id: pin.undo,
       commit,
       digest: pin.undoDigest,
-      auth: pin.mode === "auth-refresh",
+      auth: refreshModes.includes(pin.mode),
+      allowCatalog: pin.mode === "catalog",
     });
   } else if (pin.mode === "admin") verifyEmberUndoVersion(version, pin, commit);
   else verifyUndoVersion(version, pin);
@@ -278,9 +306,14 @@ async function main() {
     wrangler("hono", ["versions", "deploy", allocation, "--name", productionWorker, "--yes"]);
     return;
   }
-  const inputs = await sourceInputs();
+  const catalog = pin.mode === "catalog";
+  const inputs = await sourceInputs(".", { catalog });
   const prefixes = ledgerPrefixes(inputs.journal, pin.reissue ? "reissue" : pin.mode);
-  const needs1037 = pin.mode === "admin" || authModes.includes(pin.mode);
+  const state = catalog
+    ? "1045"
+    : pin.mode === "admin" || authModes.includes(pin.mode)
+      ? "1037"
+      : undefined;
   if (command === "live") {
     const version = process.env.PROMOTED_VERSION_ID;
     assertRollbackVersionId(version);
@@ -289,10 +322,9 @@ async function main() {
         process.env.PREV_VERSION === process.env.CUTOVER_UNDO_TARGET,
       "cutover version pair changed",
     );
-    const state = needs1037 ? "1037" : undefined;
     await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
-    if (needs1037) await verifyOperatorDenial(PRODUCTION_ORIGIN);
-    if (pin.mode === "auth-refresh") {
+    if (state) await verifyOperatorDenial(PRODUCTION_ORIGIN);
+    if (refreshModes.includes(pin.mode)) {
       await verifyVersion(PRODUCTION_ORIGIN, pin.sourceSha, { attempts: 1 });
       await verifyPrivacyPolicy(PRODUCTION_ORIGIN, await sourcePolicyVersion());
       await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
@@ -304,7 +336,7 @@ async function main() {
   const profile = pin.mode === "hono" ? "hono" : "kit";
   if (profile === "kit")
     assert.equal(version, pin.reissue || pin.undo, "Unexpected rollback target UUID");
-  const commit = needs1037 ? process.env.ROLLBACK_COMMIT : pin.sourceSha;
+  const commit = state ? process.env.ROLLBACK_COMMIT : pin.sourceSha;
   const expected =
     profile === "kit"
       ? { version, commit: pin.reissue ? undefined : commit }
@@ -314,9 +346,8 @@ async function main() {
     pin.sourceSha,
   );
   await verifyPackage(dir, pin, inputs);
-  const state = await readReady(PRODUCTION_ORIGIN, prefixes, expected);
-  if (needs1037) assert.equal(state, "1037", `${pin.mode} requires the post-cutover ledger`);
-  console.info(`Readiness verified at the canonical ${state} ledger`);
+  const ledger = await readReady(PRODUCTION_ORIGIN, prefixes, { ...expected, state });
+  console.info(`Readiness verified at the canonical ${ledger} ledger`);
   if (pin.reissue) {
     verifyReissueSource(productionVersion(pin.undo), productionVersion(pin.reissue), pin);
   } else if (profile === "kit") {
@@ -326,13 +357,13 @@ async function main() {
     const stat = await lstat(proofPath);
     assert.ok(stat.isFile() && stat.size <= 16 * 1024, "invalid staging proof");
     verifyStagingProof(JSON.parse(await readFile(proofPath, "utf8")), pin);
-    if (pin.mode === "auth-refresh") {
+    if (refreshModes.includes(pin.mode)) {
       const live = await verifyPrivacyPolicy(PRODUCTION_ORIGIN);
       assert.ok(
         (await sourcePolicyVersion()) >= live,
         "Auth refresh would downgrade privacy policy",
       );
-      await readReady(PRODUCTION_ORIGIN, prefixes, { ...expected, state: "1037" });
+      await readReady(PRODUCTION_ORIGIN, prefixes, { ...expected, state });
     }
     return;
   }
@@ -341,7 +372,7 @@ async function main() {
     ? await uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
     : await uploadCutover(dir, profile, pin, inputs, process.env, uploadVersion, (id) => {
         const candidate = productionVersion(id);
-        if (pin.mode === "auth-refresh")
+        if (refreshModes.includes(pin.mode))
           requireInheritedSecrets(productionVersion(version), candidate);
         return candidate;
       });
@@ -360,11 +391,14 @@ export async function uploadCutover(
 ) {
   const { GITHUB_RUN_ID: runId, GITHUB_RUN_ATTEMPT: attempt } = env;
   assert.match(`${runId}-${attempt}`, tagSuffix, "invalid deployment attempt");
-  const mode = authModes.includes(pin.mode)
-    ? "auth"
-    : ["ember", "admin"].includes(pin.mode)
-      ? pin.mode
-      : "all-off";
+  const mode =
+    pin.mode === "catalog"
+      ? "catalog"
+      : authModes.includes(pin.mode)
+        ? "auth"
+        : ["ember", "admin"].includes(pin.mode)
+          ? pin.mode
+          : "all-off";
   const config = productionUploadConfig(profile, inputs, mode);
   const directory = join(dir, profile);
   await writeFile(join(directory, "wrangler.json"), JSON.stringify(config), { flag: "wx" });
@@ -373,12 +407,13 @@ export async function uploadCutover(
     output: env.WRANGLER_OUTPUT_FILE_PATH,
     ...(secretsFile ? { secretsFile } : {}),
   });
-  if (mode === "auth") {
+  if (mode === "auth" || mode === "catalog") {
     verifyAuthVersion(viewVersion(uploaded), {
       id: uploaded,
       commit: pin.sourceSha,
       digest: pin.digest,
       auth: true,
+      catalogMap: mode === "catalog" ? config.vars.DEALS_PRODUCT_MAP : undefined,
     });
   }
   await appendFile(env.GITHUB_OUTPUT, `version_id=${uploaded}\n`);

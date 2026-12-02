@@ -20,6 +20,11 @@ export const EMBER_CUTOVER_VARS = Object.freeze({
   KIT_ROUTE_SECURITY_TXT: "false",
   DISCORD_LIVE_SOCKET_ENABLED: "false",
 });
+export const CATALOG_CUTOVER_VARS = Object.freeze({
+  KIT_ROUTE_SEO: "true",
+  DEALS_HUB_ENABLED: "true",
+  IGDB_GAMES_ENABLED: "true",
+});
 export const ADMIN_STAGING_CHECKS = ["default-denied", "credential-separation", "ownership-undo"];
 export const AUTH_STAGING_CHECKS = [
   "session-continuity",
@@ -33,7 +38,7 @@ const maxReadinessBytes = 16 * 1024;
 const maxInventoryEntries = 512;
 const hex = /^[a-f0-9]{64}$/;
 
-export async function sourceInputs(root = ".") {
+export async function sourceInputs(root = ".", { catalog = false } = {}) {
   const path = (file) => join(root, file);
   const rootBytes = await readFile(path("wrangler.jsonc"));
   const kitBytes = await readFile(path("web/wrangler.production.jsonc"));
@@ -41,6 +46,7 @@ export async function sourceInputs(root = ".") {
   assertKitProductionCandidate(rootBytes.toString(), kitBytes.toString(), root);
   const rootConfig = readWranglerConfig(rootBytes.toString());
   const kit = readWranglerConfig(kitBytes.toString());
+  const jobsBytes = catalog ? await readFile(path("wrangler.jobs.jsonc")) : undefined;
   const production = { ...rootConfig, ...rootConfig.env.production };
   for (const key of [
     "compatibility_date",
@@ -63,11 +69,15 @@ export async function sourceInputs(root = ".") {
     honoBuild,
     root: rootConfig,
     kit,
+    ...(jobsBytes && {
+      catalogProductMap: readWranglerConfig(jobsBytes.toString()).vars?.DEALS_PRODUCT_MAP,
+    }),
     journal: JSON.parse(journalBytes).entries,
     digests: {
       honoConfig: sha256(rootBytes),
       kitConfig: sha256(kitBytes),
       journal: sha256(journalBytes),
+      ...(jobsBytes && { jobsConfig: sha256(jobsBytes) }),
     },
   };
 }
@@ -227,6 +237,14 @@ export function ledgerPrefixes(journal, mode) {
     digests[expectedTail.length - end],
     "noncanonical cutover migration journal",
   );
+  if (mode === "catalog") {
+    assert.equal(
+      journal.at(-1)?.tag,
+      "1045_launch-game-catalog",
+      "catalog requires the full journal",
+    );
+    return { 1045: timestamps };
+  }
   return {
     1033: timestamps.slice(0, start + 1),
     1037: timestamps.slice(0, start + 5),
@@ -250,16 +268,21 @@ export function verifyReady(status, body, prefixes, expectedIdentity = {}) {
   }
   const rows = body.migration_ledger;
   assert.ok(Array.isArray(rows), "missing canonical migration ledger");
-  for (const candidate of LEDGER_STATES) {
+  for (const candidate of prefixes[1045] ? ["1045"] : LEDGER_STATES) {
     const expected = prefixes[candidate];
     if (rows.length === expected.length && rows.every((when, i) => when === expected[i])) {
       assert.ok(!state || state === candidate, "Worker readiness ledger state mismatch");
-      const deferredLimit = prefixes["1037"].length - expected.length + 1;
+      const deferredLimit =
+        candidate === "1045" ? 0 : prefixes["1037"].length - expected.length + 1;
       assert.ok(pending <= deferredLimit, "unexpected deferred migration count");
       return candidate;
     }
   }
-  throw new Error("Worker ledger is neither the canonical 1033 nor 1037 prefix");
+  throw new Error(
+    prefixes[1045]
+      ? "Worker ledger is not the canonical 1045 prefix"
+      : "Worker ledger is neither the canonical 1033 nor 1037 prefix",
+  );
 }
 
 export async function readReady(origin, prefixes, expected, fetchImpl = fetch) {
@@ -309,9 +332,10 @@ export function verifyStagingProof(proof, pin) {
   // Refresh uploads the same Auth-on configuration exercised by the Auth proof.
   // Production separately checks the actual Auth-on rollback version.
   const mode = pin.mode === "auth-refresh" ? "auth" : pin.mode;
-  const auth = mode === "auth";
+  const catalog = mode === "catalog";
+  const auth = mode === "auth" || catalog;
   const admin = mode === "admin" || auth;
-  const baseline = auth ? "admin" : admin ? "ember" : "hono";
+  const baseline = catalog ? "auth" : auth ? "admin" : admin ? "ember" : "hono";
   assertRollbackVersionId(proof[baseline]);
   assertRollbackVersionId(proof.kit);
   assert.notEqual(proof[baseline], proof.kit, "staging requires distinct versions on one Worker");
@@ -330,7 +354,7 @@ export function verifyStagingProof(proof, pin) {
     "staged bindings do not match the requested cutover profile",
   );
   assert.equal(proof.kitReadinessSamples, admin ? 3 : 6);
-  const states = admin ? ["1037"] : LEDGER_STATES;
+  const states = catalog ? ["1045"] : admin ? ["1037"] : LEDGER_STATES;
   assert.deepEqual(
     proof.checks,
     states.flatMap((state) =>
@@ -349,17 +373,33 @@ export function verifyStagingProof(proof, pin) {
   if (auth) assert.deepEqual(proof.authChecks, AUTH_STAGING_CHECKS);
 }
 
-export function productionUploadConfig(profile, { root, kit }, mode = "all-off") {
+export function productionUploadConfig(
+  profile,
+  { root, kit, catalogProductMap },
+  mode = "all-off",
+) {
   assert.ok(PROFILES.includes(profile));
-  assert.ok(["all-off", "ember", "admin", "auth"].includes(mode), "invalid cutover config mode");
+  assert.ok(
+    ["all-off", "ember", "admin", "auth", "catalog"].includes(mode),
+    "invalid cutover config mode",
+  );
   assert.ok(mode === "all-off" || profile === "kit", "Ember requires the Kit artifact");
   const { $schema, env, routes, triggers, ...hono } = { ...root, ...root.env.production };
   const config = profile === "hono" ? hono : { ...kit };
   delete config.$schema;
   delete config.triggers;
   if (mode !== "all-off") config.vars = { ...config.vars, ...EMBER_CUTOVER_VARS };
-  if (mode === "admin" || mode === "auth") config.vars.KIT_ROUTE_ADMIN = "true";
-  if (mode === "auth") config.vars.KIT_ROUTE_AUTH = "true";
+  if (mode === "admin" || mode === "auth" || mode === "catalog")
+    config.vars.KIT_ROUTE_ADMIN = "true";
+  if (mode === "auth" || mode === "catalog") config.vars.KIT_ROUTE_AUTH = "true";
+  if (mode === "catalog") {
+    assert.ok(typeof catalogProductMap === "string" && catalogProductMap.length <= 2048);
+    const map = JSON.parse(catalogProductMap);
+    assert.deepEqual(Object.keys(map), ["steam"], "catalog launch requires the Steam-only map");
+    const count = Object.keys(map.steam).length;
+    assert.ok(count > 0 && count <= 12, "invalid Steam product count");
+    Object.assign(config.vars, CATALOG_CUTOVER_VARS, { DEALS_PRODUCT_MAP: catalogProductMap });
+  }
   return {
     ...config,
     main: profile === "kit" ? "modules/_worker.js" : "modules/worker.js",

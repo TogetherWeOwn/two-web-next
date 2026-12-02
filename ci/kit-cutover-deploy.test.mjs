@@ -517,6 +517,20 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
       }).map(([name, text]) => ({ name, text, type: "plain_text" })),
     },
   });
+  const catalogMap = '{"steam":{"1091500":1877}}';
+  const catalogVersion = version(kit, undoDigest, "true");
+  const bindings = catalogVersion.resources.bindings;
+  for (const name of ["KIT_ROUTE_SEO", "DEALS_HUB_ENABLED", "IGDB_GAMES_ENABLED"]) {
+    bindings.push({ name, type: "plain_text", text: "true" });
+  }
+  bindings.push({ name: "DEALS_PRODUCT_MAP", type: "plain_text", text: catalogMap });
+  for (const name of ["TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET"]) {
+    bindings.push({ name, type: "secret_text" });
+  }
+  const catalog = { id: kit, commit: sourceSha, digest: undoDigest, auth: true, catalogMap };
+  verifyAuthVersion(catalogVersion, catalog);
+  bindings.pop();
+  assert.throws(() => verifyAuthVersion(catalogVersion, catalog), /missing catalog secret/);
   verifyCutoverUndo(version(kit, undoDigest, "true"), pin, sourceSha);
   assert.throws(() => verifyCutoverUndo(version(kit, undoDigest, "false"), pin, sourceSha));
   assert.throws(() => verifyCutoverUndo(version(kit, digest, "true"), pin, sourceSha));
@@ -570,30 +584,34 @@ test("Auth refresh checks both current privacy policy representations", async ()
   await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(9, 9, 302)), /did not return 200/);
 });
 
-test("protected workflow sends Auth refresh through Auth smoke, watch and forward ancestry", () => {
+test("protected workflow sends Auth refresh and catalog through Auth smoke, watch and forward ancestry", () => {
   const workflow = parse(
     readFileSync(new URL("../.github/workflows/deploy-production.yml", import.meta.url), "utf8"),
   );
   const { jobs } = workflow;
   assert.ok(workflow.on.workflow_dispatch.inputs.cutover_mode.options.includes("auth-refresh"));
+  assert.ok(workflow.on.workflow_dispatch.inputs.cutover_mode.options.includes("catalog"));
   const deploy = jobs["deploy-production"];
   const watch = jobs["post-deploy-watch"].steps.find((step) => step.env?.WATCH_REQUIRE_ZERO_ERRORS);
   const ancestry = jobs.preflight.steps.find(
     (step) => step.env?.LIVE_SHA === "${{ steps.rollback-target.outputs.commit }}",
   );
-  assert.match(deploy.env.KIT_AUTH_ON, /\["auth","auth-refresh"\]/);
+  assert.match(deploy.env.KIT_AUTH_ON, /\["auth","auth-refresh","catalog"\]/);
   assert.equal(
     deploy.steps.find(({ name }) => name === "Install the locked Kit Wrangler upload tool").if,
     "env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true'",
   );
-  assert.match(watch.env.WATCH_REQUIRE_ZERO_ERRORS, /\["auth","auth-refresh"\]/);
+  assert.match(watch.env.WATCH_REQUIRE_ZERO_ERRORS, /\["auth","auth-refresh","catalog"\]/);
   assert.equal(
     ancestry.env.INPUT_SHA,
-    "${{ steps.cutover.outputs.mode != 'auth-refresh' && inputs.sha || '' }}",
+    "${{ !contains(fromJSON('[\"auth-refresh\",\"catalog\"]'), steps.cutover.outputs.mode) && inputs.sha || '' }}",
   );
   for (const id of ["gradual", "verify"]) {
     const { env } = deploy.steps.find((step) => step.id === id);
-    assert.match(env.SMOKE_EXPECT_CUTOVER_RENDERER, /env\.KIT_AUTH_ON == 'true' && 'auth'/);
+    assert.match(
+      env.SMOKE_EXPECT_CUTOVER_RENDERER,
+      /env\.CUTOVER_MODE == 'catalog' && 'catalog' \|\| env\.KIT_AUTH_ON == 'true' && 'auth'/,
+    );
   }
 });
 

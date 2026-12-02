@@ -1145,6 +1145,14 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1033: timestamps.slice(0, 34),
     1037: timestamps.slice(0, 38),
   });
+  const catalog = ledgerPrefixes(ledgerJournal, "catalog");
+  assert.deepEqual(catalog, { 1045: timestamps });
+  const ready = { db: "ok", pending_migrations: 0, migration_ledger: timestamps };
+  assert.equal(verifyReady(200, ready, catalog), "1045");
+  assert.throws(
+    () => verifyReady(200, { ...ready, migration_ledger: timestamps.slice(0, -1) }, catalog),
+    /1045/,
+  );
   for (const [mode, lastTag] of [
     ["reissue", "1038_announcement-send-claims"],
     ["auth-refresh", "1039_profile-leaderboard-sync"],
@@ -1783,6 +1791,21 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   assert.throws(() => verifyStagingProof(auth, adminPin));
   assert.throws(() => verifyStagingProof({ ...auth, authChecks: [] }, authPin));
   assert.throws(() => verifyStagingProof({ ...auth, checks: admin.checks }, authPin));
+
+  const catalog = {
+    ...auth,
+    auth: auth.admin,
+    bindingCheck: "isolated-and-catalog",
+    configs: { ...auth.configs, auth: auth.configs.admin },
+    checks: auth.checks.map((row) => ({
+      ...row,
+      state: "1045",
+      step: row.step === "admin" ? "auth" : row.step,
+    })),
+  };
+  const catalogPin = { ...identity, mode: "catalog" };
+  verifyStagingProof(catalog, catalogPin);
+  assert.throws(() => verifyStagingProof(auth, catalogPin));
 });
 
 test("Ember cutover configuration opts in only the Ember documents", () => {

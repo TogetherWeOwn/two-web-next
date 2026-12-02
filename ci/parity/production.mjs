@@ -285,7 +285,7 @@ export function assertFixtureAdmission(recording, target) {
 
 // Feed the installed Worker synthetic projection rows in the disposable
 // parity clone. The separate web-readiness rehearsal owns schema and ACL proof.
-async function checkCutoverReadiness(sql, readUp) {
+async function checkCutoverReadiness(sql, readUp, catalog) {
   const { entries } = JSON.parse(readFileSync(join(repo, "drizzle/meta/_journal.json"), "utf8"));
   const end = (prefix) => {
     const index = entries.findIndex(({ tag }) => tag.startsWith(`${prefix}_`));
@@ -293,11 +293,16 @@ async function checkCutoverReadiness(sql, readUp) {
     return index;
   };
   const through = (prefix) => entries.slice(0, end(prefix) + 1).map(({ when }) => String(when));
+  const first = catalog ? "1045" : "1033";
+  const last = catalog ? "1045" : "1037";
+  const transition = catalog
+    ? ["short-1037", through("1037"), 503, end(last) - end("1037")]
+    : ["transition-1037", through("1037"), 200, 0];
   const cases = [
-    ["prefix-1033", through("1033"), 200, 0],
-    ["transition-1037", through("1037"), 200, 0],
-    ["missing-1034", through("1037").filter((_, i) => i !== end("1034")), 503, 1],
-    ["malformed", [...through("1033"), "invalid"], 503, null],
+    [`prefix-${first}`, through(first), 200, 0],
+    transition,
+    ["missing-1034", through(last).filter((_, i) => i !== end("1034")), 503, 1],
+    ["malformed", [...through(first), "invalid"], 503, null],
   ];
   await sql`CREATE SCHEMA web_readiness`;
   try {
@@ -344,6 +349,7 @@ async function main() {
     readWranglerConfig(kitText),
   );
   const context = rehearsalContext(head);
+  const catalog = process.env.CUTOVER_PROFILE === "catalog";
   const installed = await prepareInstalledKitWorker(repo, { productionCutover: true });
   const files = await outputIdentity(installed);
   const candidate = kit(installed.worker, installed.assets);
@@ -377,7 +383,7 @@ async function main() {
         beforeRecording:
           name === "kit"
             ? async (sql, readUp) => {
-                cutoverReadiness = await checkCutoverReadiness(sql, readUp);
+                cutoverReadiness = await checkCutoverReadiness(sql, readUp, catalog);
               }
             : undefined,
       });
@@ -439,8 +445,15 @@ async function main() {
     });
     await save("upload-rehearsal.json", rehearsal);
     if (process.env.CUTOVER_PACKET_DIR) {
-      verifyUploadRehearsal(rehearsal, comparison, identity, context, kitBytes);
-      await packageCutover(process.env.CUTOVER_PACKET_DIR, repo, installed, identity, context);
+      verifyUploadRehearsal(rehearsal, comparison, identity, context, kitBytes, { catalog });
+      await packageCutover(
+        process.env.CUTOVER_PACKET_DIR,
+        repo,
+        installed,
+        identity,
+        context,
+        catalog,
+      );
     }
     // The hosted verifier fails on a refusal after XFS cleanup.
     if (rehearsal.outcome === "matched") console.log("Dry-run module bytes match parity inputs");
