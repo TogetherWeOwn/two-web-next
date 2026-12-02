@@ -14,6 +14,17 @@ const MAX_TOKEN_BYTES = 16 * 1024;
 const MAX_JSON_DEPTH = 8;
 const MAX_JSON_CONTAINERS = 8 + IGDB_BATCH_SIZE * 204;
 
+// Bisection after an oversized catalog response: one bad record costs about
+// 2*log2(batch) extra requests, paced under IGDB's four requests per second.
+const MAX_CATALOG_REQUESTS = 12;
+const SPLIT_PAUSE_MS = 250;
+
+class ResponseTooLarge extends Error {
+  constructor() {
+    super("IGDB response exceeded the size limit");
+  }
+}
+
 // An unread error body would otherwise stay open until the fetch deadline.
 function discard(response: Response) {
   void response.body?.cancel().catch(() => {});
@@ -110,12 +121,11 @@ export function createIgdbClient(
           break;
         }
         size += chunk.value.byteLength;
-        if (size > maxBytes) throw new Error("IGDB response exceeded the size limit");
+        if (size > maxBytes) throw new ResponseTooLarge();
         text += decoder.decode(chunk.value, { stream: true });
       }
     } catch (error) {
-      if (error instanceof Error && error.message === "IGDB response exceeded the size limit")
-        throw error;
+      if (error instanceof ResponseTooLarge) throw error;
       throw new Error("IGDB returned invalid JSON");
     } finally {
       // Stop the transfer on every early exit, including invalid UTF-8.
@@ -158,10 +168,40 @@ export function createIgdbClient(
       };
     }
 
+    return await settle(ids, token.value, { left: MAX_CATALOG_REQUESTS });
+  };
+
+  // Split an oversized response so healthy IDs still settle. An ID whose own
+  // response is oversized, or left over when the budget runs out, is reported
+  // missing and the queue retries it the next day.
+  async function settle(
+    ids: readonly number[],
+    bearer: string,
+    budget: { left: number },
+  ): Promise<IgdbBatch> {
+    budget.left -= 1;
+    try {
+      return await catalog(ids, bearer);
+    } catch (error) {
+      if (!(error instanceof ResponseTooLarge)) throw error;
+      if (ids.length === 1 || budget.left < 2) return { games: [] };
+      const games: IgdbGame[] = [];
+      for (const half of [ids.slice(0, ids.length >> 1), ids.slice(ids.length >> 1)]) {
+        if (budget.left < 1) break;
+        await new Promise((resolve) => setTimeout(resolve, SPLIT_PAUSE_MS));
+        const batch = await settle(half, bearer, budget);
+        if ("retryAfter" in batch) return batch;
+        games.push(...batch.games);
+      }
+      return { games };
+    }
+  }
+
+  async function catalog(ids: readonly number[], bearer: string): Promise<IgdbBatch> {
     const response = await post(
       "https://api.igdb.com/v4/multiquery",
       `query games "catalog" { fields name,summary,cover.image_id,platforms.name,genres.name,first_release_date; where id = (${ids.join(",")}); limit ${ids.length}; };`,
-      { "Client-ID": clientId, Authorization: `Bearer ${token.value}`, Accept: "application/json" },
+      { "Client-ID": clientId, Authorization: `Bearer ${bearer}`, Accept: "application/json" },
     );
     if (!response.ok) discard(response);
     if (response.status === 429) return { retryAfter: response.headers.get("retry-after") };
@@ -193,5 +233,5 @@ export function createIgdbClient(
       });
     }
     return { games };
-  };
+  }
 }

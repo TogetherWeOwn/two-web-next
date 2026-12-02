@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createIgdbClient, IGDB_BATCH_SIZE } from "../src/games/igdb";
-import { cachedGame, upstreamResponse } from "./fixtures/igdb";
+import { cachedGame, upstreamGame, upstreamResponse } from "./fixtures/igdb";
 
 describe("IGDB multiquery", () => {
   it("posts a full batch of IDs, retains healthy metadata and honors both endpoints’ 429s", async () => {
@@ -91,11 +91,41 @@ describe("IGDB multiquery", () => {
       .mockResolvedValueOnce(streamed("failed", "{}", 503));
     const games = createIgdbClient("client", "fixture", fetcher);
     await expect(games([1])).rejects.toThrow("IGDB response exceeded the size limit");
-    await expect(games([1])).rejects.toThrow("IGDB response exceeded the size limit");
+    // A lone oversized record is reported missing, so the queue retries it later.
+    await expect(games([1])).resolves.toEqual({ games: [] });
     await expect(games([1])).rejects.toThrow("IGDB returned invalid JSON");
     await expect(games([1])).rejects.toThrow("IGDB returned invalid JSON");
     await expect(games([1])).resolves.toEqual({ retryAfter: null });
     await expect(games([1])).rejects.toThrow("IGDB multiquery failed (503)");
     expect(cancelled).toEqual(["token", "catalog", "utf8", "limited", "failed"]);
+  });
+
+  it("splits an oversized batch so healthy IDs still settle", async () => {
+    const oversized = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.enqueue(new Uint8Array(1024 * 1024).fill(0x20));
+          },
+        }),
+      );
+    const catalog = (id: number) =>
+      Response.json([{ name: "catalog", result: [{ ...upstreamGame, id }] }]);
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ access_token: "fixture", expires_in: 1_000 }))
+      .mockResolvedValueOnce(oversized())
+      .mockResolvedValueOnce(catalog(1))
+      .mockResolvedValueOnce(oversized())
+      .mockResolvedValueOnce(catalog(3))
+      .mockResolvedValueOnce(oversized());
+    const games = createIgdbClient("client", "fixture", fetcher);
+    await expect(games([1, 2, 3, 4])).resolves.toEqual({
+      games: [cachedGame, { ...cachedGame, igdb_id: 3 }],
+    });
+    const queried = fetcher.mock.calls
+      .slice(1)
+      .map(([, options]) => String(options?.body).match(/where id = \(([\d,]+)\)/)?.[1]);
+    expect(queried).toEqual(["1,2,3,4", "1,2", "3,4", "3", "4"]);
   });
 });
