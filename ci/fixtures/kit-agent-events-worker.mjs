@@ -64,6 +64,7 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
       assert.match(response.headers.get("content-type"), /^application\/json(?:;|$)/);
       assert.equal(response.headers.get("cache-control"), cache);
       const body = await response.json();
+      if (status >= 400) assert.equal(body.request_reference ?? body.request_id, requestId);
       if (status === 429) {
         assert.ok(Number.isInteger(body.retry_after) && body.retry_after > 0);
         assert.equal(response.headers.get("retry-after"), String(body.retry_after));
@@ -163,7 +164,11 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
       });
       assert.deepEqual(
         await json(flag, 400, { db, ...authorized, body: brokenUpload }, "no-store, private"),
-        { error: "bad_request", message: "Check your request and try again." },
+        {
+          error: "bad_request",
+          message: "Check your request and try again.",
+          request_id: requestId,
+        },
       );
       assert.equal(db.hits.length, 0, "upload refusals run before admission");
       assert.equal(db.audits.length, 0, "upload refusals never enter the audit path");

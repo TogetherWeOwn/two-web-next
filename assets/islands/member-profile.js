@@ -158,12 +158,17 @@
       event.returnValue = "";
     });
 
-  function expiredNotice() {
+  function referenceSuffix(response) {
+    var id = response.headers?.get?.("x-request-id") ?? response.headers?.get?.("cf-ray");
+    return id ? " Reference: " + id : "";
+  }
+
+  function expiredNotice(reference = "") {
     sessionExpired = true;
     notice(
       "profile-session-expired",
       "alert",
-      "Your session expired. Your changes are still here.",
+      "Your session expired. Your changes are still here." + reference,
       true,
     );
     var recoveryNotice = root.querySelector('[data-testid="profile-session-expired"]');
@@ -541,15 +546,15 @@
     return editing || document.activeElement !== saveFocus;
   }
 
-  function saveFailed(noFocus) {
-    notice("profile-save-failed", "alert", SAVE_FAILED_COPY, false, noFocus);
+  function saveFailed(noFocus, reference = "") {
+    notice("profile-save-failed", "alert", SAVE_FAILED_COPY + reference, false, noFocus);
   }
 
   // A throttled save keeps the draft and names the bounded wait; nothing is
   // resent, and the member retries with the ordinary Save. Decided at settle
   // time with the generation guard, like the 422 payload, so a body that
   // arrives after Cancel stays inert.
-  function saveThrottled(res, request) {
+  function saveThrottled(res, request, reference) {
     var headerSeconds;
     try {
       headerSeconds =
@@ -561,7 +566,13 @@
     }
     var show = function (seconds) {
       if (request !== generation) return;
-      notice("profile-save-throttled", "alert", throttledCopy(seconds), false, hasMovedOn());
+      notice(
+        "profile-save-throttled",
+        "alert",
+        throttledCopy(seconds) + reference,
+        false,
+        hasMovedOn(),
+      );
     };
     if (headerSeconds !== undefined) {
       show(headerSeconds);
@@ -593,22 +604,28 @@
   // A settled 503 is either definitely failed (safe to retry) or a cancelled
   // write that may still have committed: only the profile_save_uncertain code
   // owns the uncertain notice, everything else keeps the failed-safe alert.
-  function settledUnavailable(res, request, body) {
+  function settledUnavailable(res, request, body, reference) {
     var settle = function (j) {
       if (request !== generation) return;
       if (j && typeof j === "object" && !Array.isArray(j) && j.error === "profile_save_uncertain") {
-        notice("profile-uncertain", "status", SAVE_UNCERTAIN_COPY, false, hasMovedOn());
+        notice("profile-uncertain", "status", SAVE_UNCERTAIN_COPY + reference, false, hasMovedOn());
       } else if (j && j.error === "leaderboard_sync_pending" && typeof j.message === "string") {
         var movedOn = hasMovedOn();
         var unchanged = accepted(body, true);
-        notice("profile-uncertain", "status", boundError(j.message), false, movedOn || !unchanged);
+        notice(
+          "profile-uncertain",
+          "status",
+          boundError(j.message) + reference,
+          false,
+          movedOn || !unchanged,
+        );
       } else {
-        saveFailed(hasMovedOn());
+        saveFailed(hasMovedOn(), reference);
       }
     };
     var unproven = function () {
       if (request !== generation) return;
-      saveFailed(hasMovedOn());
+      saveFailed(hasMovedOn(), reference);
     };
     try {
       var outcome = res.json();
@@ -652,7 +669,7 @@
     );
   }
 
-  function errorList(errors, noFocus) {
+  function errorList(errors, noFocus, reference = "") {
     clearFieldErrors();
     var old = root.querySelector('[data-testid="profile-error"]');
     if (old) old.remove();
@@ -690,6 +707,11 @@
       ul.appendChild(li);
     });
     alert.appendChild(ul);
+    if (reference) {
+      var note = document.createElement("p");
+      note.textContent = reference.trimStart();
+      alert.appendChild(note);
+    }
     form.parentNode.insertBefore(alert, form);
     if (!noFocus) alert.focus();
   }
@@ -857,17 +879,18 @@
     fetch("/members/" + encodeURIComponent(id), init)
       .then(function (res) {
         if (request !== generation) return;
+        var reference = referenceSuffix(res);
         if (res.status === 422) {
           // The owned deadline still covers the response body: keep the
           // timer until the validation payload completes. A body that
           // arrives after expiry is dropped by the generation guard.
           var invalid = function (j) {
             if (request !== generation) return;
-            errorList(validationMessages(j), hasMovedOn());
+            errorList(validationMessages(j), hasMovedOn(), reference);
           };
           var rejected = function () {
             if (request !== generation) return;
-            errorList([], hasMovedOn());
+            errorList([], hasMovedOn(), reference);
           };
           try {
             var problems = res.json();
@@ -890,12 +913,12 @@
               var unchanged = accepted(body);
               notice("profile-saved", "status", "Profile saved.", false, movedOn || !unchanged);
             } else {
-              saveFailed(hasMovedOn());
+              saveFailed(hasMovedOn(), reference);
             }
           };
           var unproven = function () {
             if (request !== generation) return;
-            saveFailed(hasMovedOn());
+            saveFailed(hasMovedOn(), reference);
           };
           try {
             var ack = res.json();
@@ -912,11 +935,11 @@
           res.type === "opaqueredirect" ||
           res.status === 302
         ) {
-          return expiredNotice();
+          return expiredNotice(reference);
         }
-        if (res.status === 429) return saveThrottled(res, request);
-        if (res.status === 503) return settledUnavailable(res, request, body);
-        saveFailed(hasMovedOn());
+        if (res.status === 429) return saveThrottled(res, request, reference);
+        if (res.status === 503) return settledUnavailable(res, request, body, reference);
+        saveFailed(hasMovedOn(), reference);
       })
       .catch(function (err) {
         // The owned abort ends the request's timeout ownership: the uncertain

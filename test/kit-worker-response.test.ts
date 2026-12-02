@@ -19,7 +19,7 @@ describe("protectKitWorkerResponse", () => {
     expect(await protectKitWorkerResponse(get(), complete, env)).toBe(complete);
   });
 
-  it("adds headers, keeps the stream and both cookies, and mints a safe request id", async () => {
+  it("keeps both cookies and matches the JSON reference to the header", async () => {
     const bare = new Response("{}", {
       status: 500,
       headers: { "content-type": "application/json" },
@@ -32,15 +32,15 @@ describe("protectKitWorkerResponse", () => {
     expect(out.headers.get("cache-control")).toBe("private, no-store");
     expect(out.headers.get("x-two-renderer")).toBe("kit");
     expect(out.headers.get("x-request-id")).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
-    expect(await out.text()).toBe("{}");
+    expect(await out.json()).toEqual({ request_id: out.headers.get("x-request-id") });
   });
 
-  it("keeps a safe upstream request id and never echoes a hostile one", async () => {
+  it("prefers the edge reference for errors and never echoes a hostile one", async () => {
     const safe = "0123456789abcdef-SJC";
     const bare = new Response("", { status: 500, headers: { "x-request-id": safe } });
-    expect((await protectKitWorkerResponse(get(), bare, env)).headers.get("x-request-id")).toBe(
-      safe,
-    );
+    const request = get("/about", { "cf-ray": "fedcba9876543210-IAD" });
+    const outWithRay = await protectKitWorkerResponse(request, bare, env);
+    expect(outWithRay.headers.get("x-request-id")).toBe("fedcba9876543210-IAD");
     const hostile = new Response("", { status: 500, headers: { "x-request-id": "bad id" } });
     const out = await protectKitWorkerResponse(get("/about", { "cf-ray": safe }), hostile, env);
     expect(out.headers.get("x-request-id")).toBe(safe);

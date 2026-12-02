@@ -238,7 +238,11 @@ async function checkMcpAdmission(send, owner, appUrl) {
     assert.deepEqual(await response.json(), {
       jsonrpc: "2.0",
       id: null,
-      error: { code: -32000, message: "Invalid Origin: foreign.example.test" },
+      error: {
+        code: -32000,
+        message: "Invalid Origin: foreign.example.test",
+        data: { request_id: response.headers.get("x-request-id") },
+      },
     });
   }
 

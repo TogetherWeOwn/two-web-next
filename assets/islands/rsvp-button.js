@@ -89,6 +89,11 @@
     sessionExpired: "rsvp-session-expired",
   };
 
+  function referenceSuffix(response) {
+    var id = response.headers?.get?.("x-request-id") ?? response.headers?.get?.("cf-ray");
+    return id ? " Reference: " + id : "";
+  }
+
   function throttleWaitCopy(retryAfterSeconds) {
     if (retryAfterSeconds === null || retryAfterSeconds === undefined) {
       return "Slow down — try again in a moment. Nothing changed, just wait a bit.";
@@ -759,6 +764,7 @@
       .then(
         function (res) {
           if (controller && inflight !== controller) return;
+          var reference = referenceSuffix(res);
           if (res.ok) {
             if (isWithdraw) {
               if (res.status !== 204) return unknownOutcome(button);
@@ -830,7 +836,7 @@
               notice(
                 TESTID.sessionExpired,
                 "alert",
-                COPY.sessionExpired,
+                COPY.sessionExpired + reference,
                 true,
                 focusOwned,
                 safeRecoveryUrl(data && data.recovery),
@@ -856,7 +862,7 @@
             notice(
               TESTID.rateLimited,
               "status",
-              throttleWaitCopy(retryAfterSeconds(res)),
+              throttleWaitCopy(retryAfterSeconds(res)) + reference,
               false,
               false,
             );
@@ -885,7 +891,7 @@
                       notice(
                         TESTID.failed,
                         "alert",
-                        COPY.failedTitle + " " + COPY.failedAction,
+                        COPY.failedTitle + " " + COPY.failedAction + reference,
                         false,
                         false,
                       );
@@ -931,7 +937,9 @@
                   old.setAttribute("tabindex", "-1");
                 }
                 old.textContent =
-                  COPY.full + (Number.isFinite(capNum) ? " " + fullCapCopy(capNum) : "");
+                  COPY.full +
+                  (Number.isFinite(capNum) ? " " + fullCapCopy(capNum) : "") +
+                  reference;
               }
               root.setAttribute("data-full", "true");
               var claim = root.querySelector('[data-testid="' + TESTID.waitlistClaim + '"]');
@@ -982,7 +990,13 @@
           setBusy(false, button);
           // Failure keeps the control enabled; the alert announces without
           // taking focus, and focus returns to the control it started on.
-          notice(TESTID.failed, "alert", COPY.failedTitle + " " + COPY.failedAction, false, false);
+          notice(
+            TESTID.failed,
+            "alert",
+            COPY.failedTitle + " " + COPY.failedAction + reference,
+            false,
+            false,
+          );
           restoreFocus(button);
         },
         function () {

@@ -248,6 +248,7 @@ export async function assertKitQueueRedispatchServing({ worker, scratch, databas
       const kept = await visit(owner, pathFor(missingSource.id), 409);
       assert.deepEqual(kept.body, {
         error: "redispatch_refused",
+        request_id: kept.response.headers.get("x-request-id"),
         failure: {
           id: Number(missingSource.id),
           kind: "sync-event",

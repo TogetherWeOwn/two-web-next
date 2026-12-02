@@ -3,8 +3,15 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { signedCookieHeader } from "../../src/http/signed-cookie.ts";
 import { SESSION_COOKIE } from "../../src/session-cookie.ts";
 import postgres from "postgres";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../rendered-page.mjs";
 
 const query = "?q=fixture-eligibility-canary&filter=guides&page=2";
+const fixtureRay = "0123456789abcdef-IAD";
 const parityHeaders = [
   "cache-control",
   "content-type",
@@ -26,16 +33,28 @@ async function read(worker, path, method = "GET", cookie, accept = "application/
   const response = await fetch(worker.origin + path, {
     method,
     redirect: "manual",
-    headers: { origin: worker.origin, accept, ...(cookie ? { cookie } : {}) },
+    headers: { origin: worker.origin, accept, "cf-ray": fixtureRay, ...(cookie ? { cookie } : {}) },
     signal: AbortSignal.timeout(20_000),
   });
-  assert.ok(response.headers.get("x-request-id"), "request correlation survives");
+  assert.equal(response.headers.get("x-request-id"), fixtureRay, "request correlation survives");
+  const body = await response.text();
+  if (
+    method !== "HEAD" &&
+    response.status >= 400 &&
+    response.headers.get("content-type")?.startsWith("text/html")
+  ) {
+    const codes = [...renderedElements(parseRenderedPage(body), { tag: "code" })];
+    const references = codes.filter(
+      (code) => renderedAttribute(code, "data-testid") === "error-support-reference",
+    );
+    assert.deepEqual(references.map(renderedText), [fixtureRay]);
+  }
   return {
     status: response.status,
     renderer: response.headers.get("x-two-renderer"),
     cookies: response.headers.getSetCookie(),
     headers: Object.fromEntries(parityHeaders.map((name) => [name, response.headers.get(name)])),
-    body: await response.text(),
+    body,
   };
 }
 

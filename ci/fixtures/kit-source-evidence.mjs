@@ -191,9 +191,7 @@ export async function assertKitSourceEvidence({ worker, honoWorker, scratch, dat
           },
           label,
         );
-      else if (error === "cross_origin")
-        assert.deepEqual(JSON.parse(text), { error, request_id: requestId }, label);
-      else if (error) assert.equal(text, JSON.stringify({ error }), label);
+      else if (error) assert.deepEqual(JSON.parse(text), { error, request_id: requestId }, label);
       else {
         const { statementSetHash, observedAt, selects, ...evidence } = JSON.parse(text);
         assert.match(statementSetHash, /^sha256:[a-f0-9]{64}$/, label);

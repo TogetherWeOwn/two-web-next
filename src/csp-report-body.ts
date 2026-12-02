@@ -15,7 +15,7 @@ export type CappedBody = { text: string; truncated: boolean; bytes: number };
  * Incomplete bodies are discarded, even if their prefix is valid JSON.
  */
 export async function readCappedBody(
-  req: Request,
+  req: Request | Response,
   cap: number = MAX_CSP_REPORT_BYTES,
 ): Promise<CappedBody> {
   const declared = req.headers.get("content-length");

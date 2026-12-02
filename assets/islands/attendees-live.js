@@ -28,6 +28,7 @@
   // members-only) never match: those viewers hold no RSVP control, so no
   // broadcast ever swaps them, and the island never invents them.
   var STALE_TESTID = "event-attendees-stale";
+  var staleSelector = '[data-testid="' + STALE_TESTID + '"]';
   var RETRY_TESTID = "event-attendees-retry";
   var UPDATED = "going-count-updated";
   // Owned read deadline: fetch headers plus the HTML body, at most ~5s
@@ -124,7 +125,7 @@
   function clearStale() {
     var stale = null;
     try {
-      stale = document.querySelector('[data-testid="' + STALE_TESTID + '"]');
+      stale = document.querySelector(staleSelector);
     } catch (_staleLookupIgnored) {
       // Fall through with stale null: no signal to clear, the refresh still
       // completes and the next failure re-renders the signal.
@@ -147,9 +148,9 @@
     }
   }
 
-  function showStale(key) {
+  function showStale(key, reference) {
     try {
-      if (document.querySelector('[data-testid="' + STALE_TESTID + '"]')) return;
+      if (document.querySelector(staleSelector)) return;
     } catch (_guardLookupIgnored) {
       // Fall through and render: a duplicate signal is harmless, a missing
       // one would be the silent contradiction this island must not leave.
@@ -165,7 +166,8 @@
     // Direct text carries the stale copy so behavior-level readers match it
     // without depending on the retry control's label; the testid marker is
     // the second signal.
-    note.textContent = "Attendees could not refresh. ";
+    note.textContent =
+      "Attendees could not refresh. " + (reference ? "Reference: " + reference + " " : "");
     var retry = null;
     try {
       retry = document.createElement("button");
@@ -348,7 +350,7 @@
     if (fresh && !old) {
       var staleForFocus = null;
       try {
-        staleForFocus = document.querySelector('[data-testid="' + STALE_TESTID + '"]');
+        staleForFocus = document.querySelector(staleSelector);
       } catch (_staleFocusLookupIgnored) {
         staleForFocus = null;
       }
@@ -404,18 +406,11 @@
     }
   }
 
-  function onFailure(state) {
+  function onFailure(state, reference) {
     if (current !== state) return;
     clearStateTimeout(state);
-    if (state.seq < MAX_ATTEMPTS) {
+    if (state.seq < MAX_ATTEMPTS && canTimeout) {
       state.seq += 1;
-      if (!canTimeout) {
-        // Without timers there is no deferred retry: surface the signal now
-        // rather than leaving a silent contradiction.
-        current = null;
-        showStale(state.key);
-        return;
-      }
       state.retry = setTimeout(function () {
         if (current !== state) return;
         state.retry = null;
@@ -423,14 +418,14 @@
       }, RETRY_DELAY_MS);
     } else {
       current = null;
-      showStale(state.key);
+      showStale(state.key, reference);
     }
   }
 
   function attempt(state) {
     // Per-attempt ownership: capture the sequence number this read belongs
-    // to. onFailure increments state.seq exactly once for the winning
-    // settlement, so every late header/body/rejection from an older attempt
+    // to. onFailure increments state.seq before retrying or clears current
+    // on the final failure, so every late header/body/rejection from an older attempt
     // sees a mismatch and returns before touching roster state, timers,
     // retries or stale feedback. No new state fields: the existing counter
     // doubles as the generation.
@@ -489,7 +484,7 @@
         // body is read (below) or fails (onFailure), so a stalled body still
         // retries instead of hanging silently.
         if (!res || !res.ok) {
-          onFailure(state);
+          onFailure(state, res?.headers?.get?.("x-request-id"));
           return;
         }
         var text = null;

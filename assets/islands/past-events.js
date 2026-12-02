@@ -185,6 +185,7 @@
       document.removeEventListener("focusin", trackFocus);
     };
     root.setAttribute("aria-busy", "true");
+    var response;
     feedback.textContent = "Loading past events…";
     // The owned deadline covers the whole read: headers plus body. On expiry
     // the read no longer owns content, history or metadata — late completions
@@ -195,7 +196,7 @@
       }, READ_DEADLINE_MS);
     }
     try {
-      var response = await fetch(url.pathname + url.search, {
+      response = await fetch(url.pathname + url.search, {
         method: "GET",
         headers: { accept: "text/html", "x-two-island": "past-events" },
         signal: controller.signal,
@@ -279,7 +280,9 @@
       if (ownsFocus || focusInsideSwap) heading.focus();
     } catch (error) {
       if (active !== controller || error.name === "AbortError") return;
-      feedback.textContent = root.dataset.loadError;
+      var headers = response?.headers;
+      var id = headers?.get?.("x-request-id") ?? headers?.get?.("cf-ray");
+      feedback.textContent = root.dataset.loadError + (id ? " Reference: " + id : "");
       // A click may have aborted a Back/forward read after the address changed.
       if (!push || pageAddress(new URL(window.location.href)) !== renderedAddress)
         window.location.assign(window.location.href);

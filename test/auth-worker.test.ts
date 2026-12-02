@@ -426,8 +426,9 @@ describe("W15 auth/join in Miniflare", () => {
   });
 
   it("uses POST-only QA fixtures and byte-identical failure responses in the runtime", async () => {
+    const denialHeaders = { origin: STAGING_APP_URL, "cf-ray": "0123456789abcdef-IAD" };
     const headers = {
-      origin: STAGING_APP_URL,
+      ...denialHeaders,
       [QA_HEADER]: "test-only-qa-token-with-32-plus-chars",
     };
     const get = await request("/auth/qa/qa-member", { headers });
@@ -435,7 +436,7 @@ describe("W15 auth/join in Miniflare", () => {
     expect(get.headers.getSetCookie()).toHaveLength(0);
     const bad = await request("/auth/qa/qa-member", {
       method: "POST",
-      headers: { origin: STAGING_APP_URL },
+      headers: denialHeaders,
     });
     const unknown = await request("/auth/qa/unknown", { method: "POST", headers });
     expect(bad.status).toBe(404);

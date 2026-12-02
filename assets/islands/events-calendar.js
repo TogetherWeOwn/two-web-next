@@ -354,6 +354,7 @@
     // The owned deadline covers the whole read: headers plus body. On expiry
     // this request no longer owns the zones: release active first so its late
     // abort/completion stays silent, then restore the last good view.
+    var response;
     var deadlineTimer = null;
     // 429 backoff belongs to this read only: a missing or hostile
     // Retry-After leaves the explicit retry immediate.
@@ -361,7 +362,8 @@
     // HTTP, transport, fragment and deadline failures share the same retained
     // page/revision boundary. Back/forward still reconciles through SSR.
     function failRead(cooldownMs) {
-      feedback.textContent = root.dataset.loadError;
+      var id = response?.headers?.get?.("x-request-id");
+      feedback.textContent = root.dataset.loadError + (id ? " Reference: " + id : "");
       setLoading(false);
       if (!push || renderedAddress !== pageAddress(new URL(window.location.href))) {
         window.location.assign(window.location.href);
@@ -390,18 +392,14 @@
       }, READ_DEADLINE_MS);
     }
     try {
-      var response = await fetch(url.pathname + url.search, {
+      response = await fetch(url.pathname + url.search, {
         method: "GET",
         headers: { accept: "text/html", "x-two-island": "events-calendar" },
         signal: controller.signal,
       });
       if (!response.ok) {
-        if (
-          response.status === 429 &&
-          response.headers &&
-          typeof response.headers.get === "function"
-        ) {
-          retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+        if (response.status === 429) {
+          retryAfterMs = parseRetryAfterMs(response.headers?.get?.("retry-after"));
         }
         throw new Error("Calendar unavailable");
       }

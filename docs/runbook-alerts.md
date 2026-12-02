@@ -389,6 +389,18 @@ nothing: both `tail()` and `scheduled()` return early with no outbound work.
 Production/cutover remains separately gated: staging probe success does not
 approve a production deploy, credential change or production test.
 
+## Find a failed web request
+
+Copy the displayed error reference. For JSON use `request_reference` when present,
+otherwise `request_id` or `X-Request-ID`. The session-status probe and cancelled-event document use the header.
+Search Workers Logs for the exact `request_id`. The `http.request` record includes
+the registered route, status, Worker version, build SHA and duration. Caught
+exceptions can also include the class and bundle stack locations.
+
+On staging, send an authorized `POST /__probe/alert` with `Accept: text/html`.
+Match `Reference:`, `X-Request-ID` and `CF-Ray`. From the matching `http.request` record, retain
+only the ID, status 500, `AlertProbeError`, Worker version, duration and a bundle stack location.
+
 ## Probe parity: request error + self-failing queued job
 
 `POST /__probe/alert` exists only when `qaEnabled(APP_URL, QA_AUTH_TOKEN)` is true:
@@ -413,7 +425,7 @@ unauthenticated same-origin POST and checks the branded 404, `no-store`,
 cookie absence and selected renderer. The drill still requires the staging
 QA gate even when Kit handles the request.
 
-An authorized call enqueues `{ kind: "alert-probe", probeId }` on the staging internal
+An authorized call enqueues `{ kind: "alert-probe", probeId, requestId }` on the staging internal
 queue, then throws `AlertProbeError` through the real 500 handler. **500 is the
 expected response, not proof of delivery.** An absent queue returns 503.
 A rejected queue send follows the ordinary error handler and produces no

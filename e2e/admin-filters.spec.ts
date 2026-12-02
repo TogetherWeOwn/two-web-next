@@ -247,16 +247,21 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     const guestPage = await guest.newPage();
     const gone = await guestPage.goto(`/e/${cancelledKey}`);
     expect(gone?.status()).toBe(410);
+    expect(gone?.headers()["x-request-id"]).toBeTruthy();
+    await expect(guestPage.getByTestId("error-support-reference")).toHaveCount(0);
     await expect(guestPage.getByTestId("event-cancelled")).toContainText("Cancelled");
 
     // The JSON show names the cancellation.
     const show = await context.request.get(`/events/${cancelledKey}`);
     expect(show.status()).toBe(410);
+    const requestId = show.headers()["x-request-id"];
+    expect(requestId).toBeTruthy();
     expect(await show.json()).toEqual({
       reason: "event_cancelled",
       message: "This event was cancelled.",
       event_key: cancelledKey,
       status: "cancelled",
+      request_id: requestId,
     });
 
     // RSVP writes against the cancelled event are refused: the PUT answers

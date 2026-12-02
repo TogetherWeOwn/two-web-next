@@ -1857,9 +1857,15 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
         owned: false,
         headers: operatorAuth,
       });
-      assert.deepEqual(JSON.parse(evidence.text), { error: "evidence_disabled" });
+      assert.deepEqual(JSON.parse(evidence.text), {
+        error: "evidence_disabled",
+        request_id: evidence.headers.get("x-request-id"),
+      });
       const preview = await visit(target, "/admin/queue/failed/1/preview", 404, { owned: false });
-      assert.deepEqual(JSON.parse(preview.text), { error: "preview_disabled" });
+      assert.deepEqual(JSON.parse(preview.text), {
+        error: "preview_disabled",
+        request_id: preview.headers.get("x-request-id"),
+      });
       for (const { headers } of [evidence, preview]) {
         assert.match(headers.get("content-type") ?? "", /^application\/json\b/);
         assert.equal(headers.get("location"), null);
@@ -1901,7 +1907,10 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     for (const method of ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
       const rejected = await visit(kit, operator, 405, { method, headers: operatorAuth });
       assert.equal(rejected.headers.get("allow"), "GET, HEAD");
-      assert.deepEqual(JSON.parse(rejected.text), { error: "method_not_allowed" });
+      assert.deepEqual(JSON.parse(rejected.text), {
+        error: "method_not_allowed",
+        request_id: rejected.headers.get("x-request-id"),
+      });
       assert.equal(rejected.headers.getSetCookie().length, 0);
     }
     await visit(kit, operator, 413, { method: "POST", body: "x".repeat(4097) });
@@ -2449,7 +2458,7 @@ export async function assertKitQueuePreviewServing({
         });
         assert.deepEqual(contract(candidate), contract(baseline), `${status} ${encoding} headers`);
         assert.equal(candidate.text, baseline.text);
-        if (error) assert.deepEqual(JSON.parse(candidate.text), { error });
+        if (error) assert.deepEqual(JSON.parse(candidate.text), { error, request_id: requestId });
         for (const result of [baseline, candidate]) {
           assert.equal(result.headers.getSetCookie().length, cookies === "none" ? 0 : 1);
           if (cookies === "renewed") assertRenewed(result);
