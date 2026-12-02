@@ -5,7 +5,11 @@ let {
   deal,
   showGame = false,
   linkGame = false,
-}: { deal: CatalogDeal; showGame?: boolean; linkGame?: boolean } = $props();
+}: {
+  deal: CatalogDeal;
+  showGame?: boolean;
+  linkGame?: boolean;
+} = $props();
 
 const checkedTime = new Intl.DateTimeFormat("en", {
   dateStyle: "medium",
@@ -31,7 +35,7 @@ const checkedTime = new Intl.DateTimeFormat("en", {
     <p>{deal.isHistoricalLow ? "At its recorded low" : `Recorded low: ${deal.historicalLow}`}</p>
   {/if}
   <div class="deal-actions">
-    <a href={deal.href} rel={deal.sponsored ? "sponsored noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
+    <a href={deal.sponsored ? `/deals?out=${deal.id}&source=${showGame ? "hub" : "game"}` : deal.href} rel={deal.sponsored ? "sponsored nofollow noreferrer noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
     <p>Price checked <time datetime={deal.observedAt}>{checkedTime.format(new Date(deal.observedAt))} UTC</time>. Verify the current price at the store.</p>
   </div>
 </article>

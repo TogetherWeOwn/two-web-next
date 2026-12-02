@@ -103,7 +103,10 @@ export function securityHeadersFor(
     ["Cross-Origin-Resource-Policy", "same-origin"],
     ["Cross-Origin-Opener-Policy", "same-origin"],
     ["Origin-Agent-Cluster", "?1"],
-    ["Referrer-Policy", referrerPolicyFor(request.path, request.search)],
+    [
+      "Referrer-Policy",
+      request.path === "/deals" ? "no-referrer" : referrerPolicyFor(request.path, request.search),
+    ],
     ["X-Content-Type-Options", SECURITY_HEADERS["X-Content-Type-Options"]!],
     ["X-DNS-Prefetch-Control", "off"],
     ["X-Download-Options", "noopen"],

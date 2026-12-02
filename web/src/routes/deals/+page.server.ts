@@ -1,4 +1,4 @@
-import { error } from "@sveltejs/kit";
+import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
 import {
   CATALOG_DIRECTORY_SIZE,
@@ -7,13 +7,20 @@ import {
   loadCatalogDeals,
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
+import { sponsoredDealLocation } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
 
 export const csr = false;
 
-export const load: PageServerLoad = async ({ url, setHeaders }) => {
+export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   if (env.DEALS_HUB_ENABLED !== "true") error(404, "Deals not found");
+  if (url.searchParams.has("out")) {
+    const location = await sponsoredDealLocation(request, env);
+    if (!location) error(404, "Offer not found");
+    setHeaders({ "X-Robots-Tag": "noindex, nofollow" });
+    redirect(302, location, { external: [new URL(location).origin] });
+  }
   const gamesEnabled = env.IGDB_GAMES_ENABLED === "true";
   if (url.searchParams.get("view") === "games") {
     const [pageParam = "1", repeat] = url.searchParams.getAll("page");

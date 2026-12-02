@@ -171,3 +171,13 @@ tests, see [request-log tests](../test/request-log.test.ts) and
 Never put webhook URLs, tokens, cookies, OAuth callback parameters, member IDs,
 raw traces, or raw Tail streams in an issue, PR, or shared incident note. Use
 only the redacted probe result and the deployed 40-hex source SHA as evidence.
+
+## Catalog affiliate clicks
+
+In Workers Observability for `two-web-next-production`, filter
+`event = catalog_affiliate_click`. Aggregate over seven days by `slug`, `store`,
+and `source`. The metric counts user-activated sponsored navigations.
+
+For hub click-through rate, divide the `source = hub` count by Cloudflare Web
+Analytics page views for `/deals` over the same UTC window. A zero-view window
+has no rate. Verify clicks with a synthetic offer outside production.
