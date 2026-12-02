@@ -954,6 +954,8 @@ test("Ember cutover smoke requires Kit documents, readiness and operation refusa
   let kitVoice = true;
   let admin = false;
   let auth = false;
+  const seoPaths = ["/robots.txt", "/sitemap_index.xml"];
+  let kitSeo = false;
   const authPath = "/auth/discord/redirect";
   const render = (path, response, requestHeaders) => {
     if (["/", "/events", "/events?view=calendar", "/join"].includes(path))
@@ -975,6 +977,7 @@ test("Ember cutover smoke requires Kit documents, readiness and operation refusa
     }
     if ((admin || missingAttribute) && path === "/admin")
       response.headers["x-two-renderer"] = "kit";
+    if (kitSeo && seoPaths.includes(path)) response.headers["x-two-renderer"] = "kit";
     if (path === authPath) {
       if (auth) response.headers["x-two-renderer"] = "kit";
       response.headers["cache-control"] = "private, no-store";
@@ -1055,6 +1058,12 @@ test("Ember cutover smoke requires Kit documents, readiness and operation refusa
   auth = true;
   assert.equal((await run(good.url, authOptions)).ok, true);
   assert.match((await run(good.url, undoOptions)).output, /FAIL \/auth\/discord\/redirect/);
+  const catalogOptions = { ...options, expectedCutoverRenderer: "catalog" };
+  const missingSeo = await run(good.url, catalogOptions);
+  for (const path of seoPaths)
+    assert.ok(missingSeo.output.includes(`FAIL ${path}: expected x-two-renderer: kit`));
+  kitSeo = true;
+  assert.equal((await run(good.url, catalogOptions)).ok, true);
 });
 
 test("Hono cutover smoke checks readiness, the CSP sink and probe refusals", async (t) => {

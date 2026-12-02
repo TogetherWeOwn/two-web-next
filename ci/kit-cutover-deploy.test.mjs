@@ -609,7 +609,10 @@ test("protected workflow sends Auth refresh and catalog through Auth smoke, watc
   );
   for (const id of ["gradual", "verify"]) {
     const { env } = deploy.steps.find((step) => step.id === id);
-    assert.match(env.SMOKE_EXPECT_CUTOVER_RENDERER, /env\.KIT_AUTH_ON == 'true' && 'auth'/);
+    assert.match(
+      env.SMOKE_EXPECT_CUTOVER_RENDERER,
+      /env\.CUTOVER_MODE == 'catalog' && 'catalog' \|\| env\.KIT_AUTH_ON == 'true' && 'auth'/,
+    );
   }
 });
 

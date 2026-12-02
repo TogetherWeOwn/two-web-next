@@ -640,7 +640,7 @@ jobs:
         env:
           SMOKE_FAILED_BASELINE: ${{ steps.dead-letter-baseline.outputs.failed }}
           SMOKE_ALLOW_MISSING_BASELINE: "1"
-          SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.KIT_AUTH_ON == 'true' && 'auth' || env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
+          SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.CUTOVER_MODE == 'catalog' && 'catalog' || env.KIT_AUTH_ON == 'true' && 'auth' || env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
         uses: TogetherWeOwn/.github/actions/gradual-promote@649943c1ed8a1af8f8760e075f3923237dd72e50
         with:
           worker-name: two-web-next-production
@@ -704,7 +704,7 @@ jobs:
         env:
           SMOKE_FAILED_BASELINE: ${{ steps.dead-letter-baseline.outputs.failed }}
           SMOKE_ALLOW_MISSING_BASELINE: "1"
-          SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.KIT_AUTH_ON == 'true' && 'auth' || env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
+          SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.CUTOVER_MODE == 'catalog' && 'catalog' || env.KIT_AUTH_ON == 'true' && 'auth' || env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
           PROMOTED_VERSION_ID: ${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}
           PREV_VERSION: ${{ inputs.reissue_version || steps.gradual.outputs.rollback-version-id }}
           CUTOVER_UPLOADED_VERSION: ${{ steps.cutover-upload.outputs.version_id }}

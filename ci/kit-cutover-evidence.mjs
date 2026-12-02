@@ -371,8 +371,6 @@ export function verifyStagingProof(proof, pin) {
   );
   if (admin) assert.deepEqual(proof.adminChecks, ADMIN_STAGING_CHECKS);
   if (auth) assert.deepEqual(proof.authChecks, AUTH_STAGING_CHECKS);
-  if (catalog)
-    assert.equal(proof.catalogChecks, "passed", "missing staged catalog and sitemap proof");
 }
 
 export function productionUploadConfig(

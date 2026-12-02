@@ -397,16 +397,17 @@ export async function exercise(
   const capture = async (state, step, version) => {
     assert.equal(liveVersion(deployments()), version);
     let renderer = admin || (ember && step === "kit") ? "kit" : "hono";
-    if (auth) renderer = catalog || step === "kit" ? "auth" : "auth-undo";
+    if (catalog) renderer = step === "kit" ? "catalog" : "auth";
+    else if (auth) renderer = step === "kit" ? "auth" : "auth-undo";
     else if (admin && step === "kit") renderer = "admin";
     const routes = await serve(origin, prefixes, identity, version, state, renderer);
+    if (catalog) await verifyCatalogServing(origin, step === "kit");
     proof.routeCount ??= routes;
     assert.equal(routes, proof.routeCount, "staged smoke route coverage changed");
     checks.push({ state, step, version, status: 200, pending: 0, smoke: "passed" });
     console.info(`Isolated ${state} ${step}: ${version} passed ${routes} routes and readiness`);
     if (admin) await checkAdmin({ origin, owner, secrets, enabled: auth || step === "kit" });
     await authCheck?.(step);
-    if (catalog) await verifyCatalogServing(origin, step === "kit");
   };
   for (const state of catalog ? ["1045"] : admin ? ["1037"] : LEDGER_STATES) {
     if (!admin && state === "1037") {
@@ -430,7 +431,6 @@ export async function exercise(
   }
   if (admin) proof.adminChecks = ADMIN_STAGING_CHECKS;
   if (auth) proof.authChecks = AUTH_STAGING_CHECKS;
-  if (catalog) proof.catalogChecks = "passed";
 }
 
 export async function finalizeIsolatedCutover(owner, scratch, publishProof) {

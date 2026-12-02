@@ -31,18 +31,14 @@ export function verifyUploadRehearsal(
   for (const rows of [parity.failures, parity.approved, parity.assets.failures]) {
     assert.deepEqual(rows, [], "expected clean parity without exceptions");
   }
+  const transition = catalog
+    ? { name: "short-1037", status: 503, pending: 8 }
+    : { name: "transition-1037", status: 200, pending: 0 };
   assert.deepEqual(
     parity.cutoverReadiness,
     [
-      ...(catalog
-        ? [
-            { name: "prefix-1045", status: 200, pending: 0 },
-            { name: "short-1037", status: 503, pending: 8 },
-          ]
-        : [
-            { name: "prefix-1033", status: 200, pending: 0 },
-            { name: "transition-1037", status: 200, pending: 0 },
-          ]),
+      { name: catalog ? "prefix-1045" : "prefix-1033", status: 200, pending: 0 },
+      transition,
       { name: "missing-1034", status: 503, pending: 1 },
       { name: "malformed", status: 503, pending: null },
     ],
@@ -82,5 +78,5 @@ if (import.meta.main) {
   verifyUploadRehearsal(receipt, parity, identity, context, configBytes, {
     catalog: process.env.CUTOVER_PROFILE === "catalog",
   });
-  console.log("Verified matched upload rehearsal receipt against the exact all-off parity replay");
+  console.log("Verified matched upload rehearsal receipt against the exact parity replay");
 }

@@ -1796,7 +1796,6 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     ...auth,
     auth: auth.admin,
     bindingCheck: "isolated-and-catalog",
-    catalogChecks: "passed",
     configs: { ...auth.configs, auth: auth.configs.admin },
     checks: auth.checks.map((row) => ({
       ...row,
@@ -1807,7 +1806,6 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   const catalogPin = { ...identity, mode: "catalog" };
   verifyStagingProof(catalog, catalogPin);
   assert.throws(() => verifyStagingProof(auth, catalogPin));
-  assert.throws(() => verifyStagingProof({ ...catalog, catalogChecks: undefined }, catalogPin));
 });
 
 test("Ember cutover configuration opts in only the Ember documents", () => {

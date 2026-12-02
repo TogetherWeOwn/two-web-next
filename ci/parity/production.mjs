@@ -293,19 +293,17 @@ async function checkCutoverReadiness(sql, readUp, catalog) {
     return index;
   };
   const through = (prefix) => entries.slice(0, end(prefix) + 1).map(({ when }) => String(when));
-  const cases = catalog
-    ? [
-        ["prefix-1045", through("1045"), 200, 0],
-        ["short-1037", through("1037"), 503, end("1045") - end("1037")],
-        ["missing-1034", through("1045").filter((_, i) => i !== end("1034")), 503, 1],
-        ["malformed", [...through("1045"), "invalid"], 503, null],
-      ]
-    : [
-        ["prefix-1033", through("1033"), 200, 0],
-        ["transition-1037", through("1037"), 200, 0],
-        ["missing-1034", through("1037").filter((_, i) => i !== end("1034")), 503, 1],
-        ["malformed", [...through("1033"), "invalid"], 503, null],
-      ];
+  const first = catalog ? "1045" : "1033";
+  const last = catalog ? "1045" : "1037";
+  const transition = catalog
+    ? ["short-1037", through("1037"), 503, end(last) - end("1037")]
+    : ["transition-1037", through("1037"), 200, 0];
+  const cases = [
+    [`prefix-${first}`, through(first), 200, 0],
+    transition,
+    ["missing-1034", through(last).filter((_, i) => i !== end("1034")), 503, 1],
+    ["malformed", [...through(first), "invalid"], 503, null],
+  ];
   await sql`CREATE SCHEMA web_readiness`;
   try {
     await sql`CREATE TABLE web_readiness.parity_ledger (created_at text NOT NULL)`;
@@ -448,9 +446,14 @@ async function main() {
     await save("upload-rehearsal.json", rehearsal);
     if (process.env.CUTOVER_PACKET_DIR) {
       verifyUploadRehearsal(rehearsal, comparison, identity, context, kitBytes, { catalog });
-      await packageCutover(process.env.CUTOVER_PACKET_DIR, repo, installed, identity, context, {
+      await packageCutover(
+        process.env.CUTOVER_PACKET_DIR,
+        repo,
+        installed,
+        identity,
+        context,
         catalog,
-      });
+      );
     }
     // The hosted verifier fails on a refusal after XFS cleanup.
     if (rehearsal.outcome === "matched") console.log("Dry-run module bytes match parity inputs");

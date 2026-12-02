@@ -146,16 +146,14 @@ export async function advanceFixture(owner, expected, runtimeLogin, expectedStar
 }
 
 export async function seedCatalogFixture(owner) {
-  await owner.begin(async (sql) => {
-    const [game] = await sql`UPDATE games SET name = 'Catalog cutover fixture',
+  await owner`WITH fixture_game AS (
+    UPDATE games SET name = 'Catalog cutover fixture',
       fetched_at = now(), stale_at = now() + interval '2 days'
-      WHERE slug = 'cyberpunk-2077' AND allowlisted RETURNING igdb_id`;
-    assert.ok(game, "launch migration did not seed the catalog fixture game");
-    await sql`INSERT INTO game_deals
-      (igdb_id, store_key, offer_key, currency, price_minor, product_url, is_discounted, observed_at, valid_until)
-      VALUES (${game.igdb_id}, 'steam', '1091500', 'USD', 1234,
-        'https://store.steampowered.com/app/1091500/', true, now(), now() + interval '30 minutes')`;
-  });
+    WHERE slug = 'cyberpunk-2077' AND allowlisted RETURNING igdb_id
+  ) INSERT INTO game_deals
+    (igdb_id, store_key, offer_key, currency, price_minor, product_url, is_discounted, observed_at, valid_until)
+  SELECT igdb_id, 'steam', '1091500', 'USD', 1234, 'https://store.steampowered.com/app/1091500/',
+    true, now(), now() + interval '30 minutes' FROM fixture_game`;
 }
 
 export function stagingConfig(profile, inputs, worker, origin, mode) {
