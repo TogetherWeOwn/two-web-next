@@ -131,6 +131,11 @@ export function renderSitemap(urls: SitemapUrl[]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${items}\n</urlset>\n`;
 }
 
+export function renderSitemapIndex(locations: string[]): string {
+  const entries = locations.map((loc) => `  <sitemap><loc>${escapeXml(loc)}</loc></sitemap>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join("\n")}\n</sitemapindex>\n`;
+}
+
 // robots.txt is dynamic, never a static file in public/ (TOG-7071: a hardcoded
 // public/robots.txt once shadowed the route on staging because the CDN serves
 // static files before the Worker runs). The Sitemap line names this

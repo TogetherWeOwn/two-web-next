@@ -168,6 +168,21 @@ failure; it must not be run against production. For log correlation and redactio
 tests, see [request-log tests](../test/request-log.test.ts) and
 [alert redaction tests](../test/tail-alerts.test.ts).
 
+## Catalog affiliate clicks
+
+In Workers Observability, select `two-web-next-production`, filter
+`event = catalog_affiliate_click`, and count events over the last seven
+days grouped by `slug`, `store`, and `source`. Use a count aggregation for
+totals instead of counting rows in the event preview. The event records a
+user-activated browser navigation to an active sponsored offer. Steam links
+are direct and contribute zero affiliate clicks.
+
+For the deals hub click-through rate, divide the count with `source = hub`
+by Cloudflare Web Analytics page views for the exact `/deals` path and UTC
+window. Treat a zero-view window as unavailable. Release verification uses a
+synthetic sponsored offer on a local fixture so it leaves production traffic
+counts untouched.
+
 Never put webhook URLs, tokens, cookies, OAuth callback parameters, member IDs,
 raw traces, or raw Tail streams in an issue, PR, or shared incident note. Use
 only the redacted probe result and the deployed 40-hex source SHA as evidence.

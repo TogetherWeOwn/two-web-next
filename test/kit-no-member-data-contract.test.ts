@@ -368,6 +368,7 @@ type BundleLoads = {
   pastLoad: AnyLoad;
   joinLoad: AnyLoad;
   gameLoad: AnyLoad;
+  gameDirectoryLoad: AnyLoad;
   dealsLoad: AnyLoad;
   aboutLoad: AnyLoad;
   faqLoad: AnyLoad;
@@ -448,6 +449,7 @@ beforeAll(async () => {
         `export { load as pastLoad } from ${JSON.stringify(route("web/src/routes/events/past/+page.server.ts"))};`,
         `export { load as joinLoad } from ${JSON.stringify(route("web/src/routes/join/+page.server.ts"))};`,
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
+        `export { load as gameDirectoryLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
@@ -953,7 +955,10 @@ describe("Kit catalog anonymous payloads", () => {
         locals: { session },
       });
       expect(data).toEqual({ ...expected, canonical, jsonLd: expect.any(String) });
-      const structured = JSON.parse((data as { jsonLd: string }).jsonLd);
+      const {
+        "@graph": [breadcrumb, structured],
+      } = JSON.parse((data as { jsonLd: string }).jsonLd);
+      expect(breadcrumb).toMatchObject({ "@type": "BreadcrumbList" });
       expect(structured).toMatchObject({
         "@type": load === "gameLoad" ? "VideoGame" : "CollectionPage",
         url: canonical,
@@ -966,7 +971,7 @@ describe("Kit catalog anonymous payloads", () => {
   it("GET /games/:slug adds verified store offers when the deals flag is on", async () => {
     const canonical = "https://next.example.test/games/example-game";
     const [game, deal] = catalogPayloads;
-    const execute = vi.fn().mockResolvedValueOnce([game.row]).mockResolvedValueOnce([deal.row]);
+    const execute = vi.fn().mockResolvedValueOnce([{ ...game.row, offers: [deal.row] }]);
     useEnv(
       baseEnv({
         IGDB_GAMES_ENABLED: "true",
@@ -979,11 +984,36 @@ describe("Kit catalog anonymous payloads", () => {
       params: { slug: "example-game" },
     })) as { jsonLd: string };
     expect(data).toMatchObject({ hasAffiliateLinks: true, deals: deal.expected.deals });
-    expect(JSON.parse(data.jsonLd)).toMatchObject({
+    expect(JSON.parse(data.jsonLd)["@graph"][1]).toMatchObject({
       offers: { "@type": "AggregateOffer", lowPrice: 19.99, offerCount: 1 },
     });
-    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledTimes(1);
     assertNoMemberBytes(serializePayload(data), "/games/example-game");
+  });
+
+  it("GET /games paginates the public projection and normalizes its canonical", async () => {
+    const origin = "https://next.example.test";
+    const execute = vi.fn().mockResolvedValue(
+      Array.from({ length: 101 }, (_, i) => ({
+        slug: `game-${i}`,
+        name: `Game ${i}`,
+        poisonedMember: PROBE_USERNAME,
+      })),
+    );
+    useEnv(baseEnv({ IGDB_GAMES_ENABLED: "true", ADMIN_DB: { execute } }));
+    const data = await loads.gameDirectoryLoad(guestArgs(`${origin}/games?page=2&ref=example`));
+    expect(data).toMatchObject({
+      page: 2,
+      hasNext: true,
+      canonical: `${origin}/games?page=2`,
+      dealsEnabled: false,
+    });
+    expect(data.games).toHaveLength(100);
+    assertNoMemberBytes(serializePayload(data), "/games");
+    await expect(
+      loads.gameDirectoryLoad(guestArgs(`${origin}/games?page=02`)),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 });
 

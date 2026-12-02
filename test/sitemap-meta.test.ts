@@ -180,9 +180,43 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(response?.status).toBe(200);
     const xml = await response?.text();
     expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
+    expect(xml).toContain(`<loc>${APP_URL}/games</loc>`);
     expect(xml).toContain(`<loc>${APP_URL}/games/game-night</loc>`);
     expect(xml).not.toContain("bad/slug");
     expect(queryGames).toHaveBeenCalledTimes(1);
+  });
+
+  it("advertises a catalog index that continues beyond the flat sitemap's first page", async () => {
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([{ total: 1001 }])
+      .mockResolvedValueOnce([{ slug: "first-game" }])
+      .mockResolvedValueOnce([{ slug: "last-game" }])
+      .mockResolvedValueOnce([]);
+    const db = Object.assign(
+      drizzle(async () => ({ rows: [] })),
+      { execute },
+    );
+    const env = {
+      ...harness([]).env,
+      ADMIN_DB: db,
+      DEALS_HUB_ENABLED: "true",
+      IGDB_GAMES_ENABLED: "true",
+    };
+    const get = (path: string) => fetchKitSeo(new Request(`${APP_URL}${path}`), env);
+    const robots = await get("/robots.txt");
+    expect(await robots?.text()).toContain(`Sitemap: ${APP_URL}/sitemap-games.xml`);
+    const index = await get("/sitemap-games.xml");
+    expect(index?.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    const xml = await index?.text();
+    expect(xml).toContain("<sitemapindex");
+    for (const child of ["/sitemap-games-1.xml", "/sitemap-games-2.xml"]) {
+      expect(xml).toContain(`<loc>${APP_URL}${child}</loc>`);
+    }
+    expect(xml).not.toContain("/sitemap-games-3.xml");
+    expect(await (await get("/sitemap-games-1.xml"))?.text()).toContain("/games/first-game");
+    expect(await (await get("/sitemap-games-2.xml"))?.text()).toContain("/games/last-game");
+    expect((await get("/sitemap-games-3.xml"))?.status).toBe(404);
   });
 
   it("refuses an exhausted budget before acquiring either sitemap query", async () => {

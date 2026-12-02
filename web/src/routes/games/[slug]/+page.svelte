@@ -10,7 +10,8 @@ let { data }: PageProps = $props();
 
 <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
 <Shell title={data.name} canonical={data.canonical} theme="schedule" mainClass="events-page"
-  description={data.summary?.replace(/\s+/g, " ").slice(0, 155) ?? `Find verified store offers and game details for ${data.name} on Together We Own.`}>
+  description={data.summary ? `${data.name} · ${data.summary.replace(/\s+/g, " ")}`.slice(0, 155) : `Find verified store offers and game details for ${data.name} on Together We Own.`}>
+  <p><a href="/games">Browse all games</a></p>
   <h1 class="wrap-anywhere">{data.name}</h1>
   {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
   <div class="game-details">
