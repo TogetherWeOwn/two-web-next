@@ -60,7 +60,10 @@ export const Shell: FC<
         <main id="main" tabindex={-1}>
           {children}
         </main>
-        <footer>Together We Own · {audience}</footer>
+        <footer>
+          Together We Own · {audience} · © TWO Gaming LLC · <a href="/privacy">Privacy</a> ·{" "}
+          <a href="/terms">Terms</a>
+        </footer>
       </body>
     </html>
   </>

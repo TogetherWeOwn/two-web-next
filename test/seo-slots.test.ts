@@ -59,6 +59,7 @@ describe("public route slots", () => {
       "/faq",
       "/rules",
       "/privacy",
+      "/terms",
       "/tools/crossplay-checker",
       "/tools/timezone-planner",
     ]);
@@ -74,6 +75,7 @@ describe("public route slots", () => {
       `${APP_URL}/faq`,
       `${APP_URL}/rules`,
       `${APP_URL}/privacy`,
+      `${APP_URL}/terms`,
       `${APP_URL}/tools/crossplay-checker`,
       `${APP_URL}/tools/timezone-planner`,
     ]);
@@ -271,6 +273,17 @@ describe("Terms of Use", () => {
     const cached = await requestApp("/terms.md", { headers: { "if-none-match": etag } }, termsEnv);
     expect(cached.status).toBe(304);
     expect(await cached.text()).toBe("");
+  });
+
+  it("lists Terms in the sitemap and links both representations from llms.txt", async () => {
+    const sitemap = await requestApp("/sitemap_index.xml", {}, { APP_URL } as Env);
+    expect(sitemap.status).toBe(200);
+    expect(await sitemap.text()).toContain(`<loc>${APP_URL}/terms</loc>`);
+    const response = await requestApp("/llms.txt", {}, termsEnv);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(
+      `- [Terms of Use](${APP_URL}/terms): Terms for using Together We Own, operated by TWO Gaming LLC. Markdown: ${APP_URL}/terms.md`,
+    );
   });
 
   it("shows the operator and both legal links in the public footer", async () => {

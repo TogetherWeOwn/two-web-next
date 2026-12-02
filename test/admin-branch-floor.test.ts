@@ -518,7 +518,8 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
       const row = await seedEvent({ eventKey: "01K00000000000000000000009", ...over });
       const res = await post(`/events/${row.eventKey}/${action}`, {});
       expect(res.status).toBe(422);
-      const page = (await res.text()).split("<h1>")[1]!;
+      const html = await res.text();
+      const page = html.split("<h1>")[1]!.split("</main>")[0]!;
       expect(page).toContain(why);
       expect(
         [...page.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2]]),
@@ -528,6 +529,10 @@ describe.skipIf(!process.env.DATABASE_URL)("admin store failure and rollback pat
         ["/admin", "Back to the dashboard"],
       ]);
       expect(page).not.toContain("<form");
+      const footer = html.match(/<footer>[\s\S]*?<\/footer>/)?.[0];
+      expect(footer).toContain("© TWO Gaming LLC");
+      expect(footer).toContain('<a href="/privacy">Privacy</a>');
+      expect(footer).toContain('<a href="/terms">Terms</a>');
       const [after] = await db.select().from(events).where(eq(events.eventKey, row.eventKey));
       expect(after?.status).toBe(row.status);
       expect(after?.rsvpOpen).toBe(row.rsvpOpen);

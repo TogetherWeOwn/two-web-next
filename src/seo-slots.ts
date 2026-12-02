@@ -18,6 +18,7 @@ export const PUBLIC_ROUTE_SLOTS = {
   "/faq": { changefreq: "monthly", priority: "0.7" },
   "/rules": { changefreq: "monthly", priority: "0.7" },
   "/privacy": { changefreq: "monthly", priority: "0.7" },
+  "/terms": { changefreq: "monthly", priority: "0.7" },
   [CROSSPLAY_PATH]: { changefreq: "monthly", priority: "0.7" },
   [PLANNER_PATH]: { changefreq: "monthly", priority: "0.7" },
 } as const satisfies Record<string, SitemapSlot>;
