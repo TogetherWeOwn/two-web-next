@@ -510,7 +510,8 @@ afterAll(() => {
   delete (globalThis as Record<string, unknown>)[ENV_KEY];
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await Promise.all(shared().pending.splice(0));
   loads.resetHomeGuestCache();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -969,7 +970,12 @@ describe("Kit catalog anonymous payloads", () => {
   it("GET /games/:slug adds verified store offers when the deals flag is on", async () => {
     const canonical = "https://next.example.test/games/example-game";
     const [game, deal] = catalogPayloads;
-    const execute = vi.fn().mockResolvedValueOnce([{ ...game.row, offers: [deal.row] }]);
+    const setHeaders = vi.fn();
+    const community = { owned: 10 };
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce([{ ...game.row, offers: [deal.row], community }])
+      .mockResolvedValueOnce([]);
     useEnv(
       baseEnv({
         IGDB_GAMES_ENABLED: "true",
@@ -980,12 +986,14 @@ describe("Kit catalog anonymous payloads", () => {
     const data = (await loads.gameLoad({
       ...guestArgs(canonical),
       params: { slug: "example-game" },
+      setHeaders,
     })) as { jsonLd: string };
-    expect(data).toMatchObject({ hasAffiliateLinks: true, deals: deal.expected.deals });
+    expect(data).toMatchObject({ hasAffiliateLinks: true, deals: deal.expected.deals, community });
     expect(JSON.parse(data.jsonLd)["@graph"][1]).toMatchObject({
       offers: { "@type": "AggregateOffer", lowPrice: 19.99, offerCount: 1 },
     });
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
     assertNoMemberBytes(serializePayload(data), "/games/example-game");
   });
 

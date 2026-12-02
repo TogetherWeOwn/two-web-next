@@ -9,7 +9,7 @@ import type { PageServerLoad } from "./$types";
 
 export const csr = false;
 
-export const load: PageServerLoad = async ({ params, url, locals, request }) => {
+export const load: PageServerLoad = async ({ params, url, locals, request, setHeaders }) => {
   const slug = gameSlugFromPath(url.pathname);
   if (!slug || params.slug !== slug || env.IGDB_GAMES_ENABLED !== "true")
     error(404, "Game not found");
@@ -21,7 +21,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request }) => 
     (work) => {
       waitUntil(
         work.catch(() => {
-          alertRequestError(new Error("IGDB revalidation enqueue failed"), {
+          alertRequestError(new Error("Game catalog background write failed"), {
             method: request.method,
             route: "/games/:slug",
             requestId: locals.requestId,
@@ -30,10 +30,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request }) => 
       );
     },
     dealsEnabled,
+    request.method === "GET",
   );
   if (!game) error(404, "Game not found");
   const { deals } = game;
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
+  if (game.community) setHeaders({ "cache-control": "no-store" });
   return {
     ...game,
     slug,

@@ -77,6 +77,9 @@ export const catalogPayloads = [
       platforms: ["PC (Microsoft Windows)"],
       genres: ["Adventure"],
       releaseDate: "2025-02-01",
+      details: null,
+      community: null,
+      steamPopularity: null,
     },
   },
   {
