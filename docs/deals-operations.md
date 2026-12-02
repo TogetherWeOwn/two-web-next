@@ -85,7 +85,9 @@ in Worker config, never only in the dashboard.
 4. Confirm the affiliate disclosure appears above the fold and the privacy
    policy covering affiliate links is live. Verify `/deals` and a known game
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,
-   and the sitemap lists `/deals` and each fetched game.
+   and the sitemap lists `/deals` and each fetched game. Only the Kit sitemap
+   lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback
+   omits them.
 
 Release with both flags set to `false`, or roll back to the previous version,
 to withdraw the public routes. Pause a single store through the moderator API.
