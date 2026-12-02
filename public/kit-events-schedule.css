@@ -59,6 +59,9 @@
   max-width: var(--schedule-column);
   margin: auto;
 }
+.kit-events-document .footer-copy > span {
+  display: inline-block;
+}
 
 /* These selectors also work when the island imports rows into a legacy shell. */
 .events-page .schedule-days,

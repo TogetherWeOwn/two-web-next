@@ -10,7 +10,7 @@
 // keeps its funnel posture (same placement as the Worker entry had it:
 // before the session-touching join/auth handlers).
 import type { Hono } from "hono";
-import { mdTerms, STATIC_MD_CACHE } from "./ai-friendly/md";
+import { STATIC_MD_CACHE } from "./ai-friendly/md";
 import { markdownOk } from "./ai-friendly/response";
 import type { Env } from "./env";
 import { cspReportsRoute } from "./csp-reports";
@@ -21,6 +21,7 @@ import { POLICY_MARKDOWN } from "./privacy-content";
 import { canonicalUrl } from "./seo";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
 import {
+  mdTerms,
   TERMS_DESCRIPTION,
   TERMS_EFFECTIVE_DATE_UTC,
   TERMS_HTML,
