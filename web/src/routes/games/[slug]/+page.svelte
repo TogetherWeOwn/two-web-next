@@ -3,27 +3,100 @@ import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import DealCard from "#lib/DealCard.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
+import type { GameDetails } from "../../../../../src/games/igdb-details";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
+const details: GameDetails | null = $derived(data.details);
+const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
+const decimal = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
+const galleryUrl = "https://images.igdb.com/igdb/image/upload";
+const websiteLabels = {
+  official: "Official site", facebook: "Facebook", twitter: "X / Twitter", twitch: "Twitch",
+  instagram: "Instagram", youtube: "YouTube", reddit: "Reddit", discord: "Discord", bluesky: "Bluesky",
+};
+
+function multiplayerFeatures(mode: GameDetails["multiplayer"][number]) {
+  const capacity = (label: string, count?: number) => count ? `${label} (up to ${count})` : label;
+  return [
+    (mode.onlinemax ?? 0) > 1 && capacity("Online multiplayer", mode.onlinemax),
+    (mode.offlinemax ?? 0) > 1 && capacity("Local multiplayer", mode.offlinemax),
+    mode.onlinecoop && capacity("Online co-op", mode.onlinecoopmax),
+    mode.offlinecoop && capacity("Local co-op", mode.offlinecoopmax),
+    mode.lancoop && "LAN co-op",
+    mode.campaigncoop && "Campaign co-op",
+    mode.splitscreen && "Split screen",
+    mode.splitscreenonline && "Online split screen",
+    mode.dropin && "Drop-in play",
+  ].filter((item): item is string => typeof item === "string");
+}
+
+const multiplayer = $derived(details?.multiplayer.flatMap((mode) => {
+  const features = multiplayerFeatures(mode);
+  return features.length ? [{ platform: mode.platform?.name, features }] : [];
+}) ?? []);
+const related = $derived(details ? [
+  { title: "DLC", games: details.dlcs },
+  { title: "Expansions", games: details.expansions },
+  { title: "Bundles", games: details.bundles },
+  { title: "Editions", games: details.editions },
+].filter(({ games }) => games.length > 0) : []);
+const playtimes = $derived([
+  { label: "Main story", seconds: details?.timeToBeat?.main },
+  { label: "Main story and extras", seconds: details?.timeToBeat?.extras },
+  { label: "Completionist", seconds: details?.timeToBeat?.completionist },
+]);
 </script>
+
+{#snippet fact(label: string, values: readonly string[] | undefined)}
+  {#if values?.length}
+    <div><dt>{label}</dt><dd>{values.join(", ")}</dd></div>
+  {/if}
+{/snippet}
+
+{#snippet gameLink(game: { slug: string; name: string })}
+  <a href={`https://www.igdb.com/games/${game.slug}`} rel="noreferrer">{game.name}</a>
+{/snippet}
+
+{#snippet gallery(kind: string, images: GameDetails["screenshots"])}
+  {#if images.length}
+    <h3>{kind}</h3>
+    <ul class="gallery" role="list">
+      {#each images as item, index}
+        <li>
+          <a href={`${galleryUrl}/t_1080p/${item.image_id}.jpg`} rel="noreferrer">
+            <img src={`${galleryUrl}/t_screenshot_med/${item.image_id}.jpg`}
+              alt={`${data.name} ${kind === "Screenshots" ? "screenshot" : "artwork"} ${index + 1}`}
+              width={item.width} height={item.height} loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+          </a>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+{/snippet}
 
 <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
 <Shell title={data.name} canonical={data.canonical} theme="schedule" mainClass="events-page"
   description={data.summary ? `${data.name} · ${data.summary.replace(/\s+/g, " ")}`.slice(0, 155) : `Find verified store offers and game details for ${data.name} on Together We Own.`}>
   {#if data.dealsEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
-  <h1 class="wrap-anywhere">{data.name}</h1>
   {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
-  <div class="game-details">
+
+  <header class="game-hero">
     {#if data.coverUrl}
-      <img src={data.coverUrl} alt="" width="264" height="374" fetchpriority="high" referrerpolicy="no-referrer" />
+      <img class="game-cover" src={data.coverUrl} alt="" width="264" height="374" fetchpriority="high" referrerpolicy="no-referrer" />
     {/if}
-    <div>
-      {#if data.summary}<p class="wrap-anywhere">{data.summary}</p>{/if}
-      {#if data.platforms.length}<p><strong>Platforms</strong> {data.platforms.join(", ")}</p>{/if}
-      {#if data.genres.length}<p><strong>Genres</strong> {data.genres.join(", ")}</p>{/if}
-    </div>
-  </div>
+    <h1 class="wrap-anywhere">{data.name}</h1>
+    <dl class="facts">
+      {@render fact("Platforms", data.platforms)}
+      {@render fact("Genres", data.genres)}
+      {@render fact("Developer", details?.developers)}
+      {@render fact("Publisher", details?.publishers)}
+      {#if data.releaseDate}
+        <div><dt>First release</dt><dd><time datetime={data.releaseDate}>{dateFormat.format(new Date(data.releaseDate))}</time></dd></div>
+      {/if}
+    </dl>
+  </header>
+
   {#if data.dealsEnabled}
     <section aria-labelledby="game-deals">
       <h2 id="game-deals">Store offers</h2>
@@ -39,33 +112,195 @@ let { data }: PageProps = $props();
       <p><a href="/deals">Browse all game deals</a></p>
     </section>
   {/if}
-  <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>.</p>
-  <p><a href={`/join?source=seo_game_${data.slug}`}>Join TWO Discord</a></p>
+
+  <div class="game-layout">
+    <div class="game-main">
+      {#if data.about || data.summary}
+        <section aria-labelledby="game-about">
+          <h2 id="game-about">About {data.name}</h2>
+          {#if data.about}<p>{data.about}</p>{/if}
+          {#if data.summary}<p class="wrap-anywhere">{data.summary}</p>{/if}
+        </section>
+      {/if}
+
+      {#if details?.screenshots.length || details?.artworks.length || details?.videos.length}
+        <section aria-labelledby="game-media">
+          <h2 id="game-media">Media</h2>
+          {@render gallery("Screenshots", details.screenshots)}
+          {@render gallery("Artwork", details.artworks)}
+          {#if details.videos.length}
+            <h3>Trailers and videos</h3>
+            <ul>
+              {#each details.videos as video}
+                <li><a href={`https://www.youtube.com/watch?v=${video.video_id}`} rel="noreferrer">{video.name} on YouTube</a></li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      {/if}
+
+      {#if details?.releases.length}
+        <section aria-labelledby="game-releases">
+          <h2 id="game-releases">Release dates</h2>
+          <dl class="facts">
+            {#each details.releases as release}
+              <div>
+                <dt>{release.platform}{release.region ? ` · ${release.region}` : ""}</dt>
+                <dd>{release.date}{release.status ? ` · ${release.status}` : ""}</dd>
+              </div>
+            {/each}
+          </dl>
+        </section>
+      {/if}
+
+      {#if details?.baseGame || related.length}
+        <section aria-labelledby="game-editions">
+          <h2 id="game-editions">Add-ons and editions</h2>
+          {#if details?.baseGame}
+            <p>{details.editionTitle ?? data.name} · Base game {@render gameLink(details.baseGame)}</p>
+          {/if}
+          {#each related as group}
+            <h3>{group.title}</h3>
+            <ul>{#each group.games as game}<li>{@render gameLink(game)}</li>{/each}</ul>
+          {/each}
+        </section>
+      {/if}
+
+      {#if details?.similar.length}
+        <section aria-labelledby="game-similar">
+          <h2 id="game-similar">Similar games</h2>
+          <ul>{#each details.similar as game}<li>{@render gameLink(game)}</li>{/each}</ul>
+        </section>
+      {/if}
+    </div>
+
+    <div class="game-sidebar">
+      {#if details && (details.ageRatings.length || details.modes.length || multiplayer.length || details.perspectives.length || details.themes.length || details.franchises.length || details.collections.length || details.keywords.length || playtimes.some((item) => item.seconds))}
+        <section aria-labelledby="game-facts">
+          <h2 id="game-facts">Game details</h2>
+          <dl class="facts">
+            {#each details.ageRatings as rating}
+              {@render fact(rating.organization, [rating.rating, ...rating.descriptors])}
+            {/each}
+            {@render fact("Game modes", details.modes)}
+            {@render fact("Player perspectives", details.perspectives)}
+            {@render fact("Themes", details.themes)}
+            {@render fact("Franchises", details.franchises)}
+            {@render fact("Collections", details.collections)}
+            {#each multiplayer as mode}
+              {@render fact(mode.platform ?? "Multiplayer", mode.features)}
+            {/each}
+          </dl>
+          {#if details.keywords.length}
+            <details><summary>Keywords</summary><p>{details.keywords.join(", ")}</p></details>
+          {/if}
+          {#if details.timeToBeat && playtimes.some((item) => item.seconds)}
+            <h3>Time to beat</h3>
+            <dl class="facts">
+              {#each playtimes as item}
+                {#if item.seconds}
+                  {@render fact(item.label, [`${item.seconds < 360 ? "<0.1" : decimal.format(item.seconds / 3600)} hours`])}
+                {/if}
+              {/each}
+            </dl>
+            <p class="muted">{numberFormat.format(details.timeToBeat.count)} IGDB {details.timeToBeat.count === 1 ? "submission" : "submissions"}</p>
+          {/if}
+        </section>
+      {/if}
+
+      {#if details?.websites.length}
+        <section aria-labelledby="game-links">
+          <h2 id="game-links">Official sites and social links</h2>
+          <ul>
+            {#each details.websites as site}
+              <li><a href={site.url} rel="noreferrer">{websiteLabels[site.type.type]}</a></li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    </div>
+  </div>
+
+  <p class="muted">Game data from <a href="https://www.igdb.com/">IGDB.com</a>.</p>
 </Shell>
 
 <style>
-  .game-details:has(> img) {
-    display: grid;
-    grid-template-columns: minmax(0, 9rem) minmax(0, 1fr);
-    gap: 1rem;
+  .game-hero, .game-sidebar section {
+    border: 1px solid var(--color-lobby-line);
+    border-radius: 0.75rem;
+    background: var(--color-lobby-raised);
+    padding: clamp(1rem, 3vw, 1.75rem);
   }
 
-  img {
+  .game-hero:has(.game-cover) {
+    display: grid;
+    grid-template-columns: minmax(0, clamp(5rem, 17vw, 10rem)) minmax(0, 1fr);
+    gap: 1rem;
+    align-items: start;
+  }
+
+  .game-hero h1, .game-hero .facts {
+    margin: 0;
+  }
+
+  .game-cover, .gallery img {
+    display: block;
     width: 100%;
-    max-width: 9rem;
     height: auto;
     border-radius: 0.5rem;
   }
 
-  .offers {
+  .game-cover {
+    grid-row: span 2;
+  }
+
+  .game-layout {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-    gap: 1rem;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: clamp(1rem, 3vw, 2rem);
+    margin-block: 1.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  section h2 {
+    margin-block-start: 0;
+  }
+
+  .facts, .offers, .gallery, .game-sidebar {
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
+  }
+
+  .game-hero .facts, .game-main .facts, .offers, .gallery {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  }
+
+  .facts dt, .muted {
+    color: var(--color-lobby-muted);
+  }
+
+  .facts dd {
+    margin: 0;
+  }
+
+  .offers, .gallery {
     list-style: none;
     padding: 0;
   }
 
-  @media (max-width: 35rem) {
-    .game-details:has(> img) { grid-template-columns: minmax(0, 5rem) minmax(0, 1fr); }
+  @media (max-width: 46rem) {
+    .game-layout {
+      grid-template-columns: 1fr;
+    }
+
+    .game-hero h1 {
+      font-size: clamp(1.7rem, 8vw, 2.5rem);
+    }
+
+    .game-hero .facts {
+      grid-column: 1 / -1;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 </style>

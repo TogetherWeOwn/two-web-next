@@ -8,6 +8,7 @@ import { canonicalUrl } from "../../../../../src/seo";
 import type { PageServerLoad } from "./$types";
 
 export const csr = false;
+const list = new Intl.ListFormat("en");
 
 export const load: PageServerLoad = async ({ params, url, locals, request, setHeaders }) => {
   const slug = gameSlugFromPath(url.pathname);
@@ -33,13 +34,21 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     request.method === "GET",
   );
   if (!game) error(404, "Game not found");
-  const { deals } = game;
+  const { deals, genres, details, name, platforms } = game;
+  const about = [
+    genres.length && `IGDB lists ${name} under ${list.format(genres)}.`,
+    details?.developers.length && `${name} was developed by ${list.format(details.developers)}.`,
+    platforms.length && `Listed platforms include ${list.format(platforms)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   if (game.community) setHeaders({ "cache-control": "no-store" });
   return {
     ...game,
     slug,
     dealsEnabled,
+    about,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled),

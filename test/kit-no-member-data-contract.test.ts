@@ -988,7 +988,13 @@ describe("Kit catalog anonymous payloads", () => {
       params: { slug: "example-game" },
       setHeaders,
     })) as { jsonLd: string };
-    expect(data).toMatchObject({ hasAffiliateLinks: true, deals: deal.expected.deals, community });
+    expect(data).toMatchObject({
+      about:
+        "IGDB lists Example Game under Adventure. Listed platforms include PC (Microsoft Windows).",
+      hasAffiliateLinks: true,
+      deals: deal.expected.deals,
+      community,
+    });
     expect(JSON.parse(data.jsonLd)["@graph"][1]).toMatchObject({
       offers: { "@type": "AggregateOffer", lowPrice: 19.99, offerCount: 1 },
     });
