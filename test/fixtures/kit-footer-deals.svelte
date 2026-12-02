@@ -1,10 +1,9 @@
 <script lang="ts">
-import { provideDealsLink } from "../../web/src/lib/catalog-nav";
+import Layout from "../../web/src/routes/+layout.svelte";
 import EmberFooter from "../../web/src/lib/EmberFooter.svelte";
 import SiteFooter from "../../web/src/lib/SiteFooter.svelte";
 
-provideDealsLink(() => true);
+let { data } = $props();
 </script>
 
-<EmberFooter />
-<SiteFooter />
+<Layout {data}><EmberFooter /><SiteFooter /></Layout>

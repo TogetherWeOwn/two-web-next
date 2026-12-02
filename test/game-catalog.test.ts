@@ -171,4 +171,14 @@ describe("deals hub chrome link", () => {
     for (const flag of [undefined, "", "false", "TRUE", "1"])
       expect(dealsHubLinked(flag)).toBe(false);
   });
+
+  it("never links /deals from the 1033 compat packet, which 404s the catalog", () => {
+    const global = globalThis as { __TWO_WEB_1033_COMPAT__?: boolean };
+    global.__TWO_WEB_1033_COMPAT__ = true;
+    try {
+      expect(dealsHubLinked("true")).toBe(false);
+    } finally {
+      delete global.__TWO_WEB_1033_COMPAT__;
+    }
+  });
 });

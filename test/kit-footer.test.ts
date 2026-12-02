@@ -37,19 +37,28 @@ describe("Ember footer", () => {
   });
 });
 
-describe("footer deals link", () => {
-  it("stays off without the layout's deals bit", () => {
-    expect(html).not.toContain('href="/deals"');
+describe("footer deals link through the root layout", () => {
+  let renderDeals: (data: unknown) => string;
+  let cleanupDeals: () => void;
+  beforeAll(async () => {
+    const renderer = await createKitSsrRenderer("test/fixtures/kit-footer-deals.svelte");
+    cleanupDeals = renderer.cleanup;
+    renderDeals = renderer.renderPage as (data: unknown) => string;
+  });
+  afterAll(() => cleanupDeals?.());
+  const footers = (data: unknown) => renderDeals(data).match(/<footer\b[\s\S]*?<\/footer>/g) ?? [];
+
+  it("links the deals hub from both site footers when layout data enables it", () => {
+    const enabled = footers({ requestId: undefined, restoredWrite: false, dealsLinked: true });
+    expect(enabled).toHaveLength(2);
+    for (const footer of enabled) expect(footer).toContain('<a href="/deals">Game deals</a>');
   });
 
-  it("links the deals hub from both site footers when the layout enables it", async () => {
-    const renderer = await createKitSsrRenderer("test/fixtures/kit-footer-deals.svelte");
-    try {
-      const footers = renderer.renderPage({}).match(/<footer\b[\s\S]*?<\/footer>/g) ?? [];
-      expect(footers).toHaveLength(2);
-      for (const footer of footers) expect(footer).toContain('<a href="/deals">Game deals</a>');
-    } finally {
-      renderer.cleanup();
+  it("omits the link when layout data lacks the bit or is absent", () => {
+    for (const data of [{ requestId: undefined, restoredWrite: false }, undefined]) {
+      const rendered = footers(data);
+      expect(rendered).toHaveLength(2);
+      for (const footer of rendered) expect(footer).not.toContain('href="/deals"');
     }
   });
 });

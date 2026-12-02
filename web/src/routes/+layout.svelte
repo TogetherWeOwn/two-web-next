@@ -9,7 +9,7 @@ import type { LayoutProps } from "./$types";
 // (header, footer, metadata, skip link, active nav) stays in Shell.svelte so
 // the archive parity harness can render pages directly.
 let { children, data }: LayoutProps = $props();
-provideDealsLink(() => data.dealsLinked === true);
+provideDealsLink(() => data?.dealsLinked === true);
 </script>
 
 {@render children()}
