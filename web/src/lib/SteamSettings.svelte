@@ -4,7 +4,11 @@ let {
   canSync,
   notice,
 }: {
-  link: { syncOptIn: boolean; lastSyncedAt: string | null; communitySnapshotsOptOut: boolean } | null;
+  link: {
+    syncOptIn: boolean;
+    lastSyncedAt: string | null;
+    communitySnapshotsOptOut: boolean;
+  } | null;
   canSync: boolean;
   notice: string | null;
 } = $props();
