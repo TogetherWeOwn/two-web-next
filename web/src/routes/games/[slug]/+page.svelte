@@ -42,7 +42,7 @@ let { data }: PageProps = $props();
   {#if data.related.length}
     <section aria-labelledby="related-games">
       <h2 id="related-games">Similar games</h2>
-      <ul class="related wrap-anywhere">
+      <ul class="wrap-anywhere">
         {#each data.related as game (game.slug)}
           <li><a href={`/games/${game.slug}`}>{game.name}</a></li>
         {/each}
