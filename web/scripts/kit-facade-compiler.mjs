@@ -47,7 +47,8 @@ export async function compileKitFacade(adapterSource, { productionCutover = fals
   }
 
   // The cutover retains the Hono route surface and exports the jobs Worker's
-  // handlers, so the production cron owner also runs the flag-gated catalog jobs.
+  // handlers. Production crons and queue consumers stay on the web Worker until
+  // docs/production-jobs-handoff.md runs, so it also runs the catalog jobs.
   // The other facade profile intercepts live socket and ingress requests.
   const entry = productionCutover
     ? `import jobs from ${sourcePath("jobs-worker.ts")};
