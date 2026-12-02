@@ -30,7 +30,7 @@ export async function drainIgdbQueue(
         date_trunc('milliseconds', clock_timestamp()) + ${RESERVATION_SECONDS} * interval '1 second'
       WHERE singleton AND request_after <= clock_timestamp() AND EXISTS (
         SELECT 1 FROM igdb_sync_queue q JOIN games g USING (igdb_id)
-        WHERE q.available_at <= now() AND g.allowlisted AND (g.stale_at IS NULL OR g.stale_at <= now())
+        WHERE q.available_at <= now() AND g.allowlisted AND (g.details IS NULL OR g.stale_at <= now())
       )
       RETURNING request_after, consecutive_limits`;
   });
@@ -45,7 +45,7 @@ export async function drainIgdbQueue(
 
     const queued = await tx<{ igdb_id: number }[]>`
       SELECT q.igdb_id FROM igdb_sync_queue q JOIN games g USING (igdb_id)
-      WHERE q.available_at <= now() AND g.allowlisted AND (g.stale_at IS NULL OR g.stale_at <= now())
+      WHERE q.available_at <= now() AND g.allowlisted AND (g.details IS NULL OR g.stale_at <= now())
       ORDER BY q.available_at, q.igdb_id LIMIT ${IGDB_BATCH_SIZE} FOR NO KEY UPDATE OF g SKIP LOCKED`;
     if (!queued.length) return 0;
 
@@ -70,10 +70,11 @@ export async function drainIgdbQueue(
         await batchTx`
           UPDATE games g SET name = b.name, summary = b.summary, cover_url = b.cover_url,
             platforms = b.platforms, genres = b.genres, release_date = b.release_date,
+            details = b.details, steam_app_id = b.steam_app_id,
             fetched_at = statement_timestamp(), stale_at = statement_timestamp() + interval '24 hours'
           FROM jsonb_to_recordset(${batchTx.json(batch.games)}) AS b(
             igdb_id integer, name text, summary text, cover_url text,
-            platforms text[], genres text[], release_date date
+            platforms text[], genres text[], release_date date, details jsonb, steam_app_id bigint
           )
           WHERE g.igdb_id = b.igdb_id AND g.igdb_id = ANY(${ids}::integer[]) AND g.allowlisted`;
         await batchTx`DELETE FROM igdb_sync_queue WHERE igdb_id = ANY(${hydrated}::integer[])
