@@ -629,11 +629,14 @@ test("database repair recovery pins an unchanged dispatcher and a main ancestor"
   assert.equal(compare(approved).forward, "SHA matches");
   assert.deepEqual(select(repair, "forward", tip, tip), [0, tip]);
   assert.deepEqual(select(executor, "provision", tip, tip), [0, tip]);
+  assert.deepEqual(select(executor, "restore-provision", tip, tip), [0, tip]);
+  assert.deepEqual(select(executor, "restore-provision", tip, approved), [1, tip]);
   assert.deepEqual(select(isolation, "forward", tip, tip), [0, tip]);
   for (const [path, operation] of [
     [repair, "undo"],
     [repair, "readback"],
     [executor, "revoke"],
+    [executor, "restore-revoke"],
     [isolation, "undo"],
     [isolation, "readback"],
   ]) {
@@ -1229,7 +1232,12 @@ test("executor dispatch scopes its credential and suppresses subprocess output",
   const workflow = parse(read("../.github/workflows/db-repair-executor.yml"));
   const { preflight, authority } = workflow.jobs;
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
-  assert.deepEqual(workflow.on.workflow_dispatch.inputs.operation.options, ["provision", "revoke"]);
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.operation.options, [
+    "provision",
+    "revoke",
+    "restore-provision",
+    "restore-revoke",
+  ]);
   assert.equal(preflight.environment, undefined);
   assert.equal(authority.environment, "production");
   assert.equal(authority.needs, "preflight");

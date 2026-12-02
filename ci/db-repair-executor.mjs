@@ -11,9 +11,11 @@ import {
 
 const digest = /^[a-f0-9]{64}$/;
 const reservedRoles = ["postgres", "two_web_app", "two_web_backup", "two_web_migrate"];
+const restoreRoles = ["two_web_app", "two_web_migrate"];
+const restoreOperations = ["restore-provision", "restore-revoke"];
 
 function approvedPlan(operation, env) {
-  assert.ok(["provision", "revoke"].includes(operation));
+  assert.ok(["provision", "revoke", ...restoreOperations].includes(operation));
   const raw = env.PRODUCTION_DB_EXECUTOR_PLAN;
   assert.ok(
     raw && Buffer.byteLength(raw) <= 1024,
@@ -27,7 +29,10 @@ function approvedPlan(operation, env) {
   assert.deepEqual(Object.keys(plan).sort(), ["executor", "identity", "operation"]);
   assert.equal(plan.operation, operation, "Executor plan operation does not match the dispatch");
   assert.match(plan.identity, digest);
-  assert.match(plan.executor, /^[a-z][a-z_0-9-]{0,62}$/);
+  assert.match(
+    plan.executor,
+    restoreOperations.includes(operation) ? /^pscale_api_[a-z0-9]{12}$/ : /^[a-z][a-z_0-9-]{0,62}$/,
+  );
   assert.ok(!reservedRoles.includes(plan.executor));
   return plan;
 }
@@ -61,6 +66,58 @@ async function membership(tx, executor) {
   return present;
 }
 
+async function restoreMembership(tx, recipient) {
+  const rows = await tx`
+    select target.rolname as role,
+      holder.rolcanlogin and holder.rolcreaterole and not holder.rolsuper
+      and issuer.rolcreaterole and not issuer.rolsuper
+      and exists (select from pg_auth_members
+        where roleid = target.oid and member = issuer.oid
+          and admin_option and not inherit_option and not set_option)
+      and not pg_has_role(holder.oid, issuer.oid, 'MEMBER')
+      and not pg_has_role(holder.oid, target.oid, 'USAGE')
+      and not pg_has_role(holder.oid, target.oid, 'SET')
+      and not exists (select from pg_auth_members where roleid = holder.oid)
+      and not exists (select from pg_auth_members
+        where roleid = target.oid and grantor = holder.oid) as authorized,
+      pg_has_role(holder.oid, target.oid, 'MEMBER WITH ADMIN OPTION') as effective_admin,
+      coalesce((select jsonb_agg(jsonb_build_array(
+        grantor = issuer.oid, admin_option, inherit_option, set_option))
+        from pg_auth_members where roleid = target.oid and member = holder.oid), '[]') as edges
+    from pg_roles target, pg_roles holder, pg_roles issuer
+    where target.rolname in ('two_web_app', 'two_web_migrate')
+      and holder.rolname = ${recipient} and issuer.rolname = current_user
+      and holder.oid <> issuer.oid
+    order by target.rolname`;
+  assert.deepEqual(
+    rows.map(({ role }) => role),
+    restoreRoles,
+  );
+  assert.ok(
+    rows.every(({ authorized }) => authorized),
+    "Restore authority does not match scope",
+  );
+  const present = rows[0].edges.length !== 0;
+  for (const { edges, effective_admin } of rows) {
+    assert.deepEqual(edges, present ? [[true, true, false, false]] : []);
+    assert.equal(effective_admin, present, "Unexpected effective restore ADMIN authority");
+  }
+  return present;
+}
+
+async function setRestoreMembership(tx, operation, recipient) {
+  const wanted = operation === "restore-provision";
+  if ((await restoreMembership(tx, recipient)) === wanted) return;
+  if (wanted) {
+    await tx`grant two_web_app, two_web_migrate to ${tx(recipient)}
+      with admin true, inherit false, set false granted by current_user`;
+  } else {
+    await tx`revoke two_web_app, two_web_migrate from ${tx(recipient)}
+      granted by current_user restrict`;
+  }
+  assert.equal(await restoreMembership(tx, recipient), wanted);
+}
+
 class ExecutorCloseError extends Error {}
 
 export async function runExecutorAuthority(operation, env, connect = migrationClient) {
@@ -83,6 +140,10 @@ export async function runExecutorAuthority(operation, env, connect = migrationCl
       const [{ acquired }] =
         await tx`select pg_try_advisory_xact_lock(${webMigrationLockKey}) as acquired`;
       assert.equal(acquired, true);
+      if (restoreOperations.includes(operation)) {
+        await setRestoreMembership(tx, operation, plan.executor);
+        return;
+      }
       const wanted = operation === "provision";
       if ((await membership(tx, plan.executor)) === wanted) return;
       if (wanted) {
@@ -114,7 +175,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = 1;
     if (error instanceof ExecutorCloseError) {
       // Use statuses outside Node's runtime exit codes.
-      process.exitCode = operation === "provision" ? 20 : 21;
+      process.exitCode = operation.endsWith("provision") ? 20 : 21;
     }
   }
 }
