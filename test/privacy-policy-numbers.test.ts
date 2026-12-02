@@ -542,6 +542,15 @@ function cookieLifetimeOffenders(file: string, text: string): string[] {
   ];
 }
 
+it("states exactly what Version 12 collects about voice-channel activity", () => {
+  const analytics = policyParagraphs(read("content/privacy-policy-v12.md")).find(({ text }) =>
+    text.startsWith("- **Discord server, voice, Join-to-Create"),
+  );
+  expect(analytics?.text).toContain(
+    "TWO Bot never listens to, records or stores anyone's voice or audio in voice channels; we only record when someone joins, leaves or moves between voice channels and whether their mute, deafen, camera or screen-share setting is on.",
+  );
+});
+
 describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
   it.each(CLAIMS)('$label states "$phrase" (pinned: $pin)', ({ label, anchor, phrase, pin }) => {
     const paragraph = paragraphNaming(anchor);
