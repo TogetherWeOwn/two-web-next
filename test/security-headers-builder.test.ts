@@ -75,6 +75,9 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
       new Map(securityHeadersFor({ path: "/", method: "GET", search })).get("Referrer-Policy");
     for (const search of ["?code=c", "?state=s", "?openid.sig=x", "?a=1&code=", "?steam_notice=n"])
       expect(withQuery(search), search).toBe("strict-origin");
+    const nested = `?next=${encodeURIComponent("/profile?steam_notice=n")}`;
+    expect(withQuery(nested)).toBe("strict-origin");
+    expect(withQuery("?next=%2Fprofile")).toBe("strict-origin-when-cross-origin");
     expect(withQuery("?q=night")).toBe("strict-origin-when-cross-origin");
   });
 
