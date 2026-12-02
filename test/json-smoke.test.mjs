@@ -921,7 +921,7 @@ test("fails when the QA bad-token 404 differs from a missing-route 404", async (
     assert.equal(result.ok, false, actual);
     assert.ok(
       result.output.includes(
-        "FAIL QA bad-token 404 matches missing route: expected identical HTTP 404 status, content type and body (Cloudflare ray id, timestamp and staging event suggestions masked)",
+        "FAIL QA bad-token 404 matches missing route: expected identical HTTP 404 status, content type and body (Cloudflare ray id, timestamp, staging event suggestions and matched support reference masked)",
       ),
       result.output,
     );
