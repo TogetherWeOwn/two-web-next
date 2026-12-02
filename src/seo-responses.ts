@@ -6,7 +6,6 @@ import { checkPublicReadBudget } from "./events/routes-shared";
 import { CATALOG_SITEMAP_SIZE, countCatalogGames, listVerifiedGameSlugs } from "./games/catalog";
 import { catalogNotFound, gameSlugFromPath } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
-import { catalogSitemapFromPath } from "./kit-seo-routes";
 import {
   buildRobots,
   buildSitemapUrls,
@@ -17,9 +16,12 @@ import {
   type SitemapUrl,
 } from "./seo";
 
+const SEO_CACHE = "public, max-age=3600";
+const catalogSitemapPath = "/sitemap_index.xml?catalog=";
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 
-const SEO_CACHE = "public, max-age=3600";
+const catalogSeoSupported = () =>
+  typeof __TWO_WEB_1033_COMPAT__ === "undefined" || !__TWO_WEB_1033_COMPAT__;
 
 async function readSitemapEvents(env: Env) {
   let db;
@@ -62,9 +64,6 @@ function sitemapXml(xml: string, request: Request, env: Env): Response {
   return new Response(xml, { headers });
 }
 
-const usesCatalog = (kitCatalog: boolean) =>
-  kitCatalog && !(typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__);
-
 async function catalogSitemapResponse(request: Request, env: Env, page: "index" | number) {
   const db = await dbFor({ env });
   if (!db) throw new Error("Sitemap catalog DB unavailable");
@@ -72,7 +71,7 @@ async function catalogSitemapResponse(request: Request, env: Env, page: "index" 
     const gamePages = Math.ceil((await countCatalogGames(db)) / CATALOG_SITEMAP_SIZE);
     if (!gamePages) return catalogNotFound(request);
     const pages = Array.from({ length: gamePages }, (_, i) =>
-      canonicalUrl(env.APP_URL, `/sitemap-games-${i + 1}.xml`),
+      canonicalUrl(env.APP_URL, `${catalogSitemapPath}${i + 1}`),
     );
     return sitemapXml(renderSitemapIndex(pages), request, env);
   }
@@ -86,15 +85,29 @@ export async function sitemapResponse(
   requestId: string | undefined,
   kitCatalog = false,
 ): Promise<Response> {
-  const catalogEnabled = usesCatalog(kitCatalog);
+  const catalogEnabled = kitCatalog && catalogSeoSupported();
   const gamesEnabled = catalogEnabled && env.IGDB_GAMES_ENABLED === "true";
-  const child = kitCatalog ? catalogSitemapFromPath(new URL(request.url).pathname) : undefined;
-  if (child && !gamesEnabled) return catalogNotFound(request);
+  const [catalogPart, repeat] = kitCatalog
+    ? new URL(request.url).searchParams.getAll("catalog")
+    : [];
+  if (catalogPart !== undefined) {
+    if (!gamesEnabled || repeat !== undefined) return catalogNotFound(request);
+    if (catalogPart !== "index" && !/^[1-9][0-9]{0,4}$/.test(catalogPart)) {
+      return catalogNotFound(request);
+    }
+    if (Number(catalogPart) > 50_000) return catalogNotFound(request);
+  }
   const verdict = await checkPublicReadBudget(request, env);
   if (verdict.limited) {
     return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
   }
-  if (child) return await catalogSitemapResponse(request, env, child);
+  if (catalogPart !== undefined) {
+    return await catalogSitemapResponse(
+      request,
+      env,
+      catalogPart === "index" ? "index" : Number(catalogPart),
+    );
+  }
   // The published-only events read degrades to static entries on database failure.
   const rows = await readSitemapEvents(env);
   const urls = buildSitemapUrls(env.APP_URL, crawlableEvents(rows));
@@ -102,12 +115,23 @@ export async function sitemapResponse(
     urls.push({ loc: canonicalUrl(env.APP_URL, "/deals"), changefreq: "daily", priority: "0.7" });
   }
   if (gamesEnabled) {
-    urls.push({ loc: canonicalUrl(env.APP_URL, "/games"), changefreq: "weekly", priority: "0.6" });
     // Keep the existing flat sitemap and its first page of game links for
     // existing crawlers. The catalog index in robots.txt covers every page.
     try {
       const db = await dbFor({ env });
-      if (db) urls.push(...catalogGameSitemapUrls(env.APP_URL, await listVerifiedGameSlugs(db, 1)));
+      const games = db
+        ? catalogGameSitemapUrls(env.APP_URL, await listVerifiedGameSlugs(db, 1))
+        : [];
+      if (games.length) {
+        if (env.DEALS_HUB_ENABLED === "true") {
+          urls.push({
+            loc: canonicalUrl(env.APP_URL, "/deals?view=games"),
+            changefreq: "weekly",
+            priority: "0.6",
+          });
+        }
+        urls.push(...games);
+      }
     } catch {
       console.warn("Sitemap games read.", { outcome: "read_failed", exception: "ReadFailure" });
     }
@@ -117,8 +141,8 @@ export async function sitemapResponse(
 
 export function robotsResponse(env: Env, kitCatalog = false): Response {
   const catalog =
-    usesCatalog(kitCatalog) && env.IGDB_GAMES_ENABLED === "true"
-      ? `Sitemap: ${canonicalUrl(env.APP_URL, "/sitemap-games.xml")}\n`
+    kitCatalog && catalogSeoSupported() && env.IGDB_GAMES_ENABLED === "true"
+      ? `Sitemap: ${canonicalUrl(env.APP_URL, `${catalogSitemapPath}index`)}\n`
       : "";
   return new Response(buildRobots(env.APP_URL) + catalog, {
     headers: { "content-type": "text/plain; charset=UTF-8", "cache-control": SEO_CACHE },

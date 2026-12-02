@@ -182,7 +182,7 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(response?.status).toBe(200);
     const xml = await response?.text();
     expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
-    expect(xml).toContain(`<loc>${APP_URL}/games</loc>`);
+    expect(xml).toContain(`<loc>${APP_URL}/deals?view=games</loc>`);
     expect(xml).toContain(`<loc>${APP_URL}/games/game-night</loc>`);
     expect(xml).not.toContain("bad/slug");
     expect(queryGames).toHaveBeenCalledTimes(1);
@@ -207,7 +207,7 @@ describe("Kit sitemap catalog and read admission", () => {
     };
     const get = (path: string) => {
       const request = new Request(`${APP_URL}${path}`);
-      const id = path === "/robots.txt" ? path : "/sitemap-[catalogSitemap].xml";
+      const id = new URL(request.url).pathname;
       return dispatchHookRequest(
         { request, url: new URL(request.url), route: { id }, locals: {} },
         {
@@ -225,18 +225,20 @@ describe("Kit sitemap catalog and read admission", () => {
       );
     };
     const robots = await get("/robots.txt");
-    expect(await robots?.text()).toContain(`Sitemap: ${APP_URL}/sitemap-games.xml`);
-    const index = await get("/sitemap-games.xml");
+    expect(await robots?.text()).toContain(`Sitemap: ${APP_URL}/sitemap_index.xml?catalog=index`);
+    const index = await get("/sitemap_index.xml?catalog=index");
     expect(index?.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     const xml = await index?.text();
     expect(xml).toContain("<sitemapindex");
-    for (const child of ["/sitemap-games-1.xml", "/sitemap-games-2.xml"]) {
+    for (const child of ["/sitemap_index.xml?catalog=1", "/sitemap_index.xml?catalog=2"]) {
       expect(xml).toContain(`<loc>${APP_URL}${child}</loc>`);
     }
-    expect(xml).not.toContain("/sitemap-games-3.xml");
-    expect(await (await get("/sitemap-games-1.xml"))?.text()).toContain("/games/first-game");
-    expect(await (await get("/sitemap-games-2.xml"))?.text()).toContain("/games/last-game");
-    expect((await get("/sitemap-games-3.xml"))?.status).toBe(404);
+    expect(xml).not.toContain("/sitemap_index.xml?catalog=3");
+    expect(await (await get("/sitemap_index.xml?catalog=1"))?.text()).toContain(
+      "/games/first-game",
+    );
+    expect(await (await get("/sitemap_index.xml?catalog=2"))?.text()).toContain("/games/last-game");
+    expect((await get("/sitemap_index.xml?catalog=3"))?.status).toBe(404);
   });
 
   it("refuses an exhausted budget before acquiring either sitemap query", async () => {

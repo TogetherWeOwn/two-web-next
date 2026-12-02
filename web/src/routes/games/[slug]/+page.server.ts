@@ -33,7 +33,6 @@ export const load: PageServerLoad = async ({ params, url, locals, request }) => 
     ...game,
     slug,
     dealsEnabled,
-    gameDirectoryEnabled: env.KIT_ROUTE_SEO === "true",
     deals,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,

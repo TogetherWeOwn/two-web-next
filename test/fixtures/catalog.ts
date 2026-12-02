@@ -70,7 +70,6 @@ export const catalogPayloads = [
       name: "Example Game",
       slug: "example-game",
       dealsEnabled: false,
-      gameDirectoryEnabled: false,
       deals: [],
       hasAffiliateLinks: false,
       summary: "A fixture game.",
@@ -101,7 +100,7 @@ export const catalogPayloads = [
     },
     expected: {
       gamesEnabled: false,
-      gameDirectoryEnabled: false,
+      directory: null,
       hasAffiliateLinks: true,
       deals: [
         {

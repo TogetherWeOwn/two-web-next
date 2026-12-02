@@ -368,7 +368,6 @@ type BundleLoads = {
   pastLoad: AnyLoad;
   joinLoad: AnyLoad;
   gameLoad: AnyLoad;
-  gameDirectoryLoad: AnyLoad;
   dealsLoad: AnyLoad;
   aboutLoad: AnyLoad;
   faqLoad: AnyLoad;
@@ -449,7 +448,6 @@ beforeAll(async () => {
         `export { load as pastLoad } from ${JSON.stringify(route("web/src/routes/events/past/+page.server.ts"))};`,
         `export { load as joinLoad } from ${JSON.stringify(route("web/src/routes/join/+page.server.ts"))};`,
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
-        `export { load as gameDirectoryLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
@@ -988,7 +986,7 @@ describe("Kit catalog anonymous payloads", () => {
     assertNoMemberBytes(serializePayload(data), "/games/example-game");
   });
 
-  it("GET /games paginates the public projection and normalizes its canonical", async () => {
+  it("GET /deals?view=games paginates the public projection and normalizes its canonical", async () => {
     const origin = "https://next.example.test";
     const execute = vi.fn().mockResolvedValue(
       Array.from({ length: 101 }, (_, i) => ({
@@ -997,18 +995,19 @@ describe("Kit catalog anonymous payloads", () => {
         poisonedMember: PROBE_USERNAME,
       })),
     );
-    useEnv(baseEnv({ IGDB_GAMES_ENABLED: "true", ADMIN_DB: { execute } }));
-    const data = await loads.gameDirectoryLoad(guestArgs(`${origin}/games?page=2&ref=example`));
+    useEnv(
+      baseEnv({ IGDB_GAMES_ENABLED: "true", DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }),
+    );
+    const data = await loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=2&ref=example`));
     expect(data).toMatchObject({
-      page: 2,
-      hasNext: true,
-      canonical: `${origin}/games?page=2`,
-      dealsEnabled: false,
+      canonical: `${origin}/deals?view=games&page=2`,
+      directory: { page: 2, hasNext: true },
     });
-    expect(data.games).toHaveLength(100);
-    assertNoMemberBytes(serializePayload(data), "/games");
+    expect(data.directory).toMatchObject({ games: expect.any(Array) });
+    expect((data.directory as { games: unknown[] }).games).toHaveLength(100);
+    assertNoMemberBytes(serializePayload(data), "/deals?view=games");
     await expect(
-      loads.gameDirectoryLoad(guestArgs(`${origin}/games?page=02`)),
+      loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=02`)),
     ).rejects.toMatchObject({ status: 404 });
     expect(execute).toHaveBeenCalledTimes(1);
   });

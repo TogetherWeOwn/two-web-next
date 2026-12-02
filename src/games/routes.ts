@@ -1,11 +1,10 @@
-const catalogPrefix = /^\/(?:deals|games[./])/;
+const catalogPrefix = /^\/(?:deals|games(?:[./]|$))/;
 export function catalogNamespace(path: string): boolean {
   if (catalogPrefix.test(path)) return true;
   if (!path.includes("%")) return false;
   // Encoded aliases are rejected too. Canonical matches always use the literal path.
   try {
-    const decoded = decodeURIComponent(path);
-    return decoded === "/games" || catalogPrefix.test(decoded);
+    return catalogPrefix.test(decodeURIComponent(path));
   } catch {
     return false;
   }
@@ -15,11 +14,6 @@ export function gameSlugFromPath(path: string): string | undefined {
   if (!path.startsWith("/games/")) return;
   const slug = path.slice("/games/".length);
   if (slug.length <= 55 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return slug;
-}
-
-export function catalogPageNumber(value: string): number | undefined {
-  if (!/^[1-9][0-9]{0,7}$/.test(value)) return;
-  return Number(value);
 }
 
 export function catalogNotFound(request: Request): Response {

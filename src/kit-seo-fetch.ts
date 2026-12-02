@@ -1,7 +1,7 @@
 import type { Env } from "./env";
 import { unhandledEndpointError } from "./error-responses";
 import { safeRequestId } from "./http/request-log";
-import { catalogSitemapFromPath, KIT_SEO_PATHS } from "./kit-seo-routes";
+import { KIT_SEO_PATHS } from "./kit-seo-routes";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
 
 /**
@@ -16,12 +16,7 @@ export async function fetchKitSeo(
 ): Promise<Response | null> {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
   const { pathname } = new URL(request.url);
-  if (
-    pathname !== KIT_SEO_PATHS.robots &&
-    pathname !== KIT_SEO_PATHS.sitemap &&
-    !catalogSitemapFromPath(pathname)
-  )
-    return null;
+  if (pathname !== KIT_SEO_PATHS.robots && pathname !== KIT_SEO_PATHS.sitemap) return null;
 
   const id = safeRequestId(requestId);
   let response: Response;
