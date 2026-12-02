@@ -158,7 +158,10 @@ describe("about manifest ownership", () => {
 });
 
 describe("about shared content source", () => {
-  it("serves the Kit strap, lead and three fact cards", () => {
+  it("serves the Kit copy and preserves the Hono copy exports", () => {
+    expect(ABOUT_STRAP).toBe("Est. 1998");
+    expect(ABOUT_LEAD).toContain("An adult gaming community");
+    expect(ABOUT_FACTS.map(([term]) => term)).toEqual(FACT_TERMS);
     expect(aboutPageData(APP_URL)).toEqual({
       appUrl: APP_URL,
       strap: "18+ · Mostly evenings",
