@@ -15,9 +15,9 @@ import { readCounts, type Counts } from "../counts";
 import { isDatabaseUnavailable } from "../db/errors";
 import type { Env } from "../env";
 import { varyAccept } from "../errors";
-import { stagingRobots } from "../headers";
+import { robotsTagFor } from "../http/robots";
 import { getPublicApiEvent, listPublicApiEvents, type PublicApiEvent } from "../events/reads";
-import { publicReadGuard } from "../events/routes-shared";
+import { honoReadWire, type EventReadWire } from "../events/read-request";
 import { etagFor, matchesIfNoneMatch } from "../http/conditional";
 import {
   exceedsCodePointLimit,
@@ -31,7 +31,6 @@ import { JOIN_INTRO } from "../screens/join";
 import {
   API_PUBLIC_BOUNDS,
   PUBLIC_API_GAME_MAX_LENGTH,
-  PUBLIC_DATA_ERROR_NEXT,
   PUBLIC_DATA_INTERNAL_MESSAGE,
   PUBLIC_EVENT_STATUS,
   parsePublicEventId,
@@ -39,7 +38,6 @@ import {
   type JoinHandoffDto,
   type PublicApiEventCollectionDto,
   type PublicApiEventDto,
-  type PublicDataErrorDto,
   type PublicEventId,
 } from "./contracts";
 import {
@@ -52,7 +50,7 @@ import {
 } from "./cache";
 import { getOpenApiDocument } from "./openapi";
 import { PUBLIC_API_PATHS } from "./kit-routes";
-import { apiError, type Ctx } from "./unknown-path";
+import { apiError } from "./unknown-path";
 import { parseRetryAfterSeconds } from "../jobs/retry-delay";
 
 const PUBLIC_MAX_AGE = "public, max-age=60";
@@ -64,17 +62,17 @@ const TEXT = new TextEncoder();
  * and answer the static `internal` envelope, never branded HTML, exception
  * text, SQL or row data. Transport failures stay on the 503 path.
  */
-function internalFault(c: Ctx, err: unknown, route: string): Response {
+function internalFault(c: EventReadWire, err: unknown, route: string): Response {
   alertRequestError(err, {
     method: c.req.method,
     route,
-    requestId: c.get("requestId"),
+    requestId: c.requestId,
   });
   varyAccept(c);
   return apiError(c, "internal", PUBLIC_DATA_INTERNAL_MESSAGE, 500);
 }
 
-function unavailable(c: Ctx): Response {
+function unavailable(c: EventReadWire): Response {
   return apiError(c, "unavailable", "Event data is temporarily unavailable.", 503);
 }
 
@@ -89,11 +87,13 @@ function unavailable(c: Ctx): Response {
  * value, and on routes with middleware Hono merges those stale context
  * headers over the returned response.
  */
-export async function admissionRetryAfter(c: Ctx): Promise<number | null> {
-  const limited = await publicReadGuard(c);
+export async function admissionRetryAfter(c: EventReadWire): Promise<number | null> {
+  const limited = await c.admit();
   if (!limited) return null;
   const retryAfterSeconds = parseRetryAfterSeconds(limited.headers.get("retry-after")) ?? 60;
   c.header("retry-after", String(retryAfterSeconds));
+  const vary = limited.headers.get("vary");
+  if (vary) c.header("vary", vary);
   return retryAfterSeconds;
 }
 
@@ -103,21 +103,15 @@ export async function admissionRetryAfter(c: Ctx): Promise<number | null> {
  * message and the response header, so they can never disagree or echo raw
  * upstream text.
  */
-export async function admitted(c: Ctx): Promise<Response | null> {
+export async function admitted(c: EventReadWire): Promise<Response | null> {
   const retryAfterSeconds = await admissionRetryAfter(c);
   if (retryAfterSeconds === null) return null;
-  const body: PublicDataErrorDto = {
-    error: {
-      code: "rate_limited",
-      message: `Too many requests. Try again in ${retryAfterSeconds} seconds.`,
-      request_id: c.get("requestId"),
-      next: PUBLIC_DATA_ERROR_NEXT.rate_limited,
-    },
-  };
-  return c.json(body, 429, {
-    "retry-after": String(retryAfterSeconds),
-    "cache-control": "no-store, private",
-  });
+  return apiError(
+    c,
+    "rate_limited",
+    `Too many requests. Try again in ${retryAfterSeconds} seconds.`,
+    429,
+  );
 }
 
 /** Legacy event-JSON key order, with a nullable going count. */
@@ -300,7 +294,7 @@ function remainingMaxAge(expiresAt: number, now: number): number {
   return Math.max(0, Math.floor((expiresAt - now) / 1000));
 }
 
-function cachedEntry(c: Ctx, entry: ApiPublicCacheEntry): Response {
+function cachedEntry(c: EventReadWire, entry: ApiPublicCacheEntry): Response {
   const cacheControl = entry.headers["cache-control"]!.replace(
     /max-age=\d+/,
     `max-age=${remainingMaxAge(entry.expiresAt, Date.now())}`,
@@ -316,7 +310,7 @@ function cachedEntry(c: Ctx, entry: ApiPublicCacheEntry): Response {
 }
 
 async function servePublicJson(
-  c: Ctx,
+  c: EventReadWire,
   cacheKey: string,
   value: unknown,
   expectedGeneration?: number,
@@ -348,7 +342,10 @@ async function servePublicJson(
  * per-input entries in the shared 64-entry cache. Downstream caching and
  * ETag/304 still apply, unless retirement overtook a database-backed read.
  */
-async function emptyEventCollection(c: Ctx, expectedGeneration?: number): Promise<Response> {
+async function emptyEventCollection(
+  c: EventReadWire,
+  expectedGeneration?: number,
+): Promise<Response> {
   const body = JSON.stringify(
     serializeEventCollection([], 0, 1, API_PUBLIC_BOUNDS.defaultPageSize),
   );
@@ -388,7 +385,7 @@ function parsePage(raw: string): number {
 }
 
 export const publicApiHandlers = {
-  async events(c: Ctx) {
+  async events(c: EventReadWire) {
     const refused = await admitted(c);
     if (refused) return refused;
     // Optional `game` facet: absent reads unfiltered (byte-identical CONTROL);
@@ -486,7 +483,7 @@ export const publicApiHandlers = {
     return servePublicJson(c, storeKey, body, generation);
   },
 
-  async event(c: Ctx, readKey: () => string) {
+  async event(c: EventReadWire, readKey: () => string) {
     const refused = await admitted(c);
     if (refused) return refused;
     const raw = readKey();
@@ -528,7 +525,7 @@ export const publicApiHandlers = {
     return servePublicJson(c, key, body, generation);
   },
 
-  async community(c: Ctx) {
+  async community(c: EventReadWire) {
     const refused = await admitted(c);
     if (refused) return refused;
     const key = apiPublicCacheKey("GET", PUBLIC_API_PATHS.community, "");
@@ -539,7 +536,7 @@ export const publicApiHandlers = {
     return servePublicJson(c, key, payload);
   },
 
-  async join(c: Ctx) {
+  async join(c: EventReadWire) {
     const refused = await admitted(c);
     if (refused) return refused;
     const key = apiPublicCacheKey("GET", PUBLIC_API_PATHS.join, "");
@@ -551,12 +548,12 @@ export const publicApiHandlers = {
 
   // Static discovery document, database-free like robots.txt: no admission,
   // no session, unchanged bytes per APP_URL with a long edge TTL.
-  async openApi(c: Ctx) {
+  async openApi(c: EventReadWire) {
     const body = JSON.stringify(getOpenApiDocument(c.env.APP_URL));
     const etag = await etagFor(body, "SHA-1");
     c.header("cache-control", "public, max-age=3600");
     c.header("etag", etag);
-    const robots = stagingRobots(c);
+    const robots = robotsTagFor(c.env.APP_URL, new URL(c.req.url).hostname);
     if (robots) c.header("x-robots-tag", robots);
     if (matchesIfNoneMatch(c.req.header("if-none-match"), etag)) return c.body(null, 304);
     return c.body(body, 200, { "content-type": "application/json" });
@@ -564,12 +561,14 @@ export const publicApiHandlers = {
 };
 
 export function registerPublicApiRoutes(app: Hono<{ Bindings: Env }>): void {
-  app.get(PUBLIC_API_PATHS.events, publicApiHandlers.events);
-  app.get(PUBLIC_API_PATHS.event, (c) => publicApiHandlers.event(c, () => c.req.param("key")));
+  app.get(PUBLIC_API_PATHS.events, (c) => publicApiHandlers.events(honoReadWire(c)));
+  app.get(PUBLIC_API_PATHS.event, (c) =>
+    publicApiHandlers.event(honoReadWire(c), () => c.req.param("key")),
+  );
 
-  app.get(PUBLIC_API_PATHS.community, publicApiHandlers.community);
+  app.get(PUBLIC_API_PATHS.community, (c) => publicApiHandlers.community(honoReadWire(c)));
 
-  app.get(PUBLIC_API_PATHS.join, publicApiHandlers.join);
+  app.get(PUBLIC_API_PATHS.join, (c) => publicApiHandlers.join(honoReadWire(c)));
 
-  app.get(PUBLIC_API_PATHS.openApi, publicApiHandlers.openApi);
+  app.get(PUBLIC_API_PATHS.openApi, (c) => publicApiHandlers.openApi(honoReadWire(c)));
 }

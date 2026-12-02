@@ -2,26 +2,23 @@
 // global error handlers can use it without importing the read routes.
 import type { Context } from "hono";
 import type { Env } from "../env";
-import {
-  PUBLIC_DATA_ERROR_NEXT,
-  type PublicDataErrorCode,
-  type PublicDataErrorDto,
-} from "./contracts";
+import type { EventReadWire } from "../events/read-request";
+import { PUBLIC_DATA_ERROR_NEXT, type PublicDataErrorCode } from "./contracts";
 
 export type Ctx = Context<{ Bindings: Env }>;
 
 export function apiError(
-  c: Ctx,
+  c: Pick<EventReadWire, "requestId" | "json">,
   code: PublicDataErrorCode,
   message: string,
-  status: 422 | 404 | 500 | 503,
+  status: 422 | 404 | 429 | 500 | 503,
   next = PUBLIC_DATA_ERROR_NEXT[code],
 ): Response {
-  const body: PublicDataErrorDto = {
+  const body = {
     error: {
       code,
       message,
-      request_id: c.get("requestId"),
+      request_id: c.requestId,
       next,
     },
   };
@@ -33,5 +30,11 @@ export function isPublicApiPath(path: string): boolean {
 }
 
 export function publicApiNotFound(c: Ctx): Response {
-  return apiError(c, "not_found", "No such API path.", 404, "Check the API path and retry.");
+  return apiError(
+    { requestId: c.get("requestId"), json: c.json },
+    "not_found",
+    "No such API path.",
+    404,
+    "Check the API path and retry.",
+  );
 }

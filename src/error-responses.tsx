@@ -94,14 +94,24 @@ export async function unhandledEndpointError(
   route: string,
   inviteUrl: string,
   requestId: string | undefined,
+  headers = new Headers(),
 ): Promise<Response> {
   alertRequestError(err, { method: request.method, route, requestId });
-  const headers = new Headers({ "cache-control": "no-store, private" });
+  return endpointFailure(request, inviteUrl, requestId, headers, isDatabaseUnavailable(err));
+}
+
+export async function endpointFailure(
+  request: Request,
+  inviteUrl: string,
+  requestId: string | undefined,
+  headers: Headers,
+  outage: boolean,
+): Promise<Response> {
+  headers.set("cache-control", "no-store, private");
   const supportReference = safeRequestId(requestId);
-  const outage = isDatabaseUnavailable(err);
   if (outage) {
     headers.set("retry-after", String(OUTAGE_RETRY_AFTER_SECONDS));
-    headers.set("vary", "Accept");
+    varyAccept({ res: { headers }, header: (name, value) => headers.set(name, value) });
     if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json")
       return Response.json(outageJsonBody(supportReference), { status: 503, headers });
   }
@@ -135,7 +145,10 @@ export async function opsCrossOriginResponse(
 
 // Merge Accept into Vary (preserving any existing dimensions such as Origin
 // or Cookie) rather than overwriting the header.
-export function varyAccept(c: Context) {
+export function varyAccept(c: {
+  res: { headers: Headers };
+  header(name: string, value: string): void;
+}) {
   const current = c.res.headers.get("Vary");
   if (current) {
     const dims = current.split(",").map((d) => d.trim().toLowerCase());
@@ -193,7 +206,7 @@ function rateLimitJsonBody(retryAfter: number, requestId: string | undefined) {
 export async function publicRateLimitResponse(
   request: Request,
   inviteUrl: string,
-  requestId: string | undefined,
+  requestId: unknown,
   retryAfter: number,
 ): Promise<Response> {
   const n = clampOutageRetryAfter(retryAfter);

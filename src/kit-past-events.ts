@@ -1,5 +1,4 @@
 import { captureRequest } from "./render-clock";
-import { Hono } from "hono";
 import { alertRequestError } from "./alerts";
 import type { Db } from "./db/index";
 import type { Env } from "./env";
@@ -18,34 +17,15 @@ import type { PublicEvent } from "./events/reads";
 import { resolveCalendarInput } from "./events/page-models.server";
 import { searchContext, type SearchSegment } from "./events/search-context";
 import { matchQuery } from "./events/search-log";
-import { guardRequestId, publicReadGuard, seedGuardRequestId } from "./events/routes-shared";
+import { fetchPublicReadGuard as kitPublicReadGuard } from "./events/routes-shared";
+
+export { kitPublicReadGuard };
 
 export type KitPublicReadGuard = (
   request: Request,
   env: Env,
   requestId?: unknown,
 ) => Promise<Response | null>;
-
-const guardApp = new Hono<{ Bindings: Env }>();
-guardApp.use(guardRequestId);
-guardApp.all("*", async (c) => {
-  const limited = await publicReadGuard(c);
-  return limited ?? c.body(null, 204);
-});
-
-/**
- * Reuse the public Hono read budget for the native Kit route. The dispatch
- * passes its minted id so a 429 renders the same support reference the
- * response header carries; without one the refusal stays blank-safe.
- */
-export async function kitPublicReadGuard(
-  request: Request,
-  env: Env,
-  requestId?: unknown,
-): Promise<Response | null> {
-  const response = await guardApp.fetch(seedGuardRequestId(request, requestId), env);
-  return response.status === 204 ? null : response;
-}
 
 /** Apply the Hono archive's guard and anonymous HTML cache around Kit SSR. */
 export async function dispatchPastArchiveRequest(

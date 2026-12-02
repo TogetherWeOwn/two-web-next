@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { Context } from "hono";
 import type { Env } from "../../../../src/env";
 import { internalErrorHandler } from "../../../../src/errors";
+import { fetchEventRead, type EventReadWire } from "../../../../src/events/read-request";
 import { safeRequestId } from "../../../../src/http/request-log";
 import { PUBLIC_API_PATHS } from "../../../../src/public-data/kit-routes";
 import { publicApiHandlers } from "../../../../src/public-data/routes";
@@ -26,10 +27,20 @@ export function jsonRead(
   };
 }
 
-export const publicEvents = jsonRead(PUBLIC_API_PATHS.events, publicApiHandlers.events);
-export const publicEvent = jsonRead(PUBLIC_API_PATHS.event, (c, key) =>
-  publicApiHandlers.event(c, () => key),
+function publicRead(
+  route: string,
+  respond: (input: EventReadWire, key: string) => Promise<Response>,
+): RequestHandler {
+  return ({ request, params, locals }) =>
+    fetchEventRead(request, env, route, locals.requestId, (input) =>
+      respond(input, params.key ?? ""),
+    );
+}
+
+export const publicEvents = publicRead(PUBLIC_API_PATHS.events, publicApiHandlers.events);
+export const publicEvent = publicRead(PUBLIC_API_PATHS.event, (input, key) =>
+  publicApiHandlers.event(input, () => key),
 );
-export const publicCommunity = jsonRead(PUBLIC_API_PATHS.community, publicApiHandlers.community);
-export const publicJoin = jsonRead(PUBLIC_API_PATHS.join, publicApiHandlers.join);
-export const openApi = jsonRead(PUBLIC_API_PATHS.openApi, publicApiHandlers.openApi);
+export const publicCommunity = publicRead(PUBLIC_API_PATHS.community, publicApiHandlers.community);
+export const publicJoin = publicRead(PUBLIC_API_PATHS.join, publicApiHandlers.join);
+export const openApi = publicRead(PUBLIC_API_PATHS.openApi, publicApiHandlers.openApi);

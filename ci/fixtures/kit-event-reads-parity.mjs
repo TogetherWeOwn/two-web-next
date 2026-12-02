@@ -457,6 +457,11 @@ export async function assertEventReadsParity({
         });
       }
     }
+    // Warm public API entries still admit first and answer JSON for HTML clients.
+    await compare(publicEvent(published), 429, {
+      headers: { accept: "text/html", cookie: moderator.cookie, "if-none-match": "*" },
+      cache: "no-store, private",
+    });
     assert.deepEqual(
       await hitCounts(),
       buckets
