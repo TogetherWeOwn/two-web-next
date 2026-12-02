@@ -1,11 +1,12 @@
 import type { Context, Next } from "hono";
 import { matchedRoutes } from "hono/route";
-import { selectRequestId } from "./http/request-log";
+import { observeHttpRequest, requestReference, setObservedRoute } from "./http/request-observation";
 import { selectRouteLabel } from "./http/route-labels";
-import { currentReleaseFields, setReleaseMetadata } from "./release-tag";
+import { currentReleaseFields, setReleaseMetadata, type VersionMetadata } from "./release-tag";
 import { STAGING_APP_URL } from "./qa";
 
 export { newRequestId, safeRequestId } from "./http/request-log";
+export { requestReference, setObservedRoute } from "./http/request-observation";
 
 const CALENDAR_PHASES = [
   "public_read_guard",
@@ -68,8 +69,16 @@ export function requestRoute(c: Context): string {
 }
 
 export async function requestLog(c: Context, next: Next): Promise<void> {
+  const metadata = (c.env as { CF_VERSION_METADATA?: VersionMetadata } | undefined)
+    ?.CF_VERSION_METADATA;
+  await observeHttpRequest(c.req.raw, metadata, () => logHono(c, next));
+}
+
+async function logHono(c: Context, next: Next): Promise<Response> {
   const started = performance.now();
-  const requestId = selectRequestId(c.req.header("cf-ray"));
+  // Hono may replace c.req.raw while buffering an upload.
+  const originalRequest = c.req.raw;
+  const requestId = requestReference(originalRequest);
   c.set("requestId", requestId);
   if (
     (c.env as { APP_URL?: unknown } | undefined)?.APP_URL === STAGING_APP_URL &&
@@ -92,13 +101,14 @@ export async function requestLog(c: Context, next: Next): Promise<void> {
   await next();
   c.header("x-request-id", requestId);
   writeHttpRequestLog(
-    c.req.raw,
+    originalRequest,
     requestId,
     requestRoute(c),
     c.res.status,
     started,
     c.get("calendarPhaseRecorder"),
   );
+  return c.res;
 }
 
 /** Emit completion for a registered route. The caller supplies its trusted route label. */
@@ -110,6 +120,7 @@ export function writeHttpRequestLog(
   started: number,
   phases?: CalendarPhaseRecorder,
 ): void {
+  if (setObservedRoute(request, route, phases?.snapshot())) return;
   const colo = (request.cf as { colo?: unknown } | undefined)?.colo;
   console.log(
     JSON.stringify({

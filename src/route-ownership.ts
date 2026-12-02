@@ -31,7 +31,7 @@ import {
 } from "./headers";
 import { STAGING_APP_URL } from "./qa";
 import { KIT_STAGING_VOICE_ROUTES } from "./probes/staging-voice-move";
-import { newRequestId, safeRequestId, writeHttpRequestLog } from "./request-log";
+import { requestReference, setObservedRoute, writeHttpRequestLog } from "./request-log";
 import { setReleaseMetadata } from "./release-tag";
 import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
@@ -1156,7 +1156,7 @@ async function dispatchOwnedRequest(
       path === "/deals"
         ? catalog?.deals === "true"
         : catalog?.games === "true" && gameSlugFromPath(path);
-    const requestId = safeRequestId(event.request.headers.get("cf-ray")) ?? newRequestId();
+    const requestId = requestReference(event.request);
     if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
       return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);
     }
@@ -1177,7 +1177,7 @@ async function dispatchOwnedRequest(
     // Read the original literal path before Kit can normalize it or run loads.
     if ((path === "/members" || path === "/members/") && isTrustedHost(deps.appUrl, [url.host])) {
       const started = performance.now();
-      const requestId = safeRequestId(event.request.headers.get("cf-ray")) ?? newRequestId();
+      const requestId = requestReference(event.request);
       setReleaseMetadata(deps.versionMetadata);
       const response = await brandedNotFoundFallback(event.request, () => members.render(path));
       const result = await finishKitResponse(response, event, deps, requestId);
@@ -1216,7 +1216,7 @@ async function dispatchOwnedRequest(
     ]);
     if (featuredLegacy) {
       const started = performance.now();
-      const requestId = safeRequestId(event.request.headers.get("cf-ray")) ?? newRequestId();
+      const requestId = requestReference(event.request);
       setReleaseMetadata(deps.versionMetadata);
       event.locals = { ...(event.locals as object), requestId };
       const response = await finishKitResponse(await deps.resolve(event), event, deps, requestId);
@@ -1302,7 +1302,7 @@ async function dispatchKitAdminRequest(
   if (!route) return null;
 
   const started = performance.now();
-  const requestId = safeRequestId(request.headers.get("cf-ray")) ?? newRequestId();
+  const requestId = requestReference(request);
   setReleaseMetadata(deps.versionMetadata);
   const context = new Context<{ Bindings: Env }>(request, { env, path: url.pathname });
   context.set("requestId", requestId);
@@ -1443,8 +1443,8 @@ async function dispatchKitRequest(
   // boundaries read the same id the response header carries; every
   // Kit-branch return below sets it, while Hono-owned responses stay
   // untouched (their middleware sets the header in production).
-  const requestId =
-    assignedRequestId ?? safeRequestId(event.request.headers.get("cf-ray")) ?? newRequestId();
+  setObservedRoute(event.request, route.path);
+  const requestId = assignedRequestId ?? requestReference(event.request);
   const priorLocals = (event.locals as Record<string, unknown> | undefined) ?? {};
   event.locals = { ...priorLocals, requestId };
   // Kit same-origin gate (Hono sameOrigin parity): unsafe methods need an
@@ -1869,7 +1869,7 @@ async function dispatchLegacySuffixRead(
 
   const started = performance.now();
   setReleaseMetadata(deps.versionMetadata);
-  const requestId = safeRequestId(request.headers.get("cf-ray")) ?? newRequestId();
+  const requestId = requestReference(request);
   const response = await route.read(request, key, requestId);
   if (!response) return;
   const decorated = await finishKitResponse(response, event, deps, requestId);

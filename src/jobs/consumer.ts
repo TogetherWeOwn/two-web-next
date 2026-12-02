@@ -1,3 +1,4 @@
+import { durationSince } from "../http/request-observation";
 import { alertQueueFailing } from "../alerts";
 import { AlertProbeError } from "../alert-probe-error";
 import { safeRequestId } from "../request-log";
@@ -61,11 +62,13 @@ const JOBS = {
   },
 } as const;
 
+type QueueAttempt = { started: number; requestId?: string; probeId?: string };
+
 function alertFailing(
   kind: QueueMessage["kind"],
   attempts: number,
   exception: string,
-  ids: { probeId?: string; requestId?: string },
+  attempt: QueueAttempt,
   syncRetry?: SyncRetryDiagnostic,
 ) {
   const j = JOBS[kind];
@@ -75,8 +78,9 @@ function alertFailing(
     job: j.job,
     attempts,
     exception,
-    probeId: ids.probeId,
-    requestId: ids.requestId,
+    probeId: attempt.probeId,
+    requestId: attempt.requestId,
+    durationMs: durationSince(attempt.started),
     syncRetry,
   });
 }
@@ -97,14 +101,17 @@ async function requireAnnouncementStore<T>(op: Promise<T>): Promise<T> {
   }
 }
 
-function announcementPersistenceBackoff(error: unknown, attempts: number, requestId?: string) {
+function announcementPersistenceBackoff(error: unknown, attempts: number, attempt: QueueAttempt) {
   console.error("announcement reconciliation persistence failed", {
     exception: queueExceptionClass(error),
   });
   if (attempts >= CALL_INTERNAL_ACTION.tries)
-    alertFailing("announcement", attempts, "announcement reconciliation persistence failed", {
-      requestId,
-    });
+    alertFailing(
+      "announcement",
+      attempts,
+      "announcement reconciliation persistence failed",
+      attempt,
+    );
   return backoffFor(CALL_INTERNAL_ACTION.backoffSeconds, attempts);
 }
 
@@ -125,9 +132,11 @@ export async function consume(
   },
 ): Promise<void> {
   for (const m of batch.messages) {
+    const started = performance.now();
     if (deps.announcementClaims && deps.enqueueAnnouncementSettlement) {
       const settlement = toAnnouncementSettlement(m.body);
       if (settlement) {
+        const attempt = { requestId: settlement.requestId, started };
         try {
           const closed = await requireAnnouncementStore(
             deps.announcementClaims.recoverAnnouncement(
@@ -142,11 +151,11 @@ export async function consume(
               "announcement",
               settlement.sendAttempts,
               ANNOUNCEMENT_RECONCILIATION_REASON,
-              { requestId: settlement.requestId },
+              attempt,
             );
         } catch (error) {
           m.retry({
-            delaySeconds: announcementPersistenceBackoff(error, m.attempts, settlement.requestId),
+            delaySeconds: announcementPersistenceBackoff(error, m.attempts, attempt),
           });
           continue;
         }
@@ -163,6 +172,7 @@ export async function consume(
       continue;
     }
     const requestId = safeRequestId(body.requestId);
+    const attempt = { requestId, started };
     const jobId = typeof body.jobId === "string" ? body.jobId : null;
     const key = body.kind === "sync-event" ? uniqueKey(body.eventKey) : null;
     // Ledger transitions are best-effort: a stale ledger row is a visible backlog
@@ -404,7 +414,7 @@ export async function consume(
       if (body.kind === "announcement" && deps.announcementClaims) {
         // Ledger failure and ack both require durable evidence. Keep retrying
         // storage even after the bot budget; signal before the transport cap.
-        outcome = { retryInSeconds: announcementPersistenceBackoff(e, m.attempts, requestId) };
+        outcome = { retryInSeconds: announcementPersistenceBackoff(e, m.attempts, attempt) };
       } else if (body.kind === "sync-event" && e instanceof SyncRetryPersistenceError) {
         // Carry the known wait on this delivery, but only a committed result can
         // reopen the durable claim. Recovery must not substitute a short lease.
@@ -441,7 +451,10 @@ export async function consume(
             body.kind,
             m.attempts,
             queueExceptionClass(e),
-            { probeId: e instanceof AlertProbeError ? e.probeId : undefined, requestId },
+            {
+              probeId: e instanceof AlertProbeError ? e.probeId : undefined,
+              ...attempt,
+            },
             syncRetry,
           );
           // Out of tries: a terminal failure, not a phantom pending row — and not
@@ -496,7 +509,7 @@ export async function consume(
                 body.kind,
                 m.attempts,
                 TERMINAL_SETTLEMENT_UNAVAILABLE,
-                { requestId },
+                attempt,
                 syncRetry,
               );
             }
@@ -521,7 +534,7 @@ export async function consume(
         }
       }
       console.error("job failed", body.kind, outcome.failed);
-      alertFailing(body.kind, m.attempts, outcome.failed, { requestId }, syncRetry);
+      alertFailing(body.kind, m.attempts, outcome.failed, attempt, syncRetry);
       if (jobId && !terminalLedgerSettled)
         await bounded("failed", deps.ledger.failed(jobId, body.kind, key, outcome.failed));
     } else if (jobId && !terminalLedgerSettled) {

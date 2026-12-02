@@ -658,7 +658,7 @@ describe("hooks.server route ownership wiring", () => {
     expect(source).toContain("homePanelsFor: (request) => prepareKitHomePanels(env, request)");
     expect(source).toContain("homeRenewalFor: kitDocumentRotationFor(env)");
     expect(source.match(/dispatchHookRequest\(event,/g)?.length).toBe(1);
-    expect(source).toContain("sequence(admitCapture, dispatchWithSecurity)");
+    expect(source).toContain("sequence(admitCapture, observeResponse, dispatchWithSecurity)");
     expect(source).toContain(
       "flag: env.KIT_ROUTE_FEEDS,\n        routes: [...KIT_STATIC_FEED_ROUTES, KIT_EVENT_CALENDAR_ROUTE, KIT_EVENT_COLLECTION_ROUTE],",
     );

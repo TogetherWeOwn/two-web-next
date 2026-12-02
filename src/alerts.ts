@@ -10,7 +10,7 @@
 //
 // Alert lines carry the exception CLASS, never its message: a database error
 // message can carry the failed statement's bound values. Correlate by request
-// ID rather than logging exception messages or stacks.
+// ID rather than logging exception messages or unfiltered stacks.
 
 // Allowlisted scheduled-job discriminators for the direct scheduled.failing
 // paging signal. Sparse cron invocations can never trip the crash-loop gate
@@ -19,9 +19,10 @@ export const SCHEDULED_FAILING_JOBS = ["events:reconcile", "model:prune"] as con
 export type ScheduledFailingJob = (typeof SCHEDULED_FAILING_JOBS)[number];
 
 import { AlertProbeError } from "./alert-probe-error";
-import { sanitizeExceptionClass } from "./exception-class";
 import { safeRequestId } from "./http/request-log";
 import { currentReleaseFields } from "./release-tag";
+import { exceptionClass, observeHttpError, type HttpResult } from "./http/request-observation";
+export { exceptionClass } from "./http/request-observation";
 import { projectSyncRetryDiagnostic, type SyncRetryDiagnostic } from "./jobs/sync-retry-diagnostic";
 
 export const ALERT_WINDOW_MS = 5 * 60 * 1000;
@@ -38,11 +39,6 @@ export function shouldReport(err: unknown): boolean {
   if (e.name === "ZodError") return false;
   if (typeof e.status === "number" && e.status < 500) return false;
   return true;
-}
-
-export function exceptionClass(err: unknown): string {
-  const raw = err instanceof Error ? err.constructor?.name || err.name || "Error" : typeof err;
-  return sanitizeExceptionClass(raw);
 }
 
 export function fingerprintOf(err: unknown, route: string): string {
@@ -93,28 +89,35 @@ const consoleSink: Sink = (line) => console.error(line);
 /** Request error alert. Returns true when a line was written. */
 export function alertRequestError(
   err: unknown,
-  req: { method: string; route: string; requestId?: string },
+  req: { method: string; route: string; requestId?: string; request?: Request },
   opts: { limiter?: AlertRateLimit; sink?: Sink } = {},
 ): boolean {
   if (!shouldReport(err)) return false;
-  const fingerprint = fingerprintOf(err, req.route);
-  if (!(opts.limiter ?? limiter).allow(fingerprint)) return false;
   const errorClass = exceptionClass(err);
-  (opts.sink ?? consoleSink)(
-    JSON.stringify({
-      level: "critical",
-      event: "error.alert",
-      fingerprint,
-      exception: errorClass,
-      error_class: errorClass,
-      method: req.method,
-      route: req.route,
-      request_id: safeRequestId(req.requestId),
-      ...currentReleaseFields(),
-      ...(err instanceof AlertProbeError && err.probeId ? { probeId: err.probeId } : {}),
-    }),
+  const emit = (result?: HttpResult, label = errorClass) => {
+    const fingerprint = `${label}@${result?.route ?? req.route}`;
+    if (!(opts.limiter ?? limiter).allow(fingerprint)) return false;
+    (opts.sink ?? consoleSink)(
+      JSON.stringify({
+        level: "critical",
+        event: "error.alert",
+        fingerprint,
+        exception: label,
+        method: req.method,
+        route: req.route,
+        request_id: safeRequestId(req.requestId),
+        ...currentReleaseFields(),
+        ...result,
+        error_class: label,
+        ...(err instanceof AlertProbeError && err.probeId ? { probeId: err.probeId } : {}),
+      }),
+    );
+    return true;
+  };
+  return (
+    observeHttpError(err, errorClass, emit, req.request) ||
+    emit(undefined, req.request ? "Error" : errorClass)
   );
-  return true;
 }
 
 export type FailedJob = {
@@ -126,6 +129,7 @@ export type FailedJob = {
   probeId?: string;
   requestId?: string;
   syncRetry?: SyncRetryDiagnostic;
+  durationMs?: number;
 };
 
 /** Failed scheduled reconcile/prune run: one redacted scheduled.failing line per invocation, no mute. */
@@ -149,6 +153,7 @@ export function alertScheduledFailing(
 
 /** Failing queue job (ports Queue::failing): connection, queue, job class, attempts, exception. */
 export function alertQueueFailing(job: FailedJob, sink: Sink = consoleSink): void {
+  const requestId = safeRequestId(job.requestId);
   let syncRetry: Partial<SyncRetryDiagnostic> = {};
   try {
     syncRetry = projectSyncRetryDiagnostic(
@@ -166,7 +171,10 @@ export function alertQueueFailing(job: FailedJob, sink: Sink = consoleSink): voi
       exception: job.exception,
       error_class: job.exception,
       probeId: job.probeId,
-      request_id: safeRequestId(job.requestId),
+      request_id: requestId,
+      ...(requestId
+        ? { route: job.job, status: "failed", duration_ms: job.durationMs ?? null }
+        : {}),
       ...currentReleaseFields(),
       ...syncRetry,
     }),

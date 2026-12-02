@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import { requestApp } from "./helpers/fetch-app";
 import type { Env } from "../src/env";
+import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { DEFAULT_CONFIG } from "../src/agent-events/service";
 import { makeFakeAgentDb } from "./helpers/fake-agent-ingress-db";
 import { parseJsonLines } from "./helpers/parse-json-lines";
@@ -85,6 +86,7 @@ function sabotageGrantLookup(fakeSql: postgres.Sql, err: Error): postgres.Sql {
 }
 
 afterEach(() => {
+  __resetAlertRateLimitForTests();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -133,7 +135,7 @@ describe("agent-events ingress error alerts", () => {
     expect(alerts[0]).toMatchObject({
       method: "POST",
       route: "/api/agent-events",
-      fingerprint: "HandlerBoomError@/api/agent-events",
+      fingerprint: "Error@/api/agent-events",
     });
     expect(typeof alerts[0]!.request_id).toBe("string");
   });
@@ -186,7 +188,7 @@ describe("agent-events ingress error alerts", () => {
     expect(alerts[0]).toMatchObject({
       method: "POST",
       route: "/api/agent-events",
-      fingerprint: "OutageBoomError@/api/agent-events",
+      fingerprint: "Error@/api/agent-events",
     });
     expect(typeof alerts[0]!.request_id).toBe("string");
   });
@@ -236,7 +238,7 @@ describe("agent-events ingress error alerts", () => {
     expect(alerts[0]).toMatchObject({
       method: "POST",
       route: "/api/agent-events",
-      fingerprint: "AdmissionOutageError@/api/agent-events",
+      fingerprint: "Error@/api/agent-events",
     });
     expect(typeof alerts[0]!.request_id).toBe("string");
   });

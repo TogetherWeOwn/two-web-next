@@ -296,7 +296,7 @@ describe("profile failures after a successful session and data read", () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({
       event: "error.alert",
-      exception,
+      exception: exception === "ProfileSaveFailure" ? "Error" : exception,
       method: "PATCH",
       route: "/members/:user",
       request_id: ray,

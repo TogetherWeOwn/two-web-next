@@ -19,7 +19,7 @@ export {
   wallTimeHm,
 } from "../events/date-format";
 import { calendarDayLongLabel, cardDayLabel, isValidZone, wallTimeHm } from "../events/date-format";
-import { safeRequestId } from "../request-log";
+import { safeRequestId } from "../http/request-log";
 /* ---------------------------------------------------------- events-calendar
  * Legacy: app/Livewire/EventsCalendar.php + events-calendar.blade.php.
  * One rowset rendered twice — list + month grid — in a single SSR pass.

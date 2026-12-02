@@ -136,7 +136,9 @@ describe("local end-to-end probe chain", () => {
     expect(response.headers.get("cache-control")).toBe("no-store, private");
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(await response.text()).not.toContain(token);
-    expect(queued).toEqual([{ kind: "alert-probe", probeId: expect.any(String) }]);
+    const requestId = response.headers.get("x-request-id");
+    expect(requestId).toBeTruthy();
+    expect(queued).toEqual([{ kind: "alert-probe", probeId: expect.any(String), requestId }]);
     const probeId = (queued[0] as { probeId: string }).probeId;
     expect(validProbeId(probeId)).toBe(true);
     expect(probeId).toBe(sentProbeId);
@@ -158,12 +160,18 @@ describe("local end-to-end probe chain", () => {
       event: "error.alert",
       fingerprint: "AlertProbeError@/__probe/alert",
       route: "/__probe/alert",
+      request_id: requestId,
+      status: 500,
+      duration_ms: expect.any(Number),
     });
     expect(JSON.parse(lines[1]!)).toMatchObject({
       event: "queue.failing",
       job: "AlertProbe",
       attempts: 1,
       exception: "AlertProbeError",
+      request_id: requestId,
+      status: "failed",
+      duration_ms: expect.any(Number),
     });
 
     const webhook = vi.fn(async () => new Response(null, { status: 200 }));

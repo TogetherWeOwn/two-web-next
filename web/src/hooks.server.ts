@@ -1,6 +1,8 @@
 import { captureRefusal, captureResponse } from "../../src/render-clock";
 import { redirect } from "@sveltejs/kit";
-import { type Handle, sequence } from "@sveltejs/kit/hooks";
+import { alertRequestError } from "../../src/alerts";
+import * as observation from "../../src/http/request-observation";
+import { type Handle, type HandleServerError, sequence } from "@sveltejs/kit/hooks";
 import { env } from "cloudflare:workers";
 import { kitQueueRedispatchFamily } from "../../src/admin/kit-queue-redispatch";
 import { KIT_SOURCE_EVIDENCE_ROUTES } from "../../src/admin/kit-source-evidence-route";
@@ -213,9 +215,27 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
       ? captureResponse(event.request, env, response)
       : response;
-  return honoOwned && event.isDataRequest
-    ? preserveHonoDataResponse(event.request, result)
-    : result;
+  if (!honoOwned || !event.isDataRequest) return result;
+  const carried = preserveHonoDataResponse(event.request, result);
+  return observation.withObservedStatus(carried, result.status);
 };
 
-export const handle: Handle = sequence(admitCapture, dispatchWithSecurity);
+const observeResponse: Handle = ({ event, resolve }) =>
+  observation.observeHttpRequest(
+    event.request,
+    env.CF_VERSION_METADATA,
+    () => resolve(event),
+    observation.kitLogRoute(event.route),
+  );
+
+export const handle: Handle = sequence(admitCapture, observeResponse, dispatchWithSecurity);
+
+export const handleError: HandleServerError = ({ error, event, kind }) => {
+  if (kind !== "unknown") return;
+  alertRequestError(error, {
+    method: event.request.method,
+    route: observation.kitLogRoute(event.route),
+    request: event.request,
+    requestId: observation.requestReference(event.request),
+  });
+};
