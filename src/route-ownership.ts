@@ -3,7 +3,6 @@ import {
   catalogNotFound,
   catalogSitemapFromPath,
   gameSlugFromPath,
-  sponsoredDealFromPath,
 } from "./games/routes";
 // Exact route ownership for the SvelteKit strangler.
 //
@@ -1158,10 +1157,9 @@ async function dispatchOwnedRequest(
       typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__
         ? undefined
         : deps.catalog;
-    const sponsored = sponsoredDealFromPath(path);
     const sitemap = catalogSitemapFromPath(path);
     const enabled =
-      path === "/deals" || sponsored
+      path === "/deals"
         ? catalog?.deals === "true"
         : catalog?.games === "true" && (path === "/games" || gameSlugFromPath(path) || sitemap);
     const requestId = requestReference(event.request);
@@ -1173,7 +1171,6 @@ async function dispatchOwnedRequest(
     if (!sitemap || response.status >= 400) {
       response.headers.set("Cache-Control", "no-store");
     }
-    if (sponsored) response.headers.set("Referrer-Policy", "no-referrer");
     if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
     return response;
   }

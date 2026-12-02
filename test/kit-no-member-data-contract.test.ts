@@ -955,10 +955,7 @@ describe("Kit catalog anonymous payloads", () => {
         locals: { session },
       });
       expect(data).toEqual({ ...expected, canonical, jsonLd: expect.any(String) });
-      const {
-        "@graph": [breadcrumb, structured],
-      } = JSON.parse((data as { jsonLd: string }).jsonLd);
-      expect(breadcrumb).toMatchObject({ "@type": "BreadcrumbList" });
+      const structured = JSON.parse((data as { jsonLd: string }).jsonLd);
       expect(structured).toMatchObject({
         "@type": load === "gameLoad" ? "VideoGame" : "CollectionPage",
         url: canonical,
@@ -971,7 +968,7 @@ describe("Kit catalog anonymous payloads", () => {
   it("GET /games/:slug adds verified store offers when the deals flag is on", async () => {
     const canonical = "https://next.example.test/games/example-game";
     const [game, deal] = catalogPayloads;
-    const execute = vi.fn().mockResolvedValueOnce([{ ...game.row, offers: [deal.row] }]);
+    const execute = vi.fn().mockResolvedValueOnce([game.row]).mockResolvedValueOnce([deal.row]);
     useEnv(
       baseEnv({
         IGDB_GAMES_ENABLED: "true",
@@ -984,10 +981,10 @@ describe("Kit catalog anonymous payloads", () => {
       params: { slug: "example-game" },
     })) as { jsonLd: string };
     expect(data).toMatchObject({ hasAffiliateLinks: true, deals: deal.expected.deals });
-    expect(JSON.parse(data.jsonLd)["@graph"][1]).toMatchObject({
+    expect(JSON.parse(data.jsonLd)).toMatchObject({
       offers: { "@type": "AggregateOffer", lowPrice: 19.99, offerCount: 1 },
     });
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(2);
     assertNoMemberBytes(serializePayload(data), "/games/example-game");
   });
 

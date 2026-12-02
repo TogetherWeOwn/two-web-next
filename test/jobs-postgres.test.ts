@@ -70,8 +70,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await sql`update store_affiliate_configs set affiliate_tag = 'fixture' where store_key = 'humble-bundle'`;
     await sql`update game_deals set is_discounted = true where id = ${deal!.id}`;
     const hubOffers = await loadCatalogDeals(fixture!.db);
-    const game = await loadCatalogGame(fixture!.db, "catalog-deal", vi.fn(), true);
-    expect(game?.deals).toEqual(await loadCatalogDeals(fixture!.db, "catalog-deal"));
     expect(hubOffers).toHaveLength(100);
     expect(hubOffers).toContainEqual(
       expect.objectContaining({
@@ -295,7 +293,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       platforms: [],
       genres: [],
       releaseDate: null,
-      deals: [],
     });
     await load("cached-allowed");
     await Promise.all(queued);

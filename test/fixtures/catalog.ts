@@ -7,7 +7,6 @@ export const catalogRefusals = [
   ["/%67ames/known", bothFlags, "GET"],
   [`/games/${"a".repeat(56)}`, bothFlags, "GET"],
   ["/deals/sale", bothFlags, "GET"],
-  ["/deals/out/hub/not-a-uuid", bothFlags, "GET"],
   ["/games", undefined, "GET"],
   ["/sitemap-games-01.xml", bothFlags, "GET"],
   ["/sitemap-games.xml", { deals: "true" }, "GET"],
@@ -23,7 +22,6 @@ export const enabledCatalogDocuments = [
   ["/deals", { deals: "true" }],
   ["/games", { games: "true" }],
   ["/sitemap-games-2.xml", { games: "true" }],
-  ["/deals/out/hub/00000000-0000-0000-0000-000000000001", { deals: "true" }],
 ] as const;
 
 const product = "https://humblebundle.com/store/example-game";

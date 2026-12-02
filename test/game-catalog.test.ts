@@ -3,7 +3,6 @@ import { llmsTxt } from "../src/ai-friendly/md";
 import type { Db } from "../src/db";
 import { affiliateProductUrl } from "../src/games/affiliate";
 import { loadCatalogDeals } from "../src/games/catalog";
-import { sponsoredDealResponse } from "../src/games/sponsored-deal";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { buildSitemapUrls } from "../src/seo";
@@ -58,19 +57,6 @@ describe("catalog route and affiliate boundaries", () => {
   it("keeps the catalog off discovery documents", () => {
     const docs = [llmsTxt(appUrl), ...buildSitemapUrls(appUrl, []).map(({ loc }) => loc)].join();
     expect(docs).not.toMatch(/https:\/\/togetherweown\.com\/(games|deals)/);
-  });
-
-  it("preserves the privacy headers on the mounted sponsored redirect", async () => {
-    resolve.mockResolvedValueOnce(
-      new Response(null, { status: 302, headers: { "X-Robots-Tag": "noindex, nofollow" } }),
-    );
-    const response = await request("/deals/out/game/00000000-0000-0000-0000-000000000001", {
-      deals: "true",
-    });
-    expect(response.status).toBe(302);
-    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
   });
 
   it("rebuilds the approved product link with only configured affiliate and UTM parameters", () => {
@@ -139,48 +125,5 @@ describe("catalog route and affiliate boundaries", () => {
         historicalLow: "USD\u00a09.99",
       }),
     ]);
-  });
-
-  it("counts user-activated sponsored redirects without logging merchant or request data", async () => {
-    const offer = catalogFixtures.catalogPayloads[1].row;
-    const execute = vi.fn().mockResolvedValue([offer]);
-    const telemetry = vi.spyOn(console, "info").mockImplementation(() => {});
-    try {
-      const activeEnv = {
-        ...env,
-        DEALS_HUB_ENABLED: "true",
-        ADMIN_DB: { execute } as unknown as Db,
-      };
-      const headers = {
-        "Sec-Fetch-Mode": "navigate",
-        "Sec-Fetch-User": "?1",
-        Cookie: "session=private",
-      };
-      const url = `${appUrl}/deals/out/hub/${offer.id}?url=https://example.com/`;
-      const clicked = await sponsoredDealResponse(new Request(url, { headers }), activeEnv);
-      expect(clicked.status).toBe(302);
-      expect(clicked.headers.get("location")).toBe(
-        catalogFixtures.catalogPayloads[1].expected.deals[0].href,
-      );
-      expect(clicked.headers.get("x-robots-tag")).toBe("noindex, nofollow");
-      expect(clicked.headers.get("cache-control")).toBe("no-store");
-      expect(clicked.headers.get("referrer-policy")).toBe("no-referrer");
-      await sponsoredDealResponse(new Request(url, { method: "HEAD", headers }), activeEnv);
-      await sponsoredDealResponse(new Request(url), activeEnv);
-      expect(telemetry).toHaveBeenCalledExactlyOnceWith({
-        event: "catalog_affiliate_click",
-        slug: offer.slug,
-        store: "humble-bundle",
-        source: "hub",
-      });
-
-      execute.mockResolvedValueOnce([]);
-      expect((await sponsoredDealResponse(new Request(url, { headers }), activeEnv)).status).toBe(
-        404,
-      );
-      expect(telemetry).toHaveBeenCalledTimes(1);
-    } finally {
-      telemetry.mockRestore();
-    }
   });
 });

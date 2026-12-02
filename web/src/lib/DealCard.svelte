@@ -31,7 +31,7 @@ const checkedTime = new Intl.DateTimeFormat("en", {
     <p>{deal.isHistoricalLow ? "At its recorded low" : `Recorded low: ${deal.historicalLow}`}</p>
   {/if}
   <div class="deal-actions">
-    <a href={deal.sponsored ? `/deals/out/${showGame ? "hub" : "game"}/${deal.id}` : deal.href} rel={deal.sponsored ? "sponsored nofollow noreferrer noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
+    <a href={deal.href} rel={deal.sponsored ? "sponsored noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
     <p>Price checked <time datetime={deal.observedAt}>{checkedTime.format(new Date(deal.observedAt))} UTC</time>. Verify the current price at the store.</p>
   </div>
 </article>

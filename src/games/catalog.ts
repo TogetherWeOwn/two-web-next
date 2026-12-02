@@ -24,7 +24,6 @@ export async function loadCatalogGame(
   db: Db,
   slug: string,
   background: (work: Promise<unknown>) => void,
-  includeOffers = false,
 ) {
   const [game] = await db.execute<{
     igdb_id: number;
@@ -35,12 +34,10 @@ export async function loadCatalogGame(
     genres: string[];
     release_date: string | null;
     stale: boolean;
-    offers: Offer[] | null;
   }>(sql`
     SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text,
-      coalesce(stale_at <= now(), true) AS stale,
-      ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers
-    FROM games game WHERE slug = ${slug} AND allowlisted`);
+      coalesce(stale_at <= now(), true) AS stale
+    FROM games WHERE slug = ${slug} AND allowlisted`);
   if (!game) return null;
   if (game.stale) {
     // Recheck eligibility in the write so revocation and refresh can race safely.
@@ -59,7 +56,6 @@ export async function loadCatalogGame(
     platforms: game.platforms,
     genres: game.genres,
     releaseDate: game.release_date,
-    deals: (game.offers ?? []).flatMap(renderOffer),
   };
 }
 
@@ -84,8 +80,8 @@ function offerLink(offer: Offer) {
   return href ? { href, sponsored: offer.storeKey === HUMBLE_STORE_KEY } : null;
 }
 
-function offerQuery(filter: ReturnType<typeof sql>) {
-  return sql`
+export async function loadCatalogDeals(db: Db, slug?: string) {
+  const rows = await db.execute<Offer>(sql`
     SELECT d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
       d.affiliate_url,
       d.historical_low_cents, d.is_historical_low, d.observed_at, d.valid_until,
@@ -96,55 +92,41 @@ function offerQuery(filter: ReturnType<typeof sql>) {
       AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'))
       AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL)
       AND d.observed_at <= now() AND d.valid_until > now()
-      AND ${filter}
+      AND ${slug ? sql`g.slug = ${slug}` : sql`(d.is_discounted OR d.price_minor = 0)`}
     ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key
-    LIMIT 100`;
-}
+    LIMIT 100`);
 
-function renderOffer(offer: Offer) {
-  const link = offerLink(offer);
-  if (!link) return [];
-  const format = new Intl.NumberFormat("en", {
-    style: "currency",
-    currency: offer.currency,
-    currencyDisplay: "code",
-  });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-  const amount = offer.price_minor / 10 ** digits;
-  return [
-    {
-      id: offer.id,
-      game: offer.game,
-      slug: offer.slug,
-      coverUrl: coverUrl(offer.cover_url),
-      store: offer.name,
-      ...link,
-      price: format.format(amount),
-      amount,
+  return rows.flatMap((offer) => {
+    const link = offerLink(offer);
+    if (!link) return [];
+    const format = new Intl.NumberFormat("en", {
+      style: "currency",
       currency: offer.currency,
-      historicalLow:
-        offer.historical_low_cents === null
-          ? null
-          : format.format(offer.historical_low_cents / 10 ** digits),
-      isHistoricalLow: offer.is_historical_low,
-      observedAt: new Date(offer.observed_at).toISOString(),
-      validUntil: new Date(offer.valid_until).toISOString(),
-    },
-  ];
-}
-
-export async function loadCatalogDeals(db: Db, slug?: string) {
-  const filter = slug ? sql`g.slug = ${slug}` : sql`(d.is_discounted OR d.price_minor = 0)`;
-  return (await db.execute<Offer>(offerQuery(filter))).flatMap(renderOffer);
-}
-
-export async function loadSponsoredDeal(db: Db, id: string) {
-  const [offer] = await db.execute<Offer>(
-    offerQuery(sql`d.id = ${id} AND s.store_key = ${HUMBLE_STORE_KEY}`),
-  );
-  if (!offer) return null;
-  const link = offerLink(offer);
-  return link?.sponsored ? { href: link.href, slug: offer.slug, store: offer.storeKey } : null;
+      currencyDisplay: "code",
+    });
+    const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
+    const amount = offer.price_minor / 10 ** digits;
+    return [
+      {
+        id: offer.id,
+        game: offer.game,
+        slug: offer.slug,
+        coverUrl: coverUrl(offer.cover_url),
+        store: offer.name,
+        ...link,
+        price: format.format(amount),
+        amount,
+        currency: offer.currency,
+        historicalLow:
+          offer.historical_low_cents === null
+            ? null
+            : format.format(offer.historical_low_cents / 10 ** digits),
+        isHistoricalLow: offer.is_historical_low,
+        observedAt: new Date(offer.observed_at).toISOString(),
+        validUntil: new Date(offer.valid_until).toISOString(),
+      },
+    ];
+  });
 }
 
 export type CatalogDeal = Awaited<ReturnType<typeof loadCatalogDeals>>[number];
