@@ -5,6 +5,7 @@ import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-que
 import { recordStorePrices } from "../src/games/deal-prices";
 import app from "../src/index";
 import { createMemorySessionStore } from "../src/sessions";
+import { steamStore } from "../src/steam/store";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pgReconciliationReads } from "../src/admin/reconciliation-reads";
@@ -334,8 +335,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       select 'catalog-test-' || n, 424242, 500,
         case when n <= 10 then date_trunc('month', now(), 'UTC') end
       from generate_series(1, 17) as n`;
-    await sql`insert into profiles (user_id, community_game_snapshots_opt_out)
-      values ('catalog-test-14', true)`;
+    const steam = steamStore(fixture!.db);
+    await steam.setCommunitySnapshotsOptOut("catalog-test-14", false);
+    await steam.setCommunitySnapshotsOptOut("catalog-test-14", true);
+    expect(await steam.profile("catalog-test-14")).toMatchObject({
+      communitySnapshotsOptOut: true,
+    });
     await refreshGameStats(sql);
     const totals = () => sql`select scope, metric, value::int
       from game_member_stats where igdb_id = 9000011 order by scope, metric`;
@@ -343,8 +348,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       { scope: "community", metric: "owned", value: 10 },
       { scope: "community", metric: "played_this_month", value: 10 },
     ]);
-    await sql`insert into profiles (user_id, community_game_snapshots_opt_out)
-      values ('catalog-test-1', true)`;
+    await steam.setCommunitySnapshotsOptOut("catalog-test-1", true);
     await refreshGameStats(sql);
     expect(await totals()).toEqual([
       { scope: "community", metric: "owned", value: 10 },

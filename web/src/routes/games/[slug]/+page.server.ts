@@ -5,6 +5,7 @@ import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameJsonLd } from "../../../../../src/games/catalog-seo";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { canonicalUrl } from "../../../../../src/seo";
+import { steamLinkingOrigin } from "../../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
 
 export const csr = false;
@@ -43,9 +44,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     .filter(Boolean)
     .join(" ");
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
-  if (game.community) setHeaders({ "cache-control": "no-store" });
+  // Publish snapshots only where members can manage their opt-out.
+  const community = steamLinkingOrigin(env) === url.origin ? game.community : null;
+  if (community) setHeaders({ "cache-control": "no-store" });
   return {
     ...game,
+    community,
     slug,
     dealsEnabled,
     about,
