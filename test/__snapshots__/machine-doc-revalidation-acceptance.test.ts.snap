@@ -12,6 +12,6 @@ exports[`machine-doc validator: /join.md > preserves the public 200 media type, 
 
 exports[`machine-doc validator: /openapi.json > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"f7f69c4c5f2c5a735bd92689ce382cd91defb43b1d933afe70d4c693d3443797"`;
 
-exports[`machine-doc validator: /privacy.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"f820e1d0d94b255b39b2ee7ea2211ea43cf5cac154ed8ad242c52a9ebbfa93a7"`;
+exports[`machine-doc validator: /privacy.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"ff9c7ca6862abb359408f599d67e6dc2abcb27e17b290abe40a0208d1bb302bb"`;
 
 exports[`machine-doc validator: /rules.md > preserves the public 200 media type, TTL, robots and body bytes 1`] = `"d9dc86719c10789f94acb37a9f46f9899e7c03e9c3c9faf3eae2c9a1bd2ac596"`;

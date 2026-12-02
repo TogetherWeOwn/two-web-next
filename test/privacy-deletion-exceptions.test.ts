@@ -5,7 +5,7 @@
 // immediate erasure of either. Also pins the runbook classification
 // (creator IDs are identifying data with row-scoped retention; throttle
 // cleanup is lazy and admitted-only) and the numbered-version hand-off
-// (v11 selected, priors preserved, bundle byte-equal).
+// (v12 selected, priors preserved, bundle byte-equal).
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,10 +80,22 @@ describe("deletion-exception inventory", () => {
     );
   });
 
+  it("discloses that request, error and trace logs age out after erasure", () => {
+    expect(deletionSection(POLICY_MARKDOWN)).toContain(
+      "Request, error and trace logs (described under Cookies and tracking) likewise age out within 7 days and are not removed sooner by erasure.",
+    );
+  });
+
+  it("preserves the shorter retention periods for records collected before Version 12", () => {
+    expect(deletionSection(POLICY_MARKDOWN)).toContain(
+      "Separately, records collected before Version 12 took effect are still deleted on the shorter schedule stated in the version of this policy in force when they were collected.",
+    );
+  });
+
   it("ships as a new numbered version with priors preserved and the bundle regenerated", () => {
-    expect(POLICY_VERSION).toBe(11);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v11.md");
-    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(POLICY_VERSION).toBe(12);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v12.md");
+    for (const prior of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
       expect(
         existsSync(resolve(root, `content/privacy-policy-v${prior}.md`)),
         `prior policy version v${prior} must stay in history`,
