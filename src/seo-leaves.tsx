@@ -10,12 +10,23 @@
 // keeps its funnel posture (same placement as the Worker entry had it:
 // before the session-touching join/auth handlers).
 import type { Hono } from "hono";
+import { STATIC_MD_CACHE } from "./ai-friendly/md";
+import { markdownOk } from "./ai-friendly/response";
 import type { Env } from "./env";
 import { cspReportsRoute } from "./csp-reports";
+import { Leaf } from "./page-shell";
 import { Privacy } from "./pages";
 import { POLICY_VERSION, renderPolicyMarkdown } from "./privacy";
 import { POLICY_MARKDOWN } from "./privacy-content";
+import { canonicalUrl } from "./seo";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
+import {
+  mdTerms,
+  TERMS_DESCRIPTION,
+  TERMS_EFFECTIVE_DATE_UTC,
+  TERMS_HTML,
+  TERMS_TITLE,
+} from "./ai-friendly/terms";
 
 // Pre-rendered once at module load, so the request path performs zero reads
 // of any kind (see the `/privacy` comment below).
@@ -32,6 +43,30 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
   app.get("/privacy", (c) => {
     c.header("cache-control", "public, max-age=3600");
     return c.html(<Privacy appUrl={c.env.APP_URL} version={POLICY_VERSION} html={PRIVACY_HTML} />);
+  });
+
+  app.get("/terms", (c) => {
+    c.header("cache-control", "public, max-age=3600");
+    return c.html(
+      <Leaf
+        title={TERMS_TITLE}
+        canonical={canonicalUrl(c.env.APP_URL, "/terms")}
+        description={TERMS_DESCRIPTION}
+        headingId="terms-heading"
+        heading={TERMS_TITLE}
+        inlineCriticalCss={false}
+      >
+        <p class="strap">
+          — Effective <time datetime={TERMS_EFFECTIVE_DATE_UTC}>{TERMS_EFFECTIVE_DATE_UTC}</time>
+        </p>
+        <div data-testid="terms-of-use" dangerouslySetInnerHTML={{ __html: TERMS_HTML }} />
+      </Leaf>,
+    );
+  });
+  app.get("/terms.md", async (c) => {
+    const appUrl = c.env.APP_URL;
+    const response = await markdownOk(c.req.raw, appUrl, mdTerms(appUrl), STATIC_MD_CACHE);
+    return c.newResponse(response.body, response);
   });
 
   // Sitemap: published /e/{key} rows plus the static entries.

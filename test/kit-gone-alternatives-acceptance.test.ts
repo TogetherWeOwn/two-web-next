@@ -340,7 +340,7 @@ describe("Kit gone alternatives acceptance", () => {
     const bytes = new Uint8Array(await response.arrayBuffer());
     // Pin the full response, including the shared footer copy.
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(
-      "3ebb1205f5df613c9fb8b5a61338b9a24c378b54564ff3f75beb394a19e2cbce",
+      "dddd8e2dcb57c9cca1e77b792109f39898d2f158cf2fe9bad5755230914ecc73",
     );
   });
 

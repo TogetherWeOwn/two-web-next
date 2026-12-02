@@ -15,7 +15,7 @@ afterAll(() => cleanup?.());
 describe("Ember footer", () => {
   it("renders the community description and labelled footer navigation", () => {
     expect(html).toMatch(/<footer\b/);
-    expect(html).toMatch(/<p\b[^>]*>Together We Own · adult gaming community<\/p>/);
+    expect(html).toMatch(/<p\b[^>]*>\s*Together We Own · adult gaming community/);
     expect(html).not.toContain("1998");
     expect(html).toMatch(/<nav\b[^>]*aria-label="Footer"/);
     for (const [path, label] of [
@@ -23,9 +23,16 @@ describe("Ember footer", () => {
       ["/faq", "FAQ"],
       ["/rules", "House rules"],
       ["/privacy", "Privacy"],
+      ["/terms", "Terms"],
     ]) {
       expect(html).toContain(`href="${path}"`);
       expect(html).toContain(`>${label}</a>`);
     }
+  });
+
+  it("identifies the operator in the footer without publishing an address", () => {
+    const footer = html.match(/<footer\b[\s\S]*?<\/footer>/)?.[0];
+    expect(footer).toContain("© TWO Gaming LLC");
+    expect(footer).not.toContain("76541");
   });
 });
