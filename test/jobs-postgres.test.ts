@@ -1,6 +1,6 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
-import { drainIgdbQueue } from "../src/games/igdb-queue";
+import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
 import { recordStorePrices } from "../src/games/deal-prices";
 import app from "../src/index";
 import { createMemorySessionStore } from "../src/sessions";
@@ -225,6 +225,15 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       from games g left join igdb_sync_queue q using (igdb_id)
       where g.allowlisted and g.fetched_at is null and g.igdb_id < 9000000`,
     ).toEqual([{ games: 27, queued: 27 }]);
+    const [missing] = await sql`delete from igdb_sync_queue
+      where igdb_id = (select min(igdb_id) from igdb_sync_queue) returning igdb_id`;
+    if (!missing) throw new Error("Expected a queued launch game");
+    await sql`update games set name = 'Cached launch game', fetched_at = now(),
+      stale_at = now() + interval '24 hours' where igdb_id = ${missing.igdb_id}`;
+    await enqueueMissingGameDetails(sql);
+    expect(
+      await sql`select igdb_id from igdb_sync_queue where igdb_id = ${missing.igdb_id}`,
+    ).toEqual([missing]);
     await sql`delete from igdb_sync_queue where igdb_id < 9000000`;
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at) values
       (9000001, 'verified-catalog', true, 'Old Name', now(), now() + interval '24 hours'),
