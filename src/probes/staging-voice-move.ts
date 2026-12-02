@@ -1,16 +1,23 @@
-import { Context, type Hono, type MiddlewareHandler } from "hono";
+import type { Hono, MiddlewareHandler } from "hono";
 import { requestBodyLimit } from "../body-limit";
 import { send } from "../bot/client-transport";
 import type { Env } from "../env";
-import { badRequest, internalErrorHandler, payloadTooLarge } from "../error-responses";
+import {
+  opsCrossOriginResponse,
+  probeUploadRefusal,
+  publicRateLimitResponse,
+  unhandledEndpointError,
+} from "../error-responses";
 import { limitRequestBody } from "../http/body-limit";
-import { jsonRefusal } from "../json-refusal";
+import { safeRequestId } from "../http/request-log";
+import { readSession, type SessionReadMode, storeForEnv } from "../http/session";
+import { signedCookiePairs, verifySignedCookie } from "../http/signed-cookie";
+import { refusalBody, type RefusalCode } from "../json-refusal";
 import { isJsonMediaType } from "../media-type";
 import { isQaFixtureId, STAGING_APP_URL } from "../qa";
-import { safeRequestId } from "../request-log";
 import { crossOriginRefusal } from "../same-origin";
-import { readContextSession } from "../session-hono";
-import { AUTH_THROTTLE_PER_MINUTE, throttle } from "../throttle";
+import { SESSION_COOKIE } from "../session-cookie";
+import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle, throttle } from "../throttle";
 import { revisionReadiness } from "../up-revision";
 
 const STAGING_BOT_ORIGIN = "https://two-bot-next-staging.5150.workers.dev";
@@ -23,6 +30,7 @@ export const KIT_STAGING_VOICE_ROUTES = [
 ] as const;
 type Web = { Bindings: Env };
 type Receipt = Awaited<ReturnType<typeof send>>;
+const SESSION_COOKIE_NAMES: ReadonlySet<string> = new Set([SESSION_COOKIE]);
 const OUTCOMES: ReadonlySet<unknown> = new Set([
   "moved",
   "already_in_room",
@@ -57,22 +65,31 @@ function stagingVoiceFixture(env: Env) {
   return { memberId, first, second };
 }
 
-function stagingVoiceRefusal(c: Context<Web>) {
-  c.header("cache-control", "no-store, private");
+function stagingVoiceAdmission(request: Request, env: Env) {
   if (
-    c.env.STAGING_VOICE_MOVE_ENABLED !== "true" ||
-    c.env.APP_URL !== STAGING_APP_URL ||
-    new URL(c.req.url).origin !== STAGING_APP_URL
+    env.STAGING_VOICE_MOVE_ENABLED !== "true" ||
+    env.APP_URL !== STAGING_APP_URL ||
+    new URL(request.url).origin !== STAGING_APP_URL
   )
-    return jsonRefusal(c, "not_found", 404);
-  if (c.req.header("origin") !== STAGING_APP_URL) return crossOriginRefusal(c);
+    return 404;
+  if (request.headers.get("origin") !== STAGING_APP_URL) return 403;
 }
 
-const unconfirmed = (c: Context<Web>): Response => c.json({ error: "bot_unavailable" }, 502);
+function voiceJson(body: unknown, status = 200, retryAfter?: number): Response {
+  const headers = new Headers({ "cache-control": "no-store, private" });
+  if (retryAfter !== undefined) headers.set("retry-after", String(retryAfter));
+  return Response.json(body, { status, headers });
+}
 
-function moveResponse(c: Context<Web>, answer: Receipt, fixtureSource: string): Response {
+function voiceRefusal(error: RefusalCode, status: number, requestId?: string): Response {
+  return voiceJson(refusalBody(error, requestId), status);
+}
+
+const unconfirmed = (): Response => voiceJson({ error: "bot_unavailable" }, 502);
+
+function moveResponse(answer: Receipt, fixtureSource: string): Response {
   const requestId = safeRequestId(answer.ok ? answer.requestId : answer.failure.requestId);
-  if (requestId?.length !== 26) return unconfirmed(c);
+  if (requestId?.length !== 26) return unconfirmed();
   if (answer.ok) {
     const { outcome, from_channel_id: fromChannelId } = answer.result;
     if (
@@ -80,10 +97,10 @@ function moveResponse(c: Context<Web>, answer: Receipt, fixtureSource: string): 
       !OUTCOMES.has(outcome) ||
       (outcome === "moved" && fromChannelId !== fixtureSource)
     ) {
-      return unconfirmed(c);
+      return unconfirmed();
     }
     const result = outcome === "moved" ? { outcome, from_channel_id: fixtureSource } : { outcome };
-    return c.json({ ok: true, request_id: requestId, result });
+    return voiceJson({ ok: true, request_id: requestId, result });
   }
 
   const { code, status, retryable, retryAfterSeconds } = answer.failure;
@@ -92,98 +109,126 @@ function moveResponse(c: Context<Web>, answer: Receipt, fixtureSource: string): 
     !(status === 502 && code === "discord_unavailable" && retryable) &&
     !(status === 429 && code === "rate_limited" && retryable)
   )
-    return unconfirmed(c);
-  if (status === 429 && retryAfterSeconds !== null)
-    c.header("retry-after", String(retryAfterSeconds));
+    return unconfirmed();
   const error = { code, message: "request refused", retryable };
-  return c.json({ ok: false, request_id: requestId, error }, status);
+  return voiceJson(
+    { ok: false, request_id: requestId, error },
+    status,
+    status === 429 ? (retryAfterSeconds ?? undefined) : undefined,
+  );
 }
 
-async function matchSession(c: Context<Web>): Promise<Response> {
-  const fixture = stagingVoiceFixture(c.env);
-  const { revision } = revisionReadiness(c.env.CF_VERSION_METADATA);
+async function probeSession(request: Request, env: Env, mode: Exclude<SessionReadMode, boolean>) {
+  const cookie = request.headers.get("cookie");
+  if (!cookie) return null;
+  const wire = signedCookiePairs(cookie, SESSION_COOKIE_NAMES).get(SESSION_COOKIE);
+  const signed = await verifySignedCookie(wire, env.SESSION_SECRET, "hono");
+  return readSession(signed, env, () => storeForEnv(env), mode);
+}
+
+async function matchSession(request: Request, env: Env, requestId?: string): Promise<Response> {
+  const fixture = stagingVoiceFixture(env);
+  const { revision } = revisionReadiness(env.CF_VERSION_METADATA);
   if (
     !fixture ||
-    !c.env.SESSION_SECRET?.trim() ||
+    !env.SESSION_SECRET?.trim() ||
     !revision?.commit ||
     !WORKER_VERSION_ID.test(revision.version_id)
   )
-    return jsonRefusal(c, "not_found", 404);
+    return voiceRefusal("not_found", 404, requestId);
 
-  if (new URL(c.req.url).search) return jsonRefusal(c, "invalid", 400);
-  if (!isJsonMediaType(c.req.header("content-type")))
-    return jsonRefusal(c, "unsupported_media_type", 415);
-  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (new URL(request.url).search) return voiceRefusal("invalid", 400, requestId);
+  if (!isJsonMediaType(request.headers.get("content-type")))
+    return voiceRefusal("unsupported_media_type", 415, requestId);
+  const body = await request.json().catch(() => null);
   if (
     !body ||
+    typeof body !== "object" ||
     Object.keys(body).length !== 2 ||
+    !("discord_id" in body) ||
     !isMoveId(body.discord_id) ||
+    !("channel_ids" in body) ||
     !Array.isArray(body.channel_ids) ||
     body.channel_ids.length !== 2 ||
     !body.channel_ids.every(isMoveId)
   )
-    return jsonRefusal(c, "invalid", 400);
+    return voiceRefusal("invalid", 400, requestId);
   const { memberId, first, second } = fixture;
   if (
     body.discord_id !== memberId ||
     body.channel_ids[0] !== first ||
     body.channel_ids[1] !== second
   )
-    return jsonRefusal(c, "forbidden", 403);
+    return voiceRefusal("forbidden", 403, requestId);
 
-  const session = await readContextSession(c, {
+  const session = await probeSession(request, env, {
     currentMemberId: memberId,
     requireFreshRoles: true,
   });
-  if (!session) return jsonRefusal(c, "forbidden", 403);
+  if (!session) return voiceRefusal("forbidden", 403, requestId);
 
-  return c.json({ matched: true, observed_at: new Date().toISOString(), revision });
+  return voiceJson({ matched: true, observed_at: new Date().toISOString(), revision });
 }
 
-async function moveMember(c: Context<Web>): Promise<Response> {
-  const { BOT_ENDPOINT_URL: url, BOT_SHARED_SECRET: secret, BOT_KEY_ID: keyId } = c.env;
-  const fixture = stagingVoiceFixture(c.env);
+async function moveMember(request: Request, env: Env, requestId?: string): Promise<Response> {
+  const { BOT_ENDPOINT_URL: url, BOT_SHARED_SECRET: secret, BOT_KEY_ID: keyId } = env;
+  const fixture = stagingVoiceFixture(env);
   if (
     !fixture ||
     (url !== STAGING_BOT_ORIGIN && url !== `${STAGING_BOT_ORIGIN}/`) ||
     !secret?.trim() ||
     !keyId?.trim()
   )
-    return jsonRefusal(c, "not_found", 404);
+    return voiceRefusal("not_found", 404, requestId);
   const { memberId, first, second } = fixture;
 
-  if (new URL(c.req.url).search) return jsonRefusal(c, "invalid", 400);
-  if (!isJsonMediaType(c.req.header("content-type")))
-    return jsonRefusal(c, "unsupported_media_type", 415);
-  const body = await c.req.json<{ channel_id?: unknown }>().catch(() => null);
-  if (!body || typeof body.channel_id !== "string" || Object.keys(body).length !== 1)
-    return jsonRefusal(c, "invalid", 400);
+  if (new URL(request.url).search) return voiceRefusal("invalid", 400, requestId);
+  if (!isJsonMediaType(request.headers.get("content-type")))
+    return voiceRefusal("unsupported_media_type", 415, requestId);
+  const body = await request.json().catch(() => null);
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Object.keys(body).length !== 1 ||
+    !("channel_id" in body) ||
+    typeof body.channel_id !== "string"
+  )
+    return voiceRefusal("invalid", 400, requestId);
   if (body.channel_id !== first && body.channel_id !== second)
-    return jsonRefusal(c, "forbidden", 403);
+    return voiceRefusal("forbidden", 403, requestId);
 
-  const session = await readContextSession(c, { currentMemberId: memberId });
-  if (!session) return jsonRefusal(c, "forbidden", 403);
+  const session = await probeSession(request, env, { currentMemberId: memberId });
+  if (!session) return voiceRefusal("forbidden", 403, requestId);
 
   try {
     const answer = await send(
       { url, secret, keyId, timeoutSeconds: 5, fetchFn: fetch, strictReceipt: true },
-      { action: "voice.move_member", discord_id: session.id, channel_id: body.channel_id },
+      { action: "voice.move_member", discord_id: session.row.userId, channel_id: body.channel_id },
       null,
     );
-    return moveResponse(c, answer, body.channel_id === first ? second : first);
+    return moveResponse(answer, body.channel_id === first ? second : first);
   } catch {
     // The move may have reached the receiver. Return an unconfirmed result.
-    return unconfirmed(c);
+    return unconfirmed();
   }
 }
 
-const moveThrottle = throttle("staging-voice-move", AUTH_THROTTLE_PER_MINUTE);
-
 export function registerStagingVoiceMove(app: Hono<Web>): void {
   const actionLimit = requestBodyLimit("action");
-  const gate: MiddlewareHandler<Web> = async (c, next) => stagingVoiceRefusal(c) ?? next();
-  app.post(STAGING_VOICE_MOVE_PATH, gate, actionLimit, moveThrottle, moveMember);
-  app.post(STAGING_VOICE_SESSION_PATH, gate, actionLimit, matchSession);
+  const moveThrottle = throttle("staging-voice-move", AUTH_THROTTLE_PER_MINUTE);
+  const gate: MiddlewareHandler<Web> = async (c, next) => {
+    c.header("cache-control", "no-store, private");
+    const refusal = stagingVoiceAdmission(c.req.raw, c.env);
+    if (refusal === 404) return voiceRefusal("not_found", 404, c.get("requestId"));
+    if (refusal === 403) return crossOriginRefusal(c);
+    return next();
+  };
+  app.post(STAGING_VOICE_MOVE_PATH, gate, actionLimit, moveThrottle, (c) =>
+    moveMember(c.req.raw, c.env, c.get("requestId")),
+  );
+  app.post(STAGING_VOICE_SESSION_PATH, gate, actionLimit, (c) =>
+    matchSession(c.req.raw, c.env, c.get("requestId")),
+  );
 }
 
 /** Kit supplies host and global origin admission before this endpoint runs. */
@@ -195,19 +240,24 @@ export async function fetchKitStagingVoiceProbe(request: Request, env: Env, requ
   )
     return new Response(null, { status: 404 });
 
-  const c = new Context<Web>(request, { env, path });
   const id = safeRequestId(requestId);
-  if (id) c.set("requestId", id);
   try {
-    const refused = stagingVoiceRefusal(c);
-    if (refused) return refused;
+    const refusal = stagingVoiceAdmission(request, env);
+    if (refusal === 404) return voiceRefusal("not_found", 404, id);
+    if (refusal === 403) return await opsCrossOriginResponse(request, env.DISCORD_INVITE_URL, id);
     const limited = await limitRequestBody(request, "action");
-    if (!limited.ok) return limited.status === 413 ? payloadTooLarge(c) : badRequest(c);
-    c.req.raw = limited.request;
-    if (path === STAGING_VOICE_SESSION_PATH) return await matchSession(c);
-    const throttled = await moveThrottle(c, async () => {});
-    return throttled ?? (await moveMember(c));
+    if (!limited.ok) return await probeUploadRefusal(request, limited.status, id);
+    if (path === STAGING_VOICE_SESSION_PATH) return await matchSession(limited.request, env, id);
+    const verdict = await checkRequestThrottle(
+      request,
+      env,
+      "staging-voice-move",
+      AUTH_THROTTLE_PER_MINUTE,
+    );
+    if (verdict.limited)
+      return await publicRateLimitResponse(request, env.DISCORD_INVITE_URL, id, verdict.retryAfter);
+    return await moveMember(limited.request, env, id);
   } catch (err) {
-    return internalErrorHandler(err, c, path);
+    return unhandledEndpointError(err, request, path, env.DISCORD_INVITE_URL, id);
   }
 }
