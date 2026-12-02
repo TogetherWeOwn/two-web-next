@@ -98,7 +98,7 @@ export async function chargeWebThrottle(
       FROM web_throttle_hits WHERE bucket = ${key} AND at > clock_timestamp() - interval '60 seconds'
     ), charged AS (
       INSERT INTO web_throttle_hits (bucket, at)
-      SELECT ${key}, clock_timestamp() FROM counted WHERE n < ${max}
+      SELECT ${key}, clock_timestamp() FROM counted WHERE n < ${max}::bigint
       RETURNING 1
     )
     SELECT n, wait FROM counted`;
@@ -112,7 +112,8 @@ export async function chargeWebThrottle(
     // Strings bind as typed text: with prepare: false, an untyped string
     // makes postgres.js wait for the server's Describe reply before it sends
     // the statement, which would split the batch into extra round trips.
-    // Finite numbers need no type.
+    // Finite numbers need no type; the budget is cast to bigint so any
+    // safe integer the callers accept still compares.
     const text = (tx: Sql, value: string) =>
       (tx as Sql & { typed: (value: unknown, oid: number) => unknown }).typed(value, TEXT_OID);
     const results = await pipelinedTransaction(sql, (tx) => [
