@@ -252,11 +252,14 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     // The JSON show names the cancellation.
     const show = await context.request.get(`/events/${cancelledKey}`);
     expect(show.status()).toBe(410);
+    const requestId = show.headers()["x-request-id"];
+    expect(requestId).toBeTruthy();
     expect(await show.json()).toEqual({
       reason: "event_cancelled",
       message: "This event was cancelled.",
       event_key: cancelledKey,
       status: "cancelled",
+      request_id: requestId,
     });
 
     // RSVP writes against the cancelled event are refused: the PUT answers
