@@ -146,6 +146,7 @@
       "signedIn": [
         "src/admin/guard.ts",
         "src/auth/session-hooks.ts",
+        "src/events/read-session.ts",
         "src/kit-session.ts",
         "src/profiles/routes-gate.ts",
         "src/session-hono.ts"
@@ -165,7 +166,7 @@
     },
     {
       "name": "__Host-two_session_status",
-      "signedIn": ["src/auth-status.ts", "src/kit-session.ts"],
+      "signedIn": ["src/auth-status.ts", "src/events/read-session.ts", "src/kit-session.ts"],
       "vectors": [
         {
           "value": "parity-status-key-0123456789abcdef",

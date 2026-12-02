@@ -112,7 +112,10 @@ export async function endpointFailure(
   if (outage) {
     headers.set("retry-after", String(OUTAGE_RETRY_AFTER_SECONDS));
     varyAccept({ res: { headers }, header: (name, value) => headers.set(name, value) });
-    if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json")
+    if (
+      new URL(request.url).pathname === "/events.json" ||
+      negotiateErrorAccept(request.headers.get("Accept")).type === "application/json"
+    )
       return Response.json(outageJsonBody(supportReference), { status: 503, headers });
   }
   const pageProps = { inviteUrl: inviteDestination(inviteUrl), supportReference };
@@ -208,6 +211,7 @@ export async function publicRateLimitResponse(
   inviteUrl: string,
   requestId: unknown,
   retryAfter: number,
+  format?: "feed",
 ): Promise<Response> {
   const n = clampOutageRetryAfter(retryAfter);
   const headers = new Headers({
@@ -216,7 +220,15 @@ export async function publicRateLimitResponse(
     vary: "Accept",
   });
   const reference = safeRequestId(requestId);
-  if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json") {
+  const path = new URL(request.url).pathname;
+  if (format === "feed" || isFeedErrorPath(path)) {
+    headers.set("content-type", "text/plain; charset=UTF-8");
+    return new Response("Too many requests", { status: 429, headers });
+  }
+  if (
+    path === "/events.json" ||
+    negotiateErrorAccept(request.headers.get("Accept")).type === "application/json"
+  ) {
     return Response.json(rateLimitJsonBody(n, reference), { status: 429, headers });
   }
   const page = (

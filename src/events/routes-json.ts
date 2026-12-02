@@ -1,5 +1,7 @@
 // JSON/ETag responses for the event collection and individual events.
 import { dbFor } from "../admin/db";
+import type { Session } from "../env";
+import { honoReadWire, type EventReadWire } from "./read-request";
 import { FACEBOOK_EVENT_SOURCE } from "./campaign-links";
 import { canonicalEventKey, eventKeyAllowed } from "./keys";
 import { KIT_EVENT_COLLECTION_ROUTE } from "./kit-json-routes";
@@ -13,17 +15,15 @@ import {
   jsonResponse,
   jsonSession,
   type App,
-  type Ctx,
   type SessionReader,
-  publicReadGuard,
 } from "./routes-shared";
 
 export async function eventDetailJson(
-  c: Ctx,
+  c: EventReadWire,
   readKey: () => string,
-  readFragmentSession: SessionReader,
+  readFragmentSession: () => Promise<Session | null>,
 ): Promise<Response> {
-  const limited = await publicReadGuard(c);
+  const limited = await c.admit();
   if (limited) return limited;
   const key = readKey();
   const canonical = canonicalEventKey(key);
@@ -60,11 +60,14 @@ export async function eventDetailJson(
   return jsonResponse(c, { data: { ...eventJson(e), waitlist_position: position } });
 }
 
-export async function eventCollectionJson(c: Ctx, readFragmentSession: SessionReader) {
+export async function eventCollectionJson(
+  c: EventReadWire,
+  readFragmentSession: () => Promise<Session | null>,
+) {
   // Same shared budget as the sibling pages and feeds, before session and
   // event-store reads. Admitted guests keep the 401; exhausted callers get
   // the shared 429 with no session or DB work.
-  const limited = await publicReadGuard(c);
+  const limited = await c.admit();
   if (limited) return limited;
   const session = await jsonSession(c, readFragmentSession);
   if (session instanceof Response) return session;
@@ -115,5 +118,7 @@ export async function eventCollectionJson(c: Ctx, readFragmentSession: SessionRe
 }
 
 export function registerJsonRoutes(app: App, readFragmentSession: SessionReader): void {
-  app.get(KIT_EVENT_COLLECTION_ROUTE.path, (c) => eventCollectionJson(c, readFragmentSession));
+  app.get(KIT_EVENT_COLLECTION_ROUTE.path, (c) =>
+    eventCollectionJson(honoReadWire(c), () => readFragmentSession(c)),
+  );
 }

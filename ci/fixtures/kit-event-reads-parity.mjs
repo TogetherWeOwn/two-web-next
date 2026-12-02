@@ -115,7 +115,11 @@ export async function assertEventReadsParity({
     return rows.map(({ bucket, hits }) => ({ bucket, hits }));
   }
 
-  async function compare(path, status, { kit = true, headers, method, ownEtag, cache } = {}) {
+  async function compare(
+    path,
+    status,
+    { kit = true, headers, method, ownEtag, cache, plain429 = false } = {},
+  ) {
     let baseline;
     const results = [];
     const enabled =
@@ -151,7 +155,10 @@ export async function assertEventReadsParity({
         const retry = response.headers.get("retry-after");
         assert.match(retry ?? "", /^(?:[1-5]?\d|60)$/);
         assert.ok(Number(retry) > 0, label);
-        if (method !== "HEAD") {
+        if (plain429) {
+          assert.equal(response.headers.get("content-type"), "text/plain; charset=UTF-8", label);
+          assert.equal(body, method === "HEAD" ? "" : "Too many requests", label);
+        } else if (method !== "HEAD") {
           const payload = JSON.parse(body);
           const error = path === collection ? payload : payload.error;
           assert.equal(error.code, "rate_limited", label);
@@ -305,6 +312,17 @@ export async function assertEventReadsParity({
       beforeCollection.map(({ bucket, hits }) => ({ bucket, hits: hits + 8 })),
     );
 
+    const invalidCookie = `${SESSION_COOKIE}=invalid.fixture`;
+    for (const [cookie, status] of [
+      [`${invalidCookie}; ${member.cookie}`, 401],
+      [`${member.cookie}; ${invalidCookie}`, 200],
+    ]) {
+      await compare(collectionUrl, status, {
+        headers: { ...member, cookie },
+        cache: status === 401 ? "private, no-store" : privateCache,
+      });
+    }
+
     const before = await hitCounts();
     assert.equal(before.length, workers.length);
     await compare(event(published), 401, { cache: "private, no-store" });
@@ -457,11 +475,28 @@ export async function assertEventReadsParity({
         });
       }
     }
+    await compare(collection, 429, {
+      headers: { accept: "text/html", cookie: moderator.cookie },
+      cache: "no-store, private",
+    });
     // Warm public API entries still admit first and answer JSON for HTML clients.
     await compare(publicEvent(published), 429, {
       headers: { accept: "text/html", cookie: moderator.cookie, "if-none-match": "*" },
       cache: "no-store, private",
     });
+    for (const suffix of ["rss", "md"]) {
+      for (const dot of [".", "%2E"]) {
+        for (const method of ["GET", "HEAD"]) {
+          await compare(`/events/missing${dot}${suffix}`, 429, {
+            kit: dot === ".",
+            method,
+            plain429: true,
+            headers: { accept: "application/json" },
+            cache: "no-store, private",
+          });
+        }
+      }
+    }
     assert.deepEqual(
       await hitCounts(),
       buckets
