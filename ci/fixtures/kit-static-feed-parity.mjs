@@ -354,6 +354,45 @@ export async function assertStaticFeedParity({
           await sql`select count(*)::int from web_throttle_hits where bucket = ${bucket}`;
         assert.equal(count, expectedHits, `${target.name}: shared read budget after ${path}`);
       }
+
+      await sql`insert into web_throttle_hits (bucket) select ${bucket} from generate_series(1, 58)`;
+      const renderer = target === seoOn ? "kit" : null;
+      const json = await request(target, sitemap, {
+        status: 429,
+        renderer,
+        headers: { ...headers, accept: "application/json" },
+      });
+      const retryAfter = json.headers.get("retry-after");
+      assert.match(retryAfter ?? "", /^[1-9][0-9]*$/);
+      assert.equal(json.headers.get("cache-control"), "no-store, private");
+      assert.equal(json.headers.get("vary"), "Accept");
+      assert.equal(json.headers.get("content-type"), "application/json");
+      assert.equal(json.headers.get("set-cookie"), null);
+      assert.deepEqual(JSON.parse(json.body), {
+        code: "rate_limited",
+        reason: "rate_limited",
+        message: `Too many requests. Try again in ${retryAfter} seconds.`,
+        retry_after: Number(retryAfter),
+        next: "Wait for Retry-After, then retry.",
+        request_id: json.id,
+      });
+      for (const method of ["GET", "HEAD"]) {
+        const label = `${method} ${sitemap} refusal`;
+        const html = await request(target, sitemap, {
+          method,
+          status: 429,
+          renderer,
+          headers: { ...headers, accept: "application/json;q=0, text/html" },
+        });
+        assert.match(html.headers.get("retry-after") ?? "", /^[1-9][0-9]*$/);
+        assert.equal(html.headers.get("content-type"), "text/html; charset=UTF-8");
+        if (method === "GET") assert.ok(html.body.includes(html.id), `${label}: support reference`);
+        if (target === hono) baseline.set(label, html);
+        else compare(html, baseline.get(label), target, label);
+      }
+      const [{ count }] =
+        await sql`select count(*)::int from web_throttle_hits where bucket = ${bucket}`;
+      assert.equal(count, 60, `${target.name}: sitemap refusals add no hits`);
     }
 
     console.log(
@@ -455,6 +494,7 @@ export async function assertStaticFeedParity({
       ["GET", `${sitemap}/`, 404],
       ["GET", "/robots.txt/__data.json", 404],
       ["GET", "/sitemap.xml", 301],
+      ["HEAD", "/sitemap.xml", 301],
       ["POST", "/robots.txt", 404],
       ["OPTIONS", sitemap, 404],
       ["POST", sitemap, 403, "https://example.invalid"],
