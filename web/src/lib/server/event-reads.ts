@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { Context } from "hono";
 import type { Env } from "../../../../src/env";
 import { internalErrorHandler } from "../../../../src/errors";
-import { fetchEventRead, type EventRead } from "../../../../src/events/read-request";
+import { fetchEventRead, type EventReadWire } from "../../../../src/events/read-request";
 import { safeRequestId } from "../../../../src/http/request-log";
 import { PUBLIC_API_PATHS } from "../../../../src/public-data/kit-routes";
 import { publicApiHandlers } from "../../../../src/public-data/routes";
@@ -29,7 +29,7 @@ export function jsonRead(
 
 function publicRead(
   route: string,
-  respond: (input: EventRead, key: string) => Promise<Response>,
+  respond: (input: EventReadWire, key: string) => Promise<Response>,
 ): RequestHandler {
   return ({ request, params, locals }) =>
     fetchEventRead(request, env, route, locals.requestId, (input) =>

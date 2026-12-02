@@ -2,46 +2,39 @@
 // global error handlers can use it without importing the read routes.
 import type { Context } from "hono";
 import type { Env } from "../env";
-import {
-  PUBLIC_DATA_ERROR_NEXT,
-  type PublicDataErrorCode,
-  type PublicDataErrorDto,
-} from "./contracts";
+import type { EventReadWire } from "../events/read-request";
+import { PUBLIC_DATA_ERROR_NEXT, type PublicDataErrorCode } from "./contracts";
 
 export type Ctx = Context<{ Bindings: Env }>;
 
 export function apiError(
-  requestId: string | undefined,
+  c: Pick<EventReadWire, "requestId" | "json">,
   code: PublicDataErrorCode,
   message: string,
-  status: 422 | 404 | 500 | 503,
-  headers: Headers,
+  status: 422 | 404 | 429 | 500 | 503,
   next = PUBLIC_DATA_ERROR_NEXT[code],
 ): Response {
-  const body: PublicDataErrorDto = {
+  const body = {
     error: {
       code,
       message,
-      request_id: requestId,
+      request_id: c.requestId,
       next,
     },
   };
-  headers.set("cache-control", "no-store, private");
-  return Response.json(body, { status, headers });
+  return c.json(body, status, { "cache-control": "no-store, private" });
 }
 
 export function isPublicApiPath(path: string): boolean {
   return path === "/api/public" || path.startsWith("/api/public/");
 }
 
-export function publicApiNotFound(c: Context<{ Bindings: Env }>): Response {
-  const response = apiError(
-    c.get("requestId"),
+export function publicApiNotFound(c: Ctx): Response {
+  return apiError(
+    { requestId: c.get("requestId"), json: c.json },
     "not_found",
     "No such API path.",
     404,
-    new Headers(),
     "Check the API path and retry.",
   );
-  return c.newResponse(response.body, response);
 }
