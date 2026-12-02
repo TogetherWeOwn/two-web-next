@@ -17,11 +17,10 @@ export async function fetchEventRead(
   route: string,
   dispatchId: unknown,
   read: (input: EventRead) => Promise<Response>,
-  format?: "feed",
 ): Promise<Response> {
   const requestId = safeRequestId(dispatchId);
   const headers = new Headers();
-  const admit = () => fetchPublicReadGuard(request, env, requestId, format);
+  const admit = () => fetchPublicReadGuard(request, env, requestId);
   let response: Response;
   try {
     response = await read({ request, env, requestId, headers, admit });
@@ -33,7 +32,6 @@ export async function fetchEventRead(
       route,
       env.DISCORD_INVITE_URL,
       requestId,
-      headers,
     );
   }
   return request.method === "HEAD" ? new Response(null, response) : response;
@@ -89,10 +87,4 @@ export function eventReadQuery(url: URL, name: string): string | undefined {
       return separator < 0 ? "" : decodeQueryPart(pair.slice(separator + 1));
     }
   }
-}
-
-/** Fetch's static redirect helper requires absolute URLs. Keep the legacy relative Location. */
-export function eventReadRedirect(headers: Headers, location: string, status: 301 | 302): Response {
-  headers.set("location", /[^\x00-\xFF]/.test(location) ? encodeURI(location) : location);
-  return new Response(null, { status, headers });
 }

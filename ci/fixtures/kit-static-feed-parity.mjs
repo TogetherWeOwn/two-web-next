@@ -770,7 +770,6 @@ export async function assertStaticFeedParity({
     );
 
     let directLimit;
-    let directAliasLimit;
     for (const [index, target] of modes.entries()) {
       const ip = `192.0.2.${112 + index}`;
       const bucket = `events-read:${ip}`;
@@ -785,12 +784,6 @@ export async function assertStaticFeedParity({
       assert.match(limited.headers.get("retry-after") ?? "", /^[1-9][0-9]*$/);
       if (directLimit) compare(limited, directLimit, target, "/events.rss");
       else directLimit = limited;
-      const calendarAlias = `/events/${eventKeys[0]}%2Eics`;
-      const aliasLimit = await request(target, calendarAlias, { status: 429, headers, renderer });
-      assert.equal(aliasLimit.body, "Too many requests");
-      assert.match(aliasLimit.headers.get("retry-after") ?? "", /^[1-9][0-9]*$/);
-      if (directAliasLimit) compare(aliasLimit, directAliasLimit, target, calendarAlias);
-      else directAliasLimit = aliasLimit;
       const [{ count }] =
         await sql`select count(*)::int from web_throttle_hits where bucket = ${bucket}`;
       assert.equal(

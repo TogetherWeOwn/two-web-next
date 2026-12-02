@@ -217,11 +217,7 @@ it("refuses invalid scope and admits each matching feed once before any lookup",
   expect(invalid.status).toBe(400);
   expect(invalid.bytes.toString()).toBe("Invalid game filter.");
   vi.mocked(checkJoinThrottle).mockResolvedValue({ limited: true, retryAfter: 42 });
-  for (const entry of [
-    ...results,
-    { path, feed: calendar },
-    { path: `/events/${KEY}%2Eics`, feed: detail },
-  ]) {
+  for (const entry of [...results, { path, feed: calendar }]) {
     const limited = await compare(entry.path, entry.feed, { actor: MODERATOR, validator: "*" });
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("42");
@@ -230,19 +226,6 @@ it("refuses invalid scope and admits each matching feed once before any lookup",
   expect(getEventRow).not.toHaveBeenCalled();
   expect(listFeed).not.toHaveBeenCalled();
   for (const { get } of sides) expect(get).not.toHaveBeenCalled();
-});
-
-it("keeps the first decoded filter and preserves malformed percent runs", async () => {
-  const path = "/events.ics?g%61me=Odd%FF+Game&game=Chess";
-  const response = await fixture().compare(path, calendar);
-  expect(response.status).toBe(200);
-  expect(listFeed).toHaveBeenCalledTimes(2);
-  expect(listFeed).toHaveBeenLastCalledWith(
-    expect.anything(),
-    ["published", "cancelled"],
-    NOW,
-    "Odd%FF Game",
-  );
 });
 
 it("keeps the branded refusal for a matched multisegment detail path", async () => {

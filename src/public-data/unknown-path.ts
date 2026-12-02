@@ -8,6 +8,8 @@ import {
   type PublicDataErrorDto,
 } from "./contracts";
 
+export type Ctx = Context<{ Bindings: Env }>;
+
 export function apiError(
   requestId: string | undefined,
   code: PublicDataErrorCode,

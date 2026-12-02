@@ -1,8 +1,11 @@
+import { Context } from "hono";
+import { getPath } from "hono/utils/url";
 import type { Env } from "../env";
+import { internalErrorHandler } from "../errors";
+import { safeRequestId } from "../http/request-log";
+import { readContextSession } from "../session-hono";
 import { EVENT_CALENDAR_ROUTE } from "./kit-event-calendar-route";
 import { KIT_STATIC_FEED_PATHS } from "./kit-static-feed-routes";
-import { fetchEventRead } from "./read-request";
-import { readEventSession } from "./read-session";
 import { feedHandlers } from "./routes-feeds";
 
 export type FeedRead =
@@ -25,21 +28,19 @@ export async function fetchKitFeed(
 ): Promise<Response | null> {
   if (request.method !== "GET" && request.method !== "HEAD") return null;
 
-  const route =
-    feed.kind === "event-calendar" ? EVENT_CALENDAR_ROUTE : KIT_STATIC_FEED_PATHS[feed.kind];
-  return fetchEventRead(
-    request,
-    env,
-    route,
-    requestId,
-    (input) =>
-      feed.kind === "event-calendar"
-        ? feedHandlers.eventCalendar(
-            input,
-            () => feed.key,
-            () => readEventSession(request, env, input.headers, true),
-          )
-        : feedHandlers[feed.kind](input),
-    "feed",
-  );
+  const c = new Context<{ Bindings: Env }>(request, { env, path: getPath(request) });
+  const id = safeRequestId(requestId);
+  if (id !== undefined) c.set("requestId", id);
+
+  const read =
+    feed.kind === "event-calendar"
+      ? feedHandlers.eventCalendar(c, () => feed.key, readContextSession)
+      : feedHandlers[feed.kind](c);
+  const response = await read.catch((error: unknown) => {
+    if (!(error instanceof Error)) throw error;
+    const routeLabel =
+      feed.kind === "event-calendar" ? EVENT_CALENDAR_ROUTE : KIT_STATIC_FEED_PATHS[feed.kind];
+    return internalErrorHandler(error, c, routeLabel);
+  });
+  return request.method === "HEAD" ? new Response(null, response) : response;
 }

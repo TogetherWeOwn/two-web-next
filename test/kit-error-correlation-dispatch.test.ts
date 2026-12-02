@@ -13,8 +13,8 @@ import { loadActivityLogPage } from "../src/admin/kit-activity-log";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { dispatchEventDetailRequest } from "../src/events/kit-detail";
-import { fetchPublicReadGuard } from "../src/events/routes-shared";
-import { dispatchEventsRequest } from "../src/kit-events";
+import { GUARD_REQUEST_ID_HEADER } from "../src/events/routes-shared";
+import { dispatchEventsRequest, kitEventsGuard } from "../src/kit-events";
 import { dispatchHotzonesRequest, loadHotzonesIndexData } from "../src/kit-hotzones";
 import { loadMembersBoardData } from "../src/kit-members";
 import { dispatchPastArchiveRequest, kitPublicReadGuard } from "../src/kit-past-events";
@@ -272,7 +272,7 @@ describe("Kit guard 429s render the dispatch support reference", () => {
   });
 
   it("events-list guard 429 renders the passed id", async () => {
-    const limited = await fetchPublicReadGuard(
+    const limited = await kitEventsGuard(
       new Request("https://example.test/events"),
       throttledEnv(),
       RAY,
@@ -283,7 +283,7 @@ describe("Kit guard 429s render the dispatch support reference", () => {
 
   it("guards ignore forged seed headers and hostile ids stay blank-safe", async () => {
     const forged = new Request("https://example.test/events/past", {
-      headers: { "x-two-guard-request-id": "01ARYZ6S41AAAAAAAAAAAAAAAA" },
+      headers: { [GUARD_REQUEST_ID_HEADER]: "01ARYZ6S41AAAAAAAAAAAAAAAA" },
     });
     const stripped = await kitPublicReadGuard(forged, throttledEnv());
     expect(stripped?.status).toBe(429);

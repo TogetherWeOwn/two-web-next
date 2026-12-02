@@ -1,3 +1,4 @@
+import { Hono } from "hono";
 import { alertRequestError } from "./alerts";
 import type { Db } from "./db/index";
 import type { Env, HeaderSession } from "./env";
@@ -16,7 +17,7 @@ import {
   type CalendarPageInput,
   type CalendarPageModel,
 } from "./events/page-models.server";
-import { fetchPublicReadGuard } from "./events/routes-shared";
+import { guardRequestId, publicReadGuard, seedGuardRequestId } from "./events/routes-shared";
 import type { DiscordEventsSource } from "./events/discord-transients-types";
 import { inviteDestination } from "./invite";
 import type { JoinResult } from "./return-journey";
@@ -27,6 +28,27 @@ export type KitEventsGuard = (
   env: Env,
   requestId?: unknown,
 ) => Promise<Response | null>;
+
+const guardApp = new Hono<{ Bindings: Env }>();
+guardApp.use(guardRequestId);
+guardApp.all("*", async (c) => {
+  const limited = await publicReadGuard(c);
+  return limited ?? c.body(null, 204);
+});
+
+/**
+ * Reuse the public Hono read budget for the native Kit route. The dispatch
+ * passes its minted id so a 429 renders the same support reference the
+ * response header carries; without one the refusal stays blank-safe.
+ */
+export async function kitEventsGuard(
+  request: Request,
+  env: Env,
+  requestId?: unknown,
+): Promise<Response | null> {
+  const response = await guardApp.fetch(seedGuardRequestId(request, requestId), env);
+  return response.status === 204 ? null : response;
+}
 
 /** Viewer bits the Kit list load needs: the header name, member chrome, draft visibility. */
 export interface KitEventsSession {
@@ -89,7 +111,7 @@ export async function dispatchEventsRequest(
   overrides: EventsDispatchOverrides = {},
 ): Promise<Response> {
   const {
-    guard = fetchPublicReadGuard,
+    guard = kitEventsGuard,
     sessionFor = async () => null,
     journeyFor = async () => null,
     now = Date.now(),

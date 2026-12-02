@@ -34,8 +34,9 @@ An exhausted budget returns 429 with `Retry-After`, `Cache-Control: no-store,
 private` and `Vary: Accept`. RSS, ICS and event Markdown paths (`/events.md` and
 `/e/:key.md`) return `text/plain` with the fixed body `Too many requests`, even
 when Accept requests HTML or JSON. Other callers retain the branded HTML or
-JSON response. Kit uses the Fetch guard, and the flag-off Hono routes apply
-the same budget before serving their responses. Successful cache headers and
+JSON response. The guard sets the cache header on its constructed Response,
+following Hono's [response-header mutation API](https://hono.dev/docs/api/context#res).
+Successful cache headers and
 feed ETags/conditional 304 responses are unchanged. Conditional requests that
 reach the Worker consume budget because generating their validator still reads
 event rows. Shared-cache hits that never execute the Worker do not count.
