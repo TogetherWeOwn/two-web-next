@@ -4,10 +4,9 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { canonicalEventKey, eventKeyAllowed } from "./events/keys";
 import { publicReadGuard, type Ctx as ReadContext } from "./events/routes-shared";
 import { exceedsUtf8ByteLimit } from "./http/length-limit";
-import { signedCookieHeader } from "./http/signed-cookie";
 import { MAX_RETURN_DESTINATION_BYTES, safeNext } from "./join/service";
 import { acceptsJson, isJsonMediaType } from "./media-type";
-import { refusalBody } from "./json-refusal";
+import { jsonRefusal } from "./json-refusal";
 import { AUTH_THROTTLE_PER_MINUTE, throttleGuard } from "./throttle";
 import { renderHtmlOutcome } from "./html-outcome";
 import { honoRecoveryRenderer } from "./recovery-hono";
@@ -28,18 +27,18 @@ type Ctx = Context<any>;
 export const recoveryUrl = (next: string) =>
   `/auth/recover?next=${encodeURIComponent(safeNext(next) ?? "/profile")}`;
 
-function writeReturn(request: Request, path: string, appUrl: string): string {
-  const key = path.match(/^\/(?:events|e)\/([^/]+)(?:\/|$)/)?.[1];
+function writeReturn(c: Ctx): string {
+  const key = c.req.path.match(/^\/(?:events|e)\/([^/]+)(?:\/|$)/)?.[1];
   const eventReturn =
-    key && eventKeyAllowed(key, appUrl) ? `/e/${canonicalEventKey(key) ?? key}` : "/events";
+    key && eventKeyAllowed(key, c.env.APP_URL) ? `/e/${canonicalEventKey(key) ?? key}` : "/events";
   const fallback =
-    adminWriteReturn(path) ?? (path.startsWith("/members/") ? "/profile" : eventReturn);
+    adminWriteReturn(c.req.path) ?? (c.req.path.startsWith("/members/") ? "/profile" : eventReturn);
   try {
-    const ref = new URL(request.headers.get("referer") ?? "");
+    const ref = new URL(c.req.header("referer") ?? "");
     // An origin-only Referer (credential-URL pages send strict-origin) is
     // no page history: keep the route's own fallback.
     const originOnly = ref.pathname === "/" && !ref.search;
-    if (ref.origin === new URL(appUrl).origin && !originOnly)
+    if (ref.origin === new URL(c.env.APP_URL).origin && !originOnly)
       return safeNext(ref.pathname + ref.search) ?? fallback;
   } catch {
     /* No trusted page history: use a GET destination, never the write URL. */
@@ -72,28 +71,20 @@ function adminWriteReturn(path: string): string | null {
   return "/admin";
 }
 
-function wantsJsonRecovery(request: Request) {
+export async function expiredWriteBounce(c: Ctx, jsonOnly = false): Promise<Response> {
+  const next = writeReturn(c);
+  c.header("cache-control", "no-store, private");
+  c.header("vary", "Cookie");
   // JSON callers keep 401, with an explicit recovery link, never an OAuth redirect.
   // JSON-only routes pass jsonOnly: a header-less fetch must not follow a 303 to a 200 page.
   // Accept uses exact media-range matching (shared with profile saves); Content-Type
   // is a single media type, so an exact case-insensitive comparison applies.
-  return (
-    acceptsJson(request.headers.get("accept")) ||
-    isJsonMediaType(request.headers.get("content-type"))
-  );
-}
-
-const recoveryRefusalBody = (next: string, requestId: unknown) => ({
-  ...refusalBody("unauthenticated", requestId),
-  recovery: recoveryUrl(next),
-});
-
-export async function expiredWriteBounce(c: Ctx, jsonOnly = false): Promise<Response> {
-  const next = writeReturn(c.req.raw, c.req.path, c.env.APP_URL);
-  c.header("cache-control", "no-store, private");
-  c.header("vary", "Cookie");
-  if (jsonOnly || wantsJsonRecovery(c.req.raw)) {
-    return c.json(recoveryRefusalBody(next, c.get("requestId")), 401);
+  if (
+    jsonOnly ||
+    acceptsJson(c.req.header("accept")) ||
+    isJsonMediaType(c.req.header("content-type"))
+  ) {
+    return jsonRefusal(c, "unauthenticated", 401, { recovery: recoveryUrl(next) });
   }
   // A genuine expired write arms its own pending notice before the 303, so
   // the landing below never mints one on a mere visit (an attacker link
@@ -104,30 +95,6 @@ export async function expiredWriteBounce(c: Ctx, jsonOnly = false): Promise<Resp
 }
 
 export const RECOVERY_LANDING_HEADERS = { "cache-control": "no-store, private", vary: "Cookie" };
-
-export async function expiredWriteResponse(
-  request: Request,
-  path: string,
-  env: { APP_URL: string; SESSION_SECRET: string },
-  requestId?: string,
-): Promise<Response> {
-  const next = writeReturn(request, path, env.APP_URL);
-  const headers = new Headers(RECOVERY_LANDING_HEADERS);
-  if (wantsJsonRecovery(request)) {
-    return Response.json(recoveryRefusalBody(next, requestId), { status: 401, headers });
-  }
-  headers.set("location", recoveryUrl(next));
-  headers.set(
-    "set-cookie",
-    await signedCookieHeader(
-      EXPIRED_WRITE_COOKIE,
-      `pending|${next}`,
-      env.SESSION_SECRET,
-      WRITE_RECOVERY_TTL_SECONDS,
-    ),
-  );
-  return new Response(null, { status: 303, headers });
-}
 
 /** Explicit recovery: carries only a safe GET destination, never a submitted body. */
 export async function prepareRecoveryLanding(c: ReadContext): Promise<RecoveryModel | Response> {

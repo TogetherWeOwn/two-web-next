@@ -1,3 +1,4 @@
+import { Context } from "hono";
 import { dbFor } from "../admin/db";
 import { admissionExceptionClass, warnAdmissionStoreFailure } from "../admission-diagnostics";
 import { alertRequestError } from "../alerts";
@@ -5,33 +6,27 @@ import { isDatabaseQueryCancellation, isDatabaseUnavailable } from "../db/errors
 import type { Env } from "../env";
 import {
   BadRequestPage,
-  ForbiddenPage,
   InternalErrorPage,
-  OwnProfileOnlyPage,
-  renderErrorDocument,
-  renderNotFoundDocument,
-} from "../error-pages";
-import {
-  endpointFailure,
-  fetchUploadRefusal,
-  forbiddenBody,
-  isFeedErrorPath,
-  nonOwnerProfileWriteBody,
-  publicRateLimitResponse,
-} from "../error-responses";
-import { negotiateErrorAccept } from "../http/accepts";
+  badRequest,
+  databaseUnavailable,
+  forbidden,
+  nonOwnerProfileWrite,
+  notFoundHandler,
+  payloadTooLarge,
+  prefersHtmlError,
+  rateLimitExceeded,
+  varyAccept,
+} from "../errors";
 import { limitRequestBody } from "../http/body-limit";
-import { BRANDED_NOT_FOUND } from "../http/not-found";
 import { decodeRouteParameter, decodeRoutePath } from "../http/path";
-import { safeRequestId } from "../http/request-log";
 import { readSignedSession } from "../http/session";
 import { inviteDestination } from "../invite";
 import { PROFILE_COPY } from "../islands/contracts-member-profile";
-import { refusalBody } from "../json-refusal";
+import { jsonRefusal } from "../json-refusal";
 import { createRateLimitedWarn } from "../log-budget";
 import { acceptsJson, isJsonMediaType, mediaType } from "../media-type";
-import { cachedNotFoundSuggestions } from "../not-found-suggestions";
-import { expiredWriteResponse } from "../write-recovery";
+import { safeRequestId } from "../request-log";
+import { expiredWriteBounce } from "../write-recovery";
 import { KIT_PROFILE_WRITE_PATH } from "./kit-write-route";
 import {
   createMirroredProfileStore,
@@ -44,7 +39,6 @@ import {
   profileDraftValues,
   saveProfilePatch,
 } from "./patch-core";
-import { ProfilePage } from "./pages";
 import type { ProfileFormValues } from "./presentation";
 import { profileWriteThrottleFor } from "./routes-admission";
 import type { ProfileDeps } from "./routes-shared";
@@ -52,6 +46,7 @@ import { profileStores } from "./routes-stores";
 import type { MemberStats } from "./stats";
 import type { MemberView } from "./store";
 
+type WriteContext = Context<{ Bindings: Env }>;
 type Input = Record<string, unknown>;
 type WriteDeps = Pick<ProfileDeps, "store" | "stats" | "throttle">;
 
@@ -65,48 +60,53 @@ export type KitProfileWriteDraft = {
 };
 
 const malformedLog = createRateLimitedWarn({ shedLine: "profile.write.shed" });
-const privateHeaders = { "cache-control": "private, no-store" };
-const errorHeaders = { "cache-control": "no-store, private", vary: "Accept" };
 
 export const isProfileForm = (request: Request): boolean => {
   const type = mediaType(request.headers.get("content-type"));
   return type === "application/x-www-form-urlencoded" || type === "multipart/form-data";
 };
 
-function failureFields(requestId: string | undefined, err: unknown) {
+function newContext(request: Request, env: Env, path: string, requestId?: string): WriteContext {
+  const c = new Context<{ Bindings: Env }>(request, { env, path });
+  const id = safeRequestId(requestId);
+  if (id) c.set("requestId", id);
+  return c;
+}
+
+function failureFields(c: WriteContext, err: unknown) {
   // Match the fixed built-in class only. Driver names, causes and messages
   // may contain query text or profile fields.
   return {
     exception: admissionExceptionClass(err),
-    request_id: requestId,
+    request_id: safeRequestId(c.get("requestId")),
   };
 }
 
-function alertWriteError(request: Request, requestId: string | undefined): void {
+function alertWriteError(c: WriteContext): void {
   // Keep the alert fingerprint independent of driver error content.
   alertRequestError(new Error("Profile write failed"), {
-    method: request.method,
+    method: c.req.method,
     route: KIT_PROFILE_WRITE_PATH,
-    requestId,
+    requestId: c.get("requestId"),
   });
 }
 
-async function profileHtml(
-  page: Parameters<typeof renderErrorDocument>[0],
-  status: number,
-  headers: Record<string, string>,
-) {
-  return new Response(await renderErrorDocument(page), {
-    status,
-    headers: { ...headers, "content-type": "text/html; charset=UTF-8" },
+function malformedBody(c: WriteContext, exception: string) {
+  const requestId = safeRequestId(c.get("requestId"));
+  malformedLog.warn("profile.write.malformed_body", {
+    exception,
+    // Only called after the media type is admitted.
+    content_type: mediaType(c.req.header("content-type")),
+    ...(requestId ? { request_id: requestId } : {}),
   });
+  return badRequest(c);
 }
 
-function profileText(body: string, status: number, headers: Record<string, string>) {
-  return new Response(body, {
-    status,
-    headers: { ...headers, "content-type": "text/plain; charset=UTF-8" },
-  });
+function unsupportedMediaType(c: WriteContext, json: boolean) {
+  varyAccept(c);
+  if (json) return jsonRefusal(c, "unsupported_media_type", 415);
+  if (prefersHtmlError(c)) return c.html(<BadRequestPage code="415" />, 415);
+  return c.text("Unsupported Media Type", 415);
 }
 
 async function readProfileForm(request: Request): Promise<Input> {
@@ -117,7 +117,7 @@ async function readProfileForm(request: Request): Promise<Input> {
   const form = await new Response(await request.arrayBuffer(), {
     headers: { "content-type": type },
   }).formData();
-  const fields: Record<string, FormDataEntryValue | FormDataEntryValue[]> = Object.create(null);
+  const fields: Record<string, (File | string) | (File | string)[]> = Object.create(null);
   form.forEach((value, key) => {
     const previous = fields[key];
     if (Array.isArray(previous)) previous.push(value);
@@ -135,55 +135,20 @@ async function readFormOverride(request: Request): Promise<Input | null> {
   return input;
 }
 
-export const profileDraftHeaders = (status: 422 | 503): Record<string, string> =>
-  status === 503 ? { ...errorHeaders } : { ...privateHeaders };
-
-export function renderProfileWriteDraft(env: Env, draft: KitProfileWriteDraft) {
-  return profileHtml(
-    <ProfilePage
-      member={draft.member}
-      stats={draft.stats}
-      isOwner
-      isModerator={draft.isModerator}
-      appUrl={env.APP_URL}
-      statsDraftWarning
-      errors={draft.errors}
-      values={draft.values}
-    />,
-    draft.status,
-    profileDraftHeaders(draft.status),
-  );
-}
-
 /** Owned route only. The Kit hook checks trusted host and same origin before
  * either entry point reaches the body cap, signed session and owner gate. */
 export async function writeKitProfile(
   request: Request,
   env: Env,
-  dispatchId?: string,
+  requestId?: string,
   deps: WriteDeps = {},
 ): Promise<Response | KitProfileWriteDraft> {
-  const requestId = safeRequestId(dispatchId);
   const path = decodeRoutePath(new URL(request.url).pathname);
+  const c = newContext(request, env, path, requestId);
   const limited = await limitRequestBody(request, "form");
-  if (!limited.ok) return fetchUploadRefusal(request, limited.status, requestId, path);
+  if (!limited.ok) return limited.status === 413 ? payloadTooLarge(c) : badRequest(c);
   const bounded = limited.request;
-  const accept = request.headers.get("accept");
-  const contentType = request.headers.get("content-type");
-  const feed = isFeedErrorPath(path);
-  const negotiation = negotiateErrorAccept(accept);
-  const prefersHtml = negotiation.prefersHtml && !feed;
-  const outage = () =>
-    endpointFailure(request, env.DISCORD_INVITE_URL, requestId, new Headers(), true);
-  const malformedBody = (exception: string) => {
-    malformedLog.warn("profile.write.malformed_body", {
-      exception,
-      // Only called after the media type is admitted.
-      content_type: mediaType(contentType),
-      ...(requestId ? { request_id: requestId } : {}),
-    });
-    return fetchUploadRefusal(request, 400, requestId, path);
-  };
+  c.header("cache-control", "private, no-store");
 
   let isModerator = false;
   const admitMember = async (): Promise<ProfileMemberAdmission> => {
@@ -194,10 +159,7 @@ export async function writeKitProfile(
       isModerator = viewer.moderator;
       return { kind: "member", id: viewer.userId };
     } catch (err) {
-      console.error(
-        "profiles could not resolve the session; refusing.",
-        failureFields(requestId, err),
-      );
+      console.error("profiles could not resolve the session; refusing.", failureFields(c, err));
       return { kind: "unavailable" };
     }
   };
@@ -205,7 +167,7 @@ export async function writeKitProfile(
     try {
       return await (deps.throttle ? deps.throttle(bucket) : profileWriteThrottleFor(env, bucket));
     } catch (err) {
-      warnAdmissionStoreFailure(requestId, "profile-write", err);
+      warnAdmissionStoreFailure(c, "profile-write", err);
       return { limited: false } as const;
     }
   };
@@ -215,81 +177,46 @@ export async function writeKitProfile(
   });
   switch (admission.kind) {
     case "guest":
-      return expiredWriteResponse(bounded, path, env, requestId);
+      return expiredWriteBounce(c);
     case "forbidden":
-      if (feed) return profileText("Forbidden", 403, errorHeaders);
-      if (negotiation.type === "application/json") {
-        return Response.json(forbiddenBody(requestId), { status: 403, headers: errorHeaders });
-      }
-      return profileHtml(
-        <ForbiddenPage
-          inviteUrl={inviteDestination(env.DISCORD_INVITE_URL)}
-          supportReference={requestId}
-        />,
-        403,
-        errorHeaders,
-      );
-    case "unavailable": {
-      const response = await outage();
-      response.headers.set("cache-control", privateHeaders["cache-control"]);
-      return response;
-    }
+      return forbidden(c);
+    case "unavailable":
+      c.res = await databaseUnavailable(c);
+      c.header("cache-control", "private, no-store");
+      return c.res;
     case "limited":
-      return publicRateLimitResponse(
-        request,
-        env.DISCORD_INVITE_URL,
-        requestId,
-        admission.retryAfter,
-        feed ? "feed" : undefined,
-      );
+      return rateLimitExceeded(c, admission.retryAfter);
     case "nonOwner":
-      return acceptsJson(accept)
-        ? Response.json(nonOwnerProfileWriteBody(requestId), { status: 403, headers: errorHeaders })
-        : profileHtml(<OwnProfileOnlyPage />, 403, errorHeaders);
+      return nonOwnerProfileWrite(c);
   }
 
-  const json = acceptsJson(accept);
+  const json = acceptsJson(c.req.header("accept"));
   const form = request.method === "POST" ? await readFormOverride(bounded) : null;
   // The legacy POST gate checks the override before looking up the profile.
   if (request.method === "POST" && !form) {
-    const headers = { ...privateHeaders, vary: "Accept", allow: "GET, PATCH, POST" };
-    return json
-      ? Response.json(refusalBody("method_not_allowed", requestId), { status: 405, headers })
-      : profileText("Method Not Allowed", 405, headers);
+    c.header("allow", "GET, PATCH, POST");
+    varyAccept(c);
+    return json ? jsonRefusal(c, "method_not_allowed", 405) : c.text("Method Not Allowed", 405);
   }
 
-  const { storeFor, statsForEnv } = profileStores(deps);
+  const { storeFor, statsFor } = profileStores(deps);
   try {
     const mirror = deps.store ? undefined : leaderboardPreferenceMirror(env);
-    const db = mirror ? await dbFor({ env }) : null;
+    const db = mirror ? await dbFor(c) : null;
     const store = mirror
-      ? db && createMirroredProfileStore(db, mirror, requestId)
-      : await storeFor({ env });
-    if (!store) return outage();
+      ? db && createMirroredProfileStore(db, mirror, safeRequestId(c.get("requestId")))
+      : await storeFor(c);
+    if (!store) return databaseUnavailable(c);
     const member = await store.find(admission.id);
-    if (!member || member.id !== admission.id) {
-      const suggestions = await cachedNotFoundSuggestions(env, path);
-      return new Response(await renderNotFoundDocument(suggestions), BRANDED_NOT_FOUND);
-    }
+    if (!member || member.id !== admission.id) return await notFoundHandler(c);
 
-    const isJson = !form && isJsonMediaType(contentType);
-    if (!isJson && !form && !isProfileForm(bounded)) {
-      const headers = { ...privateHeaders, vary: "Accept" };
-      if (json) {
-        return Response.json(refusalBody("unsupported_media_type", requestId), {
-          status: 415,
-          headers,
-        });
-      }
-      return prefersHtml
-        ? profileHtml(<BadRequestPage code="415" />, 415, headers)
-        : profileText("Unsupported Media Type", 415, headers);
-    }
+    const isJson = !form && isJsonMediaType(c.req.header("content-type"));
+    if (!isJson && !form && !isProfileForm(bounded)) return unsupportedMediaType(c, json);
     let input: unknown;
     try {
       input = form ?? (isJson ? await bounded.json() : await readProfileForm(bounded));
     } catch (err) {
-      return malformedBody(admissionExceptionClass(err));
+      return malformedBody(c, admissionExceptionClass(err));
     }
     if (!isJson) {
       const fields = input as Input;
@@ -303,7 +230,7 @@ export async function writeKitProfile(
     ): Promise<KitProfileWriteDraft> => ({
       status,
       member: baseline,
-      stats: await statsForEnv(env, member.id, requestId),
+      stats: await statsFor(c, member.id),
       isModerator,
       errors,
       values: profileDraftValues(input as Input, member),
@@ -314,8 +241,8 @@ export async function writeKitProfile(
       const { error } = outcome;
       const pending = error instanceof LeaderboardSyncPending;
       if (!pending) {
-        alertWriteError(request, requestId);
-        console.error("profile save failed", failureFields(requestId, error));
+        alertWriteError(c);
+        console.error("profile save failed", failureFields(c, error));
       }
       if (pending || isDatabaseUnavailable(error)) {
         const uncertain = isDatabaseQueryCancellation(error);
@@ -328,49 +255,45 @@ export async function writeKitProfile(
             { save: message },
             pending ? ((await store.find(admission.id)) ?? member) : member,
           );
-        if (!pending && !uncertain) return outage();
-        return Response.json(
+        if (!pending && !uncertain) return databaseUnavailable(c);
+        c.header("cache-control", "no-store, private");
+        varyAccept(c);
+        const id = safeRequestId(c.get("requestId"));
+        return c.json(
           {
             error: pending ? "leaderboard_sync_pending" : "profile_save_uncertain",
             message,
-            ...(requestId ? { request_id: requestId } : {}),
+            ...(id ? { request_id: id } : {}),
           },
-          { status: 503, headers: errorHeaders },
+          503,
         );
       }
-      return prefersHtml
-        ? profileHtml(
+      c.header("cache-control", "no-store, private");
+      varyAccept(c);
+      return prefersHtmlError(c)
+        ? c.html(
             <InternalErrorPage
               inviteUrl={inviteDestination(env.DISCORD_INVITE_URL)}
-              supportReference={requestId}
+              supportReference={safeRequestId(c.get("requestId"))}
             />,
             500,
-            errorHeaders,
           )
-        : profileText("Could not save your profile.", 500, errorHeaders);
+        : c.text("Could not save your profile.", 500);
     }
     switch (outcome.kind) {
       case "badRequest":
-        return malformedBody("TypeError");
+        return malformedBody(c, "TypeError");
       case "invalid":
         return json
-          ? Response.json(
-              { ...refusalBody("invalid", requestId), fields: outcome.fields },
-              { status: 422, headers: privateHeaders },
-            )
+          ? jsonRefusal(c, "invalid", 422, { fields: outcome.fields })
           : await draft(422, outcome.fields);
       case "saved":
-        return json
-          ? Response.json(outcome.body, { headers: privateHeaders })
-          : new Response(null, {
-              status: 303,
-              headers: { ...privateHeaders, location: `/members/${admission.id}` },
-            });
+        return json ? c.json(outcome.body) : c.redirect(`/members/${admission.id}`, 303);
     }
   } catch (err) {
-    alertWriteError(request, requestId);
-    console.error("Profile request failed; refusing contents.", failureFields(requestId, err));
-    if (isDatabaseUnavailable(err)) return outage();
-    return profileText("Member data is temporarily unavailable.", 503, privateHeaders);
+    alertWriteError(c);
+    console.error("Profile request failed; refusing contents.", failureFields(c, err));
+    if (isDatabaseUnavailable(err)) return databaseUnavailable(c);
+    return c.text("Member data is temporarily unavailable.", 503);
   }
 }

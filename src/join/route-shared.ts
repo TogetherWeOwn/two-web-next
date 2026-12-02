@@ -90,7 +90,7 @@ export async function throttled(c: Ctx): Promise<Response | null> {
     )
     .catch((err: unknown) => {
       if (isDatabaseUnavailable(err)) throw err;
-      warnAdmissionStoreFailure(c.get("requestId"), "join", err);
+      warnAdmissionStoreFailure(c, "join", err);
       return { limited: false } as const;
     });
   if (!verdict.limited) return null;

@@ -3,8 +3,8 @@ import { requestBodyLimit } from "../body-limit";
 import { send } from "../bot/client-transport";
 import type { Env } from "../env";
 import {
-  fetchCrossOriginResponse,
-  fetchUploadRefusal,
+  opsCrossOriginResponse,
+  probeUploadRefusal,
   publicRateLimitResponse,
   unhandledEndpointError,
 } from "../error-responses";
@@ -244,9 +244,9 @@ export async function fetchKitStagingVoiceProbe(request: Request, env: Env, requ
   try {
     const refusal = stagingVoiceAdmission(request, env);
     if (refusal === 404) return voiceRefusal("not_found", 404, id);
-    if (refusal === 403) return await fetchCrossOriginResponse(request, env.DISCORD_INVITE_URL, id);
+    if (refusal === 403) return await opsCrossOriginResponse(request, env.DISCORD_INVITE_URL, id);
     const limited = await limitRequestBody(request, "action");
-    if (!limited.ok) return await fetchUploadRefusal(request, limited.status, id);
+    if (!limited.ok) return await probeUploadRefusal(request, limited.status, id);
     if (path === STAGING_VOICE_SESSION_PATH) return await matchSession(limited.request, env, id);
     const verdict = await checkRequestThrottle(
       request,

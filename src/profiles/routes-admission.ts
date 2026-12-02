@@ -29,7 +29,7 @@ export function admitWrite(deps: ProfileDeps) {
   return async (c: Ctx, next: Next) => {
     const viewer = c.get("viewer");
     const verdict = await throttle(c, `profile-write:${viewer.id}`).catch((err: unknown) => {
-      warnAdmissionStoreFailure(c.get("requestId"), "profile-write", err);
+      warnAdmissionStoreFailure(c, "profile-write", err);
       return { limited: false } as Verdict;
     });
     if (verdict.limited) return rateLimitExceeded(c, verdict.retryAfter);

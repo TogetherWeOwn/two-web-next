@@ -111,6 +111,22 @@ describe("Kit profile write HTTP adapter", () => {
     expect(sessionGet).not.toHaveBeenCalled();
   });
 
+  it("keeps repeated multipart fields in wire order for a native POST", async () => {
+    const { write, save } = await fixture();
+    const form = new FormData();
+    form.append("_method", "PATCH");
+    form.append("games", "Go");
+    form.append("games", "Chess");
+    form.append("leaderboard_opt_out", "0");
+    form.append("leaderboard_opt_out", "1");
+    const result = response(await write(form, "POST", { accept: "text/html" }));
+    expect(result.status).toBe(303);
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      OWNER,
+      expect.objectContaining({ games: ["Go", "Chess"], leaderboardOptOut: true }),
+    );
+  });
+
   it("keeps malformed request contents out of diagnostics", async ({ onTestFinished }) => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     onTestFinished(() => {

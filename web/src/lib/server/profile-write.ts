@@ -1,11 +1,35 @@
 import type { RequestEvent } from "@sveltejs/kit";
+import { Context } from "hono";
+import { html } from "hono/html";
 import type { Env } from "../../../../src/env";
 import { KIT_PROFILE_WRITE_ROUTE_ID } from "../../../../src/profiles/kit-write-route";
 import {
   isProfileForm,
-  renderProfileWriteDraft,
+  type KitProfileWriteDraft,
   writeKitProfile,
 } from "../../../../src/profiles/kit-write";
+import { ProfilePage } from "../../../../src/profiles/pages";
+
+export const profileDraftHeaders = (status: 422 | 503): Record<string, string> =>
+  status === 503
+    ? { "cache-control": "no-store, private", vary: "Accept" }
+    : { "cache-control": "private, no-store" };
+function renderProfileWriteDraft(request: Request, env: Env, draft: KitProfileWriteDraft) {
+  return new Context(request).html(
+    html`${ProfilePage({
+      member: draft.member,
+      stats: draft.stats,
+      isOwner: true,
+      isModerator: draft.isModerator,
+      appUrl: env.APP_URL,
+      statsDraftWarning: true,
+      errors: draft.errors,
+      values: draft.values,
+    })}`,
+    draft.status,
+    profileDraftHeaders(draft.status),
+  );
+}
 
 export async function writeKitProfileEndpoint(
   request: Request,
@@ -13,7 +37,7 @@ export async function writeKitProfileEndpoint(
   requestId?: string,
 ): Promise<Response> {
   const result = await writeKitProfile(request, env, requestId);
-  return result instanceof Response ? result : renderProfileWriteDraft(env, result);
+  return result instanceof Response ? result : renderProfileWriteDraft(request, env, result);
 }
 
 export async function resolveProfileWrite(
@@ -36,7 +60,7 @@ export async function resolveProfileWrite(
   // Preserve the HTML draft when Kit negotiates wildcard Accept as JSON.
   const draft = event.locals.profileWriteDraft;
   if (draft && !response.headers.get("content-type")?.startsWith("text/html")) {
-    return renderProfileWriteDraft(env, draft);
+    return renderProfileWriteDraft(event.request, env, draft);
   }
   return response;
 }

@@ -24,7 +24,7 @@ import {
   bufferedMemberText,
   memberReadActive,
 } from "./member-reads";
-import { refusalBody } from "./json-refusal";
+import { jsonRefusal, refusalBody } from "./json-refusal";
 import { cachedNotFoundSuggestions } from "./not-found-suggestions";
 import { acceptsJson } from "./media-type";
 import { requestRoute, safeRequestId } from "./request-log";
@@ -124,17 +124,14 @@ export async function endpointFailure(
   return new Response(await renderErrorDocument(page), { status: outage ? 503 : 500, headers });
 }
 
-/** Same-origin refusal for Fetch endpoints. */
-export async function fetchCrossOriginResponse(
+/** Fetch twin of the same-origin refusal for Ops routes. */
+export async function opsCrossOriginResponse(
   request: Request,
   inviteUrl: string,
   requestId?: string,
 ): Promise<Response> {
   const headers = { "cache-control": "no-store, private", vary: "Accept" };
-  if (
-    isFeedErrorPath(new URL(request.url).pathname) ||
-    !negotiateErrorAccept(request.headers.get("Accept")).prefersHtml
-  ) {
+  if (!negotiateErrorAccept(request.headers.get("Accept")).prefersHtml) {
     return Response.json(refusalBody("cross_origin", requestId), { status: 403, headers });
   }
   const page = (
@@ -295,26 +292,15 @@ export function apiUploadRefusal(status: 400 | 413, requestId?: string): Respons
   );
 }
 
-/** Negotiated upload errors for Fetch endpoints. */
-export async function fetchUploadRefusal(
+/** Negotiated upload errors for the public staging probes. */
+export async function probeUploadRefusal(
   request: Request,
   status: 400 | 413,
   requestId?: string,
-  path = new URL(request.url).pathname,
 ): Promise<Response> {
-  if (status === 400 && isFeedErrorPath(path)) {
-    return new Response("Bad request", {
-      status,
-      headers: {
-        "cache-control": "no-store, private",
-        "content-type": "text/plain; charset=UTF-8",
-        vary: "Accept",
-      },
-    });
-  }
   if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json")
     return apiUploadRefusal(status, requestId);
-  const back = payloadTooLargeReturn(path);
+  const back = payloadTooLargeReturn(new URL(request.url).pathname);
   const page =
     status === 413 ? (
       <PayloadTooLargePage
@@ -512,7 +498,7 @@ export function payloadTooLarge(c: Context): Response | Promise<Response> {
 // Feed contracts stay non-HTML: a calendar/RSS/Markdown caller never receives
 // the branded shell. Mirrors the per-event ICS draft refusal ("Forbidden") and
 // the ai-friendly Markdown envelope, so error helpers cannot swallow them.
-export function isFeedErrorPath(path: string): boolean {
+function isFeedErrorPath(path: string): boolean {
   return /\.rss$|\.ics$|\.md$|^\/llms\.txt$/.test(path);
 }
 
@@ -532,7 +518,12 @@ export function forbidden(c: Context): Response | Promise<Response> {
     c.req.path.startsWith("/api/") ||
     outageRepresentation(c) === "application/json"
   ) {
-    const body = forbiddenBody(supportReference(c));
+    const requestId = supportReference(c);
+    const body = {
+      error: "forbidden",
+      message: "You do not have access to this.",
+      ...(requestId === undefined ? {} : { request_id: requestId }),
+    };
     return memberReadActive() ? bufferedMemberJson(c, body, 403) : c.json(body);
   }
   const page = (
@@ -542,14 +533,6 @@ export function forbidden(c: Context): Response | Promise<Response> {
     />
   );
   return memberReadActive() ? bufferedMemberHtml(c, page, 403) : c.html(page);
-}
-
-export function forbiddenBody(requestId: string | undefined) {
-  return {
-    error: "forbidden",
-    message: "You do not have access to this.",
-    ...(requestId === undefined ? {} : { request_id: requestId }),
-  };
 }
 
 // 403 for a signed-in member writing another member's profile (profile write
@@ -564,13 +547,9 @@ export function nonOwnerProfileWrite(c: Context): Response | Promise<Response> {
   varyAccept(c);
   c.status(403);
   if (acceptsJson(c.req.header("accept"))) {
-    return c.json(nonOwnerProfileWriteBody(supportReference(c)), 403);
+    return jsonRefusal(c, "forbidden", 403, { message: "You can only edit your own profile." });
   }
   return c.html(<OwnProfileOnlyPage />);
-}
-
-export function nonOwnerProfileWriteBody(requestId: string | undefined) {
-  return { ...refusalBody("forbidden", requestId), message: "You can only edit your own profile." };
 }
 
 // Branded 410 for explicitly retired documents. Unknown and

@@ -1828,7 +1828,7 @@ async function dispatchLegacySuffixRead(
   const decoded = normalizePath(pathname, false);
   // Kit can call the hook with no route ID after a decoding failure. A
   // suffix registration still has to match Hono's original request path.
-  const path = decoded ?? decodeTwinPath(pathname);
+  const path = decoded ?? decodeRoutePath(pathname);
   if (isReservedPath(path) || path.endsWith(DATA_SUFFIX) || isInNamespace(path, KIT_ASSET_ROOT)) {
     return;
   }

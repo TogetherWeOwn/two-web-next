@@ -23,17 +23,17 @@ export function profileStores(deps: ProfileDeps) {
     const db = await dbFor(c);
     return db ? createDbProfileStore(db) : null;
   };
-  const statsForEnv = (env: Env, id: string, requestId?: string) =>
+  const statsFor = (c: Pick<Ctx, "env"> & { get: (key: "requestId") => string }, id: string) =>
     memberStatsWithBudget(
       deps.stats ??
         (async (memberId, signal) => {
           // Injected fixtures/clients are borrowed, never shut down by this request.
-          const injected = (env as EnvWithAdminDb).ADMIN_DB;
-          if (injected) return readMemberStats(injected, memberId, signal, requestId);
+          const injected = (c.env as EnvWithAdminDb).ADMIN_DB;
+          if (injected) return readMemberStats(injected, memberId, signal, c.get("requestId"));
           // Bot-owned `web_v1` views live in the bot database, never the
           // web DB (same source rule as homepage counts): explicit
           // BOT_DATABASE_URL wins, else the BOT_DB Hyperdrive binding.
-          const url = botDatabaseUrl(env);
+          const url = botDatabaseUrl(c.env);
           if (!url) return null;
           signal.throwIfAborted();
           // Also bound server-side execution if the connection disappears mid-query.
@@ -41,19 +41,17 @@ export function profileStores(deps: ProfileDeps) {
             ...databaseOptions,
             connection: { statement_timeout: MEMBER_STATS_BUDGET_MS },
           });
-          return readOwnedMemberStats(drizzle(client), memberId, signal, requestId);
+          return readOwnedMemberStats(drizzle(client), memberId, signal, c.get("requestId"));
         }),
       id,
-      requestId,
+      c.get("requestId"),
     );
   const sinkFor = async (c: { env: Env }): Promise<AccessSink | null> => {
     if (deps.accessLog) return deps.accessLog;
     const db = await dbFor(c);
     return db ? (entry) => recordAccess(db, entry) : null;
   };
-  const statsFor = (c: Pick<Ctx, "env"> & { get: (key: "requestId") => string }, id: string) =>
-    statsForEnv(c.env, id, c.get("requestId"));
-  return { storeFor, statsFor, statsForEnv, sinkFor };
+  return { storeFor, statsFor, sinkFor };
 }
 
 export type ProfileStores = ReturnType<typeof profileStores>;

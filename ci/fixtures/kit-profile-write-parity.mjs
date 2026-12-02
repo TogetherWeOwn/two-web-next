@@ -322,6 +322,12 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
         "GET, PATCH, POST",
       ],
       [{ method: "PATCH", body: "{", headers: json, cookie }, 400, "Accept", null],
+      [
+        { method: "PATCH", body: "{", headers: json, cookie: `${cookie}; ${moderatorCookie}` },
+        400,
+        "Accept",
+        null,
+      ],
       [{ method: "PATCH", body: "[]", headers: json, cookie }, 400, "Accept", null],
       [{ method: "PATCH", body: " ".repeat(65_537), headers: json, cookie }, 413, "Accept", null],
       [{ method: "PATCH", body: "{}", headers: json, cookie }, 422, null, null],

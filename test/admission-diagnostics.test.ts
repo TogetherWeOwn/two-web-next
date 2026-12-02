@@ -27,7 +27,7 @@ describe("admission diagnostics do not inspect arbitrary error properties", () =
     const app = new Hono();
     app.get("/", (c) => {
       c.set("requestId", ULID);
-      warnAdmissionStoreFailure(c.get("requestId"), "join", error);
+      warnAdmissionStoreFailure(c, "join", error);
       return c.body(null, 204);
     });
     expect((await app.request("/")).status).toBe(204);
@@ -57,7 +57,7 @@ describe("admission diagnostics do not inspect arbitrary error properties", () =
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const app = new Hono();
     app.get("/", (c) => {
-      warnAdmissionStoreFailure(c.get("requestId"), "profile-write", error);
+      warnAdmissionStoreFailure(c, "profile-write", error);
       return c.body(null, 204);
     });
     expect((await app.request("/")).status).toBe(204);
