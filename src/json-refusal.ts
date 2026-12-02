@@ -22,12 +22,16 @@ export const REFUSAL_CODES = [
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number];
 
+export function refusalBody(error: RefusalCode, id: unknown) {
+  const requestId = safeRequestId(id);
+  return { error, ...(requestId ? { request_id: requestId } : {}) };
+}
+
 export function jsonRefusal(
   c: Context<any>,
   error: RefusalCode,
   status: ContentfulStatusCode,
   extra: Record<string, unknown> = {},
 ): Response {
-  const requestId = safeRequestId(c.get("requestId"));
-  return c.json({ error, ...(requestId ? { request_id: requestId } : {}), ...extra }, status);
+  return c.json({ ...refusalBody(error, c.get("requestId")), ...extra }, status);
 }

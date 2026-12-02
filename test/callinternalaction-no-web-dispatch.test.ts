@@ -163,7 +163,7 @@ describe("CallInternalAction is never web-dispatched (TOG-12678)", () => {
     const hits = scanFiles(webFiles(), DISPATCH_TOKENS);
     expect(hits.map(({ file, line }) => `${file}: ${line}`)).toEqual([
       `${VOICE_PROBE_FILE}: import { send } from "../bot/client-transport";`,
-      `${VOICE_PROBE_FILE}: { action: "voice.move_member", discord_id: session.id, channel_id: body.channel_id },`,
+      `${VOICE_PROBE_FILE}: { action: "voice.move_member", discord_id: session.row.userId, channel_id: body.channel_id },`,
       `${PREFERENCE_FILE}: import { send } from "../bot/client-transport";`,
       `${PREFERENCE_FILE}: action: "leaderboard_opt_out",`,
     ]);

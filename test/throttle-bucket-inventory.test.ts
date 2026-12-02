@@ -329,6 +329,7 @@ describe("throttle bucket inventory", () => {
       "login-redirect",
       "logout",
       "qa-login",
+      "staging-voice-move",
     ]);
     expect(found.get("admin-write")).toEqual([
       "src/admin/event-form.tsx",
@@ -343,6 +344,7 @@ describe("throttle bucket inventory", () => {
     expect(found.get("event-write")).toEqual(["src/events/kit-event-write-fetch.ts"]);
     expect(found.get("logout")).toEqual(["src/kit-sign-out.ts"]);
     expect(found.get("qa-login")).toEqual(["src/auth/qa-login.ts"]);
+    expect(found.get("staging-voice-move")).toEqual(["src/probes/staging-voice-move.ts"]);
   });
 
   it("fails loudly on non-literal throttle registrations", () => {

@@ -591,27 +591,39 @@ async function verifyVoice({ send, pair, stream, unread, ip }) {
       assert.deepEqual(on, off);
       assert.deepEqual(JSON.parse(on.body), notFound);
     }
-    await post(path, 403, {
-      body: unread,
-      headers: { origin: "https://foreign.example.test" },
-      bindings,
-    });
-    await post(path, 403, {
-      body: unread,
-      omitOrigin: true,
-      headers: { "sec-fetch-site": "same-origin" },
-      bindings,
-    });
+    for (const accept of ["application/json", "text/html", "text/html;q=0, */*;q=1"]) {
+      const requestHeaders = { accept, "x-request-id": "untrusted-client-id" };
+      const refused = await post(path, 403, {
+        body: unread,
+        headers: { ...requestHeaders, origin: "https://foreign.example.test" },
+        bindings,
+      });
+      const missing = await post(path, 403, {
+        body: unread,
+        omitOrigin: true,
+        headers: { ...requestHeaders, "sec-fetch-site": "same-origin" },
+        bindings,
+      });
+      assert.equal(refused, missing, "explicit origin and missing origin negotiate alike");
+      if (accept === "text/html") {
+        assert.ok(refused.includes(requestId), "branded refusal carries the support reference");
+      } else {
+        assert.deepEqual(JSON.parse(refused), { error: "cross_origin", request_id: requestId });
+      }
+      assert.ok(!refused.includes("untrusted-client-id"));
+    }
     await post(path, 413, {
       body: unread,
       headers: { ...headers, "content-length": "4097" },
       bindings,
     });
-    await post(path, 413, {
-      body: () => stream("x".repeat(4097), true),
-      headers: { ...headers, "content-length": "1" },
-      bindings,
-    });
+    for (const accept of ["application/json", "text/html"]) {
+      await post(path, 413, {
+        body: () => stream("x".repeat(4097), true),
+        headers: { ...headers, "content-length": "1", accept },
+        bindings,
+      });
+    }
   }
   const invalidRevision = await post(session, 404, {
     body: () => JSON.stringify(sessionInput),

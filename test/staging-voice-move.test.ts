@@ -5,6 +5,7 @@ import { parseSigned, serializeSigned } from "hono/utils/cookie";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BODY_LIMIT_BYTES } from "../src/body-limit";
 import type { Env } from "../src/env";
+import { fetchKitStagingVoiceProbe } from "../src/probes/staging-voice-move";
 import { QA_IDENTITIES, STAGING_APP_URL } from "../src/qa";
 import { SESSION_COOKIE } from "../src/session-cookie";
 import {
@@ -387,6 +388,65 @@ it("refuses a bearer revoked between the initial and exact live reads", async ()
     return row;
   });
   await refuses(403, "forbidden");
+});
+
+it("selects the same signed session after a malformed duplicate cookie in both owners", async () => {
+  const headers = {
+    cookie: `${SESSION_COOKIE}="; ${cookie}`,
+    origin: STAGING_APP_URL,
+    "content-type": "application/json",
+  };
+  const bindings = { CF_VERSION_METADATA: version };
+  expect((await proof({ headers, bindings })).status).toBe(200);
+  const request = new Request(`${STAGING_APP_URL}${proofPath}`, {
+    method: "POST",
+    body: JSON.stringify(pins),
+    headers,
+  });
+  const response = await fetchKitStagingVoiceProbe(request, probeEnv(bindings), requestId);
+  expect(response.status).toBe(200);
+  expect(response.headers.has("set-cookie")).toBe(false);
+  expect(outbound).not.toHaveBeenCalled();
+});
+
+it.each([
+  { failure: new TypeError("synthetic private failure"), status: 500 },
+  {
+    failure: Object.assign(new Error("synthetic private failure"), { code: "ECONNRESET" }),
+    status: 503,
+  },
+])("correlates a Kit voice lookup failure with status $status", async ({ failure, status }) => {
+  const request = new Request(`${STAGING_APP_URL}${proofPath}`, {
+    method: "POST",
+    body: JSON.stringify(pins),
+    headers: {
+      accept: "application/json",
+      cookie,
+      origin: STAGING_APP_URL,
+      "content-type": "application/json",
+      "x-request-id": "untrusted-client-id",
+    },
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(store, "get").mockRejectedValueOnce(failure);
+  const response = await fetchKitStagingVoiceProbe(
+    request,
+    probeEnv({ CF_VERSION_METADATA: version }),
+    requestId,
+  );
+  expect(response.status).toBe(status);
+  expect(response.headers.get("cache-control")).toBe("no-store, private");
+  expect(response.headers.get("retry-after")).toBe(status === 503 ? "60" : null);
+  expect(response.headers.has("set-cookie")).toBe(false);
+  const body = await response.text();
+  expect(body).toContain(requestId);
+  expect(body).not.toMatch(/synthetic private failure|untrusted-client-id/);
+  expect(log).toHaveBeenCalledTimes(1);
+  const alert = JSON.parse(String(log.mock.calls[0]?.[0]));
+  expect(alert).toMatchObject({ event: "error.alert", route: proofPath, request_id: requestId });
+  expect(alert).not.toHaveProperty("message");
+  expect(alert).not.toHaveProperty("stack");
+  expect(outbound).not.toHaveBeenCalled();
 });
 
 it("returns the exact bounded receipt after the live read and logs no private values", async () => {

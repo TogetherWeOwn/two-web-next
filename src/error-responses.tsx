@@ -24,7 +24,7 @@ import {
   bufferedMemberText,
   memberReadActive,
 } from "./member-reads";
-import { jsonRefusal } from "./json-refusal";
+import { jsonRefusal, refusalBody } from "./json-refusal";
 import { cachedNotFoundSuggestions } from "./not-found-suggestions";
 import { acceptsJson } from "./media-type";
 import { requestRoute, safeRequestId } from "./request-log";
@@ -89,7 +89,7 @@ export function internalErrorHandler(
 
 // Generic error fallback for endpoint failures outside a route's own error envelope.
 export async function unhandledEndpointError(
-  err: Error,
+  err: unknown,
   request: Request,
   route: string,
   inviteUrl: string,
@@ -109,6 +109,28 @@ export async function unhandledEndpointError(
   const page = outage ? <MaintenancePage {...pageProps} /> : <InternalErrorPage {...pageProps} />;
   headers.set("content-type", "text/html; charset=UTF-8");
   return new Response(await renderErrorDocument(page), { status: outage ? 503 : 500, headers });
+}
+
+/** Fetch twin of the same-origin refusal for Ops routes. */
+export async function opsCrossOriginResponse(
+  request: Request,
+  inviteUrl: string,
+  requestId?: string,
+): Promise<Response> {
+  const headers = { "cache-control": "no-store, private", vary: "Accept" };
+  if (!negotiateErrorAccept(request.headers.get("Accept")).prefersHtml) {
+    return Response.json(refusalBody("cross_origin", requestId), { status: 403, headers });
+  }
+  const page = (
+    <ForbiddenPage
+      inviteUrl={inviteDestination(inviteUrl)}
+      supportReference={safeRequestId(requestId)}
+    />
+  );
+  return new Response(await renderErrorDocument(page), {
+    status: 403,
+    headers: { ...headers, "content-type": "text/html; charset=UTF-8" },
+  });
 }
 
 // Merge Accept into Vary (preserving any existing dimensions such as Origin
@@ -238,11 +260,40 @@ function payloadTooLargeBody(requestId: string | undefined) {
   };
 }
 
-export function apiUploadRefusal(status: 400 | 413, requestId: string): Response {
+export function apiUploadRefusal(status: 400 | 413, requestId?: string): Response {
   return Response.json(
     status === 413 ? payloadTooLargeBody(safeRequestId(requestId)) : badRequestBody,
     { status, headers: { "cache-control": "no-store, private", vary: "Accept" } },
   );
+}
+
+/** Negotiated upload errors for the public staging probes. */
+export async function probeUploadRefusal(
+  request: Request,
+  status: 400 | 413,
+  requestId?: string,
+): Promise<Response> {
+  if (negotiateErrorAccept(request.headers.get("Accept")).type === "application/json")
+    return apiUploadRefusal(status, requestId);
+  const back = payloadTooLargeReturn(new URL(request.url).pathname);
+  const page =
+    status === 413 ? (
+      <PayloadTooLargePage
+        returnHref={back.href}
+        returnLabel={back.label}
+        supportReference={safeRequestId(requestId)}
+      />
+    ) : (
+      <BadRequestPage />
+    );
+  return new Response(await renderErrorDocument(page), {
+    status,
+    headers: {
+      "cache-control": "no-store, private",
+      "content-type": "text/html; charset=UTF-8",
+      vary: "Accept",
+    },
+  });
 }
 
 // JSON-RPC "Invalid Request": the one static transport code for early /mcp

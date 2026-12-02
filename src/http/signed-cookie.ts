@@ -20,7 +20,8 @@ export function signedCookiePairs(header: string | null, names: ReadonlySet<stri
     const name = pair.slice(0, separator).replace(/^[ \t]+|[ \t]+$/g, "");
     if (!names.has(name) || encoded.has(name)) continue;
     const raw = pair.slice(separator + 1).replace(/^[ \t]+|[ \t]+$/g, "");
-    const value = raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+    const value =
+      raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
     // Hono permits printable ASCII except quote, semicolon, and backslash.
     if (/^[\x20-\x21\x23-\x3a\x3c-\x5b\x5d-\x7e]*$/.test(value)) encoded.set(name, value);
   }
