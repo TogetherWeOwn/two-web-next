@@ -26,6 +26,7 @@ import {
   resolveRouteOwner,
 } from "../src/route-ownership";
 import { KIT_STATIC_FEED_ROUTES } from "../src/events/kit-static-feed-routes";
+import { KIT_EVENT_JSON_ROUTE } from "../src/events/kit-json-routes";
 import {
   EVENT_CALENDAR_ROUTE,
   KIT_EVENT_CALENDAR_ROUTE,
@@ -816,6 +817,18 @@ describe("dormant API family admission", () => {
     const event = apiEvent("/api/%66ixture", { routeId: path });
     event.url.pathname = path;
     expect(await owner(event, { flag: "true", routes: [read] })).toBe("hono");
+  });
+
+  it.each(["rss", "md"])("keeps encoded %s detail suffixes on Hono", async (suffix) => {
+    const family = { flag: "true", routes: [KIT_EVENT_JSON_ROUTE] };
+    const literal = `/events/missing.${suffix}`;
+    for (const method of ["GET", "HEAD"]) {
+      const options = { method, routeId: KIT_EVENT_JSON_ROUTE.dynamic.id };
+      const encoded = apiEvent(`/events/missing%2E${suffix}`, options);
+      encoded.url.pathname = literal;
+      expect(await owner(encoded, family)).toBe("hono");
+      expect(await owner(apiEvent(literal, options), family)).toBe("kit");
+    }
   });
 
   it("uses the existing owner policy when an enabled family claims the same pair", async () => {
