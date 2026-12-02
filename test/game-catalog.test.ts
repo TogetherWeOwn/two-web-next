@@ -51,7 +51,7 @@ describe("catalog route and affiliate boundaries", () => {
       expect(response.status).toBe(404);
       expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
     }
-    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(resolve).toHaveBeenCalledTimes(catalogFixtures.enabledCatalogDocuments.length);
     expect(sessionFor).not.toHaveBeenCalled();
   });
 

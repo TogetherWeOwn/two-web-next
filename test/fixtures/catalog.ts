@@ -12,11 +12,15 @@ export const catalogRefusals = [
   ["/deals", bothFlags, "POST"],
   ["/deals.md", undefined, "GET"],
   ["/games/known.md", bothFlags, "HEAD"],
+  ["/games", bothFlags, "GET"],
+  ["/games", { index: "true" }, "GET"],
+  ["/games/", { ...bothFlags, index: "true" }, "GET"],
 ] as const;
 
 export const enabledCatalogDocuments = [
   ["/games/known-game", { games: "true" }],
   ["/deals", { deals: "true" }],
+  ["/games", { games: "true", index: "true" }],
 ] as const;
 
 const product = "https://humblebundle.com/store/example-game";

@@ -1,0 +1,124 @@
+<script lang="ts">
+import Shell from "#lib/Shell.svelte";
+import Tag from "#lib/Tag.svelte";
+import type { PageProps } from "./$types";
+
+let { data }: PageProps = $props();
+
+const sortLabels = { popular: "Popular", release: "Newest", name: "A–Z" } as const;
+const count = new Intl.NumberFormat("en");
+const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+</script>
+
+<Shell title={data.page > 1 ? `Games · page ${data.page}` : "Games"} canonical={data.canonical}
+  theme="schedule" mainClass="events-page"
+  description="Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one.">
+  <h1>Games</h1>
+  <nav class="sorts" aria-label="Sort games">
+    {#each data.sorts as item (item.value)}
+      <a href={item.href} aria-current={item.current ? "page" : undefined}>{sortLabels[item.value]}</a>
+    {/each}
+  </nav>
+  {#if data.games.length}
+    <ul class="games" role="list">
+      {#each data.games as game (game.slug)}
+        <li>
+          <article class="game-card">
+            {#if game.coverUrl}
+              <img src={game.coverUrl} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
+            {/if}
+            <h2 class="wrap-anywhere"><a href={`/games/${game.slug}`}>{game.name}</a></h2>
+            {#if game.releaseDate}
+              <p class="meta">Released <time datetime={game.releaseDate}>{released.format(new Date(game.releaseDate))}</time></p>
+            {/if}
+            {#if game.genres.length}<p class="meta">{game.genres.slice(0, 3).join(", ")}</p>{/if}
+            {#if game.platforms.length}<p class="meta">{game.platforms.slice(0, 3).join(", ")}</p>{/if}
+            {#if game.community?.owned || game.community?.played_this_month}
+              <p class="badges">
+                {#if game.community.owned}<Tag variant="echo">{count.format(game.community.owned)}+ members own</Tag>{/if}
+                {#if game.community.played_this_month}<Tag variant="ok">{count.format(game.community.played_this_month)}+ played this month</Tag>{/if}
+              </p>
+            {/if}
+            <p class="price">Store prices coming soon</p>
+          </article>
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p>No games are listed yet.</p>
+  {/if}
+  {#if data.prevHref || data.nextHref}
+    <nav class="pages" aria-label="Game pages">
+      {#if data.prevHref}<a href={data.prevHref} rel="prev">Previous page</a>{/if}
+      <span>Page {data.page}</span>
+      {#if data.nextHref}<a href={data.nextHref} rel="next">Next page</a>{/if}
+    </nav>
+  {/if}
+  <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>. Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
+</Shell>
+
+<style>
+  .sorts, .pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-block: 1rem;
+  }
+
+  .sorts a[aria-current="page"] {
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .games {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
+    gap: 1rem;
+    list-style: none;
+    padding: 0;
+  }
+
+  .game-card {
+    height: 100%;
+    border: 1px solid var(--color-lobby-line);
+    border-radius: 0.75rem;
+    background: var(--color-lobby-raised);
+    padding: 0.75rem;
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 264 / 374;
+    object-fit: cover;
+    border-radius: 0.5rem;
+    margin-block-end: 0.75rem;
+  }
+
+  h2 {
+    font-size: 1.05rem;
+    margin: 0 0 0.5rem;
+  }
+
+  p {
+    margin: 0 0 0.375rem;
+  }
+
+  .meta, .price {
+    color: var(--color-lobby-muted);
+    font-size: 0.875rem;
+  }
+
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    margin-block: 0.5rem;
+  }
+
+  @media (max-width: 35rem) {
+    .games { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>

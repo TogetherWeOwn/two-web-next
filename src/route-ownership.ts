@@ -737,7 +737,7 @@ export interface KitResolveOptions {
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 
 export interface HookDispatchDeps {
-  catalog?: { games?: string; deals?: string };
+  catalog?: { games?: string; deals?: string; index?: string };
   appUrl: string;
   admin?: { env: Env; completeForm: () => never }; // Must share the preview endpoint's Worker env.
   // Signature-only notice peek, independent of the public route's session store.
@@ -1155,7 +1155,8 @@ async function dispatchOwnedRequest(
     const enabled =
       path === "/deals"
         ? catalog?.deals === "true"
-        : catalog?.games === "true" && gameSlugFromPath(path);
+        : catalog?.games === "true" &&
+          (path === "/games" ? catalog.index === "true" : gameSlugFromPath(path));
     const requestId = requestReference(event.request);
     if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
       return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);

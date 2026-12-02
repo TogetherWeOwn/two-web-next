@@ -170,7 +170,7 @@ export function verifyAuthVersion(version, { id, commit, digest, auth, catalogMa
       assert.ok(type === "secret_text", `missing catalog secret binding ${name}`);
     }
   } else {
-    for (const name of ["DEALS_HUB_ENABLED", "IGDB_GAMES_ENABLED"]) {
+    for (const name of ["DEALS_HUB_ENABLED", "IGDB_GAMES_ENABLED", "GAMES_INDEX_ENABLED"]) {
       assert.ok(
         [undefined, "false"].includes(lookup(name)),
         `unexpected catalog rollout binding ${name}`,
