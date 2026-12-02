@@ -10,6 +10,16 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
 
+// OAuth and OpenID callbacks carry one-time credentials (code, state,
+// openid.*) in the query. Their responses, including recovery and error
+// pages, send no Referer: neither onward navigation nor the edge Web
+// Analytics beacon may carry the callback URL (docs/rum-web-vitals.md).
+export const NO_REFERRER_PATHS: ReadonlySet<string> = new Set([
+  STEAM_CALLBACK_PATH,
+  "/auth/discord/callback",
+  "/join/callback",
+]);
+
 // Only the homepage and content leaves inline the critical CSS bundle.
 const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set([
   "/",
@@ -62,7 +72,7 @@ export function securityHeadersFor(
     ["Origin-Agent-Cluster", "?1"],
     [
       "Referrer-Policy",
-      request.path === STEAM_CALLBACK_PATH ? "no-referrer" : SECURITY_HEADERS["Referrer-Policy"]!,
+      NO_REFERRER_PATHS.has(request.path) ? "no-referrer" : SECURITY_HEADERS["Referrer-Policy"]!,
     ],
     ["X-Content-Type-Options", SECURITY_HEADERS["X-Content-Type-Options"]!],
     ["X-DNS-Prefetch-Control", "off"],

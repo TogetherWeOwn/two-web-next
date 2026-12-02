@@ -3,10 +3,10 @@ import { KIT_FALLBACK_INLINE_STYLE, KIT_FALLBACK_STYLE_SHA256 } from "./ember-fa
 import type { Env } from "./env";
 import { LEAF_CRITICAL_CSS_SHA256 } from "./leaf-critical-css";
 import { robotsTagFor } from "./http/robots";
-import { isInlineCriticalCssPath } from "./http/secure-headers";
+import { isInlineCriticalCssPath, NO_REFERRER_PATHS } from "./http/secure-headers";
 
 export { KIT_FALLBACK_INLINE_STYLE, KIT_FALLBACK_STYLE_SHA256, robotsTagFor };
-export { SECURITY_HEADERS, securityHeadersFor } from "./http/secure-headers";
+export { NO_REFERRER_PATHS, SECURITY_HEADERS, securityHeadersFor } from "./http/secure-headers";
 
 /** Staging/preview/dev builds noindex every machine format (production apex only indexes). */
 export function stagingRobots(c: Context<{ Bindings: Env }>): string | null {
@@ -56,6 +56,11 @@ export function leafInlineStyleCsp(c: Context): void {
     "Content-Security-Policy",
     csp.replace("style-src 'self'", `style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`),
   );
+}
+
+/** Hono parity with securityHeadersFor: credential callbacks send no Referer. */
+export function callbackNoReferrer(c: Context): void {
+  if (NO_REFERRER_PATHS.has(c.req.path)) c.res.headers.set("Referrer-Policy", "no-referrer");
 }
 
 // The catastrophic Kit fallback (web/src/error.html) inlines this single

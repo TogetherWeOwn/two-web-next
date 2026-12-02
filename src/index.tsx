@@ -21,7 +21,7 @@ import { registerHotzoneRoutes } from "./hotzones/routes";
 import { discordEventsSource } from "./events/discord-transients";
 import { dbFor } from "./admin/db";
 import { cachedFeatured, cachedHomeUpcoming } from "./home-cache";
-import { leafInlineStyleCsp, robotsTag, SECURITY_HEADERS } from "./headers";
+import { callbackNoReferrer, leafInlineStyleCsp, robotsTag, SECURITY_HEADERS } from "./headers";
 import { registerJoinRoutes } from "./join/route";
 import { registerAiFriendlyRoutes } from "./ai-friendly/routes";
 import { registerSeoLeaves } from "./seo-leaves";
@@ -145,6 +145,7 @@ app.use("*", (c, next) =>
       await staticSecurityHeaders(c, next);
       await robotsTag(c, async () => {});
       leafInlineStyleCsp(c);
+      callbackNoReferrer(c);
     } catch (err) {
       // Handler errors already became responses; one thrown by this
       // post-processing would skip requestLog, so settle the final 500 here.

@@ -28,9 +28,17 @@ policy v12 covers this beacon.
   referrer and the LCP element. No secret, password, token or invite key may
   appear in a URL path or query of an HTML page. One-time OAuth and OpenID
   values (`code`, `state`, `openid.*`) arrive only on the Discord and Steam
-  callbacks (`/auth/discord/callback`, `/join/callback`, `/auth/steam/callback`),
-  which answer with redirects, not HTML. A new route that puts a credential in
-  a URL must strip it with a redirect before rendering a page.
+  callbacks (`/auth/discord/callback`, `/join/callback`, `/auth/steam/callback`).
+  The beacon strips queries from the URLs it reports, and every callback
+  response, including `/join/callback` recovery pages, sends
+  `Referrer-Policy: no-referrer` (`NO_REFERRER_PATHS` in
+  `src/http/secure-headers.ts`), so neither the beacon request nor onward
+  navigation carries the callback URL. A new route that puts a credential in a
+  URL joins that list or strips it with a redirect before rendering a page.
+- **Signed-in beacons carry cookies.** `sendBeacon` sends credentials, so the
+  session cookie (path `/`) reaches Cloudflare's `/cdn-cgi/rum` endpoint.
+  Privacy & Legal accepted that residual (ruling 2026-12-01); no log we
+  configure may keep it.
 - **No secrets or message content in any beacon or log.** This covers
   secrets, tokens, invite keys and message content, in the beacon and in every
   log we configure.

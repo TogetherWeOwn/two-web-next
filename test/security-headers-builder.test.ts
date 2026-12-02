@@ -32,6 +32,8 @@ const cases: Array<[string, string]> = [
   ["GET", "/events/past"],
   ["GET", "/no-such-page"],
   ["POST", "/api/agent-events"],
+  ["GET", "/join/callback"],
+  ["GET", "/auth/discord/callback"],
 ];
 
 describe("securityHeadersFor matches hono secureHeaders", () => {
@@ -50,6 +52,15 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
       });
     }
   }
+
+  it("sends no Referer from credential callbacks, and keeps the default elsewhere", () => {
+    const policy = (path: string) =>
+      new Map(securityHeadersFor({ path, method: "GET" })).get("Referrer-Policy");
+    for (const path of ["/join/callback", "/auth/discord/callback", "/auth/steam/callback"])
+      expect(policy(path), path).toBe("no-referrer");
+    expect(policy("/join")).toBe("strict-origin-when-cross-origin");
+    expect(policy("/auth/discord")).toBe("strict-origin-when-cross-origin");
+  });
 
   it("frames the Discord widget only on GET/HEAD /join", () => {
     const frameSrc = (path: string, method: string) =>
