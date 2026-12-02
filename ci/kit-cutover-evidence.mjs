@@ -182,6 +182,7 @@ export function ledgerPrefixes(journal, mode) {
     "1042_member-steam",
     "1043_steam-library-sync",
     "1044_affiliate-program-writes",
+    "1045_launch-game-catalog",
   ];
   const start = journal.findIndex((entry) => entry?.tag === expectedTail[0]);
   assert.ok(start > 0, "cutover prefix missing");
@@ -202,7 +203,7 @@ export function ledgerPrefixes(journal, mode) {
     timestamps.every((when, i) => Number.isSafeInteger(when) && when > (timestamps[i - 1] ?? 0)),
     "invalid canonical ledger timestamps",
   );
-  // Pin the ordered Drizzle entries through 1044. The rehearsal and the
+  // Pin the ordered Drizzle entries through 1045. The rehearsal and the
   // readiness contract otherwise both take their history from the same input.
   const canonicalEntries = journal.map(({ idx, version, when, tag, breakpoints }) => ({
     idx,
@@ -212,6 +213,7 @@ export function ledgerPrefixes(journal, mode) {
     breakpoints,
   }));
   const digests = [
+    "a09bf83e46a0d1c21aaac08cceafca83676f0d81f3d9250e0afe4a13a55d02fc",
     "76743ffdec7bd338b57cdbc868d4a1041d4c5e51a4dae21354249aa3695d57f9",
     "2e845a1fe912c6ef16fe5eec384aff7047d7671898fd8b718928dd2745614668",
     "e4ba8ec11efa7d6edbfcb42da06a5d105bc4ad43bbf079b4e008b67772daa28f",
