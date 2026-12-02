@@ -145,12 +145,13 @@ app.use("*", (c, next) =>
       await staticSecurityHeaders(c, next);
       await robotsTag(c, async () => {});
       leafInlineStyleCsp(c);
-      callbackNoReferrer(c);
     } catch (err) {
       // Handler errors already became responses; one thrown by this
       // post-processing would skip requestLog, so settle the final 500 here.
       c.res = await internalErrorHandler(err, c);
     }
+    // After the catch, so a settled 500 on a callback URL sends no Referer too.
+    callbackNoReferrer(c);
   }),
 );
 

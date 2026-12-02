@@ -11,14 +11,22 @@ export const SECURITY_HEADERS: Record<string, string> = {
 };
 
 // OAuth and OpenID callbacks carry one-time credentials (code, state,
-// openid.*) in the query. Their responses, including recovery and error
-// pages, send no Referer: neither onward navigation nor the edge Web
-// Analytics beacon may carry the callback URL (docs/rum-web-vitals.md).
+// openid.*) in the query. Every response to those paths (any trailing-slash
+// variant) or to any URL carrying those parameters sends no Referer: neither
+// onward navigation nor the edge Web Analytics beacon may carry the URL
+// (docs/rum-web-vitals.md).
 export const NO_REFERRER_PATHS: ReadonlySet<string> = new Set([
   STEAM_CALLBACK_PATH,
   "/auth/discord/callback",
   "/join/callback",
 ]);
+
+export function sendsNoReferrer(path: string, search = ""): boolean {
+  if (NO_REFERRER_PATHS.has(path.replace(/\/+$/, "").toLowerCase())) return true;
+  for (const key of new URLSearchParams(search).keys())
+    if (key === "code" || key === "state" || key.startsWith("openid.")) return true;
+  return false;
+}
 
 // Only the homepage and content leaves inline the critical CSS bundle.
 const INLINE_CRITICAL_CSS_PATHS: ReadonlySet<string> = new Set([
@@ -38,7 +46,7 @@ const CSP_REPORT_GROUP = "csp-endpoint";
 
 // Kit mirrors Hono's wire policy here. HSTS stays at the Cloudflare edge.
 export function securityHeadersFor(
-  request: { path: string; method: string },
+  request: { path: string; method: string; search?: string },
   featuredImageHosts?: string,
 ): Array<[string, string]> {
   const framed = request.path === "/join" && ["GET", "HEAD"].includes(request.method);
@@ -72,7 +80,9 @@ export function securityHeadersFor(
     ["Origin-Agent-Cluster", "?1"],
     [
       "Referrer-Policy",
-      NO_REFERRER_PATHS.has(request.path) ? "no-referrer" : SECURITY_HEADERS["Referrer-Policy"]!,
+      sendsNoReferrer(request.path, request.search)
+        ? "no-referrer"
+        : SECURITY_HEADERS["Referrer-Policy"]!,
     ],
     ["X-Content-Type-Options", SECURITY_HEADERS["X-Content-Type-Options"]!],
     ["X-DNS-Prefetch-Control", "off"],

@@ -29,12 +29,15 @@ policy v12 covers this beacon.
   appear in a URL path or query of an HTML page. One-time OAuth and OpenID
   values (`code`, `state`, `openid.*`) arrive only on the Discord and Steam
   callbacks (`/auth/discord/callback`, `/join/callback`, `/auth/steam/callback`).
-  The beacon strips queries from the URLs it reports, and every callback
-  response, including `/join/callback` recovery pages, sends
-  `Referrer-Policy: no-referrer` (`NO_REFERRER_PATHS` in
+  The beacon strips the query from the page URL and referrer it reports, and
+  every response to those callbacks (any trailing-slash variant) or to any URL
+  with `code`, `state` or `openid.*` parameters sends
+  `Referrer-Policy: no-referrer` (`sendsNoReferrer` in
   `src/http/secure-headers.ts`), so neither the beacon request nor onward
-  navigation carries the callback URL. A new route that puts a credential in a
-  URL joins that list or strips it with a redirect before rendering a page.
+  navigation carries the URL. The beacon keeps the path and the LCP resource
+  URL as they are, so no route may put a credential in a path or in an image
+  URL; a new route that receives one in a URL redirects to a clean URL before
+  rendering a page.
 - **Signed-in beacons carry cookies.** `sendBeacon` sends credentials, so the
   session cookie (path `/`) reaches Cloudflare's `/cdn-cgi/rum` endpoint.
   Privacy & Legal accepted that residual (ruling 2026-12-01); no log we
