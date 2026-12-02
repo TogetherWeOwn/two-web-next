@@ -1,4 +1,4 @@
-import { catalogSitemapFromPath } from "./games/routes";
+import { catalogSitemapFromPath } from "./games/routes.ts";
 
 export const KIT_SEO_PATHS = { robots: "/robots.txt", sitemap: "/sitemap_index.xml" } as const;
 
