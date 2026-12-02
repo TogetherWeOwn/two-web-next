@@ -1,5 +1,5 @@
 <script lang="ts">
-import { dealsLink } from "#lib/catalog-nav";
+import { dealsLink } from "#lib/catalog-nav.ts";
 
 // The content theme renders leaf-CSS classes only (Hono parity): the served
 // content leaf carries no layout stylesheet (transformContentLeafChunk strips

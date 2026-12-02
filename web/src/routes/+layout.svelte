@@ -1,7 +1,7 @@
 <script lang="ts">
 import "../app.css";
 import "../lib/site-header.css";
-import { provideDealsLink } from "#lib/catalog-nav";
+import { provideDealsLink } from "#lib/catalog-nav.ts";
 import type { LayoutProps } from "./$types";
 
 // Shared Kit layout: pulls the Tailwind v4 pipeline and the single Open

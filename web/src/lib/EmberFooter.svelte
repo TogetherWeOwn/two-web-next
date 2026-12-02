@@ -1,5 +1,5 @@
 <script lang="ts">
-import { dealsLink } from "#lib/catalog-nav";
+import { dealsLink } from "#lib/catalog-nav.ts";
 
 const dealsLinked = dealsLink();
 </script>
