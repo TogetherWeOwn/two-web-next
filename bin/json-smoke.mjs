@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { STAGING_ORIGIN as CANONICAL_STAGING_ORIGIN } from "../ci/operator-constants.mjs";
 import { isLoopbackHostname } from "../lib/loopback-hosts.mjs";
+import { safeRequestId } from "../src/http/request-log.ts";
 
 // Staging-only post-deploy probe for the session-gated event JSON contract:
 // collection paging envelope,
@@ -258,6 +259,19 @@ export function maskNotFoundSuggestions(html) {
   return html.replace(NOT_FOUND_SUGGESTIONS, (_, open, close) => `${open}${close}`);
 }
 
+function comparableNotFound(response, text) {
+  const body = maskNotFoundSuggestions(maskCloudflareRay(text));
+  const type = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  const id = safeRequestId(response.headers.get("x-request-id"));
+  if (type !== "text/html" || !id) return { body, matchedReference: false };
+  const open = '<code data-testid="error-support-reference">';
+  const reference = `${open}${id}</code>`;
+  const offset = body.indexOf(reference);
+  if (offset === -1 || offset !== body.lastIndexOf(reference))
+    return { body, matchedReference: false };
+  return { body: body.replace(reference, `${open}</code>`), matchedReference: true };
+}
+
 function firstDifference(left, right) {
   const limit = Math.min(left.length, right.length);
   for (let index = 0; index < limit; index += 1) if (left[index] !== right[index]) return index;
@@ -270,6 +284,21 @@ function parseBody(text) {
   } catch {
     return undefined;
   }
+}
+
+function isCancelledShow(response, body, eventKey) {
+  if (
+    response.status !== 410 ||
+    !isJson(response) ||
+    body?.reason !== "event_cancelled" ||
+    body.message !== "This event was cancelled." ||
+    body.event_key !== eventKey ||
+    body.status !== "cancelled"
+  )
+    return false;
+  if (!Object.hasOwn(body, "request_id")) return Object.keys(body).length === 4;
+  const id = safeRequestId(response.headers.get("x-request-id"));
+  return id !== undefined && body.request_id === id && Object.keys(body).length === 5;
 }
 
 // Product contract (src/sessions.ts SESSION_PREDECESSOR_GRACE_SECONDS): the
@@ -534,16 +563,7 @@ export async function jsonSmoke(
             `missing [${missing.join(",")}] leaked [${leaked.join(",")}]`,
           );
         }
-      } else if (
-        response.status === 410 &&
-        isJson(response) &&
-        body &&
-        body.reason === "event_cancelled" &&
-        body.message === "This event was cancelled." &&
-        body.event_key === key &&
-        body.status === "cancelled" &&
-        Object.keys(body).length === 4
-      ) {
+      } else if (isCancelledShow(response, body, key)) {
         pass("JSON show");
       } else {
         fail("JSON show", `HTTP 200 show or 410 Gone for ${key}`, `HTTP ${response.status}`);
@@ -578,16 +598,7 @@ export async function jsonSmoke(
       }
       const show = await get(`/events/${cancelled.event_key}`, cookie);
       const gone = parseBody(await show.text());
-      if (
-        show.status === 410 &&
-        isJson(show) &&
-        gone &&
-        gone.reason === "event_cancelled" &&
-        gone.message === "This event was cancelled." &&
-        gone.event_key === cancelled.event_key &&
-        gone.status === "cancelled" &&
-        Object.keys(gone).length === 4
-      ) {
+      if (isCancelledShow(show, gone, cancelled.event_key)) {
         pass("cancelled show");
       } else {
         fail(
@@ -879,27 +890,29 @@ export async function jsonSmoke(
       headers: { ...attempt.headers, [QA_HEADER]: BAD_TOKEN },
     });
     // Consume each body within its own request deadline, not after another fetch.
-    // Two masks: the Cloudflare ray/timestamp pair, and the staging-data
-    // "Happening soon" suggestions (per-isolate cache can differ between the
-    // two probes). Anything else must still match byte-for-byte.
-    const normalize = (body) => maskNotFoundSuggestions(maskCloudflareRay(body));
-    const badBody = normalize(await bad.text());
+    // Everything outside the Cloudflare ray/timestamp, dynamic suggestions,
+    // and each response's validated support reference must match verbatim.
+    const badPage = comparableNotFound(bad, await bad.text());
     const missing = await call(MISSING_ROUTE, attempt);
-    const missingBody = normalize(await missing.text());
+    const missingPage = comparableNotFound(missing, await missing.text());
+    const badBody = badPage.body;
+    const missingBody = missingPage.body;
+    const sameReferenceMatch = badPage.matchedReference === missingPage.matchedReference;
     const contentType = (response) => (response.headers.get("content-type") ?? "").trim();
     const sameContentType = contentType(bad) === contentType(missing);
     if (
       bad.status === 404 &&
       missing.status === 404 &&
       badBody === missingBody &&
+      sameReferenceMatch &&
       sameContentType
     ) {
       pass("QA bad-token 404 matches missing route");
     } else {
       fail(
         "QA bad-token 404 matches missing route",
-        "identical HTTP 404 status, content type and body (Cloudflare ray id, timestamp and staging event suggestions masked)",
-        `HTTP ${bad.status} vs HTTP ${missing.status}${sameContentType ? "" : "; content types differ"}${
+        "identical HTTP 404 status, content type and body (Cloudflare ray id, timestamp, staging event suggestions and matched support reference masked)",
+        `HTTP ${bad.status} vs HTTP ${missing.status}${sameContentType ? "" : "; content types differ"}${sameReferenceMatch ? "" : "; only one body matches its request ID header"}${
           badBody === missingBody
             ? ""
             : `; bodies differ (${badBody.length} vs ${missingBody.length} chars, first difference at offset ${firstDifference(badBody, missingBody)})`
