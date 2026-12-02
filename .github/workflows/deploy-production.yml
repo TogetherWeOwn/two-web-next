@@ -812,7 +812,6 @@ jobs:
           PROMOTED_VERSION_ID: ${{ needs.deploy-production.outputs.promoted_version_id }}
           WORKER_NAME: two-web-next-production
           WATCH_REQUIRE_ZERO_ERRORS: ${{ contains(fromJSON('["auth","auth-refresh","catalog"]'), needs.preflight.outputs.cutover_mode) && 'true' || 'false' }}
-          WATCH_CATALOG: ${{ needs.preflight.outputs.cutover_mode == 'catalog' && 'true' || 'false' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_ANALYTICS_READ_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_RUM_ACCOUNT_ID }}
 

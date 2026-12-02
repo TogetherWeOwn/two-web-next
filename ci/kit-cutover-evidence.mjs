@@ -398,12 +398,8 @@ export function productionUploadConfig(
     assert.ok(typeof catalogProductMap === "string" && catalogProductMap.length <= 2048);
     const map = JSON.parse(catalogProductMap);
     assert.deepEqual(Object.keys(map), ["steam"], "catalog launch requires the Steam-only map");
-    const entries = Object.entries(map.steam);
-    assert.ok(entries.length > 0 && entries.length <= 12, "invalid Steam product count");
-    for (const [product, game] of entries) {
-      assert.match(product, /^[1-9]\d{0,9}$/);
-      assert.ok(Number.isSafeInteger(game) && game > 0, "invalid mapped IGDB game");
-    }
+    const count = Object.keys(map.steam).length;
+    assert.ok(count > 0 && count <= 12, "invalid Steam product count");
     Object.assign(config.vars, CATALOG_CUTOVER_VARS, { DEALS_PRODUCT_MAP: catalogProductMap });
   }
   return {

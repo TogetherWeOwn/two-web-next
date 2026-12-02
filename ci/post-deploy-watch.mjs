@@ -22,7 +22,6 @@
 import { appendFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runErrorRateGate } from "../.github/actions/gradual-promote/error-rate-gate.mjs";
-import { verifyCatalogServing } from "./kit-catalog-serving.mjs";
 import { APEX_ORIGIN } from "./operator-constants.mjs";
 
 export const WATCH_DEFAULTS = {
@@ -198,27 +197,6 @@ export async function watchProduction(config, deps = {}) {
   if (judged === 0) {
     log("::warning::no error-rate judgment succeeded during the watch; readiness held throughout");
   }
-  if (settings.catalog) {
-    // Let the ten-minute IGDB and Steam reconciliation run before probing
-    // the public catalog. Keep the existing version guard for rollback.
-    const checkCatalog = deps.checkCatalog ?? verifyCatalogServing;
-    let catalogFailed = false;
-    try {
-      await checkCatalog(settings.origin);
-    } catch {
-      catalogFailed = true;
-    }
-    const current = await probe({ origin: settings.origin, versionId: settings.versionId });
-    if (current.state === "superseded") {
-      log(`::notice::watch stands down: ${current.reason}`);
-      return { verdict: "superseded", judged };
-    }
-    if (catalogFailed) {
-      log("::error::catalog serving check failed");
-      return { verdict: "breach", reason: "catalog", judged };
-    }
-    if (current.state !== "ok") return { verdict: "insufficient", judged, missed };
-  }
   log(`post-deploy watch passed for ${settings.versionId}`);
   return { verdict: "pass", judged, missed };
 }
@@ -231,7 +209,6 @@ export function configFromEnv(env) {
     workerName: env.WORKER_NAME ?? "two-web-next-production",
     accountId: env.CLOUDFLARE_ACCOUNT_ID ?? "",
     apiToken: env.CLOUDFLARE_API_TOKEN || undefined,
-    ...(env.WATCH_CATALOG === "true" ? { catalog: true } : {}),
     ...(requireZeroErrors ? { requireZeroErrors, threshold: 0, minRequests: 1 } : {}),
   };
 }

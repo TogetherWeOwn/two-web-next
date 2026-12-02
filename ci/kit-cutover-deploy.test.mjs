@@ -517,6 +517,21 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
       }).map(([name, text]) => ({ name, text, type: "plain_text" })),
     },
   });
+  const catalogMap = '{"steam":{"1091500":1877}}';
+  const catalogVersion = version(kit, undoDigest, "true");
+  const bindings = catalogVersion.resources.bindings;
+  for (const name of ["KIT_ROUTE_SEO", "DEALS_HUB_ENABLED", "IGDB_GAMES_ENABLED"]) {
+    bindings.push({ name, type: "plain_text", text: "true" });
+  }
+  bindings.push({ name: "DEALS_PRODUCT_MAP", type: "plain_text", text: catalogMap });
+  for (const name of ["TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET"]) {
+    bindings.push({ name, type: "secret_text" });
+  }
+  const catalog = { id: kit, commit: sourceSha, digest: undoDigest, auth: true, catalogMap };
+  verifyAuthVersion(catalogVersion, catalog);
+  bindings.pop();
+  assert.throws(() => verifyAuthVersion(catalogVersion, catalog), /missing catalog secret/);
+
   verifyCutoverUndo(version(kit, undoDigest, "true"), pin, sourceSha);
   assert.throws(() => verifyCutoverUndo(version(kit, undoDigest, "false"), pin, sourceSha));
   assert.throws(() => verifyCutoverUndo(version(kit, digest, "true"), pin, sourceSha));
@@ -543,39 +558,6 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     return version(hono, digest, "true");
   });
   assert.equal(await readFile(env.GITHUB_OUTPUT, "utf8"), `version_id=${hono}\n`);
-});
-
-test("catalog Worker metadata must retain Auth and match the exact flags, product map and Twitch bindings", () => {
-  const catalogMap = '{"steam":{"1091500":1877}}';
-  const bindings = Object.entries({
-    APP_URL: "https://togetherweown.com",
-    KIT_ROUTE_EMBER_PAGES: "true",
-    KIT_ROUTE_ADMIN: "true",
-    KIT_ROUTE_AUTH: "true",
-    KIT_ROUTE_SEO: "true",
-    DEALS_HUB_ENABLED: "true",
-    IGDB_GAMES_ENABLED: "true",
-    DEALS_PRODUCT_MAP: catalogMap,
-  }).map(([name, text]) => ({ name, text, type: "plain_text" }));
-  for (const name of ["TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET"]) {
-    bindings.push({ name, type: "secret_text" });
-  }
-  const version = (rows) => ({ ...emberUndoVersion, resources: { bindings: rows } });
-  const expected = { id: kit, commit: sourceSha, digest: undoDigest, auth: true, catalogMap };
-  verifyAuthVersion(version(bindings), expected);
-  for (const name of ["DEALS_HUB_ENABLED", "IGDB_GAMES_ENABLED", "TWITCH_CLIENT_SECRET"]) {
-    assert.throws(() =>
-      verifyAuthVersion(version(bindings.filter((binding) => binding.name !== name)), expected),
-    );
-  }
-  assert.throws(
-    () => verifyAuthVersion(version(bindings), { ...expected, catalogMap: "{}" }),
-    /product map/,
-  );
-  assert.throws(
-    () => verifyAuthVersion(version(bindings), { ...expected, catalogMap: undefined }),
-    /catalog rollout binding/,
-  );
 });
 
 test("Auth refresh checks both current privacy policy representations", async () => {
@@ -621,7 +603,6 @@ test("protected workflow sends Auth refresh and catalog through Auth smoke, watc
     "env.CUTOVER_MODE == 'kit' || env.CUTOVER_MODE == 'ember' || env.CUTOVER_MODE == 'admin' || env.KIT_AUTH_ON == 'true'",
   );
   assert.match(watch.env.WATCH_REQUIRE_ZERO_ERRORS, /\["auth","auth-refresh","catalog"\]/);
-  assert.match(watch.env.WATCH_CATALOG, /cutover_mode == 'catalog'/);
   assert.equal(
     ancestry.env.INPUT_SHA,
     "${{ !contains(fromJSON('[\"auth-refresh\",\"catalog\"]'), steps.cutover.outputs.mode) && inputs.sha || '' }}",

@@ -33,7 +33,6 @@ on:
       - "ci/xfs-qualification-fixture*"
       - "ci/xfs-qualification-scope.mjs"
       - "ci/kit-archive-delta.mjs"
-      - "ci/kit-catalog-serving.mjs"
       - "ci/kit-cutover-*"
       - "ci/kit-asset-routing.*"
       - "ci/fixtures/kit-auth-cutover.mjs"

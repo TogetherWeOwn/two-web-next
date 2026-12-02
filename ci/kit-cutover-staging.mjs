@@ -15,7 +15,6 @@ import {
 } from "./kit-cutover-database.mjs";
 import { smoke } from "../bin/smoke.mjs";
 import { REQUIRED_PRODUCTION_SECRETS } from "./check-production-secrets.mjs";
-import { verifyCatalogServing } from "./kit-catalog-serving.mjs";
 import { assertStagedAdminServing } from "./fixtures/kit-admin-serving.mjs";
 import { stagedAuthJourney } from "./fixtures/kit-auth-cutover.mjs";
 import {
@@ -338,6 +337,31 @@ async function deployPacket(dir, scratch, proof, origin, inputs, api, credential
   }
 }
 
+async function verifyCatalogServing(origin, enabled) {
+  const gamePath = "/games/cyberpunk-2077";
+  const fetchPage = async (path, status) => {
+    const response = await fetch(new URL(path, origin), {
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.equal(response.status, status, `unexpected staged catalog status for ${path}`);
+    return response.text();
+  };
+  const status = enabled ? 200 : 404;
+  const [deals, game, sitemap] = await Promise.all([
+    fetchPage("/deals", status),
+    fetchPage(gamePath, status),
+    fetchPage("/sitemap_index.xml", 200),
+  ]);
+  for (const path of ["/deals", gamePath])
+    assert.equal(sitemap.includes(`<loc>${new URL(path, origin)}</loc>`), enabled);
+  if (enabled) {
+    assert.match(deals, /store\.steampowered\.com\/app\/1091500/);
+    assert.match(game, /Catalog cutover fixture/);
+    assert.match(game, /www\.igdb\.com/);
+  }
+}
+
 export async function exercise(
   proof,
   prefixes,
@@ -382,7 +406,7 @@ export async function exercise(
     console.info(`Isolated ${state} ${step}: ${version} passed ${routes} routes and readiness`);
     if (admin) await checkAdmin({ origin, owner, secrets, enabled: auth || step === "kit" });
     await authCheck?.(step);
-    if (catalog) await verifyCatalogServing(origin, { enabled: step === "kit", fixture: true });
+    if (catalog) await verifyCatalogServing(origin, step === "kit");
   };
   for (const state of catalog ? ["1045"] : admin ? ["1037"] : LEDGER_STATES) {
     if (!admin && state === "1037") {
@@ -455,7 +479,7 @@ export async function rehearseIsolatedCutover(
   proofPath,
   { identity, worker, names, claim },
   { inputs, prefixes, database, api, origin, runnerTemp, profile },
-  { allocate, advance, deploy, runChecks, seedCatalog = seedCatalogFixture },
+  { allocate, advance, deploy, runChecks },
 ) {
   const catalog = profile === "catalog";
   const admin = profile === "admin" || profile === "auth" || catalog;
@@ -479,7 +503,7 @@ export async function rehearseIsolatedCutover(
     );
     owner = fixture.owner;
     await advance(owner, prefixes[catalog ? "1045" : admin ? "1037" : "1033"], names.login, 0);
-    if (catalog) await seedCatalog(owner);
+    if (catalog) await seedCatalogFixture(owner);
     const secrets = {
       runtimeUrl: fixture.runtimeUrl,
       SESSION_SECRET: randomUUID(),
