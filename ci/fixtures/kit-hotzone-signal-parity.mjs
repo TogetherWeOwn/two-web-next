@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import postgres from "postgres";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../rendered-page.mjs";
 
 const signals = ["joins", "voice", "games"];
 const ip = "192.0.2.189";
@@ -75,10 +81,11 @@ export async function assertHotzoneSignalParity({ hono, off, on, databaseUrl }) 
           method !== "HEAD" &&
           answer.response.headers.get("content-type")?.startsWith("text/html")
         ) {
-          assert.ok(
-            answer.body.includes(`data-testid="error-support-reference">${requestId}</code>`),
-            answer.label,
+          const codes = [...renderedElements(parseRenderedPage(answer.body), { tag: "code" })];
+          const references = codes.filter(
+            (code) => renderedAttribute(code, "data-testid") === "error-support-reference",
           );
+          assert.deepEqual(references.map(renderedText), [requestId], answer.label);
         }
         if (foreignOrigin) {
           assert.deepEqual(

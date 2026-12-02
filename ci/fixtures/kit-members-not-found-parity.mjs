@@ -3,6 +3,12 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { signedCookieHeader } from "../../src/http/signed-cookie.ts";
 import { SESSION_COOKIE } from "../../src/session-cookie.ts";
 import postgres from "postgres";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../rendered-page.mjs";
 
 const query = "?q=fixture-eligibility-canary&filter=guides&page=2";
 const fixtureRay = "0123456789abcdef-IAD";
@@ -37,7 +43,11 @@ async function read(worker, path, method = "GET", cookie, accept = "application/
     response.status >= 400 &&
     response.headers.get("content-type")?.startsWith("text/html")
   ) {
-    assert.ok(body.includes(`data-testid="error-support-reference">${fixtureRay}</code>`));
+    const codes = [...renderedElements(parseRenderedPage(body), { tag: "code" })];
+    const references = codes.filter(
+      (code) => renderedAttribute(code, "data-testid") === "error-support-reference",
+    );
+    assert.deepEqual(references.map(renderedText), [fixtureRay]);
   }
   return {
     status: response.status,
