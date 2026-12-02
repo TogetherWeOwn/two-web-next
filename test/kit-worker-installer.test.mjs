@@ -130,9 +130,14 @@ describe("installWorkerFacade", () => {
     try {
       await expect(worker.queue({ messages: [] }, env, {})).rejects.toThrow(missingDatabase);
       expect(alerts).not.toHaveBeenCalled();
-      await expect(worker.scheduled({ cron: RECONCILE_CRON }, env, {})).rejects.toThrow(
+      const background = [];
+      const ctx = { waitUntil: (work) => background.push(work) };
+      await expect(worker.scheduled({ cron: RECONCILE_CRON }, env, ctx)).rejects.toThrow(
         missingDatabase,
       );
+      // The flag-gated catalog jobs run beside reconcile and never reject.
+      expect(background).toHaveLength(2);
+      await expect(Promise.all(background)).resolves.toEqual([undefined, undefined]);
       expect(alerts).toHaveBeenCalledTimes(1);
       expect(JSON.parse(alerts.mock.calls[0][0])).toMatchObject({
         event: "scheduled.failing",
