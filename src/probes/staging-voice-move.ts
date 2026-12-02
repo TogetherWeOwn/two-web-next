@@ -140,11 +140,14 @@ async function matchSession(request: Request, env: Env, requestId?: string): Pro
   if (new URL(request.url).search) return voiceRefusal("invalid", 400, requestId);
   if (!isJsonMediaType(request.headers.get("content-type")))
     return voiceRefusal("unsupported_media_type", 415, requestId);
-  const body: Record<string, unknown> | null = await request.json().catch(() => null);
+  const body = await request.json().catch(() => null);
   if (
     !body ||
+    typeof body !== "object" ||
     Object.keys(body).length !== 2 ||
+    !("discord_id" in body) ||
     !isMoveId(body.discord_id) ||
+    !("channel_ids" in body) ||
     !Array.isArray(body.channel_ids) ||
     body.channel_ids.length !== 2 ||
     !body.channel_ids.every(isMoveId)
@@ -182,8 +185,14 @@ async function moveMember(request: Request, env: Env, requestId?: string): Promi
   if (new URL(request.url).search) return voiceRefusal("invalid", 400, requestId);
   if (!isJsonMediaType(request.headers.get("content-type")))
     return voiceRefusal("unsupported_media_type", 415, requestId);
-  const body: { channel_id?: unknown } | null = await request.json().catch(() => null);
-  if (!body || typeof body.channel_id !== "string" || Object.keys(body).length !== 1)
+  const body = await request.json().catch(() => null);
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Object.keys(body).length !== 1 ||
+    !("channel_id" in body) ||
+    typeof body.channel_id !== "string"
+  )
     return voiceRefusal("invalid", 400, requestId);
   if (body.channel_id !== first && body.channel_id !== second)
     return voiceRefusal("forbidden", 403, requestId);
