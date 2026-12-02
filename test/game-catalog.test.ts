@@ -6,6 +6,7 @@ import { loadCatalogDeals } from "../src/games/catalog";
 import { sponsoredDealLocation } from "../src/games/sponsored-deal";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
+import { securityHeadersFor } from "../src/http/secure-headers";
 import { buildSitemapUrls } from "../src/seo";
 import * as catalogFixtures from "./fixtures/catalog";
 import { env } from "./helpers/member-data";
@@ -55,6 +56,21 @@ describe("catalog route and affiliate boundaries", () => {
     }
     expect(resolve).toHaveBeenCalledTimes(catalogFixtures.enabledCatalogDocuments.length);
     expect(sessionFor).not.toHaveBeenCalled();
+  });
+
+  it("admits HEAD for game and deal documents and allows IGDB covers on catalog pages", async () => {
+    resolve.mockClear().mockImplementation(() => new Response(null));
+    const flags = { games: "true", deals: "true", index: "true" };
+    for (const path of ["/games/known-game", "/deals"]) {
+      expect((await request(path, flags, "HEAD")).status).toBe(200);
+    }
+    expect(resolve).toHaveBeenCalledTimes(2);
+    const csp = (path: string) =>
+      new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy");
+    for (const path of ["/games", "/games/known-game", "/deals"]) {
+      expect(csp(path)).toMatch(/img-src 'self' https:\/\/images\.igdb\.com/);
+    }
+    expect(csp("/games/")).not.toContain("images.igdb.com");
   });
 
   it("keeps the catalog off discovery documents", () => {

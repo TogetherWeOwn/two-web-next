@@ -363,14 +363,16 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         (9000022, 'browse-b', true, 'Browse Beta', now(), now() + interval '1 day', '2024-06-01', 52),
         (9000023, 'browse-c', true, 'Browse Gamma', now(), now() + interval '1 day', null, 53),
         (9000024, 'browse-d', false, 'Browse Delta', now(), now() + interval '1 day', null, 54),
-        (9000025, 'browse-e', true, 'Browse Epsilon', now(), now() + interval '1 day', null, 55)`;
+        (9000025, 'browse-e', true, 'Browse Epsilon', now(), now() + interval '1 day', null, 55),
+        (9000026, 'browse-f', true, 'Browse Zulu', now(), now() + interval '1 day', null, 56)`;
     await sql`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
       values (9000021, 'community', 'owned', 26, 51, now(), now() + interval '1 day'),
         (9000021, 'community', 'played_this_month', 9, 51, now(), now() + interval '1 day'),
         (9000022, 'community', 'owned', 29, 52, now(), now() + interval '1 day'),
         (9000023, 'community', 'owned', 30, 53, now(), now() + interval '1 day'),
         (9000024, 'community', 'owned', 500, 54, now(), now() + interval '1 day'),
-        (9000025, 'community', 'owned', 100, 99, now(), now() + interval '1 day')`;
+        (9000025, 'community', 'owned', 100, 99, now(), now() + interval '1 day'),
+        (9000026, 'community', 'owned', 9, 56, now(), now() + interval '1 day')`;
     const browse = async (sort: GamesIndexSort, community = true) => {
       const games = [];
       for (let page = 1; ; page++) {
@@ -387,12 +389,14 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       ["browse-a", { owned: 25 }],
       ["browse-b", { owned: 25 }],
       ["browse-e", null],
+      ["browse-f", null],
     ]);
     expect((await browse("release")).map(({ slug }) => slug)).toEqual([
       "browse-b",
       "browse-a",
       "browse-e",
       "browse-c",
+      "browse-f",
     ]);
     const hidden = await browse("popular", false);
     expect(hidden.map(({ slug }) => slug)).toEqual([
@@ -400,6 +404,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       "browse-b",
       "browse-e",
       "browse-c",
+      "browse-f",
     ]);
     expect(hidden.every(({ community }) => community === null)).toBe(true);
   });

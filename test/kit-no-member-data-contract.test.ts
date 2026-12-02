@@ -1080,15 +1080,8 @@ describe("Kit games browse anonymous payloads", () => {
       nextHref: "/games?sort=release&page=3",
     });
     expect(data.games).toHaveLength(24);
-    expect(data.games[0]).toEqual({
-      slug: "game-0",
-      name: "Game 0",
-      coverUrl: null,
-      genres: [],
-      platforms: [],
-      releaseDate: null,
-      community: steam ? { owned: 10 } : null,
-    });
+    const card = { slug: "game-0", name: "Game 0", coverUrl: null, genres: [], platforms: [] };
+    expect(data.games[0]).toEqual({ ...card, releaseDate: null, community: steam ? rows[0]?.community : null });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
     assertNoMemberBytes(serializePayload(data), "/games");
   });
