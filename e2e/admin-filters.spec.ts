@@ -247,6 +247,8 @@ test("moderator publishes, filters and cancels an event; guests see the notice",
     const guestPage = await guest.newPage();
     const gone = await guestPage.goto(`/e/${cancelledKey}`);
     expect(gone?.status()).toBe(410);
+    expect(gone?.headers()["x-request-id"]).toBeTruthy();
+    await expect(guestPage.getByTestId("error-support-reference")).toHaveCount(0);
     await expect(guestPage.getByTestId("event-cancelled")).toContainText("Cancelled");
 
     // The JSON show names the cancellation.

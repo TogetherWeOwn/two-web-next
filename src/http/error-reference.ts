@@ -12,7 +12,6 @@ function jsonObject(value: unknown): Record<string, unknown> | undefined {
 async function jsonErrorWithReference(response: Response, id: string): Promise<string | undefined> {
   try {
     const { text } = await readCappedBody(response.clone(), MAX_JSON_ERROR_BYTES);
-    if (!text) return undefined;
     const body = jsonObject(JSON.parse(text));
     if (!body) return undefined;
     // The session-status probe uses one fixed Boolean field even during an outage.
@@ -41,7 +40,8 @@ export async function withErrorReference(
   response: Response,
   id: string,
 ): Promise<Response> {
-  if (response.status < 400 || !safeRequestId(id)) return response;
+  const { status, statusText } = response;
+  if (status < 400 || !safeRequestId(id)) return response;
   const headers = new Headers(response.headers);
   headers.set("x-request-id", id);
   // The reference is unique to this response and must never be replayed by a cache.
@@ -69,11 +69,7 @@ export async function withErrorReference(
     type === "text/html" &&
     typeof HTMLRewriter !== "undefined";
   if (rewriteHtml) headers.delete("content-length");
-  const output = new Response(body, {
-    headers,
-    status: response.status,
-    statusText: response.statusText,
-  });
+  const output = new Response(body, { headers, status, statusText });
   if (!rewriteHtml) return output;
   let found = false;
   const insert = (element: Element) =>
@@ -87,6 +83,11 @@ export async function withErrorReference(
       );
     });
   return new HTMLRewriter()
+    .on('[data-testid="event-cancelled"]', {
+      element() {
+        if (status === 410) found = true;
+      },
+    })
     .on('[data-testid="error-support-reference"]', {
       element(element) {
         found = true;

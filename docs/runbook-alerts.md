@@ -392,16 +392,14 @@ approve a production deploy, credential change or production test.
 ## Find a failed web request
 
 Copy the displayed error reference. For JSON use `request_reference` when present,
-otherwise `request_id` or `X-Request-ID`. The session-status probe uses the header.
+otherwise `request_id` or `X-Request-ID`. The session-status probe and cancelled-event document use the header.
 Search Workers Logs for the exact `request_id`. The `http.request` record includes
 the registered route, status, Worker version, build SHA and duration. Caught
 exceptions can also include the class and bundle stack locations.
 
-For staging, send an authorized `POST /__probe/alert` with an HTML Accept header.
-Confirm the displayed reference equals `X-Request-ID` and `CF-Ray`. Retain the
-matching `http.request` record with status 500, `AlertProbeError`, Worker version,
-duration and a bundle stack location. Keep credentials, other headers and the
-response body out of the evidence.
+On staging, send an authorized `POST /__probe/alert` with `Accept: text/html`.
+Match `Reference:`, `X-Request-ID` and `CF-Ray`. From the matching `http.request` record, retain
+only the ID, status 500, `AlertProbeError`, Worker version, duration and a bundle stack location.
 
 ## Probe parity: request error + self-failing queued job
 
