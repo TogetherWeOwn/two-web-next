@@ -2,8 +2,8 @@
 
 The web and jobs Workers treat only `DEALS_HUB_ENABLED=true` and
 `IGDB_GAMES_ENABLED=true` as enabled. The deals flag controls the hub and price
-refresh. The IGDB flag controls game pages and catalog refresh. Leave both web
-flags off until the jobs Worker has refreshed the launch catalog.
+refresh. The IGDB flag controls game pages and catalog refresh. The flag order
+depends on which Worker owns the crons; see [Open the public hub](#open-the-public-hub).
 
 ## Prepare the catalog
 
