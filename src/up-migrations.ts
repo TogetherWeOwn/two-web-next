@@ -25,6 +25,7 @@ const optionalCutoverTags = new Set([
   "1043_steam-library-sync",
   "1044_affiliate-program-writes",
   "1045_launch-game-catalog",
+  "1046_game-details",
 ]);
 
 export function appliedMigrationTimestamps(rows: readonly { created_at: unknown }[]): number[] {

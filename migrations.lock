@@ -184,6 +184,10 @@
     {
       "path": "drizzle/1045_launch-game-catalog.sql",
       "sha256": "8345a6a496996853e06ed43e4f343669e957f916fe2edc33ebe63180cc79ed35"
+    },
+    {
+      "path": "drizzle/1046_game-details.sql",
+      "sha256": "48ed7e42d27e7ff2b2aa2f4008b65269ef3129fa7e515af5b49a715b8020d430"
     }
   ]
 }
