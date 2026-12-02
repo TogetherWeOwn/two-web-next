@@ -72,11 +72,11 @@ describe.skipIf(!raw)("web-throttle round trips (test database)", () => {
     roundTrips = 0;
     expect(await checkJoinThrottle(sql, "rtt:client", 2)).toMatchObject({ limited: true });
     expect(roundTrips).toBe(4);
-    const [{ hits, stale }] = await client<{ hits: number; stale: number }[]>`
+    const [counts] = await client<{ hits: number; stale: number }[]>`
       SELECT count(*) FILTER (WHERE bucket = 'rtt:client')::int AS hits,
         count(*) FILTER (WHERE bucket = 'old')::int AS stale
       FROM web_throttle_hits`;
     // The refusal charged nothing, and the prune removed the expired hit.
-    expect({ hits, stale }).toEqual({ hits: 2, stale: 0 });
+    expect(counts).toEqual({ hits: 2, stale: 0 });
   });
 });
