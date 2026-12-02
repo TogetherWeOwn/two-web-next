@@ -30,8 +30,12 @@ import app from "./app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
+import { fetchKitSeo } from "../src/kit-seo-fetch";
 import { JOIN_INTRO } from "../src/pages";
+import type { Sql } from "../src/sessions";
+import type { EnvWithThrottle } from "../src/throttle";
 import { isEventProjection, projectEventRow } from "./helpers/pg-proxy-event-projection";
+import { withThrottleTx } from "./helpers/throttle-tx-double";
 
 const APP_URL = "https://next.example.test";
 const SECRET = "test-session-secret-at-least-32-bytes-long";
@@ -150,6 +154,63 @@ beforeEach(() => {
 afterEach(() => {
   expect(fetch).not.toHaveBeenCalled();
   vi.unstubAllGlobals();
+});
+
+describe("Kit sitemap catalog and read admission", () => {
+  const path = "/sitemap_index.xml";
+
+  it("includes only valid catalog slugs for Kit when the catalog flags are on", async () => {
+    const queryGames = vi.fn(async () => [{ slug: "game-night" }, { slug: "bad/slug" }]);
+    const db = Object.assign(
+      drizzle(async () => ({ rows: [] })),
+      { execute: queryGames },
+    );
+    const env = {
+      ...harness([]).env,
+      ADMIN_DB: db,
+      DEALS_HUB_ENABLED: "true",
+      IGDB_GAMES_ENABLED: "true",
+    };
+
+    const legacy = await app.request(path, {}, env);
+    expect(await legacy.text()).not.toMatch(/<loc>[^<]+\/(?:deals|games\/)/);
+    expect(queryGames).not.toHaveBeenCalled();
+
+    const response = await fetchKitSeo(new Request(`${APP_URL}${path}`), env);
+    expect(response?.status).toBe(200);
+    const xml = await response?.text();
+    expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
+    expect(xml).toContain(`<loc>${APP_URL}/games/game-night</loc>`);
+    expect(xml).not.toContain("bad/slug");
+    expect(queryGames).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an exhausted budget before acquiring either sitemap query", async () => {
+    const throttle = withThrottleTx((async (strings: TemplateStringsArray) =>
+      strings.join("").includes("SELECT count(*)") ? [{ n: 60, wait: 17 }] : []) as Sql);
+    const acquire = vi.fn(() => undefined);
+    const env: EnvWithThrottle = {
+      ...harness([]).env,
+      DEALS_HUB_ENABLED: "true",
+      IGDB_GAMES_ENABLED: "true",
+      THROTTLE_STORE: async () => throttle,
+    };
+    Object.defineProperty(env, "ADMIN_DB", { get: acquire });
+
+    const response = await fetchKitSeo(
+      new Request(`${APP_URL}${path}`, { headers: { accept: "application/json" } }),
+      env,
+      "0123456789abcdef",
+    );
+    expect(response?.status).toBe(429);
+    expect(response?.headers.get("retry-after")).toBe("17");
+    expect(await response?.json()).toMatchObject({
+      code: "rate_limited",
+      request_id: "0123456789abcdef",
+      retry_after: 17,
+    });
+    expect(acquire).not.toHaveBeenCalled();
+  });
 });
 
 // SitemapTest.php:6 — the static leaves ship as XML with the right content

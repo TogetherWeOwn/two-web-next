@@ -127,11 +127,22 @@ describe("installWorkerFacade", () => {
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     const missingDatabase = /no database configured/;
     const alerts = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       await expect(worker.queue({ messages: [] }, env, {})).rejects.toThrow(missingDatabase);
       expect(alerts).not.toHaveBeenCalled();
-      await expect(worker.scheduled({ cron: RECONCILE_CRON }, env, {})).rejects.toThrow(
+      const background = [];
+      const ctx = { waitUntil: (work) => background.push(work) };
+      // Enabled catalog jobs fail here (no Twitch credentials, no database), but
+      // they settle beside reconcile with a fixed warning and never reject.
+      const catalogEnv = { ...env, IGDB_GAMES_ENABLED: "true", DEALS_HUB_ENABLED: "true" };
+      await expect(worker.scheduled({ cron: RECONCILE_CRON }, catalogEnv, ctx)).rejects.toThrow(
         missingDatabase,
+      );
+      expect(background).toHaveLength(2);
+      await expect(Promise.all(background)).resolves.toEqual([undefined, undefined]);
+      expect(warnings.mock.calls.filter(([line]) => line === "Catalog job failed.")).toHaveLength(
+        2,
       );
       expect(alerts).toHaveBeenCalledTimes(1);
       expect(JSON.parse(alerts.mock.calls[0][0])).toMatchObject({
@@ -140,6 +151,7 @@ describe("installWorkerFacade", () => {
       });
     } finally {
       alerts.mockRestore();
+      warnings.mockRestore();
     }
   });
 

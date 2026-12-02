@@ -6,10 +6,8 @@
 // Fail-open with write deadlines: a locked table degrades to an unrecorded
 // view, never a broken board.
 //
-// Retention: board_view_logs rows older than BOARD_VIEW_LOG_RETENTION_DAYS
-// (90 days, same as event_search_logs) are pruned by age on occurred_at;
-// see pruneBoardViewsOlderThan below and src/jobs/constants.ts. The daily
-// model:prune pass drains them via pgPruneStores().boardViews.
+// The daily model:prune pass prunes board_view_logs by occurred_at through
+// pgPruneStores().boardViews, using the same retention cutoffs as event searches.
 import { sql } from "drizzle-orm";
 import type { Db } from "../db/index";
 import { boardViewLogs } from "../db/admin-schema";

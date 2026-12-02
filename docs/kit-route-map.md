@@ -385,6 +385,7 @@ Clearing it returns the next uncached request to Hono. Encoded aliases,
 trailing slashes, Kit data URLs, other methods, and event Markdown stay
 with their existing owner.
 
+Kit and Hono call the same Request/Response handlers for these nine routes.
 The shared Markdown responses retain their byte-derived validators, staging
 noindex policy, and one-hour public cache. Vanity redirects stay private and
 uncacheable, with the existing invite fallback and safe login destination.
@@ -478,6 +479,8 @@ the next request. Activation follows the
 the legacy `/e/:file{.+\.md}` suffix route. Literal single-segment URLs use
 the mounted Kit endpoint. Hono-matched nested paths and encoded mount or suffix
 aliases use the same Markdown handler with the original request.
+Kit and Hono pass the request directly to the shared handler with their
+validated request ID. The handler builds the Markdown and feed responses.
 These reads use the same `events-read` budget as Hono and charge it before
 canonical redirects and conditional requests. The collection lists upcoming
 published rows. Detail reads are session-free, including the draft 403 for

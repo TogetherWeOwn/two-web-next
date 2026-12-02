@@ -37,8 +37,12 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
     expect(jobs.main).toBe("src/jobs-worker.ts");
     expect(jobsEntry).toMatch(/queue:\s*handleQueue/);
     expect(jobsEntry).toMatch(/return handleScheduled\(controller, env\)/);
-    expect(jobsEntry).toMatch(/ctx\.waitUntil\(handleIgdbScheduled\(controller, env\)\)/);
-    expect(jobsEntry).toMatch(/ctx\.waitUntil\(handleDealsScheduled\(controller, env\)\)/);
+    expect(jobsEntry).toMatch(
+      /ctx\.waitUntil\(catalogJob\("igdb", handleIgdbScheduled\(controller, env\)\)\)/,
+    );
+    expect(jobsEntry).toMatch(
+      /ctx\.waitUntil\(catalogJob\("deals", handleDealsScheduled\(controller, env\)\)\)/,
+    );
     expect(jobsEntry).not.toMatch(/^\s*fetch\s*:/m);
   });
 

@@ -258,7 +258,8 @@ Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Both require the
 canonical web prefix through `1033` and accept the additive `1034`–`1037`
 transition. The documented dormant suffix can remain absent, including the
 default-off catalog migrations `1040` and `1041`, Steam migrations `1042`–`1043`,
-and affiliate settings grants in migration `1044`.
+affiliate settings grants in migration `1044` and the launch catalog seed in
+migration `1045`.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
 absence never appears as an applied migration. Ordinary builds require the
@@ -405,7 +406,8 @@ database recovery procedure for an adverse schema or data effect.
 TRUNCATE are refused, and so is any DELETE except of a row strictly older than
 90 days by its age column (`created_at`, or `occurred_at` for access logs). That
 retention exception is available to a prune job. The daily `model:prune` job
-prunes `agent_event_audits` and `member_data_access_logs` after 90 days. It does
+prunes `agent_event_audits` after 90 days. Member-data access logs use the
+[policy cutover rule](../README.md#privacy-policy-v12-retention). The job does
 not prune `activity_log`: that table is append-only and retained. The trigger
 permits deleting its rows after 90 days, but no job does so. The guard has no
 bypass setting. It also refuses deleting an `agent_event_grants` row that audits

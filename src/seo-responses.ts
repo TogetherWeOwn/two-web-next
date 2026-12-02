@@ -1,7 +1,8 @@
 import { dbFor } from "./admin/db";
 import type { Env } from "./env";
+import { publicRateLimitResponse } from "./error-responses";
 import { sitemapEvents } from "./events/reads";
-import { type Ctx, publicReadGuard } from "./events/routes-shared";
+import { checkPublicReadBudget } from "./events/routes-shared";
 import { listVerifiedGameSlugs } from "./games/catalog";
 import { gameSlugFromPath } from "./games/routes";
 import { buildRobots, buildSitemapUrls, canonicalUrl, crawlableEvents, renderSitemap } from "./seo";
@@ -10,10 +11,10 @@ declare const __TWO_WEB_1033_COMPAT__: boolean;
 
 const SEO_CACHE = "public, max-age=3600";
 
-async function readSitemapEvents(c: { env: Env }) {
+async function readSitemapEvents(env: Env) {
   let db;
   try {
-    db = await dbFor(c);
+    db = await dbFor({ env });
   } catch {
     console.warn("Sitemap events read.", { outcome: "acquire_failed", exception: "ReadFailure" });
     return [];
@@ -32,9 +33,9 @@ async function readSitemapEvents(c: { env: Env }) {
   }
 }
 
-async function readSitemapGames(c: { env: Env }) {
+async function readSitemapGames(env: Env) {
   try {
-    const db = await dbFor(c);
+    const db = await dbFor({ env });
     return db ? await listVerifiedGameSlugs(db) : [];
   } catch {
     console.warn("Sitemap games read.", { outcome: "read_failed", exception: "ReadFailure" });
@@ -42,29 +43,34 @@ async function readSitemapGames(c: { env: Env }) {
   }
 }
 
-export async function sitemapResponse(c: Ctx, kitCatalog = false): Promise<Response> {
-  const limited = await publicReadGuard(c);
-  if (limited) return limited;
-  c.header("content-type", "application/xml; charset=UTF-8");
-  c.header("cache-control", SEO_CACHE);
+export async function sitemapResponse(
+  request: Request,
+  env: Env,
+  requestId: string | undefined,
+  kitCatalog = false,
+): Promise<Response> {
+  const verdict = await checkPublicReadBudget(request, env);
+  if (verdict.limited) {
+    return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
+  }
   // The published-only read degrades to static entries on database failure.
-  const rows = await readSitemapEvents(c);
-  const urls = buildSitemapUrls(c.env.APP_URL, crawlableEvents(rows));
+  const rows = await readSitemapEvents(env);
+  const urls = buildSitemapUrls(env.APP_URL, crawlableEvents(rows));
   const compat = typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__;
   if (kitCatalog && !compat) {
-    if (c.env.DEALS_HUB_ENABLED === "true") {
+    if (env.DEALS_HUB_ENABLED === "true") {
       urls.push({
-        loc: canonicalUrl(c.env.APP_URL, "/deals"),
+        loc: canonicalUrl(env.APP_URL, "/deals"),
         changefreq: "daily",
         priority: "0.7",
       });
     }
-    if (c.env.IGDB_GAMES_ENABLED === "true") {
-      for (const { slug } of await readSitemapGames(c)) {
+    if (env.IGDB_GAMES_ENABLED === "true") {
+      for (const { slug } of await readSitemapGames(env)) {
         const path = `/games/${slug}`;
         if (gameSlugFromPath(path)) {
           urls.push({
-            loc: canonicalUrl(c.env.APP_URL, path),
+            loc: canonicalUrl(env.APP_URL, path),
             changefreq: "weekly",
             priority: "0.6",
           });
@@ -72,11 +78,13 @@ export async function sitemapResponse(c: Ctx, kitCatalog = false): Promise<Respo
       }
     }
   }
-  return c.body(renderSitemap(urls));
+  return new Response(renderSitemap(urls), {
+    headers: { "content-type": "application/xml; charset=UTF-8", "cache-control": SEO_CACHE },
+  });
 }
 
-export function robotsResponse(c: Ctx): Response {
-  c.header("content-type", "text/plain; charset=UTF-8");
-  c.header("cache-control", SEO_CACHE);
-  return c.body(buildRobots(c.env.APP_URL));
+export function robotsResponse(env: Env): Response {
+  return new Response(buildRobots(env.APP_URL), {
+    headers: { "content-type": "text/plain; charset=UTF-8", "cache-control": SEO_CACHE },
+  });
 }

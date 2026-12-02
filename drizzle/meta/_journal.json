@@ -316,6 +316,13 @@
       "when": 1796016159594,
       "tag": "1044_affiliate-program-writes",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796175256057,
+      "tag": "1045_launch-game-catalog",
+      "breakpoints": true
     }
   ]
 }

@@ -15,7 +15,6 @@
   "main": "src/jobs-worker.ts",
   "compatibility_date": "2026-09-29",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
   // Staging database is PlanetScale us-east-1 and every statement is a round
   // trip through Hyperdrive: run the jobs Worker beside it, like the web Worker.
   "placement": { "region": "aws:us-east-1" },
@@ -54,7 +53,13 @@
   },
   "hyperdrive": [{ "binding": "DB", "id": "1d48a54abd3444009b7067c03c63ff9f" }],
   "vars": {
-    "APP_URL": "https://next.togetherweown.com"
+    "APP_URL": "https://next.togetherweown.com",
+    // Launch catalog: verified Steam app IDs mapped to the IGDB IDs seeded by
+    // drizzle/1045 (docs/deals-operations.md). src/games/deal-feeds.ts caps each
+    // store at 12 products.
+    "IGDB_GAMES_ENABLED": "true",
+    "DEALS_HUB_ENABLED": "true",
+    "DEALS_PRODUCT_MAP": "{\"steam\":{\"1091500\":1877,\"292030\":1942,\"1174180\":25076,\"413150\":17000,\"105600\":1879,\"892970\":104967,\"548430\":27134,\"632360\":28512,\"294100\":9789,\"1172620\":11137,\"374320\":11133,\"632470\":141540}}"
   },
   "env": {
     // Spike evidence target: its own queues, the staging Hyperdrive, no route, no
@@ -93,7 +98,8 @@
       // message is acked as done and can never page.
       "vars": {
         "APP_URL": "https://two-web-jobs-preview.invalid"
-      }
+      },
+      "observability": { "enabled": true }
     },
     // Production jobs owner: consumes the production queues and owns both
     // production crons, mirroring the staging split (one consumer per queue,
@@ -154,7 +160,20 @@
       "vars": {
         "STEAM_LINKING_ENABLED": "false",
         "APP_URL": "https://togetherweown.com"
-      }
+      },
+      // Production jobs had no Workers Logs or Traces under privacy policy v11.
+      "observability": { "enabled": false }
     }
+  },
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1.0,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": { "enabled": true, "head_sampling_rate": 1.0, "persist": true }
   }
 }

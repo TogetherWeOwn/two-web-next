@@ -46,12 +46,14 @@ export async function compileKitFacade(adapterSource, { productionCutover = fals
     throw new Error("kit facade compiler: adapter must export default");
   }
 
-  // The cutover retains the Hono route surface and exports its jobs handlers.
+  // The cutover retains the Hono route surface and exports the jobs Worker's
+  // handlers. Production crons and queue consumers stay on the web Worker until
+  // docs/production-jobs-handoff.md runs, so it also runs the catalog jobs.
   // The other facade profile intercepts live socket and ingress requests.
   const entry = productionCutover
-    ? `import { handleQueue, handleScheduled } from ${sourcePath("jobs/worker.ts")};
+    ? `import jobs from ${sourcePath("jobs-worker.ts")};
 const worker = createKitWorkerFacade(adapter);
-export default Object.assign(worker, { queue: handleQueue, scheduled: handleScheduled });`
+export default Object.assign(worker, { queue: jobs.queue, scheduled: jobs.scheduled });`
     : `import { handleLiveRequest } from ${sourcePath("live/socket-route.ts")};
 export { LiveGuildHub } from ${sourcePath("live/guild-hub.ts")};
 export default createKitWorkerFacade(adapter, undefined, handleLiveRequest);`;

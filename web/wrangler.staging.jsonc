@@ -7,7 +7,17 @@
   "main": ".svelte-kit/cloudflare/_worker.js",
   "compatibility_date": "2026-09-29",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1.0,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": { "enabled": true, "head_sampling_rate": 1.0, "persist": true }
+  },
   "workers_dev": false,
   "preview_urls": false,
   "placement": { "region": "aws:us-east-1" },
@@ -44,6 +54,8 @@
     "KIT_ROUTE_STATIC": "false",
     "KIT_ROUTE_EVENTS": "false",
     "KIT_ROUTE_HOME": "false",
-    "KIT_ROUTE_JOIN": "false"
+    "KIT_ROUTE_JOIN": "false",
+    "IGDB_GAMES_ENABLED": "true",
+    "DEALS_HUB_ENABLED": "true"
   }
 }

@@ -78,7 +78,7 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/about.md", "Voice-first"],
     ["/faq.md", "How do I join?"],
     ["/rules.md", "1 September 2026"],
-    ["/privacy.md", "Version 11"],
+    ["/privacy.md", "\nVersion 11\n"],
     ["/join.md", invite],
   ];
   for (const [path, phrase] of text) {
@@ -100,6 +100,9 @@ export async function assertStaticTextParity(fetchWorker) {
     }
   }
   const apexText = await pair("/about.md", 200, { origin: apex });
+  const terms = await pair("/terms.md", 200, {}, false);
+  assert.ok(terms.body.startsWith("**Together We Own Terms of Use**"));
+  assert.equal(terms.headers["content-type"], markdown);
   assert.ok(apexText.body.includes(`${apex}/about`));
   assert.equal(apexText.headers["x-robots-tag"], null);
   const stale = await pair("/about.md?fixture=kept", 200, {
@@ -113,17 +116,48 @@ export async function assertStaticTextParity(fetchWorker) {
   assert.ok(join.body.includes(FALLBACK_INVITE));
   assert.ok(!join.body.includes(badInvite.DISCORD_INVITE_URL));
 
-  for (const [path, location, bindings] of [
+  const alerts = [];
+  const logError = console.error;
+  console.error = (line) => alerts.push(JSON.parse(line));
+  try {
+    for (const method of ["GET", "HEAD"]) {
+      const { body, headers } = await pair("/discord", 302, { method, bindings: badInvite });
+      assert.equal(headers.location, FALLBACK_INVITE);
+      assert.equal(headers["cache-control"], privateCache);
+      assert.equal(headers["content-type"], null);
+      assert.equal(body, "");
+    }
+  } finally {
+    console.error = logError;
+  }
+  assert.equal(alerts.length, 1, "both owners share the invite alert mute window");
+  const { build_sha, release, ...alert } = alerts[0];
+  assert.equal(build_sha, release);
+  assert.deepEqual(alert, {
+    level: "critical",
+    event: "error.alert",
+    fingerprint: "InviteConfigError@/discord",
+    exception: "InviteConfigError",
+    error_class: "InviteConfigError",
+    method: "GET",
+    route: "/discord",
+    request_id: requestId,
+  });
+
+  for (const [path, location] of [
     ["/community?utm_source=fixture", "/"],
     ["/discord?drop=1", invite],
-    ["/discord", FALLBACK_INVITE, badInvite],
     ["/login", "/auth/discord"],
     ["/login?next=%2Fevents%3Fview%3Dlist&drop=1", "/auth/discord?next=%2Fevents%3Fview%3Dlist"],
+    ["/login?n%65xt=%2Fevents&next=%2F%2Fexample.test", "/auth/discord?next=%2Fevents"],
+    ["/login?next&next=%2Fevents", "/auth/discord"],
     ["/login?next=%2F%2Fexample.test&next=%2Fevents", "/auth/discord"],
     ["/login?next=%2F%5Cexample.test", "/auth/discord"],
+    ["/login?next=/a+b", "/auth/discord"],
+    ["/login?next=/caf%C3%A9/%FF", "/auth/discord?next=%2Fcaf%C3%A9%2F%25FF"],
   ]) {
     for (const method of ["GET", "HEAD"]) {
-      const { body, headers } = await pair(path, 302, { method, bindings });
+      const { body, headers } = await pair(path, 302, { method });
       assert.equal(headers.location, location, path);
       assert.equal(headers["cache-control"], privateCache, path);
       assert.equal(headers["content-type"], null, path);

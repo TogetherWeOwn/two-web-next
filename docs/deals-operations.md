@@ -2,15 +2,18 @@
 
 The web and jobs Workers treat only `DEALS_HUB_ENABLED=true` and
 `IGDB_GAMES_ENABLED=true` as enabled. The deals flag controls the hub and price
-refresh. The IGDB flag controls game pages and catalog refresh. Leave both web
-flags off until the jobs Worker has refreshed the launch catalog.
+refresh. The IGDB flag controls game pages and catalog refresh. The flag order
+depends on which Worker owns the crons; see [Open the public hub](#open-the-public-hub).
 
 ## Prepare the catalog
 
 Apply the reviewed catalog and deals migrations through the normal release
-process. Approve the initial game IDs in `games` independently of the feed.
-Set `DEALS_PRODUCT_MAP` on the jobs Worker to a JSON object of verified merchant
-product identifiers and IGDB IDs. Use up to 12 products per store.
+process. Migration `1045` seeds the launch catalog: 27 allowlisted games and
+their IGDB queue rows. The runtime role cannot insert into `games`, so add or
+revoke games with a new migration. Set `DEALS_PRODUCT_MAP` on the Worker that
+owns the crons to a JSON string of verified merchant product identifiers and
+IGDB IDs. Use up to 12 products per store. Staging's jobs Worker carries the
+launch map in `wrangler.jobs.jsonc`.
 
 ```json
 {
@@ -60,18 +63,37 @@ enabling 2Game, confirm its affiliate parameters against its program contract.
 
 ## Open the public hub
 
-1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the jobs Worker.
-   Verify that the production credentials can obtain a token and query IGDB.
-2. With the web flags off, enable `IGDB_GAMES_ENABLED` and `DEALS_HUB_ENABLED`
-   on the jobs Worker. Verify that a scheduled refresh has populated the launch
-   catalog with IGDB data and current Steam offers. The job runs every ten minutes.
-3. Confirm the affiliate disclosure appears above the fold and the privacy
-   policy covering affiliate links is live. Enable `IGDB_GAMES_ENABLED` and
-   `DEALS_HUB_ENABLED` on the web Worker. Verify `/deals` and a known game page
-   return HTTP 200 with IGDB data and an unknown game slug returns HTTP 404.
+The catalog and price jobs run on the Worker that owns the crons. On staging
+that is the jobs Worker. Production crons still run on the web Worker until the
+[production jobs handoff](production-jobs-handoff.md), and the Kit production
+packet runs the jobs Worker's scheduled handlers. Set the flags and product map
+in Worker config, never only in the dashboard.
 
-Set both web flags to `false` to withdraw the public routes. Pause a single
-store through the moderator API. Keep CheapShark and ITAD links as provided.
+1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the cron owner.
+   Verify that the credentials can obtain a token and query IGDB.
+2. Apply every web migration to the target database. The Kit packet built with
+   `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
+   whatever the flags say, so production needs the full journal and a packet
+   built without that define.
+3. Where a separate jobs Worker owns the crons, as on staging, enable both
+   flags and the product map there first, and enable the web flags only after
+   a scheduled refresh has populated the launch catalog with IGDB data and
+   current Steam offers. Staging rehearses with both enabled in one deploy
+   because it is not member-facing. The job runs every ten minutes and fetches
+   20 games per run, so the 27 launch games take two runs. Where the web
+   Worker owns the crons, as in production today, one release enables both.
+   Game pages return 404 and `/deals` shows no offers until their refresh, so
+   verify 30 minutes after the release.
+4. Confirm the affiliate disclosure appears above the fold and the privacy
+   policy covering affiliate links is live. Verify `/deals` and a known game
+   page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,
+   and the sitemap lists `/deals` and each fetched game. Only the Kit sitemap
+   lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback
+   omits them.
+
+Release with both flags set to `false`, or roll back to the previous version,
+to withdraw the public routes. Pause a single store through the moderator API.
+Keep CheapShark and ITAD links as provided.
 
 Prices are US dollars and expire within 30 minutes of an observation or sooner
 if the merchant reports an earlier expiry. Historical lows are TWO's own

@@ -51,17 +51,19 @@ const adminForm =
   "title=Outage+fixture&timezone=UTC&starts_at=2030-01-01T12%3A00&ends_at=2030-01-01T13%3A00";
 
 const MATRIX: Case[] = [
-  ...["/", "/about", "/faq", "/rules", "/privacy", "/join"].map((route) => ({
+  ...["/", "/about", "/faq", "/rules", "/privacy", "/terms", "/join"].map((route) => ({
     method: "GET",
     route,
     status: 200,
   })),
   // A2 machine formats are database-free leaves too: same 200, own media type.
-  ...["/about.md", "/faq.md", "/rules.md", "/privacy.md", "/join.md", "/llms.txt"].map((route) => ({
-    method: "GET",
-    route,
-    status: 200,
-  })),
+  ...["/about.md", "/faq.md", "/rules.md", "/privacy.md", "/terms.md", "/join.md", "/llms.txt"].map(
+    (route) => ({
+      method: "GET",
+      route,
+      status: 200,
+    }),
+  ),
   { method: "GET", route: "/tools/crossplay-checker", status: 200, format: "html" },
   { method: "GET", route: "/tools/crossplay-checker.md", status: 200 },
   { method: "GET", route: "/tools/timezone-planner", status: 200, format: "html" },

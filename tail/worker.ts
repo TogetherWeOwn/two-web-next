@@ -447,6 +447,8 @@ export const ALERT_ROUTES = new Set([
   "/openapi.json",
   "/privacy",
   "/privacy.md",
+  "/terms",
+  "/terms.md",
   "/profile",
   "/.well-known/security.txt",
   "/robots.txt",
