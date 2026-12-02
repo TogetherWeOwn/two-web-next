@@ -953,7 +953,10 @@ describe("Kit catalog anonymous payloads", () => {
         locals: { session },
       });
       expect(data).toEqual({ ...expected, canonical, jsonLd: expect.any(String) });
-      const structured = JSON.parse((data as { jsonLd: string }).jsonLd);
+      const {
+        "@graph": [breadcrumb, structured],
+      } = JSON.parse((data as { jsonLd: string }).jsonLd);
+      expect(breadcrumb).toMatchObject({ "@type": "BreadcrumbList" });
       expect(structured).toMatchObject({
         "@type": load === "gameLoad" ? "VideoGame" : "CollectionPage",
         url: canonical,
@@ -966,7 +969,7 @@ describe("Kit catalog anonymous payloads", () => {
   it("GET /games/:slug adds verified store offers when the deals flag is on", async () => {
     const canonical = "https://next.example.test/games/example-game";
     const [game, deal] = catalogPayloads;
-    const execute = vi.fn().mockResolvedValueOnce([game.row]).mockResolvedValueOnce([deal.row]);
+    const execute = vi.fn().mockResolvedValueOnce([{ ...game.row, offers: [deal.row] }]);
     useEnv(
       baseEnv({
         IGDB_GAMES_ENABLED: "true",
@@ -979,11 +982,23 @@ describe("Kit catalog anonymous payloads", () => {
       params: { slug: "example-game" },
     })) as { jsonLd: string };
     expect(data).toMatchObject({ hasAffiliateLinks: true, deals: deal.expected.deals });
-    expect(JSON.parse(data.jsonLd)).toMatchObject({
+    expect(JSON.parse(data.jsonLd)["@graph"][1]).toMatchObject({
       offers: { "@type": "AggregateOffer", lowPrice: 19.99, offerCount: 1 },
     });
-    expect(execute).toHaveBeenCalledTimes(2);
+    expect(execute).toHaveBeenCalledTimes(1);
     assertNoMemberBytes(serializePayload(data), "/games/example-game");
+  });
+
+  it("GET /deals redirects a verified sponsored offer with noindex", async () => {
+    const offer = catalogPayloads[1];
+    const url = `https://next.example.test/deals?out=${offer.row.id}&source=hub`;
+    const setHeaders = vi.fn();
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute: async () => [offer.row] } }));
+    await expect(loads.dealsLoad({ ...guestArgs(url), setHeaders })).rejects.toMatchObject({
+      status: 302,
+      location: offer.expected.deals[0].href,
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, nofollow" });
   });
 
   it("GET /deals?view=games paginates the public projection and normalizes its canonical", async () => {

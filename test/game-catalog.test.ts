@@ -3,6 +3,7 @@ import { llmsTxt } from "../src/ai-friendly/md";
 import type { Db } from "../src/db";
 import { affiliateProductUrl } from "../src/games/affiliate";
 import { loadCatalogDeals } from "../src/games/catalog";
+import { sponsoredDealLocation } from "../src/games/sponsored-deal";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { buildSitemapUrls } from "../src/seo";
@@ -125,5 +126,40 @@ describe("catalog route and affiliate boundaries", () => {
         historicalLow: "USD\u00a09.99",
       }),
     ]);
+  });
+
+  it("counts user-activated sponsored redirects without logging merchant or request data", async () => {
+    const offer = catalogFixtures.catalogPayloads[1].row;
+    const execute = vi.fn().mockResolvedValue([offer]);
+    const telemetry = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const activeEnv = {
+        ...env,
+        DEALS_HUB_ENABLED: "true",
+        ADMIN_DB: { execute } as unknown as Db,
+      };
+      const headers = {
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-User": "?1",
+        Cookie: "session=private",
+      };
+      const url = `${appUrl}/deals?out=${offer.id}&source=hub&url=https://example.com/`;
+      const clicked = await sponsoredDealLocation(new Request(url, { headers }), activeEnv);
+      expect(clicked).toBe(catalogFixtures.catalogPayloads[1].expected.deals[0].href);
+      await sponsoredDealLocation(new Request(url, { method: "HEAD", headers }), activeEnv);
+      await sponsoredDealLocation(new Request(url), activeEnv);
+      expect(telemetry).toHaveBeenCalledExactlyOnceWith({
+        event: "catalog_affiliate_click",
+        slug: offer.slug,
+        store: "humble-bundle",
+        source: "hub",
+      });
+
+      execute.mockResolvedValueOnce([]);
+      expect(await sponsoredDealLocation(new Request(url, { headers }), activeEnv)).toBeNull();
+      expect(telemetry).toHaveBeenCalledTimes(1);
+    } finally {
+      telemetry.mockRestore();
+    }
   });
 });

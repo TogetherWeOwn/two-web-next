@@ -81,6 +81,13 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
     expect(withQuery("?q=night")).toBe("strict-origin-when-cross-origin");
   });
 
+  it("omits referrers from the deals page and sponsored redirects", () => {
+    for (const search of ["", "?out=offer&source=hub"]) {
+      const headers = securityHeadersFor({ path: "/deals", method: "GET", search });
+      expect(new Map(headers).get("Referrer-Policy")).toBe("no-referrer");
+    }
+  });
+
   it("frames the Discord widget only on GET/HEAD /join", () => {
     const frameSrc = (path: string, method: string) =>
       /frame-src ([^;]+)/.exec(
