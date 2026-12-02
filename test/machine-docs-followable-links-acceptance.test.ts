@@ -245,7 +245,7 @@ describe("machine-doc posture pins (unchanged)", () => {
     ])
       expect(join).toContain(phrase);
     const about = await (await req("/about", env)).text();
-    for (const phrase of ["Voice-first", "18+ · Mostly evenings"]) expect(about).toContain(phrase);
+    for (const phrase of ["Voice-first", "Est. 1998"]) expect(about).toContain(phrase);
   });
 });
 

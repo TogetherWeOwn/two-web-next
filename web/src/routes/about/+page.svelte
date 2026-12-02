@@ -4,11 +4,9 @@ import Shell from "#lib/Shell.svelte";
 import { canonicalUrl, PAGE_DESCRIPTIONS } from "../../../../src/seo";
 import type { PageProps } from "./$types";
 
-// Markup contract of About (src/screens/about.tsx): the same strap, lead,
-// fact cards, test ids, copy, join targets and nav treatment, so the existing
-// E2E applies unchanged. The copy is the shared src/about-content.ts source
-// passed in as data — never a pasted sentence — so the two renderers cannot
-// drift. The header join action matches the Hono leaf's joinAction chrome
+// About keeps the leaf structure, test IDs, join links and navigation.
+// Its copy comes from src/about-content.ts and matches the Markdown alternate.
+// The header join action matches the Hono leaf's joinAction chrome
 // byte for byte (Welcome-guest caption plus Join with Discord for every
 // visitor, no session read); it is supplied through the static shell's
 // accountChrome slot, never by reading session state.

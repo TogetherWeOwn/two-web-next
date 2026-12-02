@@ -972,7 +972,7 @@ function assertAboutContract(label, html, get, expected) {
   return assertLeafContract(label, html, get, expected, {
     headingId: "about-heading",
     heading: "About Together We Own",
-    strap: "18+ · Mostly evenings",
+    strap: expected.marker === "kit" ? "18+ · Mostly evenings" : "Est. 1998",
     testids: ["about-facts"],
     joinTestid: "about-join",
     extras: [],

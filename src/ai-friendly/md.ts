@@ -4,7 +4,7 @@
 // the copy the HTML screens render, so it cannot drift; the
 // routes in ./routes.ts only add headers and reads. Public fields only —
 // never attendee identities, RSVP records, waitlist state, or raw Discord ids.
-import { ABOUT_FACTS, ABOUT_LEAD, ABOUT_STRAP } from "../about-content";
+import { aboutPageData } from "../about-content";
 import {
   CROSSPLAY_GAMES,
   CROSSPLAY_JOIN,
@@ -170,16 +170,17 @@ export function mdCrossplay(): string {
 }
 
 export function mdAbout(appUrl: string): string {
+  const { strap, lead, facts } = aboutPageData(appUrl);
   return [
     "# About Together We Own",
     "",
     sourceLine(appUrl, "/about"),
     "",
-    ABOUT_STRAP,
+    strap,
     "",
-    ABOUT_LEAD,
+    lead,
     "",
-    ...ABOUT_FACTS.flatMap(([term, definition]) => [`## ${term}`, "", definition, ""]),
+    ...facts.flatMap(([term, definition]) => [`## ${term}`, "", definition, ""]),
     leafFooter(appUrl),
     "",
   ].join("\n");

@@ -227,7 +227,7 @@ describe("static leaves (DB-free floor)", () => {
     expect(html).toContain('data-testid="about-facts"');
     expect(html).toContain('data-testid="about-join"');
     expect(html).toContain("Voice-first");
-    expect(html).toContain("18+ · Mostly evenings");
+    expect(html).toContain("Est. 1998");
   });
 
   it("the home shell footers the leaf links, and the leaves are in the sitemap", async () => {
