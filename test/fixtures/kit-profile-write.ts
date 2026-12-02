@@ -65,7 +65,7 @@ export async function fixture(
   const save = vi.spyOn(store, "save");
   const throttle = vi.fn<(bucket: string) => Promise<Verdict>>(async () => ({ limited: false }));
   const write = (
-    body: string | URLSearchParams | ReadableStream<Uint8Array>,
+    body: string | URLSearchParams | FormData | ReadableStream<Uint8Array>,
     method = "PATCH",
     headers: Record<string, string> = {},
     path = PATH,
@@ -76,10 +76,14 @@ export async function fixture(
         headers: {
           cookie,
           accept: "application/json",
-          "content-type":
-            body instanceof URLSearchParams
-              ? "application/x-www-form-urlencoded"
-              : "application/json",
+          ...(body instanceof FormData
+            ? {}
+            : {
+                "content-type":
+                  body instanceof URLSearchParams
+                    ? "application/x-www-form-urlencoded"
+                    : "application/json",
+              }),
           ...headers,
         },
         body,
@@ -93,7 +97,7 @@ export async function fixture(
         stats: async () => null,
       },
     );
-  return { id, write, store, find, save, throttle, sessionGet, rotate };
+  return { id, env, write, store, find, save, throttle, sessionGet, rotate };
 }
 
 export function response(result: Awaited<ReturnType<typeof writeKitProfile>>): Response {
