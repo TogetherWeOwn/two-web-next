@@ -61,6 +61,8 @@ const notFoundPage = (ray, frameDocument = LIVE_FRAME_DOCUMENT) =>
   "'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body></html>";
 const PUB_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const GONE_KEY = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
+const RAY_REFERENCE = "0123456789abcdef-IAD";
+const ULID_REFERENCE = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
 const pub = {
   event_key: PUB_KEY,
@@ -474,6 +476,32 @@ test("rejects a show missing contract keys or leaking the autoincrement id", asy
     assert.equal(result.ok, false, JSON.stringify(data));
     assert.match(result.output, /FAIL JSON show: expected 200 show .* with the contract keys/);
     assert.ok(!result.output.includes("never-log-this"), result.output);
+  }
+});
+
+test("cancelled JSON accepts only the exact envelope with an optional correlated request ID", async (t) => {
+  for (const [label, header, extra, ok] of [
+    ["legacy envelope", undefined, {}, true],
+    ["correlated reference", RAY_REFERENCE, { request_id: RAY_REFERENCE }, true],
+    ["missing header", undefined, { request_id: RAY_REFERENCE }, false],
+    ["invalid reference", "invalid-reference", { request_id: "invalid-reference" }, false],
+    ["mismatched reference", ULID_REFERENCE, { request_id: RAY_REFERENCE }, false],
+    ["extra field", RAY_REFERENCE, { request_id: RAY_REFERENCE, id: 7 }, false],
+  ]) {
+    await t.test(label, async (t) => {
+      const { url } = await stub(t, (id, result) => {
+        if (id !== "show" && id !== "gone-show") return;
+        result.status = 410;
+        if (header) result.headers["x-request-id"] = header;
+        const key = id === "show" ? PUB_KEY : GONE_KEY;
+        result.body = JSON.stringify({ ...goneBody, event_key: key, ...extra });
+      });
+      const result = await run(url);
+      assert.equal(result.ok, ok, result.output);
+      for (const check of ["JSON show", "cancelled show"]) {
+        assert.ok(result.output.includes(`${ok ? "PASS" : "FAIL"} ${check}`), result.output);
+      }
+    });
   }
 });
 
@@ -1329,6 +1357,40 @@ test("the smoke still fails when only one 404 body carries the suggestions block
   const result = await run(url);
   assert.equal(result.ok, false, result.output);
   assert.match(result.output, /FAIL QA bad-token 404 matches missing route/);
+});
+
+test("404 parity masks only one support reference matching its own validated header", async (t) => {
+  const supportCode = (id) => `<code data-testid="error-support-reference">${id}</code>`;
+  for (const [label, header, body, ok] of [
+    ["different correlated references", RAY_REFERENCE, supportCode(RAY_REFERENCE), true],
+    ["missing header", undefined, supportCode(RAY_REFERENCE), false],
+    ["mismatched header", RAY_REFERENCE, supportCode(ULID_REFERENCE), false],
+    ["invalid header", "invalid-reference", supportCode("invalid-reference"), false],
+    ["missing code", RAY_REFERENCE, "", false],
+    ["duplicate code", RAY_REFERENCE, supportCode(RAY_REFERENCE).repeat(2), false],
+    [
+      "same ID outside the code",
+      RAY_REFERENCE,
+      `${supportCode(RAY_REFERENCE)}${RAY_REFERENCE}`,
+      false,
+    ],
+  ]) {
+    await t.test(label, async (t) => {
+      const { url } = await stub(t, (id, result) => {
+        if (id !== "qa-404" && id !== "missing-404") return;
+        const requestId = id === "qa-404" ? header : ULID_REFERENCE;
+        if (requestId) result.headers["x-request-id"] = requestId;
+        const code = id === "qa-404" ? body : supportCode(ULID_REFERENCE);
+        result.body = result.body.replace("</body>", `<p>Reference: ${code}</p></body>`);
+      });
+      const result = await run(url);
+      assert.equal(result.ok, ok, result.output);
+      assert.ok(
+        result.output.includes(`${ok ? "PASS" : "FAIL"} QA bad-token 404 matches missing route`),
+      );
+      assert.ok(!result.output.includes(RAY_REFERENCE) && !result.output.includes(ULID_REFERENCE));
+    });
+  }
 });
 
 function scratchDir(t) {
