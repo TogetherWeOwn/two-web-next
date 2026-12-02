@@ -3,7 +3,7 @@ import { databaseOptions, databaseUrl } from "../db/connection";
 import type { JobsEnv } from "../env";
 import { RECONCILE_CRON } from "../jobs/constants";
 import { createIgdbClient } from "./igdb";
-import { drainIgdbQueue } from "./igdb-queue";
+import { drainIgdbQueue, enqueueMissingGameDetails } from "./igdb-queue";
 
 let igdbClient:
   | {
@@ -23,6 +23,7 @@ async function syncGameCatalog(env: JobsEnv) {
   if (!url) throw new Error("IGDB sync is missing DB configuration");
   const sql = postgres(url, databaseOptions);
   try {
+    await enqueueMissingGameDetails(sql);
     await drainIgdbQueue(sql, igdbClient.fetchBatch);
   } finally {
     await sql.end({ timeout: 1 });

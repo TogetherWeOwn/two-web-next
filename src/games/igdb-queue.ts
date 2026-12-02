@@ -5,6 +5,19 @@ import { IGDB_BATCH_SIZE, type IgdbBatch } from "./igdb";
 const MIN_REQUEST_INTERVAL_MS = 250; // Four starts per second across workers.
 const RESERVATION_SECONDS = 30; // Covers both bounded HTTP calls plus settlement.
 
+export async function enqueueMissingGameDetails(sql: postgres.Sql) {
+  await sql.begin(async (tx) => {
+    await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
+    await tx`INSERT INTO igdb_sync_queue (igdb_id)
+      SELECT g.igdb_id FROM games g
+      WHERE g.allowlisted AND g.details IS NULL AND NOT EXISTS (
+        SELECT 1 FROM igdb_sync_queue q WHERE q.igdb_id = g.igdb_id
+      )
+      ORDER BY g.igdb_id LIMIT ${IGDB_BATCH_SIZE}
+      ON CONFLICT DO NOTHING`;
+  });
+}
+
 function retryDelayMs(attempt: number, retryAfter: string | null, now: number, jitter: number) {
   const base = 60_000 * 2 ** Math.min(attempt, 8);
   const providerDelay =
