@@ -1,10 +1,43 @@
 import { z } from "zod";
 
-export const IGDB_BATCH_SIZE = 500;
 const FETCH_TIMEOUT_MS = 5_000;
-// Decoded body caps: a token is tiny; a full 500-game batch stays well under 4 MiB.
+// The largest record the schema below accepts, with every character escaped as
+// \uXXXX (6 bytes): name 500, summary 25,000, two lists of 100 names of 200.
+const MAX_RECORD_BYTES = 6 * (500 + 25_000 + 2 * 100 * 200) + 8 * 1024;
+const MAX_CATALOG_BYTES = 8 * 1024 * 1024;
+// Size batches so any schema-valid response fits the cap and the queue always
+// makes progress. One batch runs per ten-minute cron.
+export const IGDB_BATCH_SIZE = Math.floor((MAX_CATALOG_BYTES - 64 * 1024) / MAX_RECORD_BYTES);
 const MAX_TOKEN_BYTES = 16 * 1024;
-const MAX_CATALOG_BYTES = 4 * 1024 * 1024;
+// A valid catalog response nests at most six levels: tuple, query, result,
+// game, list and name. Each game adds at most 204 containers.
+const MAX_JSON_DEPTH = 8;
+const MAX_JSON_CONTAINERS = 8 + IGDB_BATCH_SIZE * 204;
+
+// An unread error body would otherwise stay open until the fetch deadline.
+function discard(response: Response) {
+  void response.body?.cancel().catch(() => {});
+}
+
+// Bound nesting and container count before JSON.parse allocates the tree.
+function boundedJsonShape(text: string) {
+  let depth = 0;
+  let containers = 0;
+  let inString = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text.charCodeAt(index);
+    if (inString) {
+      if (char === 0x5c) index += 1;
+      else if (char === 0x22) inString = false;
+    } else if (char === 0x22) inString = true;
+    else if (char === 0x5b || char === 0x7b) {
+      depth += 1;
+      containers += 1;
+      if (depth > MAX_JSON_DEPTH || containers > MAX_JSON_CONTAINERS) return false;
+    } else if (char === 0x5d || char === 0x7d) depth -= 1;
+  }
+  return true;
+}
 const gameId = z.number().int().min(1).max(2_147_483_647);
 const pgText = z
   .string()
@@ -64,6 +97,7 @@ export function createIgdbClient(
   async function json(response: Response, maxBytes: number): Promise<unknown> {
     if (!response.body) throw new Error("IGDB returned invalid JSON");
     const reader = response.body.getReader();
+    let complete = false;
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
     let text = "";
     let size = 0;
@@ -71,14 +105,12 @@ export function createIgdbClient(
       for (;;) {
         const chunk = await reader.read();
         if (chunk.done) {
+          complete = true;
           text += decoder.decode();
           break;
         }
         size += chunk.value.byteLength;
-        if (size > maxBytes) {
-          void reader.cancel().catch(() => {});
-          throw new Error("IGDB response exceeded the size limit");
-        }
+        if (size > maxBytes) throw new Error("IGDB response exceeded the size limit");
         text += decoder.decode(chunk.value, { stream: true });
       }
     } catch (error) {
@@ -86,8 +118,11 @@ export function createIgdbClient(
         throw error;
       throw new Error("IGDB returned invalid JSON");
     } finally {
+      // Stop the transfer on every early exit, including invalid UTF-8.
+      if (!complete) void reader.cancel().catch(() => {});
       reader.releaseLock();
     }
+    if (!boundedJsonShape(text)) throw new Error("IGDB returned invalid JSON");
     try {
       return JSON.parse(text) as unknown;
     } catch {
@@ -112,6 +147,7 @@ export function createIgdbClient(
           grant_type: "client_credentials",
         }),
       );
+      if (!response.ok) discard(response);
       if (response.status === 429) return { retryAfter: response.headers.get("retry-after") };
       if (!response.ok) throw new Error(`Twitch token request failed (${response.status})`);
       const parsed = appToken.safeParse(await json(response, MAX_TOKEN_BYTES));
@@ -127,6 +163,7 @@ export function createIgdbClient(
       `query games "catalog" { fields name,summary,cover.image_id,platforms.name,genres.name,first_release_date; where id = (${ids.join(",")}); limit ${ids.length}; };`,
       { "Client-ID": clientId, Authorization: `Bearer ${token.value}`, Accept: "application/json" },
     );
+    if (!response.ok) discard(response);
     if (response.status === 429) return { retryAfter: response.headers.get("retry-after") };
     if (response.status === 401) token = undefined;
     if (!response.ok) throw new Error(`IGDB multiquery failed (${response.status})`);

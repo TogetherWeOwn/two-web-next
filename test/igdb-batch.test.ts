@@ -3,7 +3,7 @@ import { createIgdbClient, IGDB_BATCH_SIZE } from "../src/games/igdb";
 import { cachedGame, upstreamResponse } from "./fixtures/igdb";
 
 describe("IGDB multiquery", () => {
-  it("posts up to 500 IDs, retains healthy metadata and honors both endpoints’ 429s", async () => {
+  it("posts a full batch of IDs, retains healthy metadata and honors both endpoints’ 429s", async () => {
     const limited = () => new Response(null, { status: 429, headers: { "Retry-After": "80" } });
     const fetcher = vi
       .fn<typeof fetch>()
@@ -21,7 +21,7 @@ describe("IGDB multiquery", () => {
     expect(fetcher.mock.calls[2]).toEqual([
       "https://api.igdb.com/v4/multiquery",
       expect.objectContaining({
-        body: expect.stringContaining(`where id = (${ids.join(",")}); limit 500;`),
+        body: expect.stringContaining(`where id = (${ids.join(",")}); limit ${IGDB_BATCH_SIZE};`),
         redirect: "manual",
       }),
     ]);
@@ -57,18 +57,45 @@ describe("IGDB multiquery", () => {
     await expect(games([1])).rejects.toThrow("Invalid IGDB multiquery response");
   });
 
-  it("stops reading oversized token and catalog bodies", async () => {
-    const padded = (bytes: number, value: object) =>
-      new Response(`${" ".repeat(bytes)}${JSON.stringify(value)}`, {
-        headers: { "content-type": "application/json" },
+  it("stops and cancels oversized, deeply nested and failed bodies", async () => {
+    const cancelled: string[] = [];
+    // Bodies that never end unless cancelled, so a missing cancel is visible.
+    const streamed = (label: string, text: string | Uint8Array, status = 200) => {
+      const bytes = typeof text === "string" ? new TextEncoder().encode(text) : text;
+      const padding = new TextEncoder().encode(" ".repeat(64 * 1024));
+      let sent = false;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          controller.enqueue(sent ? padding : bytes);
+          sent = true;
+        },
+        cancel() {
+          cancelled.push(label);
+        },
       });
+      return new Response(body, { status, headers: { "content-type": "application/json" } });
+    };
+    const token = () => Response.json({ access_token: "fixture", expires_in: 1_000 });
     const fetcher = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(padded(16 * 1024, { access_token: "fixture", expires_in: 1_000 }))
-      .mockResolvedValueOnce(Response.json({ access_token: "fixture", expires_in: 1_000 }))
-      .mockResolvedValueOnce(padded(4 * 1024 * 1024, upstreamResponse));
+      .mockResolvedValueOnce(streamed("token", "{"))
+      .mockResolvedValueOnce(token())
+      .mockResolvedValueOnce(streamed("catalog", "["))
+      .mockResolvedValueOnce(
+        new Response(`${"[".repeat(9)}${"]".repeat(9)}`, {
+          headers: { "content-type": "application/json" },
+        }),
+      )
+      .mockResolvedValueOnce(streamed("utf8", new Uint8Array([0x5b, 0xff])))
+      .mockResolvedValueOnce(streamed("limited", "{}", 429))
+      .mockResolvedValueOnce(streamed("failed", "{}", 503));
     const games = createIgdbClient("client", "fixture", fetcher);
     await expect(games([1])).rejects.toThrow("IGDB response exceeded the size limit");
     await expect(games([1])).rejects.toThrow("IGDB response exceeded the size limit");
+    await expect(games([1])).rejects.toThrow("IGDB returned invalid JSON");
+    await expect(games([1])).rejects.toThrow("IGDB returned invalid JSON");
+    await expect(games([1])).resolves.toEqual({ retryAfter: null });
+    await expect(games([1])).rejects.toThrow("IGDB multiquery failed (503)");
+    expect(cancelled).toEqual(["token", "catalog", "utf8", "limited", "failed"]);
   });
 });
