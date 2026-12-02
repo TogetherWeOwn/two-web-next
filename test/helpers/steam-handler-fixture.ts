@@ -19,6 +19,7 @@ export function setup() {
     complete: vi.fn(async () => true),
     unlink: vi.fn(async () => {}),
     setConsent: vi.fn(async () => true),
+    setCommunitySnapshotsOptOut: vi.fn(async () => {}),
     claimSync: vi.fn<ReturnType<typeof steamStore>["claimSync"]>(async () => ({
       kind: "claimed",
       steamId,

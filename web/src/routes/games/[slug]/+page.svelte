@@ -249,7 +249,7 @@ const playtimes = $derived([
                 {/if}
               {/each}
             </dl>
-            <p class="muted">{numberFormat.format(details.timeToBeat.count)} IGDB {details.timeToBeat.count === 1 ? "submission" : "submissions"}</p>
+            <p class="muted">{decimal.format(details.timeToBeat.count)} IGDB {details.timeToBeat.count === 1 ? "submission" : "submissions"}</p>
           {/if}
         </section>
       {/if}
