@@ -1,7 +1,6 @@
 // Runtime for the installed Kit Worker response facade.
 // Design credit: Rick7C2, draft #2092 at eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3
 // (web/scripts/install-worker-facade.mjs and src/kit-worker-response.ts).
-import { setObservedStatus } from "./http/request-observation";
 import { protectKitWorkerResponse } from "./kit-worker-response";
 
 export const KIT_WORKER_FACADE = Symbol.for("two-web-next.kit-worker-facade");
@@ -22,7 +21,6 @@ export function preserveHonoDataResponse(request: Request, original: Response): 
   // Kit can replace hook-returned redirects on data requests. Carry the raw
   // Hono response out of band so Kit neither serializes it nor reads its body.
   const placeholder = new Response(null, { status: 204 });
-  setObservedStatus(placeholder, original.status);
   slot.result = { original, placeholder };
   return placeholder;
 }

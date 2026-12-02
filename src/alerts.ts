@@ -95,7 +95,7 @@ export function alertRequestError(
   if (!shouldReport(err)) return false;
   const errorClass = exceptionClass(err);
   const emit = (result?: HttpResult, label = errorClass) => {
-    const fingerprint = `${label}@${req.route}`;
+    const fingerprint = `${label}@${result?.route ?? req.route}`;
     if (!(opts.limiter ?? limiter).allow(fingerprint)) return false;
     (opts.sink ?? consoleSink)(
       JSON.stringify({

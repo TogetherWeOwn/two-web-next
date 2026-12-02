@@ -19,13 +19,6 @@ export type ReleaseFields = {
 
 export type VersionMetadata = { id?: unknown; tag?: unknown } | null | undefined;
 
-export function workerVersionId(meta: VersionMetadata): string | null {
-  const id = meta?.id;
-  return typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
-    ? id
-    : null;
-}
-
 const VERSION_TAG = /^([0-9a-f]{40})(?:-\d+-\d+)?$/;
 
 /** The deploy commit encoded in a Worker Version tag, or null for any other shape. */
@@ -37,8 +30,9 @@ export function buildShaFromTag(tag: unknown): string | null {
 /** Log fields for a `CF_VERSION_METADATA` binding value; both null when unbound or untagged. */
 export function releaseFields(meta: VersionMetadata): ReleaseFields {
   const sha = buildShaFromTag(meta?.tag);
-  const id = workerVersionId(meta);
-  return { build_sha: sha, release: sha, ...(id ? { worker_version_id: id } : {}) };
+  const id = meta?.id;
+  const valid = typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+  return { build_sha: sha, release: sha, ...(valid ? { worker_version_id: id } : {}) };
 }
 
 let current: ReleaseFields = { build_sha: null, release: null };

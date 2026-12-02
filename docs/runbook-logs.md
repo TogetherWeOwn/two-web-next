@@ -34,9 +34,8 @@ the registered route and the request ID sent in the response.
    Every structured record (`http.request`, `error.alert`, `queue.failing`)
    also carries `build_sha` and `release`: the deploy commit parsed from the
    Worker Version tag (`null` where no `version_metadata` binding exists, as
-   locally), and `error_class` (the exception class on error records, `null`
-   on `http.request`). Filter on `build_sha` to ask whether an error predates
-   or postdates a specific deploy.
+   locally). A valid Worker ID appears in `worker_version_id`. `http.request` uses an allowlisted `error_class`, `HTTP_<status>` for other HTTP errors, or `null` for ordinary success. A `stack`, when present, contains only bundle filenames and numeric positions.
+   Filter on `status >= 500` for HTTP server errors and `build_sha` to distinguish deploys.
 5. Search the same ID across `error.alert` and `queue.failing` records to connect
    an HTTP failure or a later queued failure with the request that produced it.
    Error alerts still mute duplicate exception-class/route fingerprints for

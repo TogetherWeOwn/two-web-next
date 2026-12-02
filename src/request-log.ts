@@ -120,10 +120,7 @@ export function writeHttpRequestLog(
   started: number,
   phases?: CalendarPhaseRecorder,
 ): void {
-  if (
-    setObservedRoute(request, route, phases && (() => ({ calendar_phase_ms: phases.snapshot() })))
-  )
-    return;
+  if (setObservedRoute(request, route, phases?.snapshot())) return;
   const colo = (request.cf as { colo?: unknown } | undefined)?.colo;
   console.log(
     JSON.stringify({

@@ -15,7 +15,7 @@ type Observation = {
   request: Request;
   route: string;
   error?: { errorClass: string; stack: string[] };
-  phases?: () => object;
+  phases?: object;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
@@ -45,11 +45,12 @@ export function requestReference(request: Request): string {
   return id;
 }
 
-export function setObservedStatus(placeholder: Response, status: number): void {
-  responseStatuses.set(placeholder, status);
+export function withObservedStatus(response: Response, status: number): Response {
+  responseStatuses.set(response, status);
+  return response;
 }
 
-export function setObservedRoute(request: Request, route: string, phases?: () => object): boolean {
+export function setObservedRoute(request: Request, route: string, phases?: object): boolean {
   const active = observations.getStore();
   if (active?.request !== request) return false;
   active.route = route;
@@ -71,11 +72,8 @@ function workerStack(error: unknown): string[] {
   }
 }
 
-const ERROR_CLASSES = new Set(
-  "Error TypeError RangeError SyntaxError URIError EvalError ReferenceError AggregateError AlertProbeError InviteConfigError MemberReadRefused PostgresError DrizzleQueryError".split(
-    " ",
-  ),
-);
+const ERROR_CLASSES =
+  /^(?:Error|TypeError|RangeError|SyntaxError|URIError|EvalError|ReferenceError|AggregateError|AlertProbeError|InviteConfigError|MemberReadRefused|PostgresError|DrizzleQueryError)$(?![\s\S])/;
 
 export function observeHttpError(
   error: unknown,
@@ -86,14 +84,12 @@ export function observeHttpError(
   const active = observations.getStore();
   const target = request ?? active?.request;
   const result = target && references.get(target)?.result;
-  const label = ERROR_CLASSES.has(errorClass) ? errorClass : "Error";
-  if (result) {
-    onCompletion?.(result, label);
-    return true;
-  }
-  if (!active || active.request !== target) return false;
-  active.error ??= { errorClass: label, stack: workerStack(error) };
-  if (onCompletion) active.onCompletion.push((completion) => onCompletion(completion, label));
+  const label = ERROR_CLASSES.test(errorClass) ? errorClass : "Error";
+  if (result) onCompletion?.(result, label);
+  else if (active && active.request === target) {
+    active.error ??= { errorClass: label, stack: workerStack(error) };
+    if (onCompletion) active.onCompletion.push((completion) => onCompletion(completion, label));
+  } else return false;
   return true;
 }
 
@@ -138,7 +134,7 @@ export async function observeHttpRequest(
           method: request.method,
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
-          ...active.phases?.(),
+          ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {

@@ -215,9 +215,9 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     typeof __TWO_LOCAL_CAPTURE__ !== "undefined" && __TWO_LOCAL_CAPTURE__ === true
       ? captureResponse(event.request, env, response)
       : response;
-  return honoOwned && event.isDataRequest
-    ? preserveHonoDataResponse(event.request, result)
-    : result;
+  if (!honoOwned || !event.isDataRequest) return result;
+  const carried = preserveHonoDataResponse(event.request, result);
+  return observation.withObservedStatus(carried, result.status);
 };
 
 const observeResponse: Handle = ({ event, resolve }) =>
