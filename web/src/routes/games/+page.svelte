@@ -26,8 +26,10 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
           <article class="game-card">
             {#if game.coverUrl}
               <img src={game.coverUrl} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
+            {:else}
+              <div class="cover" aria-hidden="true"></div>
             {/if}
-            <h2 class="wrap-anywhere"><a href={`/games/${game.slug}`}>{game.name}</a></h2>
+            <h2><a href={`/games/${game.slug}`}>{game.name}</a></h2>
             {#if game.releaseDate}
               <p class="meta">Released <time datetime={game.releaseDate}>{released.format(new Date(game.releaseDate))}</time></p>
             {/if}
@@ -87,7 +89,7 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
     padding: 0.75rem;
   }
 
-  img {
+  img, .cover {
     display: block;
     width: 100%;
     height: auto;
@@ -97,8 +99,14 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
     margin-block-end: 0.75rem;
   }
 
+  .cover {
+    border: 1px dashed var(--color-lobby-line);
+  }
+
   h2 {
     font-size: 1.05rem;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
     margin: 0 0 0.5rem;
   }
 
@@ -116,6 +124,12 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
     flex-wrap: wrap;
     gap: 0.375rem;
     margin-block: 0.5rem;
+  }
+
+  .badges :global(.tag) {
+    max-width: 100%;
+    white-space: normal;
+    line-height: 1.2;
   }
 
   @media (max-width: 35rem) {
