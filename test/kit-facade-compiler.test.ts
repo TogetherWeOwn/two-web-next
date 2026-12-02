@@ -92,4 +92,12 @@ describe("inactive Kit facade compiler", () => {
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(worker.scheduled()).toBe("adapter");
   });
+
+  it("gives the production cron owner the jobs Worker's catalog jobs", async () => {
+    const source = 'export default { fetch() { return new Response("ok"); } };';
+    const { output } = await compileKitFacade(source, { productionCutover: true });
+    expect(output).toContain("IGDB sync is missing Twitch configuration");
+    expect(output).toContain("Deals sync is missing DB configuration");
+    expect(output).toMatch(/queue: \w+\.queue, scheduled: \w+\.scheduled/);
+  });
 });

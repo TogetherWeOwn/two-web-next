@@ -258,7 +258,8 @@ Worker with `__TWO_WEB_1033_COMPAT__` defined at build time. Both require the
 canonical web prefix through `1033` and accept the additive `1034`–`1037`
 transition. The documented dormant suffix can remain absent, including the
 default-off catalog migrations `1040` and `1041`, Steam migrations `1042`–`1043`,
-and affiliate settings grants in migration `1044`.
+affiliate settings grants in migration `1044` and the launch catalog seed in
+migration `1045`.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
 absence never appears as an applied migration. Ordinary builds require the
