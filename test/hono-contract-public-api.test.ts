@@ -11,10 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dbFor } from "../src/admin/db";
 import { readCounts } from "../src/counts";
 import type { Env } from "../src/env";
+import { fetchEventRead } from "../src/events/read-request";
 import { getPublicApiEvent, listPublicApiEvents, type PublicApiEvent } from "../src/events/reads";
 import { publicReadGuard } from "../src/events/routes-shared";
 import { __resetApiPublicCacheForTests } from "../src/public-data/cache";
 import { getOpenApiDocument } from "../src/public-data/openapi";
+import { publicApiHandlers } from "../src/public-data/routes";
 import { fetchAppPath } from "./helpers/fetch-app";
 import { validatePublicSchema } from "./helpers/public-api-schema";
 
@@ -127,6 +129,35 @@ afterEach(() => {
   __resetApiPublicCacheForTests();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("keeps the Fetch filter, conditional HEAD and correlated error contracts", async () => {
+  const route = "/api/public/events";
+  const url = `${ORIGIN}${route}?g%61me=Odd%FF+Game&game=Other&page=1`;
+  const read = (req: Request) => fetchEventRead(req, env, route, KEY, publicApiHandlers.events);
+  const get = await read(new Request(url));
+  expect(get.status).toBe(200);
+  expect(listPublicApiEvents).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+    game: "Odd%FF Game",
+    limit: 20,
+    offset: 0,
+  });
+  const headers = { "if-none-match": get.headers.get("etag")! };
+  const head = await read(new Request(url, { method: "HEAD", headers }));
+  expect(head.status).toBe(304);
+  expect(await head.text()).toBe("");
+  expect(listPublicApiEvents).toHaveBeenCalledOnce();
+  const uncached = new Request(ORIGIN + route, { headers: { accept: "application/json" } });
+  vi.mocked(dbFor)
+    .mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(
+      Object.assign(new Error("synthetic private message"), { code: "ECONNREFUSED" }),
+    );
+  const missing = await read(uncached);
+  expect(await missing.json()).toMatchObject({ error: { code: "unavailable", request_id: KEY } });
+  const outage = await read(uncached);
+  expect(outage.status).toBe(503);
+  expect(await outage.json()).toMatchObject({ error: "db_unavailable", request_id: KEY });
 });
 
 describe("mounted public API: namespace boundary controls", () => {
