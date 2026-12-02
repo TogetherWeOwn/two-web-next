@@ -68,9 +68,9 @@ export function sessionStatementBudget(sqlOf: () => Sql) {
       return { token, tokenHash };
     };
     const event = async (token: string, path = "/admin") => {
-      const cookie = (await serializeSigned(SESSION_COOKIE, token, SECRET, { path: "/" })).split(
-        ";",
-      )[0]!;
+      const cookie = (
+        await serializeSigned(SESSION_COOKIE, token, SECRET, { path: "/", secure: true })
+      ).split(";")[0]!;
       const request = new Request(`https://next.example.test${path}`, { headers: { cookie } });
       return { request, url: new URL(request.url), route: { id: path }, locals: {} };
     };
