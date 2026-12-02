@@ -45,10 +45,8 @@ export async function withErrorReference(
   const headers = new Headers(response.headers);
   headers.set("x-request-id", id);
   // The reference is unique to this response and must never be replayed by a cache.
-  const cache = headers.get("cache-control");
-  if (!/(?:^|,)\s*no-store\s*(?:,|$)/i.test(cache ?? "")) {
+  if (!/(?:^|,)\s*no-store\s*(?:,|$)/i.test(headers.get("cache-control") ?? ""))
     headers.set("cache-control", "private, no-store");
-  }
   headers.delete("etag");
   headers.delete("last-modified");
   const type = headers.get("content-type")?.split(";")[0]?.toLowerCase();
@@ -65,19 +63,20 @@ export async function withErrorReference(
     }
   }
   const body = replacement ?? response.body;
-  const init = { headers, status: response.status, statusText: response.statusText };
-  if (
-    !body ||
-    request.method === "HEAD" ||
-    type !== "text/html" ||
-    typeof HTMLRewriter === "undefined"
-  ) {
-    return new Response(body, init);
-  }
-
-  headers.delete("content-length");
+  const rewriteHtml =
+    body &&
+    request.method !== "HEAD" &&
+    type === "text/html" &&
+    typeof HTMLRewriter !== "undefined";
+  if (rewriteHtml) headers.delete("content-length");
+  const output = new Response(body, {
+    headers,
+    status: response.status,
+    statusText: response.statusText,
+  });
+  if (!rewriteHtml) return output;
   let found = false;
-  const insert = (element: Element) => {
+  const insert = (element: Element) =>
     element.onEndTag((tag) => {
       if (found) return;
       found = true;
@@ -87,7 +86,6 @@ export async function withErrorReference(
         { html: true },
       );
     });
-  };
   return new HTMLRewriter()
     .on('[data-testid="error-support-reference"]', {
       element(element) {
@@ -97,5 +95,5 @@ export async function withErrorReference(
     })
     .on("main", { element: insert })
     .on("body", { element: insert })
-    .transform(new Response(body, init));
+    .transform(output);
 }

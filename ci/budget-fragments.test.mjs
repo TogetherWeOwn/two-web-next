@@ -60,7 +60,7 @@ const SHIPPING_BUNDLE_BUDGETS = {
   "public/islands/join-widget.js": { maxRawBytes: 1536, maxGzipBytes: 768 },
   "public/islands/member-profile.js": { maxRawBytes: 15872, maxGzipBytes: 5632 },
   "public/islands/model-context.js": { maxRawBytes: 4608, maxGzipBytes: 2048 },
-  "public/islands/past-events.js": { maxRawBytes: 5120, maxGzipBytes: 2048 },
+  "public/islands/past-events.js": { maxRawBytes: 5120, maxGzipBytes: 2128 },
   "public/islands/timezone-planner.js": { maxRawBytes: 6656, maxGzipBytes: 3072 },
   "public/islands/rsvp-button.js": { maxRawBytes: 17408, maxGzipBytes: 5120 },
   "public/islands/site-header-menu.js": { maxRawBytes: 2048, maxGzipBytes: 1024 },

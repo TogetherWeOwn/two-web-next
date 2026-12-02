@@ -3,7 +3,7 @@
   "budgets": {
     "public/islands/events-calendar.js": {
       "maxRawBytes": 10752,
-      "maxGzipBytes": 4144
+      "maxGzipBytes": 4096
     }
   }
 }

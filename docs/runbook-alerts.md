@@ -391,20 +391,17 @@ approve a production deploy, credential change or production test.
 
 ## Find a failed web request
 
-Copy the reference from the error document or feedback. JSON callers use
-`request_reference` when present, otherwise `request_id` or the `X-Request-ID` header. The session-status probe carries its reference in the header. Search the
-Worker's Workers Logs for the exact `request_id`. The `http.request` completion
-record contains the registered route, HTTP status, Worker version ID, build SHA,
-and duration. For caught exceptions it also includes the error class and any
-matching bundle locations from the stack. Alert muting does not remove the
-completion record. A queue failure may carry the same originating request ID.
+Copy the displayed error reference. For JSON use `request_reference` when present,
+otherwise `request_id` or `X-Request-ID`. The session-status probe uses the header.
+Search Workers Logs for the exact `request_id`. The `http.request` record includes
+the registered route, status, Worker version, build SHA and duration. Caught
+exceptions can also include the class and bundle stack locations.
 
-For staging qualification, send one authorized `POST /__probe/alert` with an
-HTML Accept header, confirm the rendered reference equals `X-Request-ID` and
-`CF-Ray`, and look up that exact reference in staging Workers Logs. Retain the
-matching `http.request` record with status 500, `AlertProbeError`, the Worker
-version, duration and a bundle stack location. Keep the QA credential, all
-other request headers and the full response body out of the evidence.
+For staging, send an authorized `POST /__probe/alert` with an HTML Accept header.
+Confirm the displayed reference equals `X-Request-ID` and `CF-Ray`. Retain the
+matching `http.request` record with status 500, `AlertProbeError`, Worker version,
+duration and a bundle stack location. Keep credentials, other headers and the
+response body out of the evidence.
 
 ## Probe parity: request error + self-failing queued job
 
