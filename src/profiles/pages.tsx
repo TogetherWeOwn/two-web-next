@@ -1,5 +1,6 @@
 import type { FC } from "hono/jsx";
 import { JoinResultBanner, Layout } from "../pages";
+import { SiteFooter } from "../page-shell";
 import type { JoinResult } from "../return-journey";
 import { canonicalUrl } from "../seo";
 import {
@@ -595,6 +596,7 @@ export const ProfilePage: FC<{
           </section>
         ) : null}
       </main>
+      <SiteFooter />
     </Layout>
   );
 };

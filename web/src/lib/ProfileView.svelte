@@ -1,4 +1,5 @@
 <script lang="ts">
+import SiteFooter from "#lib/SiteFooter.svelte";
 import type { Snippet } from "svelte";
 import {
   MEMBER_PROFILE_ISLAND,
@@ -527,6 +528,7 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
       {@render ownerSettings?.()}
     {/if}
   </main>
+  <SiteFooter theme="profile" />
 </div>
 
 <style>

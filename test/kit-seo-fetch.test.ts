@@ -193,6 +193,7 @@ it("serves only bounded published event URLs in the existing sitemap URL set", a
     "/faq",
     "/rules",
     "/privacy",
+    "/terms",
     "/tools/crossplay-checker",
     "/tools/timezone-planner",
   ];
