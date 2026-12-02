@@ -1,6 +1,5 @@
-import { Context } from "hono";
 import type { Env } from "./env";
-import { internalErrorHandler } from "./errors";
+import { unhandledEndpointError } from "./error-responses";
 import { safeRequestId } from "./http/request-log";
 import { KIT_SEO_PATHS } from "./kit-seo-routes";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
@@ -19,16 +18,16 @@ export async function fetchKitSeo(
   const { pathname } = new URL(request.url);
   if (pathname !== KIT_SEO_PATHS.robots && pathname !== KIT_SEO_PATHS.sitemap) return null;
 
-  const c = new Context<{ Bindings: Env }>(request, { env, path: pathname });
   const id = safeRequestId(requestId);
-  if (id !== undefined) c.set("requestId", id);
   let response: Response;
   try {
     response =
-      pathname === KIT_SEO_PATHS.robots ? robotsResponse(c) : await sitemapResponse(c, true);
+      pathname === KIT_SEO_PATHS.robots
+        ? robotsResponse(env)
+        : await sitemapResponse(request, env, id, true);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    response = await internalErrorHandler(error, c, pathname);
+    response = await unhandledEndpointError(error, request, pathname, env.DISCORD_INVITE_URL, id);
   }
   return request.method === "HEAD" ? new Response(null, response) : response;
 }
