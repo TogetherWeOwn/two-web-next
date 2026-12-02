@@ -106,7 +106,7 @@ describe.skipIf(!url)("session path database statements", () => {
     expect(sessionReadFacts(row!, "other")).toBeNull();
   });
 
-  it("reads predecessor grace in the same one statement, with no key and no recheck", async () => {
+  it("reads predecessor grace only after a live miss, with no key and no recheck", async () => {
     const { tokenHash } = await seed();
     const successor = await hashToken(newSessionToken());
     const row = (await store.get(tokenHash))!;
@@ -119,7 +119,7 @@ describe.skipIf(!url)("session path database statements", () => {
     ).toBe(true);
     statements = 0;
     const grace = await store.get(tokenHash);
-    expect(statements).toBe(1);
+    expect(statements).toBe(2);
     expect(grace).toMatchObject({ userId: "42", moderator: true });
     expect(sessionReadFacts(grace!, tokenHash)).toEqual({
       statusHash: null,
@@ -163,5 +163,21 @@ describe.skipIf(!url)("session path database statements", () => {
     expect(await kitAdminRenewalFor(env)(admin)).toContain(`${SESSION_COOKIE}=`);
     expect(statements).toBe(4);
     expect(acquisitions).toBe(1);
+  });
+
+  // Last: it drops the 1033 column from this disposable schema.
+  it("still reads a session on a schema without roles_checked_at, with no facts", async () => {
+    await sql.unsafe("alter table web_sessions drop column roles_checked_at");
+    await sql`insert into web_sessions (token_hash, user_id, username, member, moderator, expires_at)
+      values ('pre-1033', '42', 'Rick', true, true, now() + interval '1 hour')`;
+    const row = await store.get("pre-1033");
+    expect(row).toEqual({
+      userId: "42",
+      username: "Rick",
+      avatar: null,
+      member: true,
+      moderator: true,
+    });
+    expect(sessionReadFacts(row!, "pre-1033")).toBeNull();
   });
 });
