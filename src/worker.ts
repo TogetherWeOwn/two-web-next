@@ -6,7 +6,7 @@ import { handleQueue, handleScheduled } from "./jobs/worker";
 
 // Worker entry: HTTP goes to the Hono app; queue consumers and cron triggers are W13.
 export default {
-  async fetch(request, env, ctx?: ExecutionContext) {
+  async fetch(request: Request, env: JobsEnv, ctx?: ExecutionContext) {
     const response = await app.fetch(request, env, ctx);
     return withErrorReference(request, response, requestReference(request));
   },

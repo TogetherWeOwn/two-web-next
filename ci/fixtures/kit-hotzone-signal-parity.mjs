@@ -3,6 +3,7 @@ import postgres from "postgres";
 
 const signals = ["joins", "voice", "games"];
 const ip = "192.0.2.189";
+const fixtureRay = "0123456789abcdef-IAD";
 const bucket = `events-read:${ip}`;
 const unknownSignal = /Unknown hot zone signal/;
 const badSeason = /That season did not match/;
@@ -10,7 +11,7 @@ const badSeason = /That season did not match/;
 async function read(worker, path, method = "GET", headers = {}) {
   const response = await fetch(worker.origin + path, {
     method,
-    headers: { "cf-connecting-ip": ip, "x-forwarded-for": ip, ...headers },
+    headers: { "cf-connecting-ip": ip, "x-forwarded-for": ip, "cf-ray": fixtureRay, ...headers },
     redirect: "manual",
     signal: AbortSignal.timeout(10_000),
   });
@@ -69,7 +70,16 @@ export async function assertHotzoneSignalParity({ hono, off, on, databaseUrl }) 
       for (const [index, answer] of answers.entries()) {
         assertAnswer(answer, status, index === 2 ? marker : null);
         const requestId = answer.response.headers.get("x-request-id");
-        assert.ok(requestId, answer.label);
+        assert.equal(requestId, fixtureRay, answer.label);
+        if (
+          method !== "HEAD" &&
+          answer.response.headers.get("content-type")?.startsWith("text/html")
+        ) {
+          assert.ok(
+            answer.body.includes(`data-testid="error-support-reference">${requestId}</code>`),
+            answer.label,
+          );
+        }
         if (foreignOrigin) {
           assert.deepEqual(
             JSON.parse(answer.body),

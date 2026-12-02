@@ -719,7 +719,7 @@ async function verifyVoice({ send, pair, stream, unread, ip }) {
   assert.deepEqual(JSON.parse(moved), receipt);
   validReceipt = false;
   const unconfirmed = await attempt(move, 502, moveInput);
-  assert.deepEqual(JSON.parse(unconfirmed), { error: "bot_unavailable" });
+  assert.deepEqual(JSON.parse(unconfirmed), { error: "bot_unavailable", request_id: requestId });
   now += SESSION_ROLE_RECHECK_SECONDS * 1000;
   await attempt(session, 403, sessionInput);
   assert.deepEqual(

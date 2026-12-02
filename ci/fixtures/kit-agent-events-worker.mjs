@@ -163,7 +163,11 @@ async function verifyAgentEvents(inner, { APP_URL }, ctx) {
       });
       assert.deepEqual(
         await json(flag, 400, { db, ...authorized, body: brokenUpload }, "no-store, private"),
-        { error: "bad_request", message: "Check your request and try again." },
+        {
+          error: "bad_request",
+          message: "Check your request and try again.",
+          request_id: requestId,
+        },
       );
       assert.equal(db.hits.length, 0, "upload refusals run before admission");
       assert.equal(db.audits.length, 0, "upload refusals never enter the audit path");

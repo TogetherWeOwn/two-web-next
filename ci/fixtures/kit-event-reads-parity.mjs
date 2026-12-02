@@ -275,7 +275,10 @@ export async function assertEventReadsParity({
       cache: "private, no-store",
     });
     assert.equal(guest.etag, null);
-    assert.deepEqual(JSON.parse(guest.body), { error: "unauthenticated" });
+    assert.deepEqual(JSON.parse(guest.body), {
+      error: "unauthenticated",
+      request_id: guest.headers.get("x-request-id"),
+    });
     const [login] = await compare(collectionUrl, 302, {
       headers: { accept: "text/html" },
       cache: "private, no-store",
@@ -288,7 +291,10 @@ export async function assertEventReadsParity({
       headers: { ...member, "if-none-match": "*" },
       cache: "private, no-store",
     });
-    assert.deepEqual(JSON.parse(invalid.body), { error: "invalid_event_key" });
+    assert.deepEqual(JSON.parse(invalid.body), {
+      error: "invalid_event_key",
+      request_id: invalid.headers.get("x-request-id"),
+    });
     const [hidden] = await compare(`${collection}?event_key=${draft}`, 200, {
       headers: moderator,
       cache: privateCache,
