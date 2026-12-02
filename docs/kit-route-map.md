@@ -368,7 +368,7 @@ use the configured `APP_URL` and keep the one-hour public cache policy. Robots
 is database-free. The sitemap charges the shared public events-read budget
 once and lists the static URLs plus the bounded, renderable published events.
 
-With the game catalog enabled, Kit adds `/games` and the first 1,000 game
+With the game catalog and Kit SEO flags enabled, Kit adds `/games` and the first 1,000 game
 URLs to the flat sitemap. Its robots policy also advertises
 `/sitemap-games.xml`, which indexes numbered, root-level sitemaps of up to
 1,000 allowlisted games with fetched IGDB content each. The `/games`

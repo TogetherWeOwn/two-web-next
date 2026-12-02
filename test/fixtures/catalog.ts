@@ -7,9 +7,6 @@ export const catalogRefusals = [
   ["/%67ames/known", bothFlags, "GET"],
   [`/games/${"a".repeat(56)}`, bothFlags, "GET"],
   ["/deals/sale", bothFlags, "GET"],
-  ["/games", undefined, "GET"],
-  ["/sitemap-games-01.xml", bothFlags, "GET"],
-  ["/sitemap-games.xml", { deals: "true" }, "GET"],
   ["/games/known", undefined, "GET"],
   ["/deals", { deals: "TRUE" }, "GET"],
   ["/deals", bothFlags, "POST"],
@@ -20,8 +17,6 @@ export const catalogRefusals = [
 export const enabledCatalogDocuments = [
   ["/games/known-game", { games: "true" }],
   ["/deals", { deals: "true" }],
-  ["/games", { games: "true" }],
-  ["/sitemap-games-2.xml", { games: "true" }],
 ] as const;
 
 const product = "https://humblebundle.com/store/example-game";
@@ -75,6 +70,7 @@ export const catalogPayloads = [
       name: "Example Game",
       slug: "example-game",
       dealsEnabled: false,
+      gameDirectoryEnabled: false,
       deals: [],
       hasAffiliateLinks: false,
       summary: "A fixture game.",
@@ -105,6 +101,7 @@ export const catalogPayloads = [
     },
     expected: {
       gamesEnabled: false,
+      gameDirectoryEnabled: false,
       hasAffiliateLinks: true,
       deals: [
         {

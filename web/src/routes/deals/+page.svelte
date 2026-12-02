@@ -12,7 +12,7 @@ let { data }: PageProps = $props();
 <Shell title="Game deals" canonical={data.canonical} theme="schedule" mainClass="events-page"
   description="Compare game deals from verified stores, see the lowest price Together We Own has recorded, and check the current offer before you buy.">
   <h1>Game deals</h1>
-  {#if data.gamesEnabled}<p><a href="/games">Browse all games</a></p>{/if}
+  {#if data.gameDirectoryEnabled}<p><a href="/games">Browse all games</a></p>{/if}
   {#if data.deals.length}
     {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
     <ul class="deals-grid" role="list">

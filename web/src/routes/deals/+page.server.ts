@@ -15,6 +15,7 @@ export const load: PageServerLoad = async () => {
   return {
     deals,
     gamesEnabled,
+    gameDirectoryEnabled: gamesEnabled && env.KIT_ROUTE_SEO === "true",
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     jsonLd: dealsJsonLd(canonical, deals, gamesEnabled),

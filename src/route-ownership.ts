@@ -1,9 +1,4 @@
-import {
-  catalogNamespace,
-  catalogNotFound,
-  catalogSitemapFromPath,
-  gameSlugFromPath,
-} from "./games/routes";
+import { catalogNamespace, catalogNotFound, gameSlugFromPath } from "./games/routes";
 // Exact route ownership for the SvelteKit strangler.
 //
 // One method-aware, server-controlled decision per request, made in the Kit
@@ -1157,20 +1152,17 @@ async function dispatchOwnedRequest(
       typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__
         ? undefined
         : deps.catalog;
-    const sitemap = catalogSitemapFromPath(path);
     const enabled =
       path === "/deals"
         ? catalog?.deals === "true"
-        : catalog?.games === "true" && (path === "/games" || gameSlugFromPath(path) || sitemap);
+        : catalog?.games === "true" && gameSlugFromPath(path);
     const requestId = requestReference(event.request);
     if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
       return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);
     }
     event.locals = { ...(event.locals as object), requestId };
     const response = await finishKitResponse(await deps.resolve(event), event, deps, requestId);
-    if (!sitemap || response.status >= 400) {
-      response.headers.set("Cache-Control", "no-store");
-    }
+    response.headers.set("Cache-Control", "no-store");
     if (response.status >= 400) response.headers.set("X-Robots-Tag", "noindex, nofollow");
     return response;
   }

@@ -7,14 +7,19 @@ import type { PageServerLoad } from "./$types";
 
 export const csr = false;
 
-export const load: PageServerLoad = async ({ url }) => {
+export const load: PageServerLoad = async ({ url, setHeaders }) => {
+  setHeaders({ "Cache-Control": "no-store" });
   const requestedPages = url.searchParams.getAll("page");
   const page = catalogPageNumber(requestedPages[0] ?? "1");
   if (env.IGDB_GAMES_ENABLED !== "true" || page === undefined || requestedPages.length > 1) {
+    setHeaders({ "X-Robots-Tag": "noindex, nofollow" });
     error(404, "Game catalog page not found");
   }
   const games = await listCatalogGames(await catalogDb(env), page);
-  if (page > 1 && !games.length) error(404, "Game catalog page not found");
+  if (page > 1 && !games.length) {
+    setHeaders({ "X-Robots-Tag": "noindex, nofollow" });
+    error(404, "Game catalog page not found");
+  }
   return {
     games: games.slice(0, CATALOG_DIRECTORY_SIZE).map(({ slug, name }) => ({ slug, name })),
     page,

@@ -31,7 +31,9 @@ import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 import { fetchKitSeo } from "../src/kit-seo-fetch";
+import { KIT_SEO_ROUTES } from "../src/kit-seo-routes";
 import { JOIN_INTRO } from "../src/pages";
+import { dispatchHookRequest } from "../src/route-ownership";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
 import { isEventProjection, projectEventRow } from "./helpers/pg-proxy-event-projection";
@@ -203,7 +205,25 @@ describe("Kit sitemap catalog and read admission", () => {
       DEALS_HUB_ENABLED: "true",
       IGDB_GAMES_ENABLED: "true",
     };
-    const get = (path: string) => fetchKitSeo(new Request(`${APP_URL}${path}`), env);
+    const get = (path: string) => {
+      const request = new Request(`${APP_URL}${path}`);
+      const id = path === "/robots.txt" ? path : "/sitemap-[catalogSitemap].xml";
+      return dispatchHookRequest(
+        { request, url: new URL(request.url), route: { id }, locals: {} },
+        {
+          appUrl: APP_URL,
+          apiFamilies: [{ flag: "true", routes: KIT_SEO_ROUTES }],
+          resolve: async (event) => {
+            const response = await fetchKitSeo(event.request, env);
+            if (!response) throw new Error("Unmapped catalog sitemap");
+            return response;
+          },
+          honoFetch: () => {
+            throw new Error("Catalog sitemap must resolve in Kit");
+          },
+        },
+      );
+    };
     const robots = await get("/robots.txt");
     expect(await robots?.text()).toContain(`Sitemap: ${APP_URL}/sitemap-games.xml`);
     const index = await get("/sitemap-games.xml");

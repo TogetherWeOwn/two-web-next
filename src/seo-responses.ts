@@ -87,7 +87,7 @@ export async function sitemapResponse(
 ): Promise<Response> {
   const catalogEnabled = usesCatalog(kitCatalog);
   const gamesEnabled = catalogEnabled && env.IGDB_GAMES_ENABLED === "true";
-  const child = catalogEnabled ? catalogSitemapFromPath(new URL(request.url).pathname) : undefined;
+  const child = kitCatalog ? catalogSitemapFromPath(new URL(request.url).pathname) : undefined;
   if (child && !gamesEnabled) return catalogNotFound(request);
   const verdict = await checkPublicReadBudget(request, env);
   if (verdict.limited) {

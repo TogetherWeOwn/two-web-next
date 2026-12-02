@@ -1,10 +1,11 @@
-const catalogPrefix = /^\/(?:deals|games(?:[./]|$)|sitemap-games)/;
+const catalogPrefix = /^\/(?:deals|games[./])/;
 export function catalogNamespace(path: string): boolean {
   if (catalogPrefix.test(path)) return true;
   if (!path.includes("%")) return false;
   // Encoded aliases are rejected too. Canonical matches always use the literal path.
   try {
-    return catalogPrefix.test(decodeURIComponent(path));
+    const decoded = decodeURIComponent(path);
+    return decoded === "/games" || catalogPrefix.test(decoded);
   } catch {
     return false;
   }
