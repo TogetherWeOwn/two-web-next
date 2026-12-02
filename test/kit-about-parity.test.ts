@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error Standalone CI helper has no declaration file (single-line import: wrapping would detach this from TS7016).
 import { normalizeSection } from "../ci/kit-section-contract.mjs";
 // @ts-expect-error Standalone CI helper has no declaration file.
-import { parseRenderedPage, renderedElements } from "../ci/rendered-page.mjs";
+import { parseRenderedPage, renderedElements, renderedText } from "../ci/rendered-page.mjs";
 import { ABOUT_FACTS, ABOUT_LEAD, ABOUT_STRAP, aboutPageData } from "../src/about-content";
 import { transformContentLeafChunk } from "../src/kit-content-chunk";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
@@ -239,7 +239,13 @@ describe("Kit /about parity with Hono", () => {
     expect(html.match(/<link rel="canonical"/g)).toHaveLength(1);
     expect(html).toContain(`<link rel="canonical" href="${canonicalUrl(APP_URL, "/about")}"`);
     expect(html).toContain('<h1 id="about-heading">About Together We Own</h1>');
-    expect(html).toContain('<p class="strap">18+ · Mostly evenings</p>');
+    const paragraphs: DefaultTreeAdapterMap["element"][] = [
+      ...renderedElements(parseRenderedPage(html), { tag: "p" }),
+    ];
+    const straps = paragraphs.filter((p) =>
+      p.attrs.some(({ name, value }) => name === "class" && value === "strap"),
+    );
+    expect(straps.map(renderedText)).toEqual(["18+ · Mostly evenings"]);
     expect(html).not.toContain("1998");
     expect(html).toContain("An adult gaming community");
     for (const term of FACT_TERMS) expect(html).toContain(term);
