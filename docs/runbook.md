@@ -779,9 +779,10 @@ write. Keep automatic retries disabled for `provision`.
 Use `restore-provision` in the same workflow to give a separate PlanetScale-managed recovery
 login ADMIN on `two_web_app` and `two_web_migrate`. In the plan, `executor` names that
 provider-managed recipient. The existing provisioner must hold direct ADMIN-only authority on
-both roles. The two grants apply together with INHERIT and SET disabled. Confirm that the
-recipient has no outstanding delegated grants on those roles so its credential can be
-reset on a restored branch. Exercise that branch-only reset and fresh app and migrator
+both roles. The two grants apply together with INHERIT and SET disabled. Use a
+recipient with no members, no alternate ADMIN path, and no outstanding delegated
+grants on those roles. This keeps the inverse complete and lets PlanetScale reset the
+credential on a restored branch. Exercise that branch-only reset and fresh app and migrator
 logins with a provider backup before admitting a dependent schema change. Use
 `restore-revoke` with its separately approved plan to remove the two grants from the
 original grantor. Resolve dependents before revoking.

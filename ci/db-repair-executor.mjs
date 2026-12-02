@@ -74,10 +74,13 @@ async function restoreMembership(tx, recipient) {
       and exists (select from pg_auth_members
         where roleid = target.oid and member = issuer.oid
           and admin_option and not inherit_option and not set_option)
+      and not pg_has_role(holder.oid, issuer.oid, 'MEMBER')
       and not pg_has_role(holder.oid, target.oid, 'USAGE')
       and not pg_has_role(holder.oid, target.oid, 'SET')
+      and not exists (select from pg_auth_members where roleid = holder.oid)
       and not exists (select from pg_auth_members
         where roleid = target.oid and grantor = holder.oid) as authorized,
+      pg_has_role(holder.oid, target.oid, 'MEMBER WITH ADMIN OPTION') as effective_admin,
       coalesce((select jsonb_agg(jsonb_build_array(
         grantor = issuer.oid, admin_option, inherit_option, set_option))
         from pg_auth_members where roleid = target.oid and member = holder.oid), '[]') as edges
@@ -95,8 +98,9 @@ async function restoreMembership(tx, recipient) {
     "Restore authority does not match scope",
   );
   const present = rows[0].edges.length !== 0;
-  for (const { edges } of rows) {
+  for (const { edges, effective_admin } of rows) {
     assert.deepEqual(edges, present ? [[true, true, false, false]] : []);
+    assert.equal(effective_admin, present, "Unexpected effective restore ADMIN authority");
   }
   return present;
 }

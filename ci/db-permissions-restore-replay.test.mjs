@@ -304,12 +304,14 @@ test("restore authority provisions both ADMIN-only edges and revokes only those 
   });
   cluster = fixtureCluster(join(directory, "cluster"));
   const receiver = "pscale_api_123456789abc";
+  const otherAdmin = "fixture_other_restore_admin";
   const password = newPassword();
   await withClient(cluster.admin(), async (sql) => {
     await sql`create role ${sql(app)} login`;
     await sql`create role ${sql(migrator)} login`;
     await sql`create role ${sql(provisioner)} login createrole`;
     await sql`create role ${sql(receiver)} login createrole`;
+    await sql`create role ${sql(otherAdmin)}`;
     await setPassword(sql, provisioner, password);
     await sql`grant ${sql(app)}, ${sql(migrator)} to ${sql(provisioner)}
       with admin true, inherit false, set false`;
@@ -336,6 +338,11 @@ test("restore authority provisions both ADMIN-only edges and revokes only those 
       },
       () => cluster.connect(provisioner, password),
     );
+  };
+  const assertBothRefuse = async (before) => {
+    await assert.rejects(run("restore-provision"), { code: "ERR_ASSERTION" });
+    await assert.rejects(run("restore-revoke"), { code: "ERR_ASSERTION" });
+    assert.deepEqual(await snapshot(), before);
   };
   const original = await snapshot();
   await run("restore-provision");
@@ -373,10 +380,26 @@ test("restore authority provisions both ADMIN-only edges and revokes only those 
     (sql) => sql`grant ${sql(app)} to ${sql(receiver)}
     with admin true, inherit false, set false`,
   );
-  const foreign = await snapshot();
-  await assert.rejects(run("restore-provision"), { code: "ERR_ASSERTION" });
-  await assert.rejects(run("restore-revoke"), { code: "ERR_ASSERTION" });
-  assert.deepEqual(await snapshot(), foreign);
+  await assertBothRefuse(await snapshot());
+  await withClient(cluster.admin(), async (sql) => {
+    await sql`revoke ${sql(app)} from ${sql(receiver)}`;
+    await sql`grant ${sql(provisioner)} to ${sql(receiver)} with inherit false, set false`;
+  });
+  await assertBothRefuse(original);
+  await withClient(cluster.admin(), async (sql) => {
+    await sql`revoke ${sql(provisioner)} from ${sql(receiver)}`;
+    await sql`grant ${sql(app)}, ${sql(migrator)} to ${sql(otherAdmin)}
+      with admin true, inherit false, set false`;
+  });
+  await run("restore-provision");
+  await withClient(
+    cluster.admin(),
+    (sql) => sql`grant ${sql(otherAdmin)} to ${sql(receiver)}
+    with inherit false, set false`,
+  );
+  const alternate = await snapshot();
+  await assert.rejects(run("restore-revoke"), /Unexpected effective restore ADMIN authority/);
+  assert.deepEqual(await snapshot(), alternate);
 });
 
 async function assertExecutorLockRefused(restore, connect, operation) {
