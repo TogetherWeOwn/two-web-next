@@ -88,7 +88,7 @@ describe("deletion-exception inventory", () => {
 
   it("preserves the shorter retention periods for records collected before Version 12", () => {
     expect(deletionSection(POLICY_MARKDOWN)).toContain(
-      "Records collected before Version 12 took effect keep the shorter periods stated in the version in force when they were collected.",
+      "Separately, records collected before Version 12 took effect are still deleted on the shorter schedule stated in the version of this policy in force when they were collected.",
     );
   });
 

@@ -103,7 +103,7 @@ information:
   Join-to-Create room access and vote-kick
   audit logs, profile or member reports where enabled, moderator edit
   histories, authorship marks on moderator-created content, and member-data
-  access audit logs. We keep these records for 3 years after the event, then delete them.
+  access audit logs. We keep these moderation and safety records, including our own records of bans and ban reasons and moderator edit histories, for 3 years after the event or change, then delete them. Two items in this list keep their own periods: the member-data access log is kept for 2 years (see "Who can see it"), and an authorship mark lasts as long as its content row (see "Deletion"). The separate cached copy of Discord's audit log expires after 2 years, as described above.
 - **Purchases through Discord** — if you buy or subscribe to something we offer through Discord, Discord tells our bot what you bought and when (never your payment details). We keep these records for as long as tax and accounting rules require.
 
 ## How we use it
@@ -262,12 +262,11 @@ Ask anytime to be removed — DM a moderator or open a private support ticket �
 and we delete your rows: your member record, profile, RSVPs, sign-in sessions
 and join attempts, along with any linked Steam or external account data and
 website preferences. Signing in again later starts a fresh record.
-Records collected before Version 12 took effect keep the shorter periods stated in the version in force when they were collected.
+Separately, records collected before Version 12 took effect are still deleted on the shorter schedule stated in the version of this policy in force when they were collected.
 
 Two evidence records are exceptions, because they are kept tamper-proof as
 evidence and are not edited on request. The access log (who looked at whose
-records, described above) is not rewritten for one person; it deletes itself after 2 years. The moderator edit history keeps the name of the moderator who
-made each change.
+records, described above) is not rewritten for one person; it deletes itself after 2 years. The moderator edit history keeps the name of the moderator who made each change until it is deleted 3 years after that change.
 
 Two further traces also stay, and neither is erased with your rows. Moderator
 content you authored keeps your Discord ID on the content row as its
@@ -321,4 +320,4 @@ Version 10 replaces hyper-specific legacy restrictions with durable broad operat
 
 Version 11 adds an optional `connections` scope for linking other accounts, Steam achievements and wishlists, Twitch and YouTube live status, combining linked account data with bot activity, reaction and poll-vote records, rolled-up typing counts, message edit/delete/pin and server-change events without message text, AutoMod actions without flagged text, and Discord purchase records kept for tax purposes.
 
-Version 12 extends Cloudflare's cookieless measurement script to every page, including signed-in, member and admin pages and this policy page, and lists what each report can include. It discloses request, error and trace logs across the website, go.two.gg and TWO Bot (kept up to 7 days, with your Discord ID when you are signed in, and never passwords, tokens, invite keys or message text), and the reference codes shown when something fails. It adds no cookies, no advertising trackers and no third-party tags, and does not change member-record deletion. It also lengthens how long some records are kept, each for a stated reason (see the periods above): raw presence, voice-channel activity (join, leave, move and mute/deafen times, never sound) and server events 13 months; detailed attendance, reactions, poll votes, lobby and Spark records 25 months; cached Discord audit-log entries, support-ticket transcripts and the member-data access log 2 years; join attempts 13 months; anonymous event-search and leaderboard-view logs 25 months; and it sets a 3-year limit for moderation and safety records. Records collected before Version 12 took effect keep the shorter periods that applied when they were collected. It also states plainly that TWO Bot never listens to, records or stores anyone's voice or audio. It also names TWO Gaming LLC, a Texas limited liability company, as the operator and controller, with a postal address for privacy requests.
+Version 12 extends Cloudflare's cookieless measurement script to every page, including signed-in, member and admin pages and this policy page, and lists what each report can include. It discloses request, error and trace logs across the website, go.two.gg and TWO Bot (kept up to 7 days, with your Discord ID when you are signed in, and never passwords, tokens, invite keys or message text), and the reference codes shown when something fails. It adds no cookies, no advertising trackers and no third-party tags, and does not change member-record deletion. It also lengthens how long some records are kept, each for a stated reason (see the periods above): raw presence, voice-channel activity (join, leave and move times and mute, deafen, camera and screen-share on/off, never sound) and server events 13 months; detailed attendance, reactions, poll votes, lobby and Spark records 25 months; cached Discord audit-log entries, support-ticket transcripts and the member-data access log 2 years; join attempts 13 months; anonymous event-search and leaderboard-view logs 25 months; and it sets a 3-year limit for moderation and safety records, including moderator edit histories. Records collected before Version 12 took effect are still deleted on the shorter schedule that applied when they were collected. It also states plainly that TWO Bot never listens to, records or stores anyone's voice or audio. It also names TWO Gaming LLC, a Texas limited liability company, as the operator and controller, with a postal address for privacy requests.
