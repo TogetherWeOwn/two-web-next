@@ -63,6 +63,9 @@ async function pipelinedTransaction(
   }
 }
 
+/** Postgres `text` type OID. */
+const TEXT_OID = 25;
+
 const canPipeline = (sql: Sql): sql is PipelineCapableSql =>
   typeof (sql as Partial<PipelineCapableSql>).reserve === "function";
 
@@ -82,19 +85,20 @@ export async function chargeWebThrottle(
   // bound. It sits above the 2 s lock timeout, so lock waits still raise
   // 55P03 while executing statements cancel with 57014 and propagate to the
   // callers' fail-open/outage handling.
-  const lock = (tx: Sql) =>
-    tx`SELECT pg_advisory_xact_lock(hashtextextended(${`web-throttle:${bucket}`}, 0))`;
+  const lockKey = `web-throttle:${bucket}`;
+  const lock = (tx: Sql, key: unknown) =>
+    tx`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   // Count and charge in one statement whose snapshot starts after the lock
   // statement returned, so it sees every hit the previous holder committed.
   // now() is transaction-start time, which can precede a long lock wait.
-  const charge = (tx: Sql) => tx<{ n: number; wait: number }[]>`
+  const charge = (tx: Sql, key: unknown) => tx<{ n: number; wait: number }[]>`
     WITH counted AS (
       SELECT count(*)::int AS n,
         coalesce(ceil(extract(epoch FROM (min(at) + interval '60 seconds' - clock_timestamp()))), 1)::int AS wait
-      FROM web_throttle_hits WHERE bucket = ${bucket} AND at > clock_timestamp() - interval '60 seconds'
+      FROM web_throttle_hits WHERE bucket = ${key} AND at > clock_timestamp() - interval '60 seconds'
     ), charged AS (
       INSERT INTO web_throttle_hits (bucket, at)
-      SELECT ${bucket}, clock_timestamp() FROM counted WHERE n < ${max}
+      SELECT ${key}, clock_timestamp() FROM counted WHERE n < ${max}
       RETURNING 1
     )
     SELECT n, wait FROM counted`;
@@ -105,11 +109,17 @@ export async function chargeWebThrottle(
       : { limited: false };
   };
   if (canPipeline(sql)) {
+    // Strings bind as typed text: with prepare: false, an untyped string
+    // makes postgres.js wait for the server's Describe reply before it sends
+    // the statement, which would split the batch into extra round trips.
+    // Finite numbers need no type.
+    const text = (tx: Sql, value: string) =>
+      (tx as Sql & { typed: (value: unknown, oid: number) => unknown }).typed(value, TEXT_OID);
     const results = await pipelinedTransaction(sql, (tx) => [
       tx.unsafe(lockTimeout),
       tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL),
-      lock(tx),
-      charge(tx),
+      lock(tx, text(tx, lockKey)),
+      charge(tx, text(tx, bucket)),
     ]);
     return verdictOf(results[3] as { n: number; wait: number }[]);
   }
@@ -122,7 +132,7 @@ export async function chargeWebThrottle(
   return store.begin(async (tx) => {
     await tx.unsafe(lockTimeout);
     await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
-    await lock(tx);
+    await lock(tx, lockKey);
     const rows = await tx<{ n: number; wait: number }[]>`
       SELECT count(*)::int AS n,
         coalesce(ceil(extract(epoch FROM (min(at) + interval '60 seconds' - clock_timestamp()))), 1)::int AS wait

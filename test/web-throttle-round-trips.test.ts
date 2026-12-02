@@ -1,7 +1,8 @@
 // Round-trip budget for one web-throttle check against real Postgres: the
 // admission transaction and the prune transaction each take two round trips
 // (BEGIN, then one pipelined batch with COMMIT). A change that sends another
-// statement on its own fails here. Disposable test database only.
+// statement on its own, or binds a parameter the driver must Describe first,
+// fails here. Disposable test database only.
 import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -15,6 +16,7 @@ describe.skipIf(!raw)("web-throttle round trips (test database)", () => {
   let admin: postgres.Sql;
   let client: postgres.Sql;
   let roundTrips = 0;
+  let untypedArgs = 0;
 
   // Every statement sent on its own is one round trip; a batch is one in total.
   const counted = (): Sql => {
@@ -29,6 +31,15 @@ describe.skipIf(!raw)("web-throttle round trips (test database)", () => {
       return Object.assign(tag, {
         unsafe: send(connection.unsafe.bind(connection)),
         batch: (parts: unknown[]) => {
+          // postgres.js (prepare: false) sends a statement without waiting
+          // for a Describe reply only when every parameter is typed or a
+          // finite number; anything else would add a hidden round trip.
+          for (const part of parts as { args?: unknown[] }[]) {
+            for (const arg of part.args ?? []) {
+              const typed = typeof (arg as { type?: unknown })?.type === "number";
+              if (!typed && !(typeof arg === "number" && Number.isFinite(arg))) untypedArgs++;
+            }
+          }
           roundTrips -= parts.length - 1;
           return connection.batch(parts as never);
         },
@@ -48,6 +59,9 @@ describe.skipIf(!raw)("web-throttle round trips (test database)", () => {
     client = postgres(url.href, {
       ...options,
       max: 1,
+      // Production driver options (src/db/connection.ts databaseOptions).
+      prepare: false,
+      fetch_types: false,
       onnotice: () => {},
       connection: { search_path: schemaName },
     });
@@ -78,5 +92,6 @@ describe.skipIf(!raw)("web-throttle round trips (test database)", () => {
       FROM web_throttle_hits`;
     // The refusal charged nothing, and the prune removed the expired hit.
     expect(counts).toEqual({ hits: 2, stale: 0 });
+    expect(untypedArgs).toBe(0);
   });
 });
