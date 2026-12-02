@@ -35,6 +35,15 @@ describe("protectKitWorkerResponse", () => {
     expect(await out.json()).toEqual({ request_id: out.headers.get("x-request-id") });
   });
 
+  it("sends only the origin as Referer when the request URL carries a credential", async () => {
+    const bare = new Response("<p>x</p>", { headers: { "content-type": "text/html" } });
+    const out = await protectKitWorkerResponse(get("/about?code=fixture"), bare, env);
+    expect(out.headers.get("referrer-policy")).toBe("strict-origin");
+    const plain = new Response("<p>x</p>", { headers: { "content-type": "text/html" } });
+    const clean = await protectKitWorkerResponse(get("/about?q=night"), plain, env);
+    expect(clean.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+  });
+
   it("prefers the edge reference for errors and never echoes a hostile one", async () => {
     const safe = "0123456789abcdef-SJC";
     const bare = new Response("", { status: 500, headers: { "x-request-id": safe } });

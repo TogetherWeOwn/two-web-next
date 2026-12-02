@@ -35,7 +35,10 @@ function writeReturn(c: Ctx): string {
     adminWriteReturn(c.req.path) ?? (c.req.path.startsWith("/members/") ? "/profile" : eventReturn);
   try {
     const ref = new URL(c.req.header("referer") ?? "");
-    if (ref.origin === new URL(c.env.APP_URL).origin)
+    // An origin-only Referer (credential-URL pages send strict-origin) is
+    // no page history: keep the route's own fallback.
+    const originOnly = ref.pathname === "/" && !ref.search;
+    if (ref.origin === new URL(c.env.APP_URL).origin && !originOnly)
       return safeNext(ref.pathname + ref.search) ?? fallback;
   } catch {
     /* No trusted page history: use a GET destination, never the write URL. */

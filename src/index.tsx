@@ -21,7 +21,7 @@ import { registerHotzoneRoutes } from "./hotzones/routes";
 import { discordEventsSource } from "./events/discord-transients";
 import { dbFor } from "./admin/db";
 import { cachedFeatured, cachedHomeUpcoming } from "./home-cache";
-import { leafInlineStyleCsp, robotsTag, SECURITY_HEADERS } from "./headers";
+import { callbackNoReferrer, leafInlineStyleCsp, robotsTag, SECURITY_HEADERS } from "./headers";
 import { registerJoinRoutes } from "./join/route";
 import { registerAiFriendlyRoutes } from "./ai-friendly/routes";
 import { registerSeoLeaves } from "./seo-leaves";
@@ -150,6 +150,8 @@ app.use("*", (c, next) =>
       // post-processing would skip requestLog, so settle the final 500 here.
       c.res = await internalErrorHandler(err, c);
     }
+    // After the catch, so a settled 500 on a callback URL sends no Referer too.
+    callbackNoReferrer(c);
   }),
 );
 

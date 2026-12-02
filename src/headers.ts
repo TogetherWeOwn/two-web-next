@@ -3,10 +3,14 @@ import { KIT_FALLBACK_INLINE_STYLE, KIT_FALLBACK_STYLE_SHA256 } from "./ember-fa
 import type { Env } from "./env";
 import { LEAF_CRITICAL_CSS_SHA256 } from "./leaf-critical-css";
 import { robotsTagFor } from "./http/robots";
-import { isInlineCriticalCssPath } from "./http/secure-headers";
+import {
+  isInlineCriticalCssPath,
+  referrerPolicyFor,
+  SECURITY_HEADERS as SECURITY,
+} from "./http/secure-headers";
 
 export { KIT_FALLBACK_INLINE_STYLE, KIT_FALLBACK_STYLE_SHA256, robotsTagFor };
-export { SECURITY_HEADERS, securityHeadersFor } from "./http/secure-headers";
+export { referrerPolicyFor, SECURITY_HEADERS, securityHeadersFor } from "./http/secure-headers";
 
 /** Staging/preview/dev builds noindex every machine format (production apex only indexes). */
 export function stagingRobots(c: Context<{ Bindings: Env }>): string | null {
@@ -56,6 +60,19 @@ export function leafInlineStyleCsp(c: Context): void {
     "Content-Security-Policy",
     csp.replace("style-src 'self'", `style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`),
   );
+}
+
+/** Hono parity with securityHeadersFor: credential URLs send only the origin. */
+export function callbackNoReferrer(c: Context): void {
+  const policy = referrerPolicyFor(c.req.path, new URL(c.req.url).search);
+  if (policy === SECURITY["Referrer-Policy"]) return;
+  try {
+    c.res.headers.set("Referrer-Policy", policy);
+  } catch {
+    // Passthrough responses can carry immutable headers: copy, then set.
+    c.res = new Response(c.res.body, c.res);
+    c.res.headers.set("Referrer-Policy", policy);
+  }
 }
 
 // The catastrophic Kit fallback (web/src/error.html) inlines this single

@@ -278,6 +278,15 @@ describe("expiredWriteBounce", () => {
     },
   );
 
+  it("an origin-only referer (credential-URL page) is no history: members fall back to the profile", async () => {
+    const res = await bounce(false).request(
+      "/members/123",
+      { method: "POST", headers: { referer: APP_URL + "/" } },
+      env,
+    );
+    expect(res.headers.get("location")).toBe("/auth/recover?next=%2Fprofile");
+  });
+
   it("member writes fall back to the profile, admin writes to their form page", async () => {
     const app = bounce(false);
     const hostile = { method: "POST", headers: { referer: "https://hostile.example/x" } } as const;

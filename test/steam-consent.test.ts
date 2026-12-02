@@ -26,6 +26,14 @@ describe("Steam route and consent guardrails", () => {
     expect(f.store.unlink).not.toHaveBeenCalled();
   });
 
+  it("admits a retry from the notice page, whose Referer is origin-only", async () => {
+    const f = setup();
+    const retry = startRequest({ referer: `${origin}/` });
+    expect((await handleSteamRequest("login", retry, env, f.deps)).status).not.toBe(403);
+    const foreign = startRequest({ referer: "https://hostile.example/" });
+    expect((await handleSteamRequest("login", foreign, env, f.deps)).status).toBe(403);
+  });
+
   it("ignores a forged outcome code or expiry in the owner profile notice", async () => {
     const f = setup();
     const result = await handleSteamRequest("unlink", post("unlink"), env, f.deps);

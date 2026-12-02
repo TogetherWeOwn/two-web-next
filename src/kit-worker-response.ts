@@ -21,7 +21,7 @@ export async function protectKitWorkerResponse(
 ): Promise<Response> {
   const url = new URL(request.url);
   const security = securityHeadersFor(
-    { path: url.pathname, method: request.method },
+    { path: url.pathname, method: request.method, search: url.search },
     env.FEATURED_IMAGE_HOSTS,
   );
   const id = response.status >= 400 ? requestReference(request) : undefined;

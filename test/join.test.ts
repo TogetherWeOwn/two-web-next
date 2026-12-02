@@ -398,6 +398,16 @@ describe("W15 join landing and recovery parity", () => {
     expect(preview.appendChild).toHaveBeenCalledWith(frame);
   });
 
+  it("renders callback recovery HTML that sends only the origin as Referer", async () => {
+    const { env: e } = isolated();
+    const res = await app.request("/join/callback?error=access_denied&state=s&code=c", {}, e);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(res.headers.get("referrer-policy")).toBe("strict-origin");
+    const slash = await app.request("/auth/discord/callback/?code=c&state=s", {}, e);
+    expect(slash.status).toBe(404);
+    expect(slash.headers.get("referrer-policy")).toBe("strict-origin");
+  });
+
   it.each(["", "javascript:alert(1)", "https://evil.test/invite"])(
     "uses the static Discord invite on recovery when configuration is unusable: %s",
     async (invite) => {

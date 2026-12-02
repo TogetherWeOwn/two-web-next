@@ -77,7 +77,12 @@ function startedFromProfile(request: Request, origin: string) {
   const site = headers.get("sec-fetch-site");
   if (site !== null) return site === "same-origin";
   const referrer = headers.get("referer");
-  return referrer === `${origin}/profile` || Boolean(referrer?.startsWith(`${origin}/profile?`));
+  // Credential-URL pages (the signed notice) send only the origin as Referer.
+  return (
+    referrer === `${origin}/profile` ||
+    referrer === `${origin}/` ||
+    Boolean(referrer?.startsWith(`${origin}/profile?`))
+  );
 }
 
 function requestHash(state: string, principal: SteamPrincipal) {
