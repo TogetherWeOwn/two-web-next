@@ -73,6 +73,7 @@ describe.skipIf(!url)("session path database statements", () => {
       expiresAt: new Date(Date.now() + 3600_000),
     });
     statements = 0;
+    acquisitions = 0;
     return { token, tokenHash };
   };
   const event = async (token: string, path = "/admin") => {
@@ -82,7 +83,14 @@ describe.skipIf(!url)("session path database statements", () => {
     const request = new Request(`https://next.example.test${path}`, { headers: { cookie } });
     return { request, url: new URL(request.url), route: { id: path }, locals: {} };
   };
-  const env = { ...ENV, SESSION_STORE: undefined } as Env & { SESSION_STORE?: SessionStore };
+  // Counts store acquisitions, so a reader that opens its own store fails.
+  let acquisitions = 0;
+  const env = Object.defineProperty({ ...ENV }, "SESSION_STORE", {
+    get: () => {
+      acquisitions++;
+      return store;
+    },
+  }) as Env;
 
   it("reads the row, lineage key and role cadence in one statement", async () => {
     const { tokenHash } = await seed();
@@ -139,20 +147,21 @@ describe.skipIf(!url)("session path database statements", () => {
 
   it("serves a signed-in Kit home in three statements on one store", async () => {
     const { token, tokenHash } = await seed();
-    env.SESSION_STORE = store;
     const home = await event(token, "/");
     Object.assign(home.locals, await kitSessionBridge(env)(home));
     expect(await kitAuthStatusCookieFor(env)(home, true)).toContain(tokenHash);
     expect(await kitDocumentRotationFor(env)(home)).toContain(`${SESSION_COOKIE}=`);
     expect(statements).toBe(3);
+    expect(acquisitions).toBe(1);
   });
 
-  it("renews a Kit admin document in three statements, bridge included", async () => {
-    const { token } = await seed();
-    env.SESSION_STORE = store;
+  it("serves a Kit admin document with probe and renewal in four statements on one store", async () => {
+    const { token, tokenHash } = await seed();
     const admin = await event(token);
     Object.assign(admin.locals, await kitSessionBridge(env)(admin));
+    expect(await kitAuthStatusCookieFor(env)(admin)).toContain(tokenHash);
     expect(await kitAdminRenewalFor(env)(admin)).toContain(`${SESSION_COOKIE}=`);
-    expect(statements).toBe(3);
+    expect(statements).toBe(4);
+    expect(acquisitions).toBe(1);
   });
 });

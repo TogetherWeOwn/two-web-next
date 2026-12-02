@@ -266,7 +266,7 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
       // with the lineage past the cap without its own age column. A grace
       // read has no current bearer: no status key and never a recheck due.
       // A live row always wins over grace (source order).
-      const rows = await sql<Record<string, unknown>[]>`select
+      const read = () => sql<Record<string, unknown>[]>`select
           user_id, username, avatar, member, moderator, status_hash, role_recheck_due
         from (
           select 0 as source, user_id, username, avatar, member, moderator,
@@ -298,6 +298,41 @@ export function createPostgresSessionStore(sql: Sql): SessionStore {
         ) candidate
         order by source
         limit 1`;
+      // A schema predating roles_checked_at (migration 1033) still reads the
+      // row as before, with no facts: the role refresh then asks the store,
+      // fails, warns and keeps the stored bits, as the runbook documents.
+      const legacyRead = () => sql<Record<string, unknown>[]>`select
+          user_id, username, avatar, member, moderator
+        from (
+          select 0 as source, user_id, username, avatar, member, moderator
+          from web_sessions
+          where token_hash = ${tokenHash} and revoked_at is null and expires_at > now()
+            and created_at > now() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})
+          union all
+          select 1, g.user_id, g.username, g.avatar, g.member, g.moderator
+          from web_session_grace g
+          where g.predecessor_hash = ${tokenHash}
+            and g.grace_expires_at > clock_timestamp()
+            and g.expires_at > clock_timestamp()
+            and exists (
+              select 1 from web_sessions s
+              where s.token_hash = g.successor_hash
+                and s.revoked_at is null and s.expires_at > clock_timestamp()
+                and s.created_at > clock_timestamp() - make_interval(secs => ${SESSION_ABSOLUTE_MAX_AGE_SECONDS})
+                and s.user_id = g.user_id
+                and coalesce(s.status_hash, s.token_hash) = g.status_hash
+            )
+        ) candidate
+        order by source
+        limit 1`;
+      let rows: Record<string, unknown>[];
+      try {
+        rows = await read();
+      } catch (err) {
+        if ((err as { code?: unknown })?.code !== "42703") throw err;
+        const legacy = (await legacyRead())[0];
+        return legacy ? toRow(legacy) : null;
+      }
       const found = rows[0];
       if (!found) return null;
       const row = toRow(found);
