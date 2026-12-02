@@ -3,7 +3,8 @@ import Layout from "../../web/src/routes/+layout.svelte";
 import EmberFooter from "../../web/src/lib/EmberFooter.svelte";
 import SiteFooter from "../../web/src/lib/SiteFooter.svelte";
 
-let { data } = $props();
+// biome-ignore lint/correctness/noUnusedVariables: the markup passes props.data to Layout.
+const props = $props();
 </script>
 
-<Layout {data}><EmberFooter /><SiteFooter /></Layout>
+<Layout data={props.data}><EmberFooter /><SiteFooter /></Layout>
