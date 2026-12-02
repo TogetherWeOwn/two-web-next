@@ -232,6 +232,22 @@ it("charges admission before canonicalization or session lookup", async () => {
   expect(waitlist.waitlistPosition).not.toHaveBeenCalled();
 });
 
+it.each([".rss", ".md"])(
+  "keeps plaintext throttling for detail keys ending in %s",
+  async (suffix) => {
+    vi.mocked(join.checkJoinThrottle).mockResolvedValue({ limited: true, retryAfter: 42 });
+    const { compare, readSession } = fixture();
+    const key = `missing${suffix}`;
+    for (const method of ["GET", "HEAD"] as const) {
+      const result = await compare(429, { method, key, accept: "application/json" });
+      expect(result.headers.get("content-type")).toBe("text/plain; charset=UTF-8");
+      expect(result.bytes.toString()).toBe(method === "GET" ? "Too many requests" : "");
+    }
+    expect(readSession).not.toHaveBeenCalled();
+    expect(reads.getPublicEvent).not.toHaveBeenCalled();
+  },
+);
+
 it("preserves missing, invalid and cancelled responses ahead of viewer reads", async () => {
   const { compare } = fixture();
   const invalid = await compare(404, { key: `${KEY}/part`, actor: MEMBER });

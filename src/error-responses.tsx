@@ -220,12 +220,13 @@ export async function publicRateLimitResponse(
     vary: "Accept",
   });
   const reference = safeRequestId(requestId);
-  if (format === "feed") {
+  const path = new URL(request.url).pathname;
+  if (format === "feed" || isFeedErrorPath(path)) {
     headers.set("content-type", "text/plain; charset=UTF-8");
     return new Response("Too many requests", { status: 429, headers });
   }
   if (
-    new URL(request.url).pathname === "/events.json" ||
+    path === "/events.json" ||
     negotiateErrorAccept(request.headers.get("Accept")).type === "application/json"
   ) {
     return Response.json(rateLimitJsonBody(n, reference), { status: 429, headers });
