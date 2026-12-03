@@ -18,6 +18,7 @@ export type Env = AgentEventsEnv & {
   DISCORD_GUILD_ID: string;
   LEADERBOARD_SYNC_ENABLED?: string;
   IGDB_GAMES_ENABLED?: string;
+  GAME_REVIEWS_ENABLED?: string;
   DEALS_HUB_ENABLED?: string;
   GAMES_INDEX_ENABLED?: string;
   GAME_PRICES_ENABLED?: string;
@@ -31,6 +32,7 @@ export type Env = AgentEventsEnv & {
   TWITCH_CLIENT_SECRET?: string;
   STEAM_LINKING_ENABLED?: string;
   STEAM_WEB_API_KEY?: string;
+  ACCOUNT_GAME_LISTS_ENABLED?: string;
   DISCORD_INVITE_URL: string;
   // Optional: surfaces the "Last updated" stamp on /rules (YYYY-MM-DD). Empty or unparseable
   // hides the stamp instead of 500ing (ports two-web TOG-7323).

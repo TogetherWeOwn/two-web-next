@@ -7,7 +7,7 @@ import { recordAccess } from "../src/admin/store";
 import { boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { games } from "../src/db/catalog-schema";
 import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
-import { eq, gte, lte, or } from "drizzle-orm";
+import { eq, gte, lte, or, sql } from "drizzle-orm";
 import {
   gameReviewReports,
   gameReviews,
@@ -394,15 +394,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
             published(1, "alpha", 440),
             published(2, "beta"),
             { igdbId: 3, slug: "hidden", allowlisted: false },
+            { igdbId: 4, slug: "unfetched", allowlisted: true },
+            { ...published(5, "delisted"), allowlisted: false },
           ]);
       });
       // The shared reset keeps catalog rows, including migration seeds. Delete
       // only this block's synthetic rows; that cascades their list rows.
       afterEach(() =>
-        fixture.db.delete(games).where(or(lte(games.igdbId, 3), gte(games.igdbId, 900_000))),
+        fixture.db.delete(games).where(or(lte(games.igdbId, 5), gte(games.igdbId, 900_000))),
       );
 
-      it("keeps each game on one list, refuses unpublished games and isolates accounts", async () => {
+      it("keeps one list per game, refuses unpublished games, purges hidden ones, isolates accounts", async () => {
         const store = accountGameLists(fixture.db);
         const me = MEMBER.userId;
         expect(await store.set(me, 1, "wishlist")).toBe(true);
@@ -411,6 +413,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.set(me, 99, "wishlist")).toBe(false);
         expect(await store.set(me, 0, "wishlist")).toBe(false);
         expect(await store.set(me, 1, "owned" as never)).toBe(false);
+        expect(await store.find("alpha")).toBe(1);
+        for (const [id, slug] of [
+          [4, "unfetched"],
+          [5, "delisted"],
+        ] as const) {
+          expect(await store.set(me, id, "wishlist")).toBe(false);
+          expect(await store.find(slug)).toBeNull();
+        }
         expect(await store.read(me)).toEqual({
           wishlist: [entry(1, "alpha")],
           ignored: [entry(2, "beta")],
@@ -425,6 +435,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
           owned: [],
         });
         expect(await store.read(SUBJECT.userId)).toEqual({ wishlist: [], ignored: [], owned: [] });
+        // Delisting hides game 1: a refused write keeps it, the next saved write purges it.
+        await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
+        const mine = async () =>
+          (await fixture.db.select().from(memberGameLists)).filter((r) => r.memberId === me);
+        expect(await store.set(me, 5, "wishlist")).toBe(false);
+        expect((await mine()).map((r) => r.igdbId)).toEqual([1]);
+        expect(await store.set(me, 2, "wishlist")).toBe(true);
+        expect((await mine()).map((r) => r.igdbId)).toEqual([2]);
       });
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {
@@ -647,6 +665,26 @@ describe.skipIf(!process.env.DATABASE_URL)(
         release();
         await hide;
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
+      });
+
+      it("saves own reviews of published games as pending under a new revision", async () => {
+        const store = gameReviewStore(pool.db);
+        const save = (slug: string, rating: number) =>
+          store.save(MEMBER.userId, slug, { rating, body: rating > 3 ? "Ok" : null });
+        const at = (ms: string) => new Date(`2030-01-01T00:00:00.${ms}Z`);
+        expect(await save("review-beta", 5)).toBe(false);
+        expect(await save("review-alpha", 5)).toBe(true);
+        // A visible revision read by a moderator; the edit lands in the same millisecond tick.
+        const tick = sql`'2030-01-01 00:00:00.1231+00'::timestamptz`;
+        const set = { status: "visible" as const, updatedAt: tick };
+        const { id } = (await pool.db.update(gameReviews).set(set).returning())[0]!;
+        expect(await save("review-alpha", 2)).toBe(true);
+        expect(await store.setStatus(id, at("123"), "visible")).toBe(false);
+        expect(await pool.db.select().from(gameReviews)).toMatchObject([
+          { id, rating: 2, body: null, status: "pending", updatedAt: at("124") },
+        ]);
+        expect(await store.remove(SUBJECT.userId, "review-alpha")).toBe(false);
+        expect(await store.remove(MEMBER.userId, "review-alpha")).toBe(true);
       });
     });
   },

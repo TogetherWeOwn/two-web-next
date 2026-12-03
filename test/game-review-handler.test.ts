@@ -1,0 +1,98 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  handleGameReviewRequest,
+  KIT_GAME_REVIEW_ROUTES,
+  reviewWriter,
+} from "../src/games/review-handler";
+import { parseReviewInput } from "../src/games/reviews";
+
+const ORIGIN = "https://next.example.test";
+const env = { APP_URL: ORIGIN, GAME_REVIEWS_ENABLED: "true", IGDB_GAMES_ENABLED: "true" };
+const REVIEW = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const ok = { rating: 5, body: " Great ", consent: true };
+
+function setup(principal: string | 401 | 403 | 503 = "member-1") {
+  const done = async () => true;
+  const [save, remove, report] = [vi.fn(done), vi.fn(done), vi.fn(async () => false)];
+  const store = { publicReviews: async () => ({ score: null, reviews: [] }), save, remove, report };
+  const deps = { principal: vi.fn(async () => principal), store: async () => store as never };
+  const send = (method: string, path: string, body?: unknown, headers: HeadersInit = {}) =>
+    handleGameReviewRequest(
+      new Request(`${ORIGIN}${path}`, {
+        method,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { origin: ORIGIN, "content-type": "application/json", ...headers },
+      }),
+      env,
+      { ...deps, limitRequest: async () => null },
+    );
+  return { store, deps, send };
+}
+
+describe("game review API", () => {
+  it("saves a consented review as pending, deletes it, and reports another", async () => {
+    const { store, send } = setup();
+    const saved = await send("PUT", "/game-reviews/hades", ok);
+    expect([saved.status, saved.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+    expect(await saved.json()).toEqual({ status: "pending" });
+    expect(store.save).toHaveBeenCalledWith("member-1", "hades", { rating: 5, body: "Great" });
+    expect((await send("DELETE", "/game-reviews/hades")).status).toBe(204);
+    expect(store.remove).toHaveBeenCalledWith("member-1", "hades");
+    const report = { review: REVIEW, reason: "spam" };
+    expect((await send("POST", "/game-reviews/hades/reports", report)).status).toBe(204);
+    expect(store.report).toHaveBeenCalledWith("member-1", "hades", REVIEW, "spam");
+  });
+
+  it("refuses before the session on a wrong flag, path, method, Origin or body", async () => {
+    const { deps, send } = setup();
+    const request = new Request(`${ORIGIN}/game-reviews/hades`, { method: "DELETE" });
+    const off = { ...env, GAME_REVIEWS_ENABLED: "1" };
+    expect((await handleGameReviewRequest(request, off, deps as never)).status).toBe(404);
+    expect((await send("PUT", "/game-reviews/Hades", ok)).status).toBe(404);
+    expect((await send("PATCH", "/game-reviews/hades", ok)).status).toBe(405);
+    const head = await send("HEAD", "/game-reviews/hades");
+    expect([head.status, await head.text()]).toEqual([200, ""]);
+    expect((await send("GET", "/game-reviews/hades/reports")).status).toBe(405);
+    const [evil, form] = [{ origin: "https://x.test" }, { "content-type": "text/plain" }];
+    expect((await send("PUT", "/game-reviews/hades", ok, evil)).status).toBe(403);
+    for (const [path, body, headers] of [
+      ["/game-reviews/hades", ok, form],
+      ["/game-reviews/hades", { rating: 5 }, {}],
+      ["/game-reviews/hades/reports", { review: "1", reason: "spam" }, {}],
+      ["/game-reviews/hades/reports", { review: REVIEW, reason: "meh" }, {}],
+    ] as const) {
+      const method = path.endsWith("/reports") ? "POST" : "PUT";
+      expect((await send(method, path, body, headers)).status).toBe(400);
+    }
+    expect(deps.principal).not.toHaveBeenCalled();
+  });
+
+  it("writes only for a member holding the current bearer", async () => {
+    const session = (member: boolean) => ({ userId: "member-1", member });
+    const current = async () => "status-key";
+    expect(await reviewWriter({ session: session(true), lineage: current })).toBe("member-1");
+    expect(await reviewWriter({ session: session(true), lineage: async () => null })).toBe(401);
+    expect(await reviewWriter({ session: session(false), lineage: current })).toBe(403);
+    const { store, send } = setup(401);
+    expect((await send("DELETE", "/game-reviews/hades")).status).toBe(401);
+    expect(store.remove).not.toHaveBeenCalled();
+  });
+
+  it("parses only bounded, consented review input", () => {
+    const base = { rating: 3, consent: true };
+    expect(parseReviewInput({ ...base, body: " \n " })).toEqual({ rating: 3, body: null });
+    const bad = [{ consent: "true" }, { rating: 4.5 }, { body: "x".repeat(2001) }, { body: "a\0" }];
+    for (const extra of [...bad, { rating: 0 }, { author: "me" }])
+      expect(parseReviewInput({ ...base, ...extra })).toBeNull();
+  });
+
+  it("routes only exact, unencoded review paths", () => {
+    const matches = (raw: string, decoded = raw) =>
+      KIT_GAME_REVIEW_ROUTES.filter((r) => r.dynamic.matches(raw, decoded)).map((r) => r.method);
+    expect(matches("/game-reviews/hades")).toEqual(["GET", "PUT", "DELETE"]);
+    expect(matches("/game-reviews/hades/reports")).toEqual(["POST"]);
+    expect(matches("/game-reviews/ha%64es", "/game-reviews/hades")).toEqual([]);
+    for (const path of ["/game-reviews/hades/", "/game-reviews/a/b", "/games/hades"])
+      expect(matches(path)).toEqual([]);
+  });
+});

@@ -5,13 +5,21 @@ import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
+import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
+import type { CommunityCounts, GameCountMetric } from "../../../../../src/games/community-counts";
 import type { GameDetails } from "../../../../../src/games/igdb-details";
 import { IGDB_IMAGE_PATH } from "../../../../../src/games/igdb-images";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
 const details: GameDetails | null = $derived(data.details);
+const community: CommunityCounts | null = $derived(data.community);
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
+const numberFormat = new Intl.NumberFormat("en");
+const communityRows: { metric: GameCountMetric; label: string }[] = [
+  { metric: "owned", label: "Owned" },
+  { metric: "played_this_month", label: "Played this month" },
+];
 const decimal = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const websiteLabels = {
   official: "Official site",
@@ -139,6 +147,8 @@ const playtimes = $derived([
         </section>
       {/if}
 
+      <WorldwideGameStats steam={data.steamPopularity} igdb={details} />
+
       {#if details?.screenshots.length || details?.artworks.length || details?.videos.length}
         <section aria-labelledby="game-media">
           <h2 id="game-media">Media</h2>
@@ -202,6 +212,29 @@ const playtimes = $derived([
     </div>
 
     <div class="game-sidebar">
+      <section aria-labelledby="game-community">
+        <h2 id="game-community">Community</h2>
+        {#if community}
+          <dl class="facts">
+            {#each communityRows as { metric, label }}
+              {@const count = community[metric]}
+              {#if count != null}
+                {@render fact(label, [`${numberFormat.format(count)}+ members on Steam`])}
+              {/if}
+            {/each}
+          </dl>
+        {/if}
+        {#if "activity" in data.crossplay}
+          <h3>Crossplay · {data.crossplay.activity}</h3>
+          <p>{data.crossplay.pools}</p>
+          <p>{data.crossplay.note}</p>
+        {/if}
+        <p><a href={data.crossplay.href}>Crossplay checker</a></p>
+        <h3>Find a squad</h3>
+        <p><a href={`/join?source=seo_game_${data.slug}`}>Join TWO Discord</a></p>
+        <p><a href="/tools/timezone-planner#planner-lobby">Saturday TWO Open Lobby</a></p>
+      </section>
+
       {#if details && (details.ageRatings.length || details.modes.length || multiplayer.length || details.perspectives.length || details.themes.length || details.franchises.length || details.collections.length || details.keywords.length || playtimes.some((item) => item.seconds))}
         <section aria-labelledby="game-facts">
           <h2 id="game-facts">Game details</h2>

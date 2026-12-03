@@ -5,7 +5,8 @@
   "suite": "test/kit-no-member-data-contract.test.ts",
   "additionalSuites": [
     "test/kit-public-events-payload.test.ts",
-    "test/kit-root-layout-load.test.mjs"
+    "test/kit-root-layout-load.test.mjs",
+    "test/kit-game-reviews-payload.test.ts"
   ],
   "checks": [
     {
@@ -211,6 +212,12 @@
       "tests": ["Kit GET /hotzones/:signal anonymous payloads"]
     },
     {
+      "id": "kit-payload-game-reviews",
+      "route": "GET /game-reviews/:slug",
+      "binding": "web/src/routes/game-reviews/[slug]/+server.ts",
+      "tests": ["Kit GET /game-reviews/:slug anonymous payload"]
+    },
+    {
       "id": "kit-payload-negative-controls",
       "route": null,
       "binding": null,
@@ -238,6 +245,26 @@
       "route": "POST /auth/steam/sync",
       "binding": "web/src/routes/auth/steam/sync/+server.ts",
       "reads": "member session before reading the caller's opted-in Steam link; response has no body"
+    },
+    {
+      "route": "POST /account/games",
+      "binding": "web/src/routes/account/games/+server.ts",
+      "reads": "signed-in session before changing the caller's own game wishlist or ignore list; redirects with no body"
+    },
+    {
+      "route": "PUT /game-reviews/:slug",
+      "binding": "web/src/routes/game-reviews/[slug]/+server.ts",
+      "reads": "member session before writing the caller's own review; response is a fixed status"
+    },
+    {
+      "route": "DELETE /game-reviews/:slug",
+      "binding": "web/src/routes/game-reviews/[slug]/+server.ts",
+      "reads": "member session before deleting the caller's own review; response has no body"
+    },
+    {
+      "route": "POST /game-reviews/:slug/reports",
+      "binding": "web/src/routes/game-reviews/[slug]/reports/+server.ts",
+      "reads": "member session before recording the caller's report; response has no body"
     },
     {
       "route": "POST /auth/steam/unlink",
@@ -317,7 +344,7 @@
     {
       "route": "GET /profile",
       "binding": "web/src/routes/profile/+page.server.ts",
-      "reads": "own member record (audited)"
+      "reads": "own member record and, when enabled, own game lists (audited)"
     },
     {
       "route": "GET /members/:user",
