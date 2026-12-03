@@ -6,6 +6,7 @@ import type { Env, JobsEnv } from "../env";
 import { databaseOptions, databaseUrl, installPerRequestStatementBound } from "../db/connection";
 import * as adminSchema from "../db/admin-schema";
 import * as schema from "../db/schema";
+import { hourlyPriceAlerts } from "../games/alert-send";
 import { setReleaseMetadata } from "../release-tag";
 import { qaEnabled } from "../qa";
 import { steamStore } from "../steam/store";
@@ -248,6 +249,7 @@ export async function handleScheduled(
   env: JobsEnv,
 ): Promise<void> {
   setReleaseMetadata(env.CF_VERSION_METADATA);
+  const startedAt = Date.now();
   let runningSteam = false;
   // Acquire inside the failure boundary: a setup throw (missing DB config or
   // a throwing driver construction) still pages once for a known cron, and a
@@ -358,12 +360,21 @@ export async function handleScheduled(
         // A throwing alert sink must not fail a committed pass.
       }
     }
-    if (controller.cron === RECONCILE_CRON && steamSyncEnabled(env) && env.STEAM_WEB_API_KEY) {
-      runningSteam = true;
-      const db = drizzle(installPerRequestStatementBound(dispatchClient), {
-        schema: { ...schema, ...adminSchema },
-      });
-      await syncSteamDaily(steamStore(db), env.STEAM_WEB_API_KEY);
+    if (controller.cron === RECONCILE_CRON) {
+      const bound = () =>
+        drizzle(installPerRequestStatementBound(dispatchClient), {
+          schema: { ...schema, ...adminSchema },
+        });
+      let db: ReturnType<typeof bound> | undefined;
+      try {
+        if (steamSyncEnabled(env) && env.STEAM_WEB_API_KEY) {
+          runningSteam = true;
+          db = bound();
+          await syncSteamDaily(steamStore(db), env.STEAM_WEB_API_KEY);
+        }
+      } finally {
+        await hourlyPriceAlerts(env, controller.scheduledTime, db ?? bound, startedAt);
+      }
     }
   } catch (err) {
     if (runningSteam) throw new Error("Scheduled Steam sync failed");
