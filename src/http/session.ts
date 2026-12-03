@@ -180,12 +180,17 @@ export type SessionReadMode = boolean | { currentMemberId: string; requireFreshR
 
 const SESSION_COOKIE_NAMES: ReadonlySet<string> = new Set([SESSION_COOKIE]);
 
-/** Use the existing session cookie's first-pair and signature semantics. */
-export async function readSignedSession(request: Request, env: Env, mode: SessionReadMode) {
+/** Read the session bearer with Hono's getSignedCookie first-pair and signature semantics. */
+export async function readSignedSessionToken(request: Request, secret: string) {
   const cookie = request.headers.get("cookie");
   if (!cookie) return null;
   const encoded = signedCookiePairs(cookie, SESSION_COOKIE_NAMES);
-  const signed = await verifySignedCookie(encoded.get(SESSION_COOKIE), env.SESSION_SECRET, "hono");
+  return verifySignedCookie(encoded.get(SESSION_COOKIE), secret, "hono");
+}
+
+/** Use the existing session cookie's first-pair and signature semantics. */
+export async function readSignedSession(request: Request, env: Env, mode: SessionReadMode) {
+  const signed = await readSignedSessionToken(request, env.SESSION_SECRET);
   return readSession(signed, env, () => storeForEnv(env), mode);
 }
 
