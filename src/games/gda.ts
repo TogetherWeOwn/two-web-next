@@ -119,11 +119,14 @@ const isSteamPricesFor =
     value.prices.every(isPriceFor(region));
 
 // Ids are already distinct and valid, so every item must be the requested id, in
-// order, and an unpriced one may only be `not_tracked`.
+// order, and an unpriced one may only be `not_tracked`. A priced item carries no
+// `error`, and a listing body (`next`) is not a batch.
 const isSteamBatchFor =
   (appIds: string[], region: GdaRegion) =>
   (value: unknown): value is { items: BatchItem[] } => {
-    if (!isObject(value) || value.store !== "steam" || value.region !== region) return false;
+    if (!isObject(value) || value.store !== "steam" || value.region !== region || "next" in value) {
+      return false;
+    }
     const items = value.items;
     return (
       Array.isArray(items) &&
@@ -131,7 +134,9 @@ const isSteamBatchFor =
       items.every((item, i) =>
         isObject(item) && item.prices === null
           ? item.store === "steam" && item.productId === appIds[i] && item.error === "not_tracked"
-          : isSteamPricesFor(appIds[i] as string, region)(item),
+          : isObject(item) &&
+            item.error === undefined &&
+            isSteamPricesFor(appIds[i] as string, region)(item),
       )
     );
   };
