@@ -85,9 +85,19 @@ describe("price alert delivery", () => {
       ],
     ]);
     expect(new Headers(calls[0]?.[1].headers).get("authorization")).toBe("Bot tok");
+    expect(calls.map(([, init]) => init.redirect)).toEqual(["manual", "manual"]);
     expect(await discordDm("tok", discord(403, 50007))("42", "hi")).toBe("refused");
-    for (const status of [401, 403, 429, 502])
+    // Recipient-specific refusals keep the alert and let the run go on.
+    expect(await discordDm("tok", discord(403))("42", "hi")).toBe("skip");
+    expect(await discordDm("tok", discord(400, 50278))("42", "hi")).toBe("skip");
+    for (const status of [307, 401, 429, 502])
       expect(await discordDm("tok", discord(status))("42", "hi")).toBe("retry");
+    // A rate limit whose body never finishes is still a rate limit.
+    const stalled = (async (url: string) =>
+      url.endsWith("/channels")
+        ? new Response(JSON.stringify({ id: "1" }))
+        : new Response(new ReadableStream(), { status: 429 })) as unknown as typeof fetch;
+    expect(await discordDm("tok", stalled)("42", "hi")).toBe("retry");
     const down = (async () => Promise.reject(new TypeError("network"))) as unknown as typeof fetch;
     expect(await discordDm("tok", down)("42", "hi")).toBe("retry");
     const lost = (async (url: string) =>
@@ -99,30 +109,42 @@ describe("price alert delivery", () => {
 
   it("sends one DM per member, clears only what it sent and stops at the first retry", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    const store = storeWith({ a: [1, 2], b: [1], c: [3], d: [1] });
+    const store = storeWith({ a: [1, 2], b: [1], e: [2], c: [3], d: [1] });
     const gda = gdaWith({ "10": priced(1500), "20": priced(900) });
-    const outcomes: Record<string, send.DmOutcome> = { a: "sent", b: "refused", c: "retry" };
+    const outcomes: Record<string, send.DmOutcome> = {
+      a: "sent",
+      b: "refused",
+      e: "skip",
+      c: "retry",
+    };
     const dm = vi.fn(async (member: string, _content: string) => outcomes[member] ?? "sent");
-    const tally = await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW });
+    const clock = () => NOW;
+    const tally = await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW, clock });
     expect(store.dueGames).toHaveBeenCalledWith(send.ALERT_GAMES_PER_RUN);
     const quotes = [
       { igdbId: 1, steamAppId: "10", cents: 1500 },
       { igdbId: 2, steamAppId: "20", cents: 900 },
     ];
     expect(store.dueMembers).toHaveBeenCalledWith(quotes, send.ALERT_MEMBERS_PER_RUN);
-    expect(dm.mock.calls.map(([member]) => member)).toEqual(["a", "b", "c"]);
+    expect(dm.mock.calls.map(([member]) => member)).toEqual(["a", "b", "e", "c"]);
     expect(dm.mock.calls[0]?.[1]).toMatch(/Game 1 .*\n- Game 2 /);
     expect(store.cleared).toEqual(["a:1", "a:2", "b:1"]);
-    const counts = { games: 3, priced: 2, members: 3, fired: 3, sent: 1, refused: 1, retry: 1 };
+    const counts = { members: 4, fired: 3, sent: 1, refused: 1, skip: 1, retry: 1 };
     expect(tally).toMatchObject(counts);
     const logged = JSON.stringify(info.mock.calls);
     for (const secret of ['"a"', "Game", "1500"]) expect(logged).not.toContain(secret);
     store.dueGames.mockRejectedValueOnce(new Error("db down"));
-    expect((await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW })).failed).toBe(1);
-    // A spent time budget leaves the remaining members for the next run.
-    const late = storeWith({ a: [1] });
-    const clock = () => NOW + send.ALERT_RUN_BUDGET_MS + 1;
-    await deliverPriceAlerts({ store: late, gda, dm, appUrl: APP, now: NOW, clock });
-    expect(late.deliver).not.toHaveBeenCalled();
+    expect(
+      (await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW, clock })).failed,
+    ).toBe(1);
+    // Near the end of the budget, no new member starts; the rest wait for the next run.
+    const late = storeWith({ a: [1], b: [1] });
+    let t = NOW;
+    const slow = vi.fn(async () => {
+      t = NOW + send.ALERT_RUN_BUDGET_MS - 10_000;
+      return "sent" as const;
+    });
+    const run = { store: late, gda, dm: slow, appUrl: APP, now: NOW, clock: () => t };
+    expect((await deliverPriceAlerts(run)).members).toBe(1);
   });
 });

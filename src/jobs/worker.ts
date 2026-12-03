@@ -251,6 +251,7 @@ export async function handleScheduled(
   env: JobsEnv,
 ): Promise<void> {
   setReleaseMetadata(env.CF_VERSION_METADATA);
+  const startedAt = Date.now();
   let runningSteam = false;
   // Acquire inside the failure boundary: a setup throw (missing DB config or
   // a throwing driver construction) still pages once for a known cron, and a
@@ -361,25 +362,26 @@ export async function handleScheduled(
         // A throwing alert sink must not fail a committed pass.
       }
     }
-    const alertsDue =
-      controller.cron === RECONCILE_CRON && alertDeliveryDue(env, controller.scheduledTime);
-    const gda = alertsDue ? gdaClient(env) : null;
-    if (gda) {
-      // Never throws: a failed pass logs a count and the alerts wait for the next hour.
-      await deliverPriceAlerts({
-        store: alertDeliveryStore(drizzle(installPerRequestStatementBound(dispatchClient))),
-        gda,
-        dm: discordDm(env.DISCORD_BOT_TOKEN),
-        appUrl: env.APP_URL,
-        now: Date.now(),
-      });
-    }
     if (controller.cron === RECONCILE_CRON && steamSyncEnabled(env) && env.STEAM_WEB_API_KEY) {
       runningSteam = true;
       const db = drizzle(installPerRequestStatementBound(dispatchClient), {
         schema: { ...schema, ...adminSchema },
       });
       await syncSteamDaily(steamStore(db), env.STEAM_WEB_API_KEY);
+    }
+    const alertsDue =
+      controller.cron === RECONCILE_CRON && alertDeliveryDue(env, controller.scheduledTime);
+    const gda = alertsDue ? gdaClient(env) : null;
+    if (gda) {
+      // After the Steam sync, so it keeps its time. Never throws: a failed pass logs a
+      // count and the alerts wait for the next hour.
+      await deliverPriceAlerts({
+        store: alertDeliveryStore(drizzle(installPerRequestStatementBound(dispatchClient))),
+        gda,
+        dm: discordDm(env.DISCORD_BOT_TOKEN),
+        appUrl: env.APP_URL,
+        now: startedAt,
+      });
     }
   } catch (err) {
     if (runningSteam) throw new Error("Scheduled Steam sync failed");
