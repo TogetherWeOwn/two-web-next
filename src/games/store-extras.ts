@@ -20,7 +20,7 @@ const STEAM_TTL_SECONDS = 24 * 3_600;
 const STEAM_RETRY_SECONDS = 15 * 60;
 const MAX_LINES = 40;
 const MAX_LANGUAGES = 120;
-const MAX_DLC = 200;
+export const MAX_DLC = 200;
 
 export const gameExtrasEnabled = (env: ExtrasEnv) => env.GAME_EXTRAS_ENABLED === "true";
 

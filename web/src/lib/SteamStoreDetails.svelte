@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { SteamStoreExtras } from "../../../src/games/store-extras";
+import { MAX_DLC, type SteamStoreExtras } from "../../../src/games/store-extras";
 
 let { store, name }: { store: SteamStoreExtras & { appId: number }; name: string } = $props();
 const numbers = new Intl.NumberFormat("en");
@@ -26,7 +26,8 @@ const facts = $derived(
     {
       label: "DLC on Steam",
       value: store.dlc.length
-        ? `${numbers.format(store.dlc.length)} ${store.dlc.length === 1 ? "item" : "items"}`
+        ? // The cache keeps at most MAX_DLC ids, so a full list may undercount.
+          `${numbers.format(store.dlc.length)}${store.dlc.length >= MAX_DLC ? "+" : ""} ${store.dlc.length === 1 ? "item" : "items"}`
         : "",
     },
   ].filter((fact): fact is { label: string; value: string } => Boolean(fact.value)),
@@ -43,7 +44,7 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
 
 {#snippet lines(title: string, items: string[])}
   {#if items.length}
-    <h4>{title}</h4>
+    <h3>{title}</h3>
     <ul class="lines">{#each items as line}<li>{line}</li>{/each}</ul>
   {/if}
 {/snippet}
@@ -70,7 +71,7 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
       <details>
         <summary>Languages · {numbers.format(languages.interface.length)}</summary>
         <dl class="store-facts">
-          <div><dt>Interface and subtitles</dt><dd>{languages.interface.join(", ")}</dd></div>
+          <div><dt>Supported languages</dt><dd>{languages.interface.join(", ")}</dd></div>
           {#if languages.audio.length}
             <div><dt>Full audio</dt><dd>{languages.audio.join(", ")}</dd></div>
           {/if}

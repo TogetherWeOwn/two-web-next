@@ -1136,12 +1136,13 @@ describe("Kit catalog anonymous payloads", () => {
   );
 
   it.each([
-    [true, false],
-    [false, false],
-    [true, true],
+    [true, false, "GET"],
+    [false, false, "GET"],
+    [true, true, "GET"],
+    [true, false, "HEAD"],
   ])(
-    "GET /games/:slug Steam store details need the flag (%s, read fails %s)",
-    async (flag, fails) => {
+    "/games/:slug Steam store details need the flag (%s, read fails %s, %s)",
+    async (flag, fails, method) => {
       const [game] = catalogPayloads;
       const details = { platforms: { windows: true }, metacritic: { score: 90, url: null } };
       const execute = vi
@@ -1151,7 +1152,9 @@ describe("Kit catalog anonymous payloads", () => {
       const $client = fails
         ? vi.fn().mockRejectedValue(new Error("lock timeout"))
         : vi.fn().mockResolvedValue([{ details, due: false }]);
-      const on = flag && !fails;
+      const read = flag && method === "GET";
+      const on = read && !fails;
+      const url = "https://next.example.test/games/example-game";
       useEnv(
         baseEnv({
           ...{ IGDB_GAMES_ENABLED: "true", GAME_EXTRAS_ENABLED: String(flag) },
@@ -1159,13 +1162,14 @@ describe("Kit catalog anonymous payloads", () => {
         }),
       );
       const data = await loads.gameLoad({
-        ...guestArgs("https://next.example.test/games/example-game"),
+        ...guestArgs(url),
+        request: new Request(url, { method }),
         params: { slug: "example-game" },
       });
       if (on) expect(data).toMatchObject({ steamStore: { appId: 620, ...details } });
       else expect(data).not.toHaveProperty("steamStore");
       expect(data).not.toHaveProperty("steamAppId");
-      expect($client.mock.calls.map(([, appId]) => appId)).toEqual(flag ? [620] : []);
+      expect($client.mock.calls.map(([, appId]) => appId)).toEqual(read ? [620] : []);
     },
   );
 

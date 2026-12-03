@@ -141,11 +141,11 @@ it("renders cached Steam store details only when the loader sends them", async (
         ...(steamStore && { steamStore }),
       });
     expect(page()).not.toContain("game-steam-store");
-    const html = page({
+    const steam = {
       appId: 620,
       platforms: { windows: true, mac: true, linux: false },
       pcRequirements: { minimum: ["OS: Windows 7", "Memory: 2 GB RAM"], recommended: [] },
-      macRequirements: null,
+      macRequirements: { minimum: ["OS: macOS 13"], recommended: [] },
       languages: { interface: ["English", "French & more"], audio: ["English"] },
       controller: "full",
       deck: "verified",
@@ -153,7 +153,8 @@ it("renders cached Steam store details only when the loader sends them", async (
       cloud: true,
       dlc: [621],
       metacritic: { score: 95, url: "https://www.metacritic.com/game/pc/portal-2" },
-    });
+    };
+    const html = page(steam);
     for (const part of [
       '<h2 id="game-steam-store">Steam store details</h2>',
       "95 out of 100",
@@ -166,13 +167,20 @@ it("renders cached Steam store details only when the loader sends them", async (
       "1 item",
       "Languages · 2",
       "English, French &amp; more",
+      "Supported languages</dt>",
+      "Full audio</dt>",
+      "macOS system requirements",
+      "<li>OS: macOS 13</li>",
+      "<h3>Minimum</h3>",
       "Windows system requirements",
       "<li>OS: Windows 7</li>",
       '<a href="https://store.steampowered.com/app/620/" rel="noreferrer">Example Game on Steam</a>',
       "</a>.<!--[0--> Metacritic score as listed on Steam.",
     ])
       expect(html).toContain(part);
-    expect(html).not.toMatch(/macOS system requirements|Recommended<\/h4>|Linux and SteamOS/);
+    expect(html).not.toMatch(/Recommended<\/h3>|Linux and SteamOS/);
+    const many = page({ ...steam, dlc: Array.from({ length: 200 }, (_, i) => i + 1) });
+    expect(many).toContain("200+ items");
   } finally {
     cleanup();
   }
