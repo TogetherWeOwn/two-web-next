@@ -73,6 +73,15 @@ export function accountGameLists(db: Db) {
       };
     },
 
+    /** Resolve a published catalog game by slug; catalog rows hold no member data. */
+    async find(slug: string): Promise<number | null> {
+      const [row] = await db
+        .select({ igdbId: games.igdbId })
+        .from(games)
+        .where(and(eq(games.slug, slug), published));
+      return row?.igdbId ?? null;
+    },
+
     /**
      * Put one published catalog game on a list, move it between lists, or
      * (list = null) remove it. A game sits on at most one list. Returns false
@@ -80,11 +89,7 @@ export function accountGameLists(db: Db) {
      */
     async set(memberId: string, igdbId: number, list: GameListKind | null): Promise<boolean> {
       if (!isIgdbId(igdbId)) return false;
-      if (list === null) {
-        await db.delete(lists).where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
-        return true;
-      }
-      if (!isGameListKind(list)) return false;
+      if (list !== null && !isGameListKind(list)) return false;
       // Serialize writes per account so concurrent adds cannot pass the cap.
       // It waits on other users-row writes (roster refresh, Steam link), not FK checks.
       return db.transaction(async (tx) => {
@@ -94,7 +99,10 @@ export function accountGameLists(db: Db) {
           .where(eq(users.id, memberId))
           .for("no key update");
         if (!owner) return false;
-        const rows = await tx.execute(sql`
+        if (list === null) {
+          await tx.delete(lists).where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
+        } else {
+          const rows = await tx.execute(sql`
           INSERT INTO ${lists} (member_id, igdb_id, list)
           SELECT ${memberId}, g.igdb_id, ${list}
           FROM ${games} g
@@ -104,9 +112,18 @@ export function accountGameLists(db: Db) {
               OR (SELECT count(*) FROM ${lists} WHERE member_id = ${memberId}) < ${MAX_ACCOUNT_GAME_LIST_ROWS}
             )
           ON CONFLICT (member_id, igdb_id)
-            DO UPDATE SET list = excluded.list, added_at = now()
+            -- Saving the same list again keeps its date, so re-saves never count as new adds.
+            DO UPDATE SET list = excluded.list, added_at = CASE
+              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END
           RETURNING 1`);
-        return rows.length === 1;
+          if (rows.length !== 1) return false;
+        }
+        // Each saved write purges hidden (delisted) entries the owner cannot see or remove.
+        await tx.execute(sql`
+          DELETE FROM ${lists} l USING ${games} g
+          WHERE l.member_id = ${memberId} AND g.igdb_id = l.igdb_id
+            AND NOT (g.allowlisted AND g.fetched_at IS NOT NULL)`);
+        return true;
       });
     },
   };

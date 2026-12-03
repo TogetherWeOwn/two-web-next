@@ -2,7 +2,9 @@
 import { createHash } from "node:crypto";
 import { sql as query } from "drizzle-orm";
 import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
+import { accountGameLists } from "../src/games/account-lists";
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
+import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
 import { refreshGameStats } from "../src/games/game-stats-job";
 import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
@@ -206,6 +208,101 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       // A remapped Steam app hides ranks that were computed for the previous app.
       await client`update games set steam_app_id = null where igdb_id = 9100002`;
       expect(await ranks(9100002)).toEqual([["rank_igdb_popularity", 1]]);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it("ranks Community games by rounded counts at the publication floor", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    const member = "community-rank-";
+    try {
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id) values
+        (9200001, 'crank-a', true, 9200001), (9200002, 'crank-b', true, 9200002),
+        (9200003, 'crank-c', true, null), (9200004, 'crank-hidden', false, 9200004),
+        (9200005, 'crank-d', true, 9200005), (9200006, 'crank-e', true, 9200006)`;
+      await client`insert into users (id, username, member)
+        select ${member} || n, 'Synthetic Member', true from generate_series(1, 30) as n`;
+      await client`insert into member_steam_links (member_id, steam_id64, sync_opt_in, profile_public, last_synced_at)
+        select ${member} || n, (76561198000002000 + n)::text, true, n <> 29,
+          case when n = 30 then now() - interval '3 days'
+            when n = 1 then now() - interval '47 hours' else now() end
+        from generate_series(1, 30) as n`;
+      // Game A: 30 owners (27 count after private, stale and opted-out), 12 played this week.
+      // Game B: 9 eligible owners plus one opted-out, one private and one stale account,
+      // so dropping any filter publishes it. Hidden games never rank.
+      await client`insert into member_steam_games (member_id, app_id, playtime_minutes, last_played_at)
+        select ${member} || n, app, 60, case
+          when app = 9200001 and n between 2 and 13 then now() - interval '1 day'
+          when app = 9200002 then now() - interval '2 days'
+          when app = 9200001 then now() - interval '20 days' end
+        from generate_series(1, 30) as n, (values (9200001), (9200002), (9200004)) apps(app)
+        where app <> 9200002 or n <= 9 or n >= 28`;
+      // Games D (12 owners) and E (14) share the rounded bucket of 10, so they tie.
+      await client`insert into member_steam_games (member_id, app_id, playtime_minutes)
+        select ${member} || n, app, 60 from generate_series(1, 14) as n,
+          (values (9200005), (9200006)) apps(app) where app = 9200006 or n <= 12`;
+      // Wishlists: 9 for A plus one opted-out account, 20 for C with 11 added this week.
+      await client`insert into member_game_lists (member_id, igdb_id, list, added_at)
+        select ${member} || n, game, 'wishlist', case when game = 9200003 and n <= 11
+          then now() - interval '1 day' else now() - interval '30 days' end
+        from generate_series(1, 30) as n, (values (9200001), (9200003), (9200004)) games(game)
+        where (game = 9200001 and (n <= 9 or n = 28)) or (game <> 9200001 and n <= 20)`;
+      await steamStore(isolated.db).setCommunitySnapshotsOptOut(`${member}28`, true);
+
+      await refreshCommunityRanks(client);
+      const ranks = async (game: number) =>
+        (await readCommunityRanks(isolated.db, game)).map(({ key, rank }) => [key, rank]);
+      expect(await ranks(9200001)).toEqual([
+        ["rank_community_owned", 1],
+        ["rank_community_played_week", 1],
+      ]);
+      expect(await ranks(9200002)).toEqual([]);
+      expect(await ranks(9200005)).toEqual([["rank_community_owned", 2]]);
+      expect(await ranks(9200006)).toEqual([["rank_community_owned", 2]]);
+      expect(await ranks(9200003)).toEqual([
+        ["rank_community_most_wanted", 1],
+        ["rank_community_trending", 1],
+      ]);
+      expect(await ranks(9200004)).toEqual([]);
+      // A Steam rank expires with the oldest sync it counts. Member 1 (synced 47 hours
+      // ago) owns A but did not play it this week, so only Owned expires early.
+      expect(
+        await client`select metric, valid_until < now() + interval '90 minutes' as early
+          from game_member_stats where igdb_id = 9200001 and value is not null order by metric`,
+      ).toEqual([
+        { metric: "rank_community_owned", early: true },
+        { metric: "rank_community_played_week", early: false },
+      ]);
+      // Saving a game to the same list again keeps its date, so it never trends again.
+      await client`update games set name = 'Rank C', fetched_at = now(),
+        stale_at = now() + interval '24 hours' where igdb_id = 9200003`;
+      const dated = () => client`select added_at from member_game_lists
+        where member_id = ${`${member}15`} and igdb_id = 9200003`;
+      const [saved] = await dated();
+      expect(await accountGameLists(isolated.db).set(`${member}15`, 9200003, "wishlist")).toBe(
+        true,
+      );
+      expect(await dated()).toEqual([saved]);
+      expect((await readCommunityRanks(isolated.db, 9200003))[0]).toMatchObject({
+        label: "Most wanted",
+        source: "Together We Own wishlists",
+      });
+
+      // A run within the hour is a no-op.
+      const before =
+        await client`select metric, igdb_id, observed_at from game_member_stats order by 1, 2`;
+      await client`delete from member_game_lists`;
+      await refreshCommunityRanks(client);
+      expect(
+        await client`select metric, igdb_id, observed_at from game_member_stats order by 1, 2`,
+      ).toEqual(before);
+
+      // The next hourly run drops ranks that fell below the floor.
+      await client`update game_member_stats set observed_at = observed_at - interval '2 hours'`;
+      await refreshCommunityRanks(client);
+      expect(await ranks(9200003)).toEqual([]);
     } finally {
       await isolated.dispose();
     }
