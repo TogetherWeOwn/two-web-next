@@ -120,6 +120,12 @@ function offerLink(offer: Offer) {
   return href ? { href, sponsored: offer.storeKey === HUMBLE_STORE_KEY } : null;
 }
 
+// An offer from game_deals d and store_affiliate_configs s that the site may show now.
+export const liveOffer = sql`s.enabled
+  AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'))
+  AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL)
+  AND d.observed_at <= now() AND d.valid_until > now()`;
+
 function offerQuery(filter: ReturnType<typeof sql>) {
   return sql`
     SELECT d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
@@ -128,11 +134,7 @@ function offerQuery(filter: ReturnType<typeof sql>) {
       s.name, s.store_key AS "storeKey", s.network, s.enabled,
       s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate"
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
-    WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND s.enabled
-      AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'))
-      AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL)
-      AND d.observed_at <= now() AND d.valid_until > now()
-      AND ${filter}
+    WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND ${liveOffer} AND ${filter}
     ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key
     LIMIT 100`;
 }
