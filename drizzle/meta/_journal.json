@@ -358,6 +358,13 @@
       "when": 1796286280196,
       "tag": "1050_account-price-alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796290819548,
+      "tag": "1051_popular-game-catalog",
+      "breakpoints": true
     }
   ]
 }

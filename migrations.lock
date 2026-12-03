@@ -204,6 +204,10 @@
     {
       "path": "drizzle/1050_account-price-alerts.sql",
       "sha256": "10ed30bfb0cc04eec5e5e8da1459f5e37670d68ebed7606a6174e173a772bf13"
+    },
+    {
+      "path": "drizzle/1051_popular-game-catalog.sql",
+      "sha256": "a613abfc38524863a65465b3afd1c5b4a75f10d69cab43aa97c37c365e3c9b64"
     }
   ]
 }

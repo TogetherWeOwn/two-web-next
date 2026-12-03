@@ -80,7 +80,8 @@ in Worker config, never only in the dashboard.
    a scheduled refresh has populated the launch catalog with IGDB data and
    current Steam offers. Staging rehearses with both enabled in one deploy
    because it is not member-facing. The job runs every ten minutes and fetches
-   20 games per run, so the 27 launch games take two runs. Where the web
+   20 games per run, so the 27 launch games take two runs. They are queued
+   ahead of the 1,000 games from migration `1051`, which take about 8.5 hours. Where the web
    Worker owns the crons, as in production today, one release enables both.
    Game pages return 404 and `/deals` shows no offers until their refresh, so
    verify 30 minutes after the release.
@@ -91,7 +92,9 @@ in Worker config, never only in the dashboard.
 4. Confirm the live privacy policy covers affiliate links and that pages with
    affiliate offers place the disclosure above the fold. Verify `/deals` and a known game
    page return HTTP 200 with IGDB data, an unknown game slug returns HTTP 404,
-   and the sitemap lists `/deals` and each fetched game. Only the Kit sitemap
+   and the sitemap lists `/deals` and each fetched game. With more than 1,000
+   fetched games, check the catalog sitemap index and its child sitemaps, not
+   only the flat sitemap. Only the Kit sitemap
    lists catalog URLs, so this needs `KIT_ROUTE_SEO=true`; the Hono fallback
    omits them.
 
