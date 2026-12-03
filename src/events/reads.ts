@@ -93,7 +93,9 @@ async function withGoing(
 ): Promise<PublicEvent[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const [named, occupied] = await Promise.all([
+  // Both reads settle before a failure is thrown, so no count is still in
+  // flight when the caller answers.
+  const [namedRead, occupiedRead] = await Promise.allSettled([
     nonSensitiveRead("going-counts", () =>
       db
         .select({ eventId: rsvps.eventId, n: count() })
@@ -110,6 +112,10 @@ async function withGoing(
         .groupBy(rsvps.eventId),
     ),
   ]);
+  if (namedRead.status === "rejected") throw namedRead.reason;
+  if (occupiedRead.status === "rejected") throw occupiedRead.reason;
+  const named = namedRead.value;
+  const occupied = occupiedRead.value;
   const byNamed = new Map(named.map((c) => [c.eventId, Number(c.n)]));
   const byOccupied = new Map(occupied.map((c) => [c.eventId, Number(c.n)]));
   return rows.map((r) => ({

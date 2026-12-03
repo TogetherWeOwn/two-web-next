@@ -91,9 +91,7 @@ export interface KitEventDetailStore {
   getEventFn: (db: Db, key: string) => Promise<PublicEvent | null>;
   /** Selected only after moderator review admission; legacy fakes can reuse their read. */
   getReviewEventFn?: (db: Db, key: string) => Promise<PublicEvent | null>;
-  /** `getEventFn` split in two. When both are set, the public read takes the
-   * row alone and starts its going counts beside the page's other reads, one
-   * database group sooner. Optional so existing fakes keep `getEventFn`. */
+  /** `getEventFn` split in two, so the counts join the page's later reads. */
   getEventRowFn?: (db: Db, key: string) => Promise<PublicEventRow | null>;
   goingFn?: (db: Db, row: PublicEventRow) => Promise<PublicEvent>;
   neighborsFn: (db: Db, event: Pick<PublicEvent, "id">, now?: Date) => Promise<EventNeighbors>;
@@ -448,6 +446,11 @@ function liveDetailTime(event: PublicEvent, now: Date): KitEventDetailModel["liv
 // The unavailable outcome and headers are unchanged either way. One shared
 // helper covers both read legs, so a single branded test pins the
 // classification.
+/** Calls a read so a synchronous throw rejects like a failed promise. */
+async function settleCall<T>(read: () => PromiseLike<T>): Promise<T> {
+  return read();
+}
+
 function reportDetailLoadFailure(err: unknown, requestId: string | undefined): void {
   if (typeof (err as { status?: unknown })?.status !== "number") {
     alertRequestError(err, { method: "GET", route: "/e/:key", requestId });
@@ -496,17 +499,13 @@ export async function resolveKitEventDetail(
         ? { kind: "unavailable", status, headers }
         : { kind: "forbidden", status, headers };
     }
-    // The public read takes the row alone when the store can split it: the
-    // going counts then wait for the reads below and share their database
-    // group, instead of costing a group of their own before them.
+    // A split store reads the row alone; its counts join the reads below.
     const readRow = wantsReview ? undefined : store.getEventRowFn;
     const readGoing = store.goingFn;
     let found: {
       row: Omit<PublicEvent, "goingCount" | "goingOccupancy">;
       going: () => Promise<PublicEvent>;
     } | null;
-    // A failed event or count read answers 503 before any decorative read's
-    // own warning.
     const unavailable = (err: unknown): KitEventDetailOutcome => {
       reportDetailLoadFailure(err, requestId);
       const headers = { "cache-control": NO_STORE };
@@ -536,15 +535,15 @@ export async function resolveKitEventDetail(
       // cancellation instead of the generic shell. A failing alternatives
       // lookup degrades to an empty list, never an outage.
       if (row.status === "cancelled" && !wantsReview) {
-        // The counts, alternatives and next date are issued together, so they
-        // share one database group.
+        // One database group, led by a fail-open read: a group failure no
+        // statement owns rejects the leader (src/db/connection.ts).
         const acceptKey = (key: string) =>
           eventKeyAllowed(key, appUrl) && (canonicalEventKey(key) ?? key) === key;
         const readSeries = store.seriesFn ?? getEventSeriesContext;
-        const [counted, relatedRead, seriesRead] = await Promise.allSettled([
-          found.going(),
-          (async () => store.relatedFn(db, row, now))(),
-          (async () => readSeries(db, row, now, acceptKey))(),
+        const [relatedRead, seriesRead, counted] = await Promise.allSettled([
+          settleCall(() => store.relatedFn(db, row, now)),
+          settleCall(() => readSeries(db, row, now, acceptKey)),
+          settleCall(found.going),
         ]);
         if (counted.status === "rejected") return unavailable(counted.reason);
         const event = counted.value;
@@ -603,12 +602,8 @@ export async function resolveKitEventDetail(
       // rejecting the whole model. Both reads stay nonSensitive
       // published-only, so no audit row is skipped; viewer reads below stay
       // closed and their throws still reject.
-      // The counts go first, as when the event read included them; a failure
-      // still answers 503.
-      const countsSettled = found.going().then(
-        (value) => ({ ok: true as const, value }),
-        (error: unknown) => ({ ok: false as const, error }),
-      );
+      // One database group, led by the fail-open neighbors read as above. The
+      // counts still go before the roster.
       const neighborsSettled = store.neighborsFn(db, row, now).then(
         (neighbors) => neighbors,
         (): EventNeighbors => ({ previous: null, next: null }),
@@ -626,20 +621,41 @@ export async function resolveKitEventDetail(
         (series) => series,
         (): EventSeriesContext | null => null,
       );
-      const reads = Promise.all([
+      const countsRead = settleCall(found.going);
+      const attendeesRead: Promise<EventAttendee[]> = member
+        ? settleCall(() => store.attendeesFn(db, row.id, attendeePage))
+        : Promise.resolve([]);
+      const positionRead = viewer
+        ? settleCall(() => store.waitlistFn(db, row.id, viewer.userId))
+        : Promise.resolve(null);
+      const answerRead =
+        viewer && member
+          ? settleCall(() => store.viewerRsvpFn(db, row.id, viewer.userId))
+          : Promise.resolve(null);
+      const drained = Promise.allSettled([
         neighborsSettled,
         relatedSettled,
         seriesSettled,
-        member ? store.attendeesFn(db, row.id, attendeePage) : Promise.resolve([]),
-        viewer ? store.waitlistFn(db, row.id, viewer.userId) : Promise.resolve(null),
-        viewer && member ? store.viewerRsvpFn(db, row.id, viewer.userId) : Promise.resolve(null),
+        countsRead,
+        attendeesRead,
+        positionRead,
+        answerRead,
       ]);
-      // Observed now: a viewer read can reject while the counts are pending.
-      reads.catch(() => {});
-      const counted = await countsSettled;
-      if (!counted.ok) return unavailable(counted.error);
+      const [counted] = await Promise.allSettled([countsRead]);
+      if (counted.status === "rejected") {
+        // The member-read boundary refuses a response with reads in flight.
+        await drained;
+        return unavailable(counted.reason);
+      }
       const event = counted.value;
-      const [neighbors, related, series, attendeeRows, position, answer] = await reads;
+      const [neighbors, related, series, attendeeRows, position, answer] = await Promise.all([
+        neighborsSettled,
+        relatedSettled,
+        seriesSettled,
+        attendeesRead,
+        positionRead,
+        answerRead,
+      ]);
       // Declare the retrieved attendee owners so the hook boundary audits
       // exactly the disclosed subjects. Non-SQL fakes declare nothing on
       // their own; the SQL reads declare through the observed adapter and
