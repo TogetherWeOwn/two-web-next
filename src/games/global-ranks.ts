@@ -192,30 +192,44 @@ export async function handleGlobalRanksScheduled(controller: ScheduledController
   }
 }
 
-export type GlobalRank = (typeof GLOBAL_RANK_SOURCES)[GlobalRankKey] & {
-  key: GlobalRankKey;
+type RankSources = Record<string, { label: string; source: string; url?: string }>;
+
+export type GameRank<Sources extends RankSources> = Sources[keyof Sources] & {
+  key: keyof Sources & string;
   rank: number;
   observedAt: string;
 };
 
-export async function readGlobalRanks(db: Db, igdbId: number): Promise<GlobalRank[]> {
+export type GlobalRank = GameRank<typeof GLOBAL_RANK_SOURCES>;
+
+// Reads one scope's current ranks. A rank computed for a previous Steam app is hidden.
+export async function readGameRanks<Sources extends RankSources>(
+  db: Db,
+  igdbId: number,
+  scope: keyof typeof GAME_STAT_SCOPE_LABELS,
+  sources: Sources,
+): Promise<GameRank<Sources>[]> {
   const rows = await db.execute<{ metric: string; rank: string; observed_at: string }>(query`
     SELECT stat.metric, stat.value::text AS rank, stat.observed_at
     FROM game_member_stats stat JOIN games game USING (igdb_id)
-    WHERE stat.igdb_id = ${igdbId} AND stat.scope = 'global' AND stat.value IS NOT NULL
+    WHERE stat.igdb_id = ${igdbId} AND stat.scope = ${scope} AND stat.value IS NOT NULL
       AND stat.metric LIKE 'rank\\_%' AND stat.valid_until > now() AND game.allowlisted
       AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id)
     ORDER BY stat.metric`);
   return rows.flatMap((row) =>
-    Object.hasOwn(GLOBAL_RANK_SOURCES, row.metric)
+    Object.hasOwn(sources, row.metric)
       ? [
           {
-            key: row.metric as GlobalRankKey,
-            ...GLOBAL_RANK_SOURCES[row.metric as GlobalRankKey],
+            key: row.metric,
+            ...sources[row.metric],
             rank: Number(row.rank),
             observedAt: new Date(row.observed_at).toISOString(),
-          },
+          } as GameRank<Sources>,
         ]
       : [],
   );
+}
+
+export function readGlobalRanks(db: Db, igdbId: number): Promise<GlobalRank[]> {
+  return readGameRanks(db, igdbId, "global", GLOBAL_RANK_SOURCES);
 }
