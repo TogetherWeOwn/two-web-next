@@ -202,3 +202,130 @@ describe("calendar page-model concurrent reads", () => {
     expect(model.robots).toBeUndefined();
   });
 });
+
+describe("calendar page-model read issue order", () => {
+  const transient: DiscordTransient = {
+    discordId: "discord-1",
+    status: "scheduled",
+    title: "Discord game night",
+    description: null,
+    location: "Voice lobby",
+    startsAt: new Date(NOW.getTime() + 30 * 60_000),
+    endsAt: null,
+  };
+  // Records the order reads reach the driver. With #3227's read groups, reads
+  // issued while an earlier one is still pending can share its transaction;
+  // this verifies issue order only, not how many groups production forms.
+  function recordingDb(countGate?: Promise<{ rows: unknown[][] }>) {
+    const issued: string[] = [];
+    const db = drizzle(async (sql: string) => {
+      if (sql.startsWith("select count(*)")) {
+        issued.push("count");
+        return countGate ?? { rows: [["0"]] };
+      }
+      if (sql.startsWith('select "discord_event_id"')) {
+        issued.push("persisted");
+        return { rows: [] };
+      }
+      if (sql.includes('"starts_at" asc')) issued.push("rows");
+      return { rows: [] };
+    }) as unknown as Db;
+    return { db, issued };
+  }
+
+  it("issues page one's rows behind the count and the dedupe lookup behind both, before the count settles", async () => {
+    let releaseCount!: (value: { rows: unknown[][] }) => void;
+    const countGate = new Promise<{ rows: unknown[][] }>((r) => {
+      releaseCount = r;
+    });
+    const { db, issued } = recordingDb(countGate);
+    const pending = loadCalendarPageModel({
+      db,
+      input: resolveCalendarInput({}),
+      includeDrafts: false,
+      discord: { upcoming: async () => [transient], lastReadFailed: () => false },
+      now: NOW,
+    });
+    for (let i = 0; i < 50 && !issued.includes("persisted"); i++) await Promise.resolve();
+    // The count is still pending: both later reads were issued behind it.
+    expect(issued.indexOf("count")).toBeLessThan(issued.indexOf("rows"));
+    expect(issued.indexOf("rows")).toBeLessThan(issued.indexOf("persisted"));
+    releaseCount({ rows: [["0"]] });
+    const model = await pending;
+    expect(model.totalPages).toBe(0);
+    expect(model.upcoming.some((row) => "discordId" in row && row.discordId === "discord-1")).toBe(
+      true,
+    );
+  });
+
+  it("keeps the dedupe lookup behind the page rows when a game filter delays them", async () => {
+    const { db, issued } = recordingDb();
+    await loadCalendarPageModel({
+      db,
+      input: resolveCalendarInput({ game: "unknown" }),
+      includeDrafts: false,
+      discord: { upcoming: async () => [transient], lastReadFailed: () => false },
+      now: NOW,
+    });
+    expect(issued).toContain("persisted");
+    // An id persisted between the two reads would otherwise render twice.
+    expect(issued.indexOf("persisted")).toBeGreaterThan(issued.lastIndexOf("rows"));
+  });
+
+  it("holds the calendar view's dedupe lookup until the canonical reads settle", async () => {
+    let releaseCount!: (value: { rows: unknown[][] }) => void;
+    const countGate = new Promise<{ rows: unknown[][] }>((r) => {
+      releaseCount = r;
+    });
+    const { db, issued } = recordingDb(countGate);
+    const pending = loadCalendarPageModel({
+      db,
+      input: resolveCalendarInput({ view: "calendar" }),
+      includeDrafts: false,
+      discord: { upcoming: async () => [transient], lastReadFailed: () => false },
+      now: NOW,
+    });
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    // The grid's month rows are read after the lookup, so it must not run early.
+    expect(issued).toContain("rows");
+    expect(issued).not.toContain("persisted");
+    releaseCount({ rows: [["0"]] });
+    await pending;
+    expect(issued).toContain("persisted");
+  });
+
+  it("never issues the dedupe lookup after the canonical reads fail", async () => {
+    const { db, issued } = recordingDb(Promise.reject(new Error("count failed")));
+    await expect(
+      loadCalendarPageModel({
+        db,
+        input: resolveCalendarInput({ page: "2" }),
+        includeDrafts: false,
+        discord: { upcoming: async () => [transient], lastReadFailed: () => false },
+        now: NOW,
+      }),
+    ).rejects.toThrow("Failed query: select count(*)");
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    expect(issued).not.toContain("persisted");
+  });
+
+  it("skips an early-released lookup when the count fails before the snapshot settles", async () => {
+    const { db, issued } = recordingDb(Promise.reject(new Error("count failed")));
+    let releaseSnapshot!: (rows: DiscordTransient[]) => void;
+    const snapshot = new Promise<DiscordTransient[]>((r) => {
+      releaseSnapshot = r;
+    });
+    await expect(
+      loadCalendarPageModel({
+        db,
+        input: resolveCalendarInput({}),
+        includeDrafts: false,
+        discord: { upcoming: () => snapshot, lastReadFailed: () => false },
+        now: NOW,
+      }),
+    ).rejects.toThrow("Failed query: select count(*)");
+    releaseSnapshot([transient]);
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    expect(issued).not.toContain("persisted");
+  });
+});

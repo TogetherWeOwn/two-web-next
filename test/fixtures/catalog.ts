@@ -85,6 +85,7 @@ export const catalogPayloads = [
         "IGDB lists Example Game under Adventure. Listed platforms include PC (Microsoft Windows).",
       crossplay: { href: "/tools/crossplay-checker" },
       related: [{ slug: "other-game", name: "Other Game" }],
+      prices: null,
     },
   },
   {

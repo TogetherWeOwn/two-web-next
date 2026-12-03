@@ -564,7 +564,7 @@ describe("retention ledger doc rows", () => {
     // a swap that still contains both strings must fail here.
     for (const [path, route, flow] of [
       ["src/auth/discord-login.ts", "export async function startDiscordLogin(", "auth"],
-      ["src/join/route-start.ts", 'app.get("/join/discord"', "join"],
+      ["src/join/route-start.ts", "export async function startDiscordJoin(", "join"],
     ] as const) {
       const body = read(path);
       const start = body.indexOf(route);
@@ -1729,6 +1729,21 @@ describe("retention ledger provisional profile rows", () => {
     expect(idx).toBeGreaterThan(0);
     expect(lines[idx - 1]!.trim()).not.toBe("");
     expect(lines[idx - 1]!.startsWith("| ")).toBe(true);
+  });
+
+  it("pins retention for the dormant member_game_lists table", () => {
+    const rows = read("docs/retention-ledger.md").split("\n");
+    const row = rows.filter((line) => line.startsWith("| `member_game_lists` (dormant)"));
+    expect(row).toHaveLength(1);
+    for (const claim of [
+      "member removes it",
+      "Owned games are not stored",
+      "cascade from `games.igdb_id` and `users.id`",
+      "src/games/account-lists.ts",
+      "drizzle/1048_account-game-lists.sql",
+      "member-erasure.md#what-is-deleted",
+    ])
+      expect(row[0]).toContain(claim);
   });
 
   it("stages profile_reports retention and erasure as Provisional until the moderation change merges", () => {

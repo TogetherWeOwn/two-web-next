@@ -21,17 +21,18 @@ function decodeQueryPart(raw: string): string {
   }
 }
 
-function firstNext(search: string): string | undefined {
+/** First decoded value for `key`, read the way the legacy router reads a query. */
+export function firstQueryValue(search: string, key: string): string | undefined {
   // Compare decoded keys in order so even an empty first value wins.
   for (const field of search.slice(1).split("&")) {
     const separator = field.indexOf("=");
     const name = separator === -1 ? field : field.slice(0, separator);
-    if (decodeQueryPart(name) === "next") {
+    if (decodeQueryPart(name) === key) {
       return separator === -1 ? "" : decodeQueryPart(field.slice(separator + 1));
     }
   }
 }
 
 export function discordRedirectLocationFor(request: Request): string {
-  return discordRedirectLocation(firstNext(new URL(request.url).search));
+  return discordRedirectLocation(firstQueryValue(new URL(request.url).search, "next"));
 }

@@ -21,6 +21,7 @@ const owners: Record<string, string> = {
   users: "id",
   profiles: "user_id",
   member_steam_links: "member_id",
+  member_game_lists: "member_id",
   rsvps: "user_id",
   join_attempts: "discord_id",
 };

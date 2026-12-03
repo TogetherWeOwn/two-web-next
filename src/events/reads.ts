@@ -204,18 +204,28 @@ export async function listUpcoming(
     notPastEventStatus,
     gte(events.endsAt, now),
   );
-  const [total] = await db.select({ n: count() }).from(events).where(visible);
+  // A drizzle builder runs again on every `then`, so each call awaits it once.
+  const pageRows = async () =>
+    await db
+      .select()
+      .from(events)
+      .where(visible)
+      .orderBy(asc(events.startsAt), asc(events.id))
+      .limit(EVENTS_UPCOMING_PAGE_SIZE + 1)
+      .offset((page - 1) * EVENTS_UPCOMING_PAGE_SIZE);
+  const totalRead = (async () => await db.select({ n: count() }).from(events).where(visible))();
+  // Page one skips nothing, so its rows are issued right behind the count and
+  // share its read group: one fewer sequential round trip on the plain
+  // `/events` render. Issuing the count first keeps the rows' snapshot no
+  // older than the count's. Observed so a failed count leaves nothing unhandled.
+  const firstPage = page === 1 ? pageRows() : null;
+  firstPage?.catch(() => undefined);
+  const [total] = await totalRead;
   const n = Number(total?.n ?? 0);
   const totalPages = Math.ceil(n / EVENTS_UPCOMING_PAGE_SIZE);
-  // Like `listPast`: a page past the end costs only the count, never a skipped scan.
+  // Like `listPast`: a later page past the end costs only the count, never a skipped scan.
   if (page > totalPages) return { rows: [], hasMore: false, totalPages, total: n };
-  const rows = await db
-    .select()
-    .from(events)
-    .where(visible)
-    .orderBy(asc(events.startsAt), asc(events.id))
-    .limit(EVENTS_UPCOMING_PAGE_SIZE + 1)
-    .offset((page - 1) * EVENTS_UPCOMING_PAGE_SIZE);
+  const rows = await (firstPage ?? pageRows());
   // Like `listPast`, the total still counts unrenderable windows so page
   // boundaries stay stable while poison rows drop out of the render.
   return {

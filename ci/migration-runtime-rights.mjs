@@ -44,6 +44,7 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.member_steam_link_requests": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.member_steam_links": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.member_steam_games": ["DELETE", "INSERT", "SELECT"],
+  "public.member_game_lists": ["DELETE", "INSERT", "SELECT", "UPDATE(added_at)", "UPDATE(list)"],
   "public.steam_api_budget": ["INSERT", "SELECT", "UPDATE"],
   "public.discord_event_snapshots": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.agent_event_idempotency_keys": ["DELETE", "INSERT", "SELECT"],
@@ -91,6 +92,21 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.game_page_views": ["INSERT", "SELECT", "UPDATE(views)"],
   "public.game_steam_apps": ["INSERT", "SELECT", "UPDATE"],
   "public.game_steam_player_samples": ["DELETE", "INSERT", "SELECT"],
+  "public.game_steam_store_details": [
+    "INSERT",
+    "SELECT",
+    "UPDATE(details)",
+    "UPDATE(fetched_at)",
+    "UPDATE(refresh_after)",
+  ],
+  "public.game_twitch_streams": [
+    "INSERT",
+    "SELECT",
+    "UPDATE(fetched_at)",
+    "UPDATE(refresh_after)",
+    "UPDATE(streams)",
+    "UPDATE(twitch_game_id)",
+  ],
 });
 
 export const SEQUENCE_RIGHTS = Object.freeze(

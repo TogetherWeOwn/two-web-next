@@ -124,7 +124,29 @@ export async function loadCalendarPageModel(args: {
 
   // Only the web DB reads depend on the game list. Keep their whole pipeline
   // parallel with Discord, so a pending snapshot never delays the list reads.
+  // The Discord dedupe must not read an older snapshot than the canonical rows
+  // it dedupes against: an id persisted between the reads would render twice.
+  // List page one issues its rows synchronously inside `listUpcoming`, so the
+  // lookup may queue right behind them in the same read group. Every other path
+  // (later pages, and the grid, whose month rows are read later) releases it
+  // only after the canonical reads succeed. A lookup not yet issued when the
+  // canonical reads fail is skipped, even after an early release.
+  let releaseDedupe!: () => void;
+  const dedupeReleased = new Promise<void>((resolve) => {
+    releaseDedupe = resolve;
+  });
+  let canonicalFailed = false;
   const canonicalRead = async () => {
+    try {
+      return await canonicalReads();
+    } catch (err) {
+      canonicalFailed = true;
+      throw err;
+    } finally {
+      releaseDedupe();
+    }
+  };
+  const canonicalReads = async () => {
     // A blank game input resolves to no filter whatever the list holds, so the
     // facet read runs beside the page reads instead of ahead of them: one
     // fewer sequential database round trip on the plain `/events` render.
@@ -144,38 +166,54 @@ export async function loadCalendarPageModel(args: {
     }
 
     // Independent reads start together like the homepage (perf(home) #856).
+    const upcomingRead = listUpcoming(db, now, opts, listPage);
+    if (view === "list" && listPage === 1) releaseDedupe();
     const [games, upcomingPage, localPast] = await Promise.all([
       gamesRead,
-      listUpcoming(db, now, opts, listPage),
+      upcomingRead,
       listCalendarPast(db, now, opts),
     ]);
     return { games, gameFilter, opts, listPage, upcomingPage, localPast };
   };
-  const [{ games, gameFilter, opts, listPage, upcomingPage, localPast }, discordRows] =
-    await Promise.all([
-      phases ? phases.measure("canonical_read", canonicalRead) : canonicalRead(),
-      phases
-        ? phases.measure("discord_snapshot", () => discord.upcoming(now))
-        : discord.upcoming(now),
-    ]);
-  const { rows: pageRows, totalPages, total: totalUpcoming } = upcomingPage;
-  const dedupe = async () => {
-    const persistedIds = await persistedDiscordIds(
-      db,
-      discordRows.map((row) => row.discordId),
-    );
-    const term = (match ?? "").toLowerCase();
-    // Discord transients carry no game, so they cannot match the facet — while
-    // one is active they drop out instead of breaking its promise.
-    return (gameFilter === null ? dedupeTransients(discordRows, persistedIds) : []).filter(
-      (row) =>
-        (row.endsAt === null || row.endsAt >= now) &&
-        (term === "" ||
-          row.title.toLowerCase().includes(term) ||
-          (row.description ?? "").toLowerCase().includes(term)),
-    );
+  const discordRead = async () => {
+    const rows = await (phases
+      ? phases.measure("discord_snapshot", () => discord.upcoming(now))
+      : discord.upcoming(now));
+    // On list page one the lookup joins the read group the page reads are
+    // still queued for, instead of opening its own round trip after them. When
+    // the canonical reads failed the model rejects, so the lookup never starts.
+    await dedupeReleased;
+    if (canonicalFailed) return { discordRows: rows, persistedIds: new Set<string>() };
+    const persisted = async () =>
+      persistedDiscordIds(
+        db,
+        rows.map((row) => row.discordId),
+      );
+    return {
+      discordRows: rows,
+      persistedIds: await (phases ? phases.measure("discord_dedupe", persisted) : persisted()),
+    };
   };
-  const transients = await (phases ? phases.measure("discord_dedupe", dedupe) : dedupe());
+  const [
+    { games, gameFilter, opts, listPage, upcomingPage, localPast },
+    { discordRows, persistedIds },
+  ] = await Promise.all([
+    phases ? phases.measure("canonical_read", canonicalRead) : canonicalRead(),
+    discordRead(),
+  ]);
+  const { rows: pageRows, totalPages, total: totalUpcoming } = upcomingPage;
+  const term = (match ?? "").toLowerCase();
+  // Discord transients carry no game, so they cannot match the facet — while
+  // one is active they drop out instead of breaking its promise.
+  const transients = (
+    gameFilter === null ? dedupeTransients(discordRows, persistedIds) : []
+  ).filter(
+    (row) =>
+      (row.endsAt === null || row.endsAt >= now) &&
+      (term === "" ||
+        row.title.toLowerCase().includes(term) ||
+        (row.description ?? "").toLowerCase().includes(term)),
+  );
   const discordFailed = discord.lastReadFailed();
   const discordSnapshotAt = discord.lastReadSnapshotAt?.();
 
