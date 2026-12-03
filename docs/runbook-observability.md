@@ -198,4 +198,5 @@ Read the three steps over the same UTC window:
 
 Abandoned journeys and expired or oversized callbacks write no row; they are
 the gap between `started` and the outcome total. Success rate is successes
-divided by `started`. A window with no starts has no rate. The events carry only the sanitized attribution `source`.
+divided by `started`. A window with no starts has no rate. The events carry
+only the sanitized attribution `source`.
