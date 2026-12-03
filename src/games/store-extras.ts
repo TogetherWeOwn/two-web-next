@@ -134,7 +134,7 @@ const appData = z.object({
       url: z
         .string()
         .max(500)
-        .regex(/^https:\/\/www\.metacritic\.com\//)
+        .regex(/^https:\/\/www\.metacritic\.com\/[\x21-\x7e]*$/)
         .optional(),
     })
     .optional(),
