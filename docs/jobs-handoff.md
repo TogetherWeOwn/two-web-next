@@ -62,7 +62,7 @@ off silently.
 | --- | --- | --- | --- |
 | `DISCORD_GUILD_ID` | Public var | `wrangler.jobs.jsonc` `vars` | Staging guild, same as `web/wrangler.staging.jsonc` |
 | `GDA_ENABLED` | Public var | `wrangler.jobs.jsonc` `vars` | `false` until the GDA key is issued |
-| `DISCORD_BOT_TOKEN` | Secret | `wrangler secret put` | See [the shared bot token](#the-shared-bot-token) |
+| `DISCORD_BOT_TOKEN` | Secret | `wrangler secret put` | Unset until a staging-only alert bot exists; never the web token. See [the shared bot token](#the-shared-bot-token) |
 | `GDA_API_URL` | Secret (https origin) | `wrangler secret put` | The TWO web staging GDA file from the Game Data API custodian |
 | `GDA_API_KEY` | Secret | `wrangler secret put` | Same file: the TWO web `internal` account key |
 | `ACCOUNT_GAME_LISTS_ENABLED`, `ACCOUNT_PRICE_ALERTS_ENABLED`, `STEAM_LINKING_ENABLED`, `IGDB_GAMES_ENABLED` | Public vars | `wrangler.jobs.jsonc` `vars` | Delivery prerequisites, each exactly `true`. Staging already sets `IGDB_GAMES_ENABLED` for the catalog jobs; the flag-on PR sets the other three |
@@ -83,32 +83,35 @@ Production jobs keeps Workers observability off.
 ### The shared bot token
 
 Staging and production web use one Discord application (the same
-`DISCORD_CLIENT_ID`), so one bot token serves staging and production sign-in,
-guild joins and member lookups. The staging jobs Worker reads the copy
-that the staging web Worker already holds. That keeps it inside the same
-Cloudflare account and custodian path, and adds no new place outside them. A
-staging-only alert bot would remove production reach from staging; until one
-exists, treat the staging jobs copy as a production credential.
+`DISCORD_CLIENT_ID`), so the web bot token carries production Discord
+authority: it can DM production members as the production bot. It never goes
+on `two-web-jobs`. Keep `DISCORD_BOT_TOKEN` unset on the staging jobs Worker
+until a staging-only alert bot exists, a separate Discord application that is
+in the staging guild only and has no production guild access. Creating that
+bot is a prerequisite for staging flag-on. Its token then goes on
+`two-web-jobs` only, and resetting it touches nothing else.
 
-Every holder of this token: the staging web Worker (`two-web-next`), the
-production web Worker (`two-web-next-production`), `two-web-jobs` and
-`two-web-jobs-production`. Resetting it in the Discord developer portal
-invalidates it in all four at once, so it is never rotated as a staging-only
-step. Rotate it only through the production procedure in
-[runbook.md, Secret rotation pointer](./runbook.md#secret-rotation-pointer-procedure-only):
-the production web Worker gets the new value through `deploy-production`
-`auth-refresh` with `provision_secrets`, then the custodian puts the same value
-on the staging web Worker and both jobs Workers with the commands below.
+`two-web-jobs-production` holds the production web token, because it is
+production runtime already authorized for production credentials
+([production-jobs-handoff.md](./production-jobs-handoff.md)). This runbook
+never resets the shared web token. A reset invalidates the serving token at
+once, so it is a production credential rotation under
+[runbook.md, Secret rotation pointer](./runbook.md#secret-rotation-pointer-procedure-only)
+and its release-gate recovery requirements. Record
+`two-web-jobs-production` as an extra holder that needs the new value.
 
 ### Set, rotate and read back
 
 Read each value from a restricted custodian file (mode `0600`, never in the
-checkout) through stdin, so it never reaches argv or shell history. Leave
-Wrangler debug logging off (`WRANGLER_LOG` unset) during secret writes, since
-debug logs can record request bodies.
+checkout) through stdin, so it never reaches argv or shell history. Wrangler
+can write request bodies to its debug log file, so every secret write
+forces sanitized logs and no log file:
 
 ```sh
-npx wrangler secret put DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc < "$token_file"
+export WRANGLER_LOG_SANITIZE=true WRANGLER_WRITE_LOGS=false
+unset WRANGLER_LOG
+# Only the staging-only alert bot's token, never the web token:
+npx wrangler secret put DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc < "$alert_bot_token_file"
 npx wrangler secret put GDA_API_URL --config wrangler.jobs.jsonc < "$gda_url_file"
 npx wrangler secret put GDA_API_KEY --config wrangler.jobs.jsonc < "$gda_key_file"
 npx wrangler secret list --config wrangler.jobs.jsonc --format json | jq -r '.[].name'
@@ -119,13 +122,16 @@ names-only readback proves a binding exists, not which value it holds.
 
 GDA key rotation: the key is read by the jobs Worker and the Kit web Worker of
 the same environment. Issue the new key while the old one stays valid. Put it
-on both Workers, then confirm that each one uses it: on jobs, the next hourly
-`price_alerts` log line reports `priced` above zero whenever `games` is; on
-Kit, the `gda_read` log record of a `/games/<slug>` page shows no
-`unauthorized` failure. Then revoke the old key in GDA, and confirm that GDA
-refuses it. If the rotation stops after one Worker, put the new key on the
-other one before revoking. Never revoke while a Worker may still hold the old
-key, and never leave both keys valid after the run.
+on both Workers. For production Kit, use `deploy-production` `auth-refresh`
+with `provision_secrets`, never a direct `secret put`. A successful price read
+does not prove which key was used, so check GDA's per-key usage or other
+key-specific evidence. It must show requests on the new key from each Worker
+and none on the old key after both writes. Then revoke the old key and
+recheck both Workers: jobs `price_alerts` still reports `priced` whenever
+`games` is above zero, and Kit `gda_read` shows no `unauthorized`. If a
+Worker still uses the old key, put the new key on it before revoking. Never
+revoke while a Worker may still hold the old key, and never leave both keys
+valid after the run.
 
 ### Turn delivery off
 

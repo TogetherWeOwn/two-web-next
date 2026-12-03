@@ -61,9 +61,11 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
     command targets only `two-web-jobs-production`. Never run a direct
     `secret put` against the production web Worker: its secret changes go
     through `deploy-production` `auth-refresh` with `provision_secrets`
-    ([runbook.md](./runbook.md#secret-rotation-pointer-procedure-only)). The
-    token is shared with staging; rotate it only as described in
+    ([runbook.md](./runbook.md#secret-rotation-pointer-procedure-only)).
+    This runbook never resets the token; see
     [jobs-handoff.md, The shared bot token](./jobs-handoff.md#the-shared-bot-token).
+    Run every secret write with `WRANGLER_LOG_SANITIZE=true` and
+    `WRANGLER_WRITE_LOGS=false`.
   - `GDA_API_URL` and `GDA_API_KEY` are the TWO web production (`gda_live_`)
     key and its origin, put the same way with `--env production`. Follow
     [Set, rotate and read back](./jobs-handoff.md#set-rotate-and-read-back)
