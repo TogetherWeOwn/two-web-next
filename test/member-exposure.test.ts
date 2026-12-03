@@ -305,13 +305,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
             expect(res.headers.get("cache-control")).toBe("private, no-store");
             if (pattern === "/affiliate-programs") {
               expect(res.headers.get("content-type")).toContain("application/json");
-              expect(JSON.parse(body)).toMatchObject({
-                programs: [
-                  { storeKey: "2game", enabled: false },
-                  { storeKey: "humble-bundle", enabled: true },
-                  { storeKey: "steam", enabled: true },
-                ],
-              });
+              const { programs } = JSON.parse(body) as {
+                programs: { storeKey: string; enabled: boolean }[];
+              };
+              expect(programs).toHaveLength(13);
+              expect(programs.filter((p) => p.enabled).map((p) => p.storeKey)).toEqual([
+                "humble-bundle",
+                "steam",
+              ]);
             }
           }
         }

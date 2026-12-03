@@ -15,7 +15,7 @@ const stores: Record<DealStore, { hosts: string[]; path: RegExp }> = {
   },
 };
 
-function httpsUrl(raw: unknown): URL | null {
+export function httpsUrl(raw: unknown): URL | null {
   if (typeof raw !== "string" || raw.length > 2048 || !/^https:\/\//i.test(raw)) return null;
   const url = URL.parse(raw);
   return url && !url.username && !url.password && !url.port ? url : null;

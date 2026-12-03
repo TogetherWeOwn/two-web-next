@@ -11,6 +11,17 @@ import { dbFor } from "./db";
 import type { QueuePreviewVars } from "./queue-preview";
 import { audit, boundModeratorWrite, dirty } from "./store-shared";
 
+// The admin API keeps its 1044 projection so it reads a database through 1050.
+const program = {
+  storeKey: stores.storeKey,
+  name: stores.name,
+  network: stores.network,
+  affiliateTag: stores.affiliateTag,
+  utmTemplate: stores.utmTemplate,
+  enabled: stores.enabled,
+  updatedAt: stores.updatedAt,
+};
+
 type Patch = Partial<Pick<typeof stores.$inferSelect, "enabled" | "affiliateTag" | "utmTemplate">>;
 type AffiliatePatch = { store: DealStore; patch: Patch };
 export type AffiliateVars = QueuePreviewVars & { Variables: { affiliatePatch?: AffiliatePatch } };
@@ -42,7 +53,11 @@ function parsePatch(input: unknown): Patch | null {
 function updateProgram(db: Db, store: DealStore, patch: Patch, actorId: string) {
   return db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
-    const [before] = await tx.select().from(stores).where(eq(stores.storeKey, store)).for("update");
+    const [before] = await tx
+      .select(program)
+      .from(stores)
+      .where(eq(stores.storeKey, store))
+      .for("update");
     if (!before) return null;
     const changes = dirty(before, patch);
     if (
@@ -57,7 +72,7 @@ function updateProgram(db: Db, store: DealStore, patch: Patch, actorId: string) 
       .update(stores)
       .set({ ...patch, updatedAt: sql`clock_timestamp()` })
       .where(eq(stores.storeKey, store))
-      .returning();
+      .returning(program);
     if (!updated) throw new Error("Affiliate program update lost its locked row");
     if (changes.affiliateTag)
       changes.affiliateTag = {
@@ -85,7 +100,7 @@ export async function listAffiliatePrograms(c: Context<QueuePreviewVars>) {
   });
   if (!db) return bufferedMemberJson(c, { error: "unavailable" }, 503);
   const programs = await nonSensitiveRead("affiliate-programs", () =>
-    db.select().from(stores).orderBy(asc(stores.storeKey)).limit(20),
+    db.select(program).from(stores).orderBy(asc(stores.storeKey)).limit(20),
   );
   return bufferedMemberJson(c, { programs });
 }

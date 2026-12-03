@@ -365,6 +365,13 @@
       "when": 1796290819548,
       "tag": "1051_popular-game-catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796313499683,
+      "tag": "1052_store-affiliate-methods",
+      "breakpoints": true
     }
   ]
 }

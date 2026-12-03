@@ -34,6 +34,15 @@ const RIGHTS_EXTENSIONS = {
       "UPDATE(alert_set_at)",
     ],
   },
+  "drizzle/1052_store-affiliate-methods.sql": {
+    "public.store_affiliate_configs": [
+      "INSERT",
+      "UPDATE(link_method)",
+      "UPDATE(param_name)",
+      "UPDATE(link_template)",
+      "UPDATE(product_hosts)",
+    ],
+  },
   "drizzle/1044_affiliate-program-writes.sql": {
     "public.store_affiliate_configs": [
       "UPDATE(enabled)",
