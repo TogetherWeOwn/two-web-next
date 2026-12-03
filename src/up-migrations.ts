@@ -28,6 +28,7 @@ const optionalCutoverTags = new Set([
   "1046_game-details",
   "1047_game-store-extras",
   "1048_account-game-lists",
+  "1049_game-reviews",
 ]);
 
 export function appliedMigrationTimestamps(rows: readonly { created_at: unknown }[]): number[] {

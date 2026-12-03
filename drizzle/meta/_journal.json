@@ -344,6 +344,13 @@
       "when": 1796262145515,
       "tag": "1048_account-game-lists",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796271726283,
+      "tag": "1049_game-reviews",
+      "breakpoints": true
     }
   ]
 }

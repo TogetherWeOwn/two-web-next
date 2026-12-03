@@ -113,6 +113,62 @@ export const memberGameLists = pgTable(
   ],
 );
 
+// Opt-in member reviews of catalog games. Writing one is the opt-in; public
+// reads show visible rows without author identity. New and edited rows wait
+// in `pending` for a moderator. No moderator ID is stored on the row.
+export const gameReviews = pgTable(
+  "game_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    igdbId: integer("igdb_id")
+      .notNull()
+      .references(() => games.igdbId, { onDelete: "cascade" }),
+    rating: smallint("rating").notNull(),
+    body: text("body"),
+    status: text("status").$type<"pending" | "visible" | "hidden">().notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("game_reviews_member_game").on(t.memberId, t.igdbId),
+    index("game_reviews_game_status_idx").on(t.igdbId, t.status),
+    index("game_reviews_queue_idx").on(t.status, t.updatedAt),
+    check("game_reviews_rating_check", sql`${t.rating} BETWEEN 1 AND 5`),
+    check(
+      "game_reviews_body_check",
+      sql`${t.body} IS NULL OR (char_length(${t.body}) <= 2000 AND ${t.body} ~ '[^[:space:]]')`,
+    ),
+    check("game_reviews_status_check", sql`${t.status} IN ('pending', 'visible', 'hidden')`),
+  ],
+);
+
+// One report per member per review. Reports carry no free text and are deleted
+// when a moderator acts on the review, the review goes, or either member is erased.
+export const gameReviewReports = pgTable(
+  "game_review_reports",
+  {
+    reviewId: uuid("review_id")
+      .notNull()
+      .references(() => gameReviews.id, { onDelete: "cascade" }),
+    reporterId: text("reporter_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reason: text("reason").$type<"spam" | "abuse" | "spoiler" | "other">().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.reviewId, t.reporterId] }),
+    index("game_review_reports_reporter_idx").on(t.reporterId),
+    check(
+      "game_review_reports_reason_check",
+      sql`${t.reason} IN ('spam', 'abuse', 'spoiler', 'other')`,
+    ),
+  ],
+);
+
 export const steamApiBudget = pgTable(
   "steam_api_budget",
   {

@@ -196,6 +196,10 @@
     {
       "path": "drizzle/1048_account-game-lists.sql",
       "sha256": "2981a9dcf523cf16bcaa88761688559de15cc510a13aaee7f2e1763e71e54050"
+    },
+    {
+      "path": "drizzle/1049_game-reviews.sql",
+      "sha256": "f8365c4e30acb83b3940f9cb3d10cd5855bd92337de5a44e7b817bf25051af38"
     }
   ]
 }
