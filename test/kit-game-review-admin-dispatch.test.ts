@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { fetchKitGameReviewQueue } from "../src/admin/kit-game-reviews";
 import { dispatchHookRequest } from "../src/route-ownership";
 import { createMemorySessionStore } from "../src/sessions";
 import { env as baseEnv, cookieFor, MEMBER, MODERATOR } from "./helpers/member-data";
@@ -8,11 +9,6 @@ const index = "/admin/game-reviews";
 const decision = `${index}/00000000-0000-4000-8000-000000000001`;
 const sessions = createMemorySessionStore();
 const on = { GAME_REVIEWS_ENABLED: "true", IGDB_GAMES_ENABLED: "true" };
-const workers = vi.hoisted(() => ({ env: {} as Record<string, unknown> }));
-vi.mock("cloudflare:workers", () => workers);
-// The real Kit bindings, loaded untyped: their `./$types` exist only in the web build.
-const binding = (dir: string) =>
-  import(/* @vite-ignore */ new URL(`../web/src/routes${dir}/+server.ts`, import.meta.url).href);
 
 it.each([
   { name: "member decision", path: decision, method: "POST", actor: MEMBER, status: 403 },
@@ -31,9 +27,9 @@ it.each([
     headers: { host: url.host, origin: test.origin ?? appUrl, cookie },
     body: method === "POST" ? "{}" : null,
   });
-  workers.env = bindings;
-  const { GET, POST } = await binding(method === "POST" ? `${index}/[id]` : index);
-  const resolve = vi.fn(async (event: object) => (POST ?? GET)(event));
+  const resolve = vi.fn(async (event: { request: Request; locals?: { requestId?: string } }) =>
+    fetchKitGameReviewQueue(event.request, bindings as never, event.locals!.requestId!),
+  );
   const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
   const response = await dispatchHookRequest(
     { request, url, route: { id: path === index ? index : `${index}/[id]` }, locals: {} },
