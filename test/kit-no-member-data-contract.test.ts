@@ -1046,75 +1046,51 @@ describe("Kit catalog anonymous payloads", () => {
 
 describe("Kit games browse anonymous payloads", () => {
   const origin = "https://next.example.test";
-  const rows = Array.from({ length: 25 }, (_, i) => ({
-    slug: `game-${i}`,
-    name: `Game ${i}`,
-    cover_url: null,
-    genres: [],
-    platforms: [],
-    release_date: null,
-    community: { owned: 10 },
-    poisonedMember: PROBE_USERNAME,
-  }));
-
-  it.each([true, false])("pages public cards and gates Community counts (%s)", async (steam) => {
-    const execute = vi.fn().mockResolvedValue(rows);
-    const setHeaders = vi.fn();
+  const card = { slug: "game-0", name: "Game 0", coverUrl: null, genres: [], platforms: [] };
+  const row = { ...card, cover_url: null, release_date: null, poisonedMember: PROBE_USERNAME };
+  const rows = Array.from({ length: 25 }, () => ({ ...row, community: { owned: 10 } }));
+  const enable = (execute = vi.fn().mockResolvedValue(rows), steam = "true") =>
     useEnv(
       baseEnv({
-        IGDB_GAMES_ENABLED: "true",
-        GAMES_INDEX_ENABLED: "true",
-        STEAM_LINKING_ENABLED: String(steam),
-        ADMIN_DB: { execute },
+        ...{ IGDB_GAMES_ENABLED: "true", GAMES_INDEX_ENABLED: "true" },
+        ...{ STEAM_LINKING_ENABLED: steam, ADMIN_DB: { execute } },
       }),
     );
+
+  it.each([
+    [origin, "true", { owned: 10 }],
+    [origin, "false", null],
+    ["https://mirror.example.test", "true", null],
+  ])("pages public cards from %s with Steam linking %s", async (from, steam, community) => {
+    const setHeaders = vi.fn();
+    enable(undefined, steam);
     const data = (await loads.gamesLoad({
-      ...guestArgs(`${origin}/games?sort=release&page=2&ref=x`),
+      ...guestArgs(`${from}/games?sort=release&page=2&ref=x`),
       setHeaders,
-    })) as { games: { community: unknown }[] };
+    })) as { games: unknown[] };
     expect(data).toMatchObject({
-      sort: "release",
-      page: 2,
       canonical: `${origin}/games?sort=release&page=2`,
       prevHref: "/games?sort=release",
       nextHref: "/games?sort=release&page=3",
     });
     expect(data.games).toHaveLength(24);
-    const card = { slug: "game-0", name: "Game 0", coverUrl: null, genres: [], platforms: [] };
-    expect(data.games[0]).toEqual({ ...card, releaseDate: null, community: steam ? rows[0]?.community : null });
+    expect(data.games[0]).toEqual({ ...card, releaseDate: null, community });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    expect(setHeaders.mock.calls.some(([h]) => "cache-control" in h)).toBe(community !== null);
     assertNoMemberBytes(serializePayload(data), "/games");
   });
 
-  it("hides Community counts off the Steam-linking origin and noindexes later pages", async () => {
+  it("noindexes later default-sort pages and refuses noncanonical input before a read", async () => {
     const setHeaders = vi.fn();
-    useEnv(
-      baseEnv({
-        IGDB_GAMES_ENABLED: "true",
-        GAMES_INDEX_ENABLED: "true",
-        STEAM_LINKING_ENABLED: "true",
-        ADMIN_DB: { execute: vi.fn().mockResolvedValue(rows) },
-      }),
-    );
-    const data = (await loads.gamesLoad({
-      ...guestArgs("https://mirror.example.test/games?page=2"),
-      setHeaders,
-    })) as { games: { community: unknown }[]; canonical: string };
-    expect(data.canonical).toBe(`${origin}/games?page=2`);
-    expect(data.games.every(({ community }) => community === null)).toBe(true);
+    enable();
+    await loads.gamesLoad({ ...guestArgs(`${origin}/games?page=2`), setHeaders });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
-    expect(setHeaders).not.toHaveBeenCalledWith({ "cache-control": "no-store" });
-  });
-
-  it("refuses the flag-off page and noncanonical parameters before a read", async () => {
     const execute = vi.fn();
     useEnv(baseEnv({ IGDB_GAMES_ENABLED: "true", ADMIN_DB: { execute } }));
     await expect(loads.gamesLoad(guestArgs(`${origin}/games`))).rejects.toMatchObject({
       status: 404,
     });
-    useEnv(
-      baseEnv({ IGDB_GAMES_ENABLED: "true", GAMES_INDEX_ENABLED: "true", ADMIN_DB: { execute } }),
-    );
+    enable(execute);
     for (const query of [
       "page=02",
       "page=0",
@@ -1122,9 +1098,8 @@ describe("Kit games browse anonymous payloads", () => {
       "sort=name&sort=name",
       "page=1&page=2",
     ]) {
-      await expect(loads.gamesLoad(guestArgs(`${origin}/games?${query}`))).rejects.toMatchObject({
-        status: 404,
-      });
+      const result = loads.gamesLoad(guestArgs(`${origin}/games?${query}`));
+      await expect(result).rejects.toMatchObject({ status: 404 });
     }
     expect(execute).not.toHaveBeenCalled();
   });

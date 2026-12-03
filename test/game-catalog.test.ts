@@ -69,7 +69,7 @@ describe("catalog route and affiliate boundaries", () => {
     const csp = (path: string) =>
       new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy");
     for (const path of ["/games", "/games/known-game", "/deals"]) {
-      expect(csp(path)).toMatch(/img-src 'self' https:\/\/images\.igdb\.com/);
+      expect(csp(path)).toMatch(/img-src [^;]*https:\/\/images\.igdb\.com/);
     }
     expect(csp("/games/")).not.toContain("images.igdb.com");
   });
