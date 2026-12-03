@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
+import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
@@ -25,7 +26,11 @@ import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
 import { steamStore } from "../src/steam/store";
 import { MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
-import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
+import {
+  createMemberDataFixture,
+  type MemberDataFixture,
+  testDatabaseUrl,
+} from "./helpers/member-data-db";
 import { createWebV1Fixture } from "./helpers/web-v1-fixture";
 
 // Real-Postgres proof for the review finding on the first version of this
@@ -430,10 +435,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
           { memberId: me, appId: 570, playtimeMinutes: 10 },
         ]);
         expect((await store.read(me)).owned).toEqual([entry(1, "alpha")]);
+        expect((await store.read(OUTSIDER.userId)).owned).toEqual([]);
+        // A linked account that has not opted in reads no owned games, even
+        // if an import row is present.
+        await fixture.db
+          .insert(memberSteamLinks)
+          .values({ memberId: SUBJECT.userId, steamId64: "76561197960265730", syncOptIn: false });
+        await fixture.db
+          .insert(memberSteamGames)
+          .values({ memberId: SUBJECT.userId, appId: 440, playtimeMinutes: 5 });
         expect((await store.read(SUBJECT.userId)).owned).toEqual([]);
       });
 
-      it("caps new rows per account, also under concurrent adds, but still moves an entry", async () => {
+      it("caps new rows per account but still moves an existing entry", async () => {
         const store = accountGameLists(fixture.db);
         const me = MEMBER.userId;
         const filler = Array.from(
@@ -444,15 +458,39 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await fixture.db
           .insert(memberGameLists)
           .values(filler.map((igdbId) => ({ memberId: me, igdbId, list: "wishlist" as const })));
-        const added = await Promise.all([
-          store.set(me, 1, "wishlist"),
-          store.set(me, 2, "wishlist"),
-        ]);
-        expect(added.filter(Boolean)).toHaveLength(1);
+        // A second connection takes the last slot while holding the account
+        // lock. The store's add must wait on that lock, then see the full list.
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const holder = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connection: { search_path: fixture.schemaName },
+        });
+        let pending: Promise<boolean> | undefined;
+        try {
+          await holder.begin(async (tx) => {
+            await tx`select id from users where id = ${me} for no key update`;
+            await tx`insert into member_game_lists (member_id, igdb_id, list) values (${me}, 1, 'wishlist')`;
+            pending = store.set(me, 2, "wishlist");
+            for (let i = 0; ; i++) {
+              const [row] = await tx<{ waiting: number }[]>`
+                select count(*)::int as waiting from pg_stat_activity
+                where datname = current_database() and wait_event_type = 'Lock'`;
+              if ((row?.waiting ?? 0) > 0) break;
+              if (i > 100) throw new Error("the second add never waited on the account lock");
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+          });
+        } finally {
+          await holder.end();
+        }
+        expect(await pending).toBe(false);
         const rows = await fixture.db.$count(memberGameLists, eq(memberGameLists.memberId, me));
         expect(rows).toBe(MAX_ACCOUNT_GAME_LIST_ROWS);
         expect(await store.set(me, 900_000, "ignored")).toBe(true);
-        expect(await store.set(SUBJECT.userId, 1, "wishlist")).toBe(true);
+        expect(await store.set(SUBJECT.userId, 2, "wishlist")).toBe(true);
       });
 
       it("cascades erasure and catalog removal", async () => {

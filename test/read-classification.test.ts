@@ -187,14 +187,12 @@ describe("PII-bearing reads never classify as public", () => {
   });
 
   it("refuses account game lists inside a classified read", () => {
-    refuses(
-      "events",
-      'select "id" from "events" where exists (select 1 from "member_game_lists" where "member_game_lists"."member_id" = $1)',
-      eventFields("id"),
-    );
+    const lists =
+      'exists (select 1 from "member_game_lists" where "member_game_lists"."member_id" = $1)';
+    refuses("events", `select "id" from "events" where ${lists}`, eventFields("id"));
     refuses(
       "featured",
-      'select "id" from "featured_contents" join "member_game_lists" on true where "featured_contents"."id" = $1',
+      `select "id" from "featured_contents" where ${lists}`,
       featuredFields("id"),
     );
   });

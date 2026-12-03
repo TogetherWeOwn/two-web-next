@@ -19,6 +19,13 @@ export type AccountGameLists = Record<GameListKind | "owned", AccountGame[]>;
 const lists = memberGameLists;
 // The cache-state check guarantees a name once fetched_at is set.
 const published = and(eq(games.allowlisted, true), isNotNull(games.fetchedAt));
+const gameFields = { igdbId: games.igdbId, slug: games.slug, name: games.name };
+type GameRow = { igdbId: number; slug: string; name: string | null };
+const game = ({ igdbId, slug, name }: GameRow): AccountGame => ({
+  igdbId,
+  slug,
+  name: name ?? slug,
+});
 
 export function isGameListKind(value: unknown): value is GameListKind {
   return GAME_LIST_KINDS.includes(value as GameListKind);
@@ -34,13 +41,7 @@ export function accountGameLists(db: Db) {
     async read(memberId: string): Promise<AccountGameLists> {
       const listed = await keyedMemberRead(() =>
         db
-          .select({
-            memberId: lists.memberId,
-            list: lists.list,
-            igdbId: games.igdbId,
-            slug: games.slug,
-            name: games.name,
-          })
+          .select({ memberId: lists.memberId, list: lists.list, ...gameFields })
           .from(lists)
           .innerJoin(games, eq(games.igdbId, lists.igdbId))
           .where(and(eq(lists.memberId, memberId), published))
@@ -51,12 +52,7 @@ export function accountGameLists(db: Db) {
       // opted-out account has no rows here.
       const owned = await keyedMemberRead(() =>
         db
-          .select({
-            memberId: memberSteamLinks.memberId,
-            igdbId: games.igdbId,
-            slug: games.slug,
-            name: games.name,
-          })
+          .select({ memberId: memberSteamLinks.memberId, ...gameFields })
           .from(memberSteamLinks)
           .innerJoin(memberSteamGames, eq(memberSteamGames.memberId, memberSteamLinks.memberId))
           .innerJoin(games, eq(games.steamAppId, memberSteamGames.appId))
@@ -70,19 +66,6 @@ export function accountGameLists(db: Db) {
           .orderBy(desc(memberSteamGames.playtimeMinutes), games.igdbId)
           .limit(MAX_OWNED_GAMES_READ),
       );
-      const game = ({
-        igdbId,
-        slug,
-        name,
-      }: {
-        igdbId: number;
-        slug: string;
-        name: string | null;
-      }) => ({
-        igdbId,
-        slug,
-        name: name ?? slug,
-      });
       return {
         wishlist: listed.filter((row) => row.list === "wishlist").map(game),
         ignored: listed.filter((row) => row.list === "ignored").map(game),
