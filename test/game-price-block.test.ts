@@ -57,6 +57,8 @@ it("keeps each store's currency and hides a discount whose sale has ended", () =
   const block = plain(gamePriceBlock([{ ...gog, price: price("steam", jpy) }, gog, ended], now));
   const shown = block?.offers.map((o) => o.price ?? o.statusText).join(" | ");
   expect(shown).toBe("JPY 1,400 | USD 29.99 | Sale ended; price not confirmed yet");
+  const tbd = priceBlockOffers(gamePriceBlock([{ ...steam, saleEndsAt: "TBD" }], now));
+  expect(tbd[0]?.validUntil).toBeNull();
 });
 
 it("adds priced offers to the VideoGame JSON-LD", () => {

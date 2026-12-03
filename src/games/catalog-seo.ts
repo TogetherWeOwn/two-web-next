@@ -63,12 +63,9 @@ export function gameJsonLd(
   dealsEnabled: boolean,
   priceOffers: SeoOffer[] = [],
 ) {
-  // A current API price replaces a legacy deal from the same store.
-  const apiStores = new Set(priceOffers.map((offer) => offer.store.toLowerCase()));
-  const allOffers = [
-    ...offers.filter((o) => !apiStores.has(o.store.toLowerCase())),
-    ...priceOffers,
-  ];
+  const key = (o: SeoOffer) => `${o.store.toLowerCase()}:${o.currency}`; // API beats same-store deal
+  const apiStores = new Set(priceOffers.map(key));
+  const allOffers = [...offers.filter((o) => !apiStores.has(key(o))), ...priceOffers];
   return safeJsonLd({
     "@context": context,
     "@graph": [

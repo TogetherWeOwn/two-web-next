@@ -92,7 +92,8 @@ function chart(input: GamePriceInput, currency: string, exponent: number, now: n
       at: Date.parse(c.observedAt),
       minor: c.status === "priced" && c.price?.currency === currency ? c.price.finalMinor : null,
     }))
-    .sort((a, b) => a.at - b.at);
+    .sort((a, b) => a.at - b.at)
+    .slice(-8); // The SVG and its caption show the same 8 newest changes.
   const minors = points.flatMap((p) => (p.minor === null ? [] : [p.minor]));
   const start = points[0]?.at;
   if (start === undefined || points.length < 2 || !minors.length) return null;
@@ -113,7 +114,7 @@ function chart(input: GamePriceInput, currency: string, exponent: number, now: n
   return {
     path: points.at(-1)?.minor === null ? path : `${path}H300`,
     store: input.storeName,
-    steps: (steps.length > 8 ? ["…", ...steps.slice(-8)] : steps).join("; "),
+    steps: steps.join("; "),
   };
 }
 
@@ -123,7 +124,8 @@ export type GamePriceBlock = NonNullable<ReturnType<typeof gamePriceBlock>>;
 export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
   const listed = inputs.filter(({ price }) => price.status !== "unavailable");
   const offers = listed.map(({ storeName, price, saleEndsAt, history }) => {
-    const ended = saleEndsAt ? Date.parse(saleEndsAt) <= now : false;
+    const endsMs = Date.parse(saleEndsAt ?? "");
+    const ended = endsMs <= now;
     const sale = (price.price?.discountPercent ?? 0) > 0;
     const current = price.status === "priced" && !(sale && ended) ? price.price : null;
     const fmt = (minor: number) =>
@@ -142,7 +144,7 @@ export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
         ? null
         : (STATUS_TEXT[sale && ended ? "expired" : price.status] ?? STATUS_TEXT.stale),
       changedRecently: current !== null && recentChange(history, now),
-      endsAt: current && sale ? (saleEndsAt ?? null) : null,
+      endsAt: current && sale && Number.isFinite(endsMs) ? (saleEndsAt ?? null) : null,
       endsIn: current && sale ? endsIn(saleEndsAt, now) : null,
     };
   });
