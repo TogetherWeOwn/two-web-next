@@ -46,7 +46,7 @@ const sections = $derived([
   {/each}
   {#if lists.hidden.length > 0}
     <h3 id="account-games-hidden">No longer in the catalog</h3>
-    <p>These saved games were removed from the catalog. Removing one removes them all.</p>
+    <p>These saved games left the catalog. Any save or removal clears every game still out of the catalog.</p>
     <ul aria-labelledby="account-games-hidden">
       {#each lists.hidden as game (game.igdbId)}
         <li>

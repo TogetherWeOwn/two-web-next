@@ -546,7 +546,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           hidden: [],
         });
         expect((await store.read(SUBJECT.userId)).wishlist).toEqual([entry(1, "alpha")]);
-        // Hidden entries are shown for removal; any removal purges them all.
         await listed(2, false);
         expect((await store.read(me)).hidden).toEqual([entry(2, "beta")]);
         await store.remove(me, "nope");

@@ -20,7 +20,8 @@ export type AccountGameLists = Record<GameListKind | "owned" | "hidden", Account
 const lists = memberGameLists;
 // The cache-state check guarantees a name once fetched_at is set.
 const published = and(eq(games.allowlisted, true), isNotNull(games.fetchedAt));
-const shown = sql<boolean>`(${games.allowlisted} AND ${games.fetchedAt} IS NOT NULL)`;
+// Plain columns: the member-read boundary refuses raw SQL fields.
+const state = { allowlisted: games.allowlisted, fetchedAt: games.fetchedAt };
 const gameFields = { igdbId: games.igdbId, slug: games.slug, name: games.name };
 type GameRow = { igdbId: number; slug: string; name: string | null };
 const game = ({ igdbId, slug, name }: GameRow): AccountGame => ({
@@ -48,7 +49,7 @@ export function accountGameLists(db: Db) {
     async read(memberId: string): Promise<AccountGameLists> {
       const listed = await keyedMemberRead(() =>
         db
-          .select({ memberId: lists.memberId, list: lists.list, shown, ...gameFields })
+          .select({ memberId: lists.memberId, list: lists.list, ...state, ...gameFields })
           .from(lists)
           .innerJoin(games, eq(games.igdbId, lists.igdbId))
           .where(eq(lists.memberId, memberId))
@@ -73,11 +74,12 @@ export function accountGameLists(db: Db) {
           .orderBy(desc(memberSteamGames.playtimeMinutes), games.igdbId)
           .limit(MAX_OWNED_GAMES_READ),
       );
+      const shown = listed.filter((r) => r.allowlisted && r.fetchedAt !== null);
       return {
-        wishlist: listed.filter((row) => row.shown && row.list === "wishlist").map(game),
-        ignored: listed.filter((row) => row.shown && row.list === "ignored").map(game),
+        wishlist: shown.filter((row) => row.list === "wishlist").map(game),
+        ignored: shown.filter((row) => row.list === "ignored").map(game),
         owned: owned.map(game),
-        hidden: listed.filter((row) => !row.shown).map(game),
+        hidden: listed.filter((row) => !shown.includes(row)).map(game),
       };
     },
 
