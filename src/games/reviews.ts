@@ -170,24 +170,22 @@ export function gameReviewStore(db: Db) {
               ),
           )
         : [];
-      return rows.map(({ memberId: _m, updatedAt, slug, name, ...review }) => {
+      return rows.flatMap(({ memberId: _m, updatedAt, slug, name, ...review }) => {
         const counts: Partial<Record<ReviewReportReason, number>> = {};
         for (const { reviewId, reason } of reports)
           if (reviewId === review.id)
             counts[reason as ReviewReportReason] = (counts[reason as ReviewReportReason] ?? 0) + 1;
+        // A decision between the two reads cleared this review's reports: it left the queue.
+        if (review.status !== "pending" && !Object.keys(counts).length) return [];
         // The revision a decision must name, to the millisecond.
-        return {
-          ...review,
-          game: { slug, name },
-          revision: updatedAt.toISOString(),
-          reports: counts,
-        };
+        const revision = updatedAt.toISOString();
+        return [{ ...review, game: { slug, name }, revision, reports: counts }];
       });
     },
 
     // Decides the revision the moderator read (`updatedAt`, to the millisecond); a
-    // newer edit makes it a no-op. Only a landed decision resolves the reports, and
-    // it writes one audit row naming the moderator.
+    // newer edit or decision makes it a no-op, so a retry cannot clear later reports.
+    // Only a landed decision resolves the reports, with one audit row naming the moderator.
     async setStatus(
       reviewId: string,
       seen: Date,
@@ -207,7 +205,10 @@ export function gameReviewStore(db: Db) {
           )
           .for("no key update");
         if (!before) return false;
-        await tx.update(gameReviews).set({ status }).where(eq(gameReviews.id, reviewId));
+        await tx
+          .update(gameReviews)
+          .set({ status, updatedAt: nextRevision })
+          .where(eq(gameReviews.id, reviewId));
         const resolved = await tx
           .delete(gameReviewReports)
           .where(eq(gameReviewReports.reviewId, reviewId))

@@ -42,7 +42,6 @@ export const coverage = {
   "/up": skip("JSON queue health response"),
   "/version": skip("JSON deploy commit response"),
   "/admin/affiliate-programs": skip("Moderator affiliate settings JSON"),
-  "/admin/game-reviews": skip("Moderator game review queue JSON"),
   "/admin/ops-overrides": {
     cases: [
       { path: "/admin/ops-overrides", state: "operator-record", opsBearer: true },

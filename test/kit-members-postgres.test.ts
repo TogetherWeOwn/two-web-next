@@ -937,7 +937,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const held = new Promise<void>((resolve) => (release = resolve));
         const holding = new Promise<void>((resolve) => (locked = resolve));
         const hide = pool.db.transaction(async (tx) => {
-          await gameReviewStore(tx as never).setStatus(id, updatedAt, "hidden", MODERATOR.userId);
+          await gameReviewStore(tx as never).setStatus(
+            id,
+            row!.updatedAt,
+            "hidden",
+            MODERATOR.userId,
+          );
           locked();
           await held;
         });
@@ -993,9 +998,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
             { ...bindings, ...overrides } as never,
             "req-1",
           );
-        const [pending] = await review(MEMBER.userId, { body: "Pending text" });
-        const [shown] = await review(SUBJECT.userId, { status: "visible", rating: 2 });
+        const at = (ms: number) => new Date(Date.UTC(2030, 0, 1, 0, 0, 0, ms));
+        const [pending] = await review(MEMBER.userId, { body: "Pending text", updatedAt: at(1) });
+        const [shown] = await review(SUBJECT.userId, {
+          status: "visible",
+          rating: 2,
+          updatedAt: at(2),
+        });
         await review(OUTSIDER.userId, { status: "hidden" });
+        await review(MODERATOR.userId, { status: "visible" }); // visible and unreported: not queued
         await pool.db.insert(gameReviewReports).values([
           { reviewId: shown!.id, reporterId: OUTSIDER.userId, reason: "spam" },
           { reviewId: shown!.id, reporterId: MEMBER.userId, reason: "spam" },
@@ -1020,7 +1031,15 @@ describe.skipIf(!process.env.DATABASE_URL)(
             revision: revision(pending),
             reports: {},
           },
-          expect.objectContaining({ id: shown!.id, status: "visible", reports: { spam: 2 } }),
+          {
+            id: shown!.id,
+            rating: 2,
+            body: null,
+            status: "visible",
+            game: { slug: "review-alpha", name: "Alpha" },
+            revision: revision(shown),
+            reports: { spam: 2 },
+          },
         ]);
         const [access] = await pool.db.select().from(memberDataAccessLogs);
         expect(access!.viewerDiscordId).toBe(MODERATOR.userId);
@@ -1032,15 +1051,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
           call(`/${shown!.id}`, {
             method: "POST",
             headers: { "content-type": type },
-            body: JSON.stringify(body),
+            body: typeof body === "string" ? body : JSON.stringify(body),
           });
         const hide = { status: "hidden", revision: revision(shown) };
         expect((await decide(hide, "text/plain")).status).toBe(415);
         expect((await decide({ ...hide, status: "pending" })).status).toBe(400);
         expect((await decide({ ...hide, revision: "2030-01-01" })).status).toBe(400);
+        expect((await decide(JSON.stringify(hide).padEnd(1_025))).status).toBe(413);
+        expect(THROTTLE_STORE).not.toHaveBeenCalled();
         const stale = { ...hide, revision: "2000-01-01T00:00:00.000Z" };
         expect((await decide(stale)).status).toBe(409);
         expect((await decide(hide)).status).toBe(204);
+        // A decision advances the revision, so a retried request cannot land twice.
+        expect((await decide(hide)).status).toBe(409);
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
         expect(
           await pool.db

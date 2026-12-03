@@ -1,6 +1,7 @@
 import { Context } from "hono";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
+import { payloadTooLarge } from "../error-responses";
 import { internalErrorHandler } from "../errors";
 import { gameReviewsEnabled } from "../games/review-handler";
 import { gameReviewStore } from "../games/reviews";
@@ -15,6 +16,7 @@ const index = "/admin/game-reviews";
 const decide = "/admin/game-reviews/:id";
 const decidePath =
   /^\/admin\/game-reviews\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+const DECISION_BYTES = 1_024;
 const revision = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 // The moderator queue for member game reviews. Both endpoints own moderator
@@ -49,9 +51,11 @@ async function readDecision(request: Request) {
     request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json"
   )
     return "unsupported" as const;
-  const body = await readCappedBody(request, 1_024);
+  // A declared or streamed overflow is refused before the throttle, as on the affiliate route.
+  const body = await readCappedBody(request, DECISION_BYTES);
+  if (body.truncated) return "too_large";
   try {
-    return body.truncated ? null : parseDecision(JSON.parse(body.text));
+    return parseDecision(JSON.parse(body.text));
   } catch {
     return null;
   }
@@ -80,6 +84,7 @@ export async function fetchKitGameReviewQueue(request: Request, env: Env, reques
         return void bufferedMemberJson(c, { reviews });
       }
       const decision = await readDecision(request);
+      if (decision === "too_large") return void (c.res = await payloadTooLarge(c));
       if (decision === "unsupported")
         return void (c.res = jsonRefusal(c, "unsupported_media_type", 415));
       if (!decision) return void (c.res = jsonRefusal(c, "invalid", 400));
