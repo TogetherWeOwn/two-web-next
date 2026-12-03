@@ -760,8 +760,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await pool.db.select().from(gameReviews)).toMatchObject([
           { id, rating: 2, body: null, status: "pending", updatedAt: at("124") },
         ]);
+        const own = { id, rating: 2, body: null, status: "pending" };
+        expect(await store.ownReview(MEMBER.userId, "review-alpha")).toEqual(own);
+        expect(await store.ownReview(SUBJECT.userId, "review-alpha")).toBeNull();
         expect(await store.remove(SUBJECT.userId, "review-alpha")).toBe(false);
         expect(await store.remove(MEMBER.userId, "review-alpha")).toBe(true);
+        expect(await pool.db.$count(gameReviews)).toBe(0);
       });
     });
   },

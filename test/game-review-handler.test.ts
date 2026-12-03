@@ -4,7 +4,8 @@ import {
   KIT_GAME_REVIEW_ROUTES,
   reviewWriter,
 } from "../src/games/review-handler";
-import { parseReviewInput } from "../src/games/reviews";
+import { parseReviewInput, reviewSection } from "../src/games/reviews";
+import { dispatchHookRequest } from "../src/route-ownership";
 
 const ORIGIN = "https://next.example.test";
 const env = { APP_URL: ORIGIN, GAME_REVIEWS_ENABLED: "true", IGDB_GAMES_ENABLED: "true" };
@@ -91,8 +92,97 @@ describe("game review API", () => {
       KIT_GAME_REVIEW_ROUTES.filter((r) => r.dynamic.matches(raw, decoded)).map((r) => r.method);
     expect(matches("/game-reviews/hades")).toEqual(["GET", "PUT", "DELETE"]);
     expect(matches("/game-reviews/hades/reports")).toEqual(["POST"]);
+    expect(matches("/game-reviews/hades/form")).toEqual(["POST"]);
+    expect(matches("/game-reviews/hades/form/")).toEqual([]);
+    expect(matches("/game-reviews/hades/%66orm", "/game-reviews/hades/form")).toEqual([]);
     expect(matches("/game-reviews/ha%64es", "/game-reviews/hades")).toEqual([]);
     for (const path of ["/game-reviews/hades/", "/game-reviews/a/b", "/games/hades"])
       expect(matches(path)).toEqual([]);
+  });
+
+  it("replays the no-JavaScript form as the JSON writes and redirects with the outcome", async () => {
+    const { store, deps } = setup();
+    const post = (fields: Record<string, string>, origin: string | null = ORIGIN, limit = null) =>
+      handleGameReviewRequest(
+        new Request(`${ORIGIN}/game-reviews/hades/form`, {
+          method: "POST",
+          body: new URLSearchParams(fields),
+          headers: origin === null ? {} : { origin },
+        }),
+        env,
+        { ...deps, limitRequest: async () => limit as Response | null },
+      ).then((r) => [r.status, r.headers.get("location")]);
+    const back = (outcome: string) => [303, `/games/hades?review=${outcome}#reviews`];
+    const save = { action: "save", rating: "4", body: " Fun ", consent: "yes" };
+    expect(await post(save)).toEqual(back("saved"));
+    expect(store.save).toHaveBeenCalledWith("member-1", "hades", { rating: 4, body: "Fun" });
+    for (const bad of [{ consent: "" }, { rating: "6" }, { rating: "" }, { action: "hide" }])
+      expect(await post({ ...save, ...bad })).toEqual(back("400"));
+    expect(await post(save, "https://x.test")).toEqual(back("403"));
+    expect(await post(save, null)).toEqual(back("403"));
+    expect(await post({})).toEqual(back("400"));
+    // The 32 KiB form cap: "action=delete&pad=" is 18 bytes.
+    expect(await post({ action: "delete", pad: "x".repeat(32_769 - 18) })).toEqual(back("400"));
+    expect(deps.principal).toHaveBeenCalledTimes(1);
+    expect(await post({ action: "delete", pad: "x".repeat(32_768 - 18) })).toEqual(back("deleted"));
+    // Textareas send CRLF: 2,000 characters with one line break still fit.
+    const text = (n: number) => `a\r\n${"b".repeat(n)}`;
+    expect(await post({ ...save, body: text(1998) })).toEqual(back("saved"));
+    expect(store.save).toHaveBeenLastCalledWith("member-1", "hades", {
+      rating: 4,
+      body: `a\n${"b".repeat(1998)}`,
+    });
+    expect(await post({ ...save, body: text(1999) })).toEqual(back("400"));
+    const throttled = new Response(null, { status: 429 });
+    const writes = store.save.mock.calls.length;
+    expect(await post(save, ORIGIN, throttled as never)).toEqual(back("429"));
+    expect(store.save).toHaveBeenCalledTimes(writes);
+    expect(await post({ action: "delete" })).toEqual(back("deleted"));
+    expect(store.remove).toHaveBeenCalledWith("member-1", "hades");
+    expect(await post({ action: "report", review: REVIEW, reason: "abuse" })).toEqual(
+      back("reported"),
+    );
+    expect(store.report).toHaveBeenCalledWith("member-1", "hades", REVIEW, "abuse");
+    expect(await post({ action: "report", review: REVIEW, reason: "meh" })).toEqual(back("400"));
+    const get = new Request(`${ORIGIN}/game-reviews/hades/form`);
+    expect((await handleGameReviewRequest(get, env, deps as never)).status).toBe(405);
+  });
+
+  it("adds the caller's own review to the page only for a writing member", async () => {
+    const feed = { score: null, reviews: [] };
+    const own = { id: REVIEW, rating: 2, body: "Mine", status: "hidden" as const };
+    const store = { publicReviews: vi.fn(async () => feed), ownReview: vi.fn(async () => own) };
+    for (const visitor of [401, 403, 503])
+      expect(await reviewSection(store, visitor, "hades")).toEqual({
+        ...feed,
+        writer: false,
+        own: null,
+      });
+    expect(store.ownReview).not.toHaveBeenCalled();
+    expect(await reviewSection(store, "member-1", "hades")).toEqual({ ...feed, writer: true, own });
+    expect(store.ownReview).toHaveBeenCalledWith("member-1", "hades");
+  });
+
+  it("dispatches the form POST to Kit and refuses a foreign Origin before the endpoint", async () => {
+    const resolve = vi.fn(async () => new Response(null, { status: 303 }));
+    const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const dispatch = (method: string, origin = ORIGIN) => {
+      const url = new URL("/game-reviews/hades/form", ORIGIN);
+      const request = new Request(url, { method, headers: { origin } });
+      return dispatchHookRequest(
+        { url, request, route: { id: "/game-reviews/[slug]/form" } },
+        {
+          appUrl: ORIGIN,
+          apiFamilies: [{ flag: "true", routes: KIT_GAME_REVIEW_ROUTES }],
+          honoFetch,
+          resolve,
+        },
+      );
+    };
+    expect((await dispatch("POST")).status).toBe(303);
+    expect((await dispatch("POST", "https://x.test")).status).toBe(403);
+    expect((await dispatch("GET")).status).toBe(404);
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(honoFetch).toHaveBeenCalledOnce();
   });
 });
