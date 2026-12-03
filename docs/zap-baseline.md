@@ -55,6 +55,9 @@ any other host.
   HTTPS URL and the same containing-site origin. It cannot be combined with
   `uriPrefix` or include a query or fragment. The scanner still visits the
   endpoint and checks it for every other plugin.
+- An optional `evidence` string (1-256 characters) is allowed only with
+  `getUri`. It further limits that exemption to instances whose reported
+  evidence is exactly that string, so other findings on the same page still count.
 - Before subtracting any scoped instances, the explicit `count` must be a
   non-negative safe integer (number or canonical integer string) equal to the
   supplied instance-list length. Missing, malformed or inconsistent counts fail
@@ -63,8 +66,9 @@ any other host.
   hits are subtracted and every unproved or Worker-served hit remains counted.
   The committed exceptions cover plugin 10096 under `/cdn-cgi/`, plugin 10035
   under `/cdn-cgi/challenge-platform/`, Medium plugin 10099 (SQL source
-  disclosure) under `/games/`, where third-party game descriptions such as
-  "select from a roster of operators" match its regex, and plugins 10038 and 10063 for
+  disclosure) for one exact staging game-page GET URI and its exact observed
+  evidence (third-party description prose "select from a roster of operators
+  drawn from counter"), and plugins 10038 and 10063 for
   `GET https://next.togetherweown.com/cdn-cgi/rum`. Cloudflare serves the
   challenge-platform script and its redirects at the edge without
   Strict-Transport-Security, while every Worker response carries it; other
