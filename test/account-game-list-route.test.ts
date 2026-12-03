@@ -6,9 +6,16 @@ import {
 } from "../src/games/account-list-route";
 
 const origin = "https://next.example.test";
-const env = { APP_URL: origin, ACCOUNT_GAME_LISTS_ENABLED: "true", SESSION_SECRET: "s" };
+const env = {
+  APP_URL: origin,
+  ACCOUNT_GAME_LISTS_ENABLED: "true",
+  IGDB_GAMES_ENABLED: "true",
+  SESSION_SECRET: "s",
+};
+const notSaved = "/profile?games=not-saved#account-games";
+type Init = { origin?: string; type?: string; path?: string };
 
-function post(body: string, init: { origin?: string; type?: string; path?: string } = {}) {
+function post(body: string, init: Init = {}) {
   return new Request(`${origin}${init.path ?? "/account/games"}`, {
     method: "POST",
     body,
@@ -19,25 +26,22 @@ function post(body: string, init: { origin?: string; type?: string; path?: strin
   });
 }
 
-function deps(overrides: Partial<AccountGameListDeps> = {}) {
-  return {
-    principal: vi.fn(async (): Promise<string | number> => "1234567890"),
-    limit: vi.fn(async () => null),
-    find: vi.fn(async (slug: string) => (slug === "alpha" ? 1 : null)),
-    set: vi.fn(async () => true),
-    ...overrides,
-  };
-}
+const deps = (overrides: Partial<AccountGameListDeps> = {}) => ({
+  principal: vi.fn(async (): Promise<string | number | Response> => "1234567890"),
+  find: vi.fn(async (slug: string) => (slug === "alpha" ? 1 : null)),
+  set: vi.fn(async () => true),
+  ...overrides,
+});
+
+const send = (d: AccountGameListDeps, body = "game=alpha&list=wishlist", init?: Init, e = env) =>
+  handleAccountGameList(post(body, init), e, d);
 
 describe("POST /account/games", () => {
-  it("stays off unless the flag is exactly true", async () => {
+  it("stays off unless the flag and the catalog are exactly true", async () => {
     const d = deps();
-    const res = await handleAccountGameList(
-      post("game=alpha&list=wishlist"),
-      { ...env, ACCOUNT_GAME_LISTS_ENABLED: "1" },
-      d,
-    );
-    expect(res.status).toBe(404);
+    for (const off of [{ ACCOUNT_GAME_LISTS_ENABLED: "1" }, { IGDB_GAMES_ENABLED: "false" }]) {
+      expect((await send(d, undefined, undefined, { ...env, ...off })).status).toBe(404);
+    }
     expect(d.principal).not.toHaveBeenCalled();
   });
 
@@ -45,53 +49,46 @@ describe("POST /account/games", () => {
     const d = deps();
     const get = new Request(`${origin}/account/games`);
     expect((await handleAccountGameList(get, env, d)).status).toBe(405);
-    const other = post("game=alpha&list=wishlist", { path: "/account/other" });
-    expect((await handleAccountGameList(other, env, d)).status).toBe(404);
-    const cross = post("game=alpha&list=wishlist", { origin: "https://evil.example" });
-    expect((await handleAccountGameList(cross, env, d)).status).toBe(403);
+    expect((await send(d, undefined, { path: "/account/other" })).status).toBe(404);
+    expect((await send(d, undefined, { origin: "https://evil.example" })).status).toBe(403);
     expect(d.principal).not.toHaveBeenCalled();
   });
 
   it("saves the signed-in account's own entry and redirects to the profile lists", async () => {
     const d = deps();
-    const res = await handleAccountGameList(post("game=%2Fgames%2Falpha&list=ignored"), env, d);
+    const res = await send(d, "game=%2Fgames%2Falpha&list=ignored");
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/profile#account-games");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(d.set).toHaveBeenCalledWith("1234567890", 1, "ignored");
-    await handleAccountGameList(post("game=alpha&list=none"), env, d);
+    await send(d, "game=alpha&list=none");
     expect(d.set).toHaveBeenLastCalledWith("1234567890", 1, null);
   });
 
   it("reports unknown games and malformed forms without writing", async () => {
     const d = deps();
     for (const body of ["game=nope&list=wishlist", "game=alpha&list=owned", "list=wishlist"]) {
-      const res = await handleAccountGameList(post(body), env, d);
+      const res = await send(d, body);
       expect(res.status).toBe(303);
-      expect(res.headers.get("location")).toBe("/profile?games=not-saved#account-games");
+      expect(res.headers.get("location")).toBe(notSaved);
     }
-    const json = post('{"game":"alpha"}', { type: "application/json" });
-    expect((await handleAccountGameList(json, env, d)).status).toBe(303);
-    const huge = post(`game=${"a".repeat(600)}&list=wishlist`);
-    expect((await handleAccountGameList(huge, env, d)).status).toBe(303);
+    expect((await send(d, '{"game":"alpha"}', { type: "application/json" })).status).toBe(303);
+    // A valid game plus padding past the 512-byte cap, in ASCII and multibyte.
+    for (const pad of ["x".repeat(600), "é".repeat(300)]) {
+      const huge = await send(d, `game=alpha&list=wishlist&pad=${pad}`);
+      expect(huge.headers.get("location")).toBe(notSaved);
+    }
     expect(d.set).not.toHaveBeenCalled();
   });
 
   it("returns the session or throttle refusal and fails closed on errors", async () => {
-    const signedOut = deps({ principal: vi.fn(async () => 401) });
-    expect(
-      (await handleAccountGameList(post("game=alpha&list=wishlist"), env, signedOut)).status,
-    ).toBe(401);
-    const limited = deps({ limit: vi.fn(async () => new Response(null, { status: 429 })) });
-    expect(
-      (await handleAccountGameList(post("game=alpha&list=wishlist"), env, limited)).status,
-    ).toBe(429);
-    expect(limited.set).not.toHaveBeenCalled();
+    expect((await send(deps({ principal: vi.fn(async () => 401) }))).status).toBe(401);
+    const ipLimited = deps({ principal: vi.fn(async () => new Response(null, { status: 429 })) });
+    expect((await send(ipLimited)).status).toBe(429);
+    expect(ipLimited.set).not.toHaveBeenCalled();
     const broken = deps({ set: vi.fn(async () => Promise.reject(new Error("db"))) });
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(
-      (await handleAccountGameList(post("game=alpha&list=wishlist"), env, broken)).status,
-    ).toBe(503);
+    expect((await send(broken)).status).toBe(503);
   });
 
   it("accepts only same-site game addresses as slugs", () => {
@@ -101,5 +98,6 @@ describe("POST /account/games", () => {
     expect(gameSlugFrom("/games/alpha/reviews", origin)).toBeNull();
     expect(gameSlugFrom("/games/Alpha", origin)).toBeNull();
     expect(gameSlugFrom("", origin)).toBeNull();
+    expect(gameSlugFrom(`${origin}.evil.example/games/alpha`, origin)).toBeNull();
   });
 });

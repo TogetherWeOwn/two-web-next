@@ -26,35 +26,33 @@ async function store() {
   return accountGameLists(db);
 }
 
-// Any signed-in site account may keep its own lists; guild membership is not required.
-export const POST: RequestHandler = ({ request }) =>
-  handleAccountGameList(request, env, {
+// Members only, like /profile where the lists render and the redirect lands.
+export const POST: RequestHandler = ({ request }) => {
+  const c = new Context(request, { env });
+  return handleAccountGameList(request, env, {
     principal: async () => {
-      const wire = signedCookiePairs(request.headers.get("cookie"), sessionCookie).get(
-        SESSION_COOKIE,
-      );
+      const cookies = signedCookiePairs(request.headers.get("cookie"), sessionCookie);
+      const wire = cookies.get(SESSION_COOKIE);
       if (!isValidSessionToken(await verifySignedCookie(wire, env.SESSION_SECRET))) return 401;
+      // The per-IP bucket runs before session reads and any Discord role recheck.
+      const limited = await throttleGuard(c, "account-games", WRITE_THROTTLE_PER_MINUTE);
+      if (limited) return limited;
       const auth = await resolveRequestSession(request, {
         sessionSecret: env.SESSION_SECRET,
         store: await storeForEnv(env),
         roleRecheck: roleRecheckConfigFor(env),
       });
       if (auth.status === "unknown") return 503;
-      return auth.status === "authenticated" && auth.session ? auth.session.userId : 401;
-    },
-    limit: async (memberId) => {
-      const c = new Context(request, { env });
-      const limited = await throttleGuard(c, "account-games", WRITE_THROTTLE_PER_MINUTE);
-      if (limited) return limited;
+      if (auth.status !== "authenticated" || !auth.session) return 401;
+      if (!auth.session.member) return 403;
+      const id = auth.session.userId;
       const sql = await throttleStore(c);
       if (!sql) throw new Error("Account game list throttle unavailable");
-      const verdict = await checkWebThrottle(
-        sql,
-        `account-games-member:${memberId}`,
-        WRITE_THROTTLE_PER_MINUTE,
-      );
-      return verdict.limited ? rateLimitExceeded(c, verdict.retryAfter) : null;
+      const key = `account-games-member:${id}`;
+      const verdict = await checkWebThrottle(sql, key, WRITE_THROTTLE_PER_MINUTE);
+      return verdict.limited ? rateLimitExceeded(c, verdict.retryAfter) : id;
     },
     find: async (slug) => (await store()).find(slug),
     set: async (memberId, igdbId, list) => (await store()).set(memberId, igdbId, list),
   });
+};

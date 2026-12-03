@@ -391,15 +391,17 @@ describe.skipIf(!process.env.DATABASE_URL)(
             published(1, "alpha", 440),
             published(2, "beta"),
             { igdbId: 3, slug: "hidden", allowlisted: false },
+            { igdbId: 4, slug: "unfetched", allowlisted: true },
+            { ...published(5, "delisted"), allowlisted: false },
           ]);
       });
       // The shared reset keeps catalog rows, including migration seeds. Delete
       // only this block's synthetic rows; that cascades their list rows.
       afterEach(() =>
-        fixture.db.delete(games).where(or(lte(games.igdbId, 3), gte(games.igdbId, 900_000))),
+        fixture.db.delete(games).where(or(lte(games.igdbId, 5), gte(games.igdbId, 900_000))),
       );
 
-      it("keeps each game on one list, refuses unpublished games and isolates accounts", async () => {
+      it("keeps one list per game, refuses unpublished games, purges hidden ones, isolates accounts", async () => {
         const store = accountGameLists(fixture.db);
         const me = MEMBER.userId;
         expect(await store.set(me, 1, "wishlist")).toBe(true);
@@ -409,7 +411,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.set(me, 0, "wishlist")).toBe(false);
         expect(await store.set(me, 1, "owned" as never)).toBe(false);
         expect(await store.find("alpha")).toBe(1);
-        expect(await store.find("hidden")).toBeNull();
+        for (const [id, slug] of [
+          [4, "unfetched"],
+          [5, "delisted"],
+        ] as const) {
+          expect(await store.set(me, id, "wishlist")).toBe(false);
+          expect(await store.find(slug)).toBeNull();
+        }
         expect(await store.read(me)).toEqual({
           wishlist: [entry(1, "alpha")],
           ignored: [entry(2, "beta")],
@@ -424,6 +432,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
           owned: [],
         });
         expect(await store.read(SUBJECT.userId)).toEqual({ wishlist: [], ignored: [], owned: [] });
+        // Delisting hides game 1; the owner's next write purges it.
+        await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
+        expect(await store.set(me, 2, "wishlist")).toBe(true);
+        const kept = await fixture.db.select().from(memberGameLists);
+        expect(kept.filter((r) => r.memberId === me).map((r) => r.igdbId)).toEqual([2]);
       });
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {

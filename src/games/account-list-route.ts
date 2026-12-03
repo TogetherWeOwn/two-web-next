@@ -1,19 +1,21 @@
+import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
 import { type GameListKind, isGameListKind } from "./account-lists";
 
-// POST /account/games: the signed-in account adds, moves or removes one
-// catalog game on its own wishlist or ignore list. Flag-off by default.
+// POST /account/games: a member edits their own game wishlist or ignore list. Flag-off.
 export const ACCOUNT_GAME_LIST_PATH = "/account/games";
-export const ACCOUNT_GAMES_ANCHOR = "/profile#account-games";
+const SAVED = "/profile#account-games";
+const NOT_SAVED = "/profile?games=not-saved#account-games";
 const MAX_BODY_BYTES = 512;
-const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export function accountGameListsEnabled(env: Pick<Env, "ACCOUNT_GAME_LISTS_ENABLED">) {
-  return env.ACCOUNT_GAME_LISTS_ENABLED === "true";
+type Flags = Pick<Env, "ACCOUNT_GAME_LISTS_ENABLED" | "IGDB_GAMES_ENABLED">;
+// Lists link to and resolve catalog games, so they stay off while the catalog is off.
+export function accountGameListsEnabled(env: Flags) {
+  return env.ACCOUNT_GAME_LISTS_ENABLED === "true" && env.IGDB_GAMES_ENABLED === "true";
 }
 
-export function kitAccountGameListFamily(env: Pick<Env, "ACCOUNT_GAME_LISTS_ENABLED">) {
+export function kitAccountGameListFamily(env: Flags) {
   return {
     flag: accountGameListsEnabled(env) ? "true" : undefined,
     routes: [{ method: "POST", path: ACCOUNT_GAME_LIST_PATH, enabled: true, reads: "public" }],
@@ -21,10 +23,8 @@ export function kitAccountGameListFamily(env: Pick<Env, "ACCOUNT_GAME_LISTS_ENAB
 }
 
 export type AccountGameListDeps = {
-  /** Session account id, or the HTTP status to refuse with. */
-  principal: () => Promise<string | number>;
-  /** A throttle refusal response, or null to continue. */
-  limit: (memberId: string) => Promise<Response | null>;
+  /** Throttled session member id, or the HTTP status or throttle response to refuse with. */
+  principal: () => Promise<string | number | Response>;
   /** Resolve a published catalog game by slug. */
   find: (slug: string) => Promise<number | null>;
   set: (memberId: string, igdbId: number, list: GameListKind | null) => Promise<boolean>;
@@ -38,33 +38,23 @@ function reply(status: number, location?: string) {
 
 /** Accept a bare slug, a /games/<slug> path or a same-site game URL. */
 export function gameSlugFrom(value: string, origin: string): string | null {
-  const raw = value.trim();
-  if (raw.length === 0 || raw.length > 200) return null;
-  if (slugPattern.test(raw) && raw.length <= 55) return raw;
-  let url: URL;
-  try {
-    url = new URL(raw, origin);
-  } catch {
-    return null;
-  }
-  if (url.origin !== origin) return null;
-  const match = /^\/games\/([^/]+)\/?$/.exec(url.pathname);
-  const slug = match?.[1];
-  return slug && slug.length <= 55 && slugPattern.test(slug) ? slug : null;
+  const raw = value.trim().slice(0, 201);
+  const path = raw.startsWith(`${origin}/`) ? raw.slice(origin.length) : raw;
+  const slug = /^(?:\/games\/)?([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/.exec(path)?.[1];
+  return slug && slug.length <= 55 ? slug : null;
 }
 
 async function readForm(request: Request): Promise<URLSearchParams | null> {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/x-www-form-urlencoded") return null;
-  const declared = Number(request.headers.get("content-length") ?? "0");
-  if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) return null;
-  const body = await request.text();
-  return body.length > MAX_BODY_BYTES ? null : new URLSearchParams(body);
+  // Streams at most MAX_BODY_BYTES wire bytes, with or without Content-Length.
+  const body = await readCappedBody(request, MAX_BODY_BYTES);
+  return body.truncated ? null : new URLSearchParams(body.text);
 }
 
 export async function handleAccountGameList(
   request: Request,
-  env: Pick<Env, "APP_URL" | "ACCOUNT_GAME_LISTS_ENABLED" | "SESSION_SECRET">,
+  env: Pick<Env, "APP_URL" | "SESSION_SECRET"> & Flags,
   deps: AccountGameListDeps,
 ): Promise<Response> {
   if (!accountGameListsEnabled(env)) return reply(404);
@@ -84,14 +74,13 @@ export async function handleAccountGameList(
     const listValue = form?.get("list");
     const list = listValue === "none" ? null : isGameListKind(listValue) ? listValue : undefined;
     const slug = gameSlugFrom(form?.get("game") ?? "", origin);
-    if (list === undefined || !slug) return reply(303, `/profile?games=not-saved#account-games`);
+    if (list === undefined || !slug) return reply(303, NOT_SAVED);
     const memberId = await deps.principal();
-    if (typeof memberId === "number") return reply(memberId);
-    const limited = await deps.limit(memberId);
-    if (limited) return limited;
+    if (typeof memberId !== "string")
+      return typeof memberId === "number" ? reply(memberId) : memberId;
     const igdbId = await deps.find(slug);
     const saved = igdbId !== null && (await deps.set(memberId, igdbId, list));
-    return reply(303, saved ? ACCOUNT_GAMES_ANCHOR : "/profile?games=not-saved#account-games");
+    return reply(303, saved ? SAVED : NOT_SAVED);
   } catch {
     console.warn("Account game list request failed");
     return reply(503);

@@ -1,26 +1,12 @@
 <script lang="ts">
 type Game = { igdbId: number; slug: string; name: string };
-let {
-  lists,
-  notSaved,
-}: {
-  lists: { wishlist: Game[]; ignored: Game[]; owned: Game[] };
-  notSaved: boolean;
-} = $props();
+type Lists = { wishlist: Game[]; ignored: Game[]; owned: Game[] };
+let { lists, notSaved }: { lists: Lists; notSaved: boolean } = $props();
+const empty = { wishlist: "Your wishlist is empty.", ignored: "Your ignore list is empty." };
 const sections = $derived([
-  {
-    key: "wishlist",
-    title: "Wishlist",
-    empty: "No games on your wishlist yet.",
-    games: lists.wishlist,
-  },
-  {
-    key: "ignored",
-    title: "Ignored",
-    empty: "You are not ignoring any games.",
-    games: lists.ignored,
-  },
-]);
+  { key: "wishlist", title: "Wishlist", games: lists.wishlist },
+  { key: "ignored", title: "Ignored", games: lists.ignored },
+] as const);
 </script>
 
 <section id="account-games" class="profile-panel" aria-labelledby="account-games-heading">
@@ -46,7 +32,7 @@ const sections = $derived([
   {#each sections as section (section.key)}
     <h3 id="account-games-{section.key}">{section.title}</h3>
     {#if section.games.length === 0}
-      <p>{section.empty}</p>
+      <p>{empty[section.key]}</p>
     {:else}
       <ul aria-labelledby="account-games-{section.key}">
         {#each section.games as game (game.igdbId)}

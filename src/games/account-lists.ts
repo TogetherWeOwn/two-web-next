@@ -90,11 +90,7 @@ export function accountGameLists(db: Db) {
      */
     async set(memberId: string, igdbId: number, list: GameListKind | null): Promise<boolean> {
       if (!isIgdbId(igdbId)) return false;
-      if (list === null) {
-        await db.delete(lists).where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
-        return true;
-      }
-      if (!isGameListKind(list)) return false;
+      if (list !== null && !isGameListKind(list)) return false;
       // Serialize writes per account so concurrent adds cannot pass the cap.
       // It waits on other users-row writes (roster refresh, Steam link), not FK checks.
       return db.transaction(async (tx) => {
@@ -104,6 +100,16 @@ export function accountGameLists(db: Db) {
           .where(eq(users.id, memberId))
           .for("no key update");
         if (!owner) return false;
+        // Hidden (delisted) entries cannot be shown or removed one by one, so
+        // any write by the owner purges them before the cap is counted.
+        await tx.execute(sql`
+          DELETE FROM ${lists} l USING ${games} g
+          WHERE l.member_id = ${memberId} AND g.igdb_id = l.igdb_id
+            AND NOT (g.allowlisted AND g.fetched_at IS NOT NULL)`);
+        if (list === null) {
+          await tx.delete(lists).where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
+          return true;
+        }
         const rows = await tx.execute(sql`
           INSERT INTO ${lists} (member_id, igdb_id, list)
           SELECT ${memberId}, g.igdb_id, ${list}
