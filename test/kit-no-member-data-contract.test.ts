@@ -971,6 +971,29 @@ describe("Kit catalog anonymous payloads", () => {
     });
   }
 
+  it("GET /games/:slug with reviews on gives a guest published reviews only", async () => {
+    const [game] = catalogPayloads;
+    const queries: string[] = [];
+    const review = ["0f8fad5b-d9cb-469f-a165-70867728950e", 4, "Fun", "2026-12-01T00:00:00Z"];
+    const db = drizzle(async (query: string) => {
+      queries.push(query);
+      return { rows: query.includes("game_reviews") ? [[...review, 3, "4"]] : [game!.row] };
+    });
+    useEnv(baseEnv({ [game!.flag]: "true", GAME_REVIEWS_ENABLED: "true", ADMIN_DB: db }));
+    const url = `https://next.example.test${game!.path}`;
+    const data = await loads.gameLoad({ ...guestArgs(url), params: { slug: "example-game" } });
+    expect((data as { reviews: unknown }).reviews).toEqual({
+      score: { average: 4, count: 3 },
+      reviews: [
+        { id: review[0], rating: 4, body: "Fun", createdAt: new Date(review[3] as string) },
+      ],
+      writer: false,
+      own: null,
+    });
+    expect(queries.filter((q) => q.includes("game_reviews")).join()).not.toMatch(/member_id/);
+    assertNoMemberBytes(serializePayload(data), game!.path);
+  });
+
   it.each([true, false])("GET /games stats need Steam settings (%s)", async (steamSettings) => {
     const canonical = "https://next.example.test/games/example-game";
     const [game, deal] = catalogPayloads;
