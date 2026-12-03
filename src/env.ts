@@ -20,6 +20,7 @@ export type Env = AgentEventsEnv & {
   IGDB_GAMES_ENABLED?: string;
   DEALS_HUB_ENABLED?: string;
   GAME_EXTRAS_ENABLED?: string;
+  GAME_RANKS_ENABLED?: string;
   // Game Data API client (src/games/gda.ts), off by default.
   GDA_ENABLED?: string;
   GDA_API_URL?: string;
