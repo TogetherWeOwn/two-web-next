@@ -68,7 +68,8 @@ function validLink(row: Link) {
   const tag = affiliateTag ?? (staged ? "t".repeat(100) : null);
   return !!affiliateProductUrl(`https://store.example/p/${"g".repeat(500)}`, {
     ...{ ...row, storeKey: "sample", network: "direct", enabled: true },
-    affiliateTag: linkMethod === "none" ? affiliateTag : tag,
+    // Only a staged `param` row stands in a tag; templates use the real one.
+    affiliateTag: linkMethod === "param" ? tag : affiliateTag,
     productHosts: ["store.example"],
   });
 }
