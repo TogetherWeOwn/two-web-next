@@ -212,6 +212,10 @@
     {
       "path": "drizzle/1052_store-affiliate-methods.sql",
       "sha256": "8103339d00b75049f9171253236d2271b34bcff6b733ddcd3b13146e76979a95"
+    },
+    {
+      "path": "drizzle/1053_repair-undo-1051-seed.sql",
+      "sha256": "c0f4344262d9cf86aea971e0f0d569dbcb25c7f580e2f0ea0cfcb6fd6ec7bc8d"
     }
   ]
 }
