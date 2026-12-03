@@ -520,7 +520,7 @@ describe("checked-in budget: SQL-like prose in game descriptions", () => {
       page,
       "https://next.togetherweown.com/games/broken",
     ]);
-    expect(calls[0][1].redirect).toBe("manual");
+    expect(calls[0]?.[1].redirect).toBe("manual");
     expect([...fetched.keys()]).toEqual([page]);
     expect(await fetchGamePages(input, nullBudget, fetchImpl)).toEqual(new Map());
     expect(calls).toHaveLength(2);
