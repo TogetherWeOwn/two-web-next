@@ -4,7 +4,9 @@ import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
-import { boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
+import { activityLog, boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
+import { fetchKitGameReviewQueue } from "../src/admin/kit-game-reviews";
+import { createMemorySessionStore } from "../src/sessions";
 import { games } from "../src/db/catalog-schema";
 import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
 import { and, eq, gte, lte, or, sql } from "drizzle-orm";
@@ -29,7 +31,7 @@ import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/accou
 import { alertDeliveryStore } from "../src/games/alert-delivery";
 import { gameReviewStore } from "../src/games/reviews";
 import { steamStore } from "../src/steam/store";
-import { MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
+import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import {
   createMemberDataFixture,
   type MemberDataFixture,
@@ -907,11 +909,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await review(OUTSIDER.userId, { rating: 1, status: "hidden" });
         expect(await store.publicReviews("review-alpha")).toEqual({ score: null, reviews: [] });
         for (const row of rows.slice(0, 2))
-          expect(await store.setStatus(row.id, row.updatedAt, "visible")).toBe(true);
+          expect(await store.setStatus(row.id, row.updatedAt, "visible", MODERATOR.userId)).toBe(
+            true,
+          );
         const two = await store.publicReviews("review-alpha");
         expect(two.score).toBeNull();
         expect(Object.keys(two.reviews[0]!).sort()).toEqual(["body", "createdAt", "id", "rating"]);
-        await store.setStatus(rows[2]!.id, rows[2]!.updatedAt, "visible");
+        await store.setStatus(rows[2]!.id, rows[2]!.updatedAt, "visible", MODERATOR.userId);
         expect((await store.publicReviews("review-alpha")).score).toEqual({ average: 4, count: 3 });
       });
 
@@ -924,7 +928,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
           reason = "abuse" as const,
         ) => store.report(actor.userId, slug, id, reason);
         expect(await report(SUBJECT)).toBe(false);
-        await store.setStatus(id, updatedAt, "visible");
+        await store.setStatus(id, updatedAt, "visible", MODERATOR.userId);
+        const [read] = await pool.db.select().from(gameReviews).where(eq(gameReviews.id, id));
         expect([await report(MEMBER), await report(SUBJECT, "review-beta")]).toEqual([
           false,
           false,
@@ -937,8 +942,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ).toEqual([{ reason: "abuse" }, { reason: "abuse" }, { reason: "abuse" }]);
         const [row] = await pool.db.select().from(gameReviews).where(eq(gameReviews.id, id));
         expect(row!.status).toBe("visible");
+        // A new report outdates the revision the moderator read before it.
+        expect(await store.setStatus(id, read!.updatedAt, "visible", MODERATOR.userId)).toBe(false);
         // A decision on a different revision changes nothing and keeps the reports.
-        expect(await store.setStatus(id, new Date(0), "hidden")).toBe(false);
+        expect(await store.setStatus(id, new Date(0), "hidden", MODERATOR.userId)).toBe(false);
         expect(await pool.db.$count(gameReviewReports)).toBe(3);
         // While a hide holds the row, a report returns at once without recording anything.
         let release!: () => void;
@@ -946,7 +953,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const held = new Promise<void>((resolve) => (release = resolve));
         const holding = new Promise<void>((resolve) => (locked = resolve));
         const hide = pool.db.transaction(async (tx) => {
-          await gameReviewStore(tx as never).setStatus(id, updatedAt, "hidden");
+          await gameReviewStore(tx as never).setStatus(
+            id,
+            row!.updatedAt,
+            "hidden",
+            MODERATOR.userId,
+          );
           locked();
           await held;
         });
@@ -969,7 +981,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const set = { status: "visible" as const, updatedAt: tick };
         const { id } = (await pool.db.update(gameReviews).set(set).returning())[0]!;
         expect(await save("review-alpha", 2)).toBe(true);
-        expect(await store.setStatus(id, at("123"), "visible")).toBe(false);
+        expect(await store.setStatus(id, at("123"), "visible", MODERATOR.userId)).toBe(false);
         expect(await pool.db.select().from(gameReviews)).toMatchObject([
           { id, rating: 2, body: null, status: "pending", updatedAt: at("124") },
         ]);
@@ -979,6 +991,98 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.remove(SUBJECT.userId, "review-alpha")).toBe(false);
         expect(await store.remove(MEMBER.userId, "review-alpha")).toBe(true);
         expect(await pool.db.$count(gameReviews)).toBe(0);
+      });
+
+      it("serves moderators an audited queue and audits decisions on the read revision", async () => {
+        const sessions = createMemorySessionStore();
+        const THROTTLE_STORE = vi.fn(async () => null);
+        const flags = { GAME_REVIEWS_ENABLED: "true", IGDB_GAMES_ENABLED: "true" };
+        const bindings = {
+          ...env,
+          ...flags,
+          ADMIN_DB: pool.db,
+          SESSION_STORE: sessions,
+          THROTTLE_STORE,
+        };
+        const cookie = await cookieFor(sessions, MODERATOR);
+        const call = (path = "", init: RequestInit = {}) =>
+          fetchKitGameReviewQueue(
+            new Request(`${env.APP_URL}/admin/game-reviews${path}`, {
+              ...init,
+              headers: { cookie, origin: env.APP_URL, ...init.headers },
+            }),
+            bindings as never,
+            "req-1",
+          );
+        const at = (ms: number) => new Date(Date.UTC(2030, 0, 1, 0, 0, 0, ms));
+        const [pending] = await review(MEMBER.userId, { body: "Pending text", updatedAt: at(1) });
+        const [shown] = await review(SUBJECT.userId, { status: "visible", updatedAt: at(2) });
+        await review(OUTSIDER.userId, { status: "hidden" });
+        await review(MODERATOR.userId, { status: "visible" }); // visible and unreported: not queued
+        await pool.db.insert(gameReviewReports).values(
+          [OUTSIDER, MEMBER].map(({ userId }) => ({
+            reviewId: shown!.id,
+            reporterId: userId,
+            reason: "spam" as const,
+          })),
+        );
+        const read = await call();
+        expect(read.headers.get("cache-control")).toBe("private, no-store");
+        // Exact rows: no author or reporter identity, only per-reason counts.
+        const game = { slug: "review-alpha", name: "Alpha" };
+        const queued = (
+          { id, rating, body, status, updatedAt }: typeof gameReviews.$inferSelect,
+          reports = {},
+        ) => {
+          return { id, rating, body, status, game, revision: updatedAt.toISOString(), reports };
+        };
+        expect(await read.json()).toEqual({
+          reviews: [queued(pending!), queued(shown!, { spam: 2 })],
+        });
+        const [access] = await pool.db.select().from(memberDataAccessLogs);
+        expect(access!.viewerDiscordId).toBe(MODERATOR.userId);
+        expect(new Set(access!.subjectUserIds)).toEqual(
+          new Set([MEMBER.userId, SUBJECT.userId, OUTSIDER.userId]),
+        );
+
+        const decide = (body: unknown, type = "application/json") =>
+          call(`/${shown!.id}`, {
+            method: "POST",
+            headers: { "content-type": type },
+            body: typeof body === "string" ? body : JSON.stringify(body),
+          });
+        const hide = { status: "hidden", revision: at(2).toISOString() };
+        expect((await decide(hide, "text/plain")).status).toBe(415);
+        expect((await decide({ ...hide, status: "pending" })).status).toBe(400);
+        expect((await decide({ ...hide, revision: "2030-01-01" })).status).toBe(400);
+        expect((await decide({ ...hide, revision: "-010000-01-01T00:00:00.000Z" })).status).toBe(
+          400,
+        );
+        expect((await decide(JSON.stringify(hide).padEnd(1_025))).status).toBe(413);
+        expect(THROTTLE_STORE).not.toHaveBeenCalled();
+        expect((await decide({ ...hide, revision: at(1).toISOString() })).status).toBe(409);
+        expect((await decide(hide)).status).toBe(204);
+        expect((await decide(hide)).status).toBe(409); // the decision advanced the revision
+        expect(await pool.db.$count(gameReviewReports)).toBe(0);
+        const audits = await pool.db
+          .select()
+          .from(activityLog)
+          .where(eq(activityLog.subjectId, shown!.id));
+        expect(
+          audits.map(({ description, causerId, properties }) => [
+            description,
+            causerId,
+            properties,
+          ]),
+        ).toEqual([
+          [
+            "admin.game-reviews.decide",
+            MODERATOR.userId,
+            { status: { before: "visible", after: "hidden" }, reports: { before: 2, after: 0 } },
+          ],
+        ]);
+        const after = (await (await call()).json()) as { reviews: { id: string }[] };
+        expect(after.reviews.map(({ id }) => id)).toEqual([pending!.id]);
       });
     });
   },

@@ -1,5 +1,7 @@
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { audit, boundModeratorWrite } from "../admin/store-shared";
 import type { Db } from "../db";
+import { keyedMemberRead } from "../member-reads";
 import { games } from "../db/catalog-schema";
 import { gameReviewReports, gameReviews } from "../db/schema";
 
@@ -7,9 +9,11 @@ import { gameReviewReports, gameReviews } from "../db/schema";
 // aggregate only counts visible reviews once there are enough of them.
 export const MIN_REVIEWS_FOR_SCORE = 3;
 export const PUBLIC_REVIEWS_LIMIT = 20;
+export const MODERATION_QUEUE_LIMIT = 50;
 export const REVIEW_REPORT_REASONS = ["spam", "abuse", "spoiler", "other"] as const;
 export type ReviewReportReason = (typeof REVIEW_REPORT_REASONS)[number];
 export type ReviewStatus = "pending" | "visible" | "hidden";
+type Decision = Exclude<ReviewStatus, "pending">;
 export type ReviewInput = { rating: number; body: string | null };
 
 const published = and(eq(games.allowlisted, true), isNotNull(games.fetchedAt));
@@ -120,27 +124,95 @@ export function gameReviewStore(db: Db) {
         ), added AS (
           INSERT INTO ${gameReviewReports} (review_id, reporter_id, reason)
           SELECT id, ${reporterId}, ${reason} FROM target ON CONFLICT DO NOTHING
+          RETURNING review_id
+        ), bumped AS ( -- a new report outdates the revision a moderator already read
+          UPDATE ${gameReviews} SET updated_at = ${nextRevision}
+          WHERE id IN (SELECT review_id FROM added)
         )
         SELECT 1 FROM target`);
       return rows.length === 1;
     },
 
+    /**
+     * The moderator queue, oldest revision first: pending reviews and reported visible
+     * ones. Reports come back as counts per reason; neither author nor reporter is shown.
+     */
+    async moderationQueue() {
+      const reported = sql`${gameReviews.id} IN (SELECT review_id FROM ${gameReviewReports})`;
+      // One snapshot, so the reports that queued a review are the ones counted and audited.
+      const read = async (tx: Db) => {
+        const rows = await keyedMemberRead(() =>
+          tx
+            .select({
+              id: gameReviews.id,
+              memberId: gameReviews.memberId,
+              rating: gameReviews.rating,
+              body: gameReviews.body,
+              status: gameReviews.status,
+              updatedAt: gameReviews.updatedAt,
+              slug: games.slug,
+              name: games.name,
+            })
+            .from(gameReviews)
+            .innerJoin(games, eq(games.igdbId, gameReviews.igdbId))
+            .where(or(eq(gameReviews.status, "pending"), reported))
+            .orderBy(asc(gameReviews.updatedAt), asc(gameReviews.id))
+            .limit(MODERATION_QUEUE_LIMIT),
+        );
+        const ids = rows.map((row) => row.id);
+        const reports = ids.length
+          ? await keyedMemberRead(() =>
+              tx.select().from(gameReviewReports).where(inArray(gameReviewReports.reviewId, ids)),
+            )
+          : [];
+        return { rows, reports };
+      };
+      const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+      const { rows, reports } = await db.transaction((tx) => read(tx as never), snapshot);
+      return rows.map(({ memberId: _m, updatedAt, slug, name, ...review }) => {
+        const counts: Partial<Record<ReviewReportReason, number>> = {};
+        for (const { reviewId, reason } of reports)
+          if (reviewId === review.id) counts[reason] = (counts[reason] ?? 0) + 1;
+        const revision = updatedAt.toISOString(); // a decision must name it, to the millisecond
+        return { ...review, game: { slug, name }, revision, reports: counts };
+      });
+    },
+
     // Decides the revision the moderator read (`updatedAt`, to the millisecond); a
-    // newer edit makes it a no-op. Only a landed decision resolves the reports.
-    async setStatus(reviewId: string, seen: Date, status: Exclude<ReviewStatus, "pending">) {
+    // newer edit or decision makes it a no-op, so a retry cannot clear later reports.
+    // Only a landed decision resolves the reports, with one audit row naming the moderator.
+    async setStatus(reviewId: string, seen: Date, status: Decision, actorId: string) {
       return db.transaction(async (tx) => {
-        const rows = await tx
-          .update(gameReviews)
-          .set({ status })
+        await boundModeratorWrite(tx);
+        const [before] = await tx
+          .select({ status: gameReviews.status })
+          .from(gameReviews)
           .where(
             and(
               eq(gameReviews.id, reviewId),
               sql`date_trunc('milliseconds', ${gameReviews.updatedAt}) = ${seen.toISOString()}::timestamptz`,
             ),
           )
-          .returning({ id: gameReviews.id });
-        if (rows.length !== 1) return false;
-        await tx.delete(gameReviewReports).where(eq(gameReviewReports.reviewId, reviewId));
+          .for("no key update");
+        if (!before) return false;
+        await tx
+          .update(gameReviews)
+          .set({ status, updatedAt: nextRevision })
+          .where(eq(gameReviews.id, reviewId));
+        const resolved = await tx
+          .delete(gameReviewReports)
+          .where(eq(gameReviewReports.reviewId, reviewId))
+          .returning({ reason: gameReviewReports.reason });
+        await audit(tx, {
+          subjectType: "GameReview",
+          subjectId: reviewId,
+          causerId: actorId,
+          description: "admin.game-reviews.decide",
+          properties: {
+            status: { before: before.status, after: status },
+            reports: { before: resolved.length, after: 0 },
+          },
+        });
         return true;
       });
     },
