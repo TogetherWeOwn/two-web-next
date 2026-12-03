@@ -426,6 +426,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           ignored: [entry(2, "beta")],
           owned: [],
           hidden: [],
+          alerts: {},
         });
         expect(await store.set(me, 1, "ignored")).toBe(true);
         expect((await store.read(me)).ignored.map((g) => g.igdbId).sort()).toEqual([1, 2]);
@@ -435,12 +436,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
           ignored: [entry(1, "alpha")],
           owned: [],
           hidden: [],
+          alerts: {},
         });
         expect(await store.read(SUBJECT.userId)).toEqual({
           wishlist: [],
           ignored: [],
           owned: [],
           hidden: [],
+          alerts: {},
         });
         // Delisting hides game 1: a refused write keeps it, the next saved write purges it.
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
@@ -450,6 +453,53 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await mine()).map((r) => r.igdbId)).toEqual([1]);
         expect(await store.set(me, 2, "wishlist")).toBe(true);
         expect((await mine()).map((r) => r.igdbId)).toEqual([2]);
+      });
+
+      it("keeps price alerts on the owner's published wishlist entries only", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 999, email: true, discord: false };
+        await store.set(me, 1, "wishlist");
+        await store.set(me, 2, "ignored");
+        await store.set(SUBJECT.userId, 1, "wishlist");
+        expect(await store.setAlert(me, "alpha", alert)).toBe(true);
+        expect(await store.setAlert(me, "beta", alert)).toBe(false);
+        expect(await store.setAlert(me, "missing", alert)).toBe(false);
+        expect(await store.setAlert(me, "alpha", { ...alert, email: false })).toBe(false);
+        expect(await store.setAlert(me, "alpha", { ...alert, belowCents: 100_001 })).toBe(false);
+        expect((await store.read(me)).alerts).toEqual({ alpha: alert });
+        expect((await store.read(SUBJECT.userId)).alerts).toEqual({});
+        // Re-saving the wishlist keeps the alert; moving the game drops it.
+        await store.set(me, 1, "wishlist");
+        expect((await store.read(me)).alerts).toEqual({ alpha: alert });
+        await store.set(me, 1, "ignored");
+        await store.set(me, 1, "wishlist");
+        expect((await store.read(me)).alerts).toEqual({});
+        expect(await store.setAlert(me, "alpha", alert)).toBe(true);
+        expect(await store.setAlert(me, "alpha", null)).toBe(true);
+        const [row] = await fixture.db
+          .select()
+          .from(memberGameLists)
+          .where(eq(memberGameLists.memberId, me))
+          .limit(1);
+        expect(row).toMatchObject({
+          alertBelowCents: null,
+          alertEmail: false,
+          alertDiscord: false,
+        });
+        // The table refuses an alert on an ignored entry or one without a channel.
+        await expect(
+          fixture.db
+            .update(memberGameLists)
+            .set({ alertBelowCents: 5, alertEmail: true })
+            .where(eq(memberGameLists.igdbId, 2)),
+        ).rejects.toThrow();
+        await expect(
+          fixture.db
+            .update(memberGameLists)
+            .set({ alertBelowCents: 5 })
+            .where(eq(memberGameLists.igdbId, 1)),
+        ).rejects.toThrow();
       });
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {
@@ -544,6 +594,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           ignored: [entry(2, "beta")],
           owned: [],
           hidden: [],
+          alerts: {},
         });
         expect((await store.read(SUBJECT.userId)).wishlist).toEqual([entry(1, "alpha")]);
         await listed(2, false);

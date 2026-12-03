@@ -1741,6 +1741,8 @@ describe("retention ledger provisional profile rows", () => {
       "cascade from `games.igdb_id` and `users.id`",
       "src/games/account-lists.ts",
       "drizzle/1048_account-game-lists.sql",
+      "drizzle/1050_account-price-alerts.sql",
+      "No email address or alert send history is stored",
       "member-erasure.md#what-is-deleted",
     ])
       expect(row[0]).toContain(claim);

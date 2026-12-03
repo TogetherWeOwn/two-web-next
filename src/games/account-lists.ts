@@ -14,8 +14,15 @@ export const MAX_ACCOUNT_GAME_LIST_ROWS = 1_000;
 export const MAX_OWNED_GAMES_READ = 500;
 
 export type AccountGame = { igdbId: number; slug: string; name: string };
+/** An opt-in price alert on a wishlist entry; USD cents, at least one channel. */
+export type PriceAlert = { belowCents: number; email: boolean; discord: boolean };
+/** Highest alert target accepted, in USD cents. */
+export const MAX_ALERT_CENTS = 100_000;
 /** Hidden entries are the owner's saved games that left the catalog; they can only be removed. */
-export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]>;
+export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]> & {
+  /** Alerts on shown wishlist entries, keyed by slug. */
+  alerts: Record<string, PriceAlert>;
+};
 
 const lists = memberGameLists;
 // The cache-state check guarantees a name once fetched_at is set.
@@ -34,6 +41,13 @@ export function isGameListKind(value: unknown): value is GameListKind {
   return GAME_LIST_KINDS.includes(value as GameListKind);
 }
 
+export function isPriceAlert(value: PriceAlert): boolean {
+  const { belowCents: cents, email, discord } = value;
+  return (
+    Number.isSafeInteger(cents) && cents >= 0 && cents <= MAX_ALERT_CENTS && (email || discord)
+  );
+}
+
 export function isIgdbId(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= 2_147_483_647;
 }
@@ -49,7 +63,15 @@ export function accountGameLists(db: Db) {
     async read(memberId: string): Promise<AccountGameLists> {
       const listed = await keyedMemberRead(() =>
         db
-          .select({ memberId: lists.memberId, list: lists.list, ...state, ...gameFields })
+          .select({
+            memberId: lists.memberId,
+            list: lists.list,
+            belowCents: lists.alertBelowCents,
+            email: lists.alertEmail,
+            discord: lists.alertDiscord,
+            ...state,
+            ...gameFields,
+          })
           .from(lists)
           .innerJoin(games, eq(games.igdbId, lists.igdbId))
           .where(eq(lists.memberId, memberId))
@@ -80,6 +102,11 @@ export function accountGameLists(db: Db) {
         ignored: shown.filter((row) => row.list === "ignored").map(game),
         owned: owned.map(game),
         hidden: listed.filter((row) => !shown.includes(row)).map(game),
+        alerts: Object.fromEntries(
+          shown.flatMap(({ slug, belowCents, email, discord }) =>
+            belowCents === null ? [] : [[slug, { belowCents, email, discord }]],
+          ),
+        ),
       };
     },
 
@@ -125,13 +152,43 @@ export function accountGameLists(db: Db) {
             )
           ON CONFLICT (member_id, igdb_id)
             -- Saving the same list again keeps its date, so re-saves never count as new adds.
+            -- Moving a game off the wishlist drops its price alert.
             DO UPDATE SET list = excluded.list, added_at = CASE
-              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END
+              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END,
+              alert_below_cents = CASE
+                WHEN excluded.list = 'wishlist' THEN ${lists}.alert_below_cents END,
+              alert_email = excluded.list = 'wishlist' AND ${lists}.alert_email,
+              alert_discord = excluded.list = 'wishlist' AND ${lists}.alert_discord
           RETURNING 1`);
         if (rows.length === 1) return true;
         await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_write`);
         return false;
       });
+    },
+
+    /**
+     * Set or clear the price alert on the owner's wishlist entry for a published
+     * game. Returns false when there is no such entry or the alert is invalid.
+     */
+    async setAlert(memberId: string, slug: string, alert: PriceAlert | null): Promise<boolean> {
+      if (alert && !isPriceAlert(alert)) return false;
+      const rows = await db
+        .update(lists)
+        .set({
+          alertBelowCents: alert?.belowCents ?? null,
+          alertEmail: alert?.email ?? false,
+          alertDiscord: alert?.discord ?? false,
+        })
+        .where(
+          and(
+            eq(lists.memberId, memberId),
+            eq(lists.list, "wishlist"),
+            sql`${lists.igdbId} = (SELECT ${games.igdbId} FROM ${games}
+              WHERE ${games.slug} = ${slug} AND ${published})`,
+          ),
+        )
+        .returning({ memberId: lists.memberId });
+      return rows.length === 1;
     },
 
     /**
