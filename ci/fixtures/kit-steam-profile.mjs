@@ -191,8 +191,16 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         assert.equal(envelope.code, "rate_limited");
         assert.equal(envelope.retry_after, Number(refusal["retry-after"]));
         // The Kit hook adds the per-request reference; the endpoint adds no other ID.
+        assert.match(refusal["x-request-id"] ?? "", /\S/);
         assert.equal(envelope.request_id, refusal["x-request-id"]);
-        assert.equal("request_reference" in envelope, false);
+        assert.deepEqual(Object.keys(envelope).sort(), [
+          "code",
+          "message",
+          "next",
+          "reason",
+          "request_id",
+          "retry_after",
+        ]);
         await branded.dispose();
         await panel.getByRole("button", { name: "Unlink Steam" }).click();
         assert.match(await notice.textContent(), /unlinked/);
