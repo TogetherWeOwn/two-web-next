@@ -62,7 +62,9 @@ any other host.
   Without instances the alert stays; with complete evidence, only proven edge
   hits are subtracted and every unproved or Worker-served hit remains counted.
   The committed exceptions cover plugin 10096 under `/cdn-cgi/`, plugin 10035
-  under `/cdn-cgi/challenge-platform/`, and plugins 10038 and 10063 for
+  under `/cdn-cgi/challenge-platform/`, Medium plugin 10099 (SQL source
+  disclosure) under `/games/`, where third-party game descriptions such as
+  "select from a roster of operators" match its regex, and plugins 10038 and 10063 for
   `GET https://next.togetherweown.com/cdn-cgi/rum`. Cloudflare serves the
   challenge-platform script and its redirects at the edge without
   Strict-Transport-Security, while every Worker response carries it; other

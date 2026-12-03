@@ -13,6 +13,11 @@
       "why": "Accepted edge behavior: Cloudflare serves /cdn-cgi/challenge-platform/ (the JSD challenge script and its redirects) at the edge without Strict-Transport-Security, so the spider reports 10035 when it follows the edge-injected challenge script on the staging hostname. Worker responses all carry HSTS (verified 2026-12-03: / /up /robots.txt /cdn-cgi/trace and a 404 send HSTS; /cdn-cgi/challenge-platform/scripts/jsd/main.js 302 and /cdn-cgi/challenge-platform/h/b/jsd/r/x 404 do not). This failed e2e-staging on b07edd1c and 0bd45754. Scoped to challenge-platform instance URIs only, so any Worker-served 10035 still counts. Revisit if the zone enables HSTS for edge responses."
     },
     {
+      "pluginId": "10099",
+      "uriPrefix": "/games/",
+      "why": "Accepted content false positive: 10099 (Source Code Disclosure - SQL) regex-matches ordinary English in third-party game descriptions rendered on public game pages, e.g. 'select from a roster of operators drawn from counter...' on /games/rainbow-six-siege (reproduced 2026-12-03 with the pinned ZAP image against staging). Game pages render escaped IGDB/Steam text, never SQL source. Scoped to /games/ instance URIs only, so 10099 anywhere else still counts; revisit if game pages ever render code or query text."
+    },
+    {
       "pluginId": "10096",
       "publicPlannerTimestamps": true,
       "why": "The public timezone planner uses Unix seconds for selectable times, its example link and Discord timestamp syntax. Accept only low-risk response-body evidence matching one of the planner's generated public timestamps on the exact staging GET route."

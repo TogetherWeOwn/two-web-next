@@ -411,3 +411,32 @@ describe("checked-in budget: edge HSTS on the Cloudflare challenge platform", ()
     ).not.toEqual([]);
   });
 });
+
+describe("checked-in budget: SQL-like prose on game pages", () => {
+  const budget = JSON.parse(
+    readFileSync(new URL("../ci/zap-budget.json", import.meta.url), "utf8"),
+  );
+  const sql = (uri: string) =>
+    report([
+      {
+        ...alert(10099, "2", "Source Code Disclosure - SQL"),
+        count: "1",
+        instances: [
+          { uri, method: "GET", evidence: "select from a roster of operators drawn from counter" },
+        ],
+      },
+    ]);
+
+  it("ignores 10099 only on /games/ instances", () => {
+    expect(
+      summarize(sql("https://next.togetherweown.com/games/rainbow-six-siege"), budget).failures,
+    ).toEqual([]);
+  });
+
+  it("still counts 10099 outside /games/", () => {
+    expect(summarize(sql("https://next.togetherweown.com/deals"), budget).failures).not.toEqual([]);
+    expect(
+      summarize(sql("https://next.togetherweown.com/game-reviews"), budget).failures,
+    ).not.toEqual([]);
+  });
+});
