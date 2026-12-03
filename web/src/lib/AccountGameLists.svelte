@@ -64,7 +64,7 @@ const sections = $derived([
   {/each}
   <h3 id="account-games-owned">Owned on Steam</h3>
   {#if lists.owned.length === 0}
-    <p>Turn on Steam library sync to see the catalog games you own.</p>
+    <p>No owned catalog games yet. Owned games come from Steam library sync.</p>
   {:else}
     <ul aria-labelledby="account-games-owned">
       {#each lists.owned as game (game.igdbId)}
@@ -75,9 +75,11 @@ const sections = $derived([
 </section>
 
 <style>
-  form { margin-block: var(--space-4); }
+  form { margin-block: 1rem; }
   .btn { min-block-size: 3rem; }
-  form.inline { display: inline; margin: 0 0 0 var(--space-3); }
-  li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-2); }
-  .games-notice { border-inline-start: 4px solid var(--brand); padding: var(--space-3); }
+  select { min-block-size: 3rem; padding-inline: 0.75rem; font: inherit; }
+  ul { list-style: none; padding: 0; }
+  li { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-block: 0.5rem; }
+  form.inline { margin: 0; }
+  .games-notice { border-inline-start: 4px solid var(--brand); padding: 0.75rem; }
 </style>
