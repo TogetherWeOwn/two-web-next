@@ -1021,7 +1021,7 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
     const type = response.headers.get("content-type");
     const body = await response.clone().text();
     if (accept === "application/json") {
-      assert.match(type, /^application\/json/);
+      assert.equal(type, "application/json");
       assert.equal(
         JSON.parse(body)[code === 429 ? "code" : "error"],
         code === 429 ? "rate_limited" : "db_unavailable",
@@ -1056,8 +1056,10 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
     assert.equal(kit.headers.get("retry-after"), "60");
     assert.equal(kit.headers.has("set-cookie"), false);
     assert.equal(kit.headers.has("location"), false);
-    assert.equal(kit.headers.get("x-fixture-journey-calls"), "");
-    for (const response of [kit, hono]) await negotiated(response, accept, 503);
+    for (const response of [kit, hono]) {
+      assert.equal(response.headers.get("x-fixture-journey-calls"), "");
+      await negotiated(response, accept, 503);
+    }
     assert.deepEqual(await bytes(kit), await bytes(hono), `outage ${accept}`);
   }
   console.log("PASS installed Join start caps the shared throttle before issuing cookies");
