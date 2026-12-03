@@ -99,6 +99,8 @@ export function steamStore(db: Db) {
             memberId: links.memberId,
             syncOptIn: links.syncOptIn,
             lastSyncedAt: links.lastSyncedAt,
+            // The member-read contract needs each joined table's owner key.
+            profileUserId: profiles.userId,
             communitySnapshotsOptOut: profiles.communityGameSnapshotsOptOut,
           })
           .from(links)
