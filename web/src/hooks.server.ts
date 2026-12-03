@@ -32,6 +32,7 @@ import {
   kitCoreOpsFamily,
 } from "../../src/route-ownership";
 import { dispatchEventDetailRequest } from "../../src/events/kit-detail";
+import { KIT_IGDB_IMAGE_ROUTE } from "../../src/games/igdb-images";
 import { dealsHubLinked } from "../../src/games/routes";
 import {
   EVENT_CALENDAR_ROUTE,
@@ -110,6 +111,10 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     // dispatcher returns the controller's native HTTP response in its place.
     admin: { env, completeForm: () => redirect(303, "/admin") },
     apiFamilies: [
+      {
+        flag: env.IGDB_GAMES_ENABLED === "true" ? "true" : env.DEALS_HUB_ENABLED,
+        routes: [KIT_IGDB_IMAGE_ROUTE],
+      },
       kitPublicToolsFamily(env.APP_URL, env.KIT_ROUTE_STATIC),
       kitSteamSyncFamily(env),
       {

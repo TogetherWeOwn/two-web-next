@@ -1,6 +1,7 @@
 <script lang="ts">
 import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import DealCard from "#lib/DealCard.svelte";
+import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
 import type { PageProps } from "./$types";
@@ -26,10 +27,10 @@ let { data }: PageProps = $props();
           {#if data.directory.hasNext}<a rel="next" href={`/deals?view=games&page=${data.directory.page + 1}`}>Next page</a>{/if}
         </nav>
       {/if}
-      <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>.</p>
     {:else}
       <p>There are no games in the catalog yet.</p>
     {/if}
+    <IgdbAttribution />
   </Shell>
 {:else}
   <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
@@ -44,11 +45,11 @@ let { data }: PageProps = $props();
           <li><DealCard {deal} showGame linkGame={data.gamesEnabled} /></li>
         {/each}
       </ul>
-      <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>.</p>
     {:else}
       <p>There are no verified deals available right now.</p>
     {/if}
     <p><a href="/join?source=seo_deals">Join TWO Discord</a></p>
+    <IgdbAttribution />
   </Shell>
 {/if}
 

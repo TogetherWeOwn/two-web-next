@@ -81,7 +81,7 @@ export function gameJsonLd(
         url: canonical,
         name: game.name,
         ...(game.summary ? { description: game.summary } : {}),
-        ...(game.coverUrl ? { image: game.coverUrl } : {}),
+        ...(game.coverUrl ? { image: new URL(game.coverUrl, canonical).href } : {}),
         ...(game.genres.length ? { genre: game.genres } : {}),
         ...(game.platforms.length ? { gamePlatform: game.platforms } : {}),
         ...(game.releaseDate ? { datePublished: game.releaseDate } : {}),
@@ -112,7 +112,7 @@ export function dealsJsonLd(canonical: string, deals: CatalogDeal[], gamesEnable
                 "@type": "VideoGame",
                 name: deal.game,
                 ...(gamesEnabled ? { "@id": `${gameUrl}#game`, url: gameUrl } : {}),
-                ...(deal.coverUrl ? { image: deal.coverUrl } : {}),
+                ...(deal.coverUrl ? { image: new URL(deal.coverUrl, canonical).href } : {}),
                 offers: aggregateOffers([deal, ...otherOffers]),
               },
             };

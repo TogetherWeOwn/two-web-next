@@ -5,6 +5,10 @@ export const pgText = z
   .string()
   .refine((value) => !value.includes("\0") && !/[\uD800-\uDFFF]/u.test(value));
 export const imageId = z.string().regex(/^[a-z0-9]{1,32}$/);
+export const igdbSlug = z
+  .string()
+  .max(200)
+  .regex(/^[a-z0-9]+(?:-+[a-z0-9]+)*$/);
 const label = pgText.trim().min(1).max(200);
 const named = z.object({ name: label });
 const count = z.number().int().min(0).max(2_147_483_647);
@@ -105,6 +109,7 @@ const popularitySample = z.object({
 });
 
 const expanded = z.looseObject({
+  slug: igdbSlug.optional().catch(undefined),
   franchise: named.optional().catch(undefined),
   aggregated_rating: score.optional().catch(undefined),
   aggregated_rating_count: count.optional().catch(undefined),
@@ -123,6 +128,7 @@ const relations = [
   "similar_games",
 ];
 export const detailFields = [
+  "slug",
   "involved_companies.company.name,involved_companies.developer,involved_companies.publisher",
   "release_dates.platform.name,release_dates.release_region.region,release_dates.human,release_dates.status.name",
   "franchise.name,franchises.name,collections.name",
@@ -206,6 +212,7 @@ export function projectIgdbDetails(
   return {
     steamAppId: appIds.size === 1 ? ([...appIds][0] ?? null) : null,
     details: {
+      igdbSlug: game.slug,
       developers: nameList(companies.filter((item) => item.developer).map((item) => item.company)),
       publishers: nameList(companies.filter((item) => item.publisher).map((item) => item.company)),
       releases: releases.map(({ platform, release_region, human, status }) => ({

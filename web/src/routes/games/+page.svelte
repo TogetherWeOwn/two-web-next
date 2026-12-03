@@ -1,4 +1,5 @@
 <script lang="ts">
+import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import Shell from "#lib/Shell.svelte";
 import Tag from "#lib/Tag.svelte";
 import type { PageProps } from "./$types";
@@ -55,7 +56,8 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
       {#if data.nextHref}<a href={data.nextHref} rel="next">Next page</a>{/if}
     </nav>
   {/if}
-  <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>. Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
+  <p>Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
+  <IgdbAttribution />
 </Shell>
 
 <style>

@@ -1,6 +1,7 @@
 export const upstreamGame = {
   id: 1,
   name: " Example Game ",
+  slug: "example-game--1",
   cover: { image_id: "abc12" },
   platforms: [{ name: "PC" }],
   first_release_date: 1_700_000_000,
@@ -77,6 +78,7 @@ export const cachedGame = {
   release_date: "2023-11-14",
   steam_app_id: 42,
   details: {
+    igdbSlug: "example-game--1",
     developers: ["Example Studio"],
     publishers: ["Example Studio"],
     releases: [{ platform: "PC", region: "Worldwide", date: "Nov 14, 2023", status: undefined }],

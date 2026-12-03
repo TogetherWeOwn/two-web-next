@@ -1,5 +1,6 @@
 <script lang="ts">
 import { dealsLink } from "#lib/catalog-nav.ts";
+import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 
 // The content theme renders leaf-CSS classes only (Hono parity): the served
 // content leaf carries no layout stylesheet (transformContentLeafChunk strips
@@ -29,4 +30,5 @@ const footerClass = $derived(
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
   </nav>
+  <IgdbAttribution />
 </footer>

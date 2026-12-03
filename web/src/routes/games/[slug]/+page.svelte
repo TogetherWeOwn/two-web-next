@@ -2,16 +2,17 @@
 import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import DealCard from "#lib/DealCard.svelte";
 import GamePriceBlock from "#lib/GamePriceBlock.svelte";
+import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
 import type { GameDetails } from "../../../../../src/games/igdb-details";
+import { IGDB_IMAGE_PATH } from "../../../../../src/games/igdb-images";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
 const details: GameDetails | null = $derived(data.details);
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
 const decimal = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
-const galleryUrl = "https://images.igdb.com/igdb/image/upload";
 const websiteLabels = {
   official: "Official site",
   facebook: "Facebook",
@@ -78,8 +79,8 @@ const playtimes = $derived([
     <ul class="gallery" role="list">
       {#each images as item, index}
         <li>
-          <a href={`${galleryUrl}/t_1080p/${item.image_id}.jpg`} rel="noreferrer">
-            <img src={`${galleryUrl}/t_screenshot_med/${item.image_id}.jpg`}
+          <a href={`${IGDB_IMAGE_PATH}/t_1080p/${item.image_id}.jpg`}>
+            <img src={`${IGDB_IMAGE_PATH}/t_screenshot_med/${item.image_id}.jpg`}
               alt={`${data.name} ${kind === "Screenshots" ? "screenshot" : "artwork"} ${index + 1}`}
               width={item.width} height={item.height} loading="lazy" decoding="async" referrerpolicy="no-referrer" />
           </a>
@@ -234,6 +235,8 @@ const playtimes = $derived([
         </section>
       {/if}
 
+      {#if data.igdbUrl}<IgdbAttribution gameUrl={data.igdbUrl} />{/if}
+
       {#if details?.websites.length}
         <section aria-labelledby="game-links">
           <h2 id="game-links">Official sites and social links</h2>
@@ -246,8 +249,6 @@ const playtimes = $derived([
       {/if}
     </div>
   </div>
-
-  <p class="muted">Game data from <a href="https://www.igdb.com/">IGDB.com</a>.</p>
 </Shell>
 
 <style>
