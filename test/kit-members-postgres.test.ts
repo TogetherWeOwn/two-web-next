@@ -428,7 +428,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
           owned: [],
           hidden: [],
           alerts: {},
+          unpriced: [],
         });
+        // Beta has no Steam app, so delivery never prices an alert on it.
+        expect(await store.set(me, 2, "wishlist")).toBe(true);
+        expect((await store.read(me)).unpriced).toEqual(["beta"]);
+        expect(await store.set(me, 2, "ignored")).toBe(true);
         expect(await store.set(me, 1, "ignored")).toBe(true);
         expect((await store.read(me)).ignored.map((g) => g.igdbId).sort()).toEqual([1, 2]);
         await store.remove(me, "beta");
@@ -438,6 +443,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           owned: [],
           hidden: [],
           alerts: {},
+          unpriced: [],
         });
         expect(await store.read(SUBJECT.userId)).toEqual({
           wishlist: [],
@@ -445,6 +451,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           owned: [],
           hidden: [],
           alerts: {},
+          unpriced: [],
         });
         // Delisting hides game 1: a refused write keeps it, the next saved write purges it.
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
@@ -468,6 +475,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.setAlert(me, "missing", alert)).toBe(false);
         expect(await store.setAlert(me, "alpha", { ...alert, email: false })).toBe(false);
         expect(await store.setAlert(me, "alpha", { ...alert, belowCents: 100_001 })).toBe(false);
+        // Beta has no Steam app: delivery could never price it.
+        await store.set(me, 2, "wishlist");
+        expect(await store.setAlert(me, "beta", alert)).toBe(false);
+        expect(await store.setAlert(me, "beta", null)).toBe(true);
+        await store.set(me, 2, "ignored");
         expect((await store.read(me)).alerts).toEqual({ alpha: alert });
         expect((await store.read(SUBJECT.userId)).alerts).toEqual({});
         // Re-saving the wishlist keeps the alert; moving the game drops it.
@@ -744,6 +756,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           owned: [],
           hidden: [],
           alerts: {},
+          unpriced: [],
         });
         expect((await store.read(SUBJECT.userId)).wishlist).toEqual([entry(1, "alpha")]);
         await listed(2, false);

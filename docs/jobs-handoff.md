@@ -19,8 +19,9 @@ one cron owner.
   [production-jobs-handoff.md](./production-jobs-handoff.md), never part of
   this staging procedure.
 - Jobs top level adds only `placement` (aws:us-east-1, beside PlanetScale staging),
-  `tail_consumers` (staging pager), `keep_vars` and `APP_URL`; never preview
-  production guild settings and never secrets in source.
+  `tail_consumers` (staging pager), `keep_vars`, `APP_URL`, and the staging
+  `DISCORD_GUILD_ID` and `GDA_ENABLED: "false"` for price alerts; never the
+  production guild and never secrets in source.
 
 ## Least-required secrets (Operator step, names only)
 
@@ -37,10 +38,16 @@ wrangler.jobs.jsonc`, never in a file, PR, log or argv value:
 - `QA_AUTH_TOKEN` — staging only; gates the alert-probe path through
   `qaEnabled()` with the staging `APP_URL`.
 
-Do not provision on jobs: `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`,
-`SESSION_SECRET`, `DISCORD_GUILD_ID`, `DISCORD_MODERATOR_ROLE_IDS`,
-`QUEUE_RECONCILE_*` (separate authorization). The jobs preview keeps
-`APP_URL https://two-web-jobs-preview.invalid` so `qaEnabled()` stays false.
+- `DISCORD_BOT_TOKEN`, `GDA_API_URL`, `GDA_API_KEY` — price alert delivery
+  only; see [Price alert bindings](#price-alert-bindings). Absent, delivery
+  stays off silently and every other job runs as before, so the secrets gate
+  does not require them.
+
+Do not provision on jobs: `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`,
+`DISCORD_MODERATOR_ROLE_IDS`, `QUEUE_RECONCILE_*` (separate authorization).
+The jobs preview keeps `APP_URL https://two-web-jobs-preview.invalid` so
+`qaEnabled()` stays false, and has no `DISCORD_GUILD_ID` or Discord or GDA
+secret, so it never sends a price alert.
 
 Custody (names only, never values): the three BOT names come through the
 existing staging-only granted custodian path. Do not rotate or substitute a
@@ -50,6 +57,108 @@ optional and probe-only: two older host QA-token sources disagree, so do not
 pick the older file merely because it exists. Establish the current approved
 staging QA source through the granted custodian before copying any probe
 token, and record which source was used without pasting a value.
+
+## Price alert bindings
+
+The 10-minute cron owner sends price alerts (`hourlyPriceAlerts` in
+`src/games/alert-send.ts`): `two-web-jobs` on staging, and
+`two-web-jobs-production` after the
+[production transfer](./production-jobs-handoff.md). Delivery stays off
+unless every binding below is set on that Worker. Each missing one keeps it
+off silently.
+
+| Binding | Kind | Where it is set | Staging value or source |
+| --- | --- | --- | --- |
+| `DISCORD_GUILD_ID` | Public var | `wrangler.jobs.jsonc` `vars` | Staging guild, same as `web/wrangler.staging.jsonc` |
+| `GDA_ENABLED` | Public var | `wrangler.jobs.jsonc` `vars` | `false` until the GDA key is issued |
+| `DISCORD_BOT_TOKEN` | Secret | `wrangler secret put` | Unset until a staging-only alert bot exists; never the web token. See [the shared bot token](#the-shared-bot-token) |
+| `GDA_API_URL` | Secret (https origin) | `wrangler secret put` | The TWO web staging GDA file from the Game Data API custodian |
+| `GDA_API_KEY` | Secret | `wrangler secret put` | Same file: the TWO web `internal` account key |
+| `ACCOUNT_GAME_LISTS_ENABLED`, `ACCOUNT_PRICE_ALERTS_ENABLED`, `STEAM_LINKING_ENABLED`, `IGDB_GAMES_ENABLED` | Public vars | `wrangler.jobs.jsonc` `vars` | Delivery prerequisites, each exactly `true`. Staging already sets `IGDB_GAMES_ENABLED` for the catalog jobs; the flag-on PR sets the other three |
+
+The guild must be the one the bot is in. Delivery asks Discord whether
+each member is still in that guild before it sends. Use the staging guild on
+staging and the production guild on production, never both.
+
+### Before flag-on
+
+Staging jobs traces record Discord request paths, which hold member and DM
+channel IDs. #3262 applies the Privacy and Legal ruling of 2026-12-03:
+staging jobs keeps traces, but samples at most 10% of invocations. Before
+turning delivery on, confirm that the active staging jobs version
+(`npx wrangler deployments status --name two-web-jobs`) was deployed from a
+commit that includes that sampling, and that the dashboard shows the same
+trace sampling for the Worker. Production jobs keeps Workers observability
+off. Sampled spans still hold those IDs; the remaining privacy requirements
+for activation are tracked in #3263.
+
+### The shared bot token
+
+Staging and production web use one Discord application (the same
+`DISCORD_CLIENT_ID`), so the web bot token carries production Discord
+authority: it can DM production members as the production bot. It never goes
+on `two-web-jobs`. Keep `DISCORD_BOT_TOKEN` unset on the staging jobs Worker
+until a staging-only alert bot exists, a separate Discord application that is
+in the staging guild only and has no production guild access. Creating that
+bot is a prerequisite for staging flag-on. Its token then goes on
+`two-web-jobs` only, and resetting it touches nothing else.
+
+`two-web-jobs-production` holds the production web token, because it is
+production runtime already authorized for production credentials
+([production-jobs-handoff.md](./production-jobs-handoff.md)). This runbook
+never resets the shared web token and does not authorize a reset. A reset
+invalidates the serving token at once, so it is a production credential
+rotation owned by
+[runbook.md, Secret rotation pointer](./runbook.md#secret-rotation-pointer-procedure-only).
+Before any reset, that rotation needs a verified protected path that can
+install the replacement on the serving production web configuration as it is
+then, including any enabled catalog cutover. Record
+`two-web-jobs-production` as an extra holder that needs the new value.
+
+### Set, rotate and read back
+
+Read each value from a restricted custodian file (mode `0600`, never in the
+checkout) through stdin, so it never reaches argv or shell history. Wrangler
+can write request bodies to its debug log file, so every secret write
+forces sanitized logs and no log file:
+
+```sh
+export WRANGLER_LOG_SANITIZE=true WRANGLER_WRITE_LOGS=false
+unset WRANGLER_LOG
+# --env="" pins the staging top level (two-web-jobs) even when CLOUDFLARE_ENV is set.
+# Only the staging-only alert bot's token, never the web token:
+npx wrangler secret put DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env="" < "$alert_bot_token_file"
+npx wrangler secret put GDA_API_URL --config wrangler.jobs.jsonc --env="" < "$gda_url_file"
+npx wrangler secret put GDA_API_KEY --config wrangler.jobs.jsonc --env="" < "$gda_key_file"
+npx wrangler secret list --config wrangler.jobs.jsonc --env="" --format json | jq -r '.[].name'
+```
+
+`secret put` creates a new Worker version at once; no deploy is needed. The
+names-only readback proves a binding exists, not which value it holds.
+
+GDA key rotation: the key is read by the jobs Worker and the Kit web Worker of
+the same environment. Issue the new key while the old one stays valid, and
+put it on both Workers. Production Kit takes it only through the protected
+production procedure in
+[runbook.md](./runbook.md#secret-rotation-pointer-procedure-only), never a
+direct `secret put`. Worker logs cannot prove which key a request used, and
+production jobs has no logs. Revoke the old key only when GDA's own per-key
+request records show requests from each Worker on the new key, and no requests
+on the old key since both writes. If GDA cannot attribute requests to a key,
+leave the old key valid and hand the revocation to the GDA custodian. After
+revocation, GDA's records must show each Worker still making requests on the
+new key.
+
+### Turn delivery off
+
+Set `ACCOUNT_PRICE_ALERTS_ENABLED` (or `GDA_ENABLED`) to exactly `"false"` in
+`wrangler.jobs.jsonc` and deploy. Do not just remove the var: `keep_vars`
+retains the deployed value. Confirm the value on the active version in the
+Cloudflare dashboard (the Worker's Settings, Variables and Secrets). To stop new alert passes without a deploy, delete
+the jobs copy of the token. The new version serves later invocations; a pass
+already running keeps the token it read and may send DMs for up to its
+10-minute budget:
+`npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`.
 
 ## Readiness (jobs has no fetch handler)
 

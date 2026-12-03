@@ -59,7 +59,14 @@
     // store at 12 products.
     "IGDB_GAMES_ENABLED": "true",
     "DEALS_HUB_ENABLED": "true",
-    "DEALS_PRODUCT_MAP": "{\"steam\":{\"1091500\":1877,\"292030\":1942,\"1174180\":25076,\"413150\":17000,\"105600\":1879,\"892970\":104967,\"548430\":27134,\"632360\":28512,\"294100\":9789,\"1172620\":11137,\"374320\":11133,\"632470\":141540}}"
+    "DEALS_PRODUCT_MAP": "{\"steam\":{\"1091500\":1877,\"292030\":1942,\"1174180\":25076,\"413150\":17000,\"105600\":1879,\"892970\":104967,\"548430\":27134,\"632360\":28512,\"294100\":9789,\"1172620\":11137,\"374320\":11133,\"632470\":141540}}",
+    // Price alert delivery (src/games/alert-send.ts) runs here, on the 10-minute
+    // cron owner: it DMs through DISCORD_BOT_TOKEN (secret) after checking
+    // membership of this guild, the same staging guild as web/wrangler.staging.jsonc.
+    "DISCORD_GUILD_ID": "1545644954272137297",
+    // Off until the TWO web GDA key is issued: GDA_API_URL and GDA_API_KEY are
+    // set with `wrangler secret put` (docs/jobs-handoff.md, "Price alert bindings").
+    "GDA_ENABLED": "false"
   },
   "env": {
     // Spike evidence target: its own queues, the staging Hyperdrive, no route, no
@@ -99,7 +106,8 @@
       "vars": {
         "APP_URL": "https://two-web-jobs-preview.invalid"
       },
-      "observability": { "enabled": true }
+      // Explicit, so a future Cloudflare default cannot start persisting traces.
+      "observability": { "enabled": true, "traces": { "enabled": false } }
     },
     // Production jobs owner: consumes the production queues and owns both
     // production crons, mirroring the staging split (one consumer per queue,
@@ -154,12 +162,18 @@
       // Worker never reads bot views.
       "hyperdrive": [{ "binding": "DB", "id": "7489f6ad630042148cdef83602f27b8a" }],
       // qaEnabled() requires
-      // the staging APP_URL, so it stays false here. BOT_* and QA_AUTH_TOKEN
-      // are Operator-provisioned secrets, never in this file; QA_AUTH_TOKEN
-      // stays unprovisioned on production (staging probe only).
+      // the staging APP_URL, so it stays false here. BOT_*, DISCORD_BOT_TOKEN,
+      // GDA_API_URL, GDA_API_KEY and QA_AUTH_TOKEN are Operator-provisioned
+      // secrets, never in this file; QA_AUTH_TOKEN stays unprovisioned on
+      // production (staging probe only).
       "vars": {
         "STEAM_LINKING_ENABLED": "false",
-        "APP_URL": "https://togetherweown.com"
+        "APP_URL": "https://togetherweown.com",
+        // Price alert delivery: the production guild, as in the web
+        // env.production (wrangler.jsonc). GDA stays off until the production
+        // TWO web GDA key exists (docs/production-jobs-handoff.md).
+        "DISCORD_GUILD_ID": "326474832151838730",
+        "GDA_ENABLED": "false"
       },
       // Production jobs had no Workers Logs or Traces under privacy policy v11.
       "observability": { "enabled": false }
@@ -174,6 +188,9 @@
       "invocation_logs": true,
       "persist": true
     },
-    "traces": { "enabled": true, "head_sampling_rate": 1.0, "persist": true }
+    // At most 10% of invocations keep traces: this Worker runs the price
+    // alert cron, and its automatic Discord fetch spans record URL paths that
+    // hold member and DM channel IDs (Privacy and Legal ruling, 2026-12-03).
+    "traces": { "enabled": true, "head_sampling_rate": 0.1, "persist": true }
   }
 }
