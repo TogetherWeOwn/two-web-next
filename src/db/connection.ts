@@ -131,11 +131,13 @@ type QueuedRead = {
   served: boolean;
 };
 
-// A SELECT can still change its transaction: set_config(..., true), row or
-// advisory locks. Such statements never share a transaction with other reads.
+// A SELECT can still change its transaction or the database: set_config,
+// locks, sequences, notifications, large objects, dblink. Such a statement
+// never shares a transaction with other reads.
 const groupableRead = (text: string) =>
   pipelinableRead(text) &&
-  !/\bset_config\b|\bpg_advisory|\bfor\s+(?:update|share|no\s+key\s+update|key\s+share)\b/i.test(
+  !text.includes(";") &&
+  !/\b(?:set_config|pg_advisory\w*|pg_try_advisory\w*|nextval|setval|pg_notify|lo_\w+|dblink\w*)\s*\(|\bfor\s+(?:update|share|no\s+key\s+update|key\s+share)\b/i.test(
     text,
   );
 

@@ -397,12 +397,14 @@ describe("per-request statement bound adapters (offline)", () => {
       unsafe("SELECT 1").values(),
       unsafe("select set_config('statement_timeout', '0', true)").values(),
       unsafe("SELECT * FROM t FOR UPDATE").values(),
+      unsafe("select nextval ('s')").values(),
       unsafe("SELECT 2").values(),
     ]);
     expect(batches()).toEqual([
       one("SELECT 1"),
       one("select set_config('statement_timeout', '0', true)"),
       one("SELECT * FROM t FOR UPDATE"),
+      one("select nextval ('s')"),
       one("SELECT 2"),
     ]);
   });
