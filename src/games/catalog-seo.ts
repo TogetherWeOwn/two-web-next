@@ -56,6 +56,56 @@ function aggregateOffers(offers: SeoOffer[]) {
   return aggregates.length === 1 ? aggregates[0] : aggregates;
 }
 
+export function mergeGameOffers(offers: CatalogDeal[], priceOffers: SeoOffer[] = []): SeoOffer[] {
+  const key = (o: SeoOffer) => `${o.store.toLowerCase()}:${o.currency}`; // API beats same-store deal
+  const apiStores = new Set(priceOffers.map(key));
+  return [...offers.filter((o) => !apiStores.has(key(o))), ...priceOffers];
+}
+
+const DESCRIPTION_MAX = 155;
+
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
+const chars = (text: string) => Array.from(graphemes.segment(text), ({ segment }) => segment);
+
+/** Whitespace-collapsed text in at most `max` characters, cut at a word when one is near. */
+function clip(text: string, max = DESCRIPTION_MAX) {
+  const flat = chars(text.replace(/\s+/g, " ").trim()); // never splits an emoji sequence
+  if (flat.length <= max) return flat.join("");
+  const cut = flat.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.65 ? cut.slice(0, space) : cut).join("")}…`;
+}
+
+/** Search-result title and description: lead with the price when one exists. */
+export function gameSearchMeta(game: CatalogGame, offers: SeoOffer[]) {
+  const summary = game.summary?.trim();
+  const about = summary
+    ? `${game.name} · ${summary}`
+    : `Find verified store offers and game details for ${game.name} on Together We Own.`;
+  const byCurrency = groupOffers(offers, "currency");
+  const group =
+    byCurrency.get("USD") ?? [...byCurrency.values()].sort((a, b) => b.length - a.length)[0];
+  if (!group) return { title: game.name, description: clip(about) };
+  const best = group.reduce((low, offer) => (offer.amount < low.amount ? offer : low));
+  // "$" only for USD, matching the page's code display elsewhere (CAD 19.99, not $19.99).
+  const price = new Intl.NumberFormat("en", {
+    style: "currency",
+    currency: best.currency,
+    currencyDisplay: best.currency === "USD" ? "narrowSymbol" : "code",
+    maximumFractionDigits: 4,
+  }).format(best.amount);
+  const count =
+    offers.length === 1 ? "1 verified store offer" : `${offers.length} verified store offers`;
+  const offer = ` from ${price} at ${best.store}. Compare ${count}.`;
+  return {
+    title: `${game.name} price & deals`,
+    // A long name gives way so the price, store and offer count always fit.
+    description: clip(
+      `${clip(game.name, Math.max(20, DESCRIPTION_MAX - chars(offer).length))}${offer}`,
+    ),
+  };
+}
+
 export function gameJsonLd(
   canonical: string,
   game: CatalogGame,
@@ -63,9 +113,7 @@ export function gameJsonLd(
   dealsEnabled: boolean,
   priceOffers: SeoOffer[] = [],
 ) {
-  const key = (o: SeoOffer) => `${o.store.toLowerCase()}:${o.currency}`; // API beats same-store deal
-  const apiStores = new Set(priceOffers.map(key));
-  const allOffers = [...offers.filter((o) => !apiStores.has(key(o))), ...priceOffers];
+  const allOffers = mergeGameOffers(offers, priceOffers);
   return safeJsonLd({
     "@context": context,
     "@graph": [

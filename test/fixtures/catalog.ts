@@ -99,6 +99,7 @@ export const catalogPayloads = [
         "IGDB lists Example Game under Adventure. Listed platforms include PC (Microsoft Windows).",
       related: [{ slug: "other-game", name: "Other Game" }],
       prices: null,
+      search: { title: "Example Game", description: "Example Game · A fixture game." },
     },
   },
   {
