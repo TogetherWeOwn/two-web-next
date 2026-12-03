@@ -227,7 +227,11 @@ describe("Kit /about parity with Hono", () => {
     const honoWithKitCopy = contentSectionOf(honoHtml)
       .replace(ABOUT_STRAP, data.strap)
       .replace(ABOUT_FACTS.at(-1)![1], data.facts.at(-1)![1]);
-    expect(contentSectionOf(kitHtml)).toBe(honoWithKitCopy);
+    const kitSection = contentSectionOf(kitHtml);
+    const credit =
+      /<p[^>]*><small[^>]*><a[^>]*href="https:\/\/www\.igdb\.com"[^>]*>Game data by IGDB\.com<\/a><\/small><\/p>/;
+    expect(kitSection).toMatch(credit);
+    expect(kitSection.replace(credit, "")).toBe(honoWithKitCopy);
     const footers: DefaultTreeAdapterMap["element"][] = [
       ...renderedElements(parseRenderedPage(kitHtml), { tag: "footer" }),
     ];

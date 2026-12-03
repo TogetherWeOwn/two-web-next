@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 import { dealsLink } from "#lib/catalog-nav.ts";
 
 // The content theme renders leaf-CSS classes only (Hono parity): the served
@@ -9,8 +10,10 @@ import { dealsLink } from "#lib/catalog-nav.ts";
 // outside Shell keep today's rendering.
 let {
   theme = null,
+  footerCredit,
 }: {
   theme?: "home" | "event" | "content" | "join" | "profile" | "schedule" | null;
+  footerCredit?: Snippet;
 } = $props();
 
 const dealsLinked = dealsLink();
@@ -29,4 +32,5 @@ const footerClass = $derived(
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
   </nav>
+  {@render footerCredit?.()}
 </footer>

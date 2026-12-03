@@ -1,4 +1,5 @@
 <script lang="ts">
+import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import Shell from "#lib/Shell.svelte";
 import GamesFilterForm from "#lib/GamesFilterForm.svelte";
 import Tag from "#lib/Tag.svelte";
@@ -13,6 +14,7 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
 <Shell title={data.page > 1 ? `Games · page ${data.page}` : "Games"} canonical={data.canonical}
   theme="schedule" mainClass="events-page"
   description="Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one.">
+  {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   <h1>Games</h1>
   <nav class="sorts" aria-label="Sort games">
     {#if data.filters}<span class="label">Sort by</span>{/if}
@@ -69,7 +71,8 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
       {#if data.nextHref}<a href={data.nextHref} rel="next">Next page</a>{/if}
     </nav>
   {/if}
-  <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>. Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
+  <p>Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
+  <IgdbAttribution />
 </Shell>
 
 <style>
