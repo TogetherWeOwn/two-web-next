@@ -1050,6 +1050,47 @@ describe("Kit catalog anonymous payloads", () => {
   });
 });
 
+describe("Kit store deals anonymous payloads", () => {
+  const origin = "https://next.example.test";
+  const offer = catalogPayloads[1];
+
+  it("GET /deals?store=humble scopes the hub to one store with its own canonical", async () => {
+    const execute = vi.fn(async () => [{ ...offer.row, poisonedMember: PROBE_USERNAME }]);
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const data = await loads.dealsLoad(guestArgs(`${origin}/deals?store=humble&ref=example`));
+    expect(data).toMatchObject({
+      store: "Humble Bundle",
+      canonical: `${origin}/deals?store=humble`,
+      deals: offer.expected.deals,
+    });
+    const {
+      "@graph": [breadcrumb, collection],
+    } = JSON.parse((data as { jsonLd: string }).jsonLd);
+    expect(breadcrumb.itemListElement.map(({ name }: { name: string }) => name)).toEqual([
+      "Home",
+      "Game deals",
+      "Humble Bundle game deals",
+    ]);
+    expect(collection).toMatchObject({ name: "Humble Bundle game deals" });
+    assertNoMemberBytes(serializePayload(data), "/deals?store=humble");
+  });
+
+  it.each([
+    "store=unknown",
+    "store=humble&store=steam",
+    "store=2game",
+    "store=constructor",
+    "store=",
+  ])("GET /deals?%s is not found without reading the catalog", async (search) => {
+    const execute = vi.fn(async () => [offer.row]);
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    await expect(loads.dealsLoad(guestArgs(`${origin}/deals?${search}`))).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
 describe("Kit games browse anonymous payloads", () => {
   const origin = "https://next.example.test";
   const card = { slug: "game-0", name: "Game 0", coverUrl: null, genres: [], platforms: [] };

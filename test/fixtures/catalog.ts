@@ -119,6 +119,11 @@ export const catalogPayloads = [
     expected: {
       gamesEnabled: false,
       directory: null,
+      store: null,
+      stores: [
+        { slug: "humble", name: "Humble Bundle" },
+        { slug: "steam", name: "Steam" },
+      ],
       hasAffiliateLinks: true,
       deals: [
         {

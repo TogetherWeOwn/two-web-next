@@ -33,20 +33,28 @@ let { data }: PageProps = $props();
   </Shell>
 {:else}
   <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
-  <Shell title="Game deals" canonical={data.canonical} theme="schedule" mainClass="events-page"
-    description="Compare game deals from verified stores, see the lowest price Together We Own has recorded, and check the current offer before you buy.">
-    <h1>Game deals</h1>
+  <Shell title={data.store ? `${data.store} game deals` : "Game deals"} canonical={data.canonical} theme="schedule" mainClass="events-page"
+    description={data.store
+      ? `Current ${data.store} game deals and free games, with the lowest price Together We Own has recorded for each. Check the offer before you buy.`
+      : "Compare game deals from verified stores, see the lowest price Together We Own has recorded, and check the current offer before you buy."}>
+    <h1>{data.store ? `${data.store} game deals` : "Game deals"}</h1>
     {#if data.gamesEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
+    <nav aria-label="Deals by store">
+      {#if data.store}<a href="/deals">All game deals</a>{/if}
+      {#each data.stores as store (store.slug)}
+        {#if store.name !== data.store}<a href={`/deals?store=${store.slug}`}>{store.name} deals</a>{/if}
+      {/each}
+    </nav>
     {#if data.deals.length}
       {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
       <ul class="deals-grid" role="list">
         {#each data.deals as deal (deal.id)}
-          <li><DealCard {deal} showGame linkGame={data.gamesEnabled} /></li>
+          <li><DealCard {deal} showGame linkGame={data.gamesEnabled} source={data.store ? "store" : "hub"} /></li>
         {/each}
       </ul>
       <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>.</p>
     {:else}
-      <p>There are no verified deals available right now.</p>
+      <p>There are no verified {data.store ? `${data.store} ` : ""}deals available right now.</p>
     {/if}
     <p><a href="/join?source=seo_deals">Join TWO Discord</a></p>
   </Shell>

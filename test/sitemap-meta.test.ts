@@ -183,6 +183,10 @@ describe("Kit sitemap catalog and read admission", () => {
     const xml = await response?.text();
     expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
     expect(xml).toContain(`<loc>${APP_URL}/deals?view=games</loc>`);
+    for (const store of ["humble", "steam"]) {
+      expect(xml).toContain(`<loc>${APP_URL}/deals?store=${store}</loc>`);
+    }
+    expect(xml).not.toContain("store=2game");
     expect(xml).toContain(`<loc>${APP_URL}/games/game-night</loc>`);
     expect(xml).not.toContain("bad/slug");
     expect(queryGames).toHaveBeenCalledTimes(1);

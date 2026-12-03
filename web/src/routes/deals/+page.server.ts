@@ -3,6 +3,8 @@ import { env } from "cloudflare:workers";
 import {
   CATALOG_DIRECTORY_SIZE,
   catalogDb,
+  DEAL_STORES,
+  dealStoreSlug,
   listCatalogGames,
   loadCatalogDeals,
 } from "../../../../src/games/catalog";
@@ -42,14 +44,22 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
       canonical: canonicalUrl(env.APP_URL, `/deals?view=games${page === 1 ? "" : `&page=${page}`}`),
     };
   }
-  const deals = await loadCatalogDeals(await catalogDb(env));
-  const canonical = canonicalUrl(env.APP_URL, "/deals");
+  const [storeParam, repeatStore] = url.searchParams.getAll("store");
+  const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
+  if (storeParam !== undefined && (!store || repeatStore !== undefined)) {
+    error(404, "Store deals not found");
+  }
+  const deals = await loadCatalogDeals(await catalogDb(env), undefined, store);
+  const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
+  const storeName = store && DEAL_STORES[store].name;
   return {
     directory: null,
     deals,
+    store: storeName ?? null,
+    stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
     gamesEnabled,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: dealsJsonLd(canonical, deals, gamesEnabled),
+    jsonLd: dealsJsonLd(canonical, deals, gamesEnabled, storeName),
   };
 };
