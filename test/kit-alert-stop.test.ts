@@ -107,6 +107,7 @@ it("refuses invalid, foreign, missing, duplicate and oversized form tokens befor
     `t=${foreign}`,
     "",
     `t=${token}&t=${token}`,
+    `t=${token}&x=1`, // within 128 bytes: refused for the extra field alone
     `t=${token}&x=${"a".repeat(128)}`,
   ]) {
     expect(await post(new URLSearchParams(body))).toEqual({ status: 400, data: { invalid: true } });
@@ -142,6 +143,7 @@ it.each([
   ["POST", undefined, { origin: "https://next.example.test" }, 404],
   ["POST", secret, { origin: "https://evil.example" }, 403],
   ["POST", secret, {}, 403],
+  ["HEAD", secret, {}, 200],
 ] as const)("hook %s with secret %s and %o answers %i", async (method, key, headers, status) => {
   const request = new Request(`${endpoint}?t=x`, { method, headers });
   const route = vi.fn(async () => new Response("kit"));
@@ -163,4 +165,19 @@ it.each([
   );
   expect(response.status).toBe(status);
   expect(route).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+});
+
+it("leaves __data.json requests to Hono", async () => {
+  const request = new Request(`${endpoint}/__data.json?t=x`);
+  const route = vi.fn(async () => new Response("kit"));
+  const honoFetch = vi.fn(async () => new Response("Not found", { status: 404 }));
+  const event = { request, url: new URL(request.url), route: { id: ALERT_STOP_PATH } };
+  const families = [kitAlertStopFamily({ ALERT_STOP_SECRET: secret })];
+  const deps = { appUrl: "https://next.example.test", apiFamilies: families, honoFetch };
+  const response = await dispatchHookRequest(
+    { ...event, isDataRequest: true, locals: {} },
+    { ...deps, resolve: route },
+  );
+  expect(response.status).toBe(404);
+  expect(route).not.toHaveBeenCalled();
 });

@@ -735,6 +735,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
           });
           expect(late).toBe(0);
           expect((await lists.read(me)).alerts).toEqual({});
+          // Delivered first: Discord is used up, then the stop clears what is left.
+          await setAll();
+          expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(2);
+          expect(await stopPriceAlerts(otherDb, me)).toBe(2); // alpha and gamma keep email
+          expect((await lists.read(me)).alerts).toEqual({});
+          expect((await lists.read(me)).wishlist).toHaveLength(3);
         } finally {
           await other.end();
         }
