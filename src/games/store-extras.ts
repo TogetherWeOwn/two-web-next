@@ -2,21 +2,21 @@ import { sql as drizzleSql } from "drizzle-orm";
 import type postgres from "postgres";
 import { z } from "zod";
 import type { Db } from "../db";
+import { retrySeconds } from "../steam/provider";
 
-// Flag-off read-through cache for public game data from store providers,
-// starting with Steam store fields. Readers return whatever is cached and hand a
-// refresh to `defer` (ctx.waitUntil) when the row is missing or due. One
-// atomic claim on `refresh_after` keeps concurrent isolates to one upstream
-// call per row. Prices and review summaries are owned elsewhere.
+// Flag-off cache for public game data from store providers, starting with
+// Steam store fields. Game pages only read it; the jobs Worker refreshes due
+// rows under the shared Steam budget (store-extras-job.ts). One atomic claim
+// on `refresh_after` keeps overlapping runs to one upstream call per row.
+// Prices and review summaries are owned elsewhere.
 
 export type Sql = postgres.Sql;
 
 // Request paths pass their Drizzle client: db.execute keeps the per-request
 // statement timeout and read fence that dbFor installs on every query here.
-// `after` holds each query until other request work on the same client settles.
-export const viaDb = (db: Pick<Db, "execute">, after: Promise<unknown> = Promise.resolve()) =>
+export const viaDb = (db: Pick<Db, "execute">) =>
   ((strings: TemplateStringsArray, ...values: unknown[]) =>
-    after.then(() => db.execute(drizzleSql(strings, ...values)))) as unknown as Sql;
+    db.execute(drizzleSql(strings, ...values))) as unknown as Sql;
 export type Fetcher = typeof fetch;
 export type Defer = (task: Promise<unknown>) => void;
 export type ExtrasEnv = {
@@ -26,7 +26,7 @@ export type ExtrasEnv = {
 const FETCH_TIMEOUT_MS = 5_000;
 export const CLAIM_SECONDS = 60;
 const STEAM_TTL_SECONDS = 24 * 3_600;
-const STEAM_RETRY_SECONDS = 15 * 60;
+const STEAM_RETRY_SECONDS = 60 * 60;
 const MAX_LINES = 40;
 const MAX_LANGUAGES = 120;
 export const MAX_DLC = 200;
@@ -34,6 +34,12 @@ export const MAX_DLC = 200;
 export const gameExtrasEnabled = (env: ExtrasEnv) => env.GAME_EXTRAS_ENABLED === "true";
 
 export class UpstreamError extends Error {}
+/** HTTP 429: the caller backs off every request to that provider, not just this row. */
+export class RateLimitedError extends UpstreamError {
+  constructor(readonly retryAfterSeconds: number) {
+    super("status 429");
+  }
+}
 
 export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit, cap: number) {
   let response: Response;
@@ -48,6 +54,8 @@ export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit
   }
   if (!response.ok || !response.body) {
     void response.body?.cancel().catch(() => {});
+    if (response.status === 429)
+      throw new RateLimitedError(retrySeconds(response.headers.get("retry-after")));
     throw new UpstreamError(`status ${response.status}`);
   }
   const reader = response.body.getReader();
@@ -196,7 +204,7 @@ export async function fetchSteamStoreExtras(appId: number, fetcher: Fetcher = fe
   if (!app.success) return null;
   const data = appData.safeParse(app.data);
   if (!data.success) throw new UpstreamError("invalid appdetails");
-  // The Deck rating is optional: a failed report never blocks the store fields.
+  // The Deck rating is optional: only a rate limit on the report fails the store fields.
   const deck = await fetchJson(
     fetcher,
     `${store}/saleaction/ajaxgetdeckappcompatibilityreport?nAppID=${appId}`,
@@ -208,7 +216,10 @@ export async function fetchSteamStoreExtras(appId: number, fetcher: Fetcher = fe
       const category = parsed.success ? parsed.data.results.resolved_category : 0;
       return DECK[category as keyof typeof DECK] ?? null;
     },
-    () => null,
+    (error) => {
+      if (error instanceof RateLimitedError) throw error;
+      return null;
+    },
   );
   return steamExtras(data.data, deck);
 }
@@ -218,7 +229,10 @@ export function logFailure(source: string, error: unknown) {
   console.warn(JSON.stringify({ event: "game_extras_refresh_failed", source, reason }));
 }
 
-/** Claims, fetches and stores one Steam app row. Returns false when another isolate owns the refresh. */
+/**
+ * Claims, fetches and stores one Steam app row. Returns false when another run owns the refresh.
+ * A failure delays the row; a rate limit also rethrows so the caller stops calling Steam.
+ */
 export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: Fetcher = fetch) {
   const [claim] = await sql`
     insert into game_steam_store_details (app_id, refresh_after)
@@ -236,10 +250,12 @@ export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: 
       where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz`;
   } catch (error) {
     logFailure("steam", error);
+    const limited = error instanceof RateLimitedError ? error : null;
     await sql`
       update game_steam_store_details
-      set refresh_after = now() + make_interval(secs => ${STEAM_RETRY_SECONDS})
+      set refresh_after = now() + make_interval(secs => ${Math.max(STEAM_RETRY_SECONDS, limited?.retryAfterSeconds ?? 0)})
       where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz`;
+    if (limited) throw limited;
   }
   return true;
 }
@@ -247,20 +263,15 @@ export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: 
 export const background = (task: Promise<unknown>) =>
   task.catch((error) => logFailure("store", error));
 
-/** Cached Steam extras for an app. Schedules a refresh when missing or due. Null while the flag is off. */
+/** Cached Steam extras for an app, never fetched on the request path. Null while the flag is off. */
 export async function steamStoreExtras(
   sql: Sql,
   env: ExtrasEnv,
   appId: number,
-  defer: Defer,
-  fetcher: Fetcher = fetch,
-  refreshSql: Sql = sql,
 ): Promise<SteamStoreExtras | null> {
   if (!gameExtrasEnabled(env) || !Number.isSafeInteger(appId) || appId < 1 || appId > 4_294_967_295)
     return null;
-  const [row] = await sql<{ details: SteamStoreExtras | null; due: boolean }[]>`
-    select details, refresh_after <= now() as due
-    from game_steam_store_details where app_id = ${appId}`;
-  if (!row || row.due) defer(background(refreshSteamStoreExtras(refreshSql, appId, fetcher)));
+  const [row] = await sql<{ details: SteamStoreExtras | null }[]>`
+    select details from game_steam_store_details where app_id = ${appId}`;
   return row?.details ?? null;
 }
