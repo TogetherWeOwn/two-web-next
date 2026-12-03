@@ -6,6 +6,7 @@ import GameReviews from "#lib/GameReviews.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
+import SteamStoreDetails from "#lib/SteamStoreDetails.svelte";
 import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
 import type { CommunityCounts, GameCountMetric } from "../../../../../src/games/community-counts";
 import type { GameDetails } from "../../../../../src/games/igdb-details";
@@ -150,6 +151,8 @@ const playtimes = $derived([
       {/if}
 
       <WorldwideGameStats steam={data.steamPopularity} igdb={details} ranks={data.ranks?.global} />
+
+      {#if data.steamStore}<SteamStoreDetails store={data.steamStore} name={data.name} />{/if}
 
       {#if data.reviews}
         <GameReviews slug={data.slug} notice={data.reviewNotice} reviews={data.reviews} />

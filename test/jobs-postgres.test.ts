@@ -630,9 +630,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   });
 
   it("serves verified cached games and queues only authorized stale IDs", async () => {
-    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at) values
-      (9000007, 'cached-allowed', true, 'Passage', now() - interval '2 days', now() - interval '1 day'),
-      (9000008, 'cached-blocked', false, 'Hidden', now() - interval '2 days', now() - interval '1 day')`;
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, steam_app_id) values
+      (9000007, 'cached-allowed', true, 'Passage', now() - interval '2 days', now() - interval '1 day', 4294967295),
+      (9000008, 'cached-blocked', false, 'Hidden', now() - interval '2 days', now() - interval '1 day', null)`;
     const queued: Promise<unknown>[] = [];
     const load = (slug: string) => loadCatalogGame(fixture!.db, slug, (job) => queued.push(job));
     expect(await load("made-up-game")).toBeNull();
@@ -649,6 +649,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       details: null,
       community: null,
       steamPopularity: null,
+      steamAppId: 4294967295,
       deals: [],
       related: expect.not.arrayContaining([expect.objectContaining({ slug: "cached-blocked" })]),
     });

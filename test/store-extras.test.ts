@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   fetchSteamStoreExtras,
   refreshSteamStoreExtras,
   steamStoreExtras,
+  viaDb,
 } from "../src/games/store-extras";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -52,6 +53,35 @@ describe("Steam store extras", () => {
       expect(await steamStoreExtras(boom, { GAME_EXTRAS_ENABLED: flag }, 10, boom)).toBeNull();
     for (const appId of [0, 1.5, 2 ** 32])
       expect(await steamStoreExtras(boom, { GAME_EXTRAS_ENABLED: "true" }, appId, boom)).toBeNull();
+  });
+
+  it("holds request-client queries until the gate settles", async () => {
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const execute = vi.fn(async () => [{ ok: 1 }]);
+    const pending = viaDb({ execute } as never, gate)`select 1`;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(execute).not.toHaveBeenCalled();
+    open();
+    expect(await pending).toEqual([{ ok: 1 }]);
+  });
+
+  it("refreshes a missing row through the refresh client only", async () => {
+    const read = vi.fn(async () => []);
+    const refresh = vi.fn(async () => []);
+    const deferred: Promise<unknown>[] = [];
+    const extras = await steamStoreExtras(
+      read as never,
+      { GAME_EXTRAS_ENABLED: "true" },
+      10,
+      (task) => deferred.push(task),
+      fakeFetch([]).fetcher,
+      refresh as never,
+    );
+    await Promise.all(deferred);
+    expect([extras, read.mock.calls.length, refresh.mock.calls.length]).toEqual([null, 1, 1]);
   });
 
   it("maps appdetails and the Deck report without prices", async () => {
@@ -116,6 +146,19 @@ describe("Postgres extras cache", () => {
     const [row] = await sql`select refresh_after > now() + interval '23 hours' as fresh
       from game_steam_store_details where app_id = 10`;
     expect(row?.fresh).toBe(true);
+  });
+
+  it("refreshes and serves the row through the request Drizzle client", async () => {
+    const sql = viaDb(fixture.db);
+    const { fetcher } = fakeFetch([
+      [/appdetails\?appids=12&/, json({ 12: { success: true, data: APP } })],
+    ]);
+    expect(await refreshSteamStoreExtras(sql, 12, fetcher)).toBe(true);
+    const deferred: Promise<unknown>[] = [];
+    expect(await steamStoreExtras(sql, on, 12, (task) => deferred.push(task), fetcher)).toEqual(
+      await fetchSteamStoreExtras(12, fetcher),
+    );
+    expect(deferred).toHaveLength(0);
   });
 
   it("backs off after a failed fetch without storing details", async () => {

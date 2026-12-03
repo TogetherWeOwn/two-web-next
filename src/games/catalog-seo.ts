@@ -1,7 +1,10 @@
 import { safeJsonLd } from "../seo-json-ld";
 import type { CatalogDeal, loadCatalogGame } from "./catalog";
 
-type CatalogGame = Omit<NonNullable<Awaited<ReturnType<typeof loadCatalogGame>>>, "igdbId">;
+type CatalogGame = Omit<
+  NonNullable<Awaited<ReturnType<typeof loadCatalogGame>>>,
+  "igdbId" | "steamAppId"
+>;
 const context = "https://schema.org";
 
 function breadcrumbs(canonical: string, trail: { name: string; path: string }[]) {
