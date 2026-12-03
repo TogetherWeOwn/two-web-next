@@ -1,6 +1,6 @@
 <script lang="ts">
 type Game = { igdbId: number; slug: string; name: string };
-type Lists = { wishlist: Game[]; ignored: Game[]; owned: Game[] };
+type Lists = { wishlist: Game[]; ignored: Game[]; owned: Game[]; hidden: Game[] };
 let { lists, notSaved }: { lists: Lists; notSaved: boolean } = $props();
 const empty = { wishlist: "Your wishlist is empty.", ignored: "Your ignore list is empty." };
 const sections = $derived([
@@ -44,6 +44,21 @@ const sections = $derived([
       </ul>
     {/if}
   {/each}
+  {#if lists.hidden.length > 0}
+    <h3 id="account-games-hidden">No longer in the catalog</h3>
+    <p>These saved games were removed from the catalog. Removing one removes them all.</p>
+    <ul aria-labelledby="account-games-hidden">
+      {#each lists.hidden as game (game.igdbId)}
+        <li>
+          {game.name}
+          <form method="post" action="/account/games" class="remove-form">
+            <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="list" value="none" />
+            <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name}">Remove</button>
+          </form>
+        </li>
+      {/each}
+    </ul>
+  {/if}
   <h3 id="account-games-owned">Owned on Steam</h3>
   {#if lists.owned.length === 0}
     <p>No owned catalog games yet. Owned games come from Steam library sync.</p>

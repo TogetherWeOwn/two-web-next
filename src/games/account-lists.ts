@@ -14,11 +14,13 @@ export const MAX_ACCOUNT_GAME_LIST_ROWS = 1_000;
 export const MAX_OWNED_GAMES_READ = 500;
 
 export type AccountGame = { igdbId: number; slug: string; name: string };
-export type AccountGameLists = Record<GameListKind | "owned", AccountGame[]>;
+/** Hidden entries are the owner's saved games that left the catalog; they can only be removed. */
+export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]>;
 
 const lists = memberGameLists;
 // The cache-state check guarantees a name once fetched_at is set.
 const published = and(eq(games.allowlisted, true), isNotNull(games.fetchedAt));
+const shown = sql<boolean>`(${games.allowlisted} AND ${games.fetchedAt} IS NOT NULL)`;
 const gameFields = { igdbId: games.igdbId, slug: games.slug, name: games.name };
 type GameRow = { igdbId: number; slug: string; name: string | null };
 const game = ({ igdbId, slug, name }: GameRow): AccountGame => ({
@@ -46,10 +48,10 @@ export function accountGameLists(db: Db) {
     async read(memberId: string): Promise<AccountGameLists> {
       const listed = await keyedMemberRead(() =>
         db
-          .select({ memberId: lists.memberId, list: lists.list, ...gameFields })
+          .select({ memberId: lists.memberId, list: lists.list, shown, ...gameFields })
           .from(lists)
           .innerJoin(games, eq(games.igdbId, lists.igdbId))
-          .where(and(eq(lists.memberId, memberId), published))
+          .where(eq(lists.memberId, memberId))
           .orderBy(desc(lists.addedAt), games.igdbId)
           .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
       );
@@ -72,9 +74,10 @@ export function accountGameLists(db: Db) {
           .limit(MAX_OWNED_GAMES_READ),
       );
       return {
-        wishlist: listed.filter((row) => row.list === "wishlist").map(game),
-        ignored: listed.filter((row) => row.list === "ignored").map(game),
+        wishlist: listed.filter((row) => row.shown && row.list === "wishlist").map(game),
+        ignored: listed.filter((row) => row.shown && row.list === "ignored").map(game),
         owned: owned.map(game),
+        hidden: listed.filter((row) => !row.shown).map(game),
       };
     },
 
@@ -131,11 +134,18 @@ export function accountGameLists(db: Db) {
 
     /**
      * Remove the owner's entry for a slug, published or not, plus every hidden
-     * (delisted) entry the owner can no longer see. Without a slug it only
-     * purges. Deletes cannot pass the cap, so no account lock is needed.
+     * (delisted) entry. It takes the account lock first, so the delete's
+     * snapshot sees any save that committed while it waited.
      */
-    async remove(memberId: string, slug?: string): Promise<void> {
-      await db.execute(pruneHidden(memberId, slug));
+    async remove(memberId: string, slug: string): Promise<void> {
+      await db.transaction(async (tx) => {
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, memberId))
+          .for("no key update");
+        await tx.execute(pruneHidden(memberId, slug));
+      });
     },
   };
 }

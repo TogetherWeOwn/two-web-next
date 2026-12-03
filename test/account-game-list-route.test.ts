@@ -7,7 +7,6 @@ import {
   handleAccountGameList,
   kitAccountGameListFamily,
 } from "../src/games/account-list-route";
-import { purgeQueuedHiddenGames } from "../src/games/owner-games";
 import { dispatchHookRequest } from "../src/route-ownership";
 
 const origin = "https://next.example.test";
@@ -154,30 +153,10 @@ describe("Kit hook dispatch of /account/games", () => {
   });
 });
 
-describe("production wiring", () => {
-  const read = (path: string) =>
-    readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
-  it("registers the family and the post-release purge in the Kit hook", () => {
-    const hook = read("../web/src/hooks.server.ts");
-    expect(hook).toContain("      kitAccountGameListFamily(env),\n");
-    expect(hook).toContain("await purgeQueuedHiddenGames(event.locals, response.status);");
-    expect(read("../web/src/routes/profile/+page.server.ts")).toContain(
-      "await ownerGamesFor(env, outcome.member.id, url, locals)",
-    );
-  });
-
-  it("purges only after a released 200 and consumes the queue either way", async () => {
-    for (const [status, runs] of [
-      [200, 1],
-      [503, 0],
-    ] as const) {
-      const purge = vi.fn(async () => {});
-      const locals = { accountGamesPurge: purge };
-      await purgeQueuedHiddenGames(locals, status);
-      await purgeQueuedHiddenGames(locals, 200);
-      expect(purge).toHaveBeenCalledTimes(runs);
-    }
-    const failing = { accountGamesPurge: vi.fn(async () => Promise.reject(new Error("db"))) };
-    await expect(purgeQueuedHiddenGames(failing, 200)).resolves.toBeUndefined();
-  });
+it("is registered in the production Kit hook", () => {
+  const hook = readFileSync(
+    fileURLToPath(new URL("../web/src/hooks.server.ts", import.meta.url)),
+    "utf8",
+  );
+  expect(hook).toContain("      kitAccountGameListFamily(env),\n");
 });
