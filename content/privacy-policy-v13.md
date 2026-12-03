@@ -77,8 +77,8 @@ information:
   real-time individual tracking, and excluding members who opt out.
 - **Price alerts (optional)** — where enabled, you can set a price alert on a
   game on your wishlist. For each alert we store the game, your target price,
-  your member ID, whether you want a Discord DM, an email or both, and when an
-  alert was last sent to you. When the game's price is at or below your
+  your member ID, whether you want a Discord DM, an email or both, when you
+  set the alert, and when an alert was last sent to you. When the game's price is at or below your
   target, TWO Bot sends you a Discord DM, or we email your confirmed alert
   email address. An alert is deleted when you remove it, and with your account
   when it is deleted or erased. All of your alerts are deleted after 12 months
@@ -142,7 +142,7 @@ purposes:
 
 We work with vetted third-party infrastructure and software service providers
 that process data strictly on our behalf to host and run Together We Own —
-such as Cloudflare (edge delivery, Workers, storage, performance and usage analytics, and request, error and trace logs), PlanetScale (PostgreSQL hosting in the United States), Discord, an email delivery provider (only to send price alert emails),
+such as Cloudflare (edge delivery, Workers, storage, performance and usage analytics, and request, error and trace logs), PlanetScale (PostgreSQL hosting in the United States), Discord, an email delivery provider (only for price alerts and the messages that confirm or manage them),
 optional gaming-catalog or account APIs (such as Steam, IGDB, Twitch and YouTube where enabled), and internal automated workflow or AI service providers used to
 operate approved community, support, or moderation tools.
 
