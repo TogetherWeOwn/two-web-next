@@ -1,8 +1,7 @@
 import type { RequestEvent } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
-import { Context } from "hono";
 import { dbFor } from "../../../../src/admin/db";
-import { rateLimitExceeded } from "../../../../src/errors";
+import { publicRateLimitResponse } from "../../../../src/error-responses";
 import { storeForEnv } from "../../../../src/http/session";
 import { signedCookiePairs, verifySignedCookie } from "../../../../src/http/signed-cookie";
 import { resolveRequestSession } from "../../../../src/kit-session";
@@ -12,7 +11,7 @@ import { hashToken, isValidSessionToken } from "../../../../src/sessions";
 import { handleSteamRequest } from "../../../../src/steam/handler";
 import { steamStore } from "../../../../src/steam/store";
 import { steamManualSyncThrottle } from "../../../../src/steam/sync";
-import { AUTH_THROTTLE_PER_MINUTE, throttleGuard } from "../../../../src/throttle";
+import { AUTH_THROTTLE_PER_MINUTE, checkRequestThrottle } from "../../../../src/throttle";
 
 const sessionCookie = new Set([SESSION_COOKIE]);
 
@@ -45,12 +44,15 @@ export function steamEndpoint(action: Parameters<typeof handleSteamRequest>[0]) 
         return steamStore(db);
       },
       limitRequest: async (memberId) => {
-        const c = new Context(request, { env });
-        if (action === "login") return throttleGuard(c, "steam-login", AUTH_THROTTLE_PER_MINUTE);
-        const limited = await throttleGuard(c, "steam-sync", AUTH_THROTTLE_PER_MINUTE);
-        if (limited) return limited;
+        // Same branded 429 as the Hono helper: no request ID was ever attached.
+        const refuse = (retryAfter: number) =>
+          publicRateLimitResponse(request, env.DISCORD_INVITE_URL, undefined, retryAfter);
+        const name = action === "login" ? "steam-login" : "steam-sync";
+        const client = await checkRequestThrottle(request, env, name, AUTH_THROTTLE_PER_MINUTE);
+        if (client.limited) return refuse(client.retryAfter);
+        if (action === "login") return null;
         const verdict = await steamManualSyncThrottle(request, env, memberId);
-        return verdict.limited ? rateLimitExceeded(c, verdict.retryAfter) : null;
+        return verdict.limited ? refuse(verdict.retryAfter) : null;
       },
     });
 }
