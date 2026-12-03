@@ -1,0 +1,130 @@
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import type { Db } from "../db";
+import { games } from "../db/catalog-schema";
+import { memberGameLists, memberSteamGames, memberSteamLinks, users } from "../db/schema";
+import { keyedMemberRead } from "../member-reads";
+
+// A signed-in account's own game lists. This is private account data: it never
+// feeds Global stats, and Community counts may only read it in aggregate.
+export const GAME_LIST_KINDS = ["wishlist", "ignored"] as const;
+export type GameListKind = (typeof GAME_LIST_KINDS)[number];
+/** Wishlist plus ignore rows per account; bounds storage per member. */
+export const MAX_ACCOUNT_GAME_LIST_ROWS = 1_000;
+/** Owned catalog games shown per read; the Steam import itself stays bounded. */
+export const MAX_OWNED_GAMES_READ = 500;
+
+export type AccountGame = { igdbId: number; slug: string; name: string };
+export type AccountGameLists = Record<GameListKind | "owned", AccountGame[]>;
+
+const lists = memberGameLists;
+// The cache-state check guarantees a name once fetched_at is set.
+const published = and(eq(games.allowlisted, true), isNotNull(games.fetchedAt));
+
+export function isGameListKind(value: unknown): value is GameListKind {
+  return GAME_LIST_KINDS.includes(value as GameListKind);
+}
+
+export function isIgdbId(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= 2_147_483_647;
+}
+
+export function accountGameLists(db: Db) {
+  return {
+    /** Each read projects the owner key so the member-read boundary can audit it. */
+    async read(memberId: string): Promise<AccountGameLists> {
+      const listed = await keyedMemberRead(() =>
+        db
+          .select({
+            memberId: lists.memberId,
+            list: lists.list,
+            igdbId: games.igdbId,
+            slug: games.slug,
+            name: games.name,
+          })
+          .from(lists)
+          .innerJoin(games, eq(games.igdbId, lists.igdbId))
+          .where(and(eq(lists.memberId, memberId), published))
+          .orderBy(desc(lists.addedAt), games.igdbId)
+          .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
+      );
+      // Owned comes only from the member's opted-in Steam import; an unlinked or
+      // opted-out account has no rows here.
+      const owned = await keyedMemberRead(() =>
+        db
+          .select({
+            memberId: memberSteamLinks.memberId,
+            igdbId: games.igdbId,
+            slug: games.slug,
+            name: games.name,
+          })
+          .from(memberSteamLinks)
+          .innerJoin(memberSteamGames, eq(memberSteamGames.memberId, memberSteamLinks.memberId))
+          .innerJoin(games, eq(games.steamAppId, memberSteamGames.appId))
+          .where(
+            and(
+              eq(memberSteamLinks.memberId, memberId),
+              eq(memberSteamLinks.syncOptIn, true),
+              published,
+            ),
+          )
+          .orderBy(desc(memberSteamGames.playtimeMinutes), games.igdbId)
+          .limit(MAX_OWNED_GAMES_READ),
+      );
+      const game = ({
+        igdbId,
+        slug,
+        name,
+      }: {
+        igdbId: number;
+        slug: string;
+        name: string | null;
+      }) => ({
+        igdbId,
+        slug,
+        name: name ?? slug,
+      });
+      return {
+        wishlist: listed.filter((row) => row.list === "wishlist").map(game),
+        ignored: listed.filter((row) => row.list === "ignored").map(game),
+        owned: owned.map(game),
+      };
+    },
+
+    /**
+     * Put one published catalog game on a list, move it between lists, or
+     * (list = null) remove it. A game sits on at most one list. Returns false
+     * when the game is not published or a new row would pass the per-account cap.
+     */
+    async set(memberId: string, igdbId: number, list: GameListKind | null): Promise<boolean> {
+      if (!isIgdbId(igdbId)) return false;
+      if (list === null) {
+        await db.delete(lists).where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
+        return true;
+      }
+      if (!isGameListKind(list)) return false;
+      // Serialize writes per account so concurrent adds cannot pass the cap.
+      // The lock conflicts only with itself and erasure, not with FK checks.
+      return db.transaction(async (tx) => {
+        const [owner] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, memberId))
+          .for("no key update");
+        if (!owner) return false;
+        const rows = await tx.execute(sql`
+          INSERT INTO ${lists} (member_id, igdb_id, list)
+          SELECT ${memberId}, g.igdb_id, ${list}
+          FROM ${games} g
+          WHERE g.igdb_id = ${igdbId} AND g.allowlisted AND g.fetched_at IS NOT NULL
+            AND (
+              EXISTS (SELECT 1 FROM ${lists} WHERE member_id = ${memberId} AND igdb_id = ${igdbId})
+              OR (SELECT count(*) FROM ${lists} WHERE member_id = ${memberId}) < ${MAX_ACCOUNT_GAME_LIST_ROWS}
+            )
+          ON CONFLICT (member_id, igdb_id)
+            DO UPDATE SET list = excluded.list, added_at = now()
+          RETURNING 1`);
+        return rows.length === 1;
+      });
+    },
+  };
+}

@@ -4,9 +4,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
 import { boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
-import { observeMemberReads } from "../src/db/member-reads";
-import { eq } from "drizzle-orm";
+import { games } from "../src/db/catalog-schema";
+import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
+import { eq, gte, lte, or } from "drizzle-orm";
 import {
+  memberGameLists,
   memberSteamGames,
   memberSteamLinkRequests,
   memberSteamLinks,
@@ -20,6 +22,7 @@ import {
 } from "../src/kit-members";
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
+import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
 import { steamStore } from "../src/steam/store";
 import { MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -362,6 +365,124 @@ describe.skipIf(!process.env.DATABASE_URL)(
       } finally {
         await bot.dispose();
       }
+    });
+    describe("account game lists", () => {
+      const fetchedAt = new Date("2026-12-01T00:00:00Z");
+      const staleAt = new Date("2026-12-08T00:00:00Z");
+      const published = (igdbId: number, slug: string, steamAppId?: number) => ({
+        igdbId,
+        slug,
+        allowlisted: true,
+        name: slug.toUpperCase(),
+        fetchedAt,
+        staleAt,
+        steamAppId,
+      });
+      const entry = (igdbId: number, slug: string) => ({ igdbId, slug, name: slug.toUpperCase() });
+      beforeEach(async () => {
+        await fixture.db
+          .insert(games)
+          .values([
+            published(1, "alpha", 440),
+            published(2, "beta"),
+            { igdbId: 3, slug: "hidden", allowlisted: false },
+          ]);
+      });
+      // The shared reset keeps catalog rows, including migration seeds. Delete
+      // only this block's synthetic rows; that cascades their list rows.
+      afterEach(() =>
+        fixture.db.delete(games).where(or(lte(games.igdbId, 3), gte(games.igdbId, 900_000))),
+      );
+
+      it("keeps each game on one list, refuses unpublished games and isolates accounts", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        expect(await store.set(me, 1, "wishlist")).toBe(true);
+        expect(await store.set(me, 2, "ignored")).toBe(true);
+        expect(await store.set(me, 3, "wishlist")).toBe(false);
+        expect(await store.set(me, 99, "wishlist")).toBe(false);
+        expect(await store.set(me, 0, "wishlist")).toBe(false);
+        expect(await store.set(me, 1, "owned" as never)).toBe(false);
+        expect(await store.read(me)).toEqual({
+          wishlist: [entry(1, "alpha")],
+          ignored: [entry(2, "beta")],
+          owned: [],
+        });
+        expect(await store.set(me, 1, "ignored")).toBe(true);
+        expect((await store.read(me)).ignored.map((g) => g.igdbId).sort()).toEqual([1, 2]);
+        expect(await store.set(me, 2, null)).toBe(true);
+        expect(await store.read(me)).toEqual({
+          wishlist: [],
+          ignored: [entry(1, "alpha")],
+          owned: [],
+        });
+        expect(await store.read(SUBJECT.userId)).toEqual({ wishlist: [], ignored: [], owned: [] });
+      });
+
+      it("reads owned games only from the opted-in Steam import of catalog games", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        await fixture.db
+          .insert(memberSteamLinks)
+          .values({ memberId: me, steamId64: "76561197960265729", syncOptIn: true });
+        await fixture.db.insert(memberSteamGames).values([
+          { memberId: me, appId: 440, playtimeMinutes: 90 },
+          { memberId: me, appId: 570, playtimeMinutes: 10 },
+        ]);
+        expect((await store.read(me)).owned).toEqual([entry(1, "alpha")]);
+        expect((await store.read(SUBJECT.userId)).owned).toEqual([]);
+      });
+
+      it("caps new rows per account, also under concurrent adds, but still moves an entry", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const filler = Array.from(
+          { length: MAX_ACCOUNT_GAME_LIST_ROWS - 1 },
+          (_, i) => 900_000 + i,
+        );
+        await fixture.db.insert(games).values(filler.map((id) => published(id, `filler-${id}`)));
+        await fixture.db
+          .insert(memberGameLists)
+          .values(filler.map((igdbId) => ({ memberId: me, igdbId, list: "wishlist" as const })));
+        const added = await Promise.all([
+          store.set(me, 1, "wishlist"),
+          store.set(me, 2, "wishlist"),
+        ]);
+        expect(added.filter(Boolean)).toHaveLength(1);
+        const rows = await fixture.db.$count(memberGameLists, eq(memberGameLists.memberId, me));
+        expect(rows).toBe(MAX_ACCOUNT_GAME_LIST_ROWS);
+        expect(await store.set(me, 900_000, "ignored")).toBe(true);
+        expect(await store.set(SUBJECT.userId, 1, "wishlist")).toBe(true);
+      });
+
+      it("cascades erasure and catalog removal", async () => {
+        const store = accountGameLists(fixture.db);
+        await store.set(MEMBER.userId, 1, "wishlist");
+        await store.set(MEMBER.userId, 2, "ignored");
+        await store.set(SUBJECT.userId, 1, "wishlist");
+        await fixture.db.delete(games).where(eq(games.igdbId, 2));
+        await fixture.db.delete(users).where(eq(users.id, SUBJECT.userId));
+        expect(await fixture.db.select().from(memberGameLists)).toMatchObject([
+          { memberId: MEMBER.userId, igdbId: 1, list: "wishlist" },
+        ]);
+      });
+
+      it("reads through the member-read boundary with the owner key audited", async () => {
+        const store = accountGameLists(memberReadDb(fixture.db));
+        await accountGameLists(fixture.db).set(MEMBER.userId, 1, "wishlist");
+        // A distinct viewer: the boundary leaves a viewer's own rows out of the receipt.
+        const response = await memberReadResponse(
+          { method: "GET", route: "/profile" },
+          { resource: "profile", action: "view", route: "profile", viewer: MODERATOR.userId },
+          (access) => recordAccess(fixture.db, access),
+          async () => Response.json(await store.read(MEMBER.userId)),
+        );
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({ wishlist: [entry(1, "alpha")] });
+        expect(await fixture.db.select().from(memberDataAccessLogs)).toMatchObject([
+          { subjectUserIds: [MEMBER.userId] },
+        ]);
+      });
     });
   },
 );
