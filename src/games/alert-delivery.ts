@@ -63,11 +63,13 @@ export function alertDeliveryStore(db: Db) {
       );
     },
 
+    /** In random order, so members a run skips can't hold back the rest. */
     async dueMembers(quotes: Quote[], limit: number): Promise<string[]> {
       if (quotes.length === 0) return [];
       const rows = await redacted(() =>
         db.execute<{ memberId: string }>(sql`
-        SELECT DISTINCT l.member_id AS "memberId" ${matching(quotes, sql`true`)} LIMIT ${limit}`),
+        SELECT "memberId" FROM (SELECT DISTINCT l.member_id AS "memberId"
+          ${matching(quotes, sql`true`)}) m ORDER BY random() LIMIT ${limit}`),
       );
       return rows.map((r) => r.memberId);
     },
