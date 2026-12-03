@@ -1,21 +1,17 @@
-import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
+import type { GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
 
-// Shadow parity between TWO web's catalog reads and the Game Data API, gathered
-// before /games/<slug> and /deals switch reads. Runs only behind `gdaClient`'s
-// flag, off the response path, joined on the IGDB id (the two slug sets are
-// independent). Logs mismatched field names only, never upstream values.
-// Community counts stay in TWO web, uncompared.
+// Parity labels between TWO web's catalog and the Game Data API, logged by the
+// read path in `gda-read.ts`. Games join on the IGDB id because the two slug
+// sets are independent. Labels name fields only, never upstream values.
 
-type LocalDeal = { store: string; href: string; currency: string; amount: number };
 type LocalGame = {
-  igdbId: number;
   name: string;
   genres: string[];
   platforms: string[];
   releaseDate: string | null;
 };
 
-const REGION_BY_CURRENCY: Record<string, GdaRegion> = {
+export const REGION_BY_CURRENCY: Record<string, GdaRegion> = {
   USD: "us",
   GBP: "gb",
   EUR: "de",
@@ -48,7 +44,7 @@ export function compareGame(local: LocalGame, remote: GdaGame): string[] {
 
 /** Names of the fields that differ. */
 export function compareSteamPrice(
-  local: Pick<LocalDeal, "currency" | "amount">,
+  local: { currency: string; amount: number },
   remote: GdaSteamPrices,
   region: GdaRegion,
 ): string[] {
@@ -60,38 +56,4 @@ export function compareSteamPrice(
   const { currency, exponent, finalMinor } = entry.price;
   if (currency !== local.currency) return ["currency"];
   return Math.round(local.amount * 10 ** exponent) === finalMinor ? [] : ["finalMinor"];
-}
-
-async function priceParity(client: GdaClient, deal: LocalDeal | undefined) {
-  const appId = deal && steamAppId(deal.href);
-  const region = deal && REGION_BY_CURRENCY[deal.currency];
-  if (!deal || !appId || !region) return null;
-  const result = await client.steamPrices(appId, region);
-  return result.ok
-    ? { appId, mismatches: compareSteamPrice(deal, result.data, region) }
-    : { appId, failure: result.reason };
-}
-
-const isSteam = (deal: LocalDeal) =>
-  deal.store.toLowerCase() === "steam" && steamAppId(deal.href) !== null;
-
-/** Compares one sampled Steam offer, plus the game's fields on /games/<slug>. */
-export async function shadowParity(
-  client: GdaClient,
-  deals: readonly LocalDeal[],
-  game?: LocalGame & { slug: string },
-) {
-  const steam = deals.filter(isSteam);
-  const [remote, price] = await Promise.all([
-    game && client.gameByIgdbId(game.igdbId),
-    priceParity(client, steam[Math.floor(Math.random() * steam.length)]),
-  ]);
-  const report = {
-    event: "gda_parity",
-    slug: game?.slug ?? null,
-    game: !game || !remote ? null : remote.ok ? compareGame(game, remote.data) : remote.reason,
-    price,
-  };
-  console.info(report);
-  return report;
 }
