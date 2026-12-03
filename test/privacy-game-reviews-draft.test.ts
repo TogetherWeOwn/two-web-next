@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import {
   MIN_REVIEWS_FOR_SCORE,
+  PUBLIC_REVIEWS_LIMIT,
   parseReviewInput,
   REVIEW_REPORT_REASONS,
 } from "../src/games/reviews";
@@ -31,11 +32,23 @@ it("names exactly the report reasons the code accepts", () => {
   expect(text).toContain(`one fixed reason ${listed}`);
 });
 
-it("states the published-review threshold for the average rating", () => {
-  expect(text).toContain(`only once at least ${MIN_REVIEWS_FOR_SCORE} reviews are published`);
+it("states the public feed size and the published-review threshold for the average", () => {
+  expect(text).toContain(`can see the newest ${PUBLIC_REVIEWS_LIMIT} approved reviews`);
+  expect(text).toContain(`Once at least ${MIN_REVIEWS_FOR_SCORE} reviews of a game are published`);
 });
 
 it("describes deletion the schema actually cascades", () => {
-  expect(migration.match(/ON DELETE cascade/g)).toHaveLength(4);
+  // Each relationship the deletion text relies on must cascade, not just any four.
+  for (const [table, column, target] of [
+    ["game_review_reports", "review_id", '"game_reviews"("id")'],
+    ["game_review_reports", "reporter_id", '"users"("id")'],
+    ["game_reviews", "member_id", '"users"("id")'],
+    ["game_reviews", "igdb_id", '"games"("igdb_id")'],
+  ]) {
+    const fk = migration
+      .split("\n")
+      .find((line) => line.startsWith(`ALTER TABLE "${table}"`) && line.includes(`("${column}")`));
+    expect(fk, `${table}.${column}`).toContain(`REFERENCES "public".${target} ON DELETE cascade`);
+  }
   expect(text).toContain("deleting it removes every report on it at once.");
 });

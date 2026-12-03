@@ -16,8 +16,9 @@ apply the blocks to Version 13 and merge the two version notes. Either way,
 repoint `POLICY_FILE` and `POLICY_VERSION` in `src/privacy.ts` and regenerate
 `src/privacy-content.ts` in that release PR, not in this one.
 
-`test/privacy-game-reviews-draft.test.ts` pins each number in this text to
-the code, so a code change that makes the text wrong fails CI.
+`test/privacy-game-reviews-draft.test.ts` pins the rating range, text cap,
+consent, report reasons, score threshold, public feed size and each deletion
+cascade to the code. The other claims rest on the sources in the table at the end.
 
 ## 1. What we store — add after "Alert email address (optional)"
 
@@ -27,9 +28,11 @@ the code, so a code change that makes the text wrong fails CI.
   written review of up to 2,000 characters, after ticking a box agreeing to
   publish it. For each review we store your member ID, the game, your rating,
   your text, its moderation status (waiting, published or hidden), and when you
-  wrote it and when it last changed. You can have one review per game. If you
-  report another member's review, we store your member ID, the review and one
-  fixed reason (spam, abuse, spoiler or other) — never any text of your own.
+  wrote it and when it last changed. You can have one review per game. As a
+  signed-in member of our server you can report another member's published
+  review once. For a report we store your member ID, the review, one fixed
+  reason (spam, abuse, spoiler or other) and when you made it — never any text
+  of your own.
 ```
 
 ## 2. How we use it — add after "Price alerts you ask for"
@@ -40,20 +43,34 @@ the code, so a code change that makes the text wrong fails CI.
   new and reported reviews before or after they appear.
 ```
 
-## 3. Who can see it — add after the paragraph on the access log and edit history
+## 3. Who can see it — two edits
+
+In the first paragraph, replace "show strictly community-level counts and
+catalog or deal details —" with:
+
+```md
+show strictly community-level counts and catalog or deal details, plus, on a
+game's page, member reviews a moderator has approved (described below) —
+```
+
+Add after the paragraph on the access log and edit history:
 
 ```md
 Game reviews are published without your name. Every new or changed review
 waits for a moderator before it appears. Once a moderator approves it, anyone
-who opens the game's page, signed in or not, can see its rating, its text and
-the date you wrote it — never your name, Discord ID or profile. Anything you
-write in the text itself is published as you wrote it. A game's average member
-rating appears only once at least 3 reviews are published, and only published
-reviews count. You can see your own review and whether it is waiting,
-published or hidden. Moderators see the rating, the text, its status, the game
-and how many reports of each reason it has. Their review queue does not show
-who wrote a review or who reported it, but every look at the queue is written
-down in the access log, naming whose reviews and reports were read. A review is
+who opens the game's page, signed in or not, can see the newest 20 approved
+reviews: for each, its rating, its text, the date you first wrote it and a
+review number the site uses to tell reviews apart — never your name, Discord
+ID or profile. We store and publish your text as you wrote it, without leading
+or trailing spaces, so anything that identifies you in the text is public. Once
+at least 3 reviews of a game are published, the page also shows their average
+rating and how many there are; only published reviews count. You can see your
+own review and whether it is waiting, published or hidden. Moderators see each
+waiting or reported review's number, rating, text, status and game, when it
+last changed, and how many reports of each reason it has. Their review queue
+does not show who wrote a review or who reported it, but each look that reads
+other members' reviews or reports is written down in the access log, naming
+whose reviews and reports were read. A review is
 never hidden by reports alone; a moderator decides. Each decision is kept in
 the moderator edit history: which moderator decided, on which review, the
 status before and after, and how many reports it cleared — not who wrote it.
@@ -75,8 +92,11 @@ and website preferences.
 Add after the "Ask anytime to be removed" paragraph:
 
 ```md
-You can delete your review on the game's page at any time, whatever its
-status, and deleting it removes every report on it at once. A published or
+You can delete your review at any time, whatever its status, and deleting it
+removes every report on it at once. While you are a member of our server and
+the game's page is up, you can do it yourself on that page; otherwise, ask a
+moderator or open a private support ticket. If a game is taken off the site,
+its reviews stop showing but stay stored until deleted as described here. A published or
 waiting review stays until you delete it, your rows are deleted, or the game's
 entry is deleted from our catalog. A review a moderator has hidden is deleted
 3 years after it was hidden, unless you delete or change it sooner (a changed
@@ -95,7 +115,18 @@ In the self-service list ("on the website, you can …"), add:
 delete your game reviews,
 ```
 
-## 5. Changes to this policy — version note
+## 5. What we store — extend "Rate-limit counters"
+
+Replace "sign-ins, sign-outs and form posts are counted against your IP
+address" with:
+
+```md
+sign-ins, sign-outs, form posts and game review actions (saving, deleting or
+reporting a review, and moderator decisions) are counted against your IP
+address
+```
+
+## 6. Changes to this policy — version note
 
 ```md
 Version 14 adds optional game ratings and reviews: what each review and report
@@ -104,7 +135,7 @@ approves them, who sees reviews, reports and moderation decisions, how the
 average rating is worked out, and when reviews and reports are deleted.
 ```
 
-## 6. Terms of Use — add to "4. Your content"
+## 7. Terms of Use — add to "4. Your content"
 
 Add after the first sentence's list of examples, as its own sentence before
 "You confirm you have the right to post it.":
@@ -117,6 +148,15 @@ or use them in advertising, and the licence ends when you delete the review.
 ```
 
 ## Required before flag-on
+
+- Moderator decisions on reviews are written to `activity_log`, which the
+  retention ledger keeps indefinitely and member erasure does not touch.
+  Version 13 already promises a 3-year limit for the moderator edit history,
+  and this draft relies on it. The cleanup job below must also delete
+  `admin.game-reviews.decide` rows over 3 years old, or the wider
+  `activity_log` mismatch with Version 13 must be resolved first.
+- The access log's 2-year cutoff applies only once `V12_EFFECTIVE_AT` is set;
+  confirm it on the release candidate before flag-on.
 
 - The 3-year limit for hidden reviews and for undecided reports in section 4
   is not enforced in code yet. A dormant cleanup job must delete `hidden`
@@ -136,11 +176,12 @@ or use them in advertising, and the licence ends when you delete the review.
 | Reports: one per member per review, fixed reason, no text | `game_review_reports` in `drizzle/1049_game-reviews.sql`; `REVIEW_REPORT_REASONS` |
 | Every write waits for moderation again | `gameReviewStore.save` sets `status = 'pending'` |
 | Public read has no author | `gameReviewStore.publicReviews` selects id, rating, body, createdAt |
+| Public feed: newest 20 approved, id, rating, text, first-written date | `PUBLIC_REVIEWS_LIMIT` and `publicReviews` in `src/games/reviews.ts` |
 | Average from published reviews, at least 3 | `MIN_REVIEWS_FOR_SCORE` and the `visible` filter in `publicReviews` |
 | Queue omits author and reporters; access log names them | `src/admin/kit-game-reviews.ts`; `moderationQueue` through `keyedMemberRead` |
 | Reports never hide a review by themselves | `gameReviewStore.report` |
 | No automated or AI screening; no sale, sharing or data feed | No classifier call in `src/games/`; no review read outside the review routes |
 | Decision record: moderator, review, status, report count | `setStatus` audit (`admin.game-reviews.decide`) |
-| Hidden reviews and undecided reports deleted after 3 years | **Not yet enforced**: see Required before flag-on |
+| Hidden reviews, undecided reports and decision rows deleted after 3 years | **Not yet enforced**: see Required before flag-on |
 | Deletion, catalog removal and erasure cascade | `ON DELETE cascade` in `drizzle/1049_game-reviews.sql`; [retention ledger](../retention-ledger.md) |
-| Review writes are counted against your IP address like other form posts (no new disclosure) | `game-reviews` bucket, `web/src/lib/server/game-reviews.ts`; `throttleGuard` in `src/throttle.ts` |
+| Review saves, deletions, reports and moderator decisions are counted against your IP address | `game-reviews` bucket, `web/src/lib/server/game-reviews.ts`; `admin-write` bucket, `src/admin/kit-game-reviews.ts`; `throttleGuard` in `src/throttle.ts` |
