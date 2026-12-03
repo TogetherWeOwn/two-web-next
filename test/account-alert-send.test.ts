@@ -70,14 +70,12 @@ describe("price alert delivery", () => {
 
   it("checks guild membership and opens the channel first, then sends without mentions", async () => {
     const calls: [string, RequestInit][] = [];
-    // The member lookup and channel answer `pre`; the message answers `status`.
+    // The member lookup answers `pre`, the message `status`, both with `code`.
     const discord = (status: number, code?: number, pre = 200) =>
       (async (url: string, init: RequestInit) => {
         calls.push([url, init]);
-        const message = url.endsWith("/messages");
-        return new Response(JSON.stringify({ id: "123", code }), {
-          status: message ? status : pre,
-        });
+        const at = url.endsWith("/messages") ? status : url.includes("/guilds/") ? pre : 200;
+        return new Response(JSON.stringify({ id: "123", code }), { status: at });
       }) as unknown as typeof fetch;
     const dm = async (transport: typeof fetch, member = "42") => {
       const send = await discordDm("tok", "7", transport)(member);
@@ -87,25 +85,28 @@ describe("price alert delivery", () => {
     expect(
       calls.map(([url, init]) => [url, init.method, init.body && JSON.parse(String(init.body))]),
     ).toEqual([
-      ["https://discord.com/api/v10/guilds/7/members/42", "GET", undefined],
       ["https://discord.com/api/v10/users/@me/channels", "POST", { recipient_id: "42" }],
+      ["https://discord.com/api/v10/guilds/7/members/42", "GET", undefined],
       [
         "https://discord.com/api/v10/channels/123/messages",
         "POST",
         { content: "hi", allowed_mentions: { parse: [] } },
       ],
     ]);
-    expect(new Headers(calls[0]?.[1].headers).get("authorization")).toBe("Bot tok");
+    const headers = new Headers(calls[0]?.[1].headers);
+    expect(headers.get("authorization")).toBe("Bot tok");
+    expect(headers.get("user-agent")).toMatch(/^DiscordBot \(/);
     expect(calls.map(([, init]) => init.redirect)).toEqual(["manual", "manual", "manual"]);
     // Prepared without a send: nothing is posted until the caller holds the rows.
     calls.length = 0;
     expect(typeof (await discordDm("tok", "7", discord(200))("42"))).toBe("function");
     expect(calls.some(([url]) => url.endsWith("/messages"))).toBe(false);
     expect(await dm(discord(403, 50007))).toBe("refused");
-    // Recipient-specific refusals keep the alert and let the run go on.
-    expect(await dm(discord(403))).toBe("skip");
+    // No mutual guild keeps the alert and lets the run go on; any other failure stops it.
     expect(await dm(discord(400, 50278))).toBe("skip");
-    for (const status of [307, 401, 429, 502]) expect(await dm(discord(status))).toBe("retry");
+    for (const status of [307, 400, 401, 403, 429]) expect(await dm(discord(status))).toBe("retry");
+    // A 5xx on the message may have been delivered: the alert is used and the run stops.
+    expect(await dm(discord(502))).toBe("unknown");
     // Only Discord's Unknown Member proves the member left; other lookup failures stop the run.
     expect(await dm(discord(200, 10007, 404))).toBe("skip");
     for (const pre of [404, 403, 429, 500])
@@ -167,6 +168,11 @@ describe("price alert delivery", () => {
     expect(
       (await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW, clock })).failed,
     ).toBe(1);
+    // A possibly delivered 5xx uses the alert and stops the run.
+    const lost = storeWith({ a: [1], b: [1] });
+    const unsure = vi.fn(async () => async () => "unknown" as const);
+    const lostRun = { store: lost, gda, dm: unsure, appUrl: APP, now: NOW, clock };
+    expect(await deliverPriceAlerts(lostRun)).toMatchObject({ members: 1, unknown: 1, fired: 1 });
     // Near the end of the budget, no new member starts; the rest wait for the next run.
     const late = storeWith({ a: [1], b: [1] });
     let t = NOW;

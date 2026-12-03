@@ -24,11 +24,12 @@ export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
 
 /**
  * sent; refused: Discord's "cannot send messages to this user" (50007), so the
- * alert is used; unknown: the message request failed before any response and
- * may have been delivered, so the alert is used rather than risk a duplicate;
- * skip: not a guild member, or another refusal about this recipient, so the
- * alert stays and the run goes on; retry: a shared failure (credentials, rate
- * limit, outage, redirect), so the alert stays and the run stops.
+ * alert is used; unknown: the message request failed without a response or with
+ * a 5xx and may have been delivered, so the alert is used rather than risk a
+ * duplicate, and the run stops; skip: not a guild member, or no mutual guild
+ * (50278), so the alert stays and the run goes on; retry: anything else
+ * (credentials, rate limit, edge block, outage, redirect), so the alert stays
+ * and the run stops.
  */
 export type DmOutcome = "sent" | "refused" | "unknown" | "skip" | "retry";
 export type DmSend = (content: string) => Promise<DmOutcome>;
@@ -42,7 +43,11 @@ const SEND_TIMEOUT_MS = 3_000;
  * the one short request left to make under the lock, or why not to make it.
  */
 export function discordDm(botToken: string, guildId: string, transport: typeof fetch = fetch) {
-  const headers = { authorization: `Bot ${botToken}`, "content-type": "application/json" };
+  const headers = {
+    authorization: `Bot ${botToken}`,
+    "content-type": "application/json",
+    "user-agent": "DiscordBot (https://togetherweown.com, 1)",
+  };
   // Plain fetch keeps the status once headers arrive; a redirect is never followed.
   const call = (path: string, body?: unknown, ms = DISCORD_TIMEOUT_MS) =>
     transport(`${DISCORD_API}${path}`, {
@@ -54,30 +59,31 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
     });
   const json = (res: Response) =>
     res.json().catch(() => null) as Promise<Record<string, unknown> | null>;
+  // Only codes about this one recipient are theirs; any other failure is shared.
   const failed = async (res: Response): Promise<DmOutcome> => {
-    if (res.status === 401 || res.status === 429 || res.status < 400 || res.status >= 500)
-      return "retry";
-    return res.status === 403 && (await json(res))?.code === 50007 ? "refused" : "skip";
+    const code = res.status === 403 || res.status === 400 ? (await json(res))?.code : null;
+    return code === 50007 ? "refused" : code === 50278 ? "skip" : "retry";
   };
   return async (memberId: string): Promise<"skip" | "retry" | DmSend> => {
     if (!snowflake.test(memberId)) return "skip";
+    const channel = await call("/users/@me/channels", { recipient_id: memberId }).catch(() => null);
+    if (!channel) return "retry";
+    const outcome = channel.status === 200 ? null : await failed(channel);
+    if (outcome) return outcome === "skip" ? "skip" : "retry";
+    const id = (await json(channel))?.id;
+    if (typeof id !== "string" || !snowflake.test(id)) return "retry";
+    // Membership last, just before the send: someone who left is skipped.
     const member = await call(`/guilds/${guildId}/members/${memberId}`).catch(() => null);
     if (!member) return "retry";
     if (member.status !== 200)
       // Only Unknown Member (10007) proves the member left; any other answer is shared.
       return member.status === 404 && (await json(member))?.code === 10007 ? "skip" : "retry";
-    const channel = await call("/users/@me/channels", { recipient_id: memberId }).catch(() => null);
-    if (!channel) return "retry";
-    const outcome = channel.status === 200 ? null : await failed(channel);
-    if (outcome) return outcome === "retry" ? "retry" : "skip";
-    const id = (await json(channel))?.id;
-    if (typeof id !== "string" || !snowflake.test(id)) return "retry";
     return async (content) => {
       const message = { content, allowed_mentions: { parse: [] } };
       const sent = await call(`/channels/${id}/messages`, message, SEND_TIMEOUT_MS).catch(
         () => null,
       );
-      if (!sent) return "unknown";
+      if (!sent || sent.status >= 500) return "unknown";
       return sent.status === 200 ? "sent" : failed(sent);
     };
   };
@@ -112,11 +118,11 @@ export async function deliverPriceAlerts({ store, gda, dm, appUrl, now, clock = 
     const quotes: Quote[] = [];
     for (const { igdbId, steamAppId } of due) {
       if (clock() - now > ALERT_RUN_BUDGET_MS) break;
-      const cents = await usSteamCents(gda, steamAppId, now).catch(() => null);
+      const cents = await usSteamCents(gda, steamAppId, clock()).catch(() => null);
       if (cents !== null) quotes.push({ igdbId, steamAppId, cents });
     }
     tally.priced = quotes.length;
-    if (quotes.length === 0) return tally;
+    if (quotes.length === 0 || clock() - now > ALERT_RUN_BUDGET_MS) return tally;
     const members = await store.dueMembers(quotes, ALERT_MEMBERS_PER_RUN);
     for (const memberId of members) {
       // Room for one more member's three Discord requests and the commit.
@@ -128,19 +134,18 @@ export async function deliverPriceAlerts({ store, gda, dm, appUrl, now, clock = 
         if (send === "retry") break;
         continue;
       }
-      let outcome = "retry" as DmOutcome;
+      let outcome: DmOutcome | null = null;
       const fired = await store.deliver(memberId, quotes, async (alerts) => {
         // No message fits only with an oversized APP_URL; stop like a send failure.
         const message = alertMessage(alerts, appUrl);
-        if (!message) return null;
-        outcome = await send(message.content);
-        return outcome === "retry" || outcome === "skip" ? null : message.shown;
+        outcome = message ? await send(message.content) : "retry";
+        return outcome === "retry" || outcome === "skip" ? null : (message?.shown ?? null);
       });
-      if (fired === 0) continue;
+      if (!outcome) continue;
       tally[outcome]++;
       tally.fired += fired ?? 0;
-      // After a rate limit, outage or credential failure, leave the rest for the next run.
-      if (outcome === "retry") break;
+      // After a shared failure or a possibly delivered 5xx, leave the rest for the next run.
+      if (outcome === "retry" || outcome === "unknown") break;
     }
   } catch {
     tally.failed = 1;

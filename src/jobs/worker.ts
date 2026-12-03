@@ -253,6 +253,7 @@ export async function handleScheduled(
   setReleaseMetadata(env.CF_VERSION_METADATA);
   const startedAt = Date.now();
   let runningSteam = false;
+  let steamFailed = false;
   // Acquire inside the failure boundary: a setup throw (missing DB config or
   // a throwing driver construction) still pages once for a known cron, and a
   // second-construction failure still closes the first client.
@@ -367,7 +368,11 @@ export async function handleScheduled(
       const db = drizzle(installPerRequestStatementBound(dispatchClient), {
         schema: { ...schema, ...adminSchema },
       });
-      await syncSteamDaily(steamStore(db), env.STEAM_WEB_API_KEY);
+      // A failed sync still lets the hour's alerts run, then fails the invocation.
+      steamFailed = await syncSteamDaily(steamStore(db), env.STEAM_WEB_API_KEY).then(
+        () => false,
+        () => true,
+      );
     }
     const alertsDue =
       controller.cron === RECONCILE_CRON && alertDeliveryDue(env, controller.scheduledTime);
@@ -383,6 +388,7 @@ export async function handleScheduled(
         now: startedAt,
       });
     }
+    if (steamFailed) throw new Error("Scheduled Steam sync failed");
   } catch (err) {
     if (runningSteam) throw new Error("Scheduled Steam sync failed");
     // Direct paging signal for a failed scheduled run: one redacted line per
