@@ -91,6 +91,8 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.game_page_views": ["INSERT", "SELECT", "UPDATE(views)"],
   "public.game_steam_apps": ["INSERT", "SELECT", "UPDATE"],
   "public.game_steam_player_samples": ["DELETE", "INSERT", "SELECT"],
+  "public.game_steam_store_details": ["INSERT", "SELECT", "UPDATE"],
+  "public.game_twitch_streams": ["INSERT", "SELECT", "UPDATE"],
 });
 
 export const SEQUENCE_RIGHTS = Object.freeze(

@@ -188,6 +188,10 @@
     {
       "path": "drizzle/1046_game-details.sql",
       "sha256": "48ed7e42d27e7ff2b2aa2f4008b65269ef3129fa7e515af5b49a715b8020d430"
+    },
+    {
+      "path": "drizzle/1047_game-store-extras.sql",
+      "sha256": "722a346c69cee3047f4377de430954a51037cef6be8b854f6a232560939d6f78"
     }
   ]
 }
