@@ -1,3 +1,5 @@
+import { serializeSigned } from "hono/utils/cookie";
+import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 // No-member-data contract on public Kit payloads (acceptance).
@@ -970,6 +972,80 @@ describe("Kit catalog anonymous payloads", () => {
       assertNoMemberBytes(serializePayload(data), path);
     });
   }
+
+  it("GET /games/:slug with reviews on gives a guest published reviews only", async () => {
+    const [game] = catalogPayloads;
+    const queries: string[] = [];
+    const review = ["0f8fad5b-d9cb-469f-a165-70867728950e", 4, "Fun", "2026-12-01T00:00:00Z"];
+    const db = drizzle(async (query: string) => {
+      queries.push(query);
+      return { rows: query.includes("game_reviews") ? [[...review, 3, "4"]] : [game!.row] };
+    });
+    useEnv(baseEnv({ [game!.flag]: "true", GAME_REVIEWS_ENABLED: "true", ADMIN_DB: db }));
+    const url = `https://next.example.test${game!.path}?review=saved`;
+    const data = await loads.gameLoad({ ...guestArgs(url), params: { slug: "example-game" } });
+    expect((data as { reviewNotice: string }).reviewNotice).toMatch(/^Review saved\./);
+    expect((data as { reviews: unknown }).reviews).toEqual({
+      score: { average: 4, count: 3 },
+      reviews: [
+        { id: review[0], rating: 4, body: "Fun", createdAt: new Date(review[3] as string) },
+      ],
+      writer: false,
+      own: null,
+    });
+    expect(queries.filter((q) => q.includes("game_reviews")).join()).not.toMatch(/member_id/);
+    assertNoMemberBytes(serializePayload(data), game!.path);
+  });
+
+  it("GET /games/:slug with reviews on gives each member only their own unpublished review", async () => {
+    const [game] = catalogPayloads;
+    const store = createMemorySessionStore();
+    const own: Record<string, string> = {
+      "111111111111111111": "A pending",
+      "222222222222222222": "B hidden",
+    };
+    const cookies: Record<string, string> = {};
+    const expiresAt = new Date(Date.now() + 3_600_000);
+    const memberRow = { username: "m", avatar: null, member: true, moderator: false, expiresAt };
+    for (const userId of Object.keys(own)) {
+      const token = newSessionToken();
+      await store.create({ ...memberRow, tokenHash: await hashToken(token), userId });
+      const secret = String(baseEnv().SESSION_SECRET);
+      cookies[userId] = (
+        await serializeSigned("__Host-two_session", token, secret, { path: "/", secure: true })
+      ).split(";")[0]!;
+    }
+    const db = drizzle(async (query: string, params: unknown[]) => {
+      const owner = params.find((p): p is string => typeof p === "string" && p in own);
+      if (!query.includes("game_reviews")) return { rows: [game!.row] };
+      return {
+        rows: owner ? [["0f8fad5b-d9cb-469f-a165-70867728950e", 2, own[owner], "pending"]] : [],
+      };
+    });
+    const load = async (cookie: string, sessions: unknown = store) => {
+      const flags = { [game!.flag]: "true", GAME_REVIEWS_ENABLED: "true" };
+      useEnv(baseEnv({ ...flags, ADMIN_DB: db, SESSION_STORE: sessions }));
+      const url = `https://next.example.test${game!.path}`;
+      const args = guestArgs(url);
+      const request = new Request(url, { headers: { cookie } });
+      const data = await loads.gameLoad({ ...args, request, params: { slug: "example-game" } });
+      return {
+        reviews: (data as { reviews: { writer: boolean; own: { body: string } | null } }).reviews,
+        bytes: serializePayload(data),
+      };
+    };
+    for (const [userId, body] of Object.entries(own)) {
+      const { reviews, bytes } = await load(cookies[userId]!);
+      expect([reviews.writer, reviews.own?.body]).toEqual([true, body]);
+      for (const other of Object.keys(own)) expect(bytes).not.toContain(other);
+      expect(bytes).not.toContain(Object.values(own).find((b) => b !== body));
+    }
+    const guest = { writer: false, own: null };
+    expect((await load("")).reviews).toMatchObject(guest);
+    // A failed session read keeps the public page and hides the private parts.
+    const failing = { ...store, statusHash: () => Promise.reject(new Error("timeout")) };
+    expect((await load(cookies["111111111111111111"]!, failing)).reviews).toMatchObject(guest);
+  });
 
   it.each([true, false])("GET /games stats need Steam settings (%s)", async (steamSettings) => {
     const canonical = "https://next.example.test/games/example-game";
