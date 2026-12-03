@@ -456,6 +456,7 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
       [kit, hono].map((origin) => send(origin, `${profilePath}.md`, suffixInit).then(envelope)),
     );
     assert.equal(suffixNative.status, 403);
+    assert.equal(suffixNative.body.error, "cross_origin");
     assert.deepEqual(suffixNative, suffixLegacy);
     const disabled = await send(off, profilePath, {
       method: "PATCH",
