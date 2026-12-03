@@ -59,7 +59,6 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     };
   }
   const local = await loadCatalogDeals(await catalogDb(env), undefined, store);
-  // Only GET pages spend GDA quota; HEAD and the rest serve the catalog.
   const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
   const deals = gda ? await gdaDeals(gda, local) : local;
   // A paused merchant leaves its store page empty; keep that out of the index.

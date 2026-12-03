@@ -35,5 +35,5 @@ GAMES_INDEX_ENABLED=false
 GAME_PRICES_ENABLED=false
 GAME_EXTRAS_ENABLED=false
 GAME_RANKS_ENABLED=false
-# Game Data API read path; also needs GDA_API_URL and the GDA_API_KEY secret.
+# Game Data API client; also needs GDA_API_URL and the GDA_API_KEY secret.
 GDA_ENABLED=false

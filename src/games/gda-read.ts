@@ -1,33 +1,35 @@
-import type { GdaClient, GdaGame } from "./gda";
+import type { CatalogDeal } from "./catalog";
+import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
 
-// Flag-gated read path. With `gdaClient` on, /games/<slug> and /deals serve the
-// Game Data API's game fields and Steam prices, falling back field by field and
-// offer by offer to TWO web's catalog on any failure or timeout. Each page logs
-// one `gda_read` record of mismatch labels and failure reasons, never values.
-// Community counts, other stores' offers and affiliate links stay TWO web's.
+// Flag-gated read path: /games/<slug> and /deals serve GDA's game fields and Steam
+// prices, falling back per field and per offer to the catalog. Each page logs one
+// `gda_read` record of labels only. Community counts and other stores stay TWO web's.
 
-/** A page waits on this, so it is shorter than the client's default. */
-export const GDA_READ_TIMEOUT_MS = 800;
-/** GDA has no batch price lookup yet, so this bounds each page's fan-out. */
-export const GDA_READ_DEAL_LIMIT = 24;
+export const GDA_READ_TIMEOUT_MS = 800; // A page waits, so shorter than the client default.
+// No batch price lookup yet; five plus the game lookup fit a Worker's six open connections.
+export const GDA_READ_DEAL_LIMIT = 5;
+/** GDA serves a priced quote for up to 72 hours after its last check. */
+const GDA_QUOTE_TTL_MS = 72 * 3_600_000;
 
-type Deal = { store: string; href: string; currency: string; amount: number; price: string };
+type Deal = Pick<CatalogDeal, "store" | "href" | "currency" | "amount" | "price" | DealClaim>;
+type DealClaim = "historicalLow" | "isHistoricalLow" | "observedAt" | "validUntil";
 type Game = { name: string; genres: string[]; platforms: string[]; releaseDate: string | null };
-type Tally = Record<string, number>;
+type Served<T, Base> = Omit<T, keyof Base> & Base;
 
-const money = (currency: string, amount: number) =>
-  new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "code" }).format(
-    amount,
-  );
+const currencyFormat = (currency: string) =>
+  new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "code" });
 
+/** A UTC day the page can format, or null so the catalog's date stays. */
 const releaseDay = (game: GdaGame) => {
   const release = game.display?.metadata?.first_release_date;
-  return typeof release === "number" ? new Date(release * 1000).toISOString().slice(0, 10) : null;
+  if (typeof release !== "number") return null;
+  const day = new Date(release * 1000).toISOString().slice(0, 10);
+  return /^[1-9][0-9]{3}-/.test(day) ? day : null;
 };
 
-/** GDA's fields where it has them; an empty or missing field keeps the local value. */
-export function gdaGameFields<G extends Game>(local: G, remote: GdaGame): G {
+/** GDA's fields where it has them; an empty, missing or unusable field keeps the local value. */
+function gdaGameFields<G extends Game>(local: G, remote: GdaGame): Served<G, Game> {
   const meta = remote.display?.metadata;
   return {
     ...local,
@@ -38,41 +40,69 @@ export function gdaGameFields<G extends Game>(local: G, remote: GdaGame): G {
   };
 }
 
-async function readDeal<D extends Deal>(client: GdaClient, deal: D, tally: Tally): Promise<D> {
-  const appId = steamAppId(deal.href);
-  const region = REGION_BY_CURRENCY[deal.currency];
-  if (!appId || !region) return deal;
-  const result = await client.steamPrices(appId, region);
-  const label = result.ok
-    ? (compareSteamPrice(deal, result.data, region)[0] ?? "match")
-    : result.reason;
-  tally[label] = (tally[label] ?? 0) + 1;
+/** The label to log and the offer to serve; null drops an ended sale from /deals. */
+function quote<D extends Deal>(
+  deal: D,
+  remote: GdaSteamPrices,
+  region: GdaRegion,
+  salesOnly: boolean,
+): [string, Served<D, Deal> | null] {
+  const parity = compareSteamPrice(deal, remote, region)[0] ?? "match";
+  const entry = remote.prices[0];
   // A free game GDA has no price for, an unpriced region or another currency keeps the local offer.
-  const entry = result.ok ? result.data.prices[0] : undefined;
-  if (entry?.status !== "priced" || entry.price.currency !== deal.currency) return deal;
-  const amount = entry.price.finalMinor / 10 ** entry.price.exponent;
-  return { ...deal, amount, price: money(deal.currency, amount) };
+  if (entry?.status !== "priced" || entry.price.currency !== deal.currency) return [parity, deal];
+  const { exponent, initialMinor, finalMinor } = entry.price;
+  const format = currencyFormat(deal.currency);
+  if (exponent !== format.resolvedOptions().maximumFractionDigits) return ["exponent", deal];
+  // Only a quote at least as new as the catalog's observation replaces it.
+  const checked = Date.parse(entry.checkedAt ?? "");
+  if (!(checked >= Date.parse(deal.observedAt))) return ["older", deal];
+  if (salesOnly && finalMinor > 0 && finalMinor >= initialMinor) return ["ended", null];
+  const amount = finalMinor / 10 ** exponent;
+  // The catalog's low-price claims describe its own amount, so a new amount drops them.
+  const same = Math.round(deal.amount * 10 ** exponent) === finalMinor;
+  const expires = Math.min(Date.parse(deal.validUntil), checked + GDA_QUOTE_TTL_MS);
+  const observedAt = new Date(checked).toISOString();
+  const validUntil = new Date(expires).toISOString();
+  const low = same ? deal : { historicalLow: null, isHistoricalLow: false };
+  const { historicalLow, isHistoricalLow } = low;
+  const price = format.format(amount);
+  return [
+    parity,
+    { ...deal, amount, price, historicalLow, isHistoricalLow, observedAt, validUntil },
+  ];
 }
 
-async function readDeals<D extends Deal>(client: GdaClient, deals: readonly D[], tally: Tally) {
+async function readDeals<D extends Deal>(
+  client: GdaClient,
+  deals: readonly D[],
+  salesOnly = false,
+) {
+  const tally: Record<string, number> = {};
   let budget = GDA_READ_DEAL_LIMIT;
-  return await Promise.all(
-    deals.map((deal) =>
-      deal.store.toLowerCase() === "steam" && steamAppId(deal.href) && budget-- > 0
-        ? readDeal(client, deal, tally)
-        : deal,
-    ),
+  const served = await Promise.all(
+    deals.map(async (deal): Promise<Served<D, Deal> | null> => {
+      const appId = deal.store.toLowerCase() === "steam" ? steamAppId(deal.href) : null;
+      const region = REGION_BY_CURRENCY[deal.currency];
+      if (!appId || !region || budget-- <= 0) return deal;
+      const result = await client.steamPrices(appId, region);
+      const [label, offer] = result.ok
+        ? quote(deal, result.data, region, salesOnly)
+        : [result.reason, deal];
+      tally[label] = (tally[label] ?? 0) + 1;
+      return offer;
+    }),
   );
+  return [served.filter((deal) => deal !== null), tally] as const;
 }
 
-const log = (slug: string | null, game: string[] | string | null, deals: Tally) =>
+const log = (slug: string | null, game: string[] | string | null, deals: Record<string, number>) =>
   console.info({ event: "gda_read", slug, game, deals });
 
-/** /deals: Steam offers priced by GDA where it can. Never throws. */
+/** /deals: Steam offers priced by GDA where it can, minus sales GDA has seen end. Never throws. */
 export async function gdaDeals<D extends Deal>(client: GdaClient, deals: readonly D[]) {
   try {
-    const tally: Tally = {};
-    const served = await readDeals(client, deals, tally);
+    const [served, tally] = await readDeals(client, deals, true);
     log(null, null, tally);
     return served;
   } catch {
@@ -86,12 +116,11 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   local: G,
   igdbId: number,
   slug: string,
-): Promise<G> {
+): Promise<Served<G, Game>> {
   try {
-    const tally: Tally = {};
-    const [remote, deals] = await Promise.all([
+    const [remote, [deals, tally]] = await Promise.all([
       client.gameByIgdbId(igdbId),
-      readDeals(client, local.deals, tally),
+      readDeals(client, local.deals),
     ]);
     log(slug, remote.ok ? compareGame(local, remote.data) : remote.reason, tally);
     return { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals };
