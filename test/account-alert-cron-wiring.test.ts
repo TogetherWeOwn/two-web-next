@@ -132,33 +132,46 @@ describe("price alert pass in the scheduled handler", () => {
         async (_m, _q, send) => (await send(fired, async () => fired))?.length ?? null,
       ),
     } as unknown as ReturnType<typeof alertDeliveryStore>);
-    const posted: string[] = [];
+    const calls: [string, string, unknown][] = [];
     const checkedAt = new Date(Date.now() - 60_000).toISOString();
     const price = { currency: "USD", exponent: 2, initialMinor: 1999, finalMinor: 999 };
+    const discord = "https://discord.com/api/v10";
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: string | URL, init?: RequestInit) => {
         const url = String(input);
-        if (url.startsWith("https://gda.invalid/"))
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        calls.push([init?.method ?? "GET", url, body]);
+        if (url === "https://gda.invalid/v1/prices/steam/440?region=us")
           return Response.json({
             store: "steam",
             productId: "440",
             prices: [{ region: "us", status: "priced", checkedAt, price }],
           });
-        if (url.endsWith("/users/@me/channels")) return Response.json({ id: "123" });
-        if (url.includes("/guilds/")) return Response.json({});
-        posted.push(JSON.parse(String(init?.body)).content);
-        return Response.json({ id: "9" });
+        if (url === `${discord}/users/@me/channels`) return Response.json({ id: "123" });
+        if (url === `${discord}/guilds/7/members/${member}`) return Response.json({});
+        if (url === `${discord}/channels/123/messages`) return Response.json({ id: "9" });
+        return new Response(null, { status: 599 });
       }),
     );
     try {
-      await run(RECONCILE_CRON, env());
+      await run(RECONCILE_CRON, env({ APP_URL: "https://next.togetherweown.com" }));
     } finally {
       vi.unstubAllGlobals();
     }
-    expect(posted).toHaveLength(1);
-    expect(posted[0]).not.toContain(member);
-    const token = posted[0]?.match(/\/alerts\/stop\?t=([A-Za-z0-9_-]+)>$/)?.[1] ?? "";
+    expect(calls.map(([method, url]) => `${method} ${url}`)).toEqual([
+      "GET https://gda.invalid/v1/prices/steam/440?region=us",
+      `POST ${discord}/users/@me/channels`,
+      `GET ${discord}/guilds/7/members/${member}`,
+      `POST ${discord}/channels/123/messages`,
+    ]);
+    expect(calls[1]?.[2]).toEqual({ recipient_id: member });
+    const content = (calls[3]?.[2] as { content: string }).content;
+    expect(content).not.toContain(member);
+    const stop = new URL(content.match(/^Stop price alerts: <(.+)>$/m)?.[1] ?? "");
+    expect(`${stop.origin}${stop.pathname}`).toBe("https://next.togetherweown.com/alerts/stop");
+    const token = stop.searchParams.get("t") ?? "";
+    // The posted token names its recipient, and only under the configured secret.
     expect(await openAlertStop((await alertStopKey("s".repeat(32)))!, token)).toBe(member);
     expect(await openAlertStop((await alertStopKey("t".repeat(32)))!, token)).toBeNull();
   });

@@ -74,5 +74,16 @@ describe("price alert matching", () => {
     const flipped = alertMessage([{ ...fired(1), name: "Evil \u202eGame\u2066" }], STOP)?.content;
     expect(flipped).toContain("- Evil Game: $19.99");
     expect(alertMessage([long], `https://${"x".repeat(1900)}.example.com`)).toBeNull();
+    // Exactly at Discord's limit the game is named; one character over, it waits.
+    const one1 = [fired(1)];
+    const over = (n: number) => `${STOP}${"a".repeat(n)}`;
+    const room = 2000 - alertMessage(one1, STOP)!.content.length;
+    expect(alertMessage(one1, over(room))?.content).toHaveLength(2000);
+    expect(alertMessage(one1, over(room))?.shown).toEqual(one1);
+    expect(alertMessage(one1, over(room + 1))).toBeNull();
+    const two = [fired(1), fired(2)];
+    const fits = 2000 - alertMessage(two, STOP)!.content.length;
+    expect(alertMessage(two, over(fits))?.shown).toEqual(two);
+    expect(alertMessage(two, over(fits + 1))?.shown).toEqual([fired(1)]);
   });
 });

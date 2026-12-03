@@ -203,15 +203,18 @@ describe("price alert delivery", () => {
     expect((await deliverPriceAlerts(run)).members).toBe(1);
   });
 
-  it("sends nothing and keeps the alert when a stop link cannot be made", async () => {
+  it("sends nothing, keeps the alert and stops the run when a stop link cannot be made", async () => {
     vi.spyOn(console, "info").mockImplementation(() => {});
-    const store = storeWith({ a: [1] });
+    const store = storeWith({ a: [1], b: [1] });
     const gda = gdaWith({ "10": priced(1500) });
     const post = vi.fn(async () => "sent" as const);
     const dm = vi.fn(async () => post);
-    const broken = async () => Promise.reject(new Error("seal failed"));
-    const tally = await deliverPriceAlerts({ store, gda, dm, stopUrl: broken, now: NOW });
-    expect(tally).toMatchObject({ failed: 1, sent: 0 });
+    const sealed = vi.fn(async (member: string) =>
+      member === "a" ? Promise.reject(new Error("seal failed")) : stopUrl(member),
+    );
+    const run = { store, gda, dm, stopUrl: sealed, now: NOW, clock: () => NOW };
+    expect(await deliverPriceAlerts(run)).toMatchObject({ members: 1, failed: 1, fired: 0 });
+    expect(sealed).toHaveBeenCalledTimes(1);
     expect(store.deliver).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
     expect(store.cleared).toEqual([]);
