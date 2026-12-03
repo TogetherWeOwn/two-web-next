@@ -105,11 +105,26 @@ export const memberGameLists = pgTable(
       .references(() => games.igdbId, { onDelete: "cascade" }),
     list: text("list").$type<"wishlist" | "ignored">().notNull(),
     addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    // Opt-in price alert on a wishlist entry: notify when a USD offer drops to
+    // this price or below, on the channels the member chose. Null means none.
+    alertBelowCents: integer("alert_below_cents"),
+    alertEmail: boolean("alert_email").notNull().default(false),
+    alertDiscord: boolean("alert_discord").notNull().default(false),
+    alertSetAt: timestamp("alert_set_at", { withTimezone: true }),
   },
   (t) => [
     primaryKey({ columns: [t.memberId, t.igdbId] }),
     index("member_game_lists_igdb_id_idx").on(t.igdbId),
     check("member_game_lists_list_check", sql`${t.list} IN ('wishlist', 'ignored')`),
+    check(
+      "member_game_lists_alert_check",
+      // Not tied to the list, so an older Worker's list moves still succeed.
+      // An alert is active only on a wishlist row set after its added_at.
+      sql`CASE WHEN ${t.alertBelowCents} IS NULL
+        THEN NOT (${t.alertEmail} OR ${t.alertDiscord}) AND ${t.alertSetAt} IS NULL
+        ELSE ${t.alertBelowCents} BETWEEN 0 AND 100000 AND (${t.alertEmail} OR ${t.alertDiscord})
+          AND ${t.alertSetAt} IS NOT NULL END`,
+    ),
   ],
 );
 

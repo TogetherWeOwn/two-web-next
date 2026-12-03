@@ -6,6 +6,7 @@ import {
   gameSlugFrom,
   handleAccountGameList,
   kitAccountGameListFamily,
+  priceAlertFrom,
 } from "../src/games/account-list-route";
 import { dispatchHookRequest } from "../src/route-ownership";
 
@@ -15,7 +16,12 @@ const on = {
   IGDB_GAMES_ENABLED: "true",
   STEAM_LINKING_ENABLED: "true",
 };
-const env = { APP_URL: origin, SESSION_SECRET: "s", ...on };
+const env = { APP_URL: origin, SESSION_SECRET: "s", ...on } as typeof on & {
+  APP_URL: string;
+  SESSION_SECRET: string;
+  ACCOUNT_PRICE_ALERTS_ENABLED?: string;
+};
+const alerts = { ...env, ACCOUNT_PRICE_ALERTS_ENABLED: "true" };
 const notSaved = "/profile?games=not-saved#account-games";
 type Init = { origin?: string; type?: string; path?: string };
 const form = "application/x-www-form-urlencoded";
@@ -30,6 +36,7 @@ const deps = (overrides: Partial<AccountGameListDeps> = {}) => ({
   find: vi.fn(async (slug: string) => (slug === "alpha" ? 1 : null)),
   set: vi.fn(async () => true),
   remove: vi.fn(async () => {}),
+  setAlert: vi.fn(async () => true),
   ...overrides,
 });
 const send = (d: AccountGameListDeps, body = "game=alpha&list=wishlist", init?: Init, e = env) =>
@@ -109,6 +116,62 @@ describe("POST /account/games", () => {
     const broken = deps({ set: vi.fn(async () => Promise.reject(new Error("db"))) });
     vi.spyOn(console, "warn").mockImplementation(() => {});
     expect((await send(broken)).status).toBe(503);
+  });
+
+  it("keeps alert posts off until the price alert flag is also exactly true", async () => {
+    const d = deps();
+    const body = "game=alpha&alert=9.99&channel=email";
+    expect((await send(d, body)).status).toBe(404);
+    expect(
+      (await send(d, body, undefined, { ...env, ACCOUNT_PRICE_ALERTS_ENABLED: "1" })).status,
+    ).toBe(404);
+    expect(d.principal).not.toHaveBeenCalled();
+  });
+
+  it("sets and clears the caller's own price alert", async () => {
+    const d = deps();
+    const set = await send(
+      d,
+      "game=alpha&alert=9.5&channel=email&channel=discord",
+      undefined,
+      alerts,
+    );
+    expect(set.headers.get("location")).toBe("/profile#account-games");
+    expect(d.setAlert).toHaveBeenCalledWith("1234567890", "alpha", {
+      belowCents: 950,
+      email: true,
+      discord: true,
+    });
+    await send(d, "game=alpha&alert=off", undefined, alerts);
+    expect(d.setAlert).toHaveBeenLastCalledWith("1234567890", "alpha", null);
+    expect(d.set).not.toHaveBeenCalled();
+    const refused = deps({ setAlert: vi.fn(async () => false) });
+    const missing = await send(refused, "game=beta&alert=5&channel=discord", undefined, alerts);
+    expect(missing.headers.get("location")).toBe(notSaved);
+  });
+
+  it("refuses malformed alerts without reading the session", async () => {
+    const d = deps();
+    for (const body of [
+      ...["9.999", "-1", "10001", "1e3", ""].map((p) => `alert=${p}&channel=email`),
+      "alert=5",
+      "alert=5&channel=email&channel=discordd",
+      "alert=off&alert=9.99&channel=email",
+    ]) {
+      const res = await send(d, `game=alpha&${body}`, undefined, alerts);
+      expect(res.headers.get("location")).toBe(notSaved);
+    }
+    expect(d.principal).not.toHaveBeenCalled();
+    const unconfigured = { ...env, SESSION_SECRET: "" };
+    expect((await send(d, "game=alpha&alert=off", undefined, unconfigured)).status).toBe(404);
+    const parse = (q: string) => priceAlertFrom(new URLSearchParams(q));
+    expect(parse("alert=0&channel=sms")).toBeUndefined();
+    expect(parse("alert=1000&channel=email")).toEqual({
+      belowCents: 100_000,
+      email: true,
+      discord: false,
+    });
+    expect(parse("alert=0.05&channel=discord")?.belowCents).toBe(5);
   });
 
   it("accepts only same-site game addresses as slugs", () => {

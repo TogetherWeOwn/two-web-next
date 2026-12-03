@@ -12,9 +12,11 @@ import {
   priceBlockOffers,
 } from "../../../../../src/games/price-block";
 import { readGameRankDisplay } from "../../../../../src/games/rank-display";
+import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
+import { gameReviewsFor } from "#lib/server/game-reviews.ts";
 import type { PageServerLoad } from "./$types";
 
 export const csr = false;
@@ -91,6 +93,8 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     prices,
+    reviews: await gameReviewsFor(request, slug),
+    reviewNotice: reviewNotice(url.searchParams.get("review")),
     search: gameSearchMeta(game, mergeGameOffers(deals, priceOffers)),
     jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled, priceOffers),
   };

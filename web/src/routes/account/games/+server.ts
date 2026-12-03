@@ -55,5 +55,6 @@ export const POST: RequestHandler = ({ request }) => {
     find: async (slug) => (await store()).find(slug),
     set: async (memberId, igdbId, list) => (await store()).set(memberId, igdbId, list),
     remove: async (memberId, slug) => (await store()).remove(memberId, slug),
+    setAlert: async (memberId, slug, alert) => (await store()).setAlert(memberId, slug, alert),
   });
 };
