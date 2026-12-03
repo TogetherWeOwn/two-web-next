@@ -55,8 +55,8 @@ const env = (extra: Record<string, string> = {}) =>
   }) as unknown as JobsEnv;
 // The first cron of a UTC hour: the only one that runs delivery.
 const HOUR = Date.parse("2026-12-03T12:00:00Z");
-const run = (cron: string, e: JobsEnv) =>
-  handleScheduled({ cron, scheduledTime: HOUR } as ScheduledController, e);
+const run = (cron: string, e: JobsEnv, scheduledTime = HOUR) =>
+  handleScheduled({ cron, scheduledTime } as ScheduledController, e);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -80,6 +80,11 @@ describe("price alert pass in the scheduled handler", () => {
     expect(dueGames).not.toHaveBeenCalled();
   });
 
+  it("skips the other reconcile crons of the hour", async () => {
+    await run(RECONCILE_CRON, env(), HOUR + 10 * 60_000);
+    expect(alertDeliveryStore).not.toHaveBeenCalled();
+  });
+
   for (const [name, extra] of [
     ["GDA off", { GDA_ENABLED: "false" }],
     ["no GDA key", { GDA_API_KEY: "" }],
@@ -91,12 +96,18 @@ describe("price alert pass in the scheduled handler", () => {
     });
   }
 
-  it("still runs after a failed Steam sync, and the invocation still fails", async () => {
-    vi.mocked(syncSteamDaily).mockRejectedValueOnce(new Error("steam down"));
-    await expect(run(RECONCILE_CRON, env({ STEAM_WEB_API_KEY: "steam" }))).rejects.toThrow(
-      "Scheduled Steam sync failed",
+  it("runs after a failed Steam sync, and the invocation still fails", async () => {
+    let failSync!: (err: Error) => void;
+    vi.mocked(syncSteamDaily).mockImplementationOnce(
+      () => new Promise((_, reject) => (failSync = reject)),
     );
-    expect(syncSteamDaily).toHaveBeenCalledTimes(1);
+    const done = run(RECONCILE_CRON, env({ STEAM_WEB_API_KEY: "steam" }));
+    const outcome = expect(done).rejects.toThrow("Scheduled Steam sync failed");
+    await vi.waitFor(() => expect(syncSteamDaily).toHaveBeenCalledTimes(1));
+    // Delivery waits for the sync to settle.
+    expect(alertDeliveryStore).not.toHaveBeenCalled();
+    failSync(new Error("steam down"));
+    await outcome;
     expect(dueGames).toHaveBeenCalledTimes(1);
   });
 });

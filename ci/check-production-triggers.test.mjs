@@ -74,12 +74,19 @@ test("production observability stays within the privacy policy v11 release setti
   });
 });
 
-test("no jobs Worker persists traces: Discord alert spans carry member IDs", () => {
+test("jobs Workers sample at most 10% of traces: Discord alert spans carry member IDs", () => {
   const jobs = readConfig("../wrangler.jobs.jsonc");
-  assert.deepEqual(jobs.observability.traces, { enabled: false });
-  for (const env of Object.values(jobs.env)) {
-    assert.notEqual(env.observability?.traces?.enabled, true);
+  const configs = [jobs.observability, ...Object.values(jobs.env).map((env) => env.observability)];
+  for (const observability of configs) {
+    if (observability?.enabled === false) continue;
+    // Explicit either way: Cloudflare may change the tracing default.
+    const traces = observability.traces;
+    assert.equal(typeof traces?.enabled, "boolean");
+    if (!traces.enabled) continue;
+    // Cloudflare defaults an unset rate to 1 (every invocation).
+    assert.ok(typeof traces.head_sampling_rate === "number" && traces.head_sampling_rate <= 0.1);
   }
+  assert.equal(jobs.observability.traces.head_sampling_rate, 0.1);
 });
 
 test("inert Kit production vars allow only reviewed public values and disabled route flags", () => {
