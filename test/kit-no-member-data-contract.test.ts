@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 // No-member-data contract on public Kit payloads (acceptance).
 //
 // Every Kit GET reachable without a member session must serve load data
@@ -1053,9 +1055,15 @@ describe("Kit catalog anonymous payloads", () => {
   const storeOffer = catalogPayloads[1];
 
   it("GET /deals?store=humble scopes the hub to one store with its own canonical", async () => {
-    const execute = vi.fn(async () => [{ ...storeOffer.row, poisonedMember: PROBE_USERNAME }]);
+    const execute = vi.fn(async (_query: SQL) => [
+      { ...storeOffer.row, poisonedMember: PROBE_USERNAME },
+    ]);
     useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
     const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?store=humble&ref=example`));
+    expect(execute).toHaveBeenCalledTimes(1);
+    const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(text).toMatch(/s\.store_key = \$\d+ AND \(d\.is_discounted OR d\.price_minor = 0\)/);
+    expect(params).toContain("humble-bundle");
     expect(data).toMatchObject({
       store: "Humble Bundle",
       canonical: `${storeOrigin}/deals?store=humble`,

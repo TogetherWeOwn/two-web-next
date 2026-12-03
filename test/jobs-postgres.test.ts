@@ -356,7 +356,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await loadCatalogDeals(fixture!.db, undefined, "humble")).toEqual([
       expect.objectContaining({ slug: "catalog-deal", sponsored: true }),
     ]);
-    expect(await loadCatalogDeals(fixture!.db, undefined, "steam")).toHaveLength(100);
+    const steamOffers = await loadCatalogDeals(fixture!.db, undefined, "steam");
+    expect(steamOffers).toHaveLength(100);
+    expect(steamOffers.every((offer) => offer.store === "Steam")).toBe(true);
 
     await sql`update game_deals set is_discounted = false where igdb_id in (9000004, 9000009)`;
     expect(await loadCatalogDeals(fixture!.db)).toEqual([]);
