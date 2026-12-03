@@ -49,17 +49,43 @@ merchant export before enabling the program.
 
 A signed-in moderator can read `GET /admin/affiliate-programs` and submit a
 same-origin JSON `PATCH /admin/affiliate-programs/<store-key>` after migration
-`1044` has been applied. Pass any of
-`enabled`, `affiliate_tag` and `utm_template`. Use `null` to clear a tag or
-template. Templates accept the five standard `utm_` keys with literal values.
-The private list returns up to 20 programs in store-key order after recording
-a moderator access receipt without member subjects or affiliate values.
-Each changed setting is written in the same transaction as its audit entry.
-The audit records whether an affiliate tag was present and omits its value.
+`1052` has been applied. Pass any of `enabled`, `affiliate_tag`,
+`utm_template`, `link_method`, `param_name`, `link_template` and
+`product_hosts`. Use `null` to clear a tag, template or parameter name. UTM
+templates accept the five standard `utm_` keys with literal values. The private
+list returns up to 100 programs in store-key order after recording a moderator
+access receipt without member subjects or affiliate values. Each changed setting
+is written in the same transaction as its audit entry. The audit records whether
+an affiliate tag or link template was present and omits its value.
 
-Humble's Impact links use the tag as `subId1` and pass UTM values to the verified
-merchant landing page. Steam links go directly to the storefront. Before
-enabling 2Game, confirm its affiliate parameters against its program contract.
+Every Game Data API store has a disabled row. To add a store the API starts
+pricing, PATCH its store key (lowercase, hyphenated, at most 32 characters) with
+a `name` and its `product_hosts`; the row starts disabled. A product link must
+be HTTPS on one of the row's hosts, and is rebuilt without its query string.
+
+Pick a `link_method`:
+
+- `none`: link the product page with only the UTM values.
+- `param`: set `param_name` (for example `ref`, `tag` or `partner`) to the
+  row's `affiliate_tag`.
+- `network_template`: set `link_template` to the network's deep link, starting
+  `https://<network host>/`, with exactly one `{url}` or `{url_encoded}` and an
+  optional `{sub_id}` (the `affiliate_tag`). The host must be an Impact
+  (`*.sjv.io`, `*.pxf.io`, `*.7eer.net`), CJ, Awin (`/cread.php`), Rakuten
+  (`/deeplink`), Partnerize (`prf.hn`), Admitad (`ad.admitad.com`) or
+  TradeDoubler (`/click`) click host. Adding a network host is a code change.
+
+The PATCH refuses a method that would not render a link. Example:
+
+```json
+{ "link_method": "network_template", "enabled": true,
+  "link_template": "https://example.sjv.io/c/<id>/<ad>/<campaign>?u={url_encoded}&subId1={sub_id}" }
+```
+
+Humble uses `param` with `partner`; its feed's Impact links use the tag as
+`subId1` and pass UTM values to the verified merchant landing page. Steam links
+go directly to the storefront. Before enabling a store, confirm its affiliate
+parameters against its program contract.
 
 ## Open the public hub
 

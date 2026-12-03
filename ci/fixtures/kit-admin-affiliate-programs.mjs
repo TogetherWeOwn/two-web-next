@@ -110,7 +110,9 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
     return [
       ...(await sql`select store_key as "storeKey", name, network,
       affiliate_tag as "affiliateTag", utm_template as "utmTemplate", enabled,
-      updated_at as "updatedAt" from store_affiliate_configs order by store_key limit 20`),
+      updated_at as "updatedAt", link_method as "linkMethod", param_name as "paramName",
+      link_template as "linkTemplate", product_hosts as "productHosts"
+      from store_affiliate_configs order by store_key limit 100`),
     ];
   }
 
