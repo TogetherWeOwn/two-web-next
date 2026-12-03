@@ -916,6 +916,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ) => store.report(actor.userId, slug, id, reason);
         expect(await report(SUBJECT)).toBe(false);
         await store.setStatus(id, updatedAt, "visible", MODERATOR.userId);
+        const [read] = await pool.db.select().from(gameReviews).where(eq(gameReviews.id, id));
         expect([await report(MEMBER), await report(SUBJECT, "review-beta")]).toEqual([
           false,
           false,
@@ -928,6 +929,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ).toEqual([{ reason: "abuse" }, { reason: "abuse" }, { reason: "abuse" }]);
         const [row] = await pool.db.select().from(gameReviews).where(eq(gameReviews.id, id));
         expect(row!.status).toBe("visible");
+        // A new report outdates the revision the moderator read before it.
+        expect(await store.setStatus(id, read!.updatedAt, "visible", MODERATOR.userId)).toBe(false);
         // A decision on a different revision changes nothing and keeps the reports.
         expect(await store.setStatus(id, new Date(0), "hidden", MODERATOR.userId)).toBe(false);
         expect(await pool.db.$count(gameReviewReports)).toBe(3);

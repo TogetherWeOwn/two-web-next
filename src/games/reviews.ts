@@ -123,6 +123,10 @@ export function gameReviewStore(db: Db) {
         ), added AS (
           INSERT INTO ${gameReviewReports} (review_id, reporter_id, reason)
           SELECT id, ${reporterId}, ${reason} FROM target ON CONFLICT DO NOTHING
+          RETURNING review_id
+        ), bumped AS ( -- a new report outdates the revision a moderator already read
+          UPDATE ${gameReviews} SET updated_at = ${nextRevision}
+          WHERE id IN (SELECT review_id FROM added)
         )
         SELECT 1 FROM target`);
       return rows.length === 1;
