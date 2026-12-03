@@ -260,9 +260,9 @@ transition. The documented dormant suffix can remain absent, including the
 default-off catalog migrations `1040` and `1041`, Steam migrations `1042`–`1043`,
 affiliate settings grants in migration `1044`, the launch catalog seed in
 migration `1045`, the game detail and statistics storage in migration `1046`, the
-Steam store extras in migration `1047`, the account game lists in migration `1048`, and the
-opt-in member game review storage in migration `1049`.
-Catalog cutover requires the full journal through `1049` before enabling `IGDB_GAMES_ENABLED`.
+Steam store extras in migration `1047`, the account game lists in migration `1048`, the
+opt-in member game review storage in migration `1049`, and price alerts in migration `1050`.
+Catalog cutover requires the full journal through `1050` before enabling `IGDB_GAMES_ENABLED`.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
 absence never appears as an applied migration. Ordinary builds require the

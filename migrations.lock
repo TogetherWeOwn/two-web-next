@@ -200,6 +200,10 @@
     {
       "path": "drizzle/1049_game-reviews.sql",
       "sha256": "f8365c4e30acb83b3940f9cb3d10cd5855bd92337de5a44e7b817bf25051af38"
+    },
+    {
+      "path": "drizzle/1050_account-price-alerts.sql",
+      "sha256": "10ed30bfb0cc04eec5e5e8da1459f5e37670d68ebed7606a6174e173a772bf13"
     }
   ]
 }

@@ -14,8 +14,15 @@ export const MAX_ACCOUNT_GAME_LIST_ROWS = 1_000;
 export const MAX_OWNED_GAMES_READ = 500;
 
 export type AccountGame = { igdbId: number; slug: string; name: string };
+/** An opt-in price alert on a wishlist entry; USD cents, at least one channel. */
+export type PriceAlert = { belowCents: number; email: boolean; discord: boolean };
+/** Highest alert target accepted, in USD cents. */
+export const MAX_ALERT_CENTS = 100_000;
 /** Hidden entries are the owner's saved games that left the catalog; they can only be removed. */
-export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]>;
+export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]> & {
+  /** Alerts on shown wishlist entries, keyed by slug. */
+  alerts: Record<string, PriceAlert>;
+};
 
 const lists = memberGameLists;
 // The cache-state check guarantees a name once fetched_at is set.
@@ -34,6 +41,13 @@ export function isGameListKind(value: unknown): value is GameListKind {
   return GAME_LIST_KINDS.includes(value as GameListKind);
 }
 
+export function isPriceAlert(value: PriceAlert): boolean {
+  const { belowCents: cents, email, discord } = value;
+  return (
+    Number.isSafeInteger(cents) && cents >= 0 && cents <= MAX_ALERT_CENTS && (email || discord)
+  );
+}
+
 export function isIgdbId(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= 2_147_483_647;
 }
@@ -49,7 +63,15 @@ export function accountGameLists(db: Db) {
     async read(memberId: string): Promise<AccountGameLists> {
       const listed = await keyedMemberRead(() =>
         db
-          .select({ memberId: lists.memberId, list: lists.list, ...state, ...gameFields })
+          .select({
+            memberId: lists.memberId,
+            list: lists.list,
+            belowCents: lists.alertBelowCents,
+            email: lists.alertEmail,
+            discord: lists.alertDiscord,
+            ...state,
+            ...gameFields,
+          })
           .from(lists)
           .innerJoin(games, eq(games.igdbId, lists.igdbId))
           .where(eq(lists.memberId, memberId))
@@ -75,11 +97,38 @@ export function accountGameLists(db: Db) {
           .limit(MAX_OWNED_GAMES_READ),
       );
       const shown = listed.filter((r) => r.allowlisted && r.fetchedAt !== null);
+      // An alert set before the row's last list change is stale: an older
+      // Worker may have moved the game without clearing it. Compare in SQL at
+      // full precision, and only when the owner has an alert at all.
+      const alerting = shown.some((r) => r.list === "wishlist" && r.belowCents !== null);
+      const current = alerting
+        ? await keyedMemberRead(() =>
+            db
+              .select({ memberId: lists.memberId, igdbId: lists.igdbId })
+              .from(lists)
+              .where(
+                and(
+                  eq(lists.memberId, memberId),
+                  eq(lists.list, "wishlist"),
+                  sql`${lists.alertSetAt} > ${lists.addedAt}`,
+                ),
+              )
+              .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
+          )
+        : [];
+      const active = new Set(current.map((row) => row.igdbId));
       return {
         wishlist: shown.filter((row) => row.list === "wishlist").map(game),
         ignored: shown.filter((row) => row.list === "ignored").map(game),
         owned: owned.map(game),
         hidden: listed.filter((row) => !shown.includes(row)).map(game),
+        alerts: Object.fromEntries(
+          shown.flatMap(({ igdbId, slug, belowCents, email, discord }) =>
+            belowCents !== null && active.has(igdbId)
+              ? [[slug, { belowCents, email, discord }]]
+              : [],
+          ),
+        ),
       };
     },
 
@@ -125,11 +174,61 @@ export function accountGameLists(db: Db) {
             )
           ON CONFLICT (member_id, igdb_id)
             -- Saving the same list again keeps its date, so re-saves never count as new adds.
+            -- Moving a game between lists drops its price alert, including one an
+            -- older Worker left on an ignored row.
             DO UPDATE SET list = excluded.list, added_at = CASE
-              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END
+              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END,
+              alert_below_cents = CASE
+                WHEN ${lists}.list = excluded.list THEN ${lists}.alert_below_cents END,
+              alert_email = ${lists}.list = excluded.list AND ${lists}.alert_email,
+              alert_discord = ${lists}.list = excluded.list AND ${lists}.alert_discord,
+              alert_set_at = CASE WHEN ${lists}.list = excluded.list THEN ${lists}.alert_set_at END
           RETURNING 1`);
         if (rows.length === 1) return true;
         await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_write`);
+        return false;
+      });
+    },
+
+    /**
+     * Set or clear the price alert on the owner's wishlist entry. Like other
+     * saves, it first purges the owner's delisted entries, alerts included,
+     * and a refused write changes nothing. Clearing always succeeds.
+     */
+    async setAlert(memberId: string, slug: string, alert: PriceAlert | null): Promise<boolean> {
+      if (alert && !isPriceAlert(alert)) return false;
+      return db.transaction(async (tx) => {
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, memberId))
+          .for("no key update");
+        await tx.execute(sql`SAVEPOINT account_game_alert_write`);
+        await tx.execute(pruneHidden(memberId));
+        const target = tx
+          .select({ igdbId: games.igdbId })
+          .from(games)
+          .where(alert ? and(eq(games.slug, slug), published) : eq(games.slug, slug));
+        const rows = await tx
+          .update(lists)
+          .set({
+            alertBelowCents: alert?.belowCents ?? null,
+            alertEmail: alert?.email ?? false,
+            alertDiscord: alert?.discord ?? false,
+            // Wall-clock time after the lock, so it is never before added_at.
+            alertSetAt: alert ? sql`clock_timestamp()` : null,
+          })
+          .where(
+            and(
+              eq(lists.memberId, memberId),
+              // A clear also wipes alert fields an older Worker left on a moved row.
+              alert ? eq(lists.list, "wishlist") : undefined,
+              sql`${lists.igdbId} = (${target})`,
+            ),
+          )
+          .returning({ memberId: lists.memberId });
+        if (alert === null || rows.length === 1) return true;
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_alert_write`);
         return false;
       });
     },

@@ -162,6 +162,7 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
             "1047_game-store-extras",
             "1048_account-game-lists",
             "1049_game-reviews",
+            "1050_account-price-alerts",
           ].includes(tag),
       );
       const applied = new Set(expected?.map(({ tag }) => tag));
