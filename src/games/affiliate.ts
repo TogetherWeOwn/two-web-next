@@ -24,14 +24,20 @@ export const HUMBLE_STORE_KEY = "humble-bundle";
 // Affiliate network click hosts and their destination field stay in code: a
 // network_template link must land on one of these hosts and carry the verified
 // product URL as the network's only destination.
-type Destination = (url: URL, destination: string) => boolean;
+type Destination = (url: URL) => string | null | undefined;
 const query =
   (key: string): Destination =>
-  (url, destination) =>
-    url.searchParams.getAll(key).join("\n") === destination;
-const partnerize: Destination = (url, destination) => {
+  (url) => {
+    const values = url.searchParams.getAll(key);
+    return values.length === 1 ? values[0] : null;
+  };
+const partnerize: Destination = (url) => {
   const parts = url.pathname.split("/destination:");
-  return parts.length === 2 && decodeURIComponent(parts[1] ?? "") === destination;
+  try {
+    return parts.length === 2 ? decodeURIComponent(parts[1] ?? "") : null;
+  } catch {
+    return null;
+  }
 };
 const NETWORK_HOSTS: [host: RegExp, path: RegExp | null, destination: Destination][] = [
   [/^[a-z0-9-]+\.(?:sjv\.io|pxf\.io|7eer\.net)$/, null, query("u")], // Impact
@@ -58,11 +64,17 @@ export function networkLink(template: string, destination: string, subId: string
     sub_id: subId ?? "",
   };
   const url = httpsUrl(template.replace(PLACEHOLDER, (_, key: string) => values[key] ?? ""));
-  const allowed = NETWORK_HOSTS.some(
-    ([hosts, path, target]) =>
-      hosts.test(host) && !!url && (!path || path.test(url.pathname)) && target(url, destination),
-  );
+  const allowed = url && networkDestination(url.href) === destination;
   return url?.hostname === host && allowed && url.href.length <= 2048 ? url.href : null;
+}
+
+/** The product URL a network link carries, or null for any other link. */
+export function networkDestination(href: string) {
+  const url = httpsUrl(href);
+  const network = NETWORK_HOSTS.find(
+    ([hosts, path]) => url && hosts.test(url.hostname) && (!path || path.test(url.pathname)),
+  );
+  return (url && network?.[2](url)) ?? null;
 }
 
 /** The store's own product page, path only, on one of the row's hosts. */

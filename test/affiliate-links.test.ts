@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type AffiliateConfig, affiliateProductUrl, networkLink } from "../src/games/affiliate";
+import {
+  type AffiliateConfig,
+  affiliateProductUrl,
+  networkDestination,
+  networkLink,
+} from "../src/games/affiliate";
 import { humbleAffiliateConfig } from "./fixtures/catalog";
 
 const epic: AffiliateConfig = {
@@ -88,6 +93,8 @@ describe("store affiliate links", () => {
     const escaped = `${game}%3Fref%3Ddemo`;
     const once = networkLink("https://two.pxf.io/c/1?u={url}", escaped, null);
     expect(new URL(once!).searchParams.get("u")).toBe(escaped);
+    expect(networkDestination(once!)).toBe(escaped);
+    expect(networkDestination(game)).toBeNull();
   });
 
   it("refuses product links off the store's allowlisted hosts", () => {

@@ -573,8 +573,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       [{ link_template: "https://shop.example/?u={url}" }, "gog"],
       [{ link_template: "https://two.sjv.io/c/1?u={url_encoded}&a={sub_id}&b={sub_id}" }, "gog"],
       [{ product_hosts: ["xn--a.example"] }, "gog"],
+      [{ product_hosts: ["shop.example"] }, "steam"],
     ] as const)
-      expect((await update(body, { store })).status).toBeGreaterThanOrEqual(400);
+      expect((await update(body, { store })).status).toBe(
+        store === "Bad_Key" || store === "missing-store" ? 404 : 400,
+      );
     expect(
       await sql`select 1 from store_affiliate_configs where store_key in ('new-store', 'live-store')`,
     ).toEqual([]);

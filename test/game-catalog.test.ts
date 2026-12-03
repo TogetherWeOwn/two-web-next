@@ -153,18 +153,12 @@ describe("catalog route and affiliate boundaries", () => {
 
   it("discloses and routes any configured affiliate method as sponsored", async () => {
     const offer = catalogFixtures.catalogPayloads[1].row;
-    const steam = {
-      ...offer,
-      storeKey: "steam",
-      network: "steam",
-      linkMethod: "param",
-      paramName: "ref",
-      productHosts: ["store.steampowered.com"],
-      product_url: "https://store.steampowered.com/app/400/",
-    };
-    const execute = vi.fn().mockResolvedValue([steam]);
-    const [row] = await loadCatalogDeals({ execute } as unknown as Db, steam.slug);
-    expect(row).toMatchObject({
+    const hosts = ["store.steampowered.com"];
+    const steam = { ...offer, storeKey: "steam", network: "steam", paramName: "ref" };
+    const row = { ...steam, productHosts: hosts, product_url: `https://${hosts[0]}/app/400/` };
+    const execute = vi.fn().mockResolvedValue([row]);
+    const [deal] = await loadCatalogDeals({ execute } as unknown as Db, steam.slug);
+    expect(deal).toMatchObject({
       href: "https://store.steampowered.com/app/400/?ref=two-store&utm_source=two",
       sponsored: true,
     });

@@ -19,19 +19,8 @@ import type { QueuePreviewVars } from "./queue-preview";
 import { audit, boundModeratorWrite, dirty } from "./store-shared";
 
 type Program = typeof stores.$inferSelect;
-type Patch = Partial<
-  Pick<
-    Program,
-    | "name"
-    | "enabled"
-    | "affiliateTag"
-    | "utmTemplate"
-    | "linkMethod"
-    | "paramName"
-    | "linkTemplate"
-    | "productHosts"
-  >
->;
+type Patch = Partial<Omit<Program, "storeKey" | "network" | "updatedAt">>;
+type Link = Omit<Program, "name" | "network" | "updatedAt">;
 type AffiliatePatch = { store: string; patch: Patch };
 export type AffiliateVars = QueuePreviewVars & { Variables: { affiliatePatch?: AffiliatePatch } };
 export const capAffiliatePatch = requestBodyLimit<AffiliateVars>("action");
@@ -39,7 +28,6 @@ export const capAffiliatePatch = requestBodyLimit<AffiliateVars>("action");
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const STORE_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-// A host must already be in the canonical form the resolver's URL parser yields.
 // DNS names only (no IP literals), already in the URL parser's canonical form.
 const DNS_NAME =
   /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
@@ -55,15 +43,6 @@ const validTemplate = (value: unknown): value is string =>
   !/\p{C}/u.test(value) &&
   (value.match(/\{sub_id\}/g)?.length ?? 0) <= 1 &&
   !!networkLink(value, `https://store.example/p/${"g".repeat(500)}`, "t".repeat(100));
-type LinkFields =
-  | "storeKey"
-  | "enabled"
-  | "affiliateTag"
-  | "utmTemplate"
-  | "linkMethod"
-  | "paramName"
-  | "linkTemplate"
-  | "productHosts";
 const validHosts = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.length <= 16 &&
@@ -73,7 +52,7 @@ const validHosts = (value: unknown): value is string[] =>
 // A row's method must be complete: a parameter name (and, once enabled, a tag
 // outside Humble's feed links), or a template that renders onto an affiliate
 // network host listed in code.
-function validLink(row: Pick<Program, LinkFields>) {
+function validLink(row: Link) {
   const { storeKey, enabled, affiliateTag, linkMethod, productHosts } = row;
   if (linkMethod === "network_template" && !validTemplate(row.linkTemplate)) return false;
   if (enabled) {
@@ -87,10 +66,8 @@ function validLink(row: Pick<Program, LinkFields>) {
   // row, or Humble with its feed links, may have no tag yet.
   const staged = !enabled || storeKey === HUMBLE_STORE_KEY;
   const tag = affiliateTag ?? (staged ? "t".repeat(100) : null);
-  const sample = { ...row, storeKey: "sample", network: "direct" as const, enabled: true };
-  const product = `https://store.example/p/${"g".repeat(500)}`;
-  return !!affiliateProductUrl(product, {
-    ...sample,
+  return !!affiliateProductUrl(`https://store.example/p/${"g".repeat(500)}`, {
+    ...{ ...row, storeKey: "sample", network: "direct", enabled: true },
     affiliateTag: linkMethod === "none" ? affiliateTag : tag,
     productHosts: ["store.example"],
   });
@@ -134,7 +111,7 @@ function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
     if (!before) {
       // A PATCH with a name adds a missing store, disabled until a later PATCH.
       if (!patch.name) return null;
-      const blank: Pick<Program, LinkFields> = {
+      const blank: Link = {
         storeKey: store,
         enabled: false,
         affiliateTag: null,

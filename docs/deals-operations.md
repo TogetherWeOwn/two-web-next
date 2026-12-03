@@ -59,50 +59,36 @@ is written in the same transaction as its audit entry. The audit records whether
 an affiliate tag or link template was present and omits its value.
 
 Every Game Data API store has a row; only Humble Bundle and Steam start
-enabled. Public offers currently come only from the Humble Bundle, Steam and
-2Game feeds, so settings for other stores prepare their links for Game Data API
-offers. To add a store the API starts pricing, PATCH its store key (lowercase,
-hyphenated, at most 32 characters) with a `name` and its `product_hosts`. The
-row is created disabled, and a create that sets `enabled: true` is refused;
-enable it with a second PATCH. Names are create-only. A product link must be
-HTTPS on one of the row's hosts, and is rebuilt without its query string.
+enabled. Public offers come only from the Humble Bundle, Steam and 2Game feeds
+for now, so other stores' settings prepare links for Game Data API offers. To
+add a store, PATCH its store key (lowercase, hyphenated, at most 32 characters)
+with a `name` and `product_hosts` (lowercase DNS names). It is created disabled;
+enable it with a second PATCH. Names are create-only. Product links must be
+HTTPS on one of the row's hosts and lose their query string.
 
 Pick a `link_method`:
 
-- `none`: link the product page with only the UTM values.
-- `param`: set `param_name` (for example `ref`, `tag` or `partner`) to the
-  row's `affiliate_tag`. An enabled `param` row needs a tag.
-- `network_template`: set `link_template` to the network's deep link, starting
-  `https://<network host>/`, with exactly one `{url}` or `{url_encoded}` and an
-  optional `{sub_id}` (the `affiliate_tag`). The host must be an Impact
-  (`*.sjv.io`, `*.pxf.io`, `*.7eer.net`), CJ, Awin (`/cread.php`), Rakuten
-  (`/deeplink`), Partnerize (`prf.hn`), Admitad (`ad.admitad.com`) or
-  TradeDoubler (`/click`) click host. Adding a network host is a code change.
-  Every supplied template is checked, even while another method is active, and
-  may use `{sub_id}` at most once. The destination must be the network's
-  only destination field: Impact `u`, CJ `url`, Awin `ued`, Rakuten `murl`,
-  Partnerize `/destination:`, Admitad `ulp` or TradeDoubler `url`.
+- `none`: the product page with only the UTM values.
+- `param`: `param_name` (for example `ref` or `partner`) set to the
+  `affiliate_tag`.
+- `network_template`: a `link_template` starting `https://<network host>/` with
+  one `{url}` or `{url_encoded}` in the network's destination field and at most
+  one `{sub_id}` (the tag): Impact (`*.sjv.io`, `*.pxf.io`, `*.7eer.net`; `u`),
+  CJ (`url`), Awin (`/cread.php`, `ued`), Rakuten (`/deeplink`, `murl`),
+  Partnerize (`prf.hn`, `/destination:`), Admitad (`ad.admitad.com`, `ulp`) or
+  TradeDoubler (`/click`, `url`). Adding a network is a code change.
 
-`product_hosts` takes lowercase DNS names, not IP addresses. An enabled store
-needs at least one, and an enabled feed store needs one of its merchant hosts.
 The PATCH builds a long sample link with the row's tag and UTM values and
-refuses a configuration that would not fit.
-
-Offers from a store with any method other than `none` (and all Humble offers)
-are marked sponsored: they carry `rel="sponsored"`, route through the counted
-`/deals?out=` redirect, and show the affiliate disclosure.
-
-The PATCH refuses a method that would not render a link. Example:
+refuses any configuration that would not render one. Any method other than
+`none`, and every Humble offer, is sponsored: `rel="sponsored"`, the counted
+`/deals?out=` redirect and the affiliate disclosure. A Humble feed's own Impact
+link takes precedence over the row's method. Confirm each program's parameters
+against its contract before enabling it. Example:
 
 ```json
 { "link_method": "network_template", "enabled": true,
   "link_template": "https://example.sjv.io/c/<id>/<ad>/<campaign>?u={url_encoded}&subId1={sub_id}" }
 ```
-
-Humble uses `param` with `partner`; its feed's Impact links use the tag as
-`subId1` and pass UTM values to the verified merchant landing page. Steam links
-go directly to the storefront. Before enabling a store, confirm its affiliate
-parameters against its program contract.
 
 ## Open the public hub
 
