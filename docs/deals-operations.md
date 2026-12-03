@@ -78,6 +78,12 @@ Pick a `link_method`:
   (`*.sjv.io`, `*.pxf.io`, `*.7eer.net`), CJ, Awin (`/cread.php`), Rakuten
   (`/deeplink`), Partnerize (`prf.hn`), Admitad (`ad.admitad.com`) or
   TradeDoubler (`/click`) click host. Adding a network host is a code change.
+  Every supplied template is checked, even while another method is active, and
+  may use `{sub_id}` at most once.
+
+Offers from a store with any method other than `none` (and all Humble offers)
+are marked sponsored: they carry `rel="sponsored"`, route through the counted
+`/deals?out=` redirect, and show the affiliate disclosure.
 
 The PATCH refuses a method that would not render a link. Example:
 

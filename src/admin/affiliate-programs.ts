@@ -37,7 +37,20 @@ export const capAffiliatePatch = requestBodyLimit<AffiliateVars>("action");
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const STORE_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+// A host must already be in the canonical form the resolver's URL parser yields.
+const validHost = (host: unknown) =>
+  typeof host === "string" &&
+  /^[a-z0-9.-]{1,253}$/.test(host) &&
+  /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host) &&
+  URL.parse(`https://${host}/`)?.hostname === host;
+// Every stored template must render onto a code-listed network host, with one
+// destination, at most one sub ID, and room for the longest tag.
+const validTemplate = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length <= 1024 &&
+  !/\p{C}/u.test(value) &&
+  (value.match(/\{sub_id\}/g)?.length ?? 0) <= 1 &&
+  !!networkLink(value, `https://store.example/p/${"g".repeat(500)}`, "t".repeat(100));
 type LinkFields =
   | "storeKey"
   | "enabled"
@@ -49,7 +62,7 @@ const validHosts = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.length <= 16 &&
   new Set(value).size === value.length &&
-  value.every((host) => typeof host === "string" && HOST.test(host));
+  value.every(validHost);
 
 // A row's method must be complete: a parameter name (and, once enabled, a tag
 // outside Humble's feed links), or a template that renders onto an affiliate
@@ -61,8 +74,7 @@ function validLink(row: Pick<Program, LinkFields>) {
       validParamName(paramName) &&
       (!enabled || storeKey === HUMBLE_STORE_KEY || validAffiliateTag(affiliateTag))
     );
-  if (linkMethod === "network_template")
-    return !!linkTemplate && !!networkLink(linkTemplate, "https://store.example/p/game", "two");
+  if (linkMethod === "network_template") return validTemplate(linkTemplate);
   return linkMethod === "none";
 }
 
@@ -79,11 +91,7 @@ function parsePatch(input: unknown): Patch | null {
       patch.linkMethod = value as Program["linkMethod"];
     else if (key === "param_name" && (value === null || validParamName(value)))
       patch.paramName = value;
-    else if (
-      key === "link_template" &&
-      (value === null ||
-        (typeof value === "string" && value.length <= 1024 && !value.includes("\0")))
-    )
+    else if (key === "link_template" && (value === null || validTemplate(value)))
       patch.linkTemplate = value;
     else if (key === "product_hosts" && validHosts(value)) patch.productHosts = value;
     else if (key === "utm_template" && value === null) patch.utmTemplate = null;

@@ -570,6 +570,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       [{ name: "Live Store", enabled: true }, "live-store"],
       [{ link_template: "https://two.sjv.io/c/1?u={url_encoded}&x=\u0000" }, "gog"],
       [{ enabled: true }, "missing-store"],
+      [{ link_template: "https://shop.example/?u={url}" }, "gog"],
+      [{ link_template: "https://two.sjv.io/c/1?u={url_encoded}&a={sub_id}&b={sub_id}" }, "gog"],
+      [{ product_hosts: ["xn--a.example"] }, "gog"],
     ] as const)
       expect((await update(body, { store })).status).toBeGreaterThanOrEqual(400);
     expect(
