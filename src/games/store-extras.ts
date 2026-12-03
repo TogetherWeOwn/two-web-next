@@ -34,12 +34,19 @@ export const MAX_DLC = 200;
 export const gameExtrasEnabled = (env: ExtrasEnv) => env.GAME_EXTRAS_ENABLED === "true";
 
 export class UpstreamError extends Error {}
-/** HTTP 429: the caller backs off every request to that provider, not just this row. */
+/**
+ * Stop calling the provider. `upstream` is a 429 the caller must publish to the shared
+ * budget; otherwise a local gate refused the call under a block already published.
+ */
 export class RateLimitedError extends UpstreamError {
-  constructor(readonly retryAfterSeconds: number) {
-    super("status 429");
+  constructor(
+    readonly retryAfterSeconds: number,
+    readonly upstream = true,
+  ) {
+    super(upstream ? "status 429" : "blocked");
   }
 }
+const open = async () => {};
 
 export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit, cap: number) {
   let response: Response;
@@ -49,8 +56,7 @@ export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit
       redirect: "manual",
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-  } catch (error) {
-    if (error instanceof RateLimitedError) throw error; // A budgeted fetcher refused the call.
+  } catch {
     throw new UpstreamError("transport failed"); // Never surface network details.
   }
   if (!response.ok || !response.body) {
@@ -188,8 +194,9 @@ function steamExtras(data: z.infer<typeof appData>, deck: string | null) {
 }
 
 /** Steam store extras for one app, or null when Steam has no store data for it. */
-export async function fetchSteamStoreExtras(appId: number, fetcher: Fetcher = fetch) {
+export async function fetchSteamStoreExtras(appId: number, fetcher: Fetcher = fetch, gate = open) {
   const store = "https://store.steampowered.com";
+  await gate();
   const body = await fetchJson(
     fetcher,
     `${store}/api/appdetails?appids=${appId}&l=english`,
@@ -205,7 +212,8 @@ export async function fetchSteamStoreExtras(appId: number, fetcher: Fetcher = fe
   if (!app.success) return null;
   const data = appData.safeParse(app.data);
   if (!data.success) throw new UpstreamError("invalid appdetails");
-  // The Deck rating is optional: only a rate limit on the report fails the store fields.
+  // The Deck rating is optional: only the gate or a rate limit on the report fails the store fields.
+  await gate();
   const deck = await fetchJson(
     fetcher,
     `${store}/saleaction/ajaxgetdeckappcompatibilityreport?nAppID=${appId}`,
@@ -232,9 +240,15 @@ export function logFailure(source: string, error: unknown) {
 
 /**
  * Claims, fetches and stores one Steam app row. Returns false when another run owns the refresh.
- * A failure delays the row; a rate limit also rethrows so the caller stops calling Steam.
+ * `gate` runs before every Steam call. A failure delays the row. A rate limit rethrows at once,
+ * before any row write, so the caller can block Steam first; the claim lapses on its own.
  */
-export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: Fetcher = fetch) {
+export async function refreshSteamStoreExtras(
+  sql: Sql,
+  appId: number,
+  fetcher: Fetcher = fetch,
+  gate = open,
+) {
   const [claim] = await sql`
     insert into game_steam_store_details (app_id, refresh_after)
     values (${appId}, now() + make_interval(secs => ${CLAIM_SECONDS}))
@@ -243,7 +257,7 @@ export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: 
     returning refresh_after::text as lease`;
   if (!claim) return false;
   try {
-    const details = await fetchSteamStoreExtras(appId, fetcher);
+    const details = await fetchSteamStoreExtras(appId, fetcher, gate);
     await sql`
       update game_steam_store_details
       set details = ${details === null ? null : JSON.stringify(details)}::text::jsonb, fetched_at = now(),
@@ -251,12 +265,11 @@ export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: 
       where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz`;
   } catch (error) {
     logFailure("steam", error);
-    const limited = error instanceof RateLimitedError ? error : null;
+    if (error instanceof RateLimitedError) throw error;
     await sql`
       update game_steam_store_details
-      set refresh_after = now() + make_interval(secs => ${Math.max(STEAM_RETRY_SECONDS, limited?.retryAfterSeconds ?? 0)})
+      set refresh_after = now() + make_interval(secs => ${STEAM_RETRY_SECONDS})
       where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz`;
-    if (limited) throw limited;
   }
   return true;
 }

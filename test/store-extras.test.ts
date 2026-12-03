@@ -214,7 +214,11 @@ describe("Postgres extras cache", () => {
     }) as typeof fetch;
     return { fetcher, apps };
   }
-  const resetBudget = () => fixture.client`delete from steam_api_budget`;
+  // Each budget test starts with no budget row and only its own catalog apps.
+  const resetBudget = async () => {
+    await fixture.client`delete from steam_api_budget`;
+    await fixture.client`update games set allowlisted = false where igdb_id >= 900000`;
+  };
   const budget = async () =>
     (
       await fixture.client`select calls, coalesce(blocked_until > now() + interval '100 seconds', false)
@@ -250,9 +254,10 @@ describe("Postgres extras cache", () => {
     expect(await refreshDueSteamStoreExtras(sql, limited.fetcher, async () => {})).toBe(1);
     expect(limited.apps).toEqual([600, 601]);
     expect(await budget()).toEqual({ calls: 2 * STORE_APPS_PER_RUN, blocked: true });
-    const [row] = await sql`select refresh_after > now() + interval '59 minutes' as backoff
-      from game_steam_store_details where app_id = 601`;
-    expect(row?.backoff).toBe(true);
+    // The 429 writes nothing to the row; its claim lapses on its own.
+    const [row] = await sql`select details is null and refresh_after < now() + interval '2 minutes'
+      as released from game_steam_store_details where app_id = 601`;
+    expect(row?.released).toBe(true);
     // Blocked: no claim, no call, no budget.
     const steam = steamFor();
     expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, async () => {})).toBe(0);
@@ -279,8 +284,10 @@ describe("Postgres extras cache", () => {
       return Response.json({ [id]: { success: true, data: APP } });
     }) as typeof fetch;
     expect(await refreshDueSteamStoreExtras(sql, fetcher, async () => {})).toBe(0);
-    // No Deck call after the block, and no later app.
-    expect(calls).toHaveLength(1);
-    expect(calls[0]).toContain("appdetails");
+    // No Deck call after the block, no later app, and no hour-long delay for the refused app.
+    expect(calls).toEqual([expect.stringContaining("appdetails?appids=700&")]);
+    const [row] = await sql`select details is null and refresh_after < now() + interval '2 minutes'
+      as released from game_steam_store_details where app_id = 700`;
+    expect(row?.released).toBe(true);
   });
 });
