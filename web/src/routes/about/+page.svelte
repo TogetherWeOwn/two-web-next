@@ -33,6 +33,7 @@ const { appUrl, strap, lead, facts, leafCss } = $derived(data);
   {leafCss}
   accountChrome={accountJoin}
 >
+  {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   <ContentLeaf navCurrent="about" headingId="about-heading" heading="About Together We Own">
     <p class="strap">{strap}</p>
     <p class="lead">{lead}</p>

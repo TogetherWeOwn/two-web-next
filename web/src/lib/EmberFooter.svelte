@@ -1,19 +1,15 @@
 <script lang="ts">
 import { dealsLink } from "#lib/catalog-nav.ts";
-import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 
 const dealsLinked = dealsLink();
 </script>
 
 <footer class="ember-footer">
   <div class="footer-content">
-    <div>
-      <p class="footer-copy">
-        Together We Own · adult gaming community
-        <span>© TWO Gaming LLC</span>
-      </p>
-      <IgdbAttribution />
-    </div>
+    <p class="footer-copy">
+      Together We Own · adult gaming community
+      <span>© TWO Gaming LLC</span>
+    </p>
     <nav aria-label="Footer">
       {#if dealsLinked()}<a href="/deals">Game deals</a>{/if}
       <a href="/about">About</a>

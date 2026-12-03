@@ -13,6 +13,7 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
 <Shell title={data.page > 1 ? `Games · page ${data.page}` : "Games"} canonical={data.canonical}
   theme="schedule" mainClass="events-page"
   description="Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one.">
+  {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   <h1>Games</h1>
   <nav class="sorts" aria-label="Sort games">
     {#each data.sorts as item (item.value)}

@@ -12,6 +12,7 @@ let {
   shareTitle,
   exactTitle,
   theme,
+  footerCredit,
   leafCss,
   activeNav,
   member = false,
@@ -31,6 +32,7 @@ let {
   shareTitle?: string;
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
+  footerCredit?: Snippet;
   /** Inlined leaf CSS for the content shell; see SiteMetadata for why this
     arrives as load data instead of an import. */
   leafCss?: string;
@@ -71,5 +73,5 @@ const shellClass = $derived(
 <div class={shellClass} data-theme={theme}>
   <SiteHeader {activeNav} {member} {loginReturnTo} {accountChrome} {authenticated} {hideAccount} menuFallbackOnly={menuFallbackOnly || !activeNav || theme === "content"} />
   <main class={mainClass} id="main" tabindex="-1">{#if restoredWrite}<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>{/if}{@render children()}</main>
-  <SiteFooter {theme} />
+  <SiteFooter {theme} {footerCredit} />
 </div>

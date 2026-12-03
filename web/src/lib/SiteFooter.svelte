@@ -1,6 +1,6 @@
 <script lang="ts">
+import type { Snippet } from "svelte";
 import { dealsLink } from "#lib/catalog-nav.ts";
-import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 
 // The content theme renders leaf-CSS classes only (Hono parity): the served
 // content leaf carries no layout stylesheet (transformContentLeafChunk strips
@@ -10,8 +10,10 @@ import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 // outside Shell keep today's rendering.
 let {
   theme = null,
+  footerCredit,
 }: {
   theme?: "home" | "event" | "content" | "join" | "profile" | "schedule" | null;
+  footerCredit?: Snippet;
 } = $props();
 
 const dealsLinked = dealsLink();
@@ -30,5 +32,5 @@ const footerClass = $derived(
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>
   </nav>
-  <IgdbAttribution />
+  {@render footerCredit?.()}
 </footer>

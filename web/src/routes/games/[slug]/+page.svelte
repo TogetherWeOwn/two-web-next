@@ -101,6 +101,7 @@ const playtimes = $derived([
 <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
 <Shell title={data.search.title} canonical={data.canonical} theme="schedule" mainClass="events-page"
   description={data.search.description}>
+  {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   {#if data.dealsEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
   {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
 

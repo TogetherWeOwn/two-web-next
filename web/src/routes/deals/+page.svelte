@@ -31,6 +31,7 @@ let { data }: PageProps = $props();
       <p>There are no games in the catalog yet.</p>
     {/if}
     <IgdbAttribution />
+    {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   </Shell>
 {:else}
   <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
@@ -50,6 +51,7 @@ let { data }: PageProps = $props();
     {/if}
     <p><a href="/join?source=seo_deals">Join TWO Discord</a></p>
     <IgdbAttribution />
+    {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   </Shell>
 {/if}
 
