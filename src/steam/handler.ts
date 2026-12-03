@@ -58,12 +58,20 @@ function reply(status: number) {
   return new Response(null, { status, headers });
 }
 
+// Community preference notices return to their own profile section.
+function noticeSection(notice: SteamNotice) {
+  return notice.startsWith("community_snapshots") ? "community-counts" : "steam";
+}
+
 async function profile(secret: string, memberId: string, notice: SteamNotice) {
   const expires = String(Date.now() + NOTICE_TTL_MS);
   const mac = await signNotice(secret, memberId, notice, expires);
   return new Response(null, {
     status: 303,
-    headers: { ...headers, location: `/profile?steam_notice=${notice}.${expires}.${mac}#steam` },
+    headers: {
+      ...headers,
+      location: `/profile?steam_notice=${notice}.${expires}.${mac}#${noticeSection(notice)}`,
+    },
   });
 }
 

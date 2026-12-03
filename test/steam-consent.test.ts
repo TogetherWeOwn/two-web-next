@@ -193,7 +193,9 @@ describe("Steam route and consent guardrails", () => {
     const save = (value: string) =>
       handleSteamRequest("consent", post("consent", new URLSearchParams(value)), env, f.deps);
     expect((await save("preference=community-snapshots&sync=1")).status).toBe(400);
-    expect((await save("preference=community-snapshots&opt_out=1")).status).toBe(303);
+    const optedOut = await save("preference=community-snapshots&opt_out=1");
+    expect(optedOut.status).toBe(303);
+    expect(new URL(optedOut.headers.get("location") ?? "", origin).hash).toBe("#community-counts");
     expect((await save("preference=community-snapshots")).status).toBe(303);
     f.isActive.mockResolvedValueOnce(false);
     expect((await save("preference=community-snapshots&opt_out=1")).status).toBe(401);

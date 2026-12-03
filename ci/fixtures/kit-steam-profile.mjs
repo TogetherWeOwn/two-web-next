@@ -104,6 +104,34 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         await panel.waitFor();
         await capture("unlinked", panel);
 
+        // Members without a Steam link still count through wishlists, so they can opt out.
+        const counts = page.getByRole("region", { name: "Community counts", exact: true });
+        const optOut = counts.getByRole("checkbox", {
+          name: "Exclude my games from Community counts",
+        });
+        const saveCounts = counts.getByRole("button", { name: "Save Community preference" });
+        const savedOptOut = async () =>
+          (
+            await sql`select community_game_snapshots_opt_out as v from profiles
+            where user_id = ${owner}`
+          )[0]?.v ?? false;
+        assert.equal(await optOut.isChecked(), false);
+        await optOut.check();
+        await saveCounts.click();
+        assert.equal(new URL(page.url()).hash, "#community-counts");
+        assert.equal(await optOut.isChecked(), true);
+        assert.equal(await savedOptOut(), true);
+        assert.match(await counts.getByRole("status").textContent(), /wishlists and Steam games/);
+        assert.equal(await notice.count(), 0);
+        await capture("community-opted-out", counts);
+        await optOut.uncheck();
+        await saveCounts.click();
+        assert.equal(await optOut.isChecked(), false);
+        assert.equal(await savedOptOut(), false);
+        assert.match(await counts.getByRole("status").textContent(), /can be included/);
+        await capture("community-included", counts);
+        await page.goto(steam + "/profile");
+
         const returnTo = async () => {
           const link = await panel
             .getByRole("link", { name: "Link Steam account" })

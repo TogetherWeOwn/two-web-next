@@ -6,7 +6,7 @@ import type { PageServerLoad } from "./$types";
 import { kitProfileDeps, resolveKitProfile } from "../../../../src/profiles/kit";
 import { dbFor } from "../../../../src/admin/db";
 import { readSteamNotice } from "../../../../src/steam/handler";
-import { steamLinkingOrigin } from "../../../../src/steam/routes";
+import { steamLinkingOrigin, steamNotices } from "../../../../src/steam/routes";
 import { steamStore } from "../../../../src/steam/store";
 import { ownerGamesFor } from "../../../../src/games/owner-games";
 
@@ -53,6 +53,10 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
   if (outcome.isOwner && steamLinkingOrigin(env) === url.origin) {
     const db = await dbFor({ env });
     if (!db) error(503, "Member data is temporarily unavailable.");
+    const notice = await readSteamNotice(url, env.SESSION_SECRET, outcome.member.id);
+    const community =
+      notice === steamNotices.community_snapshots_on ||
+      notice === steamNotices.community_snapshots_off;
     const store = steamStore(db);
     const link = await store.profile(outcome.member.id);
     steam = {
@@ -60,7 +64,8 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
       communityOptOut:
         link?.communitySnapshotsOptOut ?? (await store.communitySnapshotsOptOut(outcome.member.id)),
       canSync: Boolean(env.STEAM_WEB_API_KEY),
-      notice: await readSteamNotice(url, env.SESSION_SECRET, outcome.member.id),
+      notice: community ? null : notice,
+      communityNotice: community ? notice : null,
     };
   }
   const games = outcome.isOwner ? await ownerGamesFor(env, outcome.member.id, url) : undefined;

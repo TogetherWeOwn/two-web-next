@@ -4,6 +4,7 @@ let {
   communityOptOut,
   canSync,
   notice,
+  communityNotice = null,
 }: {
   link: {
     syncOptIn: boolean;
@@ -12,6 +13,7 @@ let {
   communityOptOut: boolean;
   canSync: boolean;
   notice: string | null;
+  communityNotice?: string | null;
 } = $props();
 </script>
 
@@ -56,6 +58,9 @@ let {
 
 <section id="community-counts" class="profile-panel" aria-labelledby="community-counts-heading">
   <h2 id="community-counts-heading">Community counts</h2>
+  {#if communityNotice}
+    <p role="status" class="notice steam-notice">{communityNotice}</p>
+  {/if}
   <form method="post" action="/auth/steam/consent" aria-labelledby="steam-community-label">
     <input type="hidden" name="preference" value="community-snapshots" />
     <label class="profile-field profile-switch steam-switch">
