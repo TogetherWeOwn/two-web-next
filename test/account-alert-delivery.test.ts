@@ -40,9 +40,10 @@ describe("price alert matching", () => {
       "4": priced(1499, "USD", "2026-12-03T13:00:00Z"),
       "5": { region: "us", status: "no_price", price: null },
       "7": priced(2 ** 40),
+      "8": { ...priced(1499), price: { ...priced(1499).price!, exponent: 0 } } as GdaPrice,
     });
     expect(await usSteamCents(gda, "1", NOW)).toBe(1499);
-    for (const app of ["2", "3", "4", "5", "6", "7"])
+    for (const app of ["2", "3", "4", "5", "6", "7", "8"])
       expect(await usSteamCents(gda, app, NOW)).toBeNull();
     expect(gda.steamPrices).toHaveBeenCalledWith("1", "us");
   });
@@ -60,5 +61,6 @@ describe("price alert matching", () => {
     expect(many?.shown.length).toBeGreaterThan(0);
     expect(many?.shown.length).toBeLessThan(20);
     expect(alertMessage([], APP)).toBeNull();
+    expect(alertMessage([long], `https://${"x".repeat(1800)}.example.com`)).toBeNull();
   });
 });

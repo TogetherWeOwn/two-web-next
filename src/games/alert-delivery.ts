@@ -61,9 +61,9 @@ export function alertDeliveryStore(db: Db) {
 
     /**
      * Lock the member's matched alerts (a concurrent run skips them), send, and
-     * clear the locked alerts `send` reports used. A refused send clears none.
-     * If the clear or commit fails after a send, the next run may send again:
-     * delivery is at least once for a database failure, never for a Discord one.
+     * turn off Discord on the locked alerts `send` names. A refused send changes
+     * none. If the transaction rolls back after a send, the alerts stay active
+     * and the next run may send again.
      */
     async deliver(
       memberId: string,
@@ -77,15 +77,19 @@ export function alertDeliveryStore(db: Db) {
             q.cents AS "priceCents" ${matching(quotes, sql`l.member_id = ${memberId}`)}
           ORDER BY l.igdb_id FOR UPDATE OF l SKIP LOCKED`);
         if (fired.length === 0) return 0;
-        const sent = new Set((await send([...fired]))?.map((f) => f.igdbId));
-        const used = fired.filter((f) => sent.has(f.igdbId));
+        // Snapshot the locked IDs: `send` gets copies and cannot widen the clear.
+        const locked = fired.map((f) => f.igdbId);
+        const sent = new Set((await send(fired.map((f) => ({ ...f }))))?.map((f) => f.igdbId));
+        const used = locked.filter((id) => sent.has(id));
         if (used.length === 0) return null;
+        // Only the Discord channel is used up; an alert that also wants email keeps it.
         await tx.execute(sql`
-          UPDATE ${lists} SET alert_below_cents = NULL, alert_email = false,
-            alert_discord = false, alert_set_at = NULL
+          UPDATE ${lists} SET alert_discord = false,
+            alert_below_cents = CASE WHEN alert_email THEN alert_below_cents END,
+            alert_set_at = CASE WHEN alert_email THEN alert_set_at END
           WHERE member_id = ${memberId}
             AND igdb_id IN (${sql.join(
-              used.map((f) => sql`${f.igdbId}`),
+              used.map((id) => sql`${id}`),
               sql`, `,
             )})`);
         return used.length;

@@ -517,26 +517,33 @@ describe.skipIf(!process.env.DATABASE_URL)(
       it("delivers each current member's matched Discord alerts once, under a row lock", async () => {
         const lists = accountGameLists(fixture.db);
         const delivery = alertDeliveryStore(fixture.db);
-        const discord = { belowCents: 1000, email: true, discord: true };
-        for (const id of [MEMBER.userId, SUBJECT.userId, OUTSIDER.userId])
-          await lists.set(id, 1, "wishlist");
-        await lists.setAlert(MEMBER.userId, "alpha", discord);
-        await lists.setAlert(SUBJECT.userId, "alpha", { ...discord, discord: false });
+        const me = MEMBER.userId;
+        const discord = { belowCents: 1000, email: false, discord: true };
+        for (const id of [me, SUBJECT.userId, OUTSIDER.userId]) await lists.set(id, 1, "wishlist");
+        await lists.setAlert(me, "alpha", discord);
+        await lists.setAlert(SUBJECT.userId, "alpha", { ...discord, email: true, discord: false });
         await lists.setAlert(OUTSIDER.userId, "alpha", discord);
         // Only alpha has a Steam app, an active Discord alert and a current member.
-        expect(await delivery.dueGames(40)).toEqual([
-          { igdbId: 1, slug: "alpha", name: "ALPHA", steamAppId: "440" },
-        ]);
-        const quote = (cents: number, steamAppId = "440") => [{ igdbId: 1, steamAppId, cents }];
-        expect(await delivery.dueMembers(quote(1001), 50)).toEqual([]);
-        expect(await delivery.dueMembers(quote(1000, "570"), 50)).toEqual([]);
-        expect(await delivery.dueMembers(quote(1000), 50)).toEqual([MEMBER.userId]);
-        // A refused send rolls back, so the alert stays active.
-        expect(await delivery.deliver(MEMBER.userId, quote(1000), async () => null)).toBeNull();
-        expect((await lists.read(MEMBER.userId)).alerts).toEqual({ alpha: discord });
-        // A run that finds the row locked by another run skips it.
+        const alpha = { igdbId: 1, slug: "alpha", name: "ALPHA", steamAppId: "440" };
+        expect(await delivery.dueGames(40)).toEqual([alpha]);
+        const quote = (cents: number, igdbId = 1, steamAppId = "440") => ({
+          igdbId,
+          steamAppId,
+          cents,
+        });
+        expect(await delivery.dueMembers([quote(1001)], 50)).toEqual([]);
+        expect(await delivery.dueMembers([quote(1000, 1, "570")], 50)).toEqual([]);
+        expect(await delivery.dueMembers([quote(1000)], 50)).toEqual([me]);
+        expect(await delivery.dueMembers([], 50)).toEqual([]);
+        // A refused send, or a failure after the send that rolls back, changes nothing.
+        expect(await delivery.deliver(me, [quote(1000)], async () => null)).toBeNull();
+        const lost = delivery.deliver(me, [quote(1000)], async () =>
+          Promise.reject(new Error("lost")),
+        );
+        await expect(lost).rejects.toThrow("lost");
+        expect((await lists.read(me)).alerts).toEqual({ alpha: discord });
         const url = testDatabaseUrl(process.env.DATABASE_URL!);
-        const holder = postgres(url.href, {
+        const other = postgres(url.href, {
           max: 1,
           port: 5432,
           password: () => url.password,
@@ -544,58 +551,58 @@ describe.skipIf(!process.env.DATABASE_URL)(
           connect_timeout: 5,
           connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
         });
-        try {
-          await holder.begin(async (tx) => {
-            await tx`select 1 from member_game_lists where member_id = ${MEMBER.userId} for update`;
-            expect(await delivery.deliver(MEMBER.userId, quote(1000), async (f) => f)).toBe(0);
-          });
-        } finally {
-          await holder.end();
-        }
-        // Only the locked alerts the send names are cleared; the lock holds during the send.
         await fixture.db
           .insert(games)
           .values([published(900_001, "gamma", 570), published(900_002, "delta", 730)]);
-        for (const [id, slug] of [
-          [900_001, "gamma"],
-          [900_002, "delta"],
-        ] as const) {
-          await lists.set(MEMBER.userId, id, "wishlist");
-          await lists.setAlert(MEMBER.userId, slug, discord);
-        }
-        const quotes = [...quote(999), { igdbId: 900_001, steamAppId: "570", cents: 999 }];
-        const held = postgres(url.href, {
-          max: 1,
-          port: 5432,
-          password: () => url.password,
-          onnotice: () => {},
-          connection: { search_path: fixture.schemaName },
-        });
+        await lists.set(me, 900_001, "wishlist");
+        await lists.setAlert(me, "gamma", { ...discord, email: true });
+        await lists.set(me, 900_002, "wishlist");
+        await lists.setAlert(me, "delta", discord);
+        const quotes = [quote(999), quote(999, 900_001, "570")];
         let lockedDuringSend: readonly unknown[] = [];
         try {
-          const cleared = await delivery.deliver(MEMBER.userId, quotes, async (fired) => {
-            expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
-            lockedDuringSend =
-              await held`select 1 from member_game_lists where member_id = ${MEMBER.userId} and igdb_id in (1, 900001) for update skip locked`;
-            return [fired[1]!, { ...fired[1]!, igdbId: 900_002 }];
+          // A run that finds the rows locked by another run skips them.
+          await other.begin(async (tx) => {
+            await tx`select 1 from member_game_lists where member_id = ${me} for update`;
+            expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(0);
           });
-          expect(cleared).toBe(1);
+          // The lock holds during the send, and only locked alerts the send names
+          // are used, even if the send edits what it was given.
+          const used = await delivery.deliver(me, quotes, async (fired) => {
+            expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
+            lockedDuringSend = [
+              ...(await other`select 1 from member_game_lists where member_id = ${me} for update skip locked`),
+            ];
+            const gamma = { ...fired[1]! };
+            fired[1]!.igdbId = 900_002;
+            return [fired[1]!, gamma];
+          });
+          expect(used).toBe(1);
         } finally {
-          await held.end();
+          await other.end();
         }
-        expect(lockedDuringSend).toEqual([]);
-        expect(Object.keys((await lists.read(MEMBER.userId)).alerts).sort()).toEqual([
-          "alpha",
-          "delta",
-        ]);
-        // A changed Steam app or a list move between discovery and delivery matches nothing.
+        expect(lockedDuringSend).toEqual([{ "?column?": 1 }]);
+        // Gamma keeps its email channel; alpha and delta are untouched.
+        expect((await lists.read(me)).alerts).toEqual({
+          alpha: discord,
+          delta: discord,
+          gamma: { ...discord, email: true, discord: false },
+        });
+        // A Steam app change, delisting or an older Worker's list move after
+        // discovery matches nothing.
         await fixture.db.update(games).set({ steamAppId: 731 }).where(eq(games.igdbId, 900_002));
-        const delta = [{ igdbId: 900_002, steamAppId: "730", cents: 1 }];
-        expect(await delivery.deliver(MEMBER.userId, delta, async (f) => f)).toBe(0);
-        await lists.set(MEMBER.userId, 1, "ignored");
-        await lists.set(MEMBER.userId, 1, "wishlist");
-        expect(await delivery.deliver(MEMBER.userId, quote(1), async (f) => f)).toBe(0);
-        expect(await delivery.dueMembers([], 50)).toEqual([]);
+        expect(await delivery.deliver(me, [quote(1, 900_002, "730")], async (f) => f)).toBe(0);
+        const due = (await delivery.dueGames(40)).sort((a, b) => a.igdbId - b.igdbId);
+        expect(due).toEqual([
+          alpha,
+          { igdbId: 900_002, slug: "delta", name: "DELTA", steamAppId: "731" },
+        ]);
+        await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 900_002));
+        expect(await delivery.deliver(me, [quote(1, 900_002, "731")], async (f) => f)).toBe(0);
+        const mine = and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 1));
+        for (const list of ["ignored", "wishlist"] as const)
+          await fixture.db.update(memberGameLists).set({ list, addedAt: sql`now()` }).where(mine);
+        expect(await delivery.deliver(me, [quote(1)], async (f) => f)).toBe(0);
         expect(await delivery.dueGames(40)).toEqual([]);
       });
 
