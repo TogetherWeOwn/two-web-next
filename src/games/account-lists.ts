@@ -86,7 +86,7 @@ export function accountGameLists(db: Db) {
       }
       if (!isGameListKind(list)) return false;
       // Serialize writes per account so concurrent adds cannot pass the cap.
-      // The lock conflicts only with itself and erasure, not with FK checks.
+      // It waits on other users-row writes (roster refresh, Steam link), not FK checks.
       return db.transaction(async (tx) => {
         const [owner] = await tx
           .select({ id: users.id })
