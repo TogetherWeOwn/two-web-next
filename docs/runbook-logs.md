@@ -964,7 +964,7 @@ message (which may carry SQL or connection secrets); see
 investigating an incident.
 
 Warning lines follow the same boundary. `roster upsert failed` and
-`prior session sweep failed` (`src/index.tsx`) and `guild auto-join failed`
+`prior session sweep failed` (`src/http/login-session.ts`) and `guild auto-join failed`
 (`src/auth/routes.ts`) carry `request_id` and, where there is one, the exception
 class; they never carry a member's Discord ID. `discord sign-in failed`
 (`src/auth/routes.ts`) carries the exception class, kind/status and the

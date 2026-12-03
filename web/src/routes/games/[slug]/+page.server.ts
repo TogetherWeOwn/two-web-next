@@ -16,6 +16,7 @@ import { steamLinkingOrigin } from "../../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
 
 export const csr = false;
+const list = new Intl.ListFormat("en");
 
 export const load: PageServerLoad = async ({ params, url, locals, request, setHeaders }) => {
   const slug = gameSlugFromPath(url.pathname);
@@ -47,7 +48,14 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   if (gda && request.method === "GET") {
     waitUntil(shadowParity(gda, game.deals, { ...game, igdbId, slug }).catch(() => {}));
   }
-  const { deals } = game;
+  const { deals, genres, details, name, platforms } = game;
+  const about = [
+    genres.length && `IGDB lists ${name} under ${list.format(genres)}.`,
+    details?.developers.length && `${name} was developed by ${list.format(details.developers)}.`,
+    platforms.length && `Listed platforms include ${list.format(platforms)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
   const prices =
     env.GAME_PRICES_ENABLED === "true"
       ? gamePriceBlock(await loadGamePriceInputs(slug), Date.now())
@@ -61,6 +69,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     community,
     slug,
     dealsEnabled,
+    about,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     prices,
