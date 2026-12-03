@@ -32,6 +32,7 @@ import {
   kitCoreOpsFamily,
 } from "../../src/route-ownership";
 import { dispatchEventDetailRequest } from "../../src/events/kit-detail";
+import { gameReviewsEnabled, KIT_GAME_REVIEW_ROUTES } from "../../src/games/review-handler";
 import { dealsHubLinked } from "../../src/games/routes";
 import {
   EVENT_CALENDAR_ROUTE,
@@ -123,6 +124,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         flag: steamLinkingOrigin(env) ? "true" : undefined,
         routes: KIT_STEAM_ROUTES,
       },
+      { flag: gameReviewsEnabled(env) ? "true" : undefined, routes: KIT_GAME_REVIEW_ROUTES },
       {
         flag: env.KIT_ROUTE_FEEDS,
         routes: [...KIT_STATIC_FEED_ROUTES, KIT_EVENT_CALENDAR_ROUTE, KIT_EVENT_COLLECTION_ROUTE],

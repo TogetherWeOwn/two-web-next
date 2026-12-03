@@ -414,7 +414,8 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
       assert.equal(invalid.status, 422);
       assert.equal(invalid.headers.get("x-two-renderer"), "kit");
       assert.equal(invalid.headers.get("vary"), null);
-      assert.match(invalid.headers.get("content-type"), /^text\/html/);
+      assert.equal(invalid.headers.get("content-type"), "text/html; charset=UTF-8");
+      assert.equal(invalid.headers.get("cache-control"), "private, no-store");
       const document = parseRenderedPage(await invalid.text());
       const editor = [...renderedElements(document, { tag: "form" })].find(
         (candidate) => renderedAttribute(candidate, "data-testid") === "profile-form",

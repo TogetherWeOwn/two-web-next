@@ -5,6 +5,12 @@ import {
   type GamesIndexSort,
   listGamesIndex,
 } from "../../../../src/games/browse";
+import {
+  GAMES_FILTER_SORTS,
+  GAMES_PRESETS,
+  type GamesQuery,
+  parseGamesQuery,
+} from "../../../../src/games/browse-filters";
 import { catalogDb } from "../../../../src/games/catalog";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
@@ -19,25 +25,36 @@ function single(url: URL, name: string): string | undefined | null {
   return repeat === undefined ? value : null;
 }
 
-function gamesIndexHref(sort: GamesIndexSort, page = 1) {
-  const params = new URLSearchParams();
-  if (sort !== "popular") params.set("sort", sort);
+const defaultSort = (query?: GamesQuery) =>
+  query?.preset ? GAMES_PRESETS[query.preset].sort : "popular";
+
+function gamesIndexHref(sort: GamesIndexSort, page = 1, query?: GamesQuery) {
+  const params = new URLSearchParams(query?.params);
+  if (sort !== defaultSort(query)) params.set("sort", sort);
   if (page > 1) params.set("page", String(page));
-  const query = params.toString();
-  return query ? `/games?${query}` : "/games";
+  const search = params.toString();
+  return search ? `/games?${search}` : "/games";
 }
 
 export const load: PageServerLoad = async ({ url, setHeaders }) => {
   if (env.IGDB_GAMES_ENABLED !== "true" || env.GAMES_INDEX_ENABLED !== "true") {
     error(404, "Games not found");
   }
+  const deals = env.DEALS_HUB_ENABLED === "true";
+  // Filters stay unparsed until the browse filters launch.
+  const query =
+    env.GAMES_FILTERS_ENABLED === "true" ? parseGamesQuery(url.searchParams, deals) : undefined;
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
-  const sort = (sortParam ?? "popular") as GamesIndexSort;
+  const sort = (sortParam ?? defaultSort(query ?? undefined)) as GamesIndexSort;
+  const sorts: readonly GamesIndexSort[] = query
+    ? [...GAMES_INDEX_SORTS, ...GAMES_FILTER_SORTS.filter((value) => deals || value !== "price")]
+    : GAMES_INDEX_SORTS;
   if (
+    query === null ||
     sortParam === null ||
     pageParam === null ||
-    !GAMES_INDEX_SORTS.includes(sort) ||
+    !sorts.includes(sort) ||
     (pageParam !== undefined && !/^[1-9][0-9]{0,2}$/.test(pageParam))
   ) {
     error(404, "Games page not found");
@@ -45,23 +62,30 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   const page = Number(pageParam ?? "1");
   // Publish Community counts only where members can manage their opt-out.
   const community = steamLinkingOrigin(env) === url.origin;
-  const { games, hasNext } = await listGamesIndex(await catalogDb(env), { sort, page, community });
+  const { games, hasNext } = await listGamesIndex(await catalogDb(env), {
+    sort,
+    page,
+    community,
+    filters: query?.filters,
+    deals,
+  });
   if (!games.length && page > 1) error(404, "Games page not found");
   if (community) setHeaders({ "cache-control": "no-store" });
-  if (!games.length || sort !== "popular" || page > 1)
-    setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  const href = gamesIndexHref(sort, page, query);
+  if (!games.length || href !== "/games") setHeaders({ "X-Robots-Tag": "noindex, follow" });
   return {
     games,
     sort,
     page,
+    preset: query?.preset ?? null,
     sorts: GAMES_INDEX_SORTS.map((value) => ({
       value,
       label: SORT_LABELS[value],
-      href: gamesIndexHref(value),
+      href: gamesIndexHref(value, 1, query),
       current: value === sort,
     })),
-    prevHref: page > 1 ? gamesIndexHref(sort, page - 1) : null,
-    nextHref: hasNext ? gamesIndexHref(sort, page + 1) : null,
-    canonical: canonicalUrl(env.APP_URL, gamesIndexHref(sort, page)),
+    prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
+    nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
+    canonical: canonicalUrl(env.APP_URL, href),
   };
 };

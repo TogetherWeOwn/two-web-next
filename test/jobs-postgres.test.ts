@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { sql as query } from "drizzle-orm";
 import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
+import type { GamesFilters } from "../src/games/browse-filters";
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
 import { refreshGameStats } from "../src/games/game-stats-job";
@@ -675,6 +676,67 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       "browse-f",
     ]);
     expect(hidden.every(({ community }) => community === null)).toBe(true);
+  });
+
+  it("filters published games by live USD price, release, labels, ratings, critics and length", async () => {
+    const details = (
+      pegi: string,
+      esrb: string,
+      critic: number | null,
+      main: number | null,
+      themes: string[],
+    ) =>
+      JSON.stringify({
+        ageRatings: [
+          { organization: "PEGI", rating: pegi },
+          { organization: "ESRB", rating: esrb },
+        ],
+        critics: critic === null ? null : { score: critic },
+        timeToBeat: main === null ? null : { main: main * 3600 },
+        themes,
+      });
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, release_date, platforms, genres, details)
+      values (9000081, 'filter-a', true, 'Filter A', now(), now() + interval '1 day', current_date - 10, '{PC}', '{RPG}', ${details("Three", "E", 90, 8, ["Fantasy"])}::text::jsonb),
+        (9000082, 'filter-b', true, 'Filter B', now(), now() + interval '1 day', current_date + 30, '{PS5}', '{Indie}', ${details("PEGI 18", "X", 70, 40, [])}::text::jsonb),
+        (9000083, 'filter-c', true, 'Filter C', now(), now() + interval '1 day', '2019-05-01', '{PC,PS5}', '{RPG,Indie}', ${details("12", "T", null, null, ["Horror"])}::text::jsonb),
+        (9000084, 'filter-d', true, 'Filter D', now(), now() + interval '1 day', current_date + 60, '{}', '{}', null)`;
+    await sql`update store_affiliate_configs set enabled = false where store_key = '2game'`;
+    await sql`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, historical_low_cents, is_historical_low)
+      values (9000081, 'steam', 'f-a', 'USD', 399, 'https://store.steampowered.com/app/1', now(), now() + interval '1 day', 299, false),
+        (9000081, 'steam', 'f-a2', 'USD', 1200, 'https://store.steampowered.com/app/1', now(), now() + interval '1 day', 1200, true),
+        (9000083, 'steam', 'f-c', 'GBP', 99, 'https://store.steampowered.com/app/3', now(), now() + interval '1 day', null, false),
+        (9000082, 'steam', 'f-b', 'USD', 0, 'https://store.steampowered.com/app/2', now(), now() + interval '1 day', null, false),
+        (9000083, 'steam', 'f-c', 'USD', 199, 'https://store.steampowered.com/app/3', now() - interval '2 days', now() - interval '1 day', null, false),
+        (9000083, '2game', 'f-c', 'USD', 100, 'https://2game.com/c', now(), now() + interval '1 day', null, false),
+        (9000084, 'steam', 'f-d', 'USD', 1999, 'https://store.steampowered.com/app/4', now(), now() + interval '1 day', null, false)`;
+    try {
+      const slugs = async (filters: GamesFilters, sort: GamesIndexSort = "name", deals = true) =>
+        (
+          await listGamesIndex(fixture!.db, { sort, page: 1, community: false, filters, deals })
+        ).games
+          .map(({ slug }) => slug)
+          .filter((slug) => slug.startsWith("filter-"));
+      // C has only a disabled-store USD offer and a GBP offer; A's $3.99 offer is above its low.
+      expect(await slugs({ priceMaxCents: 499 }, "price")).toEqual(["filter-b", "filter-a"]);
+      expect(await slugs({ priceMaxCents: 499 }, "price", false)).toEqual([]);
+      expect(await slugs({ priceMinCents: 100, historicalLow: true })).toEqual(["filter-a"]);
+      expect(await slugs({ priceMaxCents: 499, historicalLow: true })).toEqual([]);
+      expect(await slugs({ when: "new" })).toEqual(["filter-a"]);
+      expect(await slugs({ preorder: true }, "soonest")).toEqual(["filter-d"]);
+      const all = ["filter-a", "filter-b", "filter-c", "filter-d"];
+      expect(await slugs({}, "soonest")).toEqual(["filter-b", "filter-d", "filter-a", "filter-c"]);
+      expect(await slugs({ releasedFrom: 2019, releasedTo: 2019 })).toEqual(["filter-c"]);
+      expect(await slugs({ platform: ["PS5"], genre: ["RPG", "Indie"] })).toEqual(all.slice(1, 3));
+      expect(await slugs({ tag: ["Horror", "Sci-fi"] })).toEqual(["filter-c"]);
+      expect(await slugs({ age: 12 })).toEqual(["filter-a"]);
+      expect(await slugs({ age: 3 })).toEqual(["filter-a"]);
+      expect(await slugs({ critic: 85 }, "critic")).toEqual(["filter-a"]);
+      expect(await slugs({}, "critic")).toEqual(all);
+      expect(await slugs({ ttbHours: 10 })).toEqual(["filter-a"]);
+    } finally {
+      await sql`delete from game_deals where igdb_id between 9000081 and 9000084`;
+      await sql`delete from games where igdb_id between 9000081 and 9000084`;
+    }
   });
 
   it("links published games that share the most genres, never itself or unpublished games", async () => {

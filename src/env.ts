@@ -18,6 +18,7 @@ export type Env = AgentEventsEnv & {
   DISCORD_GUILD_ID: string;
   LEADERBOARD_SYNC_ENABLED?: string;
   IGDB_GAMES_ENABLED?: string;
+  GAME_REVIEWS_ENABLED?: string;
   DEALS_HUB_ENABLED?: string;
   GAMES_INDEX_ENABLED?: string;
   GAME_PRICES_ENABLED?: string;
@@ -27,6 +28,7 @@ export type Env = AgentEventsEnv & {
   GDA_ENABLED?: string;
   GDA_API_URL?: string;
   GDA_API_KEY?: string;
+  GAMES_FILTERS_ENABLED?: string;
   TWITCH_CLIENT_ID?: string;
   TWITCH_CLIENT_SECRET?: string;
   STEAM_LINKING_ENABLED?: string;
