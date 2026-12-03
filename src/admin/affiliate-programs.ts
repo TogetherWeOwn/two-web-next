@@ -3,7 +3,9 @@ import type { Context, Next } from "hono";
 import { requestBodyLimit } from "../body-limit";
 import type { Db } from "../db";
 import { affiliateLinkMethods, storeAffiliateConfigs as stores } from "../db/catalog-schema";
-import { HUMBLE_STORE_KEY, networkLink } from "../games/affiliate";
+import { affiliateProductUrl, HUMBLE_STORE_KEY, networkLink } from "../games/affiliate";
+import { merchantHttpsUrl } from "../games/deal-links";
+import { DEAL_STORES } from "../games/deal-prices";
 import {
   utmParameters,
   validAffiliateTag,
@@ -38,10 +40,12 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const STORE_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 // A host must already be in the canonical form the resolver's URL parser yields.
+// DNS names only (no IP literals), already in the URL parser's canonical form.
+const DNS_NAME =
+  /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
 const validHost = (host: unknown) =>
   typeof host === "string" &&
-  /^[a-z0-9.-]{1,253}$/.test(host) &&
-  /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(host) &&
+  DNS_NAME.test(host) &&
   URL.parse(`https://${host}/`)?.hostname === host;
 // Every stored template must render onto a code-listed network host, with one
 // destination, at most one sub ID, and room for the longest tag.
@@ -55,9 +59,11 @@ type LinkFields =
   | "storeKey"
   | "enabled"
   | "affiliateTag"
+  | "utmTemplate"
   | "linkMethod"
   | "paramName"
-  | "linkTemplate";
+  | "linkTemplate"
+  | "productHosts";
 const validHosts = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.length <= 16 &&
@@ -68,14 +74,26 @@ const validHosts = (value: unknown): value is string[] =>
 // outside Humble's feed links), or a template that renders onto an affiliate
 // network host listed in code.
 function validLink(row: Pick<Program, LinkFields>) {
-  const { storeKey, enabled, affiliateTag, linkMethod, paramName, linkTemplate } = row;
-  if (linkMethod === "param")
-    return (
-      validParamName(paramName) &&
-      (!enabled || storeKey === HUMBLE_STORE_KEY || validAffiliateTag(affiliateTag))
-    );
-  if (linkMethod === "network_template") return validTemplate(linkTemplate);
-  return linkMethod === "none";
+  const { storeKey, enabled, affiliateTag, linkMethod, productHosts } = row;
+  if (linkMethod === "network_template" && !validTemplate(row.linkTemplate)) return false;
+  if (enabled) {
+    // An enabled feed store must still accept its own merchant pages.
+    const feed = DEAL_STORES.find((key) => key === storeKey);
+    if (feed && !productHosts.some((host) => merchantHttpsUrl(feed, `https://${host}/`)))
+      return false;
+    if (!feed && !productHosts.length) return false;
+  }
+  // Build a long sample link with the row's own tag and UTM values. A staged
+  // row, or Humble with its feed links, may have no tag yet.
+  const staged = !enabled || storeKey === HUMBLE_STORE_KEY;
+  const tag = affiliateTag ?? (staged ? "t".repeat(100) : null);
+  const sample = { ...row, storeKey: "sample", network: "direct" as const, enabled: true };
+  const product = `https://store.example/p/${"g".repeat(500)}`;
+  return !!affiliateProductUrl(product, {
+    ...sample,
+    affiliateTag: linkMethod === "none" ? affiliateTag : tag,
+    productHosts: ["store.example"],
+  });
 }
 
 function parsePatch(input: unknown): Patch | null {
@@ -116,14 +134,16 @@ function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
     if (!before) {
       // A PATCH with a name adds a missing store, disabled until a later PATCH.
       if (!patch.name) return null;
-      const blank = {
+      const blank: Pick<Program, LinkFields> = {
         storeKey: store,
         enabled: false,
         affiliateTag: null,
+        utmTemplate: null,
         linkMethod: "none",
         paramName: null,
         linkTemplate: null,
-      } as const;
+        productHosts: [],
+      };
       if (patch.enabled || !validLink({ ...blank, ...patch })) return "invalid";
       [before] = await tx
         .insert(stores)

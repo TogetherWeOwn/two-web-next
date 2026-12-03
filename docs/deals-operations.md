@@ -79,7 +79,14 @@ Pick a `link_method`:
   (`/deeplink`), Partnerize (`prf.hn`), Admitad (`ad.admitad.com`) or
   TradeDoubler (`/click`) click host. Adding a network host is a code change.
   Every supplied template is checked, even while another method is active, and
-  may use `{sub_id}` at most once.
+  may use `{sub_id}` at most once. The destination must be the network's
+  only destination field: Impact `u`, CJ `url`, Awin `ued`, Rakuten `murl`,
+  Partnerize `/destination:`, Admitad `ulp` or TradeDoubler `url`.
+
+`product_hosts` takes lowercase DNS names, not IP addresses. An enabled store
+needs at least one, and an enabled feed store needs one of its merchant hosts.
+The PATCH builds a long sample link with the row's tag and UTM values and
+refuses a configuration that would not fit.
 
 Offers from a store with any method other than `none` (and all Humble offers)
 are marked sponsored: they carry `rel="sponsored"`, route through the counted

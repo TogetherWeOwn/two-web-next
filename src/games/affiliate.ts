@@ -21,16 +21,26 @@ export type AffiliateConfig = Pick<
 > & { productHosts: readonly string[] };
 export const HUMBLE_STORE_KEY = "humble-bundle";
 
-// Affiliate network click hosts stay in code: a network_template link must
-// land on one of these, so config can never send members to another host.
-const NETWORK_HOSTS: [host: RegExp, path?: RegExp][] = [
-  [/^[a-z0-9-]+\.(?:sjv\.io|pxf\.io|7eer\.net)$/], // Impact
-  [/^(?:www\.)?(?:anrdoezrs\.net|jdoqocy\.com|tkqlhce\.com|dpbolvw\.net)$/], // CJ
-  [/^(?:www\.)?awin1\.com$/, /^\/cread\.php$/], // Awin
-  [/^click\.linksynergy\.com$/, /^\/deeplink$/], // Rakuten
-  [/^prf\.hn$/], // Partnerize
-  [/^ad\.admitad\.com$/], // Admitad
-  [/^clk\.tradedoubler\.com$/, /^\/click$/], // TradeDoubler
+// Affiliate network click hosts and their destination field stay in code: a
+// network_template link must land on one of these hosts and carry the verified
+// product URL as the network's only destination.
+type Destination = (url: URL, destination: string) => boolean;
+const query =
+  (key: string): Destination =>
+  (url, destination) =>
+    url.searchParams.getAll(key).join("\n") === destination;
+const partnerize: Destination = (url, destination) => {
+  const parts = url.pathname.split("/destination:");
+  return parts.length === 2 && decodeURIComponent(parts[1] ?? "") === destination;
+};
+const NETWORK_HOSTS: [host: RegExp, path: RegExp | null, destination: Destination][] = [
+  [/^[a-z0-9-]+\.(?:sjv\.io|pxf\.io|7eer\.net)$/, null, query("u")], // Impact
+  [/^(?:www\.)?(?:anrdoezrs\.net|jdoqocy\.com|tkqlhce\.com|dpbolvw\.net)$/, null, query("url")], // CJ
+  [/^(?:www\.)?awin1\.com$/, /^\/cread\.php$/, query("ued")], // Awin
+  [/^click\.linksynergy\.com$/, /^\/deeplink$/, query("murl")], // Rakuten
+  [/^prf\.hn$/, null, partnerize], // Partnerize
+  [/^ad\.admitad\.com$/, null, query("ulp")], // Admitad
+  [/^clk\.tradedoubler\.com$/, /^\/click$/, query("url")], // TradeDoubler
 ];
 const TEMPLATE_HOST = /^https:\/\/([a-z0-9.-]+)\//;
 const PLACEHOLDER = /\{(url|url_encoded|sub_id)\}/g;
@@ -49,7 +59,8 @@ export function networkLink(template: string, destination: string, subId: string
   };
   const url = httpsUrl(template.replace(PLACEHOLDER, (_, key: string) => values[key] ?? ""));
   const allowed = NETWORK_HOSTS.some(
-    ([hosts, path]) => hosts.test(host) && (!path || (url && path.test(url.pathname))),
+    ([hosts, path, target]) =>
+      hosts.test(host) && !!url && (!path || path.test(url.pathname)) && target(url, destination),
   );
   return url?.hostname === host && allowed && url.href.length <= 2048 ? url.href : null;
 }

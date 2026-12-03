@@ -72,6 +72,9 @@ describe("store affiliate links", () => {
       "https://two.sjv.io:8443/c/1?u={url_encoded}",
       "https://{url}/c/1",
       "http://two.sjv.io/c/1?u={url_encoded}",
+      "https://two.sjv.io/c/1?x={url_encoded}",
+      "https://two.sjv.io/c/1?u={url_encoded}&u=https://evil.example",
+      "https://prf.hn/click/camref:a/destination:https%3A%2F%2Fevil.example?x={url_encoded}",
       "https://two.sjv.io/c/1?u=https://evil.example#{url_encoded}",
     ])
       expect(networkLink(link, landing, null)).toBeNull();
