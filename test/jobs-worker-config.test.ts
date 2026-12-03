@@ -81,11 +81,17 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
         max_batch_timeout: 5,
       },
     ]);
-    // Least-required vars: staging APP_URL only. Never the preview production
-    // guild settings and never preview/production secrets in source.
+    // Least-required vars: the staging APP_URL, plus the staging guild that
+    // price alert delivery checks membership against (the same guild as the
+    // staging Kit Worker). GDA stays off until its key is issued. Never the
+    // production guild and never secrets in source.
     expect(jobs.vars?.APP_URL).toBe(STAGING_APP_URL);
-    expect(jobs.vars).not.toHaveProperty("DISCORD_GUILD_ID");
+    expect(jobs.vars?.DISCORD_GUILD_ID).toBe(stagingKit.vars?.DISCORD_GUILD_ID);
+    expect(jobs.vars?.GDA_ENABLED).toBe("false");
     expect(jobs.vars).not.toHaveProperty("DISCORD_MODERATOR_ROLE_IDS");
+    for (const secret of ["DISCORD_BOT_TOKEN", "GDA_API_URL", "GDA_API_KEY"]) {
+      expect(jobs.vars).not.toHaveProperty(secret);
+    }
     expect(hyperdriveId(jobs)).toBe(hyperdriveId(main));
   });
 
@@ -107,6 +113,8 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
     // alert-probe message is acked as done without paging.
     expect(String(preview?.vars?.APP_URL)).toMatch(/\.invalid$/);
     expect(qaEnabled(String(preview?.vars?.APP_URL), "any-token")).toBe(false);
+    // No guild: price alert delivery stays off on the preview reconcile cron.
+    expect(preview?.vars).not.toHaveProperty("DISCORD_GUILD_ID");
     expect(preview?.vars?.APP_URL).not.toBe(STAGING_APP_URL);
   });
 });
@@ -183,7 +191,14 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
     // qaEnabled() requires the staging APP_URL: it stays false here even
     // with a token, and QA_AUTH_TOKEN stays unprovisioned on production.
     expect(qaEnabled(String(production?.vars?.APP_URL), "any-token")).toBe(false);
-    expect(production?.vars).not.toHaveProperty("DISCORD_GUILD_ID");
+    // Price alert delivery checks membership of the production guild, as the
+    // web production Worker does; GDA stays off until its production key exists.
+    expect(production?.vars?.DISCORD_GUILD_ID).toBe(webProduction?.vars?.DISCORD_GUILD_ID);
+    expect(production?.vars?.DISCORD_GUILD_ID).not.toBe(jobs.vars?.DISCORD_GUILD_ID);
+    expect(production?.vars?.GDA_ENABLED).toBe("false");
+    expect(production?.vars).not.toHaveProperty("DISCORD_BOT_TOKEN");
+    expect(production?.vars).not.toHaveProperty("GDA_API_URL");
+    expect(production?.vars).not.toHaveProperty("GDA_API_KEY");
     expect(production?.vars).not.toHaveProperty("DISCORD_MODERATOR_ROLE_IDS");
     expect(production?.vars).not.toHaveProperty("BOT_ENDPOINT_URL");
     expect(production?.vars).not.toHaveProperty("BOT_KEY_ID");
