@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { type GdaGame, type GdaSteamPrices, gdaClient } from "../src/games/gda";
+import {
+  GDA_BATCH_MAX,
+  type GdaGame,
+  type GdaRegion,
+  type GdaSteamPrices,
+  gdaClient,
+} from "../src/games/gda";
 
 const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
 const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
@@ -107,5 +113,93 @@ describe("Game Data API client", () => {
       const client = gdaClient(env, { fetcher, timeoutMs: 20 });
       expect(await client?.steamPrices("1145360", "us")).toEqual({ ok: false, reason: "timeout" });
     }
+  });
+
+  describe("Steam batch lookup", () => {
+    const untracked = { store: "steam", productId: "620", prices: null, error: "not_tracked" };
+    const batch = (items: unknown[], extra: object = {}) =>
+      Response.json({ store: "steam", region: "us", items, ...extra });
+
+    it("sends one keyed request for distinct ids and maps each to prices or null", async () => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(batch([prices, untracked]));
+      const client = gdaClient(env, { fetcher });
+      const result = await client?.steamPricesBatch(["1145360", "620", "1145360"], "us");
+      expect(result).toEqual({
+        ok: true,
+        data: new Map([
+          ["1145360", prices],
+          ["620", null],
+        ]),
+      });
+      const [url, init] = fetcher.mock.calls[0] ?? [];
+      expect(url).toBe("https://gda.example/v1/prices/steam?ids=1145360,620&region=us");
+      expect(init).toMatchObject({
+        redirect: "manual",
+        headers: { authorization: `Bearer ${KEY}` },
+      });
+      expect(JSON.stringify([...(result?.ok ? result.data : [])])).not.toContain(KEY);
+    });
+
+    it("accepts 100 distinct ids and refuses more, none, or a bad id without a request", async () => {
+      const ids = Array.from({ length: GDA_BATCH_MAX + 1 }, (_, i) => String(i + 1));
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          batch(ids.slice(0, GDA_BATCH_MAX).map((id) => ({ ...untracked, productId: id }))),
+        );
+      const client = gdaClient(env, { fetcher });
+      const full = await client?.steamPricesBatch(ids.slice(0, GDA_BATCH_MAX), "us");
+      expect(full?.ok && full.data.size).toBe(GDA_BATCH_MAX);
+      for (const bad of [ids, [], ["0"], ["1", "0x1"], ["1,2"]]) {
+        expect(await client?.steamPricesBatch(bad, "us")).toEqual({ ok: false, reason: "invalid" });
+      }
+      expect(await client?.steamPricesBatch(["1"], "xx" as GdaRegion)).toEqual({
+        ok: false,
+        reason: "invalid",
+      });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects 200s that break the batch contract", async () => {
+      const bodies = [
+        batch([prices, untracked], { region: "gb" }),
+        batch([prices, untracked], { store: "epic" }),
+        batch([prices]),
+        batch([untracked, prices]),
+        batch([prices, { ...untracked, error: "invalid_product_id" }]),
+        batch([prices, { ...untracked, error: undefined }]),
+        batch([{ ...prices, prices: [] }, untracked]),
+        Response.json({ store: "steam", region: "us" }),
+      ];
+      const fetcher = vi.fn<typeof fetch>();
+      for (const body of bodies) fetcher.mockResolvedValueOnce(body);
+      const client = gdaClient(env, { fetcher });
+      for (const _ of bodies) {
+        expect(await client?.steamPricesBatch(["1145360", "620"], "us")).toEqual({
+          ok: false,
+          reason: "invalid",
+        });
+      }
+    });
+
+    it("maps HTTP and transport failures to fixed labels", async () => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 400 }))
+        .mockResolvedValueOnce(new Response(null, { status: 429 }))
+        .mockRejectedValueOnce(new TypeError(KEY));
+      const client = gdaClient(env, { fetcher });
+      const results = [];
+      for (let i = 0; i < 3; i++) results.push(await client?.steamPricesBatch(["620"], "us"));
+      expect(JSON.stringify(results)).not.toContain(KEY);
+      expect(results.map((r) => (r?.ok ? "ok" : r?.reason)).join()).toBe(
+        "upstream,limited,network",
+      );
+      const stalled = gdaClient(env, { fetcher: () => new Promise(() => {}), timeoutMs: 20 });
+      expect(await stalled?.steamPricesBatch(["620"], "us")).toEqual({
+        ok: false,
+        reason: "timeout",
+      });
+    });
   });
 });
