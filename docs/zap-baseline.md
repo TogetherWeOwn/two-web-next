@@ -60,11 +60,16 @@ any other host.
   evidence is exactly that string, so other findings on the same page still count.
 - `gameDescription: true` is allowed only for plugin 10099 and with no other
   scope. Before it decides, the gate re-fetches each reported staging
-  `GET /games/<slug>` page (no query, no redirects followed). It drops an
-  instance only when that page returns 200 and the reported evidence sits
-  inside the escaped text of the page's `data-game-description` paragraph.
-  Other paths, non-200 or unreachable pages, markup inside the paragraph, and
-  evidence anywhere else on the page still count.
+  `GET /games/<slug>` page (no query, no redirects followed, 4 MiB byte cap).
+  It drops an instance only when that page returns 200, has exactly one
+  rendered `data-game-description` paragraph of plain escaped text, the
+  evidence sits inside that text, and every match of ZAP's 10099 SQL patterns
+  anywhere in the page is description text too. ZAP reports only its first
+  10099 match per response, so this rescan keeps a later SQL match from hiding
+  behind description prose. Other paths, non-200 or unreachable pages, and any
+  other SQL match still count. Limits: ZAP's report carries no status, so the
+  gate checks the re-fetched response, not the scanned one, and it rescans only
+  the SQL family, not 10099's other language patterns.
 - Before subtracting any scoped instances, the explicit `count` must be a
   non-negative safe integer (number or canonical integer string) equal to the
   supplied instance-list length. Missing, malformed or inconsistent counts fail

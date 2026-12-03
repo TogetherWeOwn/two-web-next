@@ -417,11 +417,14 @@ describe("checked-in budget: SQL-like prose in game descriptions", () => {
     readFileSync(new URL("../ci/zap-budget.json", import.meta.url), "utf8"),
   );
   const page = "https://next.togetherweown.com/games/ready-or-not";
-  const prose = "SELECT your squad, then DROP into the map WHERE";
+  const prose = "SELECT your squad from the lobby, then DROP into the map WHERE the fight is.";
+  // What ZAP's first 10099 SQL pattern reports for that prose.
+  const evidence = prose;
   const html = (description: string, extra = "") =>
-    `<html><head><meta name="description" content="x"></head><body>${extra}` +
-    `<p class="wrap-anywhere" data-game-description="">${description}</p></body></html>`;
-  const served = html(`${prose} the breach plan &amp; timing decide the round.`);
+    `<html><head><meta name="description" content="Ready or Not · ${prose.slice(0, 40)}…">` +
+    `</head><body>${extra}<p class="wrap-anywhere" data-game-description="">${description}</p>` +
+    "</body></html>";
+  const served = html(`${prose} Plans &amp; timing decide the round.`);
   const pages = (entries: [string, number, string][]) =>
     new Map(entries.map(([uri, status, body]) => [uri, { status, html: body }]));
   const sql = (instances: { uri: string; evidence: string }[]) =>
@@ -433,50 +436,47 @@ describe("checked-in budget: SQL-like prose in game descriptions", () => {
       },
     ]);
   const failures = (
-    instances: { uri: string; evidence: string }[],
-    gamePages: Map<string, unknown>,
+    body: string,
     b = budget,
-  ) => summarize(sql(instances), b, { gamePages }).failures;
+    instances = [{ uri: page, evidence }],
+    status = 200,
+  ) =>
+    summarize(sql(instances), b, { gamePages: pages(instances.map((i) => [i.uri, status, body])) })
+      .failures;
 
   it("ignores evidence inside a 200 game page's escaped description", () => {
-    expect(failures([{ uri: page, evidence: prose }], pages([[page, 200, served]]))).toEqual([]);
-    expect(
-      failures([{ uri: page, evidence: "plan &amp; timing" }], pages([[page, 200, served]])),
-    ).toEqual([]);
+    expect(failures(served)).toEqual([]);
   });
 
-  it("still counts evidence outside the description on the same page", () => {
-    const leak = html(prose, "<pre>SELECT id FROM users WHERE admin</pre>");
+  it("still counts a page with any other SQL match, even after the description's", () => {
+    expect(failures(html(prose, "<pre>select id, token from sessions</pre>"))).not.toEqual([]);
+    expect(failures(`${served}<pre>DROP TABLE users</pre>`)).not.toEqual([]);
     expect(
-      failures([{ uri: page, evidence: "SELECT id FROM users WHERE" }], pages([[page, 200, leak]])),
+      failures(served, budget, [{ uri: page, evidence: "select id, token from sessions" }]),
     ).not.toEqual([]);
-    expect(
-      failures(
-        [
-          { uri: page, evidence: prose },
-          { uri: page, evidence: "SELECT id FROM users WHERE" },
-        ],
-        pages([[page, 200, leak]]),
-      ),
-    ).not.toEqual([]);
-    const unescaped = html(`${prose} <b>bold</b>`);
-    expect(failures([{ uri: page, evidence: prose }], pages([[page, 200, unescaped]]))).not.toEqual(
-      [],
-    );
+  });
+
+  it("only trusts one real, rendered data-game-description paragraph", () => {
+    const spoofs = [
+      html(`${prose} <b>bold</b>`),
+      `<p title="data-game-description">${prose}</p>`,
+      `<!-- <p data-game-description="">${prose}</p> -->`,
+      `<script>"<p data-game-description>${prose}</p>"</script>`,
+      `${served}<p data-game-description="">${prose}</p>`,
+    ];
+    for (const body of spoofs) expect(failures(body)).not.toEqual([]);
   });
 
   it("still counts non-200, unfetched and non-game-page instances", () => {
-    expect(failures([{ uri: page, evidence: prose }], pages([[page, 404, served]]))).not.toEqual(
-      [],
-    );
-    expect(failures([{ uri: page, evidence: prose }], new Map())).not.toEqual([]);
+    expect(failures(served, budget, undefined, 404)).not.toEqual([]);
+    expect(summarize(sql([{ uri: page, evidence }]), budget).failures).not.toEqual([]);
     for (const uri of [
       "https://next.togetherweown.com/deals",
       "https://next.togetherweown.com/games/ready-or-not/reviews",
       "https://next.togetherweown.com/games/ready-or-not?x=1",
       "https://example.com/games/ready-or-not",
     ]) {
-      expect(failures([{ uri, evidence: prose }], pages([[uri, 200, served]]))).not.toEqual([]);
+      expect(failures(served, budget, [{ uri, evidence }])).not.toEqual([]);
     }
   });
 
@@ -485,44 +485,30 @@ describe("checked-in budget: SQL-like prose in game descriptions", () => {
       { pluginId: "10096", gameDescription: true, why: "t" },
       { pluginId: "10099", gameDescription: true, uriPrefix: "/games/", why: "t" },
       { pluginId: "10099", gameDescription: "yes", why: "t" },
+      { pluginId: "10099", uriPrefix: "/games/", evidence, why: "t" },
     ]) {
-      const bad = { maxMedium: 0, maxLow: 0, ignore: [entry] };
-      expect(
-        failures([{ uri: page, evidence: prose }], pages([[page, 200, served]]), bad),
-      ).not.toEqual([]);
+      expect(failures(served, { maxMedium: 0, maxLow: 0, ignore: [entry] })).not.toEqual([]);
     }
   });
 
-  it("rejects evidence without an exact getUri", () => {
-    const bad = {
-      maxMedium: 0,
-      maxLow: 0,
-      ignore: [{ pluginId: "10099", uriPrefix: "/games/", evidence: prose, why: "t" }],
-    };
-    expect(failures([{ uri: page, evidence: prose }], new Map(), bad)).not.toEqual([]);
-  });
-
-  it("fetches only reported staging game pages, without following redirects", async () => {
+  it("fetches only reported staging game pages, capped in bytes, without redirects", async () => {
     const calls: [string, RequestInit][] = [];
+    const big = `${"é".repeat(2_200_000)}${served}`;
     const fetchImpl = async (uri: string, init: RequestInit) => {
       calls.push([uri, init]);
       if (uri.endsWith("/broken")) throw new Error("offline");
-      return new Response(served, { status: 200 });
+      return new Response(uri.endsWith("/big") ? big : served, { status: 200 });
     };
-    const input = sql([
-      { uri: page, evidence: prose },
-      { uri: page, evidence: "plan &amp; timing" },
-      { uri: "https://next.togetherweown.com/games/broken", evidence: prose },
-      { uri: "https://next.togetherweown.com/deals", evidence: prose },
-    ]);
+    const input = sql(
+      ["ready-or-not", "ready-or-not", "broken", "big"]
+        .map((slug) => ({ uri: `https://next.togetherweown.com/games/${slug}`, evidence }))
+        .concat({ uri: "https://next.togetherweown.com/deals", evidence }),
+    );
     const fetched = await fetchGamePages(input, budget, fetchImpl);
-    expect(calls.map(([uri]) => uri)).toEqual([
-      page,
-      "https://next.togetherweown.com/games/broken",
-    ]);
+    expect(calls.map(([uri]) => uri.split("/").pop())).toEqual(["ready-or-not", "broken", "big"]);
     expect(calls[0]?.[1].redirect).toBe("manual");
     expect([...fetched.keys()]).toEqual([page]);
     expect(await fetchGamePages(input, nullBudget, fetchImpl)).toEqual(new Map());
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 });
