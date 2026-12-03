@@ -38,7 +38,8 @@ export function joinStartSourceLabel(source: string | null): string | null {
 }
 
 // Funnel step 2 of view -> OAuth start -> join_attempts outcome. One line per
-// user-activated start, so prefetches, HEAD and scripted hits never count.
+// GET carrying the user-activation Fetch Metadata headers; HEAD, prefetches
+// and clients without the headers do not count.
 // Only a fixed attribution label travels: no IDs, cookies or state.
 function countJoinStart(c: Ctx, result: JoinStartResult, source: string | null) {
   if (
@@ -56,7 +57,7 @@ export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "st
   try {
     limited = await throttled(c);
   } catch (err) {
-    // A classified outage keeps its 503 from the route's error handler.
+    // The route's error handler keeps its 503 (outage) or 500 response.
     countJoinStart(c, "unavailable", source);
     throw err;
   }

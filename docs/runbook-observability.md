@@ -191,10 +191,12 @@ Read three aggregate counts over the same UTC window:
    filter `event = join_oauth_start`. Group by `result` and `source`. The
    `started` count is the step. `degraded` (journey store failed, bounced to
    `/join` with a notice), `rate_limited` (HTTP 429) and `unavailable`
-   (database outage, HTTP 503) are the named start failures. Only
-   user-activated GET navigations count. `source` is a fixed label:
-   `seo_deals`, `seo_game`, `seo_tool_crossplay`, `seo_tool_timezone`,
-   `other` or `null`.
+   (start setup failed: HTTP 503 for a database outage, HTTP 500 otherwise)
+   are the named start failures. Only GET requests carrying
+   `Sec-Fetch-Mode: navigate` and `Sec-Fetch-User: ?1` count; browsers send
+   these on user-activated navigation, but a script can send them too.
+   `source` is a fixed label: `seo_deals`, `seo_game`, `seo_tool_crossplay`,
+   `seo_tool_timezone`, `other` or `null`.
 3. **Outcome:** `join_attempts` rows grouped by `outcome`. `added` and
    `already_member` are successes. `denied`, `error`, `degraded` and
    `rate_limited` are the named callback failures.

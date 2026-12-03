@@ -103,9 +103,10 @@ describe("join OAuth start funnel count", () => {
     );
   });
 
-  it("names a database outage as unavailable and keeps the error for the 503", async () => {
+  it("names an outage or setup failure as unavailable and rethrows it", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const outage = Object.assign(new Error("connect refused"), { code: "ECONNREFUSED" });
+    const setupBug = new Error("store setup failed");
     const bindings: EnvWithJoin = {
       ...env,
       JOIN_DEPS: { store: async () => Promise.reject(outage) },
@@ -125,11 +126,11 @@ describe("join OAuth start funnel count", () => {
         ),
         {
           storeFor: async () => {
-            throw outage;
+            throw setupBug;
           },
         },
       ),
-    ).rejects.toBe(outage);
+    ).rejects.toBe(setupBug);
     expect(info.mock.calls.map(([line]) => line)).toEqual([
       { event: "join_oauth_start", result: "unavailable", source: "seo_deals" },
       { event: "join_oauth_start", result: "unavailable", source: null },
