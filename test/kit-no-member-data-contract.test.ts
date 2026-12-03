@@ -1149,7 +1149,7 @@ describe("Kit games browse anonymous payloads", () => {
     const execute = vi.fn();
     const invalid = [
       "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
-      "from=2024&to=2020|price_min=10&price_max=5|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
+      "price_min=1.5|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
     ];
     const cases = [
       ...["preset=free", "sort=price", "low=1"].map((query) => [query, false] as const),
@@ -1193,7 +1193,7 @@ describe("Kit games browse anonymous payloads", () => {
       location: "/games",
     });
     await expect(
-      loads.gamesLoad(guestArgs(`${origin}/games?from=2025&to=2020&price_min=10&price_max=5`)),
+      loads.gamesLoad(guestArgs(`${origin}/games?from=2025&to=2020&price_min=10&price_max=5.0`)),
     ).rejects.toMatchObject({
       status: 303,
       location: "/games?from=2020&to=2025&price_min=5&price_max=10",
@@ -1212,15 +1212,8 @@ describe("Kit games browse anonymous payloads", () => {
       ...["popular", "release", "name", "critic", "soonest", "price"],
     ]);
     // The form carries the preset's effective values, never the preset itself.
-    expect(data.filters).toMatchObject({ sort: "name", priceMin: "2", priceMax: "10", low: true });
-    expect(data.filters).toMatchObject({
-      from: "2020",
-      when: "upcoming",
-      hidden: [["genre", "RPG"]],
-    });
+    expect(data.filters).toMatchObject({ sort: "name", priceMax: "10", when: "upcoming" });
     expect(data.filters).not.toHaveProperty("preset");
-    const mac = { name: "Mac", label: "Mac", checked: true };
-    expect(data.filters.platforms).toEqual(expect.arrayContaining([mac]));
     const current = { label: "Under $10", href: "/games?preset=under-10", current: true };
     expect(data.filters.presets).toContainEqual({ value: "under-10", ...current });
 

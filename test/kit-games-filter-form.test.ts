@@ -1,7 +1,5 @@
-// /games filter form round trip: the real GamesFilterForm.svelte, compiled with
-// the web workspace's svelte/compiler (harness shape of kit-rsvp-refusal-render),
-// rendered from parsed queries. Its submitted controls go back through the
-// loader's normaliser and parser, so every form the page renders must parse.
+// Renders the real GamesFilterForm.svelte (kit-rsvp-refusal-render harness) and
+// resubmits its controls through the loader's normaliser and parser.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -61,12 +59,16 @@ export const renderForm = (form) => render(Form, { props: { form } }).body;`,
   rmSync(scratch, { recursive: true, force: true });
 }, 120000);
 
-const unescape = (value: string) => value.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+const unescape = (value: string) =>
+  value
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&amp;/g, "&");
 
 /** What a browser submits for the rendered form: every field, checked boxes only. */
 function submitted(html: string): [string, string][] {
   const fields: [string, string][] = [];
-  for (const [, attrs = ""] of html.matchAll(/<input\b([^>]*)>/g)) {
+  for (const [, attrs = ""] of html.matchAll(/<input\b((?:[^>"]|"[^"]*")*)>/g)) {
     const attr = (name: string) => attrs.match(new RegExp(`\\b${name}(?:="([^"]*)")?`));
     const type = attr("type")?.[1];
     if ((type === "checkbox" || type === "radio") && !attr("checked")) continue;
@@ -115,29 +117,25 @@ describe("Kit games filter form round trip", () => {
       renderForm(load("preset=upcoming&genre=RPG&tag=Fantasy&age=12&critic=70&ttb=20&sort=name")),
     );
     const { query } = resubmit(fields);
-    expect(query?.filters).toMatchObject({
-      when: "upcoming",
-      genre: ["RPG"],
-      tag: ["Fantasy"],
-      age: 12,
-      critic: 70,
-      ttbHours: 20,
-    });
+    expect(query?.filters).toMatchObject({ when: "upcoming", genre: ["RPG"], tag: ["Fantasy"] });
+    expect(query?.filters).toMatchObject({ age: 12, critic: 70, ttbHours: 20 });
     expect(fields).toContainEqual(["sort", "name"]);
     // Choosing "Any time" clears the collection's release window.
     const cleared = resubmit(edit(fields, "when", [""]));
     expect(cleared.query?.filters.when).toBeUndefined();
   });
 
-  it("accepts every platform, inverted ranges and a minimum above a collection cap", () => {
+  it("accepts every platform, inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
     const fields = submitted(renderForm(load("preset=under-10")));
-    const all = GAMES_FORM_PLATFORMS.map(([name]) => name);
-    expect(resubmit(edit(fields, "platform", all)).query?.filters.platform).toEqual(
-      [...all].sort(),
-    );
-    const years = resubmit(edit(edit(fields, "from", ["2025"]), "to", ["2020"]));
-    expect(years.query?.filters).toMatchObject({ releasedFrom: 2020, releasedTo: 2025 });
-    const price = resubmit(edit(fields, "price_min", ["10"]));
+    // Every listed platform plus an unlisted one from the URL, as the rendered boxes submit them.
+    const all = [...GAMES_FORM_PLATFORMS.map(([name]) => name), "Amiga"];
+    const picked = new URLSearchParams(all.map((name) => ["platform", name])).toString();
+    const boxes = submitted(renderForm(load(picked)));
+    expect(resubmit(boxes).query?.filters.platform).toEqual([...all].sort());
+    // Number inputs accept "2025.0" or "2e3"; the redirect canonicalises, then orders the range.
+    const years = resubmit(edit(edit(fields, "from", ["2025.0"]), "to", ["2e3"]));
+    expect(years.query?.filters).toMatchObject({ releasedFrom: 2000, releasedTo: 2025 });
+    const price = resubmit(edit(fields, "price_min", ["10.00"]));
     expect(price.query?.filters).toMatchObject({ priceMinCents: 1000, priceMaxCents: 1000 });
     const above = resubmit(edit(fields, "price_min", ["20"]));
     expect(above.query?.filters).toMatchObject({ priceMinCents: 1000, priceMaxCents: 2000 });

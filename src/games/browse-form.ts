@@ -20,6 +20,8 @@ export const GAMES_FORM_PLATFORMS = [
   ["Nintendo Switch", "Nintendo Switch"],
 ] as const;
 
+const LISTED = new Set<string>(GAMES_FORM_PLATFORMS.map(([name]) => name));
+
 const RANGES = [
   ["from", "to"],
   ["price_min", "price_max"],
@@ -32,6 +34,15 @@ const RANGES = [
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const kept = new URLSearchParams([...search].filter(([, value]) => value !== ""));
   let changed = [...kept].length !== [...search].length;
+  for (const name of RANGES.flat()) {
+    // Number inputs also submit forms such as "10.00" or "2e3"; keep whole numbers canonical.
+    const [value, ...rest] = kept.getAll(name);
+    const n = Number(value);
+    if (value && !rest.length && Number.isSafeInteger(n) && n >= 0 && String(n) !== value) {
+      kept.set(name, String(n));
+      changed = true;
+    }
+  }
   for (const [low, high] of RANGES) {
     const [a, b] = [kept.getAll(low), kept.getAll(high)];
     if (a.length === 1 && b.length === 1 && Number(a[0]) > Number(b[0])) {
@@ -75,11 +86,11 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
     to: f.releasedTo === undefined ? "" : String(f.releasedTo),
     when: f.when ?? "",
     preorder: f.preorder === true,
-    platforms: GAMES_FORM_PLATFORMS.map(([name, label]) => ({
-      name,
-      label,
-      checked: f.platform?.includes(name) ?? false,
-    })),
+    platforms: [
+      ...GAMES_FORM_PLATFORMS,
+      // Platforms outside the list stay selected rather than dropped.
+      ...(f.platform ?? []).filter((n) => !LISTED.has(n)).map((n) => [n, n] as const),
+    ].map(([name, label]) => ({ name, label, checked: f.platform?.includes(name) ?? false })),
     hidden: [
       ...(f.genre ?? []).map((value) => ["genre", value]),
       ...(f.tag ?? []).map((value) => ["tag", value]),
