@@ -60,7 +60,11 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
   {/if}
   <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>. Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
   {#if data.rank}
-    <p>{data.rank.label}: {data.rank.detail}. Source: {#if data.rank.url}<a href={data.rank.url} rel="noreferrer">{data.rank.source}</a>{:else}{data.rank.source}{/if}. Global ranks use worldwide public sources only. Community ranks count member accounts and show as Top 100, 250, 500 or 1,000.</p>
+    {#if data.rank.scope === "global"}
+      <p>{data.rank.label}: {data.rank.detail}. Source: <a href={data.rank.url} rel="noreferrer">{data.rank.source}</a>. Global ranks use worldwide public sources only, never member data.</p>
+    {:else}
+      <p>{data.rank.label} ranks games by {data.rank.source}. Community ranks count member accounts, skip opted-out accounts and show only as Top 100, 250, 500 or 1,000.</p>
+    {/if}
   {/if}
 </Shell>
 

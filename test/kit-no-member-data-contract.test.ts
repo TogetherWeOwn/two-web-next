@@ -1324,6 +1324,19 @@ describe("Kit games browse anonymous payloads", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  it("keeps a rank sort on preset, canonical and page links", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    useEnv(baseEnv({ ...on, GAME_RANKS_ENABLED: "true", ADMIN_DB: { execute } }));
+    const query = "preset=acclaimed&sort=most-played";
+    const data = await loads.gamesLoad(guestArgs(`${origin}/games?${query}&page=2`));
+    expect(data).toMatchObject({
+      sort: "most-played",
+      canonical: `${origin}/games?${query}&page=2`,
+      prevHref: `/games?${query}`,
+      nextHref: `/games?${query}&page=3`,
+    });
+  });
+
   it("ignores filter parameters while the filters flag is off", async () => {
     const execute = vi.fn().mockResolvedValue(rows);
     useEnv(

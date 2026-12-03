@@ -206,22 +206,32 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       });
       expect(await ranks(9100001)).toContainEqual(["rank_steam_top_sellers", 1]);
 
-      // The Most played sort orders by the Global rank and keeps unranked games last.
-      await client`update games set fetched_at = now() where igdb_id between 9100001 and 9100004`;
-      const played = await listGamesIndex(isolated.db, {
-        sort: "most-played",
-        page: 1,
-        community: false,
-      });
-      expect(played.games.map(({ slug, rank }) => [slug, rank])).toEqual([
+      // The Most played sort orders by the Global rank, against name order, and keeps
+      // unranked games last.
+      await client`update games set fetched_at = now(), stale_at = now() + interval '1 day',
+        name = case igdb_id when 9100001 then 'Zeta' when 9100002 then 'Beta' else 'Alpha' end`;
+      const played = async () =>
+        (
+          await listGamesIndex(isolated.db, { sort: "most-played", page: 1, community: false })
+        ).games.map(({ slug, rank }) => [slug, rank]);
+      expect(await played()).toEqual([
         ["rank-a", "Global #1"],
         ["rank-b", "Global #2"],
         ["rank-c", null],
+      ]);
+      // An expired rank sorts as unranked.
+      await client`update game_member_stats set valid_until = now() - interval '1 second'
+        where igdb_id = 9100001 and metric = 'rank_steam_peak_players'`;
+      expect(await played()).toEqual([
+        ["rank-b", "Global #2"],
+        ["rank-c", null],
+        ["rank-a", null],
       ]);
 
       // A remapped Steam app hides ranks that were computed for the previous app.
       await client`update games set steam_app_id = null where igdb_id = 9100002`;
       expect(await ranks(9100002)).toEqual([["rank_igdb_popularity", 1]]);
+      expect((await played()).map(([, rank]) => rank)).toEqual([null, null, null]);
     } finally {
       await isolated.dispose();
     }
@@ -311,7 +321,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await wanted(true)).toEqual([["crank-c", "Community Top 100"]]);
       expect(await wanted(false)).toEqual([["crank-c", null]]);
       // Games in one tier sort by name, never by their exact positions.
-      await client`update games set name = 'Rank A', fetched_at = now() where igdb_id = 9200001`;
+      await client`update games set name = 'Rank A', fetched_at = now(),
+        stale_at = now() + interval '1 day' where igdb_id = 9200001`;
       await client`insert into game_member_stats (igdb_id, scope, metric, value, observed_at, valid_until)
         values (9200001, 'community', 'rank_community_most_wanted', 2, now(), now() + interval '1 hour')
         on conflict (igdb_id, scope, metric) do update set value = excluded.value`;

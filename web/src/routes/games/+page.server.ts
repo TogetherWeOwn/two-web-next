@@ -34,7 +34,7 @@ function rankSortSource(sort: GamesRankSort) {
   const { label, scope, metric } = GAMES_RANK_SORTS[sort];
   const source: { label: string; source: string; url?: string } =
     scope === "global" ? GLOBAL_RANK_SOURCES[metric] : COMMUNITY_RANK_SOURCES[metric];
-  return { label, detail: source.label, source: source.source, url: source.url ?? null };
+  return { label, scope, detail: source.label, source: source.source, url: source.url ?? null };
 }
 
 function single(url: URL, name: string): string | undefined | null {
