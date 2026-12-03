@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { sql as query } from "drizzle-orm";
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
 import { refreshGameStats } from "../src/games/game-stats-job";
+import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
 import { recordStorePrices } from "../src/games/deal-prices";
 import { sampleSteamPopularity } from "../src/games/steam-popularity-job";
@@ -105,6 +106,105 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(
         await client`select review_total, review_positive from game_steam_apps where app_id = 9000020`,
       ).toEqual([{ review_total: 200, review_positive: 180 }]);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it("ranks the catalog from public sources and caches each chart for a day", async () => {
+    const capsule = (path: string) => ({
+      logo: `https://shared.steamstatic.com/${path}/c.jpg?t=1`,
+    });
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    try {
+      const popularity = (value: number) =>
+        JSON.stringify({
+          popularity: [
+            { type: 2, value: 999, at: 1 },
+            { type: 1, value, at: 1 },
+          ],
+        });
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id, details) values
+      (9100001, 'rank-a', true, 9100001, ${popularity(50)}::text::jsonb),
+      (9100002, 'rank-b', true, 9100002, ${popularity(80)}::text::jsonb),
+      (9100003, 'rank-c', true, null, null),
+      (9100004, 'rank-hidden', false, 9100004, ${popularity(900)}::text::jsonb)`;
+      await client`insert into game_steam_apps (app_id) values (9100001), (9100002), (9100004)`;
+      await client`insert into game_steam_player_samples values
+      (9100001, now() - interval '1 hour', 500), (9100002, now() - interval '2 hours', 100),
+      (9100002, now() - interval '30 hours', 9999), (9100004, now(), 1000000)`;
+      let topSellersUp = false;
+      const fetcher = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        if (topSellersUp && url.includes("GetWeeklyTopSellers"))
+          return Response.json({ response: { ranks: [{ rank: 1, appid: 9100001, item: {} }] } });
+        if (url.includes("GetMostPlayedGames"))
+          return Response.json({ response: { ranks: [{ rank: 3, appid: 9100002 }] } });
+        if (url.includes("popularwishlist"))
+          return Response.json({
+            items: [
+              capsule("steam/bundles/9100002"),
+              capsule("steam/apps/9100001/hash"),
+              capsule("steam/apps/9100001/again"),
+            ],
+          });
+        return new Response("unavailable", { status: 503 });
+      });
+
+      await refreshGlobalRanks(client, fetcher);
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      const ranks = async (id: number) =>
+        (await readGlobalRanks(isolated.db, id)).map(({ key, rank }) => [key, rank]);
+      expect(await ranks(9100001)).toEqual([
+        ["rank_igdb_popularity", 2],
+        ["rank_steam_most_wishlisted", 2],
+        ["rank_steam_peak_players", 1],
+      ]);
+      expect(await ranks(9100002)).toEqual([
+        ["rank_igdb_popularity", 1],
+        ["rank_steam_most_played", 3],
+        ["rank_steam_peak_players", 2],
+      ]);
+      expect(await ranks(9100003)).toEqual([]);
+      expect(await ranks(9100004)).toEqual([]);
+      const [igdb] = await readGlobalRanks(isolated.db, 9100002);
+      expect(igdb).toMatchObject({
+        label: "IGDB visit popularity, among our games",
+        source: "IGDB",
+      });
+
+      // Unranked rows mark fresh charts. Only the failed chart retries.
+      const before = await client`select metric, observed_at from game_member_stats order by 1, 2`;
+      fetcher.mockClear();
+      await refreshGlobalRanks(client, fetcher);
+      expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+        expect.stringContaining("GetWeeklyTopSellers"),
+      ]);
+      expect(await client`select metric, observed_at from game_member_stats order by 1, 2`).toEqual(
+        before,
+      );
+
+      // An expired chart is fetched again. The wishlist chart reads the US store.
+      await client`update game_member_stats set observed_at = observed_at - interval '25 hours'
+        where metric = 'rank_steam_most_wishlisted'`;
+      topSellersUp = true;
+      fetcher.mockClear();
+      await refreshGlobalRanks(client, fetcher);
+      expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+        expect.stringContaining("GetWeeklyTopSellers"),
+        expect.stringMatching(/filter=popularwishlist.*&cc=US$/),
+      ]);
+      expect((await readGlobalRanks(isolated.db, 9100001))[1]).toMatchObject({
+        key: "rank_steam_most_wishlisted",
+        label: "Steam Most Wishlisted (US store)",
+        rank: 2,
+      });
+      expect(await ranks(9100001)).toContainEqual(["rank_steam_top_sellers", 1]);
+
+      // A remapped Steam app hides ranks that were computed for the previous app.
+      await client`update games set steam_app_id = null where igdb_id = 9100002`;
+      expect(await ranks(9100002)).toEqual([["rank_igdb_popularity", 1]]);
     } finally {
       await isolated.dispose();
     }
