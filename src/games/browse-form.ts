@@ -27,25 +27,26 @@ const RANGES = [
   ["price_min", "price_max"],
 ] as const;
 
-/**
- * The form submits blank fields and cannot order a range; returns the cleaned
- * `/games` target when anything changed, otherwise null.
- */
+// HTML number-input syntax, such as "10.00" or "2e3"; anything else is left for the parser to refuse.
+const NUMBER = /^\d*\.?\d+(e[+-]?\d+)?$/i;
+const isNumber = (values: string[]) => values.length === 1 && NUMBER.test(values[0] as string);
+
+/** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
-  const kept = new URLSearchParams([...search].filter(([, value]) => value !== ""));
+  const blankable: string[] = [...RANGES.flat(), "when"];
+  const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
   for (const name of RANGES.flat()) {
-    // Number inputs also submit forms such as "10.00" or "2e3"; keep whole numbers canonical.
-    const [value, ...rest] = kept.getAll(name);
-    const n = Number(value);
-    if (value && !rest.length && Number.isSafeInteger(n) && n >= 0 && String(n) !== value) {
+    const values = kept.getAll(name);
+    const n = Number(values[0]);
+    if (isNumber(values) && Number.isSafeInteger(n) && String(n) !== values[0]) {
       kept.set(name, String(n));
       changed = true;
     }
   }
   for (const [low, high] of RANGES) {
     const [a, b] = [kept.getAll(low), kept.getAll(high)];
-    if (a.length === 1 && b.length === 1 && Number(a[0]) > Number(b[0])) {
+    if (isNumber(a) && isNumber(b) && Number(a[0]) > Number(b[0])) {
       kept.set(low, b[0] as string);
       kept.set(high, a[0] as string);
       changed = true;
@@ -58,10 +59,7 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
 const dollars = (cents: number | undefined, round: (n: number) => number) =>
   cents === undefined ? "" : String(round(cents / 100));
 
-/**
- * Form state from the effective filters, preset included, so the form submits
- * explicit values and never a preset that could contradict them.
- */
+/** Form state from the effective filters, so the form never submits a contradicting preset. */
 export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string) {
   const f = query.filters;
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
@@ -88,8 +86,11 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
     preorder: f.preorder === true,
     platforms: [
       ...GAMES_FORM_PLATFORMS,
-      // Platforms outside the list stay selected rather than dropped.
-      ...(f.platform ?? []).filter((n) => !LISTED.has(n)).map((n) => [n, n] as const),
+      // Up to two other URL platforms stay selected, so all boxes fit the 8-value list cap.
+      ...(f.platform ?? [])
+        .filter((n) => !LISTED.has(n))
+        .slice(0, 2)
+        .map((n) => [n, n] as const),
     ].map(([name, label]) => ({ name, label, checked: f.platform?.includes(name) ?? false })),
     hidden: [
       ...(f.genre ?? []).map((value) => ["genre", value]),

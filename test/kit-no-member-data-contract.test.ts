@@ -1149,7 +1149,7 @@ describe("Kit games browse anonymous payloads", () => {
     const execute = vi.fn();
     const invalid = [
       "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
-      "price_min=1.5|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
+      "price_min=1.5|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
     ];
     const cases = [
       ...["preset=free", "sort=price", "low=1"].map((query) => [query, false] as const),

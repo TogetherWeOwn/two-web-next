@@ -127,11 +127,11 @@ describe("Kit games filter form round trip", () => {
 
   it("accepts every platform, inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
     const fields = submitted(renderForm(load("preset=under-10")));
-    // Every listed platform plus an unlisted one from the URL, as the rendered boxes submit them.
-    const all = [...GAMES_FORM_PLATFORMS.map(([name]) => name), "Amiga"];
+    // Every listed platform plus three unlisted URL ones: the form keeps two, within the cap.
+    const all = [...GAMES_FORM_PLATFORMS.map(([name]) => name), "Amiga", "Dreamcast", "Wii U"];
     const picked = new URLSearchParams(all.map((name) => ["platform", name])).toString();
     const boxes = submitted(renderForm(load(picked)));
-    expect(resubmit(boxes).query?.filters.platform).toEqual([...all].sort());
+    expect(resubmit(boxes).query?.filters.platform).toEqual(all.slice(0, 8).sort());
     // Number inputs accept "2025.0" or "2e3"; the redirect canonicalises, then orders the range.
     const years = resubmit(edit(edit(fields, "from", ["2025.0"]), "to", ["2e3"]));
     expect(years.query?.filters).toMatchObject({ releasedFrom: 2000, releasedTo: 2025 });
