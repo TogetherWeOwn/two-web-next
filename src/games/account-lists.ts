@@ -103,8 +103,10 @@ export function accountGameLists(db: Db) {
         owned: owned.map(game),
         hidden: listed.filter((row) => !shown.includes(row)).map(game),
         alerts: Object.fromEntries(
-          shown.flatMap(({ slug, belowCents, email, discord }) =>
-            belowCents === null ? [] : [[slug, { belowCents, email, discord }]],
+          shown.flatMap(({ list, slug, belowCents, email, discord }) =>
+            list !== "wishlist" || belowCents === null
+              ? []
+              : [[slug, { belowCents, email, discord }]],
           ),
         ),
       };
@@ -152,13 +154,14 @@ export function accountGameLists(db: Db) {
             )
           ON CONFLICT (member_id, igdb_id)
             -- Saving the same list again keeps its date, so re-saves never count as new adds.
-            -- Moving a game off the wishlist drops its price alert.
+            -- Moving a game between lists drops its price alert, including one an
+            -- older Worker left on an ignored row.
             DO UPDATE SET list = excluded.list, added_at = CASE
               WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END,
               alert_below_cents = CASE
-                WHEN excluded.list = 'wishlist' THEN ${lists}.alert_below_cents END,
-              alert_email = excluded.list = 'wishlist' AND ${lists}.alert_email,
-              alert_discord = excluded.list = 'wishlist' AND ${lists}.alert_discord
+                WHEN ${lists}.list = excluded.list THEN ${lists}.alert_below_cents END,
+              alert_email = ${lists}.list = excluded.list AND ${lists}.alert_email,
+              alert_discord = ${lists}.list = excluded.list AND ${lists}.alert_discord
           RETURNING 1`);
         if (rows.length === 1) return true;
         await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_write`);
@@ -167,28 +170,36 @@ export function accountGameLists(db: Db) {
     },
 
     /**
-     * Set or clear the price alert on the owner's wishlist entry for a published
-     * game. Returns false when there is no such entry or the alert is invalid.
+     * Set or clear the price alert on the owner's wishlist entry. Like other
+     * saves, it first purges the owner's delisted entries, alerts included, so
+     * clearing always succeeds. Setting returns false without a published entry.
      */
     async setAlert(memberId: string, slug: string, alert: PriceAlert | null): Promise<boolean> {
       if (alert && !isPriceAlert(alert)) return false;
-      const rows = await db
-        .update(lists)
-        .set({
-          alertBelowCents: alert?.belowCents ?? null,
-          alertEmail: alert?.email ?? false,
-          alertDiscord: alert?.discord ?? false,
-        })
-        .where(
-          and(
-            eq(lists.memberId, memberId),
-            eq(lists.list, "wishlist"),
-            sql`${lists.igdbId} = (SELECT ${games.igdbId} FROM ${games}
-              WHERE ${games.slug} = ${slug} AND ${published})`,
-          ),
-        )
-        .returning({ memberId: lists.memberId });
-      return rows.length === 1;
+      return db.transaction(async (tx) => {
+        await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, memberId))
+          .for("no key update");
+        await tx.execute(pruneHidden(memberId));
+        const rows = await tx
+          .update(lists)
+          .set({
+            alertBelowCents: alert?.belowCents ?? null,
+            alertEmail: alert?.email ?? false,
+            alertDiscord: alert?.discord ?? false,
+          })
+          .where(
+            and(
+              eq(lists.memberId, memberId),
+              eq(lists.list, "wishlist"),
+              sql`${lists.igdbId} = (SELECT ${games.igdbId} FROM ${games} WHERE ${games.slug} = ${slug})`,
+            ),
+          )
+          .returning({ memberId: lists.memberId });
+        return alert === null || rows.length === 1;
+      });
     },
 
     /**

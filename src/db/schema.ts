@@ -117,9 +117,10 @@ export const memberGameLists = pgTable(
     check("member_game_lists_list_check", sql`${t.list} IN ('wishlist', 'ignored')`),
     check(
       "member_game_lists_alert_check",
+      // Not tied to the list, so an older Worker's list moves still succeed;
+      // code clears alerts on moves and reads them only from wishlist rows.
       sql`CASE WHEN ${t.alertBelowCents} IS NULL THEN NOT (${t.alertEmail} OR ${t.alertDiscord})
-        ELSE ${t.list} = 'wishlist' AND ${t.alertBelowCents} BETWEEN 0 AND 100000
-          AND (${t.alertEmail} OR ${t.alertDiscord}) END`,
+        ELSE ${t.alertBelowCents} BETWEEN 0 AND 100000 AND (${t.alertEmail} OR ${t.alertDiscord}) END`,
     ),
   ],
 );

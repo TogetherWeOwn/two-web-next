@@ -229,7 +229,7 @@ export function ledgerPrefixes(journal, mode) {
     breakpoints,
   }));
   const digests = [
-    "a0d905f01b157b1aeeb5f330aca1b704d4f71fbe2beb6a96d677f8a1bc279bba",
+    "dbbfbc39e0180dfc5b582b26a692537a4831ae381fd0e9989d3fb5ff880de10a",
     "0c983729b3f7dc6c651d34c8b64ef303d4acecb30c0e09e586c084bc5d36caf9",
     "3f7f7a83ca87d3b3b8a23f3473c530d7ca6418a684faa858fa7e2819f7581166",
     "f1b551f367b08fa48e1b844ab3a92e6ae368abb27371c11143db7ccf6f140419",

@@ -63,11 +63,15 @@ export function gameSlugFrom(value: string, origin: string): string | null {
 
 /** Parse the alert fields: "off" clears; a USD price such as 9.99 needs a channel. */
 export function priceAlertFrom(form: URLSearchParams): PriceAlert | null | undefined {
-  const value = form.get("alert")?.trim();
+  const values = form.getAll("alert");
+  const channels = form.getAll("channel");
+  // Ambiguous or unknown fields refuse rather than silently change preferences.
+  if (values.length !== 1 || channels.some((c) => c !== "email" && c !== "discord"))
+    return undefined;
+  const value = values[0]?.trim();
   if (value === "off") return null;
   const price = /^(\d{1,4})(?:\.(\d{1,2}))?$/.exec(value ?? "");
   if (!price) return undefined;
-  const channels = form.getAll("channel");
   const alert = {
     belowCents: Number(price[1]) * 100 + Number((price[2] ?? "").padEnd(2, "0")),
     email: channels.includes("email"),
@@ -100,12 +104,12 @@ export async function handleAccountGameList(
     return reply(404);
   if (request.method !== "POST") return reply(405);
   if (request.headers.get("origin") !== origin) return reply(403);
-  if (!env.SESSION_SECRET) return reply(503);
   try {
     const form = await readForm(request);
     const slug = gameSlugFrom(form?.get("game") ?? "", origin);
     const isAlert = form?.has("alert") === true;
     if (isAlert && !accountPriceAlertsEnabled(env)) return reply(404);
+    if (!env.SESSION_SECRET) return reply(503);
     const listValue = form?.get("list");
     const list = listValue === "none" ? null : isGameListKind(listValue) ? listValue : undefined;
     const alert = isAlert && form ? priceAlertFrom(form) : undefined;

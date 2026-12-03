@@ -152,11 +152,18 @@ describe("POST /account/games", () => {
 
   it("refuses malformed alerts without reading the session", async () => {
     const d = deps();
-    for (const alert of ["9.999", "-1", "10001", "1e3", "", "5"]) {
-      const res = await send(d, `game=alpha&alert=${alert}`, undefined, alerts);
+    for (const body of [
+      ...["9.999", "-1", "10001", "1e3", ""].map((p) => `alert=${p}&channel=email`),
+      "alert=5",
+      "alert=5&channel=email&channel=discordd",
+      "alert=off&alert=9.99&channel=email",
+    ]) {
+      const res = await send(d, `game=alpha&${body}`, undefined, alerts);
       expect(res.headers.get("location")).toBe(notSaved);
     }
     expect(d.principal).not.toHaveBeenCalled();
+    const unconfigured = { ...env, SESSION_SECRET: "" };
+    expect((await send(d, "game=alpha&alert=off", undefined, unconfigured)).status).toBe(404);
     const parse = (q: string) => priceAlertFrom(new URLSearchParams(q));
     expect(parse("alert=0&channel=sms")).toBeUndefined();
     expect(parse("alert=1000&channel=email")).toEqual({

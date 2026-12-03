@@ -203,7 +203,7 @@
     },
     {
       "path": "drizzle/1050_account-price-alerts.sql",
-      "sha256": "86176a39dcfc4c8c856cfec9e91d43ecc9c41acfd2c1b1c8d9b914f836cd5aae"
+      "sha256": "21b707cdd9483f7596280866a58f25bc6d717cf3193f975dd5abd4658a2e247c"
     }
   ]
 }

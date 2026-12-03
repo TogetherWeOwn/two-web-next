@@ -7,7 +7,7 @@ import { recordAccess } from "../src/admin/store";
 import { boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { games } from "../src/db/catalog-schema";
 import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
-import { eq, gte, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, lte, or, sql } from "drizzle-orm";
 import {
   gameReviewReports,
   gameReviews,
@@ -480,26 +480,31 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const [row] = await fixture.db
           .select()
           .from(memberGameLists)
-          .where(eq(memberGameLists.memberId, me))
-          .limit(1);
+          .where(and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 1)));
         expect(row).toMatchObject({
+          list: "wishlist",
           alertBelowCents: null,
           alertEmail: false,
           alertDiscord: false,
         });
-        // The table refuses an alert on an ignored entry or one without a channel.
+        // An alert an older Worker left on an ignored row is never read, and the
+        // next move drops it. The table still refuses an alert without a channel.
+        const beta = and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 2));
+        await fixture.db
+          .update(memberGameLists)
+          .set({ alertBelowCents: 5, alertEmail: true })
+          .where(beta);
+        expect((await store.read(me)).alerts).toEqual({});
+        await store.set(me, 2, "wishlist");
+        expect((await store.read(me)).alerts).toEqual({});
         await expect(
-          fixture.db
-            .update(memberGameLists)
-            .set({ alertBelowCents: 5, alertEmail: true })
-            .where(eq(memberGameLists.igdbId, 2)),
+          fixture.db.update(memberGameLists).set({ alertBelowCents: 5 }).where(beta),
         ).rejects.toThrow();
-        await expect(
-          fixture.db
-            .update(memberGameLists)
-            .set({ alertBelowCents: 5 })
-            .where(eq(memberGameLists.igdbId, 1)),
-        ).rejects.toThrow();
+        // Clearing a delisted game's alert purges the entry, like any save.
+        expect(await store.setAlert(me, "alpha", alert)).toBe(true);
+        await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
+        expect(await store.setAlert(me, "alpha", null)).toBe(true);
+        expect((await store.read(me)).hidden).toEqual([]);
       });
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {
