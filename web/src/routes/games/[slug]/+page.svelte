@@ -4,12 +4,20 @@ import DealCard from "#lib/DealCard.svelte";
 import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
+import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
+import type { CommunityCounts, GameCountMetric } from "../../../../../src/games/community-counts";
 import type { GameDetails } from "../../../../../src/games/igdb-details";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
 const details: GameDetails | null = $derived(data.details);
+const community: CommunityCounts | null = $derived(data.community);
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
+const numberFormat = new Intl.NumberFormat("en");
+const communityRows: { metric: GameCountMetric; label: string }[] = [
+  { metric: "owned", label: "Owned" },
+  { metric: "played_this_month", label: "Played this month" },
+];
 const decimal = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const galleryUrl = "https://images.igdb.com/igdb/image/upload";
 const websiteLabels = {
@@ -90,8 +98,8 @@ const playtimes = $derived([
 {/snippet}
 
 <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
-<Shell title={data.name} canonical={data.canonical} theme="schedule" mainClass="events-page"
-  description={data.summary ? `${data.name} · ${data.summary.replace(/\s+/g, " ")}`.slice(0, 155) : `Find verified store offers and game details for ${data.name} on Together We Own.`}>
+<Shell title={data.search.title} canonical={data.canonical} theme="schedule" mainClass="events-page"
+  description={data.search.description}>
   {#if data.dealsEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
   {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
 
@@ -137,6 +145,8 @@ const playtimes = $derived([
           {#if data.summary}<p class="wrap-anywhere">{data.summary}</p>{/if}
         </section>
       {/if}
+
+      <WorldwideGameStats steam={data.steamPopularity} igdb={details} />
 
       {#if details?.screenshots.length || details?.artworks.length || details?.videos.length}
         <section aria-labelledby="game-media">
@@ -201,6 +211,29 @@ const playtimes = $derived([
     </div>
 
     <div class="game-sidebar">
+      <section aria-labelledby="game-community">
+        <h2 id="game-community">Community</h2>
+        {#if community}
+          <dl class="facts">
+            {#each communityRows as { metric, label }}
+              {@const count = community[metric]}
+              {#if count != null}
+                {@render fact(label, [`${numberFormat.format(count)}+ members on Steam`])}
+              {/if}
+            {/each}
+          </dl>
+        {/if}
+        {#if "activity" in data.crossplay}
+          <h3>Crossplay · {data.crossplay.activity}</h3>
+          <p>{data.crossplay.pools}</p>
+          <p>{data.crossplay.note}</p>
+        {/if}
+        <p><a href={data.crossplay.href}>Crossplay checker</a></p>
+        <h3>Find a squad</h3>
+        <p><a href={`/join?source=seo_game_${data.slug}`}>Join TWO Discord</a></p>
+        <p><a href="/tools/timezone-planner#planner-lobby">Saturday TWO Open Lobby</a></p>
+      </section>
+
       {#if details && (details.ageRatings.length || details.modes.length || multiplayer.length || details.perspectives.length || details.themes.length || details.franchises.length || details.collections.length || details.keywords.length || playtimes.some((item) => item.seconds))}
         <section aria-labelledby="game-facts">
           <h2 id="game-facts">Game details</h2>

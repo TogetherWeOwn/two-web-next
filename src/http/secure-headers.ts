@@ -76,7 +76,7 @@ export function securityHeadersFor(
 ): Array<[string, string]> {
   const framed = request.path === "/join" && ["GET", "HEAD"].includes(request.method);
   const images = operatorImageHosts(featuredImageHosts).map((host) => `https://${host}`);
-  if (request.path === "/deals" || gameSlugFromPath(request.path)) {
+  if (["/deals", "/games"].includes(request.path) || gameSlugFromPath(request.path)) {
     images.push("https://images.igdb.com");
   }
   const leafStyle = isInlineCriticalCssPath(request.path)

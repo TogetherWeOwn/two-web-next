@@ -1,0 +1,84 @@
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import type { Db } from "../db";
+import { games } from "../db/catalog-schema";
+import { gameReviewReports, gameReviews } from "../db/schema";
+
+// Opt-in member reviews. Public reads never include author identity, and the
+// aggregate only counts visible reviews once there are enough of them.
+export const MIN_REVIEWS_FOR_SCORE = 3;
+export const PUBLIC_REVIEWS_LIMIT = 20;
+export const REVIEW_REPORT_REASONS = ["spam", "abuse", "spoiler", "other"] as const;
+export type ReviewReportReason = (typeof REVIEW_REPORT_REASONS)[number];
+export type ReviewStatus = "pending" | "visible" | "hidden";
+
+const published = and(eq(games.allowlisted, true), isNotNull(games.fetchedAt));
+const gameId = (slug: string) =>
+  sql`(SELECT ${games.igdbId} FROM ${games} WHERE ${games.slug} = ${slug} AND ${published})`;
+
+export function gameReviewStore(db: Db) {
+  return {
+    /** Visible reviews and the aggregate score for one published game, from one snapshot. */
+    async publicReviews(slug: string) {
+      // Window aggregates run before LIMIT, so the score always matches the full visible set.
+      const rows = await db
+        .select({
+          id: gameReviews.id,
+          rating: gameReviews.rating,
+          body: gameReviews.body,
+          createdAt: gameReviews.createdAt,
+          total: sql<number>`count(*) OVER ()`.mapWith(Number),
+          average: sql<string>`avg(${gameReviews.rating}) OVER ()`,
+        })
+        .from(gameReviews)
+        .where(and(eq(gameReviews.igdbId, gameId(slug)), eq(gameReviews.status, "visible")))
+        .orderBy(desc(gameReviews.createdAt), asc(gameReviews.id))
+        .limit(PUBLIC_REVIEWS_LIMIT);
+      const total = rows[0]?.total ?? 0;
+      const score =
+        total >= MIN_REVIEWS_FOR_SCORE
+          ? { average: Math.round(Number(rows[0]!.average) * 10) / 10, count: total }
+          : null;
+      return { score, reviews: rows.map(({ total: _t, average: _a, ...review }) => review) };
+    },
+
+    /**
+     * Records one report per member on another member's visible review of the named
+     * game. Reports never hide a review by themselves; a moderator decides.
+     */
+    async report(reporterId: string, slug: string, reviewId: string, reason: ReviewReportReason) {
+      // A repeat report is a no-op but still answers true for an eligible review.
+      const rows = await db.execute(sql`
+        WITH target AS (
+          SELECT r.id FROM ${gameReviews} r
+          WHERE r.id = ${reviewId} AND r.igdb_id = ${gameId(slug)}
+            AND r.status = 'visible' AND r.member_id <> ${reporterId}
+          FOR NO KEY UPDATE OF r SKIP LOCKED -- never waits; a locked review is not reportable
+        ), added AS (
+          INSERT INTO ${gameReviewReports} (review_id, reporter_id, reason)
+          SELECT id, ${reporterId}, ${reason} FROM target ON CONFLICT DO NOTHING
+        )
+        SELECT 1 FROM target`);
+      return rows.length === 1;
+    },
+
+    // Decides the revision the moderator read (`updatedAt`, to the millisecond); a
+    // newer edit makes it a no-op. Only a landed decision resolves the reports.
+    async setStatus(reviewId: string, seen: Date, status: Exclude<ReviewStatus, "pending">) {
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .update(gameReviews)
+          .set({ status })
+          .where(
+            and(
+              eq(gameReviews.id, reviewId),
+              sql`date_trunc('milliseconds', ${gameReviews.updatedAt}) = ${seen.toISOString()}::timestamptz`,
+            ),
+          )
+          .returning({ id: gameReviews.id });
+        if (rows.length !== 1) return false;
+        await tx.delete(gameReviewReports).where(eq(gameReviewReports.reviewId, reviewId));
+        return true;
+      });
+    },
+  };
+}

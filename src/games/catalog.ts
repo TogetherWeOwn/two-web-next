@@ -13,7 +13,7 @@ const igdbCover =
 export const CATALOG_SITEMAP_SIZE = 1000;
 export const CATALOG_DIRECTORY_SIZE = 100;
 
-function coverUrl(value: string | null): string | null {
+export function coverUrl(value: string | null): string | null {
   return value && igdbCover.test(value) ? value : null;
 }
 

@@ -1,10 +1,11 @@
 import { error } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
+import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
+import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaClient } from "../../../../../src/games/gda";
 import { shadowParity } from "../../../../../src/games/gda-parity";
-import { gameJsonLd } from "../../../../../src/games/catalog-seo";
 import {
   gamePriceBlock,
   loadGamePriceInputs,
@@ -60,7 +61,9 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     env.GAME_PRICES_ENABLED === "true"
       ? gamePriceBlock(await loadGamePriceInputs(slug), Date.now())
       : null;
+  const priceOffers = priceBlockOffers(prices);
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
+  const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
   // Publish snapshots only where members can manage their opt-out.
   const community = steamLinkingOrigin(env) === url.origin ? game.community : null;
   if (community) setHeaders({ "cache-control": "no-store" });
@@ -70,9 +73,18 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     slug,
     dealsEnabled,
     about,
+    crossplay: crossplay
+      ? {
+          href: crossplay.href,
+          activity: crossplay.activity,
+          pools: crossplay.partyPools,
+          note: crossplay.note,
+        }
+      : { href: CROSSPLAY_PATH },
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     prices,
-    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled, priceBlockOffers(prices)),
+    search: gameSearchMeta(game, mergeGameOffers(deals, priceOffers)),
+    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled, priceOffers),
   };
 };
