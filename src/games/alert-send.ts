@@ -11,35 +11,46 @@ export const ALERT_MEMBERS_PER_RUN = 50;
 /** Measured from the scheduled handler's start, after the Steam sync, inside the 15-minute cron limit. */
 export const ALERT_RUN_BUDGET_MS = 10 * 60_000;
 const DISCORD_API = "https://discord.com/api/v10";
+const snowflake = /^[0-9]{1,20}$/;
 
 /** Off unless the alert flag is on; runs on the first 10-minute cron of each UTC hour. */
-type DeliveryEnv = Parameters<typeof accountPriceAlertsEnabled>[0] & Pick<Env, "DISCORD_BOT_TOKEN">;
+type DeliveryEnv = Parameters<typeof accountPriceAlertsEnabled>[0] &
+  Pick<Env, "DISCORD_BOT_TOKEN" | "DISCORD_GUILD_ID">;
 export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
   accountPriceAlertsEnabled(env) &&
   (env.DISCORD_BOT_TOKEN ?? "").trim() !== "" &&
+  snowflake.test(env.DISCORD_GUILD_ID ?? "") &&
   new Date(scheduledTime).getUTCMinutes() < 10;
 
 /**
  * sent; refused: Discord's "cannot send messages to this user" (50007), so the
  * alert is used; unknown: the message request failed before any response and
  * may have been delivered, so the alert is used rather than risk a duplicate;
- * skip: another refusal about this recipient, so the alert stays and the run
- * goes on; retry: a shared failure (credentials, rate limit, outage, redirect),
- * so the alert stays and the run stops.
+ * skip: not a guild member, or another refusal about this recipient, so the
+ * alert stays and the run goes on; retry: a shared failure (credentials, rate
+ * limit, outage, redirect), so the alert stays and the run stops.
  */
 export type DmOutcome = "sent" | "refused" | "unknown" | "skip" | "retry";
+export type DmSend = (content: string) => Promise<DmOutcome>;
 const DISCORD_TIMEOUT_MS = 5_000;
+/** The send runs while the member's alert rows are locked, under account-list writers' 5 s bound. */
+const SEND_TIMEOUT_MS = 3_000;
 
-export function discordDm(botToken: string, transport: typeof fetch = fetch) {
+/**
+ * Prepare a DM before any row is locked: confirm the member is in the guild
+ * now (Discord's answer, not the stored flag) and open the DM channel. Returns
+ * the one short request left to make under the lock, or why not to make it.
+ */
+export function discordDm(botToken: string, guildId: string, transport: typeof fetch = fetch) {
   const headers = { authorization: `Bot ${botToken}`, "content-type": "application/json" };
   // Plain fetch keeps the status once headers arrive; a redirect is never followed.
-  const post = (path: string, body: unknown) =>
+  const call = (path: string, body?: unknown, ms = DISCORD_TIMEOUT_MS) =>
     transport(`${DISCORD_API}${path}`, {
-      method: "POST",
+      method: body === undefined ? "GET" : "POST",
       headers,
-      body: JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
       redirect: "manual",
-      signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS), // also bounds reading the body
+      signal: AbortSignal.timeout(ms), // also bounds reading the body
     });
   const json = (res: Response) =>
     res.json().catch(() => null) as Promise<Record<string, unknown> | null>;
@@ -48,23 +59,34 @@ export function discordDm(botToken: string, transport: typeof fetch = fetch) {
       return "retry";
     return res.status === 403 && (await json(res))?.code === 50007 ? "refused" : "skip";
   };
-  return async (memberId: string, content: string): Promise<DmOutcome> => {
-    const channel = await post("/users/@me/channels", { recipient_id: memberId }).catch(() => null);
+  return async (memberId: string): Promise<"skip" | "retry" | DmSend> => {
+    if (!snowflake.test(memberId)) return "skip";
+    const member = await call(`/guilds/${guildId}/members/${memberId}`).catch(() => null);
+    if (!member) return "retry";
+    if (member.status !== 200)
+      // Only Unknown Member (10007) proves the member left; any other answer is shared.
+      return member.status === 404 && (await json(member))?.code === 10007 ? "skip" : "retry";
+    const channel = await call("/users/@me/channels", { recipient_id: memberId }).catch(() => null);
     if (!channel) return "retry";
-    if (channel.status !== 200) return failed(channel);
+    const outcome = channel.status === 200 ? null : await failed(channel);
+    if (outcome) return outcome === "retry" ? "retry" : "skip";
     const id = (await json(channel))?.id;
-    if (typeof id !== "string" || !/^[0-9]{1,20}$/.test(id)) return "retry";
-    const message = { content, allowed_mentions: { parse: [] } };
-    const sent = await post(`/channels/${id}/messages`, message).catch(() => null);
-    if (!sent) return "unknown";
-    return sent.status === 200 ? "sent" : failed(sent);
+    if (typeof id !== "string" || !snowflake.test(id)) return "retry";
+    return async (content) => {
+      const message = { content, allowed_mentions: { parse: [] } };
+      const sent = await call(`/channels/${id}/messages`, message, SEND_TIMEOUT_MS).catch(
+        () => null,
+      );
+      if (!sent) return "unknown";
+      return sent.status === 200 ? "sent" : failed(sent);
+    };
   };
 }
 
 type Deps = {
   store: ReturnType<typeof alertDeliveryStore>;
   gda: GdaClient;
-  dm: (memberId: string, content: string) => Promise<DmOutcome>;
+  dm: (memberId: string) => Promise<"skip" | "retry" | DmSend>;
   appUrl: string;
   now: number;
   clock?: () => number;
@@ -97,15 +119,21 @@ export async function deliverPriceAlerts({ store, gda, dm, appUrl, now, clock = 
     if (quotes.length === 0) return tally;
     const members = await store.dueMembers(quotes, ALERT_MEMBERS_PER_RUN);
     for (const memberId of members) {
-      // Room for one more member's two Discord requests and the commit.
+      // Room for one more member's three Discord requests and the commit.
       if (clock() - now > ALERT_RUN_BUDGET_MS - 3 * DISCORD_TIMEOUT_MS) break;
       tally.members++;
+      const send = await dm(memberId).catch(() => "retry" as const);
+      if (typeof send === "string") {
+        tally[send]++;
+        if (send === "retry") break;
+        continue;
+      }
       let outcome = "retry" as DmOutcome;
       const fired = await store.deliver(memberId, quotes, async (alerts) => {
         // No message fits only with an oversized APP_URL; stop like a send failure.
         const message = alertMessage(alerts, appUrl);
         if (!message) return null;
-        outcome = await dm(memberId, message.content);
+        outcome = await send(message.content);
         return outcome === "retry" || outcome === "skip" ? null : message.shown;
       });
       if (fired === 0) continue;

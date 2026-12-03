@@ -378,7 +378,7 @@ export async function handleScheduled(
       await deliverPriceAlerts({
         store: alertDeliveryStore(drizzle(installPerRequestStatementBound(dispatchClient))),
         gda,
-        dm: discordDm(env.DISCORD_BOT_TOKEN),
+        dm: discordDm(env.DISCORD_BOT_TOKEN, env.DISCORD_GUILD_ID),
         appUrl: env.APP_URL,
         now: startedAt,
       });
