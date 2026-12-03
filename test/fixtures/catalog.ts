@@ -72,6 +72,7 @@ export const catalogPayloads = [
       genres: ["Adventure"],
       release_date: "2025-02-01",
       stale: false,
+      related: [{ slug: "other-game", name: "Other Game" }],
     },
     expected: {
       name: "Example Game",
@@ -87,6 +88,7 @@ export const catalogPayloads = [
       details: null,
       community: null,
       steamPopularity: null,
+      related: [{ slug: "other-game", name: "Other Game" }],
     },
   },
   {

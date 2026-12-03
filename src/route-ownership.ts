@@ -36,6 +36,7 @@ import { setReleaseMetadata } from "./release-tag";
 import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
 import { brandedNotFoundFallback } from "./http/not-found";
+import { decodeRoutePath } from "./http/path";
 import { PRODUCTION_APEX } from "./http/robots";
 import { EVENTS_CALENDAR_ISLAND } from "./islands/contracts-calendar";
 import { KIT_HOTZONE_SIGNAL_ROUTE } from "./hotzones/kit-signal-route";
@@ -925,38 +926,18 @@ async function allowlistKitFallbackStyle(response: Response): Promise<void> {
 // (including "null"/malformed), Sec-Fetch-Site same-origin is a fallback only
 // when Origin is absent and only when the request origin is APP_URL, invalid
 // config fails closed. Reads headers + URL only, never the body.
-// Hono-identical path decode for the exemption match. Hono's guard and router
-// both see getPath() (hono/utils/url in the pinned Hono: decodeURI with a
-// %25 pre-escape, falling back to decoding only the valid %XX runs), so the
-// twin decodes the same way. decodeURI on purpose: reserved escapes such as
-// %2F stay encoded on Hono too, and decodeURIComponent would diverge.
-function decodeTwinPath(path: string): string {
-  const preescaped = path.includes("%25") ? path.replace(/%25/g, "%2525") : path;
-  try {
-    return decodeURI(preescaped);
-  } catch {
-    return preescaped.replace(/(?:%[0-9A-Fa-f]{2})+/g, (match) => {
-      try {
-        return decodeURI(match);
-      } catch {
-        return match;
-      }
-    });
-  }
-}
-
 export function isSameOriginAllowed(request: Request, appUrl: string, url?: URL): boolean {
   const method = request.method.toUpperCase();
   let path: string;
   try {
-    path = decodeTwinPath(new URL(request.url).pathname);
+    path = decodeRoutePath(new URL(request.url).pathname);
   } catch {
     return false;
   }
   if (!UNSAFE_METHODS.some((m) => m === method)) return true;
   // A normalized data URL must not grant an exemption absent from the actual
   // request, or vice versa. The request origin remains authoritative below.
-  const eventPath = url ? decodeTwinPath(url.pathname) : path;
+  const eventPath = url ? decodeRoutePath(url.pathname) : path;
   if (
     SAME_ORIGIN_EXEMPTIONS.some(
       ({ method: em, path: ep }) => em === method && ep === path && ep === eventPath,
@@ -1850,7 +1831,7 @@ async function dispatchLegacySuffixRead(
   const decoded = normalizePath(pathname, false);
   // Kit can call the hook with no route ID after a decoding failure. A
   // suffix registration still has to match Hono's original request path.
-  const path = decoded ?? decodeTwinPath(pathname);
+  const path = decoded ?? decodeRoutePath(pathname);
   if (isReservedPath(path) || path.endsWith(DATA_SUFFIX) || isInNamespace(path, KIT_ASSET_ROOT)) {
     return;
   }

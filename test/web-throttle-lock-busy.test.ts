@@ -10,6 +10,7 @@ import {
 } from "../src/join/service";
 import type { Sql } from "../src/sessions";
 import { testDatabaseUrl } from "./helpers/member-data-db";
+import { webThrottleRoundTrips } from "./helpers/web-throttle-round-trips";
 
 // Acceptance: the web-throttle admission lock wait is bounded.
 //
@@ -109,6 +110,8 @@ describe.skipIf(!raw)("web-throttle lock waits are busy-bounded (test database)"
   beforeEach(async () => {
     await client`DELETE FROM web_throttle_hits`;
   });
+
+  webThrottleRoundTrips(raw!, schemaName);
 
   afterAll(async () => {
     try {

@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import {
+  globSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -265,6 +266,25 @@ export function routeMatchers(srcDir = "src") {
       .replace(/:[A-Za-z]+\\\{([^}]*)\\\}/g, (_, inner) => `(?:${inner.replace(/\\\\/g, "\\")})`)
       .replace(/:[A-Za-z]+/g, "[^/]+");
     return new RegExp(`^${re}/?$`);
+  });
+}
+
+// Kit pages on deployed origins use file-based routes. Match literal segments
+// and required single-segment params. Endpoints, in particular the Kit fallback,
+// provide no evidence that an arbitrary link resolves.
+function kitPageMatchers() {
+  return globSync("**/+page.svelte", { cwd: "web/src/routes" }).flatMap((file) => {
+    const segments = file
+      .split(sep)
+      .slice(0, -1)
+      .filter((segment) => !/^\([\w-]+\)$/.test(segment));
+    const parts = segments.map((segment) => {
+      if (/^\[\w+\]$/.test(segment)) return "[^/]+";
+      if (/[\[\]()]/.test(segment)) return null;
+      return segment.replace(/[.*+?^${}|\\]/g, "\\$&");
+    });
+    if (parts.includes(null)) return [];
+    return [parts.length ? new RegExp(`^/${parts.join("/")}/?$`) : /^\/$/];
   });
 }
 
@@ -932,6 +952,7 @@ async function main() {
     findings.push(...routeFindings);
     findingRecords.push(...routeRecords);
     const matchers = routeMatchers();
+    if (deployed) matchers.push(...kitPageMatchers());
     const collected = [...links];
     totalCollected = collected.length;
     findings.push(...linkFindings(collected, matchers));

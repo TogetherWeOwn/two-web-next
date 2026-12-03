@@ -3,6 +3,7 @@ import { llmsTxt } from "../src/ai-friendly/md";
 import type { Db } from "../src/db";
 import { affiliateProductUrl } from "../src/games/affiliate";
 import { loadCatalogDeals } from "../src/games/catalog";
+import { dealsHubLinked } from "../src/games/routes";
 import { sponsoredDealLocation } from "../src/games/sponsored-deal";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
@@ -178,6 +179,24 @@ describe("catalog route and affiliate boundaries", () => {
       expect(telemetry).toHaveBeenCalledTimes(1);
     } finally {
       telemetry.mockRestore();
+    }
+  });
+});
+
+describe("deals hub chrome link", () => {
+  it("links /deals only for the exact enabled flag", () => {
+    expect(dealsHubLinked("true")).toBe(true);
+    for (const flag of [undefined, "", "false", "TRUE", "1"])
+      expect(dealsHubLinked(flag)).toBe(false);
+  });
+
+  it("never links /deals from the 1033 compat packet, which 404s the catalog", () => {
+    const global = globalThis as { __TWO_WEB_1033_COMPAT__?: boolean };
+    global.__TWO_WEB_1033_COMPAT__ = true;
+    try {
+      expect(dealsHubLinked("true")).toBe(false);
+    } finally {
+      delete global.__TWO_WEB_1033_COMPAT__;
     }
   });
 });

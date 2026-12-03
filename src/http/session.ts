@@ -2,6 +2,7 @@ import postgres from "postgres";
 import { databaseOptions, databaseUrl, withPerRequestStatementBound } from "../db/connection";
 import { isDatabaseUnavailable } from "../db/errors";
 import type { Env } from "../env";
+import { SESSION_COOKIE } from "../session-cookie";
 import { refreshSessionRoles, roleRecheckConfigFor } from "../session-role-refresh";
 import {
   createMemorySessionStore,
@@ -13,7 +14,9 @@ import {
   SESSION_TTL_SECONDS,
   type SessionStore,
   type Sql,
+  sessionReadFacts,
 } from "../sessions";
+import { signedCookiePairs, verifySignedCookie } from "./signed-cookie";
 
 // Test seam: tests carry a SessionStore on the env object (`{...env, SESSION_STORE: store}`,
 // cast at the call site). Production bindings never set it, so this branch is dead in
@@ -175,6 +178,17 @@ type SessionRead = {
 
 export type SessionReadMode = boolean | { currentMemberId: string; requireFreshRoles?: true };
 
+const SESSION_COOKIE_NAMES: ReadonlySet<string> = new Set([SESSION_COOKIE]);
+
+/** Use the existing session cookie's first-pair and signature semantics. */
+export async function readSignedSession(request: Request, env: Env, mode: SessionReadMode) {
+  const cookie = request.headers.get("cookie");
+  if (!cookie) return null;
+  const encoded = signedCookiePairs(cookie, SESSION_COOKIE_NAMES);
+  const signed = await verifySignedCookie(encoded.get(SESSION_COOKIE), env.SESSION_SECRET, "hono");
+  return readSession(signed, env, () => storeForEnv(env), mode);
+}
+
 /** Resolve a verified bearer and optionally rotate it. The caller owns cookie I/O. */
 export async function readSession(
   token: unknown,
@@ -217,7 +231,10 @@ export async function readSession(
   // by its own expiry) while the successor stays live. Rotation errors are
   // outages, not guest reads: preserve classified database errors and normalize
   // the rest to plain Error for the caller's existing outage boundary.
-  const statusKey = await store.statusHash(await hashToken(token));
+  // The lineage key never changes across rotation, so the key get() read on
+  // this row is the one a successful rotate keeps; a failed rotate ignores it.
+  const facts = sessionReadFacts(storedRow, tokenHash);
+  const statusKey = facts ? facts.statusHash : await store.statusHash(tokenHash);
   const replacement = newSessionToken();
   let rotated: boolean;
   try {

@@ -33,6 +33,8 @@ declare global {
       // requestLog parity): response header, error pages and error.alert
       // lines carry this same value. Absent off the Kit branch.
       requestId?: string;
+      // Deploy-wide display bit: site chrome may link /deals.
+      dealsLinked?: boolean;
       runAdminForm?: () => Promise<never>;
       runAdminCancel?: (renderRefusal: RenderTransitionRefusal) => Promise<Response>;
       runAdminEventEditorAction?: (renderRefusal: RenderEventEditorRefusal) => Promise<Response>;
