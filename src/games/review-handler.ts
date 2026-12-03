@@ -107,9 +107,9 @@ export async function handleGameReviewRequest(
   const limited = await deps.limitRequest();
   if (limited) return limited;
   const store = await deps.store();
-  if (report) {
-    return reply((await store.report(memberId, slug, report.review, report.reason)) ? 204 : 404);
-  }
+  // Always 204: the answer must not reveal a review's status beyond the public feed.
+  if (report)
+    return store.report(memberId, slug, report.review, report.reason).then(() => reply(204));
   if (review) {
     if (!(await store.save(memberId, slug, review))) return reply(404);
     return Response.json({ status: "pending" }, { headers });

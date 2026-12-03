@@ -13,7 +13,7 @@ const ok = { rating: 5, body: " Great ", consent: true };
 
 function setup(principal: string | 401 | 403 | 503 = "member-1") {
   const done = async () => true;
-  const [save, remove, report] = [vi.fn(done), vi.fn(done), vi.fn(done)];
+  const [save, remove, report] = [vi.fn(done), vi.fn(done), vi.fn(async () => false)];
   const store = { publicReviews: async () => ({ score: null, reviews: [] }), save, remove, report };
   const deps = { principal: vi.fn(async () => principal), store: async () => store as never };
   const send = (method: string, path: string, body?: unknown, headers: HeadersInit = {}) =>
