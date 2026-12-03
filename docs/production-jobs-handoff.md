@@ -53,14 +53,23 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
 - `DISCORD_BOT_TOKEN`, `GDA_API_URL`, `GDA_API_KEY` — price alert delivery
   only, and only before the production flag-on. Absent, delivery stays off
   silently and the transfer is unaffected, so the secrets gate does not
-  require them. `DISCORD_BOT_TOKEN` is the production web Worker's bot
-  token; the GDA pair is the TWO web production (`gda_live_`) key and its
-  origin. `wrangler.jobs.jsonc` `env.production` already carries the public
-  production `DISCORD_GUILD_ID` and `GDA_ENABLED: "false"`. Set, rotate and
-  turn off these bindings as in
-  [jobs-handoff.md, Price alert bindings](./jobs-handoff.md#price-alert-bindings),
-  adding `--env production`. Production jobs keeps Workers observability off,
-  so Discord fetch spans are never stored.
+  require them. `wrangler.jobs.jsonc` `env.production` already carries the
+  public production `DISCORD_GUILD_ID` and `GDA_ENABLED: "false"`.
+  - `DISCORD_BOT_TOKEN` is the token the production web Worker already holds.
+    The custodian puts the same value from stdin with `npx wrangler secret put
+    DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env production`. This
+    command targets only `two-web-jobs-production`. Never run a direct
+    `secret put` against the production web Worker: its secret changes go
+    through `deploy-production` `auth-refresh` with `provision_secrets`
+    ([runbook.md](./runbook.md#secret-rotation-pointer-procedure-only)). The
+    token is shared with staging; rotate it only as described in
+    [jobs-handoff.md, The shared bot token](./jobs-handoff.md#the-shared-bot-token).
+  - `GDA_API_URL` and `GDA_API_KEY` are the TWO web production (`gda_live_`)
+    key and its origin, put the same way with `--env production`. Follow
+    [Set, rotate and read back](./jobs-handoff.md#set-rotate-and-read-back)
+    for rotation, and [Turn delivery off](./jobs-handoff.md#turn-delivery-off)
+    with `--env production` to stop delivery. Production jobs keeps Workers
+    observability off, so Discord fetch spans are never stored.
 
 Do not provision on jobs: `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`,
 `DISCORD_MODERATOR_ROLE_IDS`, `QUEUE_RECONCILE_*` (separate authorization).

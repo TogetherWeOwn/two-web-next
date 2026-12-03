@@ -62,17 +62,50 @@ off silently.
 | --- | --- | --- | --- |
 | `DISCORD_GUILD_ID` | Public var | `wrangler.jobs.jsonc` `vars` | Staging guild, same as `web/wrangler.staging.jsonc` |
 | `GDA_ENABLED` | Public var | `wrangler.jobs.jsonc` `vars` | `false` until the GDA key is issued |
-| `DISCORD_BOT_TOKEN` | Secret | `wrangler secret put` | The staging bot token the staging web Worker uses |
+| `DISCORD_BOT_TOKEN` | Secret | `wrangler secret put` | See [the shared bot token](#the-shared-bot-token) |
 | `GDA_API_URL` | Secret (https origin) | `wrangler secret put` | The TWO web staging GDA file from the Game Data API custodian |
 | `GDA_API_KEY` | Secret | `wrangler secret put` | Same file: the TWO web `internal` account key |
-| `ACCOUNT_GAME_LISTS_ENABLED`, `ACCOUNT_PRICE_ALERTS_ENABLED`, `STEAM_LINKING_ENABLED`, `IGDB_GAMES_ENABLED` | Public vars | `wrangler.jobs.jsonc` `vars` | Exactly `true` at flag-on only; the flag-on PR sets them |
+| `ACCOUNT_GAME_LISTS_ENABLED`, `ACCOUNT_PRICE_ALERTS_ENABLED`, `STEAM_LINKING_ENABLED`, `IGDB_GAMES_ENABLED` | Public vars | `wrangler.jobs.jsonc` `vars` | Delivery prerequisites, each exactly `true`. Staging already sets `IGDB_GAMES_ENABLED` for the catalog jobs; the flag-on PR sets the other three |
 
 The guild must be the one the bot is in. Delivery asks Discord whether
 each member is still in that guild before it sends. Use the staging guild on
 staging and the production guild on production, never both.
 
-Set or rotate a secret from the custodian copy without echoing the value or
-passing it in argv. Wrangler reads it from stdin:
+### Before flag-on
+
+Staging jobs persists Workers traces until #3262 deploys. Discord fetch spans
+would store member and DM channel IDs from the request paths. Before turning
+delivery on, confirm that `wrangler.jobs.jsonc` on `main` has traces off and
+that the active staging jobs version was deployed from a commit that
+includes it (`npx wrangler deployments status --name two-web-jobs`).
+Production jobs keeps Workers observability off.
+
+### The shared bot token
+
+Staging and production web use one Discord application (the same
+`DISCORD_CLIENT_ID`), so one bot token serves staging and production sign-in,
+guild joins and member lookups. The staging jobs Worker reads the copy
+that the staging web Worker already holds. That keeps it inside the same
+Cloudflare account and custodian path, and adds no new place outside them. A
+staging-only alert bot would remove production reach from staging; until one
+exists, treat the staging jobs copy as a production credential.
+
+Every holder of this token: the staging web Worker (`two-web-next`), the
+production web Worker (`two-web-next-production`), `two-web-jobs` and
+`two-web-jobs-production`. Resetting it in the Discord developer portal
+invalidates it in all four at once, so it is never rotated as a staging-only
+step. Rotate it only through the production procedure in
+[runbook.md, Secret rotation pointer](./runbook.md#secret-rotation-pointer-procedure-only):
+the production web Worker gets the new value through `deploy-production`
+`auth-refresh` with `provision_secrets`, then the custodian puts the same value
+on the staging web Worker and both jobs Workers with the commands below.
+
+### Set, rotate and read back
+
+Read each value from a restricted custodian file (mode `0600`, never in the
+checkout) through stdin, so it never reaches argv or shell history. Leave
+Wrangler debug logging off (`WRANGLER_LOG` unset) during secret writes, since
+debug logs can record request bodies.
 
 ```sh
 npx wrangler secret put DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc < "$token_file"
@@ -81,27 +114,27 @@ npx wrangler secret put GDA_API_KEY --config wrangler.jobs.jsonc < "$gda_key_fil
 npx wrangler secret list --config wrangler.jobs.jsonc --format json | jq -r '.[].name'
 ```
 
-`secret put` creates a new Worker version at once; no deploy is needed.
-Rotating `DISCORD_BOT_TOKEN` in the Discord developer portal invalidates the
-old token everywhere, so put the new value on the staging web Worker
-(`--config web/wrangler.staging.jsonc`) and on `two-web-jobs` in the same
-change. A rotated GDA key belongs to the jobs Worker and the Kit Worker that
-read GDA. Put it on both, then revoke the old key in GDA. To turn delivery
-off without touching secrets, set `GDA_ENABLED` back to `false` or remove
-`ACCOUNT_PRICE_ALERTS_ENABLED` in a PR, or delete `DISCORD_BOT_TOKEN` with
+`secret put` creates a new Worker version at once; no deploy is needed. The
+names-only readback proves a binding exists, not which value it holds.
+
+GDA key rotation: the key is read by the jobs Worker and the Kit web Worker of
+the same environment. Issue the new key while the old one stays valid. Put it
+on both Workers, then confirm that each one uses it: on jobs, the next hourly
+`price_alerts` log line reports `priced` above zero whenever `games` is; on
+Kit, the `gda_read` log record of a `/games/<slug>` page shows no
+`unauthorized` failure. Then revoke the old key in GDA, and confirm that GDA
+refuses it. If the rotation stops after one Worker, put the new key on the
+other one before revoking. Never revoke while a Worker may still hold the old
+key, and never leave both keys valid after the run.
+
+### Turn delivery off
+
+Set `ACCOUNT_PRICE_ALERTS_ENABLED` (or `GDA_ENABLED`) to exactly `"false"` in
+`wrangler.jobs.jsonc` and deploy. Do not just remove the var: `keep_vars`
+retains the deployed value. Confirm the value on the active version in the
+Cloudflare dashboard (the Worker's Settings, Variables and Secrets). For an immediate stop without a deploy, delete
+the jobs copy of the token:
 `npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc`.
-
-Staging jobs persists no Workers traces (#3262). Discord fetch spans would
-otherwise store member and DM channel IDs from the request paths.
-
-Custody (names only, never values): the three BOT names come through the
-existing staging-only granted custodian path. Do not rotate or substitute a
-credential to fill a gap, do not copy production or preview guild settings,
-and do not provision `QUEUE_RECONCILE_*` by inference. `QA_AUTH_TOKEN` is
-optional and probe-only: two older host QA-token sources disagree, so do not
-pick the older file merely because it exists. Establish the current approved
-staging QA source through the granted custodian before copying any probe
-token, and record which source was used without pasting a value.
 
 ## Readiness (jobs has no fetch handler)
 
