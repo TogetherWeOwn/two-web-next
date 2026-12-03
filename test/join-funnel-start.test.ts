@@ -130,4 +130,21 @@ describe("join OAuth start funnel count", () => {
       { event: "join_oauth_start", result: "unavailable", source: null },
     ]);
   });
+
+  it("names a failed redirect build as unavailable, not started", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const bindings = { ...env, SESSION_SECRET: "" } as Env;
+    await expect(
+      start(
+        { headers: activated, query: "?source=seo_deals" },
+        createMemorySessionStore(),
+        bindings,
+      ),
+    ).rejects.toThrow();
+    expect(info).toHaveBeenCalledExactlyOnceWith({
+      event: "join_oauth_start",
+      result: "unavailable",
+      source: "seo_deals",
+    });
+  });
 });

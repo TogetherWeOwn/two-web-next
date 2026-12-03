@@ -128,18 +128,25 @@ export async function startDiscordJoin(
   // loginNextCookie for the auth flow.
   // Direct signing calls keep each cookie visible to ci/parity/signed-cookies.mjs.
   const secret = env.SESSION_SECRET;
+  let response: Response;
+  try {
+    response = redirect(
+      authorizeUrl(env.DISCORD_CLIENT_ID, joinRedirectUri(env), state),
+      "no-store, private",
+      [
+        source
+          ? await signedCookieHeader(JOIN_SOURCE_COOKIE, source, secret, JOURNEY_TTL_SECONDS)
+          : clearedCookieHeader(JOIN_SOURCE_COOKIE),
+        next
+          ? await signedCookieHeader(JOIN_NEXT_COOKIE, next, secret, JOURNEY_TTL_SECONDS)
+          : clearedCookieHeader(JOIN_NEXT_COOKIE),
+        await signedCookieHeader(JOIN_STATE_COOKIE, state, secret, STATE_TTL_SECONDS),
+      ],
+    );
+  } catch (err) {
+    countJoinStart(request, "unavailable", source);
+    throw err;
+  }
   countJoinStart(request, "started", source);
-  return redirect(
-    authorizeUrl(env.DISCORD_CLIENT_ID, joinRedirectUri(env), state),
-    "no-store, private",
-    [
-      source
-        ? await signedCookieHeader(JOIN_SOURCE_COOKIE, source, secret, JOURNEY_TTL_SECONDS)
-        : clearedCookieHeader(JOIN_SOURCE_COOKIE),
-      next
-        ? await signedCookieHeader(JOIN_NEXT_COOKIE, next, secret, JOURNEY_TTL_SECONDS)
-        : clearedCookieHeader(JOIN_NEXT_COOKIE),
-      await signedCookieHeader(JOIN_STATE_COOKIE, state, secret, STATE_TTL_SECONDS),
-    ],
-  );
+  return response;
 }
