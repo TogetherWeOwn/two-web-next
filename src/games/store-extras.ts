@@ -7,15 +7,15 @@ import { z } from "zod";
 // atomic claim on `refresh_after` keeps concurrent isolates to one upstream
 // call per row. Prices and review summaries are owned elsewhere.
 
-type Sql = postgres.Sql;
-type Fetcher = typeof fetch;
-type Defer = (task: Promise<unknown>) => void;
+export type Sql = postgres.Sql;
+export type Fetcher = typeof fetch;
+export type Defer = (task: Promise<unknown>) => void;
 export type ExtrasEnv = {
   GAME_EXTRAS_ENABLED?: string;
 };
 
 const FETCH_TIMEOUT_MS = 5_000;
-const CLAIM_SECONDS = 60;
+export const CLAIM_SECONDS = 60;
 const STEAM_TTL_SECONDS = 24 * 3_600;
 const STEAM_RETRY_SECONDS = 15 * 60;
 const MAX_LINES = 40;
@@ -24,9 +24,9 @@ const MAX_DLC = 200;
 
 export const gameExtrasEnabled = (env: ExtrasEnv) => env.GAME_EXTRAS_ENABLED === "true";
 
-class UpstreamError extends Error {}
+export class UpstreamError extends Error {}
 
-async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit, cap: number) {
+export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit, cap: number) {
   let response: Response;
   try {
     response = await fetcher(url, {
@@ -204,7 +204,7 @@ export async function fetchSteamStoreExtras(appId: number, fetcher: Fetcher = fe
   return steamExtras(data.data, deck);
 }
 
-function logFailure(source: string, error: unknown) {
+export function logFailure(source: string, error: unknown) {
   const reason = error instanceof UpstreamError ? error.message : "refresh failed";
   console.warn(JSON.stringify({ event: "game_extras_refresh_failed", source, reason }));
 }
@@ -235,7 +235,8 @@ export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: 
   return true;
 }
 
-const background = (task: Promise<unknown>) => task.catch((error) => logFailure("store", error));
+export const background = (task: Promise<unknown>) =>
+  task.catch((error) => logFailure("store", error));
 
 /** Cached Steam extras for an app. Schedules a refresh when missing or due. Null while the flag is off. */
 export async function steamStoreExtras(
