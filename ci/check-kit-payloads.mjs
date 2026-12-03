@@ -91,6 +91,11 @@ const CHECK_MATCHERS = [
     testContains: `GET ${path}`,
   })),
   {
+    id: "kit-payload-game-reviews",
+    describe: "Kit GET /game-reviews/:slug anonymous payload",
+    testContains: null,
+  },
+  {
     id: "kit-payload-events-past",
     describe: "Kit GET /events/past anonymous payload",
     testContains: null,

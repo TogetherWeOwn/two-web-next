@@ -10,10 +10,27 @@ export const PUBLIC_REVIEWS_LIMIT = 20;
 export const REVIEW_REPORT_REASONS = ["spam", "abuse", "spoiler", "other"] as const;
 export type ReviewReportReason = (typeof REVIEW_REPORT_REASONS)[number];
 export type ReviewStatus = "pending" | "visible" | "hidden";
+export type ReviewInput = { rating: number; body: string | null };
 
 const published = and(eq(games.allowlisted, true), isNotNull(games.fetchedAt));
+/** A new revision at least 1 ms past the last: moderation compares revisions to the millisecond. */
+const nextRevision = sql`greatest(clock_timestamp(),
+  date_trunc('milliseconds', ${gameReviews.updatedAt}) + interval '1 millisecond')`;
 const gameId = (slug: string) =>
   sql`(SELECT ${games.igdbId} FROM ${games} WHERE ${games.slug} = ${slug} AND ${published})`;
+
+/** Parses a member's write. The caller must have sent `consent: true`. */
+export function parseReviewInput(value: unknown): ReviewInput | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { rating, body = null, consent, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length || consent !== true) return null;
+  if (!Number.isInteger(rating) || (rating as number) < 1 || (rating as number) > 5) return null;
+  if (body !== null && typeof body !== "string") return null;
+  const text = body?.trim() || null;
+  // Code points match Postgres char_length; control characters (and NUL) are refused.
+  if (text && ([...text].length > 2000 || /(?![\t\n\r])\p{Cc}/u.test(text))) return null;
+  return { rating: rating as number, body: text };
+}
 
 export function gameReviewStore(db: Db) {
   return {
@@ -39,6 +56,27 @@ export function gameReviewStore(db: Db) {
           ? { average: Math.round(Number(rows[0]!.average) * 10) / 10, count: total }
           : null;
       return { score, reviews: rows.map(({ total: _t, average: _a, ...review }) => review) };
+    },
+
+    /** Writes or replaces the caller's review. Every write waits for moderation again. */
+    async save(memberId: string, slug: string, input: ReviewInput): Promise<boolean> {
+      const rows = await db.execute(sql`
+        INSERT INTO ${gameReviews} (member_id, igdb_id, rating, body)
+        SELECT ${memberId}, g.igdb_id, ${input.rating}, ${input.body}
+        FROM ${games} g WHERE g.slug = ${slug} AND g.allowlisted AND g.fetched_at IS NOT NULL
+        ON CONFLICT (member_id, igdb_id) DO UPDATE
+          SET rating = excluded.rating, body = excluded.body, status = 'pending',
+            updated_at = ${nextRevision}
+        RETURNING 1`);
+      return rows.length === 1;
+    },
+
+    async remove(memberId: string, slug: string): Promise<boolean> {
+      const rows = await db.execute(sql`
+        DELETE FROM ${gameReviews} WHERE member_id = ${memberId}
+          AND igdb_id = (SELECT igdb_id FROM ${games} WHERE slug = ${slug})
+        RETURNING 1`);
+      return rows.length === 1;
     },
 
     /**

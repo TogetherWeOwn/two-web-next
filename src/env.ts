@@ -18,6 +18,7 @@ export type Env = AgentEventsEnv & {
   DISCORD_GUILD_ID: string;
   LEADERBOARD_SYNC_ENABLED?: string;
   IGDB_GAMES_ENABLED?: string;
+  GAME_REVIEWS_ENABLED?: string;
   DEALS_HUB_ENABLED?: string;
   GAMES_INDEX_ENABLED?: string;
   GAME_PRICES_ENABLED?: string;

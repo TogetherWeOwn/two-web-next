@@ -7,7 +7,7 @@ import { recordAccess } from "../src/admin/store";
 import { boardViewLogs, memberDataAccessLogs } from "../src/db/admin-schema";
 import { games } from "../src/db/catalog-schema";
 import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
-import { eq, gte, lte, or } from "drizzle-orm";
+import { eq, gte, lte, or, sql } from "drizzle-orm";
 import {
   gameReviewReports,
   gameReviews,
@@ -665,6 +665,26 @@ describe.skipIf(!process.env.DATABASE_URL)(
         release();
         await hide;
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
+      });
+
+      it("saves own reviews of published games as pending under a new revision", async () => {
+        const store = gameReviewStore(pool.db);
+        const save = (slug: string, rating: number) =>
+          store.save(MEMBER.userId, slug, { rating, body: rating > 3 ? "Ok" : null });
+        const at = (ms: string) => new Date(`2030-01-01T00:00:00.${ms}Z`);
+        expect(await save("review-beta", 5)).toBe(false);
+        expect(await save("review-alpha", 5)).toBe(true);
+        // A visible revision read by a moderator; the edit lands in the same millisecond tick.
+        const tick = sql`'2030-01-01 00:00:00.1231+00'::timestamptz`;
+        const set = { status: "visible" as const, updatedAt: tick };
+        const { id } = (await pool.db.update(gameReviews).set(set).returning())[0]!;
+        expect(await save("review-alpha", 2)).toBe(true);
+        expect(await store.setStatus(id, at("123"), "visible")).toBe(false);
+        expect(await pool.db.select().from(gameReviews)).toMatchObject([
+          { id, rating: 2, body: null, status: "pending", updatedAt: at("124") },
+        ]);
+        expect(await store.remove(SUBJECT.userId, "review-alpha")).toBe(false);
+        expect(await store.remove(MEMBER.userId, "review-alpha")).toBe(true);
       });
     });
   },
