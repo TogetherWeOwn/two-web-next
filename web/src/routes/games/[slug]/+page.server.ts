@@ -17,7 +17,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request }) => 
     error(404, "Game not found");
   const db = await catalogDb(env);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
-  const game = await loadCatalogGame(
+  const found = await loadCatalogGame(
     db,
     slug,
     (work) => {
@@ -33,9 +33,11 @@ export const load: PageServerLoad = async ({ params, url, locals, request }) => 
     },
     dealsEnabled,
   );
-  if (!game) error(404, "Game not found");
+  if (!found) error(404, "Game not found");
+  // The IGDB id joins shadow parity only; it stays out of the page data.
+  const { igdbId, ...game } = found;
   const gda = gdaClient(env);
-  if (gda) waitUntil(shadowParity(gda, game.deals, { ...game, slug }).catch(() => {}));
+  if (gda) waitUntil(shadowParity(gda, game.deals, { ...game, igdbId, slug }).catch(() => {}));
   const { deals } = game;
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   return {

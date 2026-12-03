@@ -6,8 +6,6 @@ import type { Env } from "../env";
 // contract (`GET /v1/openapi.json`); re-check them when its `info.version` moves.
 export const GDA_CONTRACT_VERSION = "0.1.0";
 export const GDA_TIMEOUT_MS = 1_500;
-// Below the 15-minute life of the signed image URLs in display responses.
-export const GDA_CACHE_SECONDS = 300;
 const MAX_BODY_BYTES = 256 * 1024;
 const STEAM_APP_ID = /^[1-9][0-9]{0,9}$/;
 
@@ -30,19 +28,14 @@ export type GdaPrice = {
 export type GdaSteamPrices = { store: string; productId: string; prices: GdaPrice[] };
 
 type Transport = "timeout" | "network" | "invalid";
-export type GdaFailure =
-  | Transport
-  | "moved"
-  | "not_found"
-  | "unauthorized"
-  | "limited"
-  | "upstream";
+type Http = "moved" | "not_found" | "unauthorized" | "limited" | "upstream";
+export type GdaFailure = Transport | Http;
 export type GdaResult<T> =
   | { ok: true; data: T; cached: boolean }
   | { ok: false; reason: GdaFailure; status?: number };
 
 export type GdaClient = {
-  gameBySlug(slug: string): Promise<GdaResult<GdaGame>>;
+  gameByIgdbId(igdbId: number): Promise<GdaResult<GdaGame>>;
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
 };
 
@@ -52,17 +45,34 @@ type Options = { fetcher?: typeof fetch; cache?: GdaCache | null; timeoutMs?: nu
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+const strings = (value: unknown) =>
+  value === undefined || (Array.isArray(value) && value.every((v) => typeof v === "string"));
 
-const isGame = (value: unknown): value is GdaGame =>
-  isObject(value) &&
-  typeof value.id === "string" &&
-  typeof value.slug === "string" &&
-  isObject(value.external_ids);
+// Checks every field parity reads, so a malformed 200 is `invalid`, not a throw.
+const isGame = (value: unknown): value is GdaGame => {
+  if (!isObject(value) || typeof value.id !== "string" || !isObject(value.external_ids))
+    return false;
+  const display = value.display === undefined ? {} : value.display;
+  if (!isObject(display) || !["string", "undefined"].includes(typeof display.name)) return false;
+  const meta = display.metadata ?? {};
+  if (!isObject(meta) || !strings(meta.genres) || !strings(meta.platforms)) return false;
+  return meta.first_release_date == null || Number.isFinite(meta.first_release_date);
+};
 
 const isSteamPrices = (value: unknown): value is GdaSteamPrices =>
   isObject(value) &&
   Array.isArray(value.prices) &&
-  value.prices.every((price) => isObject(price) && typeof price.status === "string");
+  value.prices.every(
+    (entry) =>
+      isObject(entry) &&
+      typeof entry.region === "string" &&
+      typeof entry.status === "string" &&
+      (entry.price === null ||
+        (isObject(entry.price) &&
+          typeof entry.price.currency === "string" &&
+          Number.isInteger(entry.price.exponent) &&
+          Number.isInteger(entry.price.finalMinor))),
+  );
 
 const FAILURES: Record<number, GdaFailure> = {
   401: "unauthorized",
@@ -73,9 +83,20 @@ const FAILURES: Record<number, GdaFailure> = {
 const failure = (status: number): GdaFailure =>
   status >= 300 && status < 400 ? "moved" : (FAILURES[status] ?? "upstream");
 
-// Isolated named cache: entries never answer visitor requests on the zone.
-async function defaultCache(): Promise<GdaCache | null> {
-  return typeof caches === "undefined" ? null : caches.open("gda").catch(() => null);
+async function readCapped(response: Response): Promise<string | null> {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    size += chunk.value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(chunk.value);
+  }
+  return new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
 }
 
 /**
@@ -91,11 +112,19 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
   const authorization = `Bearer ${env.GDA_API_KEY}`;
   const fetcher = options.fetcher ?? fetch;
   const timeoutMs = options.timeoutMs ?? GDA_TIMEOUT_MS;
-  const cache = options.cache === undefined ? defaultCache() : Promise.resolve(options.cache);
+  // Edge entries live in a named cache per public key id, so a rotated or revoked
+  // key never reads another key's entries, and they never answer zone visitors.
+  const keyId = /^gda_(?:test|live)_([a-z2-7]{16})/.exec(env.GDA_API_KEY)?.[1];
+  const cache =
+    options.cache !== undefined
+      ? Promise.resolve(options.cache)
+      : keyId && typeof caches !== "undefined"
+        ? caches.open(`gda:${keyId}`).catch(() => null)
+        : Promise.resolve(null);
 
-  const parse = (text: string, field?: string): unknown => {
+  const parse = (text: string | null, field?: string): unknown => {
     try {
-      const body: unknown = JSON.parse(text);
+      const body: unknown = JSON.parse(text ?? "");
       return field ? (isObject(body) ? body[field] : null) : body;
     } catch {
       return null;
@@ -110,40 +139,42 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
     const url = new URL(path, origin).toString();
     const store = await cache;
     const hit = await store?.match(url).catch(() => undefined);
-    const cached = hit && parse(await hit.text().catch(() => ""), field);
+    const cached = hit && parse(await hit.text().catch(() => null), field);
     if (valid(cached)) return { ok: true, data: cached, cached: true };
-    let text: string;
+    let text: string | null;
+    let cacheControl: string;
     try {
       const response = await fetcher(url, {
         headers: { authorization, accept: "application/json" },
         redirect: "manual",
         signal: AbortSignal.timeout(timeoutMs),
       });
-      const tooLarge = Number(response.headers.get("content-length")) > MAX_BODY_BYTES;
-      if (response.status !== 200 || tooLarge) {
+      if (response.status !== 200) {
         await response.body?.cancel().catch(() => {});
-        if (tooLarge) return { ok: false, reason: "invalid" };
         return { ok: false, reason: failure(response.status), status: response.status };
       }
-      text = await response.text();
+      cacheControl = response.headers.get("cache-control") ?? "";
+      text = await readCapped(response);
     } catch (error) {
       // Runtime errors can carry request details. Surface only a fixed label.
       const timedOut = error instanceof Error && error.name === "TimeoutError";
       return { ok: false, reason: timedOut ? "timeout" : "network" };
     }
-    const data = text.length > MAX_BODY_BYTES ? null : parse(text, field);
+    const data = parse(text, field);
     if (!valid(data)) return { ok: false, reason: "invalid" };
-    const headers = {
-      "content-type": "application/json",
-      "cache-control": `max-age=${GDA_CACHE_SECONDS}`,
-    };
-    await store?.put(url, new Response(text, { headers })).catch(() => {});
+    // GDA marks responses `no-store` today; cache only what it explicitly allows.
+    if (/max-age=[1-9]/.test(cacheControl) && !/no-store|private/.test(cacheControl)) {
+      const headers = { "content-type": "application/json", "cache-control": cacheControl };
+      await store?.put(url, new Response(text, { headers })).catch(() => {});
+    }
     return { ok: true, data, cached: false };
   }
 
   return {
-    gameBySlug: (slug) =>
-      get(`/v1/games/slug/${encodeURIComponent(slug)}?view=display`, isGame, "data"),
+    gameByIgdbId: async (igdbId) =>
+      Number.isSafeInteger(igdbId) && igdbId > 0
+        ? get(`/v1/games/external/igdb/${igdbId}?view=display`, isGame, "data")
+        : { ok: false, reason: "invalid" },
     steamPrices: async (appId, region) =>
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
         ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPrices)

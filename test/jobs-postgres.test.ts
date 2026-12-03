@@ -302,6 +302,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await load("cached-blocked")).toBeNull();
     expect(queued).toHaveLength(0);
     expect(await load("cached-allowed")).toEqual({
+      igdbId: expect.any(Number),
       name: "Passage",
       summary: null,
       coverUrl: null,
