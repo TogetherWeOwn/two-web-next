@@ -2,7 +2,9 @@ import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
 import {
   GAMES_INDEX_SORTS,
+  GAMES_RANK_SORTS,
   type GamesIndexSort,
+  type GamesRankSort,
   listGamesIndex,
 } from "../../../../src/games/browse";
 import {
@@ -13,6 +15,8 @@ import {
 } from "../../../../src/games/browse-filters";
 import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
 import { catalogDb } from "../../../../src/games/catalog";
+import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
+import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -26,7 +30,16 @@ const SORT_LABELS = {
   critic: "Critic score",
   soonest: "Releasing soonest",
   price: "Lowest price",
-} as const;
+  "most-played": "Most played (Global)",
+  "most-wanted": "Most wanted (Community)",
+} satisfies Record<GamesIndexSort, string>;
+
+function rankSortSource(sort: GamesRankSort) {
+  const { label, scope, metric } = GAMES_RANK_SORTS[sort];
+  const source: { label: string; source: string; url?: string } =
+    scope === "global" ? GLOBAL_RANK_SOURCES[metric] : COMMUNITY_RANK_SOURCES[metric];
+  return { label, scope, detail: source.label, source: source.source, url: source.url ?? null };
+}
 
 function single(url: URL, name: string): string | undefined | null {
   const [value, repeat] = url.searchParams.getAll(name);
@@ -57,9 +70,18 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
   const sort = (sortParam ?? defaultSort(query ?? undefined)) as GamesIndexSort;
+  // Publish Community counts and ranks only where members can manage their opt-out.
+  const community = steamLinkingOrigin(env) === url.origin;
+  const rankSorts =
+    env.GAME_RANKS_ENABLED === "true"
+      ? (Object.keys(GAMES_RANK_SORTS) as GamesRankSort[]).filter(
+          (value) => community || GAMES_RANK_SORTS[value].scope === "global",
+        )
+      : [];
+  const listed = [...GAMES_INDEX_SORTS, ...rankSorts];
   const sorts: readonly GamesIndexSort[] = query
-    ? [...GAMES_INDEX_SORTS, ...GAMES_FILTER_SORTS.filter((value) => deals || value !== "price")]
-    : GAMES_INDEX_SORTS;
+    ? [...listed, ...GAMES_FILTER_SORTS.filter((value) => deals || value !== "price")]
+    : listed;
   if (
     query === null ||
     sortParam === null ||
@@ -70,8 +92,6 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     error(404, "Games page not found");
   }
   const page = Number(pageParam ?? "1");
-  // Publish Community counts only where members can manage their opt-out.
-  const community = steamLinkingOrigin(env) === url.origin;
   const { games, hasNext } = await listGamesIndex(await catalogDb(env), {
     sort,
     page,
@@ -88,6 +108,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     sort,
     page,
     preset: query?.preset ?? null,
+    rank: Object.hasOwn(GAMES_RANK_SORTS, sort) ? rankSortSource(sort as GamesRankSort) : null,
     sorts: sorts.map((value) => ({
       value,
       label: SORT_LABELS[value],

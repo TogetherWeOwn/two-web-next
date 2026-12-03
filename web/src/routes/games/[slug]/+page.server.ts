@@ -11,6 +11,7 @@ import {
   loadGamePriceInputs,
   priceBlockOffers,
 } from "../../../../../src/games/price-block";
+import { readGameRankDisplay } from "../../../../../src/games/rank-display";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { canonicalUrl } from "../../../../../src/seo";
@@ -67,11 +68,17 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
   // Publish snapshots only where members can manage their opt-out.
-  const community = steamLinkingOrigin(env) === url.origin ? game.community : null;
-  if (community) setHeaders({ "cache-control": "no-store" });
+  const membersVisible = steamLinkingOrigin(env) === url.origin;
+  const community = membersVisible ? game.community : null;
+  const ranks =
+    env.GAME_RANKS_ENABLED === "true"
+      ? await readGameRankDisplay(db, igdbId, membersVisible)
+      : null;
+  if (community || ranks?.community.length) setHeaders({ "cache-control": "no-store" });
   return {
     ...game,
     community,
+    ...(ranks && { ranks }),
     slug,
     dealsEnabled,
     about,
