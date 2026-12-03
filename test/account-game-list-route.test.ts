@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath, URL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import {
   type AccountGameListDeps,
@@ -154,7 +155,8 @@ describe("Kit hook dispatch of /account/games", () => {
 });
 
 describe("production wiring", () => {
-  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  const read = (path: string) =>
+    readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
   it("registers the family and the post-release purge in the Kit hook", () => {
     const hook = read("../web/src/hooks.server.ts");
     expect(hook).toContain("      kitAccountGameListFamily(env),\n");
