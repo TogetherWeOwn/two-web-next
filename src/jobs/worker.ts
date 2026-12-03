@@ -6,9 +6,7 @@ import type { Env, JobsEnv } from "../env";
 import { databaseOptions, databaseUrl, installPerRequestStatementBound } from "../db/connection";
 import * as adminSchema from "../db/admin-schema";
 import * as schema from "../db/schema";
-import { alertDeliveryStore } from "../games/alert-delivery";
-import { alertDeliveryDue, deliverPriceAlerts, discordDm } from "../games/alert-send";
-import { gdaClient } from "../games/gda";
+import { hourlyPriceAlerts } from "../games/alert-send";
 import { setReleaseMetadata } from "../release-tag";
 import { qaEnabled } from "../qa";
 import { steamStore } from "../steam/store";
@@ -253,7 +251,6 @@ export async function handleScheduled(
   setReleaseMetadata(env.CF_VERSION_METADATA);
   const startedAt = Date.now();
   let runningSteam = false;
-  let steamFailed = false;
   // Acquire inside the failure boundary: a setup throw (missing DB config or
   // a throwing driver construction) still pages once for a known cron, and a
   // second-construction failure still closes the first client.
@@ -363,35 +360,22 @@ export async function handleScheduled(
         // A throwing alert sink must not fail a committed pass.
       }
     }
-    const hourly = controller.cron === RECONCILE_CRON;
-    const steamKey = hourly && steamSyncEnabled(env) ? env.STEAM_WEB_API_KEY : "";
-    const gda = hourly && alertDeliveryDue(env, controller.scheduledTime) ? gdaClient(env) : null;
-    // One statement bound for both hourly passes.
-    const db =
-      steamKey || gda
-        ? drizzle(installPerRequestStatementBound(dispatchClient), {
-            schema: { ...schema, ...adminSchema },
-          })
-        : null;
-    if (db && steamKey) {
-      runningSteam = true;
-      // A failed sync still lets the hour's alerts run, then fails the invocation.
-      steamFailed = await syncSteamDaily(steamStore(db), steamKey).then(
-        () => false,
-        () => true,
-      );
+    if (controller.cron === RECONCILE_CRON) {
+      const bound = () =>
+        drizzle(installPerRequestStatementBound(dispatchClient), {
+          schema: { ...schema, ...adminSchema },
+        });
+      let db: ReturnType<typeof bound> | undefined;
+      try {
+        if (steamSyncEnabled(env) && env.STEAM_WEB_API_KEY) {
+          runningSteam = true;
+          db = bound();
+          await syncSteamDaily(steamStore(db), env.STEAM_WEB_API_KEY);
+        }
+      } finally {
+        await hourlyPriceAlerts(env, controller.scheduledTime, db ?? bound, startedAt);
+      }
     }
-    if (db && gda) {
-      // After the Steam sync; never throws, so failed alerts wait for the next hour.
-      await deliverPriceAlerts({
-        store: alertDeliveryStore(db),
-        gda,
-        dm: discordDm(env.DISCORD_BOT_TOKEN, env.DISCORD_GUILD_ID),
-        appUrl: env.APP_URL,
-        now: startedAt,
-      });
-    }
-    if (steamFailed) throw new Error("Scheduled Steam sync failed");
   } catch (err) {
     if (runningSteam) throw new Error("Scheduled Steam sync failed");
     // Direct paging signal for a failed scheduled run: one redacted line per

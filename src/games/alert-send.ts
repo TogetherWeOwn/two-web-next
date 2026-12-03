@@ -1,7 +1,8 @@
 import type { Env } from "../env";
 import { accountPriceAlertsEnabled } from "./account-list-route";
-import { type alertDeliveryStore, alertMessage, type Quote, usSteamCents } from "./alert-delivery";
-import type { GdaClient } from "./gda";
+import type { Db } from "../db";
+import { alertDeliveryStore, alertMessage, type Quote, usSteamCents } from "./alert-delivery";
+import { type GdaClient, gdaClient } from "./gda";
 
 // Price alert delivery (flag-off): hourly, DM each current member once about
 // their Discord alerts at or above GDA's US Steam price.
@@ -28,7 +29,6 @@ export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
  * kept, the run goes on. retry (any shared failure): kept, the run stops.
  */
 export type DmOutcome = "sent" | "refused" | "unknown" | "skip" | "retry";
-/** Checks membership, then builds the message (null: nothing left to send) and posts it. */
 export type DmSend = (content: () => Promise<string | null>) => Promise<DmOutcome>;
 const DISCORD_TIMEOUT_MS = 5_000;
 /** Each request inside `deliver`'s transaction (membership, then message) is bounded tighter. */
@@ -41,7 +41,6 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
     "content-type": "application/json",
     "user-agent": "DiscordBot (https://github.com/TogetherWeOwn/two-web-next, 1)",
   };
-  // Plain fetch keeps the status once headers arrive; a redirect is never followed.
   const call = (path: string, ms: number, body?: unknown) =>
     transport(`${DISCORD_API}${path}`, {
       method: body === undefined ? "GET" : "POST",
@@ -52,7 +51,6 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
     });
   const json = (res: Response) =>
     res.json().catch(() => null) as Promise<Record<string, unknown> | null>;
-  // Only codes about this one recipient are theirs; any other failure is shared.
   const failed = async (res: Response): Promise<DmOutcome> => {
     const code = [400, 403, 404].includes(res.status) ? (await json(res))?.code : null;
     if (code === 50007) return "refused";
@@ -154,4 +152,18 @@ export async function deliverPriceAlerts({ store, gda, dm, appUrl, now, clock = 
     console.info({ event: "price_alerts", ...tally });
   }
   return tally;
+}
+
+/** The scheduled handler's hourly pass: nothing runs unless delivery is due and GDA is configured. */
+export async function hourlyPriceAlerts(
+  env: DeliveryEnv & Parameters<typeof gdaClient>[0] & Pick<Env, "APP_URL">,
+  scheduledTime: number,
+  db: Db | (() => Db),
+  now: number,
+) {
+  const gda = alertDeliveryDue(env, scheduledTime) ? gdaClient(env) : null;
+  if (!gda) return;
+  const store = alertDeliveryStore(typeof db === "function" ? db() : db);
+  const dm = discordDm(env.DISCORD_BOT_TOKEN, env.DISCORD_GUILD_ID);
+  await deliverPriceAlerts({ store, gda, dm, appUrl: env.APP_URL, now });
 }
