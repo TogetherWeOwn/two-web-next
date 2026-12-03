@@ -181,3 +181,21 @@ and `source`. The metric counts user-activated sponsored navigations.
 For hub click-through rate, divide the `source = hub` count by Cloudflare Web
 Analytics page views for `/deals` over the same UTC window. A zero-view window
 has no rate. Verify clicks with a synthetic offer outside production.
+
+## Join funnel
+
+Read the three steps over the same UTC window:
+
+1. **View:** Cloudflare Web Analytics page views for `/join`.
+2. **OAuth start:** in Workers Observability for `two-web-next-production`,
+   filter `event = join_oauth_start`. Group by `result` and `source`. The
+   `started` count is the step. `degraded` (journey store failed, bounced to
+   `/join` with a notice) and `rate_limited` (HTTP 429) are the named start
+   failures. Only user-activated GET navigations count.
+3. **Outcome:** `join_attempts` rows grouped by `outcome`. `added` and
+   `already_member` are successes. `denied`, `error`, `degraded` and
+   `rate_limited` are the named callback failures.
+
+Abandoned journeys and expired or oversized callbacks write no row; they are
+the gap between `started` and the outcome total. Success rate is successes
+divided by `started`. A window with no starts has no rate. The events carry only the sanitized attribution `source`.

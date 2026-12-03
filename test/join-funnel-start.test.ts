@@ -1,0 +1,95 @@
+// Funnel step 2 (OAuth start) telemetry for GET /join/discord.
+import { Context } from "hono";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Env } from "../src/env";
+import { startDiscordJoin } from "../src/join/route-start";
+import type { EnvWithJoin } from "../src/join/route-shared";
+import { createMemorySessionStore, type SessionStore, type Sql } from "../src/sessions";
+import { withThrottleTx } from "./helpers/throttle-tx-double";
+
+const env: Env = {
+  APP_URL: "https://next.example.test",
+  DISCORD_CLIENT_ID: "client-id",
+  SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
+} as Env;
+
+const activated = {
+  "Sec-Fetch-Mode": "navigate",
+  "Sec-Fetch-User": "?1",
+  Cookie: "session=private",
+};
+
+function start(
+  init: RequestInit & { query?: string } = {},
+  store: SessionStore = createMemorySessionStore(),
+  bindings: EnvWithJoin = env,
+) {
+  const request = new Request(`${env.APP_URL}/join/discord${init.query ?? ""}`, init);
+  const c = new Context<{ Bindings: Env }>(request, { env: bindings, path: "/join/discord" });
+  return startDiscordJoin(c, { storeFor: async () => store });
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("join OAuth start funnel count", () => {
+  it("counts one user-activated start with only the sanitized source", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const res = await start({ headers: activated, query: "?source=seo_deals&next=%2Fevents" });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toMatch(/^https:\/\/discord\.com\//);
+    expect(info).toHaveBeenCalledExactlyOnceWith({
+      event: "join_oauth_start",
+      result: "started",
+      source: "seo_deals",
+    });
+  });
+
+  it("drops a hostile source and skips HEAD, prefetch and scripted hits", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    await start({ headers: activated, query: "?source=%3Cscript%3E" });
+    expect(info).toHaveBeenCalledExactlyOnceWith({
+      event: "join_oauth_start",
+      result: "started",
+      source: null,
+    });
+    await start({ method: "HEAD", headers: activated });
+    await start({ headers: { "Sec-Fetch-Mode": "navigate" } });
+    await start({ headers: { "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-User": "?1" } });
+    await start();
+    expect(info).toHaveBeenCalledTimes(1);
+  });
+
+  it("names a journey-store failure as degraded", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const store = createMemorySessionStore();
+    store.journeys.issue = async () => {
+      throw new Error("store down");
+    };
+    const res = await start({ headers: activated, query: "?source=hub" }, store);
+    expect(res.headers.get("location")).toMatch(/^\/join\?notice=/);
+    expect(info).toHaveBeenCalledExactlyOnceWith({
+      event: "join_oauth_start",
+      result: "degraded",
+      source: "hub",
+    });
+  });
+
+  it("names a refused throttle as rate_limited", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const busy = ((strings: TemplateStringsArray) =>
+      Promise.resolve(
+        (strings[0] ?? "").includes("SELECT count(*)") ? [{ n: 99, wait: 30 }] : [],
+      )) as unknown as Sql;
+    const bindings: EnvWithJoin = {
+      ...env,
+      JOIN_DEPS: { store: async () => withThrottleTx(busy) },
+    } as EnvWithJoin;
+    const res = await start({ headers: activated }, createMemorySessionStore(), bindings);
+    expect(res.status).toBe(429);
+    expect(info).toHaveBeenCalledExactlyOnceWith({
+      event: "join_oauth_start",
+      result: "rate_limited",
+      source: null,
+    });
+  });
+});

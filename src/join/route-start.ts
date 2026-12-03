@@ -25,10 +25,28 @@ export function registerJoinStartRoutes(app: Hono<{ Bindings: Env }>, hooks: Joi
   app.get("/join/discord", (c) => startDiscordJoin(c, hooks));
 }
 
+type JoinStartResult = "started" | "degraded" | "rate_limited";
+
+// Funnel step 2 of view -> OAuth start -> join_attempts outcome. One line per
+// user-activated start, so prefetches, HEAD and scripted hits never count.
+// Only the sanitized attribution source travels: no IDs, cookies or state.
+function countJoinStart(c: Ctx, result: JoinStartResult, source: string | null) {
+  if (
+    c.req.method !== "GET" ||
+    c.req.header("Sec-Fetch-Mode") !== "navigate" ||
+    c.req.header("Sec-Fetch-User") !== "?1"
+  )
+    return;
+  console.info({ event: "join_oauth_start", result, source });
+}
+
 export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "storeFor">) {
-  const limited = await throttled(c);
-  if (limited) return limited;
   const source = sanitizeSource(c.req.query("source"));
+  const limited = await throttled(c);
+  if (limited) {
+    countJoinStart(c, "rate_limited", source);
+    return limited;
+  }
   const next = safeNext(c.req.query("next"));
   // The fallback target is the only place the retry intent survives: safe
   // next/source values ride back onto /join. The query encoding matches the
@@ -58,10 +76,12 @@ export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "st
   try {
     await store.journeys.sweepExpired();
     if (!(await store.journeys.issue(await hashToken(state), "join"))) {
+      countJoinStart(c, "degraded", source);
       c.header("cache-control", "no-store");
       return c.redirect(fallback, 302);
     }
   } catch {
+    countJoinStart(c, "degraded", source);
     c.header("cache-control", "no-store");
     return c.redirect(fallback, 302);
   }
@@ -109,6 +129,7 @@ export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "st
     sameSite: "Lax",
     maxAge: STATE_TTL_SECONDS,
   });
+  countJoinStart(c, "started", source);
   c.header("cache-control", "no-store, private");
   return c.redirect(authorizeUrl(c.env.DISCORD_CLIENT_ID, joinRedirectUri(c.env), state), 302);
 }
