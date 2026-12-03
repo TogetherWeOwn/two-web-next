@@ -13,11 +13,6 @@
       "why": "Accepted edge behavior: Cloudflare serves /cdn-cgi/challenge-platform/ (the JSD challenge script and its redirects) at the edge without Strict-Transport-Security, so the spider reports 10035 when it follows the edge-injected challenge script on the staging hostname. Worker responses all carry HSTS (verified 2026-12-03: / /up /robots.txt /cdn-cgi/trace and a 404 send HSTS; /cdn-cgi/challenge-platform/scripts/jsd/main.js 302 and /cdn-cgi/challenge-platform/h/b/jsd/r/x 404 do not). This failed e2e-staging on b07edd1c and 0bd45754. Scoped to challenge-platform instance URIs only, so any Worker-served 10035 still counts. Revisit if the zone enables HSTS for edge responses."
     },
     {
-      "pluginId": "10099",
-      "gameDescription": true,
-      "why": "Accepted content false positive: 10099 (Source Code Disclosure - SQL) regex-matches ordinary English in third-party game descriptions, first seen on the staging Rainbow Six Siege page ('select from a roster of operators drawn from counter', reproduced 2026-12-03 with the pinned ZAP image); the 1,000-game catalog seed adds many more such descriptions. Game pages render the description as escaped text, never SQL source. ci/zap-gate.mjs re-fetches each reported staging GET /games/<slug> page and drops an instance only when that page returns 200 and the reported evidence sits inside its escaped data-game-description paragraph. Other paths, non-200 pages, unreachable pages and evidence anywhere else on the page still count."
-    },
-    {
       "pluginId": "10096",
       "publicPlannerTimestamps": true,
       "why": "The public timezone planner uses Unix seconds for selectable times, its example link and Discord timestamp syntax. Accept only low-risk response-body evidence matching one of the planner's generated public timestamps on the exact staging GET route."

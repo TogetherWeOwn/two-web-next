@@ -24,145 +24,6 @@ const STAGING_ORIGIN = "https://next.togetherweown.com";
 // Cover the staging scan job's 20-minute limit and the planner's five-minute cache.
 const PLANNER_SCAN_WINDOW_MS = 25 * 60_000;
 const MAX_PLANNER_QUERIES = 128;
-const GAME_PAGE_PATH = /^\/games\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const MAX_GAME_PAGES = 64;
-const MAX_GAME_PAGE_BYTES = 4 * 1024 * 1024;
-const GAME_PAGE_TIMEOUT_MS = 15_000;
-// ZAP 10099's SQL patterns (zaproxy/zap-extensions SourceCodeDisclosureScanRule,
-// main@19d36261). ZAP reports only its first match per response, so the gate
-// rescans the whole page for every SQL match before trusting that one.
-const ZAP_SQL_PATTERNS = [
-  /select\s+[a-z0-9., "'()*]+\s+from\s+[a-z0-9._, ]+/gis,
-  /select\s+@@[a-z]+/gi,
-  /insert\s+into\s+[a-z0-9._]+\s+values\s*\(/gi,
-  /insert\s+into\s+[a-z0-9._]+\s*\([a-z0-9_, \t]+\)\s+values\s*\(/gi,
-  /insert\s+[a-z0-9._]+\s+\(.+?\)\s+values\s*\(.+?\)/gis,
-  /insert\s+[a-z0-9._]+\s+values\s*\(.+?\)/gis,
-  /insert\s+[a-z0-9._]+\s+select\s+/gi,
-  /update\s+[a-z0-9._]+\s+set\s+/gi,
-  /update\s+[a-z0-9._]+\s+[a-z0-9_]+\s+set\s+/gi,
-  /delete\s+from\s+[a-z0-9._]+(\s+where\s+)?/gi,
-  /truncate\s+table\s+[a-z0-9._]+/gi,
-  /create\s+database\s+[a-z0-9._]+/gi,
-  /create\s+table\s+(if\s+not\s+exists\s+)?[a-z0-9._]+\s*\([^)]+\)/gi,
-  /create\s+view\s+[a-z0-9._]+/gi,
-  /create\s+index\s+[a-z0-9._]+\s+on\s+[a-z0-9._]+\s*\(/gi,
-  /create\s+procedure\s+[a-z0-9._]+/gi,
-  /create\s+function\s+[a-z0-9._]+/gi,
-  /drop\s+database\s+[a-z0-9._]+/gi,
-  /drop\s+table\s+[a-z0-9._]+/gi,
-  /drop\s+view\s+[a-z0-9._]+/gi,
-  /drop\s+index\s+[a-z0-9._]+/gi,
-  /drop\s+procedure\s+[a-z0-9._]+/gi,
-  /drop\s+function\s+[a-z0-9._]+/gi,
-  /grant\s+[a-z]+\s+on\s+[a-z0-9._]+\s+to\s+/gi,
-  /revoke\s+[a-z0-9 (),]+\s+on\s+/gi,
-];
-// Unrendered regions, where a paragraph-shaped string is not page markup.
-const INERT =
-  /<!--[\s\S]*?-->|<(script|style|template|textarea|title|noscript)\b[\s\S]*?<\/\1\s*>/gi;
-const PARAGRAPH =
-  /<p((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*>([^<]*)<\/p>/gi;
-const ATTRIBUTE_NAME = /\s+([^\s"'>/=]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/g;
-const ENTITY = /&(?:#(\d+)|#x([\da-f]+)|(amp|lt|gt|quot|apos));/gi;
-const NAMED = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
-function decode(text) {
-  return text
-    .replace(ENTITY, (entity, dec, hex, name) => {
-      if (name) return NAMED[name.toLowerCase()];
-      const code = Number.parseInt(dec ?? hex, dec ? 10 : 16);
-      return code <= 0x10ffff ? String.fromCodePoint(code) : entity;
-    })
-    .replace(/\\(["\\/])/g, "$1");
-}
-
-// A 10099 instance the gate may check against the page's description text:
-// a plain staging GET of /games/<slug> with non-empty evidence.
-function gamePageUri(instance) {
-  const uri = parseHttpUri(instance.uri);
-  return uri &&
-    uri.origin === STAGING_ORIGIN &&
-    GAME_PAGE_PATH.test(uri.pathname) &&
-    `${uri.origin}${uri.pathname}` === instance.uri &&
-    instance.method === "GET" &&
-    typeof instance.evidence === "string" &&
-    instance.evidence.trim() !== ""
-    ? instance.uri
-    : null;
-}
-
-// The decoded text of the page's single data-game-description paragraph, or
-// null when the page has none, several, or any SQL match outside that text.
-function pageDescription(html) {
-  const visible = html.replace(INERT, " ");
-  const found = [...visible.matchAll(PARAGRAPH)].filter(([, attrs]) =>
-    [...attrs.matchAll(ATTRIBUTE_NAME)].some(([, name]) => name === "data-game-description"),
-  );
-  if (found.length !== 1) return null;
-  const text = decode(found[0][2]);
-  for (const pattern of ZAP_SQL_PATTERNS) {
-    for (const [match] of html.matchAll(pattern)) {
-      if (!text.includes(decode(match))) return null;
-    }
-  }
-  return text;
-}
-
-function gameDescriptionText(instance, gamePages) {
-  const uri = gamePageUri(instance);
-  const page = uri && gamePages.get(uri);
-  if (page?.status !== 200 || typeof page.html !== "string") return false;
-  page.description ??= pageDescription(page.html);
-  return page.description !== null && page.description.includes(decode(instance.evidence));
-}
-
-async function readCapped(res) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of res.body ?? []) {
-    size += chunk.byteLength;
-    if (size > MAX_GAME_PAGE_BYTES) return null;
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks).toString("utf8");
-}
-
-// Fetch each staging game page a 10099 instance names, so summarize() can
-// require a 200 response whose escaped description holds the evidence.
-// Failures leave the page out, which keeps its instances counted.
-export async function fetchGamePages(report, budget, fetchImpl = fetch) {
-  const pages = new Map();
-  const scoped = budget?.ignore?.some?.(
-    (entry) => entry?.gameDescription === true && pluginIdentity(entry.pluginId) === "10099",
-  );
-  if (!scoped || !Array.isArray(report?.site)) return pages;
-  const uris = new Set();
-  for (const site of report.site.slice(0, MAX_ALERTS)) {
-    for (const alert of Array.isArray(site?.alerts) ? site.alerts.slice(0, MAX_ALERTS) : []) {
-      if (pluginIdentity(alert?.pluginid ?? alert?.alertRef) !== "10099") continue;
-      for (const instance of Array.isArray(alert.instances) ? alert.instances : []) {
-        const uri = instance && typeof instance === "object" && gamePageUri(instance);
-        if (uri && uris.size < MAX_GAME_PAGES) uris.add(uri);
-      }
-    }
-  }
-  await Promise.all(
-    [...uris].map(async (uri) => {
-      try {
-        const res = await fetchImpl(uri, {
-          redirect: "manual",
-          signal: AbortSignal.timeout(GAME_PAGE_TIMEOUT_MS),
-        });
-        const html = await readCapped(res);
-        if (html !== null) pages.set(uri, { status: res.status, html });
-      } catch {
-        // Unverified: the instance stays counted.
-      }
-    }),
-  );
-  return pages;
-}
 
 function publicPlannerTimestamp(instance, uri, cache, observedAt) {
   if (
@@ -191,7 +52,7 @@ function publicPlannerTimestamp(instance, uri, cache, observedAt) {
   return times.has(timestamp);
 }
 
-export function summarize(report, budget, { gamePages = new Map() } = {}) {
+export function summarize(report, budget) {
   const failures = [];
   const errors = [];
   const alerts = [];
@@ -299,13 +160,7 @@ export function summarize(report, budget, { gamePages = new Map() } = {}) {
       }
       const entries = ignoreByPlugin.get(pluginId) ?? [];
       if (
-        entries.some(
-          (entry) =>
-            !entry.uriPrefix &&
-            !entry.getUri &&
-            !entry.publicPlannerTimestamps &&
-            !entry.gameDescription,
-        )
+        entries.some((entry) => !entry.uriPrefix && !entry.getUri && !entry.publicPlannerTimestamps)
       )
         continue;
       // Preserve the same-origin, pathname and complete declared-count proofs.
@@ -331,7 +186,6 @@ export function summarize(report, budget, { gamePages = new Map() } = {}) {
                   instance.uri === entry.getUri &&
                   (entry.evidence === undefined || instance.evidence === entry.evidence)
                 );
-              if (entry.gameDescription) return gameDescriptionText(instance, gamePages);
               if (entry.publicPlannerTimestamps)
                 return (
                   risk === 1 && publicPlannerTimestamp(instance, uri, plannerTimes, observedAt)
@@ -431,7 +285,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     try {
       report = readJsonFile(paths[0]);
       budget = readJsonFile(paths[1] ?? "ci/zap-budget.json");
-      result = summarize(report, budget, { gamePages: await fetchGamePages(report, budget) });
+      result = summarize(report, budget);
     } catch {
       result = summarize(null, { maxMedium: null, maxLow: null });
     }

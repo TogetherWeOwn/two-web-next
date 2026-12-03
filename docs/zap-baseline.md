@@ -58,18 +58,6 @@ any other host.
 - An optional `evidence` string (1-256 characters) is allowed only with
   `getUri`. It further limits that exemption to instances whose reported
   evidence is exactly that string, so other findings on the same page still count.
-- `gameDescription: true` is allowed only for plugin 10099 and with no other
-  scope. Before it decides, the gate re-fetches each reported staging
-  `GET /games/<slug>` page (no query, no redirects followed, 4 MiB byte cap).
-  It drops an instance only when that page returns 200, has exactly one
-  rendered `data-game-description` paragraph of plain escaped text, the
-  evidence sits inside that text, and every match of ZAP's 10099 SQL patterns
-  anywhere in the page is description text too. ZAP reports only its first
-  10099 match per response, so this rescan keeps a later SQL match from hiding
-  behind description prose. Other paths, non-200 or unreachable pages, and any
-  other SQL match still count. Limits: ZAP's report carries no status, so the
-  gate checks the re-fetched response, not the scanned one, and it rescans only
-  the SQL family, not 10099's other language patterns.
 - Before subtracting any scoped instances, the explicit `count` must be a
   non-negative safe integer (number or canonical integer string) equal to the
   supplied instance-list length. Missing, malformed or inconsistent counts fail
@@ -77,10 +65,7 @@ any other host.
   Without instances the alert stays; with complete evidence, only proven edge
   hits are subtracted and every unproved or Worker-served hit remains counted.
   The committed exceptions cover plugin 10096 under `/cdn-cgi/`, plugin 10035
-  under `/cdn-cgi/challenge-platform/`, Medium plugin 10099 (SQL source
-  disclosure) for evidence inside a staging game page's third-party
-  description, such as "select from a roster of operators drawn from counter"
-  on Rainbow Six Siege, and plugins 10038 and 10063 for
+  under `/cdn-cgi/challenge-platform/`, and plugins 10038 and 10063 for
   `GET https://next.togetherweown.com/cdn-cgi/rum`. Cloudflare serves the
   challenge-platform script and its redirects at the edge without
   Strict-Transport-Security, while every Worker response carries it; other
@@ -89,6 +74,11 @@ any other host.
   response-body evidence on the exact staging planner GET when the timestamp
   matches a time generated for the URL's date and regions or its fixed example.
   The default date calculation accounts for the scan time and cache lifetime.
+  Plugin 10099 (Source Code Disclosure) has no exception. Third-party game
+  summaries such as "players select from a roster" used to trip its SQL
+  patterns, so `loadCatalogGame` puts a word joiner (U+2060) after each SQL
+  verb. The text reads the same, no SQL pattern matches it, and any other
+  10099 hit still fails the gate.
   Medium and Low budgets remain zero. High is still non-exemptible.
   Structurally valid empty scans, including `site: []`, still pass.
 

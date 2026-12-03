@@ -146,7 +146,7 @@ const playtimes = $derived([
         <section aria-labelledby="game-about">
           <h2 id="game-about">About {data.name}</h2>
           {#if data.about}<p>{data.about}</p>{/if}
-          {#if data.summary}<p class="wrap-anywhere" data-game-description>{data.summary}</p>{/if}
+          {#if data.summary}<p class="wrap-anywhere">{data.summary}</p>{/if}
         </section>
       {/if}
 

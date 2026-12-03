@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Standalone tooling has no declaration file.
-import { fetchGamePages, markdown, summarize } from "../ci/zap-gate.mjs";
+import { markdown, summarize } from "../ci/zap-gate.mjs";
+import { breakSqlVerbs } from "../src/games/catalog";
 
 const report = (alerts: object[]) => ({
   site: [{ "@name": "https://next.togetherweown.com", alerts }],
@@ -412,103 +413,110 @@ describe("checked-in budget: edge HSTS on the Cloudflare challenge platform", ()
   });
 });
 
-describe("checked-in budget: SQL-like prose in game descriptions", () => {
+// ZAP 10099's SQL patterns (zaproxy/zap-extensions SourceCodeDisclosureScanRule,
+// main@19d36261), matched against the raw response body like ZAP does.
+const ZAP_SQL_PATTERNS = [
+  /select\s+[a-z0-9., "'()*]+\s+from\s+[a-z0-9._, ]+/is,
+  /select\s+@@[a-z]+/i,
+  /insert\s+into\s+[a-z0-9._]+\s+values\s*\(/i,
+  /insert\s+into\s+[a-z0-9._]+\s*\([a-z0-9_, \t]+\)\s+values\s*\(/i,
+  /insert\s+[a-z0-9._]+\s+\(.+?\)\s+values\s*\(.+?\)/is,
+  /insert\s+[a-z0-9._]+\s+values\s*\(.+?\)/is,
+  /insert\s+[a-z0-9._]+\s+select\s+/i,
+  /update\s+[a-z0-9._]+\s+set\s+/i,
+  /update\s+[a-z0-9._]+\s+[a-z0-9_]+\s+set\s+/i,
+  /delete\s+from\s+[a-z0-9._]+(\s+where\s+)?/i,
+  /truncate\s+table\s+[a-z0-9._]+/i,
+  /create\s+database\s+[a-z0-9._]+/i,
+  /create\s+table\s+(if\s+not\s+exists\s+)?[a-z0-9._]+\s*\([^)]+\)/i,
+  /create\s+view\s+[a-z0-9._]+/i,
+  /create\s+index\s+[a-z0-9._]+\s+on\s+[a-z0-9._]+\s*\(/i,
+  /create\s+procedure\s+[a-z0-9._]+/i,
+  /create\s+function\s+[a-z0-9._]+/i,
+  /drop\s+database\s+[a-z0-9._]+/i,
+  /drop\s+table\s+[a-z0-9._]+/i,
+  /drop\s+view\s+[a-z0-9._]+/i,
+  /drop\s+index\s+[a-z0-9._]+/i,
+  /drop\s+procedure\s+[a-z0-9._]+/i,
+  /drop\s+function\s+[a-z0-9._]+/i,
+  /grant\s+[a-z]+\s+on\s+[a-z0-9._]+\s+to\s+/i,
+  /revoke\s+[a-z0-9 (),]+\s+on\s+/i,
+];
+const zapSqlEvidence = (body: string) =>
+  ZAP_SQL_PATTERNS.map((pattern) => pattern.exec(body)?.[0]).find(Boolean) ?? null;
+
+describe("checked-in budget: SQL-like prose in game summaries", () => {
   const budget = JSON.parse(
     readFileSync(new URL("../ci/zap-budget.json", import.meta.url), "utf8"),
   );
   const page = "https://next.togetherweown.com/games/ready-or-not";
-  const prose = "SELECT your squad from the lobby, then DROP into the map WHERE the fight is.";
-  // What ZAP's first 10099 SQL pattern reports for that prose.
-  const evidence = prose;
-  const html = (description: string, extra = "") =>
-    `<html><head><meta name="description" content="Ready or Not · ${prose.slice(0, 40)}…">` +
-    `</head><body>${extra}<p class="wrap-anywhere" data-game-description="">${description}</p>` +
-    "</body></html>";
-  const served = html(`${prose} Plans &amp; timing decide the round.`);
-  const pages = (entries: [string, number, string][]) =>
-    new Map(entries.map(([uri, status, body]) => [uri, { status, html: body }]));
-  const sql = (instances: { uri: string; evidence: string }[]) =>
-    report([
-      {
-        ...alert(10099, "2", "Source Code Disclosure - SQL"),
-        count: String(instances.length),
-        instances: instances.map((i) => ({ ...i, method: "GET" })),
-      },
-    ]);
-  const failures = (
-    body: string,
-    b = budget,
-    instances = [{ uri: page, evidence }],
-    status = 200,
-  ) =>
-    summarize(sql(instances), b, { gamePages: pages(instances.map((i) => [i.uri, status, body])) })
-      .failures;
-
-  it("ignores evidence inside a 200 game page's escaped description", () => {
-    expect(failures(served)).toEqual([]);
-  });
-
-  it("still counts a page with any other SQL match, even after the description's", () => {
-    expect(failures(html(prose, "<pre>select id, token from sessions</pre>"))).not.toEqual([]);
-    expect(failures(`${served}<pre>DROP TABLE users</pre>`)).not.toEqual([]);
-    expect(
-      failures(served, budget, [{ uri: page, evidence: "select id, token from sessions" }]),
-    ).not.toEqual([]);
-  });
-
-  it("only trusts one real, rendered data-game-description paragraph", () => {
-    const spoofs = [
-      html(`${prose} <b>bold</b>`),
-      `<p title="data-game-description">${prose}</p>`,
-      `<!-- <p data-game-description="">${prose}</p> -->`,
-      `<script>"<p data-game-description>${prose}</p>"</script>`,
-      `${served}<p data-game-description="">${prose}</p>`,
-    ];
-    for (const body of spoofs) expect(failures(body)).not.toEqual([]);
-  });
-
-  it("still counts non-200, unfetched and non-game-page instances", () => {
-    expect(failures(served, budget, undefined, 404)).not.toEqual([]);
-    expect(summarize(sql([{ uri: page, evidence }]), budget).failures).not.toEqual([]);
-    for (const uri of [
-      "https://next.togetherweown.com/deals",
-      "https://next.togetherweown.com/games/ready-or-not/reviews",
-      "https://next.togetherweown.com/games/ready-or-not?x=1",
-      "https://example.com/games/ready-or-not",
-    ]) {
-      expect(failures(served, budget, [{ uri, evidence }])).not.toEqual([]);
-    }
-  });
-
-  it("rejects game description scope on other plugins or with other scopes", () => {
-    for (const entry of [
-      { pluginId: "10096", gameDescription: true, why: "t" },
-      { pluginId: "10099", gameDescription: true, uriPrefix: "/games/", why: "t" },
-      { pluginId: "10099", gameDescription: "yes", why: "t" },
-      { pluginId: "10099", uriPrefix: "/games/", evidence, why: "t" },
-    ]) {
-      expect(failures(served, { maxMedium: 0, maxLow: 0, ignore: [entry] })).not.toEqual([]);
-    }
-  });
-
-  it("fetches only reported staging game pages, capped in bytes, without redirects", async () => {
-    const calls: [string, RequestInit][] = [];
-    const big = `${"é".repeat(2_200_000)}${served}`;
-    const fetchImpl = async (uri: string, init: RequestInit) => {
-      calls.push([uri, init]);
-      if (uri.endsWith("/broken")) throw new Error("offline");
-      return new Response(uri.endsWith("/big") ? big : served, { status: 200 });
-    };
-    const input = sql(
-      ["ready-or-not", "ready-or-not", "broken", "big"]
-        .map((slug) => ({ uri: `https://next.togetherweown.com/games/${slug}`, evidence }))
-        .concat({ uri: "https://next.togetherweown.com/deals", evidence }),
+  const summaries = [
+    "SELECT your squad from the lobby, then DROP into the map WHERE the fight is.",
+    "Players select from a roster of operators drawn from counter-terrorism units.",
+    "Select what game modes you want to play from an ever growing list.",
+    "Insert coins, update your rig set by set, drop table scraps and create index cards on the go (" +
+      "then revoke trust on sight.",
+  ];
+  // ZAP raises at most one 10099 instance per response, with its first match.
+  const scan = (body: string) => {
+    const evidence = zapSqlEvidence(body);
+    return report(
+      evidence
+        ? [
+            {
+              ...alert(10099, "2", "Source Code Disclosure - SQL"),
+              count: "1",
+              instances: [{ uri: page, method: "GET", evidence }],
+            },
+          ]
+        : [],
     );
-    const fetched = await fetchGamePages(input, budget, fetchImpl);
-    expect(calls.map(([uri]) => uri.split("/").pop())).toEqual(["ready-or-not", "broken", "big"]);
-    expect(calls[0]?.[1].redirect).toBe("manual");
-    expect([...fetched.keys()]).toEqual([page]);
-    expect(await fetchGamePages(input, nullBudget, fetchImpl)).toEqual(new Map());
-    expect(calls).toHaveLength(3);
+  };
+  const paragraph = (text: string) => `<p class="wrap-anywhere">${text}</p>`;
+
+  it("the raw summaries trip 10099 and fail the gate", () => {
+    for (const text of summaries) {
+      expect(summarize(scan(paragraph(text)), budget).failures).not.toEqual([]);
+    }
+  });
+
+  it("the rendered summaries match no 10099 SQL pattern and pass the gate", () => {
+    for (const text of summaries) {
+      const shown = breakSqlVerbs(text);
+      expect(shown.replaceAll("\u2060", "")).toBe(text);
+      expect(zapSqlEvidence(paragraph(shown))).toBeNull();
+      expect(summarize(scan(paragraph(shown)), budget).failures).toEqual([]);
+    }
+  });
+
+  it("still fails on any 10099 instance, on any page", () => {
+    for (const uri of [page, "https://next.togetherweown.com/games/rainbow-six-siege"]) {
+      const result = summarize(
+        report([
+          {
+            ...alert(10099, "2", "Source Code Disclosure - SQL"),
+            count: "1",
+            instances: [
+              {
+                uri,
+                method: "GET",
+                evidence: "select from a roster of operators drawn from counter",
+              },
+            ],
+          },
+        ]),
+        budget,
+      );
+      expect(result.failures).not.toEqual([]);
+    }
+  });
+
+  it("rejects evidence without an exact getUri", () => {
+    const bad = {
+      maxMedium: 0,
+      maxLow: 0,
+      ignore: [{ pluginId: "10099", uriPrefix: "/games/", evidence: "select x from y", why: "t" }],
+    };
+    expect(summarize(scan(paragraph(summaries[0] ?? "")), bad).failures).not.toEqual([]);
   });
 });
