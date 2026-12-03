@@ -33,8 +33,9 @@ recreate the apex DNS record or the custom domain.
   queues, staging ownership.
 - The jobs `env.production` adds only `placement` (`mode: off`, following
   the web production cutover decision), `tail_consumers` (production pager),
-  `version_metadata`, and the production `APP_URL`; never staging guild
-  settings and never secrets in source.
+  `version_metadata`, the production `APP_URL`, and the production
+  `DISCORD_GUILD_ID` and `GDA_ENABLED: "false"` for price alerts; never
+  staging guild settings and never secrets in source.
 
 ## Least-required secrets (Operator step, names only)
 
@@ -49,9 +50,31 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
 - `QA_AUTH_TOKEN` — never provision on production: it is the staging
   probe token, and `qaEnabled()` requires the staging `APP_URL` anyway.
 
-Do not provision on jobs: `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`,
-`SESSION_SECRET`, `DISCORD_GUILD_ID`, `DISCORD_MODERATOR_ROLE_IDS`,
-`QUEUE_RECONCILE_*` (separate authorization).
+- `DISCORD_BOT_TOKEN`, `GDA_API_URL`, `GDA_API_KEY` — price alert delivery
+  only, and only before the production flag-on. Absent, delivery stays off
+  silently and the transfer is unaffected, so the secrets gate does not
+  require them. `wrangler.jobs.jsonc` `env.production` already carries the
+  public production `DISCORD_GUILD_ID` and `GDA_ENABLED: "false"`.
+  - `DISCORD_BOT_TOKEN` is the token the production web Worker already holds.
+    The custodian puts the same value from stdin with `npx wrangler secret put
+    DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env production`. This
+    command targets only `two-web-jobs-production`. Never run a direct
+    `secret put` against the production web Worker: its secret changes go
+    through the protected production procedure in
+    [runbook.md, Secret rotation pointer](./runbook.md#secret-rotation-pointer-procedure-only).
+    This runbook never resets the token; see
+    [jobs-handoff.md, The shared bot token](./jobs-handoff.md#the-shared-bot-token).
+    Run every secret write with `WRANGLER_LOG_SANITIZE=true` and
+    `WRANGLER_WRITE_LOGS=false`.
+  - `GDA_API_URL` and `GDA_API_KEY` are the TWO web production (`gda_live_`)
+    key and its origin, put the same way with `--env production`. Follow
+    [Set, rotate and read back](./jobs-handoff.md#set-rotate-and-read-back)
+    for rotation, and [Turn delivery off](./jobs-handoff.md#turn-delivery-off)
+    with `--env production` to stop delivery. Production jobs keeps Workers
+    observability off, so Discord fetch spans are never stored.
+
+Do not provision on jobs: `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`,
+`DISCORD_MODERATOR_ROLE_IDS`, `QUEUE_RECONCILE_*` (separate authorization).
 
 Custody (names only, never values): the three BOT names come through the
 existing production secret custodian path. Do not rotate or substitute a
