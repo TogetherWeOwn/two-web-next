@@ -5,7 +5,7 @@ import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaClient } from "../../../../../src/games/gda";
-import { shadowParity } from "../../../../../src/games/gda-parity";
+import { GDA_READ_TIMEOUT_MS, gdaGamePage } from "../../../../../src/games/gda-read";
 import {
   gamePriceBlock,
   loadGamePriceInputs,
@@ -45,12 +45,16 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     request.method === "GET",
   );
   if (!found) error(404, "Game not found");
-  // The IGDB id joins shadow parity only; it stays out of the page data.
-  const { igdbId, ...game } = found;
-  const gda = gdaClient(env);
-  if (gda && request.method === "GET") {
-    waitUntil(shadowParity(gda, game.deals, { ...game, igdbId, slug }).catch(() => {}));
-  }
+  // The IGDB id joins the Game Data API only; it stays out of the page data.
+  const { igdbId, ...local } = found;
+  // Only GET pages spend GDA quota; HEAD and the rest serve the catalog.
+  const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+  const [game, prices] = await Promise.all([
+    gda ? gdaGamePage(gda, local, igdbId, slug) : local,
+    env.GAME_PRICES_ENABLED === "true"
+      ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
+      : null,
+  ]);
   const { deals, genres, details, name, platforms } = game;
   const about = [
     genres.length && `IGDB lists ${name} under ${list.format(genres)}.`,
@@ -59,10 +63,6 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   ]
     .filter(Boolean)
     .join(" ");
-  const prices =
-    env.GAME_PRICES_ENABLED === "true"
-      ? gamePriceBlock(await loadGamePriceInputs(slug), Date.now())
-      : null;
   const priceOffers = priceBlockOffers(prices);
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;

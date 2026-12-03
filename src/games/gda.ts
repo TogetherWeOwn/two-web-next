@@ -23,9 +23,12 @@ export type GdaGame = {
   display?: { name?: string; metadata?: GdaMetadata | null };
 };
 type GdaAmount = { currency: string; exponent: number; initialMinor: number; finalMinor: number };
-export type GdaPrice =
-  | { region: GdaRegion; status: "priced"; price: GdaAmount }
-  | { region: GdaRegion; status: Exclude<(typeof STATUSES)[number], "priced">; price: null };
+type GdaChecked = { region: GdaRegion; checkedAt?: string };
+export type GdaPrice = GdaChecked &
+  (
+    | { status: "priced"; price: GdaAmount }
+    | { status: Exclude<(typeof STATUSES)[number], "priced">; price: null }
+  );
 export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPrice[] };
 
 type Transport = "timeout" | "network" | "invalid";
@@ -94,6 +97,7 @@ const isAmount = (value: unknown) =>
 const isPriceFor = (region: GdaRegion) => (value: unknown) =>
   isObject(value) &&
   value.region === region &&
+  optional(value.checkedAt, (at) => typeof at === "string" && !Number.isNaN(Date.parse(at))) &&
   STATUSES.includes(value.status as GdaPrice["status"]) &&
   (value.status === "priced" ? isAmount(value.price) : value.price === null);
 
