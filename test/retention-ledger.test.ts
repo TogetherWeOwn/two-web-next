@@ -1731,6 +1731,21 @@ describe("retention ledger provisional profile rows", () => {
     expect(lines[idx - 1]!.startsWith("| ")).toBe(true);
   });
 
+  it("pins retention for the dormant member_game_lists table", () => {
+    const rows = read("docs/retention-ledger.md").split("\n");
+    const row = rows.filter((line) => line.startsWith("| `member_game_lists` (dormant)"));
+    expect(row).toHaveLength(1);
+    for (const claim of [
+      "member removes it",
+      "Owned games are not stored",
+      "cascade from `games.igdb_id` and `users.id`",
+      "src/games/account-lists.ts",
+      "drizzle/1048_account-game-lists.sql",
+      "member-erasure.md#what-is-deleted",
+    ])
+      expect(row[0]).toContain(claim);
+  });
+
   it("stages profile_reports retention and erasure as Provisional until the moderation change merges", () => {
     const doc = read("docs/retention-ledger.md");
     const rows = doc.split("\n").filter((line) => /^\| `profile_reports`(?:\s|\|)/.test(line));

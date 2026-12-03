@@ -337,6 +337,13 @@
       "when": 1796256285413,
       "tag": "1047_game-store-extras",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1796262145515,
+      "tag": "1048_account-game-lists",
+      "breakpoints": true
     }
   ]
 }

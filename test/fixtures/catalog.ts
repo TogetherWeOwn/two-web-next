@@ -90,6 +90,7 @@ export const catalogPayloads = [
       community: null,
       steamPopularity: null,
       related: [{ slug: "other-game", name: "Other Game" }],
+      prices: null,
     },
   },
   {
