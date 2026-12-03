@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Standalone tooling has no declaration file.
 import { markdown, summarize } from "../ci/zap-gate.mjs";
@@ -387,6 +388,7 @@ describe("checked-in budget: edge HSTS on the Cloudflare challenge platform", ()
     report([
       {
         ...alert(10035, "1", "Strict-Transport-Security Header Not Set"),
+        count: "1",
         instances: [{ uri, method: "GET" }],
       },
     ]);
