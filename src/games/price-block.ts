@@ -7,20 +7,13 @@ type GdaMoney = Record<"exponent" | "initialMinor" | "finalMinor" | "discountPer
   currency: string;
 };
 type GdaLow = { finalMinor: number; since: string; sinceExact: boolean } | null;
+type LowWindow = "allTime" | "months3" | "months12";
 /** One region of GET /v1/prices/{store}/{productId}. */
 export interface GdaPrice {
   region: string;
   status: GdaStatus;
   price: GdaMoney | null;
-  changedAt: string;
-  checkedAt: string;
-  lows: {
-    currency: string;
-    trackedSince: string;
-    allTime: GdaLow;
-    months12: GdaLow;
-    months3: GdaLow;
-  } | null;
+  lows: (Record<LowWindow, GdaLow> & { currency: string }) | null;
   provenance: { store: string; storeUrl: string };
 }
 /** One entry of GET /v1/prices/{store}/{productId}/history `changes`. */
@@ -44,11 +37,10 @@ const SUBSCRIPTIONS: Record<string, string> = {
   EA_PLAY: "EA Play",
   UBISOFT_PLUS: "Ubisoft+",
 };
-const STATUS_TEXT: Record<GdaStatus, string> = {
-  priced: "Not sold in this currency",
+const STATUS_TEXT: Record<string, string> = {
   no_price: "Listed without a price",
-  unavailable: "Not sold in this region",
   stale: "Price not confirmed recently",
+  expired: "Sale ended; price not confirmed yet",
 };
 const relative = new Intl.RelativeTimeFormat("en", { numeric: "always" });
 const money = (minor: number, currency: string, exponent: number) =>
@@ -59,6 +51,7 @@ const money = (minor: number, currency: string, exponent: number) =>
     minimumFractionDigits: exponent,
     maximumFractionDigits: exponent,
   }).format(minor / 10 ** exponent);
+const day = (iso: string | number) => new Date(iso).toISOString().slice(0, 10);
 
 function endsIn(endsAt: string | null | undefined, now: number) {
   const hours = Math.ceil(((endsAt ? Date.parse(endsAt) : Number.NaN) - now) / 3_600_000);
@@ -68,51 +61,59 @@ function endsIn(endsAt: string | null | undefined, now: number) {
     : relative.format(Math.floor(hours / 24), "day");
 }
 
-function bestLow(
-  inputs: GamePriceInput[],
-  window: "allTime" | "months3" | "months12",
-  cur: string,
-) {
-  let best: { low: NonNullable<GdaLow>; store: string; exponent: number } | undefined;
+/** True when the two newest recorded states differ in price and the newest is under 72 h old. */
+function recentChange(history: GdaChange[] = [], now: number) {
+  const [last, prev] = [...history].sort((a, b) => b.observedAt.localeCompare(a.observedAt));
+  const age = last ? now - Date.parse(last.observedAt) : -1;
+  const key = (c: GdaChange) => `${c.status}:${c.price?.currency}:${c.price?.finalMinor}`;
+  return !!prev && !!last && age >= 0 && age <= CHANGE_RECENT_MS && key(last) !== key(prev);
+}
+
+function bestLow(inputs: GamePriceInput[], window: LowWindow, cur: string, exponent: number) {
+  let best: { low: NonNullable<GdaLow>; store: string } | undefined;
   for (const { storeName, price } of inputs) {
     const low = price.lows?.currency === cur ? price.lows[window] : null;
-    if (low && (!best || low.finalMinor < best.low.finalMinor))
-      best = { low, store: storeName, exponent: price.price?.exponent ?? 2 };
+    if (low && (!best || low.finalMinor < best.low.finalMinor)) best = { low, store: storeName };
   }
   return best
     ? {
-        price: money(best.low.finalMinor, cur, best.exponent),
+        price: money(best.low.finalMinor, cur, exponent),
         store: best.store,
-        since: best.low.since.slice(0, 10),
+        since: day(best.low.since),
         sinceExact: best.low.sinceExact,
       }
     : null;
 }
 
-/** A step line of one store's recorded prices, oldest to now, as an SVG path in a 300×80 box. */
-function chart(input: GamePriceInput, currency: string, now: number) {
+/** One store's recorded prices as an SVG step path (300×80) with gaps where it had no price. */
+function chart(input: GamePriceInput, currency: string, exponent: number, now: number) {
   const points = (input.history ?? [])
-    .flatMap((c) =>
-      c.price?.currency === currency
-        ? [{ at: Date.parse(c.observedAt), minor: c.price.finalMinor }]
-        : [],
-    )
+    .map((c) => ({
+      at: Date.parse(c.observedAt),
+      minor: c.status === "priced" && c.price?.currency === currency ? c.price.finalMinor : null,
+    }))
     .sort((a, b) => a.at - b.at);
+  const minors = points.flatMap((p) => (p.minor === null ? [] : [p.minor]));
   const start = points[0]?.at;
-  if (start === undefined || points.length < 2) return null;
-  const minors = points.map((p) => p.minor);
+  if (start === undefined || points.length < 2 || !minors.length) return null;
   const [lo, hi] = [Math.min(...minors), Math.max(...minors)];
   const x = (at: number) =>
     (((Math.min(at, now) - start) / Math.max(now - start, 1)) * 300).toFixed(1);
   const y = (minor: number) => (hi === lo ? 40 : 4 + ((hi - minor) / (hi - lo)) * 72).toFixed(1);
-  const exponent = input.price.price?.exponent ?? 2;
+  let path = "";
+  points.forEach((p, i) => {
+    const prev = points[i - 1]?.minor ?? null;
+    if (prev !== null) path += `H${x(p.at)}`;
+    if (p.minor !== null) path += prev === null ? `M${x(p.at)} ${y(p.minor)}` : `V${y(p.minor)}`;
+  });
+  const steps = points.map(
+    (p) =>
+      `${p.minor === null ? "no price" : money(p.minor, currency, exponent)} from ${day(p.at)}`,
+  );
   return {
-    path: `${points.map((p, i) => `${i ? `H${x(p.at)}V` : "M0 "}${y(p.minor)}`).join("")}H300`,
+    path: points.at(-1)?.minor === null ? path : `${path}H300`,
     store: input.storeName,
-    from: new Date(start).toISOString().slice(0, 10),
-    low: money(lo, currency, exponent),
-    high: money(hi, currency, exponent),
-    changes: points.length,
+    steps: (steps.length > 8 ? ["…", ...steps.slice(-8)] : steps).join("; "),
   };
 }
 
@@ -121,43 +122,49 @@ export type GamePriceBlock = NonNullable<ReturnType<typeof gamePriceBlock>>;
 /** Builds the block for one region's offers; null when no store prices the game. */
 export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
   const listed = inputs.filter(({ price }) => price.status !== "unavailable");
-  const priced = listed
-    .filter(({ price }) => price.status === "priced" && price.price)
-    .sort((a, b) => (a.price.price?.finalMinor ?? 0) - (b.price.price?.finalMinor ?? 0));
-  const cheapest = priced[0];
-  const currency = cheapest?.price.price?.currency;
-  if (!cheapest || !currency) return null;
-  const inCurrency = priced.filter(({ price }) => price.price?.currency === currency);
-  const offers = listed.map(({ storeName, price, saleEndsAt }) => {
-    const current =
-      price.status === "priced" && price.price?.currency === currency ? price.price : null;
-    const changedAt = Date.parse(price.changedAt);
-    const firstSeen = price.lows ? Date.parse(price.lows.trackedSince) : changedAt;
-    const onSale = (current?.discountPercent ?? 0) > 0;
+  const offers = listed.map(({ storeName, price, saleEndsAt, history }) => {
+    const ended = saleEndsAt ? Date.parse(saleEndsAt) <= now : false;
+    const sale = (price.price?.discountPercent ?? 0) > 0;
+    const current = price.status === "priced" && !(sale && ended) ? price.price : null;
+    const fmt = (minor: number) =>
+      current ? money(minor, current.currency, current.exponent) : null;
     return {
       store: storeName,
       href: price.provenance.storeUrl,
-      price: current && money(current.finalMinor, currency, current.exponent),
+      currency: current?.currency ?? null,
+      exponent: current?.exponent ?? 2,
+      minor: current?.finalMinor ?? null,
+      price: current && fmt(current.finalMinor),
       amount: current && current.finalMinor / 10 ** current.exponent,
-      regular: current && onSale ? money(current.initialMinor, currency, current.exponent) : null,
+      regular: current && sale ? fmt(current.initialMinor) : null,
       discountPercent: current?.discountPercent ?? 0,
-      statusText: current ? null : STATUS_TEXT[price.status],
-      changedRecently:
-        current !== null && changedAt > firstSeen && now - changedAt <= CHANGE_RECENT_MS,
-      endsAt: onSale ? (saleEndsAt ?? null) : null,
-      endsIn: onSale ? endsIn(saleEndsAt, now) : null,
+      statusText: current
+        ? null
+        : (STATUS_TEXT[sale && ended ? "expired" : price.status] ?? STATUS_TEXT.stale),
+      changedRecently: current !== null && recentChange(history, now),
+      endsAt: current && sale ? (saleEndsAt ?? null) : null,
+      endsIn: current && sale ? endsIn(saleEndsAt, now) : null,
     };
   });
+  // Lows and the chart use the currency most stores price in; amounts never compare across currencies.
+  const counts = new Map<string, number>();
+  for (const { currency: c } of offers) if (c) counts.set(c, (counts.get(c) ?? 0) + 1);
+  const currency = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const main = offers
+    .map((offer, i) => ({ offer, input: listed[i] }))
+    .filter(({ offer }) => offer.currency === currency)
+    .sort((a, b) => (a.offer.minor ?? 0) - (b.offer.minor ?? 0))[0];
+  if (!currency || !main?.input) return null;
+  const { exponent } = main.offer;
   return {
-    region: cheapest.price.region,
-    currency,
+    region: main.input.price.region,
     offers,
     lows: {
-      allTime: bestLow(inCurrency, "allTime", currency),
-      months12: bestLow(inCurrency, "months12", currency),
-      months3: bestLow(inCurrency, "months3", currency),
+      allTime: bestLow(listed, "allTime", currency, exponent),
+      months12: bestLow(listed, "months12", currency, exponent),
+      months3: bestLow(listed, "months3", currency, exponent),
     },
-    chart: chart(cheapest, currency, now),
+    chart: chart(main.input, currency, exponent, now),
     subscriptions: [...new Set(inputs.flatMap((input) => input.subscriptions ?? []))]
       .flatMap((code) => SUBSCRIPTIONS[code] ?? [])
       .sort(),
@@ -171,8 +178,7 @@ export async function loadGamePriceInputs(_slug: string): Promise<GamePriceInput
 
 /** Priced offers for the page's schema.org VideoGame. */
 export function priceBlockOffers(block: GamePriceBlock | null) {
-  if (!block) return [];
-  return block.offers.flatMap(({ store, amount, href, endsAt }) =>
-    amount === null ? [] : [{ store, amount, currency: block.currency, href, validUntil: endsAt }],
+  return (block?.offers ?? []).flatMap(({ store, amount, currency, href, endsAt }) =>
+    amount === null || !currency ? [] : [{ store, amount, currency, href, validUntil: endsAt }],
   );
 }

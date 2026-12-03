@@ -46,7 +46,7 @@ const lowRows = $derived([
         <path d={block.chart.path} />
       </svg>
       <figcaption id="price-chart-caption">
-        Price history at {block.chart.store} since {block.chart.from}: {block.chart.changes} changes, from {block.chart.low} to {block.chart.high}.
+        Price history at {block.chart.store}: {block.chart.steps}.
       </figcaption>
     </figure>
   {/if}

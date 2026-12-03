@@ -63,7 +63,12 @@ export function gameJsonLd(
   dealsEnabled: boolean,
   priceOffers: SeoOffer[] = [],
 ) {
-  const allOffers = [...offers, ...priceOffers];
+  // A current API price replaces a legacy deal from the same store.
+  const apiStores = new Set(priceOffers.map((offer) => offer.store.toLowerCase()));
+  const allOffers = [
+    ...offers.filter((o) => !apiStores.has(o.store.toLowerCase())),
+    ...priceOffers,
+  ];
   return safeJsonLd({
     "@context": context,
     "@graph": [
@@ -74,7 +79,7 @@ export function gameJsonLd(
       {
         // Product makes a priced page eligible for Google product snippets;
         // without offers it would be an invalid Product, so stay VideoGame.
-        "@type": offers.length ? ["VideoGame", "Product"] : "VideoGame",
+        "@type": allOffers.length ? ["VideoGame", "Product"] : "VideoGame",
         "@id": `${canonical}#game`,
         url: canonical,
         name: game.name,
