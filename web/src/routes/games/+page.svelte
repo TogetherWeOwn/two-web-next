@@ -14,10 +14,52 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
   description="Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one.">
   <h1>Games</h1>
   <nav class="sorts" aria-label="Sort games">
+    {#if data.filters}<span class="label">Sort by</span>{/if}
     {#each data.sorts as item (item.value)}
       <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
     {/each}
   </nav>
+  {#if data.filters}
+    {@const f = data.filters}
+    <nav class="sorts" aria-label="Game collections">
+      <span class="label">Collections</span>
+      {#each f.presets as item (item.value)}
+        <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
+      {/each}
+    </nav>
+    <form class="filters" method="get" action="/games" aria-label="Filter games">
+      {#if f.preset}<input type="hidden" name="preset" value={f.preset} />{/if}
+      {#if f.sort}<input type="hidden" name="sort" value={f.sort} />{/if}
+      {#each f.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
+      {#if f.deals}
+        <fieldset>
+          <legend>Price (USD)</legend>
+          <label>From $<input type="number" name="price_min" min="0" max="1000" step="1" inputmode="numeric" value={f.priceMin} /></label>
+          <label>To $<input type="number" name="price_max" min="0" max="1000" step="1" inputmode="numeric" value={f.priceMax} /></label>
+          <label><input type="checkbox" name="low" value="1" checked={f.low} /> Historical lows only</label>
+        </fieldset>
+      {/if}
+      <fieldset>
+        <legend>Release</legend>
+        <label>From year <input type="number" name="from" min="1970" max="2100" step="1" inputmode="numeric" value={f.from} /></label>
+        <label>To year <input type="number" name="to" min="1970" max="2100" step="1" inputmode="numeric" value={f.to} /></label>
+        <label><input type="radio" name="when" value="" checked={!f.when} /> Any time</label>
+        <label><input type="radio" name="when" value="new" checked={f.when === "new"} /> Last 90 days</label>
+        <label><input type="radio" name="when" value="upcoming" checked={f.when === "upcoming"} /> Upcoming</label>
+        {#if f.deals}<label><input type="checkbox" name="preorder" value="1" checked={f.preorder} /> Pre-orders</label>{/if}
+      </fieldset>
+      <fieldset>
+        <legend>Platforms <span class="hint">(up to five)</span></legend>
+        {#each f.platforms as item (item.name)}
+          <label><input type="checkbox" name="platform" value={item.name} checked={item.checked} /> {item.label}</label>
+        {/each}
+      </fieldset>
+      <p class="actions">
+        <button type="submit" class="btn">Apply filters</button>
+        {#if f.active}<a href="/games">Clear filters</a>{/if}
+      </p>
+    </form>
+  {/if}
   {#if data.games.length}
     <ul class="games" role="list">
       {#each data.games as game (game.slug)}
@@ -45,6 +87,8 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
         </li>
       {/each}
     </ul>
+  {:else if data.filters?.active}
+    <p>No games match these filters.</p>
   {:else}
     <p>No games are listed yet.</p>
   {/if}
@@ -61,6 +105,24 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
 <style>
   .sorts, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1rem; }
   .sorts a[aria-current="true"] { font-weight: 700; text-decoration: none; }
+  .filters { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; }
+  .filters fieldset {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    margin: 0;
+    border: 1px solid var(--color-lobby-line);
+    border-radius: 0.75rem;
+    background: var(--color-lobby-raised);
+    color: inherit;
+    padding: 0.5rem 0.75rem 0.75rem;
+  }
+  .filters legend { padding-inline: 0.25rem; font-weight: 700; }
+  .filters label { display: inline-flex; align-items: center; gap: 0.375rem; }
+  .filters input[type="number"] { width: 5.5rem; }
+  .label { color: var(--color-lobby-muted); font-size: 0.875rem; }
+  .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
+  .hint { color: var(--color-lobby-muted); font-weight: 400; }
   .games {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));

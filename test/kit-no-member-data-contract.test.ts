@@ -1177,6 +1177,74 @@ describe("Kit games browse anonymous payloads", () => {
     await expect(loads.gamesLoad(guestArgs(`${origin}/games?sort=critic`))).rejects.toMatchObject({
       status: 404,
     });
+    expect(data).toMatchObject({ filters: null });
+    const blank = await loads.gamesLoad(guestArgs(`${origin}/games?price_max=&when=`));
+    expect(blank).toMatchObject({ filters: null });
+  });
+
+  it("drops blank form fields with a redirect before a read", async () => {
+    const execute = vi.fn();
+    useEnv(filtersEnv(execute));
+    await expect(
+      loads.gamesLoad(guestArgs(`${origin}/games?price_min=&price_max=10&when=&platform=Mac`)),
+    ).rejects.toMatchObject({ status: 303, location: "/games?price_max=10&platform=Mac" });
+    await expect(loads.gamesLoad(guestArgs(`${origin}/games?when=`))).rejects.toMatchObject({
+      status: 303,
+      location: "/games",
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("prefills the filter form and lists presets and filter sorts", async () => {
+    useEnv(filtersEnv(vi.fn().mockResolvedValue(rows)));
+    const data = (await loads.gamesLoad(
+      guestArgs(
+        `${origin}/games?preset=under-10&price_min=2&low=1&from=2020&when=upcoming&platform=Mac&platform=Amiga&genre=RPG&sort=name`,
+      ),
+    )) as { filters: Record<string, unknown>; sorts: { value: string }[] };
+    expect(data.sorts.map((sort) => sort.value)).toEqual([
+      ...["popular", "release", "name", "critic", "soonest", "price"],
+    ]);
+    expect(data.filters).toMatchObject({
+      deals: true,
+      preset: "under-10",
+      sort: "name",
+      priceMin: "2",
+      priceMax: "",
+      low: true,
+      from: "2020",
+      to: "",
+      when: "upcoming",
+      preorder: false,
+      hidden: [["genre", "RPG"]],
+      active: true,
+    });
+    expect(data.filters.platforms).toEqual(
+      expect.arrayContaining([
+        { name: "PC (Microsoft Windows)", label: "PC", checked: false },
+        { name: "Mac", label: "Mac", checked: true },
+        { name: "Amiga", label: "Amiga", checked: true },
+      ]),
+    );
+    expect(data.filters.presets).toContainEqual({
+      value: "under-10",
+      label: "Under $10",
+      href: "/games?preset=under-10",
+      current: true,
+    });
+    expect(data.filters.presets).toContainEqual({
+      value: "new",
+      label: "New releases",
+      href: "/games?preset=new",
+      current: false,
+    });
+
+    useEnv(filtersEnv(vi.fn().mockResolvedValue(rows), false));
+    const plain = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as typeof data;
+    const presets = (plain.filters.presets as { value: string }[]).map((p) => p.value);
+    expect(presets).toEqual(["new", "upcoming", "acclaimed"]);
+    expect(plain.filters).toMatchObject({ deals: false, active: false, hidden: [] });
+    expect(plain.sorts.map((sort) => sort.value)).not.toContain("price");
   });
 });
 
