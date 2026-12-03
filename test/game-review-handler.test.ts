@@ -5,6 +5,7 @@ import {
   reviewWriter,
 } from "../src/games/review-handler";
 import { parseReviewInput, reviewSection } from "../src/games/reviews";
+import { dispatchHookRequest } from "../src/route-ownership";
 
 const ORIGIN = "https://next.example.test";
 const env = { APP_URL: ORIGIN, GAME_REVIEWS_ENABLED: "true", IGDB_GAMES_ENABLED: "true" };
@@ -160,5 +161,28 @@ describe("game review API", () => {
     expect(store.ownReview).not.toHaveBeenCalled();
     expect(await reviewSection(store, "member-1", "hades")).toEqual({ ...feed, writer: true, own });
     expect(store.ownReview).toHaveBeenCalledWith("member-1", "hades");
+  });
+
+  it("dispatches the form POST to Kit and refuses a foreign Origin before the endpoint", async () => {
+    const resolve = vi.fn(async () => new Response(null, { status: 303 }));
+    const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const dispatch = (method: string, origin = ORIGIN) => {
+      const url = new URL("/game-reviews/hades/form", ORIGIN);
+      const request = new Request(url, { method, headers: { origin } });
+      return dispatchHookRequest(
+        { url, request, route: { id: "/game-reviews/[slug]/form" } },
+        {
+          appUrl: ORIGIN,
+          apiFamilies: [{ flag: "true", routes: KIT_GAME_REVIEW_ROUTES }],
+          honoFetch,
+          resolve,
+        },
+      );
+    };
+    expect((await dispatch("POST")).status).toBe(303);
+    expect((await dispatch("POST", "https://x.test")).status).toBe(403);
+    expect((await dispatch("GET")).status).toBe(404);
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(honoFetch).toHaveBeenCalledOnce();
   });
 });
