@@ -72,6 +72,12 @@ function checkScope(name: string, ageSeconds: number | undefined) {
   }
 }
 
+function cookieLine(name: string, encoded: string, ageSeconds: number | undefined) {
+  checkScope(name, ageSeconds);
+  const age = ageSeconds === undefined ? "" : `; Max-Age=${ageSeconds}`;
+  return `${name}=${encoded}${age}; Path=/; HttpOnly; Secure; SameSite=Lax`;
+}
+
 /** Raw Set-Cookie for a Response; attribute order matches Hono for this scope. */
 export async function signedCookieHeader(
   name: string,
@@ -80,9 +86,12 @@ export async function signedCookieHeader(
   ageSeconds?: number,
 ) {
   checkScope(name, ageSeconds);
-  const encoded = await encodeSignedValue(value, secret);
-  const age = ageSeconds === undefined ? "" : `; Max-Age=${ageSeconds}`;
-  return `${name}=${encoded}${age}; Path=/; HttpOnly; Secure; SameSite=Lax`;
+  return cookieLine(name, await encodeSignedValue(value, secret), ageSeconds);
+}
+
+/** Raw expiring Set-Cookie; matches Hono's deleteCookie for this scope. */
+export function clearedCookieHeader(name: string) {
+  return cookieLine(name, "", 0);
 }
 
 type CookieWriter = {
