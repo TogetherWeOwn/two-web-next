@@ -1746,6 +1746,15 @@ describe("retention ledger provisional profile rows", () => {
       expect(row[0]).toContain(claim);
   });
 
+  it.each([
+    ["game_reviews", "member deletes it"],
+    ["game_review_reports", "moderator acts on the review"],
+  ])("pins retention and erasure for the dormant %s table", (table, claim) => {
+    const row = `\\| \`${table}\` \\(dormant\\) .*${claim}.*\`users\\.id\` in the same transaction`;
+    const refs = ".*drizzle/1049_game-reviews\\.sql.*member-erasure\\.md#what-is-deleted";
+    expect(read("docs/retention-ledger.md")).toMatch(new RegExp(`^${row}${refs}`, "m"));
+  });
+
   it("stages profile_reports retention and erasure as Provisional until the moderation change merges", () => {
     const doc = read("docs/retention-ledger.md");
     const rows = doc.split("\n").filter((line) => /^\| `profile_reports`(?:\s|\|)/.test(line));
