@@ -43,7 +43,7 @@ async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit, cap: 
     throw new UpstreamError(`status ${response.status}`);
   }
   const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
   let text = "";
   let bytes = 0;
   try {
