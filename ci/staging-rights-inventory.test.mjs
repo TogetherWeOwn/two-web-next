@@ -591,6 +591,8 @@ test("policy scope pins exact proposal names against schema declarations", async
       "announcement_send_claims",
       "bot_reconciliation_intents",
       "event_echo_members",
+      "game_steam_store_details",
+      "game_twitch_streams",
     ],
   );
   assert.deepEqual(

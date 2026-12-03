@@ -80,7 +80,7 @@ function normalizeClientIpUnbounded(ip: string): string {
  */
 export const clientKey = (c: Context) => requestClientKey(c.req.raw.headers);
 
-function requestClientKey(headers: Headers): string {
+export function requestClientKey(headers: Headers): string {
   const cf = headers.get("cf-connecting-ip")?.trim();
   if (cf) return normalizeClientIp(cf) || "anon";
   const xff = headers.get("x-forwarded-for");

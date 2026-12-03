@@ -141,7 +141,16 @@ export function authFixtureWorker(inner) {
               return [];
             }
           : undefined,
-        JOIN_DEPS: { store: async () => sql },
+        JOIN_DEPS: {
+          store:
+            startFault === "throttle-outage"
+              ? async () => {
+                  throw Object.assign(new Error("Synthetic join throttle outage"), {
+                    code: "ECONNREFUSED",
+                  });
+                }
+              : async () => sql,
+        },
         SESSION_STORE: {
           ...store,
           journeys: {

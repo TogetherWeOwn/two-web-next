@@ -1,8 +1,11 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
+import { sql as query } from "drizzle-orm";
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
 import { recordStorePrices } from "../src/games/deal-prices";
+import { sampleSteamPopularity } from "../src/games/steam-popularity-job";
+import { type SteamPopularity, steamPopularity } from "../src/games/worldwide-popularity";
 import app from "../src/index";
 import { createMemorySessionStore } from "../src/sessions";
 import type postgres from "postgres";
@@ -38,6 +41,71 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   });
   afterAll(async () => {
     await fixture?.dispose();
+  });
+
+  it("reserves Steam calls atomically, reschedules throttled apps and prunes old samples", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    const fetcher = vi.fn<typeof fetch>();
+    const hour = client`floor(extract(epoch from now()) / 3600)::int`;
+    try {
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id) values
+        (9000020, 'steam-poll-test', true, 9000020), (9000021, 'steam-poll-other', true, 9000021)`;
+      await client`insert into game_steam_apps (app_id, next_reviews_at, review_total, review_positive, reviews_fetched_at)
+        select app_id, now() + interval '1 hour', 15, 12, now() - interval '23 hours'
+        from (values (9000020), (9000021)) as fixture(app_id)`;
+      await client`insert into game_steam_player_samples values
+        (9000020, now() - interval '32 days', 100), (9000020, now() - interval '25 hours', 0)`;
+      await client`insert into steam_api_budget (hour, calls) values (${hour}, 3599)`;
+      await sampleSteamPopularity(client, fetcher);
+      expect(fetcher).not.toHaveBeenCalled();
+      await client`update steam_api_budget set hour = ${hour} - 1, blocked_until = now() + interval '1 minute'`;
+      await sampleSteamPopularity(client, fetcher);
+      expect(fetcher).not.toHaveBeenCalled();
+      await client`update steam_api_budget set blocked_until = null`;
+
+      fetcher.mockResolvedValueOnce(
+        new Response(null, { status: 429, headers: { "retry-after": "120" } }),
+      );
+      await sampleSteamPopularity(client, fetcher);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(
+        await client`select calls, blocked_until > now() as blocked from steam_api_budget`,
+      ).toEqual([{ calls: 2, blocked: true }]);
+      expect(
+        await client`select count(*)::int as total from game_steam_apps
+        where next_players_at between now() + interval '9 minutes' and now() + interval '10 minutes'`,
+      ).toEqual([{ total: 2 }]);
+      expect(await client`select players from game_steam_player_samples`).toEqual([{ players: 0 }]);
+
+      const [row] = await isolated.db.execute<{ popularity: SteamPopularity }>(query`
+        select ${steamPopularity} as popularity from games game where igdb_id = 9000020`);
+      expect(row?.popularity).toMatchObject({
+        scope: "global",
+        players: { latest: 0, peak24h: null, peak7d: 0, peak30d: 0, trend: [{ peak: 0 }] },
+        reviews: { total: 15, positive: 12 },
+      });
+      await client`update steam_api_budget set blocked_until = null`;
+      await client`update game_steam_apps set next_players_at = now(), next_reviews_at = now()
+        where app_id = 9000020`;
+      fetcher.mockImplementation(async (url) =>
+        String(url).includes("appreviews")
+          ? Response.json({
+              success: 1,
+              query_summary: { total_reviews: 200, total_positive: 180 },
+            })
+          : Response.json({ response: { result: 1, player_count: 21 } }),
+      );
+      await sampleSteamPopularity(client, fetcher);
+      expect(
+        await client`select players from game_steam_player_samples order by observed_at`,
+      ).toEqual([{ players: 0 }, { players: 21 }]);
+      expect(
+        await client`select review_total, review_positive from game_steam_apps where app_id = 9000020`,
+      ).toEqual([{ review_total: 200, review_positive: 180 }]);
+    } finally {
+      await isolated.dispose();
+    }
   });
 
   it("seeds merchant settings and stores independent historical lows", async () => {

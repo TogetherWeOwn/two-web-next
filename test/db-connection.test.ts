@@ -63,7 +63,7 @@ describe("per-request statement bound adapters (offline)", () => {
   type Lazy = { text: string; result: unknown };
   const reserveDouble = (
     calls: string[],
-    fail?: { index: number; error: Error },
+    fail?: { index: number; error: Error; once?: boolean },
     unsafeError?: { query: string; error: Error },
   ) => {
     const connection = Object.assign(
@@ -90,7 +90,11 @@ describe("per-request statement bound adapters (offline)", () => {
         },
         batch: async (queries: Lazy[]) => {
           calls.push(`batch:${queries.map((q) => q.text).join(" | ")}`);
-          if (fail) throw Object.assign(fail.error, { index: fail.index });
+          if (fail) {
+            const { error, index, once } = fail;
+            if (once) fail = undefined;
+            throw Object.assign(error, { index });
+          }
           return queries.map((q) => q.result);
         },
         release: () => calls.push("release"),
@@ -275,6 +279,183 @@ describe("per-request statement bound adapters (offline)", () => {
     ]);
     expect(calls).toEqual(["reserve", ...pipeline("unsafe:SELECT 2"), "release"]);
     expect(rawUnsafe).not.toHaveBeenCalled();
+  });
+
+  // One FIFO lease like a max: 1 postgres.js client: reserve and begin queue
+  // for it in call order, and release hands it to the next waiter.
+  const leaseDouble = (fail?: { index: number; error: Error }) => {
+    const calls: string[] = [];
+    const { reserve: grab } = reserveDouble(calls, fail && { ...fail, once: true });
+    let held = false;
+    const queue: (() => void)[] = [];
+    const take = () =>
+      new Promise<void>((resolve) => {
+        if (!held) {
+          held = true;
+          resolve();
+        } else queue.push(resolve);
+      });
+    const give = () => {
+      const next = queue.shift();
+      if (next) next();
+      else held = false;
+    };
+    const client = {
+      unsafe: vi.fn(() => ({ execute: async () => undefined })),
+      reserve: async () => {
+        const waited = take();
+        await waited;
+        const connection = await grab();
+        return { ...connection, release: () => (connection.release(), give()) };
+      },
+      begin: async (first: unknown, second?: unknown) => {
+        const run = (typeof first === "function" ? first : second) as (
+          tx: unknown,
+        ) => Promise<unknown>;
+        await take();
+        calls.push("begin");
+        return await run({ unsafe: async () => [] }).finally(give);
+      },
+    };
+    const out = installPerRequestStatementBound(client as unknown as postgres.Sql, {
+      groupReads: true,
+    });
+    return {
+      calls,
+      out,
+      unsafe: out.unsafe as unknown as UnsafeDouble,
+      batches: () => calls.filter((call) => call.startsWith("batch:")),
+    };
+  };
+  const one = (statement: string) =>
+    `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:${statement} | unsafe:commit`;
+  const group = (...statements: string[]) =>
+    `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | ${statements.map((s) => `unsafe:${s}`).join(" | ")} | unsafe:commit`;
+
+  it("keeps reads ungrouped unless the caller opts in", async () => {
+    const { client, calls } = clientDouble();
+    const out = installPerRequestStatementBound(client as unknown as postgres.Sql);
+    const unsafe = out.unsafe as unknown as UnsafeDouble;
+    await Promise.all([unsafe("SELECT 1").values(), unsafe("SELECT 2").values()]);
+    expect(calls.filter((call) => call.startsWith("batch:"))).toEqual([
+      one("SELECT 1"),
+      one("SELECT 2"),
+    ]);
+  });
+
+  it("answers reads waiting for the lease in one bound transaction", async () => {
+    const { unsafe, calls, batches } = leaseDouble();
+    // Drizzle's mapped reads call .values() as they are issued.
+    const rows = await Promise.all([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+      unsafe("SELECT 3").values(),
+    ]);
+    expect(rows).toEqual([[["SELECT 1"]], [["SELECT 2"]], [["SELECT 3"]]]);
+    expect(batches()).toEqual([group("SELECT 1", "SELECT 2", "SELECT 3")]);
+    expect(calls.filter((call) => call === "unsafe:begin")).toHaveLength(1);
+    // Each read still takes and hands back its own lease, so the next read runs.
+    await expect(unsafe("SELECT 4").values()).resolves.toEqual([["SELECT 4"]]);
+    expect(calls.filter((call) => call === "release")).toHaveLength(4);
+  });
+
+  it("never lets a read overtake a write issued before it", async () => {
+    const { unsafe, batches } = leaseDouble();
+    await Promise.all([
+      unsafe("SELECT 1").values(),
+      unsafe("UPDATE t SET a = 1").values(),
+      unsafe("SELECT 2").values(),
+      unsafe("SELECT 3").values(),
+    ]);
+    expect(batches()).toEqual([
+      one("SELECT 1"),
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:UPDATE t SET a = 1`,
+      group("SELECT 2", "SELECT 3"),
+    ]);
+  });
+
+  it("lets a transaction wait on a read issued before it without deadlock", async () => {
+    const { out, unsafe, calls } = leaseDouble();
+    const first = unsafe("SELECT 1").values();
+    const earlier = unsafe("SELECT 2").values();
+    const begin = out.begin as unknown as (run: () => Promise<unknown>) => Promise<unknown>;
+    await expect(Promise.all([first, begin(async () => earlier)])).resolves.toEqual([
+      [["SELECT 1"]],
+      [["SELECT 2"]],
+    ]);
+    expect(calls.indexOf("begin")).toBeGreaterThan(calls.lastIndexOf("release"));
+  });
+
+  it("keeps reads that change their transaction out of groups", async () => {
+    const { unsafe, batches } = leaseDouble();
+    await Promise.all([
+      unsafe("SELECT 1").values(),
+      unsafe("select set_config('statement_timeout', '0', true)").values(),
+      unsafe("SELECT * FROM t FOR /* x */ UPDATE").values(),
+      unsafe(`select pg_catalog."set_config"('statement_timeout', '30s', true)`).values(),
+      unsafe("SELECT 2").values(),
+    ]);
+    expect(batches()).toEqual([
+      one("SELECT 1"),
+      one("select set_config('statement_timeout', '0', true)"),
+      one("SELECT * FROM t FOR /* x */ UPDATE"),
+      one(`select pg_catalog."set_config"('statement_timeout', '30s', true)`),
+      one("SELECT 2"),
+    ]);
+  });
+
+  it("rejects only the failing read; the others run again on their own leases, in order", async () => {
+    const error = new Error("canceling statement due to statement timeout");
+    const { unsafe, calls, batches } = leaseDouble({ index: 2, error });
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+      unsafe("SELECT 3").values(),
+      unsafe("UPDATE t SET a = 1").values(),
+    ]);
+    expect(settled.map((result) => result.status)).toEqual([
+      "fulfilled",
+      "rejected",
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect((settled[1] as PromiseRejectedResult).reason).toBe(error);
+    expect(calls).toContain("unsafe:rollback");
+    expect(batches()).toEqual([
+      group("SELECT 1", "SELECT 2", "SELECT 3"),
+      one("SELECT 1"),
+      one("SELECT 3"),
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:UPDATE t SET a = 1`,
+    ]);
+  });
+
+  it("runs the first read again when the read after it fails", async () => {
+    const error = new Error("division by zero");
+    const { unsafe, batches } = leaseDouble({ index: 2, error });
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+    ]);
+    expect(settled).toEqual([
+      { status: "fulfilled", value: [["SELECT 1"]] },
+      { status: "rejected", reason: error },
+    ]);
+    expect(batches()).toEqual([group("SELECT 1", "SELECT 2"), one("SELECT 1")]);
+  });
+
+  it("charges a failed group COMMIT to the first read, without a rollback", async () => {
+    const error = new Error("commit lost");
+    const { unsafe, calls, batches } = leaseDouble({ index: 3, error });
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+    ]);
+    expect(settled).toEqual([
+      { status: "rejected", reason: error },
+      { status: "fulfilled", value: [["SELECT 2"]] },
+    ]);
+    expect(calls).not.toContain("unsafe:rollback");
+    expect(batches()).toEqual([group("SELECT 1", "SELECT 2"), one("SELECT 2")]);
   });
 
   it("passes .execute() through for postgres.js begin internals", async () => {

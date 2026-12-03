@@ -1,8 +1,6 @@
 import { env } from "cloudflare:workers";
-import { Context } from "hono";
-import type { Env } from "../../../../src/env";
+import { opsCrossOriginResponse } from "../../../../src/error-responses";
 import { STAGING_APP_URL } from "../../../../src/qa";
-import { crossOriginRefusal } from "../../../../src/same-origin";
 
 const KIT_AUTH_ROUTES = [
   { method: "GET", path: "/auth/status" },
@@ -33,10 +31,5 @@ export function kitAuthRoutes(appUrl: string) {
 }
 
 export function authOriginRefusal(request: Request, requestId: string) {
-  const c = new Context<{ Bindings: Env }>(request, {
-    env,
-    path: new URL(request.url).pathname,
-  });
-  c.set("requestId", requestId);
-  return crossOriginRefusal(c);
+  return opsCrossOriginResponse(request, env.DISCORD_INVITE_URL, requestId);
 }
