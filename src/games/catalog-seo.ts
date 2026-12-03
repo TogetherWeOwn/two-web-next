@@ -23,6 +23,8 @@ function offerNode(offer: CatalogDeal) {
     price: offer.amount,
     priceCurrency: offer.currency,
     priceValidUntil: offer.validUntil.slice(0, 10),
+    // The offer query returns only offers that are valid now.
+    availability: "https://schema.org/InStock",
     validThrough: offer.validUntil,
     url: offer.href,
   };
@@ -65,7 +67,9 @@ export function gameJsonLd(
         { name: game.name, path: canonical },
       ]),
       {
-        "@type": "VideoGame",
+        // Product makes a priced page eligible for Google product snippets;
+        // without offers it would be an invalid Product, so stay VideoGame.
+        "@type": offers.length ? ["VideoGame", "Product"] : "VideoGame",
         "@id": `${canonical}#game`,
         url: canonical,
         name: game.name,

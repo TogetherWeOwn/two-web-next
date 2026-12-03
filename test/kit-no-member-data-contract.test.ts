@@ -982,8 +982,15 @@ describe("Kit catalog anonymous payloads", () => {
       params: { slug: "example-game" },
     })) as { jsonLd: string };
     expect(data).toMatchObject({ hasAffiliateLinks: true, deals: deal.expected.deals });
-    expect(JSON.parse(data.jsonLd)["@graph"][1]).toMatchObject({
+    const structured = JSON.parse(data.jsonLd)["@graph"][1];
+    expect(structured).toMatchObject({
+      "@type": ["VideoGame", "Product"],
       offers: { "@type": "AggregateOffer", lowPrice: 19.99, offerCount: 1 },
+    });
+    expect(structured.offers.offers[0]).toMatchObject({
+      price: 19.99,
+      priceCurrency: "USD",
+      availability: "https://schema.org/InStock",
     });
     expect(execute).toHaveBeenCalledTimes(1);
     assertNoMemberBytes(serializePayload(data), "/games/example-game");
