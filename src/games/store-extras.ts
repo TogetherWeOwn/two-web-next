@@ -49,7 +49,8 @@ export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit
       redirect: "manual",
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof RateLimitedError) throw error; // A budgeted fetcher refused the call.
     throw new UpstreamError("transport failed"); // Never surface network details.
   }
   if (!response.ok || !response.body) {

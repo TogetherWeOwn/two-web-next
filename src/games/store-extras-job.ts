@@ -6,7 +6,7 @@ import {
 } from "../db/connection";
 import type { JobsEnv } from "../env";
 import { RECONCILE_CRON } from "../jobs/constants";
-import { blockSteamCalls, takeSteamCalls } from "./steam-popularity-job";
+import { blockSteamCalls, steamBlockedSeconds, takeSteamCalls } from "./steam-popularity-job";
 import {
   type Fetcher,
   gameExtrasEnabled,
@@ -23,6 +23,16 @@ const STORE_INTERVAL_MS = 1_000;
 const RUN_WINDOW_MS = 4 * 60_000;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Rechecks the shared block before every Steam call, so another job's 429 also
+// stops calls this run already reserved, including the Deck call after appdetails.
+const budgeted =
+  (sql: postgres.Sql, fetcher: Fetcher): Fetcher =>
+  async (input, init) => {
+    const seconds = await steamBlockedSeconds(sql);
+    if (seconds) throw new RateLimitedError(seconds);
+    return fetcher(input, init);
+  };
 
 /** Refreshes due Steam store rows for allowlisted games, one app at a time. Returns the refreshed count. */
 export async function refreshDueSteamStoreExtras(
@@ -44,13 +54,14 @@ export async function refreshDueSteamStoreExtras(
       LIMIT ${STORE_APPS_PER_RUN}`;
     return due.length && (await takeSteamCalls(tx, due.length * CALLS_PER_APP)) ? due : [];
   });
+  const steam = budgeted(sql, fetcher);
   const started = Date.now();
   let refreshed = 0;
   for (const [index, { app_id }] of apps.entries()) {
     if (Date.now() - started >= RUN_WINDOW_MS) break;
     if (index) await wait(STORE_INTERVAL_MS);
     try {
-      if (await refreshSteamStoreExtras(sql, app_id, fetcher)) refreshed++;
+      if (await refreshSteamStoreExtras(sql, app_id, steam)) refreshed++;
     } catch (error) {
       if (!(error instanceof RateLimitedError)) throw error;
       await blockSteamCalls(sql, error.retryAfterSeconds);

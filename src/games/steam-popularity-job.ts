@@ -34,6 +34,14 @@ export async function takeSteamCalls(sql: postgres.Sql | postgres.TransactionSql
   return permit !== undefined;
 }
 
+/** Seconds left on a shared Steam block, or 0. Budgeted callers check it before every call. */
+export async function steamBlockedSeconds(sql: postgres.Sql) {
+  const [row] = await sql<{ seconds: number }[]>`
+    SELECT ceil(extract(epoch from blocked_until - now()))::int AS seconds
+    FROM steam_api_budget WHERE blocked_until > now()`;
+  return row?.seconds ?? 0;
+}
+
 /** Blocks every budgeted Steam caller until a rate limit's retry time. */
 export const blockSteamCalls = (sql: postgres.Sql, seconds: number) => sql`
   UPDATE steam_api_budget SET blocked_until =
@@ -81,6 +89,8 @@ async function pollApps<T extends number | { total: number; positive: number }>(
   let processed = 0;
   for (const { app_id } of apps) {
     if (Date.now() - started >= RUN_WINDOW_MS) break;
+    // Another job's 429 blocks calls this run already reserved.
+    if (await steamBlockedSeconds(sql)) break;
     const result = await fetchSummary(app_id);
     if (result.kind === "rate-limited") {
       await blockSteamCalls(sql, result.retryAfterSeconds);

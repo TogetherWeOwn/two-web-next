@@ -214,6 +214,7 @@ describe("Postgres extras cache", () => {
     }) as typeof fetch;
     return { fetcher, apps };
   }
+  const resetBudget = () => fixture.client`delete from steam_api_budget`;
   const budget = async () =>
     (
       await fixture.client`select calls, coalesce(blocked_until > now() + interval '100 seconds', false)
@@ -222,9 +223,11 @@ describe("Postgres extras cache", () => {
 
   it("refreshes due allowlisted apps one at a time from the shared Steam budget", async () => {
     const sql = fixture.client;
+    await resetBudget();
+    // IGDB ids sit above the seeded catalog (migration 1051).
     await sql`insert into games (igdb_id, slug, allowlisted, steam_app_id) values
-      (500, 'five-hundred', true, 500), (501, 'five-oh-one', true, 501),
-      (502, 'five-oh-one-dup', true, 501), (503, 'hidden', false, 503)`;
+      (900500, 'five-hundred', true, 500), (900501, 'five-oh-one', true, 501),
+      (900502, 'five-oh-one-dup', true, 501), (900503, 'hidden', false, 503)`;
     const wait = vi.fn(async () => {});
     const steam = steamFor();
     expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, wait)).toBe(2);
@@ -238,14 +241,15 @@ describe("Postgres extras cache", () => {
 
   it("caps each run and stops every Steam caller on a 429", async () => {
     const sql = fixture.client;
+    await resetBudget();
     const count = STORE_APPS_PER_RUN + 5;
     for (let id = 600; id < 600 + count; id++)
       await sql`insert into games (igdb_id, slug, allowlisted, steam_app_id)
-        values (${id}, ${`app-${id}`}, true, ${id})`;
+        values (${900_000 + id}, ${`app-${id}`}, true, ${id})`;
     const limited = steamFor([601]);
     expect(await refreshDueSteamStoreExtras(sql, limited.fetcher, async () => {})).toBe(1);
     expect(limited.apps).toEqual([600, 601]);
-    expect(await budget()).toEqual({ calls: 4 + 2 * STORE_APPS_PER_RUN, blocked: true });
+    expect(await budget()).toEqual({ calls: 2 * STORE_APPS_PER_RUN, blocked: true });
     const [row] = await sql`select refresh_after > now() + interval '59 minutes' as backoff
       from game_steam_store_details where app_id = 601`;
     expect(row?.backoff).toBe(true);
@@ -258,5 +262,25 @@ describe("Postgres extras cache", () => {
       STORE_APPS_PER_RUN,
     );
     expect(steam.apps).toEqual(Array.from({ length: STORE_APPS_PER_RUN }, (_, i) => 602 + i));
+  });
+
+  it("stops reserved calls when another Steam caller is blocked mid-run", async () => {
+    const sql = fixture.client;
+    await resetBudget();
+    await sql`insert into games (igdb_id, slug, allowlisted, steam_app_id)
+      values (900700, 'app-700', true, 700), (900701, 'app-701', true, 701)`;
+    const calls: string[] = [];
+    // The first appdetails answer lands just as another job's 429 blocks the budget.
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      await sql`update steam_api_budget set blocked_until = now() + interval '5 minutes'`;
+      const id = Number(/appids=(\d+)/.exec(url)?.[1]);
+      return Response.json({ [id]: { success: true, data: APP } });
+    }) as typeof fetch;
+    expect(await refreshDueSteamStoreExtras(sql, fetcher, async () => {})).toBe(0);
+    // No Deck call after the block, and no later app.
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain("appdetails");
   });
 });
