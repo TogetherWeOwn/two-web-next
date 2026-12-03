@@ -33,25 +33,43 @@ describe("price alert stop tokens", () => {
       expect(await openAlertStop(key, bad)).toBeNull();
     for (const bad of ["", "x", "!".repeat(48), "A".repeat(64), "A".repeat(65)])
       expect(await openAlertStop(key, bad)).toBeNull();
-    // A key derived for another purpose from the same secret cannot make one.
-    const raw = await crypto.subtle.importKey(
-      "raw",
-      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(SECRET)),
-      "AES-GCM",
-      false,
-      ["encrypt"],
-    );
-    const iv = new Uint8Array(12);
-    const forged = new Uint8Array([
-      ...iv,
-      ...new Uint8Array(
-        await crypto.subtle.encrypt({ name: "AES-GCM", iv }, raw, new TextEncoder().encode(ID)),
-      ),
-    ]);
-    const b64 = btoa(String.fromCharCode(...forged))
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_");
-    expect(await openAlertStop(key, b64.replace(/=+$/, ""))).toBeNull();
+    // An 18-digit ID seals to 46 bytes: the last of 62 characters has 4 unused bits.
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const last = alphabet.indexOf(token.at(-1)!);
+    expect(token).toHaveLength(62);
+    expect(await openAlertStop(key, token.slice(0, -1) + alphabet[last ^ 1])).toBeNull();
+  });
+
+  it("bind both the derived key and the sealed data to this one purpose", async () => {
+    const key = (await alertStopKey(SECRET))!;
+    const text = (t: string) => new TextEncoder().encode(t);
+    const derived = async (info: string) =>
+      crypto.subtle.deriveKey(
+        { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0), info: text(info) },
+        await crypto.subtle.importKey("raw", text(SECRET), "HKDF", false, ["deriveKey"]),
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["encrypt"],
+      );
+    const seal = async (info: string, aad: string | null) => {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const params =
+        aad === null ? { name: "AES-GCM", iv } : { name: "AES-GCM", iv, additionalData: text(aad) };
+      const sealed = new Uint8Array(
+        await crypto.subtle.encrypt(params, await derived(info), text(ID)),
+      );
+      return btoa(String.fromCharCode(...iv, ...sealed))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    };
+    const purpose = "two price-alert stop v1";
+    expect(await openAlertStop(key, await seal(purpose, purpose))).toBe(ID); // the control
+    expect(await openAlertStop(key, await seal("another purpose", purpose))).toBeNull();
+    expect(await openAlertStop(key, await seal(purpose, null))).toBeNull();
+    expect(await openAlertStop(key, await seal(purpose, "another purpose"))).toBeNull();
+    const longest = "9".repeat(20);
+    expect(await openAlertStop(key, await sealAlertStop(key, longest))).toBe(longest);
   });
 
   it("link to the stop page on the site origin only", async () => {

@@ -1,7 +1,3 @@
-import { sql } from "drizzle-orm";
-import type { Db } from "../db";
-import { memberGameLists } from "../db/schema";
-
 // One-click stop links for price alert DMs (Privacy and Legal ruling, #3263).
 // A token is the member ID sealed with AES-GCM under a key derived from
 // ALERT_STOP_SECRET for this one purpose: it opens nothing else, and a stop URL
@@ -12,8 +8,8 @@ const PURPOSE = new TextEncoder().encode("two price-alert stop v1");
 const MIN_SECRET_CHARS = 32;
 const IV_BYTES = 12;
 const snowflake = /^[0-9]{1,20}$/;
-// IV, up to 20 ID digits and the 16-byte tag, in unpadded base64url.
-const tokenShape = /^[A-Za-z0-9_-]{38,64}$/;
+// IV, 1-20 ID digits and the 16-byte tag (29-48 bytes), in unpadded base64url.
+const tokenShape = /^[A-Za-z0-9_-]{39,64}$/;
 
 export const alertStopConfigured = (secret: string | undefined) =>
   (secret ?? "").length >= MIN_SECRET_CHARS;
@@ -63,6 +59,8 @@ export async function openAlertStop(key: CryptoKey, token: string): Promise<stri
   if (!tokenShape.test(token)) return null;
   try {
     const bytes = decode(token);
+    // atob ignores the unused low bits of the last character; only the canonical spelling opens.
+    if (encode(bytes) !== token) return null;
     const opened = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: bytes.subarray(0, IV_BYTES), additionalData: PURPOSE },
       key,
@@ -80,19 +78,4 @@ export async function alertStopUrl(key: CryptoKey, appUrl: string, memberId: str
   const url = new URL("/alerts/stop", new URL(appUrl).origin);
   url.searchParams.set("t", await sealAlertStop(key, memberId));
   return url.href;
-}
-
-/** Turns off every price alert the member has, email and Discord; returns how many. */
-export async function stopPriceAlerts(db: Db, memberId: string) {
-  try {
-    const rows = await db.execute(sql`
-      UPDATE ${memberGameLists} SET alert_email = false, alert_discord = false,
-        alert_below_cents = NULL, alert_set_at = NULL
-      WHERE member_id = ${memberId} AND (alert_email OR alert_discord)
-      RETURNING igdb_id`);
-    return rows.length;
-  } catch {
-    // Driver errors carry the bound member ID.
-    throw new Error("Price alert stop failed");
-  }
 }

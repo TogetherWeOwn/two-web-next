@@ -202,4 +202,18 @@ describe("price alert delivery", () => {
     const run = { store: late, gda, dm: slow, stopUrl, now: NOW, clock: () => t };
     expect((await deliverPriceAlerts(run)).members).toBe(1);
   });
+
+  it("sends nothing and keeps the alert when a stop link cannot be made", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const store = storeWith({ a: [1] });
+    const gda = gdaWith({ "10": priced(1500) });
+    const post = vi.fn(async () => "sent" as const);
+    const dm = vi.fn(async () => post);
+    const broken = async () => Promise.reject(new Error("seal failed"));
+    const tally = await deliverPriceAlerts({ store, gda, dm, stopUrl: broken, now: NOW });
+    expect(tally).toMatchObject({ failed: 1, sent: 0 });
+    expect(store.deliver).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+    expect(store.cleared).toEqual([]);
+  });
 });
