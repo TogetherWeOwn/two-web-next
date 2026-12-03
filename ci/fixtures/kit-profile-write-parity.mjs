@@ -445,6 +445,18 @@ export async function assertKitProfileWriteParity({ kit, steam, off, hono, datab
       assert.equal(native.headers[1], "Accept");
       assert.deepEqual(native, legacy);
     }
+    // Machine suffixes keep the JSON refusal even when Accept prefers HTML.
+    const suffixInit = {
+      method: "POST",
+      body: "_method=PATCH",
+      cookie,
+      headers: { ...form, origin: "https://outside.invalid" },
+    };
+    const [suffixNative, suffixLegacy] = await Promise.all(
+      [kit, hono].map((origin) => send(origin, `${profilePath}.md`, suffixInit).then(envelope)),
+    );
+    assert.equal(suffixNative.status, 403);
+    assert.deepEqual(suffixNative, suffixLegacy);
     const disabled = await send(off, profilePath, {
       method: "PATCH",
       body: "{",
