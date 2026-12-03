@@ -33,7 +33,8 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
       SELECT app.app_id::float8 AS app_id, tracked.app_id IS NOT NULL AS tracked
       FROM game_steam_apps app JOIN catalog USING (app_id) LEFT JOIN tracked USING (app_id)
       WHERE CASE WHEN ${players} THEN app.next_players_at ELSE app.next_reviews_at END <= now()
-      ORDER BY CASE WHEN ${players} THEN app.next_players_at ELSE app.next_reviews_at END, app.app_id
+      ORDER BY (${players} AND tracked.app_id IS NOT NULL) DESC,
+        CASE WHEN ${players} THEN app.next_players_at ELSE app.next_reviews_at END, app.app_id
       LIMIT ${POLL_LIMIT[poll]} FOR UPDATE OF app SKIP LOCKED`;
     if (!apps.length) return apps;
     const [permit] = await tx`
@@ -52,7 +53,8 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
       UPDATE game_steam_apps app SET
         next_players_at = CASE WHEN ${players} THEN now() + CASE WHEN claim.tracked
           THEN interval '30 minutes' ELSE interval '1 day' END ELSE app.next_players_at END,
-        next_reviews_at = CASE WHEN ${players} THEN app.next_reviews_at ELSE now() + interval '1 day' END
+        next_reviews_at = CASE WHEN ${players} THEN app.next_reviews_at
+          ELSE now() + interval '23 hours 40 minutes' END
       FROM jsonb_to_recordset(${tx.json(apps)}) AS claim(app_id bigint, tracked boolean)
       WHERE app.app_id = claim.app_id`;
     return apps;

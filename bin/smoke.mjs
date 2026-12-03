@@ -4,7 +4,7 @@ import { get as httpGet } from "node:http";
 import { get as httpsGet } from "node:https";
 import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
-import { headerIndexingRules } from "../ci/robots-directives.mjs";
+import { hasExpectedSitemaps, headerIndexingRules } from "../ci/robots-directives.mjs";
 
 // The fixed missing-event probe key, defined once here: routes below and the
 // smoke fixtures import it by name instead of repeating the literal.
@@ -633,25 +633,9 @@ export async function smoke(
         }
       }
       if (route.path === "/robots.txt") {
-        // Per-environment robots (W16b TOG-11942): the Sitemap line must name
-        // this environment's own origin, never the apex or another env's host.
-        // Comment parity with ci/cutover-check.mjs: "#" starts a comment, so
-        // strip it before the anchored match. A comment-only Sitemap line
-        // cannot pass, while a trailing comment after a real same-origin
-        // line still passes. Horizontal whitespace only: \s would cross
-        // newlines and let a split-line Sitemap directive pass.
-        const line = `Sitemap: ${base.origin}/sitemap_index.xml`;
-        const stripped = String(body)
-          .split(/\r?\n/)
-          .map((robotsLine) => robotsLine.split("#", 1)[0])
-          .join("\n");
-        const sitemaps = [...stripped.matchAll(/^[ \t]*Sitemap:[ \t]*(\S+)[ \t]*$/gim)].map(
-          (match) => match[1],
-        );
-        const expectedSitemap = `${base.origin}/sitemap_index.xml`;
         check(
-          sitemaps.length > 0 && sitemaps.every((url) => url === expectedSitemap),
-          `robots ${line}`,
+          hasExpectedSitemaps(body, base.origin),
+          `robots Sitemap: ${base.origin}/sitemap_index.xml`,
           "Sitemap line missing or foreign",
         );
       }

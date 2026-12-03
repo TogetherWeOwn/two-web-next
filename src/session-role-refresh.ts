@@ -36,7 +36,7 @@ import { exceptionClass } from "./alerts";
 import type { Env } from "./env";
 import { isQaFixtureId, qaEnabled } from "./qa";
 import { parseModeratorRoleIds, recheckGuildRoles } from "./roles";
-import type { DbSessionRow, SessionStore } from "./sessions";
+import { type DbSessionRow, type SessionStore, sessionReadFacts } from "./sessions";
 
 export type RoleRecheckConfig = {
   guildId: string;
@@ -91,10 +91,12 @@ export async function refreshSessionRoles(
     // null-safe) so even a malformed config can never fail the request.
     if (!config.guildId?.trim() || !config.botToken?.trim()) return row;
     if (!store.roleRecheckDue || !store.applyRoleRecheck) return row;
-    if (!(await store.roleRecheckDue(tokenHash))) return row;
+    // A Postgres get() already answered both questions in its own statement.
+    const facts = sessionReadFacts(row, tokenHash);
+    if (!(facts ? facts.roleRecheckDue : await store.roleRecheckDue(tokenHash))) return row;
     // get() also admits short predecessor grace; only a current bearer has a
     // status key. Grace reads serve the stored bits for their seconds.
-    if (!(await store.statusHash(tokenHash))) return row;
+    if (!(facts ? facts.statusHash : await store.statusHash(tokenHash))) return row;
     const bits = await recheckGuildRoles({
       guildId: config.guildId,
       userId: row.userId,

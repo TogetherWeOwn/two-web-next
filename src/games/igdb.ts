@@ -50,9 +50,10 @@ function boundedJsonShape(text: string) {
     else if (char === 0x5b || char === 0x7b) {
       depth += 1;
       containers += 1;
-      if (depth > MAX_JSON_DEPTH || containers > MAX_JSON_CONTAINERS) return false;
+      if (depth > MAX_JSON_DEPTH) return false;
     } else if (char === 0x5d || char === 0x7d) depth -= 1;
   }
+  if (containers > MAX_JSON_CONTAINERS) throw new ResponseTooLarge();
   return true;
 }
 const names = z.array(z.object({ name: pgText.min(1).max(200) })).max(100);

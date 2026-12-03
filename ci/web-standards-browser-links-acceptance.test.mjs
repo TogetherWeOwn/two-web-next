@@ -237,13 +237,22 @@ function runReportCli(t, format) {
   // collection, source-derived route matching and report serialization are real.
   writeFileSync(join(root, "src", "fixture.ts"), 'app.get("/acceptance-ok/:id", handler);');
   writeFileSync(join(root, "public", "ok.txt"), "ok");
+  const kitRoutes = join(root, "web", "src", "routes");
+  for (const route of ["deals", "games/[slug]"]) {
+    const dir = join(kitRoutes, route);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "+page.svelte"), "<h1>Kit fixture</h1>");
+  }
+  const catchAll = join(kitRoutes, "[...path]");
+  mkdirSync(catchAll);
+  writeFileSync(join(catchAll, "+server.ts"), "");
   const base = "https://next.togetherweown.com";
   const routes = PATHS.filter((path) => !path.startsWith("/e/"));
   const clean = shell("");
   const bulk =
     '<a href="/missing-cli?token=CLI-QUERY-PRIVATE">bad</a><a href="/ok.txt">file</a>' +
-    '<a href="/about">route</a>' +
-    Array.from({ length: 300 }, (_, i) => `<a href="/acceptance-ok/${i}">ok</a>`).join("");
+    '<a href="/about">route</a><a href="/deals">deals</a><a href="/games/cyberpunk-2077">game</a>' +
+    Array.from({ length: 298 }, (_, i) => `<a href="/acceptance-ok/${i}">ok</a>`).join("");
   const fixtures = {
     "/": { html: shell('<a href="/%E0%A4%A?token=CLI-MALFORMED-PRIVATE">bad</a>') },
     "/events": { status: 503 },

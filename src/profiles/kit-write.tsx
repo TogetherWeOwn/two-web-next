@@ -1,5 +1,4 @@
 import { Context } from "hono";
-import { getPath, tryDecodeURIComponent } from "hono/utils/url";
 import { dbFor } from "../admin/db";
 import { admissionExceptionClass, warnAdmissionStoreFailure } from "../admission-diagnostics";
 import { alertRequestError } from "../alerts";
@@ -19,13 +18,14 @@ import {
   varyAccept,
 } from "../errors";
 import { limitRequestBody } from "../http/body-limit";
+import { decodeRouteParameter, decodeRoutePath } from "../http/path";
+import { readSignedSession } from "../http/session";
 import { inviteDestination } from "../invite";
 import { PROFILE_COPY } from "../islands/contracts-member-profile";
 import { jsonRefusal } from "../json-refusal";
 import { createRateLimitedWarn } from "../log-budget";
 import { acceptsJson, isJsonMediaType, mediaType } from "../media-type";
 import { safeRequestId } from "../request-log";
-import { readContextSession } from "../session-hono";
 import { expiredWriteBounce } from "../write-recovery";
 import { KIT_PROFILE_WRITE_PATH } from "./kit-write-route";
 import {
@@ -66,8 +66,8 @@ export const isProfileForm = (request: Request): boolean => {
   return type === "application/x-www-form-urlencoded" || type === "multipart/form-data";
 };
 
-function newContext(request: Request, env: Env, requestId?: string): WriteContext {
-  const c = new Context<{ Bindings: Env }>(request, { env, path: getPath(request) });
+function newContext(request: Request, env: Env, path: string, requestId?: string): WriteContext {
+  const c = new Context<{ Bindings: Env }>(request, { env, path });
   const id = safeRequestId(requestId);
   if (id) c.set("requestId", id);
   return c;
@@ -109,9 +109,27 @@ function unsupportedMediaType(c: WriteContext, json: boolean) {
   return c.text("Unsupported Media Type", 415);
 }
 
-async function readFormOverride(c: WriteContext): Promise<Input | null> {
-  if (!isProfileForm(c.req.raw)) return null;
-  const form = await c.req.parseBody({ all: true }).catch(() => null);
+async function readProfileForm(request: Request): Promise<Input> {
+  // Keep the original multipart boundary, and normalize only the media type.
+  const type = (request.headers.get("content-type") ?? "").replace(/^[^;]+/, (value) =>
+    value.toLowerCase(),
+  );
+  const form = await new Response(await request.arrayBuffer(), {
+    headers: { "content-type": type },
+  }).formData();
+  const fields: Record<string, (File | string) | (File | string)[]> = Object.create(null);
+  form.forEach((value, key) => {
+    const previous = fields[key];
+    if (Array.isArray(previous)) previous.push(value);
+    else if (previous !== undefined) fields[key] = [previous, value];
+    else fields[key] = key.endsWith("[]") ? [value] : value;
+  });
+  return { ...fields };
+}
+
+async function readFormOverride(request: Request): Promise<Input | null> {
+  if (!isProfileForm(request)) return null;
+  const form = await readProfileForm(request).catch(() => null);
   if (!form || form._method !== "PATCH") return null;
   const { _method, ...input } = form;
   return input;
@@ -125,20 +143,21 @@ export async function writeKitProfile(
   requestId?: string,
   deps: WriteDeps = {},
 ): Promise<Response | KitProfileWriteDraft> {
-  const c = newContext(request, env, requestId);
+  const path = decodeRoutePath(new URL(request.url).pathname);
+  const c = newContext(request, env, path, requestId);
   const limited = await limitRequestBody(request, "form");
   if (!limited.ok) return limited.status === 413 ? payloadTooLarge(c) : badRequest(c);
-  c.req.raw = limited.request;
+  const bounded = limited.request;
   c.header("cache-control", "private, no-store");
 
   let isModerator = false;
   const admitMember = async (): Promise<ProfileMemberAdmission> => {
     try {
-      const viewer = await readContextSession(c, false);
+      const viewer = (await readSignedSession(bounded, env, false))?.row;
       if (!viewer) return { kind: "guest" };
       if (!viewer.member) return { kind: "forbidden" };
       isModerator = viewer.moderator;
-      return { kind: "member", id: viewer.id };
+      return { kind: "member", id: viewer.userId };
     } catch (err) {
       console.error("profiles could not resolve the session; refusing.", failureFields(c, err));
       return { kind: "unavailable" };
@@ -152,10 +171,10 @@ export async function writeKitProfile(
       return { limited: false } as const;
     }
   };
-  const admission = await admitProfilePatch(
-    tryDecodeURIComponent(c.req.path.slice("/members/".length)),
-    { admitMember, throttle },
-  );
+  const admission = await admitProfilePatch(decodeRouteParameter(path.slice("/members/".length)), {
+    admitMember,
+    throttle,
+  });
   switch (admission.kind) {
     case "guest":
       return expiredWriteBounce(c);
@@ -172,7 +191,7 @@ export async function writeKitProfile(
   }
 
   const json = acceptsJson(c.req.header("accept"));
-  const form = request.method === "POST" ? await readFormOverride(c) : null;
+  const form = request.method === "POST" ? await readFormOverride(bounded) : null;
   // The legacy POST gate checks the override before looking up the profile.
   if (request.method === "POST" && !form) {
     c.header("allow", "GET, PATCH, POST");
@@ -192,10 +211,10 @@ export async function writeKitProfile(
     if (!member || member.id !== admission.id) return await notFoundHandler(c);
 
     const isJson = !form && isJsonMediaType(c.req.header("content-type"));
-    if (!isJson && !form && !isProfileForm(c.req.raw)) return unsupportedMediaType(c, json);
+    if (!isJson && !form && !isProfileForm(bounded)) return unsupportedMediaType(c, json);
     let input: unknown;
     try {
-      input = form ?? (isJson ? await c.req.json() : { ...(await c.req.parseBody({ all: true })) });
+      input = form ?? (isJson ? await bounded.json() : await readProfileForm(bounded));
     } catch (err) {
       return malformedBody(c, admissionExceptionClass(err));
     }

@@ -43,11 +43,13 @@ export async function loadCatalogGame(
     details: GameDetails | null;
     community: CommunityCounts | null;
     steam_popularity: SteamPopularity | null;
+    related: RelatedGame[];
   }>(sql`
     SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details,
       (details IS NULL OR stale_at <= now()) AS stale, ${communityCounts} AS community,
       ${steamPopularity} AS steam_popularity,
-      ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers
+      ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers,
+      ${relatedGames} AS related
     FROM games game WHERE slug = ${slug} AND allowlisted`);
   if (!game) return null;
   if (game.stale) {
@@ -79,8 +81,23 @@ export async function loadCatalogGame(
     community: game.community ?? null,
     steamPopularity: game.steam_popularity ?? null,
     deals: (game.offers ?? []).flatMap(renderOffer),
+    related: game.related,
   };
 }
+
+type RelatedGame = { slug: string; name: string };
+
+export const CATALOG_RELATED_SIZE = 6;
+
+// Published games that share the most genres, then a per-page hash order so
+// ties spread links across the catalog instead of favouring the alphabet.
+const relatedGames = sql`(SELECT coalesce(json_agg(json_build_object('slug', r.slug, 'name', r.name) ORDER BY r.rank), '[]'::json)
+  FROM (SELECT other.slug, other.name, row_number() OVER (ORDER BY
+      cardinality(ARRAY(SELECT unnest(other.genres) INTERSECT SELECT unnest(game.genres))) DESC,
+      md5(game.slug || '/' || other.slug)) AS rank
+    FROM games other
+    WHERE other.allowlisted AND other.fetched_at IS NOT NULL AND other.igdb_id <> game.igdb_id
+    ORDER BY rank LIMIT ${CATALOG_RELATED_SIZE}) r)`;
 
 type Offer = AffiliateConfig & {
   name: string;
