@@ -48,7 +48,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const strings = (value: unknown) =>
   value === undefined || (Array.isArray(value) && value.every((v) => typeof v === "string"));
 
-// Checks every field parity reads, so a malformed 200 is `invalid`, not a throw.
+// Checks every field callers read, so a malformed 200 is `invalid`, not a throw.
 const isGame = (value: unknown): value is GdaGame => {
   if (!isObject(value) || typeof value.id !== "string" || !isObject(value.external_ids))
     return false;

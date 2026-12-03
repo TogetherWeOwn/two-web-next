@@ -55,7 +55,6 @@ export async function loadCatalogGame(
   }
   if (!game.name) return null;
   return {
-    igdbId: game.igdb_id,
     name: game.name,
     summary: game.summary,
     coverUrl: coverUrl(game.cover_url),

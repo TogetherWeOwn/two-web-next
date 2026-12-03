@@ -1,5 +1,5 @@
 import { error, redirect } from "@sveltejs/kit";
-import { env, waitUntil } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import {
   CATALOG_DIRECTORY_SIZE,
   catalogDb,
@@ -7,8 +7,6 @@ import {
   loadCatalogDeals,
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
-import { gdaClient } from "../../../../src/games/gda";
-import { shadowParity } from "../../../../src/games/gda-parity";
 import { sponsoredDealLocation } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
@@ -45,8 +43,6 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     };
   }
   const deals = await loadCatalogDeals(await catalogDb(env));
-  const gda = gdaClient(env);
-  if (gda) waitUntil(shadowParity(gda, deals).catch(() => {}));
   const canonical = canonicalUrl(env.APP_URL, "/deals");
   return {
     directory: null,

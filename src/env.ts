@@ -19,7 +19,7 @@ export type Env = AgentEventsEnv & {
   LEADERBOARD_SYNC_ENABLED?: string;
   IGDB_GAMES_ENABLED?: string;
   DEALS_HUB_ENABLED?: string;
-  // Game Data API client (src/games/gda.ts): shadow parity only, off by default.
+  // Game Data API client (src/games/gda.ts), off by default.
   GDA_ENABLED?: string;
   GDA_API_URL?: string;
   GDA_API_KEY?: string;
