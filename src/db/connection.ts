@@ -88,6 +88,7 @@ async function runReservedStatement<T>(
   connection: BoundConnection,
   text: string,
   statement: (connection: BoundConnection) => PromiseLike<T>,
+  release = true,
 ): Promise<T> {
   const pipelined = pipelinableRead(text);
   let open = false;
@@ -117,7 +118,7 @@ async function runReservedStatement<T>(
     }
     throw error;
   } finally {
-    connection.release();
+    if (release) connection.release();
   }
 }
 
@@ -126,25 +127,40 @@ type QueuedRead = {
   statement: (connection: BoundConnection) => PromiseLike<unknown>;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
+  /** The fence count when the read was issued. */
+  fence: number;
+  /** Answered inside an earlier read's group; its own lease is handed back. */
+  served: boolean;
 };
 
+// A SELECT can still change its transaction: set_config(..., true), row or
+// advisory locks. Such statements never share a transaction with other reads.
+const groupableRead = (text: string) =>
+  pipelinableRead(text) &&
+  !/\bset_config\b|\bpg_advisory|\bfor\s+(?:update|share|no\s+key\s+update|key\s+share)\b/i.test(
+    text,
+  );
+
 /**
- * Plain SELECTs on one `max: 1` client queue behind its single reservation;
- * run one by one, each costs its own two round trips. Instead, every read
- * waiting when the reservation is granted shares one bound transaction:
- * BEGIN alone, then SET LOCAL, the SELECTs and COMMIT as one batch. That is
- * two round trips for the whole group, the same shape Hyperdrive sees for a
- * single read. Under READ COMMITTED each statement still takes its own
- * snapshot, and statement_timeout still bounds each one. A lone read runs
- * exactly as runBoundStatement. If a group fails, the failing read rejects
- * with its own error and every other read re-runs alone, so one bad read
- * never fails its neighbours.
+ * Plain SELECTs on one `max: 1` client wait for its single lease; run one by
+ * one, each costs its own two round trips. Instead, when a read gets the
+ * lease it also answers every later read still waiting for one, in one bound
+ * transaction: BEGIN alone, then SET LOCAL, the SELECTs and COMMIT as one
+ * batch. That is two round trips for the group, the shape Hyperdrive already
+ * sees for a single read. Order is kept: every read requests its own lease
+ * as it is issued, exactly as before, and a read joins a group only if no
+ * write or `begin` was issued on this client between the two (the fence).
+ * A joined read hands its own lease straight back when it arrives. Under
+ * READ COMMITTED each statement still takes its own row snapshot, and
+ * statement_timeout still bounds each one; grouped reads do share now().
+ * If one read fails, it rejects with its own error and the others re-run
+ * alone on the same lease before it is released, so nothing queued behind
+ * the group can overtake them. A failure that names no read (BEGIN, SET
+ * LOCAL, COMMIT) rejects the whole group, as it rejects a lone read.
  */
 function boundReadGroups(reserve: () => Promise<BoundConnection>) {
-  const queued: QueuedRead[] = [];
-  let draining = false;
-  const runAlone = (read: QueuedRead) =>
-    runBoundStatement(reserve, read.text, read.statement).then(read.resolve, read.reject);
+  let waiting: QueuedRead[] = [];
+  let fence = 0;
   const runGroup = async (connection: BoundConnection, group: QueuedRead[]) => {
     let results: unknown[] | undefined;
     let failure: { error: unknown; index?: number } | undefined;
@@ -168,49 +184,70 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
           // As in runReservedStatement: the original error is the outcome.
         }
       }
+    }
+    try {
+      if (results) {
+        group.forEach((read, i) => read.resolve(results[i + 1]));
+        return;
+      }
+      const at = failure?.index;
+      const culprit = at !== undefined && at >= 1 && at <= group.length ? group[at - 1] : undefined;
+      if (!culprit) {
+        for (const read of group) read.reject(failure?.error);
+        return;
+      }
+      culprit.reject(failure?.error);
+      for (const read of group) {
+        if (read === culprit) continue;
+        await runReservedStatement(connection, read.text, read.statement, false).then(
+          read.resolve,
+          read.reject,
+        );
+      }
     } finally {
       connection.release();
     }
-    if (results) {
-      group.forEach((read, i) => read.resolve(results[i + 1]));
-      return;
-    }
-    const at = failure?.index;
-    const culprit = at !== undefined && at >= 1 && at <= group.length ? group[at - 1] : undefined;
-    culprit?.reject(failure?.error);
-    await Promise.all(group.filter((read) => read !== culprit).map(runAlone));
   };
-  const drain = async () => {
-    draining = true;
-    try {
-      while (queued.length > 0) {
-        let connection: BoundConnection;
-        try {
-          connection = await reserve();
-        } catch (error) {
-          for (const read of queued.splice(0)) read.reject(error);
-          continue;
-        }
-        const group = queued.splice(0);
-        const [only] = group;
-        if (group.length === 1 && only) {
-          await runReservedStatement(connection, only.text, only.statement).then(
-            only.resolve,
-            only.reject,
-          );
-        } else {
-          await runGroup(connection, group);
-        }
-      }
-    } finally {
-      draining = false;
-    }
+  return {
+    /** Call before any other operation that takes this client's lease. */
+    fence: () => {
+      fence++;
+    },
+    read: <T>(text: string, statement: (connection: BoundConnection) => PromiseLike<T>) =>
+      new Promise<T>((resolve, reject) => {
+        const self: QueuedRead = {
+          text,
+          statement,
+          resolve: resolve as (value: unknown) => void,
+          reject,
+          fence,
+          served: false,
+        };
+        waiting.push(self);
+        reserve().then(
+          (connection) => {
+            if (self.served) {
+              connection.release();
+              return;
+            }
+            const group = waiting.filter((read) => read.fence === self.fence);
+            for (const read of group) read.served = true;
+            waiting = waiting.filter((read) => !read.served);
+            if (group.length === 1) {
+              void runReservedStatement(connection, text, statement).then(resolve, reject);
+            } else {
+              void runGroup(connection, group);
+            }
+          },
+          (error: unknown) => {
+            if (self.served) return;
+            self.served = true;
+            waiting = waiting.filter((read) => read !== self);
+            reject(error);
+          },
+        );
+      }),
   };
-  return <T>(text: string, statement: (connection: BoundConnection) => PromiseLike<T>) =>
-    new Promise<T>((resolve, reject) => {
-      queued.push({ text, statement, resolve: resolve as (value: unknown) => void, reject });
-      if (!draining) void drain();
-    });
 }
 
 type ReserveCapableSql = Sql & { reserve: () => Promise<BoundConnection> };
@@ -244,9 +281,12 @@ export function withPerRequestStatementBound(sql: Sql): Sql {
  * postgres.js client (the dbFor path): top-level `unsafe` queries each run
  * in a short transaction starting with SET LOCAL statement_timeout, two or
  * three round trips each (runBoundStatement), and `begin` injects the same statement
- * first so transaction bodies are bounded too. Plain SELECTs that wait for
- * the same reservation share one bound transaction (boundReadGroups). Mutates and returns the
- * client — call only on a client nothing else holds. The `unsafe`
+ * first so transaction bodies are bounded too. With `groupReads`, plain
+ * SELECTs waiting for the lease share one bound transaction
+ * (boundReadGroups); pass it only for a client whose every caller goes
+ * through `unsafe` and `begin` here, as drizzle does in dbFor, so the fence
+ * sees every write. Mutates and returns the client — call only on a client
+ * nothing else holds. The `unsafe`
  * replacement keeps the PendingQuery surface the two consumers need: await
  * plus `.values()` for drizzle's mapped rows, and `.execute()` passed
  * straight through to the native client for postgres.js `begin` internals;
@@ -254,6 +294,7 @@ export function withPerRequestStatementBound(sql: Sql): Sql {
  */
 export function installPerRequestStatementBound<TClient extends postgres.Sql>(
   client: TClient,
+  { groupReads = false }: { groupReads?: boolean } = {},
 ): TClient {
   const rawUnsafe = client.unsafe.bind(client) as (...args: Parameters<postgres.Sql["unsafe"]>) => {
     execute: () => Promise<unknown>;
@@ -262,11 +303,12 @@ export function installPerRequestStatementBound<TClient extends postgres.Sql>(
     ...call: [...unknown[], (tx: postgres.Sql) => Promise<unknown>]
   ) => Promise<unknown>;
   const reserve = client.reserve.bind(client) as () => Promise<BoundConnection>;
-  const groupRead = boundReadGroups(reserve);
-  const run = <T>(text: string, statement: (connection: BoundConnection) => PromiseLike<T>) =>
-    pipelinableRead(text)
-      ? groupRead(text, statement)
-      : runBoundStatement(reserve, text, statement);
+  const groups = groupReads ? boundReadGroups(reserve) : undefined;
+  const run = <T>(text: string, statement: (connection: BoundConnection) => PromiseLike<T>) => {
+    if (groups && groupableRead(text)) return groups.read(text, statement);
+    groups?.fence();
+    return runBoundStatement(reserve, text, statement);
+  };
   const boundUnsafe = ((...args: Parameters<postgres.Sql["unsafe"]>) => {
     let plain: Promise<unknown> | undefined;
     let valued: Promise<unknown> | undefined;
@@ -287,6 +329,7 @@ export function installPerRequestStatementBound<TClient extends postgres.Sql>(
   const boundBegin = ((...args: unknown[]) => {
     const fn = args[args.length - 1] as (tx: postgres.Sql) => Promise<unknown>;
     const head = args.slice(0, -1);
+    groups?.fence();
     return rawBegin(...head, async (tx: postgres.Sql) => {
       await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
       return fn(tx);

@@ -24,6 +24,10 @@ export async function dbFor(c: { env: Env }): Promise<Db | null> {
   // query): a stuck read cancels into the existing outage handling instead
   // of wedging the page. The client is fresh and exclusively owned, so the
   // bound is installed on it directly; injected DBs pass through untouched.
-  const client = installPerRequestStatementBound(postgres(url, databaseOptions));
+  // Only drizzle holds the client, so reads waiting for its one connection
+  // can share a bound transaction (src/db/connection.ts boundReadGroups).
+  const client = installPerRequestStatementBound(postgres(url, databaseOptions), {
+    groupReads: true,
+  });
   return memberReadDb(drizzle(client, { schema: { ...baseSchema, ...adminSchema } }));
 }
