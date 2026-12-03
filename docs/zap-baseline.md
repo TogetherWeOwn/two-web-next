@@ -58,6 +58,13 @@ any other host.
 - An optional `evidence` string (1-256 characters) is allowed only with
   `getUri`. It further limits that exemption to instances whose reported
   evidence is exactly that string, so other findings on the same page still count.
+- `gameDescription: true` is allowed only for plugin 10099 and with no other
+  scope. Before it decides, the gate re-fetches each reported staging
+  `GET /games/<slug>` page (no query, no redirects followed). It drops an
+  instance only when that page returns 200 and the reported evidence sits
+  inside the escaped text of the page's `data-game-description` paragraph.
+  Other paths, non-200 or unreachable pages, markup inside the paragraph, and
+  evidence anywhere else on the page still count.
 - Before subtracting any scoped instances, the explicit `count` must be a
   non-negative safe integer (number or canonical integer string) equal to the
   supplied instance-list length. Missing, malformed or inconsistent counts fail
@@ -66,9 +73,9 @@ any other host.
   hits are subtracted and every unproved or Worker-served hit remains counted.
   The committed exceptions cover plugin 10096 under `/cdn-cgi/`, plugin 10035
   under `/cdn-cgi/challenge-platform/`, Medium plugin 10099 (SQL source
-  disclosure) for one exact staging game-page GET URI and its exact observed
-  evidence (third-party description prose "select from a roster of operators
-  drawn from counter"), and plugins 10038 and 10063 for
+  disclosure) for evidence inside a staging game page's third-party
+  description, such as "select from a roster of operators drawn from counter"
+  on Rainbow Six Siege, and plugins 10038 and 10063 for
   `GET https://next.togetherweown.com/cdn-cgi/rum`. Cloudflare serves the
   challenge-platform script and its redirects at the edge without
   Strict-Transport-Security, while every Worker response carries it; other

@@ -136,6 +136,22 @@ export function validateBudget(budget, fail) {
       fail("invalid_budget", `invalid budget: ignore entry ${i} has invalid public planner scope`);
       continue;
     }
+    // 10099 hits whose evidence sits in a staging game page's escaped description text.
+    if (
+      entry.gameDescription !== undefined &&
+      (entry.gameDescription !== true ||
+        pluginId !== "10099" ||
+        entry.uriPrefix !== undefined ||
+        entry.getUri !== undefined ||
+        entry.evidence !== undefined ||
+        entry.publicPlannerTimestamps !== undefined)
+    ) {
+      fail(
+        "invalid_budget",
+        `invalid budget: ignore entry ${i} has invalid game description scope`,
+      );
+      continue;
+    }
     if (!ignoreByPlugin.has(pluginId)) ignoreByPlugin.set(pluginId, []);
     ignoreByPlugin.get(pluginId).push(entry);
   }

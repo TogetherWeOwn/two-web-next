@@ -14,9 +14,8 @@
     },
     {
       "pluginId": "10099",
-      "why": "Accepted content false positive: 10099 (Source Code Disclosure - SQL) regex-matches ordinary English in the third-party game description on the staging Rainbow Six Siege page, evidence 'select from a roster of operators drawn from counter' (reproduced 2026-12-03 with the pinned ZAP image against staging). Game pages render the summary as escaped text, never SQL source. Scoped to this exact GET URI and this exact evidence, so any other 10099 hit, including different evidence on the same page, still counts.",
-      "getUri": "https://next.togetherweown.com/games/rainbow-six-siege",
-      "evidence": "select from a roster of operators drawn from counter"
+      "gameDescription": true,
+      "why": "Accepted content false positive: 10099 (Source Code Disclosure - SQL) regex-matches ordinary English in third-party game descriptions, first seen on the staging Rainbow Six Siege page ('select from a roster of operators drawn from counter', reproduced 2026-12-03 with the pinned ZAP image); the 1,000-game catalog seed adds many more such descriptions. Game pages render the description as escaped text, never SQL source. ci/zap-gate.mjs re-fetches each reported staging GET /games/<slug> page and drops an instance only when that page returns 200 and the reported evidence sits inside its escaped data-game-description paragraph. Other paths, non-200 pages, unreachable pages and evidence anywhere else on the page still count."
     },
     {
       "pluginId": "10096",

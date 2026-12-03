@@ -24,6 +24,73 @@ const STAGING_ORIGIN = "https://next.togetherweown.com";
 // Cover the staging scan job's 20-minute limit and the planner's five-minute cache.
 const PLANNER_SCAN_WINDOW_MS = 25 * 60_000;
 const MAX_PLANNER_QUERIES = 128;
+const GAME_PAGE_PATH = /^\/games\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const MAX_GAME_PAGES = 64;
+const MAX_GAME_PAGE_BYTES = 4 * 1024 * 1024;
+const GAME_PAGE_TIMEOUT_MS = 15_000;
+// The game page's summary paragraph: escaped text only, no nested markup.
+const GAME_DESCRIPTION = /<p\b[^>]*\sdata-game-description(?=[\s>=])[^>]*>([^<]*)<\/p>/g;
+
+// A 10099 instance the gate may check against the page's description text:
+// a plain staging GET of /games/<slug> with non-empty evidence.
+function gamePageUri(instance) {
+  const uri = parseHttpUri(instance.uri);
+  return uri &&
+    uri.origin === STAGING_ORIGIN &&
+    GAME_PAGE_PATH.test(uri.pathname) &&
+    `${uri.origin}${uri.pathname}` === instance.uri &&
+    instance.method === "GET" &&
+    typeof instance.evidence === "string" &&
+    instance.evidence.trim() !== ""
+    ? instance.uri
+    : null;
+}
+
+function gameDescriptionText(instance, gamePages) {
+  const uri = gamePageUri(instance);
+  const page = uri && gamePages.get(uri);
+  if (page?.status !== 200 || typeof page.html !== "string") return false;
+  for (const [, text] of page.html.matchAll(GAME_DESCRIPTION)) {
+    if (text.includes(instance.evidence)) return true;
+  }
+  return false;
+}
+
+// Fetch each staging game page a 10099 instance names, so summarize() can
+// require a 200 response whose escaped description holds the evidence.
+// Failures leave the page out, which keeps its instances counted.
+export async function fetchGamePages(report, budget, fetchImpl = fetch) {
+  const pages = new Map();
+  const scoped = budget?.ignore?.some?.(
+    (entry) => entry?.gameDescription === true && pluginIdentity(entry.pluginId) === "10099",
+  );
+  if (!scoped || !Array.isArray(report?.site)) return pages;
+  const uris = new Set();
+  for (const site of report.site.slice(0, MAX_ALERTS)) {
+    for (const alert of Array.isArray(site?.alerts) ? site.alerts.slice(0, MAX_ALERTS) : []) {
+      if (pluginIdentity(alert?.pluginid ?? alert?.alertRef) !== "10099") continue;
+      for (const instance of Array.isArray(alert.instances) ? alert.instances : []) {
+        const uri = instance && typeof instance === "object" && gamePageUri(instance);
+        if (uri && uris.size < MAX_GAME_PAGES) uris.add(uri);
+      }
+    }
+  }
+  await Promise.all(
+    [...uris].map(async (uri) => {
+      try {
+        const res = await fetchImpl(uri, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(GAME_PAGE_TIMEOUT_MS),
+        });
+        const html = await res.text();
+        if (html.length <= MAX_GAME_PAGE_BYTES) pages.set(uri, { status: res.status, html });
+      } catch {
+        // Unverified: the instance stays counted.
+      }
+    }),
+  );
+  return pages;
+}
 
 function publicPlannerTimestamp(instance, uri, cache, observedAt) {
   if (
@@ -52,7 +119,7 @@ function publicPlannerTimestamp(instance, uri, cache, observedAt) {
   return times.has(timestamp);
 }
 
-export function summarize(report, budget) {
+export function summarize(report, budget, { gamePages = new Map() } = {}) {
   const failures = [];
   const errors = [];
   const alerts = [];
@@ -160,7 +227,13 @@ export function summarize(report, budget) {
       }
       const entries = ignoreByPlugin.get(pluginId) ?? [];
       if (
-        entries.some((entry) => !entry.uriPrefix && !entry.getUri && !entry.publicPlannerTimestamps)
+        entries.some(
+          (entry) =>
+            !entry.uriPrefix &&
+            !entry.getUri &&
+            !entry.publicPlannerTimestamps &&
+            !entry.gameDescription,
+        )
       )
         continue;
       // Preserve the same-origin, pathname and complete declared-count proofs.
@@ -186,6 +259,7 @@ export function summarize(report, budget) {
                   instance.uri === entry.getUri &&
                   (entry.evidence === undefined || instance.evidence === entry.evidence)
                 );
+              if (entry.gameDescription) return gameDescriptionText(instance, gamePages);
               if (entry.publicPlannerTimestamps)
                 return (
                   risk === 1 && publicPlannerTimestamp(instance, uri, plannerTimes, observedAt)
@@ -285,7 +359,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     try {
       report = readJsonFile(paths[0]);
       budget = readJsonFile(paths[1] ?? "ci/zap-budget.json");
-      result = summarize(report, budget);
+      result = summarize(report, budget, { gamePages: await fetchGamePages(report, budget) });
     } catch {
       result = summarize(null, { maxMedium: null, maxLow: null });
     }
