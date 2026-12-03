@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   fetchTwitchStreams,
   liveTwitchStreams,
@@ -129,16 +129,19 @@ describe("Postgres Twitch cache", () => {
     const sql = fixture.client;
     const expire = () =>
       sql`update game_twitch_streams set refresh_after = now() - interval '1 second'`;
+    await expire();
+    expect(await refreshTwitchStreams(sql, on, 7, fakeFetch(twitchRoutes()).fetcher)).toBe(true);
     let release!: () => void;
+    let entered!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
+    const started = new Promise<void>((resolve) => (entered = resolve));
     const { fetcher } = fakeFetch([[/helix\/streams/, json({ data: [] })], ...twitchRoutes()]);
     await expire();
-    const late = refreshTwitchStreams(sql, on, 7, (async (...args) =>
-      gate.then(() => fetcher(...args))) as typeof fetch);
-    await vi.waitUntil(
-      async () =>
-        (await sql`select 1 from game_twitch_streams where refresh_after > now()`).length === 1,
-    );
+    const late = refreshTwitchStreams(sql, on, 7, (async (...args) => {
+      entered();
+      return gate.then(() => fetcher(...args));
+    }) as typeof fetch);
+    await started;
     await expire();
     expect(await refreshTwitchStreams(sql, on, 7, fakeFetch([]).fetcher)).toBe(true);
     release();

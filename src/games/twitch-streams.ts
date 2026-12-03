@@ -37,11 +37,11 @@ const twitchStreams = z.object({
         title: z.string().max(1_000),
         viewer_count: z.number().int().min(0),
         started_at: z.iso.datetime().max(30),
-        language: z.string().max(16),
+        language: z.string().regex(/^[A-Za-z0-9-]{1,16}$/),
         thumbnail_url: z
           .string()
           .max(500)
-          .regex(/^https:\/\/static-cdn\.jtvnw\.net\//),
+          .regex(/^https:\/\/static-cdn\.jtvnw\.net\/[\x21-\x7e]*$/),
       }),
     )
     .max(MAX_STREAMS),

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   fetchSteamStoreExtras,
   refreshSteamStoreExtras,
@@ -138,18 +138,17 @@ describe("Postgres extras cache", () => {
     const expire = () =>
       sql`update game_steam_store_details set refresh_after = now() - interval '1 second'`;
     let release!: () => void;
+    let entered!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
+    const started = new Promise<void>((resolve) => (entered = resolve));
     const { fetcher } = fakeFetch(steamRoutes());
-    const slow = (async (...args) => gate.then(() => fetcher(...args))) as typeof fetch;
+    const slow = (async (...args) => {
+      entered();
+      return gate.then(() => fetcher(...args));
+    }) as typeof fetch;
     await expire();
     const late = refreshSteamStoreExtras(sql, 10, slow);
-    await vi.waitUntil(
-      async () =>
-        (
-          await sql`select 1 from game_steam_store_details
-      where refresh_after > now()`
-        ).length === 1,
-    );
+    await started;
     await expire();
     expect(await refreshSteamStoreExtras(sql, 10, fakeFetch([]).fetcher)).toBe(true);
     release();
