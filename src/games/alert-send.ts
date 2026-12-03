@@ -39,7 +39,7 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
   const headers = {
     authorization: `Bot ${botToken}`,
     "content-type": "application/json",
-    "user-agent": "DiscordBot (https://togetherweown.com, 1)",
+    "user-agent": "DiscordBot (https://github.com/TogetherWeOwn/two-web-next, 1)",
   };
   // Plain fetch keeps the status once headers arrive; a redirect is never followed.
   const call = (path: string, ms: number, body?: unknown) =>
