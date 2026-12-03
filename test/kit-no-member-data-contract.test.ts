@@ -967,7 +967,7 @@ describe("Kit catalog anonymous payloads", () => {
     });
   }
 
-  it.each([true, false])("Game stats respect Steam settings (%s)", async (steamSettings) => {
+  it.each([true, false])("GET /games stats need Steam settings (%s)", async (steamSettings) => {
     const canonical = "https://next.example.test/games/example-game";
     const [game, deal] = catalogPayloads;
     const setHeaders = vi.fn();
