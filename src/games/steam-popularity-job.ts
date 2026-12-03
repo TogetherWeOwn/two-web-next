@@ -89,8 +89,7 @@ async function pollApps<T extends number | { total: number; positive: number }>(
   let processed = 0;
   for (const { app_id } of apps) {
     if (Date.now() - started >= RUN_WINDOW_MS) break;
-    // Another job's 429 blocks calls this run already reserved.
-    // A failed read counts as blocked: keep the results so far and stop.
+    // Stop reserved calls under another job's block; a failed read counts as blocked.
     if (await steamBlockedSeconds(sql).catch(() => 1)) break;
     const result = await fetchSummary(app_id);
     if (result.kind === "rate-limited") {

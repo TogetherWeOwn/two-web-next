@@ -215,10 +215,9 @@ describe("Postgres extras cache", () => {
     return { fetcher, apps };
   }
   // Each budget test starts with no budget row and only its own catalog apps.
-  const resetBudget = async () => {
-    await fixture.client`delete from steam_api_budget`;
-    await fixture.client`update games set allowlisted = false where igdb_id >= 900000`;
-  };
+  const resetBudget = () =>
+    fixture.client.unsafe(`delete from steam_api_budget;
+      update games set allowlisted = false where igdb_id >= 900000`);
   const budget = async () =>
     (
       await fixture.client`select calls, coalesce(blocked_until > now() + interval '100 seconds', false)

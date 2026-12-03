@@ -7,12 +7,7 @@ import {
 import type { JobsEnv } from "../env";
 import { RECONCILE_CRON } from "../jobs/constants";
 import { blockSteamCalls, steamBlockedSeconds, takeSteamCalls } from "./steam-popularity-job";
-import {
-  type Fetcher,
-  gameExtrasEnabled,
-  RateLimitedError,
-  refreshSteamStoreExtras,
-} from "./store-extras";
+import { gameExtrasEnabled, RateLimitedError, refreshSteamStoreExtras } from "./store-extras";
 
 // Each app costs at most two Steam store calls: appdetails and the Deck report.
 // 30 apps every ten minutes is at most 360 calls an hour from the shared budget,
@@ -31,10 +26,10 @@ const unblocked = (sql: postgres.Sql) => async () => {
   if (seconds) throw new RateLimitedError(seconds, false);
 };
 
-/** Refreshes due Steam store rows for allowlisted games, one app at a time. Returns the refreshed count. */
+/** Refreshes due Steam store rows for allowlisted games, one app at a time. Returns the claimed count. */
 export async function refreshDueSteamStoreExtras(
   sql: postgres.Sql,
-  fetcher: Fetcher = fetch,
+  fetcher: typeof fetch = fetch,
   wait = pause,
 ) {
   const apps = await sql.begin(async (tx) => {

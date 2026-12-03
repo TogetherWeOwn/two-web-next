@@ -34,10 +34,7 @@ export const MAX_DLC = 200;
 export const gameExtrasEnabled = (env: ExtrasEnv) => env.GAME_EXTRAS_ENABLED === "true";
 
 export class UpstreamError extends Error {}
-/**
- * Stop calling the provider. `upstream` is a 429 the caller must publish to the shared
- * budget; otherwise a local gate refused the call under a block already published.
- */
+// Stop calling the provider: an upstream 429 to publish, or a local gate under a published block.
 export class RateLimitedError extends UpstreamError {
   constructor(
     readonly retryAfterSeconds: number,
@@ -239,9 +236,8 @@ export function logFailure(source: string, error: unknown) {
 }
 
 /**
- * Claims, fetches and stores one Steam app row. Returns false when another run owns the refresh.
- * `gate` runs before every Steam call. A failure delays the row. A rate limit rethrows at once,
- * before any row write, so the caller can block Steam first; the claim lapses on its own.
+ * Claims, fetches and stores one Steam app row; false when another run owns it. `gate` runs before
+ * each Steam call. A failure delays the row; a rate limit rethrows before any write (the claim lapses).
  */
 export async function refreshSteamStoreExtras(
   sql: Sql,
