@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath, URL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import {
   type AccountGameListDeps,
   gameSlugFrom,
   handleAccountGameList,
+  kitAccountGameListFamily,
 } from "../src/games/account-list-route";
+import { dispatchHookRequest } from "../src/route-ownership";
 
 const origin = "https://next.example.test";
 const on = {
@@ -25,6 +29,7 @@ const deps = (overrides: Partial<AccountGameListDeps> = {}) => ({
   principal: vi.fn(async (): Promise<string | number | Response> => "1234567890"),
   find: vi.fn(async (slug: string) => (slug === "alpha" ? 1 : null)),
   set: vi.fn(async () => true),
+  remove: vi.fn(async () => {}),
   ...overrides,
 });
 const send = (d: AccountGameListDeps, body = "game=alpha&list=wishlist", init?: Init, e = env) =>
@@ -56,8 +61,28 @@ describe("POST /account/games", () => {
     expect(res.headers.get("location")).toBe("/profile#account-games");
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(d.set).toHaveBeenCalledWith("1234567890", 1, "ignored");
-    await send(d, "game=alpha&list=none");
-    expect(d.set).toHaveBeenLastCalledWith("1234567890", 1, null);
+  });
+
+  it("removes by the caller's own entry, even after the game is delisted", async () => {
+    const d = deps({ find: vi.fn(async () => null) });
+    const res = await send(d, "game=%2Fgames%2Fgone&list=none");
+    expect(res.headers.get("location")).toBe("/profile#account-games");
+    expect(d.remove).toHaveBeenCalledWith("1234567890", "gone");
+    expect(d.find).not.toHaveBeenCalled();
+    expect(d.set).not.toHaveBeenCalled();
+  });
+
+  it("stays off on a build that forces the catalog off", async () => {
+    const global = globalThis as { __TWO_WEB_1033_COMPAT__?: boolean };
+    global.__TWO_WEB_1033_COMPAT__ = true;
+    try {
+      const d = deps();
+      expect((await send(d)).status).toBe(404);
+      expect(kitAccountGameListFamily(env).flag).toBeUndefined();
+      expect(d.principal).not.toHaveBeenCalled();
+    } finally {
+      delete global.__TWO_WEB_1033_COMPAT__;
+    }
   });
 
   it("reports unknown games and malformed forms without writing", async () => {
@@ -95,5 +120,43 @@ describe("POST /account/games", () => {
     expect(gameSlugFrom("/games/Alpha", origin)).toBeNull();
     expect(gameSlugFrom("", origin)).toBeNull();
     expect(gameSlugFrom(`${origin}.evil.example/games/alpha`, origin)).toBeNull();
+    expect(gameSlugFrom(`/games/alpha?${"x".repeat(187)}`, origin)).toBe("alpha");
+    expect(gameSlugFrom(`/games/alpha?${"x".repeat(188)}`, origin)).toBeNull();
   });
+});
+
+// The Kit hook serves the family only when every flag is on; otherwise the
+// request falls through to the default (Hono) 404 and never reaches the route.
+describe("Kit hook dispatch of /account/games", () => {
+  it.each([
+    [on, "kit"],
+    [{ ...on, ACCOUNT_GAME_LISTS_ENABLED: "false" }, "fallback"],
+    [{ ...on, IGDB_GAMES_ENABLED: undefined }, "fallback"],
+    [{ ...on, STEAM_LINKING_ENABLED: "false" }, "fallback"],
+  ] as const)("%o routes to %s", async (flags, owner) => {
+    const request = post("game=alpha&list=wishlist");
+    const route = vi.fn(async () => new Response(null, { status: 303 }));
+    const honoFetch = vi.fn(async () => new Response("Not found", { status: 404 }));
+    const response = await dispatchHookRequest(
+      {
+        request,
+        url: new URL(request.url),
+        route: { id: "/account/games" },
+        isDataRequest: false,
+        locals: {},
+      },
+      { appUrl: origin, apiFamilies: [kitAccountGameListFamily(flags)], honoFetch, resolve: route },
+    );
+    expect(response.status).toBe(owner === "kit" ? 303 : 404);
+    expect(route).toHaveBeenCalledTimes(owner === "kit" ? 1 : 0);
+    expect(honoFetch).toHaveBeenCalledTimes(owner === "kit" ? 0 : 1);
+  });
+});
+
+it("is registered in the production Kit hook", () => {
+  const hook = readFileSync(
+    fileURLToPath(new URL("../web/src/hooks.server.ts", import.meta.url)),
+    "utf8",
+  );
+  expect(hook).toContain("      kitAccountGameListFamily(env),\n");
 });
