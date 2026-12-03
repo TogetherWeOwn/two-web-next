@@ -74,6 +74,14 @@ test("production observability stays within the privacy policy v11 release setti
   });
 });
 
+test("no jobs Worker persists traces: Discord alert spans carry member IDs", () => {
+  const jobs = readConfig("../wrangler.jobs.jsonc");
+  assert.deepEqual(jobs.observability.traces, { enabled: false });
+  for (const env of Object.values(jobs.env)) {
+    assert.notEqual(env.observability?.traces?.enabled, true);
+  }
+});
+
 test("inert Kit production vars allow only reviewed public values and disabled route flags", () => {
   const { vars } = readConfig("../wrangler.jsonc").env.production;
   assert.equal(vars.STEAM_LINKING_ENABLED, "false");
