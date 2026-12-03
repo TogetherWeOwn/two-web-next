@@ -2,8 +2,11 @@
 
 Status: **draft, not in force.** This text discloses opt-in member game ratings
 and reviews on `/games/<slug>`. Nothing here is served. `GAME_REVIEWS_ENABLED`
-stays off until the Privacy & Legal Officer (or the owner, where they route it)
-approves the text and it ships in a served policy version.
+stays off until the Privacy & Legal Officer approves this text and the Terms
+clause below, and both ship in served versions. A change that keeps reviews
+after account deletion, shows them with a Discord ID, sells or passes them on,
+keeps them longer than the limits below, or sends them to an outside AI that
+trains on them needs the owner instead.
 
 How to fold it in: copy each block below into the named section of the next
 policy file. If Version 13 (price alerts) ships first, this becomes Version 14:
@@ -54,9 +57,12 @@ down in the access log, naming whose reviews and reports were read. A review is
 never hidden by reports alone; a moderator decides. Each decision is kept in
 the moderator edit history: which moderator decided, on which review, the
 status before and after, and how many reports it cleared — not who wrote it.
+No automated or AI tool screens, scores or ranks reviews: a moderator makes
+every decision. We do not sell reviews or reports or pass them to anyone else,
+and they are not part of any data feed we offer.
 ```
 
-## 4. Deletion — two edits
+## 4. Deletion — three edits
 
 In the "Ask anytime to be removed" list, add game reviews and review reports:
 
@@ -69,13 +75,18 @@ and website preferences.
 Add after the "Ask anytime to be removed" paragraph:
 
 ```md
-A game review has no time limit. It stays, whatever its status, until you
-delete it on the game's page, your rows are deleted, or the game's entry is
-deleted from our catalog. Deleting a review removes it and every report on it at once. A report
-stays until a moderator decides on that review, the review is deleted, or your
-rows are deleted. A moderator's decision on a review is part of the moderator
-edit history and is kept 3 years, but it names only the review, not who wrote
-it.
+You can delete your review on the game's page at any time, whatever its
+status, and deleting it removes every report on it at once. A published or
+waiting review stays until you delete it, your rows are deleted, or the game's
+entry is deleted from our catalog. A review a moderator has hidden is deleted
+3 years after it was hidden, unless you delete or change it sooner (a changed
+review waits for a moderator again). A report is deleted when a moderator
+decides on that review, when the review is deleted, or 3 years after you made
+it, whichever comes first. A moderator's decision on a review is part of the
+moderator edit history and is kept 3 years, but it names only the review, not
+who wrote it. Published reviews are public, so search engines or other sites
+may already have copied the text before you deleted it; we cannot remove those
+copies.
 ```
 
 In the self-service list ("on the website, you can …"), add:
@@ -93,6 +104,28 @@ approves them, who sees reviews, reports and moderation decisions, how the
 average rating is worked out, and when reviews and reports are deleted.
 ```
 
+## 6. Terms of Use — add to "4. Your content"
+
+Add after the first sentence's list of examples, as its own sentence before
+"You confirm you have the right to post it.":
+
+```md
+For game ratings and reviews, that licence is narrower: it lets TWO Gaming LLC
+show your rating and review on TWO's own website, without your name, for as
+long as you keep it there. We do not sell your reviews, license them to others
+or use them in advertising, and the licence ends when you delete the review.
+```
+
+## Required before flag-on
+
+- The 3-year limit for hidden reviews and for undecided reports in section 4
+  is not enforced in code yet. A dormant cleanup job must delete `hidden`
+  reviews whose `updated_at` is over 3 years old and reports whose
+  `created_at` is over 3 years old before `GAME_REVIEWS_ENABLED` is turned
+  on, and the retention ledger must record it.
+- Reviews are published without the author's name today. Showing display names
+  needs a code change and a matching edit to sections 3 and 6.
+
 ## Code each claim rests on
 
 | Claim | Source |
@@ -106,6 +139,8 @@ average rating is worked out, and when reviews and reports are deleted.
 | Average from published reviews, at least 3 | `MIN_REVIEWS_FOR_SCORE` and the `visible` filter in `publicReviews` |
 | Queue omits author and reporters; access log names them | `src/admin/kit-game-reviews.ts`; `moderationQueue` through `keyedMemberRead` |
 | Reports never hide a review by themselves | `gameReviewStore.report` |
+| No automated or AI screening; no sale, sharing or data feed | No classifier call in `src/games/`; no review read outside the review routes |
 | Decision record: moderator, review, status, report count | `setStatus` audit (`admin.game-reviews.decide`) |
+| Hidden reviews and undecided reports deleted after 3 years | **Not yet enforced**: see Required before flag-on |
 | Deletion, catalog removal and erasure cascade | `ON DELETE cascade` in `drizzle/1049_game-reviews.sql`; [retention ledger](../retention-ledger.md) |
 | Review writes are counted against your IP address like other form posts (no new disclosure) | `game-reviews` bucket, `web/src/lib/server/game-reviews.ts`; `throttleGuard` in `src/throttle.ts` |

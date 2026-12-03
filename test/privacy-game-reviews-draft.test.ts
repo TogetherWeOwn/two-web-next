@@ -37,5 +37,5 @@ it("states the published-review threshold for the average rating", () => {
 
 it("describes deletion the schema actually cascades", () => {
   expect(migration.match(/ON DELETE cascade/g)).toHaveLength(4);
-  expect(text).toContain("Deleting a review removes it and every report on it at once.");
+  expect(text).toContain("deleting it removes every report on it at once.");
 });
