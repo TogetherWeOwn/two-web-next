@@ -155,7 +155,7 @@ const title = (name: string) =>
 export function alertMessage(fired: Fired[], appUrl: string) {
   const origin = new URL(appUrl).origin;
   const link = (path: string) => new URL(path, origin).href;
-  const footer = `These Discord alerts are now off. Set or manage alerts on your profile: ${link("/profile#account-games")}`;
+  const footer = `Each Discord alert sends once. Set a new one or manage alerts on your profile: ${link("/profile#account-games")}`;
   const lines = ["Together We Own price alert:"];
   const shown: Fired[] = [];
   for (const f of fired) {

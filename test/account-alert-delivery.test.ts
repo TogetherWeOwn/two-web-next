@@ -52,7 +52,7 @@ describe("price alert matching", () => {
     const one = alertMessage([{ ...fired(1), name: "Hades II" }], APP)?.content;
     expect(one).toContain(`- Hades II is $19.99 on Steam (your alert: $20.00) ${APP}/games/g1`);
     expect(one).toContain(
-      `now off. Set or manage alerts on your profile: ${APP}/profile#account-games`,
+      `sends once. Set a new one or manage alerts on your profile: ${APP}/profile#account-games`,
     );
     const long = { ...fired(1), name: "N".repeat(200), slug: "s".repeat(55) };
     const many = alertMessage(Array(20).fill(long), `https://${"x".repeat(50)}.example.com/a?b`);
