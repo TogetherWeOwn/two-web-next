@@ -2619,7 +2619,11 @@ assert.deepEqual(state.statements, [
    ORDER BY 1
 `)},
   "select to_regclass(?) as ledger",
-  ${JSON.stringify("select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as timestamp")},
+  ${JSON.stringify(`with sample as (select clock_timestamp() as at)
+        select to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as timestamp,
+          at <= ?::timestamptz as ok,
+          ?::timestamptz <= at + interval '3 hours' as bounded
+        from sample`)},
 ]);
 assert.ok(reports.includes("Pending: ${journal.entries.length} (${journal.entries.map((entry) => entry.tag).join(", ")})"));
 assert.ok(!reports.includes("Post-check: zero pending web migrations."));
