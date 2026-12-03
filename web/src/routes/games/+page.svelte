@@ -5,7 +5,6 @@ import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
 
-const sortLabels = { popular: "Popular", release: "Newest", name: "A–Z" } as const;
 const count = new Intl.NumberFormat("en");
 const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 </script>
@@ -16,7 +15,7 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
   <h1>Games</h1>
   <nav class="sorts" aria-label="Sort games">
     {#each data.sorts as item (item.value)}
-      <a href={item.href} aria-current={item.current ? "true" : undefined}>{sortLabels[item.value]}</a>
+      <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
     {/each}
   </nav>
   {#if data.games.length}

@@ -12,6 +12,8 @@ import type { PageServerLoad } from "./$types";
 
 export const csr = false;
 
+const SORT_LABELS = { popular: "Popular", release: "Newest", name: "A–Z" } as const;
+
 function single(url: URL, name: string): string | undefined | null {
   const [value, repeat] = url.searchParams.getAll(name);
   return repeat === undefined ? value : null;
@@ -54,6 +56,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     page,
     sorts: GAMES_INDEX_SORTS.map((value) => ({
       value,
+      label: SORT_LABELS[value],
       href: gamesIndexHref(value),
       current: value === sort,
     })),
