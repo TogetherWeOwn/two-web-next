@@ -202,3 +202,48 @@ describe("calendar page-model concurrent reads", () => {
     expect(model.robots).toBeUndefined();
   });
 });
+
+describe("calendar page-model read stages", () => {
+  it("issues the page-one rows and the persisted-id lookup before the count settles", async () => {
+    const countGate = deferred<{ rows: unknown[][] }>();
+    const rowsIssued = signal();
+    const persistedIssued = signal();
+    const db = drizzle(async (sql: string) => {
+      if (sql.startsWith("select count(*)")) return countGate.promise;
+      if (sql.startsWith('select "discord_event_id"')) {
+        persistedIssued.fire();
+        return { rows: [] };
+      }
+      if (sql.includes('"starts_at" asc')) {
+        rowsIssued.fire();
+        return { rows: [] };
+      }
+      return { rows: [] };
+    }) as unknown as Db;
+    const transient: DiscordTransient = {
+      discordId: "discord-1",
+      status: "scheduled",
+      title: "Discord game night",
+      description: null,
+      location: "Voice lobby",
+      startsAt: new Date(NOW.getTime() + 30 * 60_000),
+      endsAt: null,
+    };
+    const pending = loadCalendarPageModel({
+      db,
+      input: resolveCalendarInput({}),
+      includeDrafts: false,
+      discord: { upcoming: async () => [transient], lastReadFailed: () => false },
+      now: NOW,
+    });
+    // Both reads are issued while the upcoming count is still pending, so they
+    // share its read group instead of waiting a round trip behind it.
+    await Promise.all([rowsIssued.promise, persistedIssued.promise]);
+    countGate.resolve({ rows: [["0"]] });
+    const model = await pending;
+    expect(model.totalPages).toBe(0);
+    expect(model.upcoming.some((row) => "discordId" in row && row.discordId === "discord-1")).toBe(
+      true,
+    );
+  });
+});

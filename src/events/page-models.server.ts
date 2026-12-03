@@ -151,31 +151,43 @@ export async function loadCalendarPageModel(args: {
     ]);
     return { games, gameFilter, opts, listPage, upcomingPage, localPast };
   };
-  const [{ games, gameFilter, opts, listPage, upcomingPage, localPast }, discordRows] =
-    await Promise.all([
-      phases ? phases.measure("canonical_read", canonicalRead) : canonicalRead(),
-      phases
-        ? phases.measure("discord_snapshot", () => discord.upcoming(now))
-        : discord.upcoming(now),
-    ]);
-  const { rows: pageRows, totalPages, total: totalUpcoming } = upcomingPage;
-  const dedupe = async () => {
-    const persistedIds = await persistedDiscordIds(
-      db,
-      discordRows.map((row) => row.discordId),
-    );
-    const term = (match ?? "").toLowerCase();
-    // Discord transients carry no game, so they cannot match the facet — while
-    // one is active they drop out instead of breaking its promise.
-    return (gameFilter === null ? dedupeTransients(discordRows, persistedIds) : []).filter(
-      (row) =>
-        (row.endsAt === null || row.endsAt >= now) &&
-        (term === "" ||
-          row.title.toLowerCase().includes(term) ||
-          (row.description ?? "").toLowerCase().includes(term)),
-    );
+  const discordRead = async () => {
+    const rows = await (phases
+      ? phases.measure("discord_snapshot", () => discord.upcoming(now))
+      : discord.upcoming(now));
+    // The persisted-id lookup needs only the snapshot, so it starts here and
+    // joins whichever read group the page reads are still queued for, instead
+    // of opening its own round trip after them.
+    const persisted = async () =>
+      persistedDiscordIds(
+        db,
+        rows.map((row) => row.discordId),
+      );
+    return {
+      discordRows: rows,
+      persistedIds: await (phases ? phases.measure("discord_dedupe", persisted) : persisted()),
+    };
   };
-  const transients = await (phases ? phases.measure("discord_dedupe", dedupe) : dedupe());
+  const [
+    { games, gameFilter, opts, listPage, upcomingPage, localPast },
+    { discordRows, persistedIds },
+  ] = await Promise.all([
+    phases ? phases.measure("canonical_read", canonicalRead) : canonicalRead(),
+    discordRead(),
+  ]);
+  const { rows: pageRows, totalPages, total: totalUpcoming } = upcomingPage;
+  const term = (match ?? "").toLowerCase();
+  // Discord transients carry no game, so they cannot match the facet — while
+  // one is active they drop out instead of breaking its promise.
+  const transients = (
+    gameFilter === null ? dedupeTransients(discordRows, persistedIds) : []
+  ).filter(
+    (row) =>
+      (row.endsAt === null || row.endsAt >= now) &&
+      (term === "" ||
+        row.title.toLowerCase().includes(term) ||
+        (row.description ?? "").toLowerCase().includes(term)),
+  );
   const discordFailed = discord.lastReadFailed();
   const discordSnapshotAt = discord.lastReadSnapshotAt?.();
 
