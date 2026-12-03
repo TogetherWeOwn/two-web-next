@@ -86,7 +86,12 @@ const FORM_WRITES: Record<
   save: (f: URLSearchParams) => [
     "PUT",
     "",
-    { rating: Number(f.get("rating")), body: f.get("body"), consent: f.get("consent") === "yes" },
+    {
+      rating: Number(f.get("rating")),
+      // Textareas submit CRLF; count line breaks once, as the browser's maxlength does.
+      body: f.get("body")?.replace(/\r\n?/g, "\n") ?? null,
+      consent: f.get("consent") === "yes",
+    },
   ],
   delete: () => ["DELETE", ""],
   report: (f: URLSearchParams) => [

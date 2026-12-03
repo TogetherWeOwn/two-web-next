@@ -4,7 +4,7 @@ import {
   KIT_GAME_REVIEW_ROUTES,
   reviewWriter,
 } from "../src/games/review-handler";
-import { parseReviewInput } from "../src/games/reviews";
+import { parseReviewInput, reviewSection } from "../src/games/reviews";
 
 const ORIGIN = "https://next.example.test";
 const env = { APP_URL: ORIGIN, GAME_REVIEWS_ENABLED: "true", IGDB_GAMES_ENABLED: "true" };
@@ -92,6 +92,8 @@ describe("game review API", () => {
     expect(matches("/game-reviews/hades")).toEqual(["GET", "PUT", "DELETE"]);
     expect(matches("/game-reviews/hades/reports")).toEqual(["POST"]);
     expect(matches("/game-reviews/hades/form")).toEqual(["POST"]);
+    expect(matches("/game-reviews/hades/form/")).toEqual([]);
+    expect(matches("/game-reviews/hades/%66orm", "/game-reviews/hades/form")).toEqual([]);
     expect(matches("/game-reviews/ha%64es", "/game-reviews/hades")).toEqual([]);
     for (const path of ["/game-reviews/hades/", "/game-reviews/a/b", "/games/hades"])
       expect(matches(path)).toEqual([]);
@@ -99,15 +101,15 @@ describe("game review API", () => {
 
   it("replays the no-JavaScript form as the JSON writes and redirects with the outcome", async () => {
     const { store, deps } = setup();
-    const post = (fields: Record<string, string>, origin = ORIGIN, path = "form") =>
+    const post = (fields: Record<string, string>, origin: string | null = ORIGIN, limit = null) =>
       handleGameReviewRequest(
-        new Request(`${ORIGIN}/game-reviews/hades/${path}`, {
+        new Request(`${ORIGIN}/game-reviews/hades/form`, {
           method: "POST",
           body: new URLSearchParams(fields),
-          headers: { origin },
+          headers: origin === null ? {} : { origin },
         }),
         env,
-        { ...deps, limitRequest: async () => null },
+        { ...deps, limitRequest: async () => limit as Response | null },
       ).then((r) => [r.status, r.headers.get("location")]);
     const back = (outcome: string) => [303, `/games/hades?review=${outcome}#reviews`];
     const save = { action: "save", rating: "4", body: " Fun ", consent: "yes" };
@@ -116,7 +118,22 @@ describe("game review API", () => {
     for (const bad of [{ consent: "" }, { rating: "6" }, { rating: "" }, { action: "hide" }])
       expect(await post({ ...save, ...bad })).toEqual(back("400"));
     expect(await post(save, "https://x.test")).toEqual(back("403"));
+    expect(await post(save, null)).toEqual(back("403"));
+    expect(await post({})).toEqual(back("400"));
+    // The 32 KiB form cap: "action=delete&pad=" is 18 bytes.
+    expect(await post({ action: "delete", pad: "x".repeat(32_769 - 18) })).toEqual(back("400"));
     expect(deps.principal).toHaveBeenCalledTimes(1);
+    expect(await post({ action: "delete", pad: "x".repeat(32_768 - 18) })).toEqual(back("deleted"));
+    // Textareas send CRLF: 2,000 characters with one line break still fit.
+    const text = (n: number) => `a\r\n${"b".repeat(n)}`;
+    expect(await post({ ...save, body: text(1998) })).toEqual(back("saved"));
+    expect(store.save).toHaveBeenLastCalledWith("member-1", "hades", {
+      rating: 4,
+      body: `a\n${"b".repeat(1998)}`,
+    });
+    expect(await post({ ...save, body: text(1999) })).toEqual(back("400"));
+    const throttled = new Response(null, { status: 429 });
+    expect(await post(save, ORIGIN, throttled as never)).toEqual(back("429"));
     expect(await post({ action: "delete" })).toEqual(back("deleted"));
     expect(store.remove).toHaveBeenCalledWith("member-1", "hades");
     expect(await post({ action: "report", review: REVIEW, reason: "abuse" })).toEqual(
@@ -126,5 +143,20 @@ describe("game review API", () => {
     expect(await post({ action: "report", review: REVIEW, reason: "meh" })).toEqual(back("400"));
     const get = new Request(`${ORIGIN}/game-reviews/hades/form`);
     expect((await handleGameReviewRequest(get, env, deps as never)).status).toBe(405);
+  });
+
+  it("adds the caller's own review to the page only for a writing member", async () => {
+    const feed = { score: null, reviews: [] };
+    const own = { id: REVIEW, rating: 2, body: "Mine", status: "hidden" as const };
+    const store = { publicReviews: vi.fn(async () => feed), ownReview: vi.fn(async () => own) };
+    for (const visitor of [401, 403, 503])
+      expect(await reviewSection(store, visitor, "hades")).toEqual({
+        ...feed,
+        writer: false,
+        own: null,
+      });
+    expect(store.ownReview).not.toHaveBeenCalled();
+    expect(await reviewSection(store, "member-1", "hades")).toEqual({ ...feed, writer: true, own });
+    expect(store.ownReview).toHaveBeenCalledWith("member-1", "hades");
   });
 });

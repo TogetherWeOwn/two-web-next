@@ -2,7 +2,6 @@
 import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import DealCard from "#lib/DealCard.svelte";
 import GamePriceBlock from "#lib/GamePriceBlock.svelte";
-import GameReviews from "#lib/GameReviews.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
 import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
@@ -148,10 +147,6 @@ const playtimes = $derived([
       {/if}
 
       <WorldwideGameStats steam={data.steamPopularity} igdb={details} />
-
-      {#if data.reviews}
-        <GameReviews slug={data.slug} notice={data.reviewNotice} reviews={data.reviews} />
-      {/if}
 
       {#if details?.screenshots.length || details?.artworks.length || details?.videos.length}
         <section aria-labelledby="game-media">

@@ -94,8 +94,6 @@ export const catalogPayloads = [
       crossplay: { href: "/tools/crossplay-checker" },
       related: [{ slug: "other-game", name: "Other Game" }],
       prices: null,
-      reviews: null,
-      reviewNotice: null,
       search: { title: "Example Game", description: "Example Game · A fixture game." },
     },
   },
