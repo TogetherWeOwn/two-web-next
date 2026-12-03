@@ -56,6 +56,7 @@ import {
   newSessionToken,
   SESSION_TTL_SECONDS,
   type SessionStore,
+  sessionReadFacts,
 } from "./sessions";
 import { EXPIRED_WRITE_COOKIE } from "./write-recovery";
 
@@ -123,6 +124,24 @@ async function verifiedCookies(
     // A crypto failure is indeterminate, not a logout or a failed render.
     return null;
   }
+}
+
+// One session store, so one database client and connection, per Kit request:
+// the bridge read, the event list's viewer read, the probe key and the
+// post-release rotation share it instead of each opening its own. Keyed by
+// the Request object, so it is never shared across requests. A failed
+// construction is dropped, so the next caller tries again as it did before.
+const requestStores = new WeakMap<Request, { env: Env; store: Promise<SessionStore> }>();
+
+function storeForRequest(env: Env, request: Request): Promise<SessionStore> {
+  const hit = requestStores.get(request);
+  if (hit?.env === env) return hit.store;
+  const entry = { env, store: storeForEnv(env) };
+  requestStores.set(request, entry);
+  entry.store.catch(() => {
+    if (requestStores.get(request) === entry) requestStores.delete(request);
+  });
+  return entry.store;
 }
 
 /**
@@ -258,7 +277,7 @@ export function kitEventsSessionFor(
     try {
       const decision = await resolveRequestSession(request, {
         sessionSecret: env.SESSION_SECRET,
-        store: await storeForEnv(env),
+        store: await storeForRequest(env, request),
         roleRecheck: roleRecheckConfigFor(env),
       });
       return decision.status === "authenticated" && decision.session
@@ -296,7 +315,7 @@ export function kitSessionBridge(env: Env): (event: HookEventLike) => Promise<Ki
         try {
           return await resolveRequestSession(event.request, {
             sessionSecret: env.SESSION_SECRET,
-            store: await storeForEnv(env),
+            store: await storeForRequest(env, event.request),
             roleRecheck: roleRecheckConfigFor(env),
           });
         } catch (err) {
@@ -345,7 +364,7 @@ export function kitDocumentRotationFor(env: Env): (event: HookEventLike) => Prom
     const cookies = await verifiedCookies(event.request, env.SESSION_SECRET);
     const raw = cookies?.[SESSION_COOKIE];
     if (!isValidSessionToken(raw)) return null;
-    const store = await storeForEnv(env);
+    const store = await storeForRequest(env, event.request);
     const replacement = newSessionToken();
     const rotated = await store.rotate(await hashToken(raw), {
       tokenHash: await hashToken(replacement),
@@ -392,20 +411,21 @@ export function kitAdminRenewalFor(env: Env): (event: HookEventLike) => Promise<
     const cookies = await verifiedCookies(event.request, env.SESSION_SECRET);
     const raw = cookies?.[SESSION_COOKIE];
     if (!isValidSessionToken(raw)) return null;
-    const store = await storeForEnv(env);
+    const store = await storeForRequest(env, event.request);
     const tokenHash = await hashToken(raw);
-    // Only a current bearer rotates: grace reads never refresh cookies (Hono
-    // gates on statusHash first). A null key returns before any rotate call.
-    if (!(await store.statusHash(tokenHash))) return null;
     // The live row, not locals, authorizes the successor: a load between the
     // bridge read and this post-release call could have mutated locals, so
     // re-read the row, re-gate on its moderator bit, and carry its bits.
     // The re-read runs the same mid-session role recheck as the bridge, so
     // the successor can never carry bits staler than the cadence.
     const storedRow = await store.get(tokenHash);
-    const row = storedRow
-      ? await refreshSessionRoles(store, tokenHash, storedRow, roleRecheckConfigFor(env))
-      : null;
+    if (!storedRow) return null;
+    // Only a current bearer rotates: grace reads never refresh cookies (Hono
+    // gates on statusHash). A null key returns before any rotate call. A
+    // Postgres get() already read the key in its own statement.
+    const facts = sessionReadFacts(storedRow, tokenHash);
+    if (!(facts ? facts.statusHash : await store.statusHash(tokenHash))) return null;
+    const row = await refreshSessionRoles(store, tokenHash, storedRow, roleRecheckConfigFor(env));
     if (!row?.moderator) return null;
     const replacement = newSessionToken();
     const rotated = await store.rotate(tokenHash, {
@@ -445,7 +465,7 @@ export function kitAuthStatusCookieFor(
       const cookies = await verifiedCookies(event.request, env.SESSION_SECRET);
       const token = cookies?.[SESSION_COOKIE];
       if (!isValidSessionToken(token)) return null;
-      const store = await storeForEnv(env);
+      const store = await storeForRequest(env, event.request);
       const key = await store.statusHash(await hashToken(token));
       // Assert the 64-hex shape before signing (the recorded cookie-write
       // boundary): a value outside the shape the read path accepts

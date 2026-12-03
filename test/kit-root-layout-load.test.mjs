@@ -104,4 +104,15 @@ describe("Kit root layout load: requestId forwarding", () => {
       restoredWrite: false,
     });
   });
+
+  it("forwards the deals link bit only when the hook set it", () => {
+    expect(load({ locals: { requestId: RAY, dealsLinked: true } })).toEqual({
+      requestId: RAY,
+      restoredWrite: false,
+      dealsLinked: true,
+    });
+    expect(load({ locals: { requestId: RAY, dealsLinked: "true" } })).not.toHaveProperty(
+      "dealsLinked",
+    );
+  });
 });

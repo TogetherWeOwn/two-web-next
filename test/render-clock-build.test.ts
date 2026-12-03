@@ -103,6 +103,7 @@ import { sequence } from "@sveltejs/kit/hooks";
 import { with_request_store } from "@sveltejs/kit/internal/server";
 import { renderDate, captureRefusal, captureResponse } from ${JSON.stringify(resolve("src/render-clock.ts"))};
 import * as observation from ${JSON.stringify(resolve("src/http/request-observation.ts"))};
+import { dealsHubLinked } from ${JSON.stringify(resolve("src/games/routes.ts"))};
 export const stamp = (request, env) => ${guard} ? renderDate(request, env).toISOString() : "live";
 let env;
 ${captureHookSource()}

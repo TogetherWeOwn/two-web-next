@@ -586,6 +586,24 @@ test("passes a same-origin robots Sitemap line with a trailing comment", async (
   assert.equal(result.ok, true, result.output);
 });
 
+test("accepts the catalog sitemap alongside the primary sitemap on the same origin", async (t) => {
+  for (const [catalogOrigin, includePrimary, expected] of [
+    [null, true, true],
+    ["https://togetherweown.com", true, false],
+    [null, false, false],
+  ]) {
+    const { url } = await stub(t, (route, result) => {
+      if (route !== "/robots.txt") return;
+      const origin = catalogOrigin ?? url;
+      const catalogSitemap = `Sitemap: ${origin}/sitemap_index.xml?catalog=index\n`;
+      result.body = includePrimary ? result.body + catalogSitemap : catalogSitemap;
+    });
+    const result = await run(url);
+    assert.equal(result.ok, expected, result.output);
+    assert.match(result.output, expected ? /^PASS \/robots\.txt$/m : /^FAIL \/robots\.txt:/m);
+  }
+});
+
 test("rejects foreign sitemap locs and an empty sitemap", async (t) => {
   for (const [body, expected] of [
     [
