@@ -62,7 +62,7 @@ Every Game Data API store has a row; only Humble Bundle and Steam start
 enabled. Public offers come only from the Humble Bundle, Steam and 2Game feeds
 for now, so other stores' settings prepare links for Game Data API offers. To
 add a store, PATCH its store key (lowercase, hyphenated, at most 32 characters)
-with a `name` and `product_hosts` (lowercase DNS names). It is created disabled;
+with a `name` and `product_hosts` (lowercase ASCII DNS names). It is created disabled;
 enable it with a second PATCH. Names are create-only. Product links must be
 HTTPS on one of the row's hosts and lose their query string.
 

@@ -573,6 +573,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       [{ link_template: "https://shop.example/?u={url}" }, "gog"],
       [{ link_template: "https://two.sjv.io/c/1?u={url_encoded}&a={sub_id}&b={sub_id}" }, "gog"],
       [{ product_hosts: ["xn--a.example"] }, "gog"],
+      [{ product_hosts: ["192.168.0.1"] }, "gog"],
       [{ product_hosts: ["shop.example"] }, "steam"],
     ] as const)
       expect((await update(body, { store })).status).toBe(

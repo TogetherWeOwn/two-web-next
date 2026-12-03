@@ -28,9 +28,10 @@ export const capAffiliatePatch = requestBodyLimit<AffiliateVars>("action");
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const STORE_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-// DNS names only (no IP literals), already in the URL parser's canonical form.
+// ASCII DNS names only: no IP literals or punycode labels, which some URL
+// parsers accept without decoding.
 const DNS_NAME =
-  /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
+  /^(?=.{1,253}$)(?!xn--)(?:(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const validHost = (host: unknown) =>
   typeof host === "string" &&
   DNS_NAME.test(host) &&
