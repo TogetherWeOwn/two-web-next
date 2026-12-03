@@ -436,8 +436,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ]);
         expect((await store.read(me)).owned).toEqual([entry(1, "alpha")]);
         expect((await store.read(OUTSIDER.userId)).owned).toEqual([]);
-        // A linked account that has not opted in reads no owned games, even
-        // if an import row is present.
         await fixture.db
           .insert(memberSteamLinks)
           .values({ memberId: SUBJECT.userId, steamId64: "76561197960265730", syncOptIn: false });
@@ -466,25 +464,28 @@ describe.skipIf(!process.env.DATABASE_URL)(
           port: 5432,
           password: () => url.password,
           onnotice: () => {},
-          connection: { search_path: fixture.schemaName },
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
         });
+        const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+        const pid = backend!.pid;
         let pending: Promise<boolean> | undefined;
         try {
           await holder.begin(async (tx) => {
             await tx`select id from users where id = ${me} for no key update`;
             await tx`insert into member_game_lists (member_id, igdb_id, list) values (${me}, 1, 'wishlist')`;
             pending = store.set(me, 2, "wishlist");
+            pending.catch(() => {}); // settled below, after the holder is released
             for (let i = 0; ; i++) {
-              const [row] = await tx<{ waiting: number }[]>`
-                select count(*)::int as waiting from pg_stat_activity
-                where datname = current_database() and wait_event_type = 'Lock'`;
-              if ((row?.waiting ?? 0) > 0) break;
+              const [row] = await tx<{ blocked: boolean }[]>`
+                select pg_backend_pid() = any(pg_blocking_pids(${pid})) as blocked`;
+              if (row?.blocked) break;
               if (i > 100) throw new Error("the second add never waited on the account lock");
               await new Promise((resolve) => setTimeout(resolve, 20));
             }
           });
         } finally {
-          await holder.end();
+          await holder.end({ timeout: 5 });
         }
         expect(await pending).toBe(false);
         const rows = await fixture.db.$count(memberGameLists, eq(memberGameLists.memberId, me));

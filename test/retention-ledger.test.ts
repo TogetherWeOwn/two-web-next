@@ -1738,7 +1738,7 @@ describe("retention ledger provisional profile rows", () => {
     for (const claim of [
       "member removes it",
       "Owned games are not stored",
-      "`users.id`",
+      "cascade from `games.igdb_id` and `users.id`",
       "src/games/account-lists.ts",
       "drizzle/1048_account-game-lists.sql",
       "member-erasure.md#what-is-deleted",

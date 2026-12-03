@@ -192,7 +192,7 @@ describe("PII-bearing reads never classify as public", () => {
     refuses("events", `select "id" from "events" where ${lists}`, eventFields("id"));
     refuses(
       "featured",
-      `select "id" from "featured_contents" where ${lists}`,
+      'select "id" from "featured_contents" join "member_game_lists" on true where "featured_contents"."id" = $1',
       featuredFields("id"),
     );
   });
