@@ -53,8 +53,8 @@ const money = (minor: number, currency: string, exponent: number) =>
   }).format(minor / 10 ** exponent);
 const day = (iso: string | number) => new Date(iso).toISOString().slice(0, 10);
 
-function endsIn(endsAt: string | null | undefined, now: number) {
-  const hours = Math.ceil(((endsAt ? Date.parse(endsAt) : Number.NaN) - now) / 3_600_000);
+function endsIn(endsMs: number, now: number) {
+  const hours = Math.ceil((endsMs - now) / 3_600_000);
   if (!(hours > 0)) return null;
   return hours < 48
     ? relative.format(hours, "hour")
@@ -144,8 +144,8 @@ export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
         ? null
         : (STATUS_TEXT[sale && ended ? "expired" : price.status] ?? STATUS_TEXT.stale),
       changedRecently: current !== null && recentChange(history, now),
-      endsAt: current && sale && Number.isFinite(endsMs) ? (saleEndsAt ?? null) : null,
-      endsIn: current && sale ? endsIn(saleEndsAt, now) : null,
+      endsAt: current && sale && Number.isFinite(endsMs) ? new Date(endsMs).toISOString() : null,
+      endsIn: current && sale ? endsIn(endsMs, now) : null,
     };
   });
   // Lows and the chart use the currency most stores price in; amounts never compare across currencies.

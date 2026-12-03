@@ -73,7 +73,7 @@ it("adds priced offers to the VideoGame JSON-LD", () => {
     "AggregateOffer 19.99-29.99",
   );
   expect(aggregate.offers[1].url + aggregate.offers[1].validThrough).toBe(
-    `https://steam.example/app/1${sale.saleEndsAt}`,
+    "https://steam.example/app/12026-12-06T12:00:00.000Z",
   );
   expect(aggregate.offers[0]).not.toHaveProperty("validThrough");
 });
