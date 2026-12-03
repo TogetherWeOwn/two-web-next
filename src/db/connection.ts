@@ -127,9 +127,7 @@ type QueuedRead = {
   statement: (connection: BoundConnection) => PromiseLike<unknown>;
   resolve: (value: unknown) => void;
   reject: (error: unknown) => void;
-  /** The fence count when the read was issued. */
   fence: number;
-  /** Answered inside an earlier read's group; its own lease is handed back. */
   served: boolean;
 };
 
@@ -142,21 +140,16 @@ const groupableRead = (text: string) =>
   );
 
 /**
- * Plain SELECTs on one `max: 1` client wait for its single lease; run one by
- * one, each costs its own two round trips. Instead, when a read gets the
- * lease it also answers every later read still waiting for one, in one bound
- * transaction: BEGIN alone, then SET LOCAL, the SELECTs and COMMIT as one
- * batch. That is two round trips for the group, the shape Hyperdrive already
- * sees for a single read. Order is kept: every read requests its own lease
- * as it is issued, exactly as before, and a read joins a group only if no
- * write or `begin` was issued on this client between the two (the fence).
- * A joined read hands its own lease straight back when it arrives. Under
- * READ COMMITTED each statement still takes its own row snapshot, and
- * statement_timeout still bounds each one; grouped reads do share now().
- * If one read fails, it rejects with its own error and the others re-run
- * alone on the same lease before it is released, so nothing queued behind
- * the group can overtake them. A failure that names no read (BEGIN, SET
- * LOCAL, COMMIT) rejects the whole group, as it rejects a lone read.
+ * On a `max: 1` client each bound SELECT waits for the one lease and costs
+ * its own two round trips. Here a read that gets the lease also answers the
+ * later reads still waiting for theirs: BEGIN alone, then one batch of SET
+ * LOCAL, the SELECTs and COMMIT, the shape Hyperdrive already sees for one
+ * read. Every read still requests its own lease when issued, and joined
+ * reads hand theirs straight back, so lease order is unchanged; a read joins
+ * only if no write or `begin` was issued between the two (the fence). Each
+ * statement keeps its own READ COMMITTED snapshot and timeout bound; grouped
+ * reads share now(). If one read fails, it rejects and the others re-run on
+ * the same lease. A failure naming no read rejects the whole group.
  */
 function boundReadGroups(reserve: () => Promise<BoundConnection>) {
   let waiting: QueuedRead[] = [];

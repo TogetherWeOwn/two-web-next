@@ -228,7 +228,7 @@ describe("per-request statement bound adapters (offline)", () => {
     expect(withPerRequestStatementBound(once)).toBe(once);
   });
 
-  const clientDouble = (fail?: { index: number; error: Error; once?: boolean }) => {
+  const clientDouble = () => {
     const calls: string[] = [];
     const execute = vi.fn(async () => "executed");
     const rawUnsafe = vi.fn((query: string) => {
@@ -243,7 +243,7 @@ describe("per-request statement bound adapters (offline)", () => {
     };
     const client = {
       unsafe: rawUnsafe,
-      ...reserveDouble(calls, fail),
+      ...reserveDouble(calls),
       begin: async (first: unknown, second?: unknown) => {
         const run = (typeof first === "function" ? first : second) as (
           tx: unknown,
@@ -494,34 +494,18 @@ describe.skipIf(!process.env.DATABASE_URL)("grouped bound reads (postgres)", () 
     );
   };
 
-  it("runs reads queued on one client in one bounded transaction", async () => {
-    const client = await open();
-    try {
-      const rows = await Promise.all(
-        [1, 2, 3].map(() =>
-          client
-            .unsafe(
-              "select transaction_timestamp()::text as tx, current_setting('statement_timeout') as bound",
-            )
-            .values(),
-        ),
-      );
-      expect(new Set(rows.map((r) => r[0]?.[0])).size).toBe(1);
-      expect(rows.map((r) => r[0]?.[1])).toEqual(["5s", "5s", "5s"]);
-    } finally {
-      await client.end({ timeout: 1 });
-    }
-  });
-
-  it("returns each grouped read in its own result shape", async () => {
+  it("runs waiting reads in one bounded transaction, each in its own result shape", async () => {
     const client = await open();
     try {
       const [mapped, plain] = await Promise.all([
         client.unsafe("select 1 as n, transaction_timestamp()::text as tx").values(),
-        client.unsafe("select 2 as n, transaction_timestamp()::text as tx"),
+        client.unsafe(
+          "select transaction_timestamp()::text as tx, current_setting('statement_timeout') as bound",
+        ),
       ]);
       expect(mapped[0]?.[0]).toBe(1);
-      expect(plain[0]).toMatchObject({ n: 2, tx: mapped[0]?.[1] });
+      // One transaction, still bounded at 5 s.
+      expect(plain[0]).toEqual({ tx: mapped[0]?.[1], bound: "5s" });
     } finally {
       await client.end({ timeout: 1 });
     }
