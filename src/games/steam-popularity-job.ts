@@ -19,7 +19,7 @@ const POLL_INTERVAL_MS = { players: 250, reviews: 2_000 };
 const RUN_WINDOW_MS = 4 * 60_000;
 
 /** Reserves calls from the shared hourly Steam budget. False while Steam is blocked or the hour is spent. */
-export async function takeSteamCalls(sql: postgres.Sql, calls: number) {
+export async function takeSteamCalls(sql: postgres.Sql | postgres.TransactionSql, calls: number) {
   const [permit] = await sql`
     INSERT INTO steam_api_budget (hour, calls)
     VALUES (floor(extract(epoch from now()) / 3600)::int, ${calls})
