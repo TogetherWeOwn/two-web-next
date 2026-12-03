@@ -3,11 +3,13 @@
 -- prior Worker never reads its columns or its disabled stores, so this repair needs no code revert.
 -- It never refuses and never touches member data: a seeded game that a member review or list references
 -- stays exactly as it is (allowlisted and published like a launch game), with its queue row, deals and history.
--- Lock in the IGDB drain's order (sync state, then queue, then games) so a concurrent drain waits
--- instead of deadlocking. Any SQL failure, including a deadlock or lock timeout, rolls the whole repair back.
+-- Take every table the repair touches at once, without waiting (NOWAIT), in the IGDB drain's order. The repair
+-- never waits on a lock, so it can never form a deadlock that aborts a live writer such as the IGDB drain or the
+-- price writer (game_deals before games). If any table is busy, the LOCK fails at once (55P03) and the whole
+-- repair rolls back with nothing changed; dispatch it again.
 LOCK TABLE public.igdb_sync_state, public.igdb_sync_queue, public.games, public.game_reviews, public.member_game_lists,
   public.game_deals, public.game_price_history, public.game_member_stats, public.game_page_views, public.game_twitch_streams
-  IN ACCESS EXCLUSIVE MODE;--> statement-breakpoint
+  IN ACCESS EXCLUSIVE MODE NOWAIT;--> statement-breakpoint
 -- Derived rows of unreferenced seeded games: price history before deals (NO ACTION foreign keys), then the games,
 -- which cascade to their queue, stats, page-view and stream rows. The launch catalog is not in the seed list.
 DELETE FROM public.game_price_history WHERE deal_id IN (SELECT d.id FROM public.game_deals d JOIN public.games g ON g.igdb_id = d.igdb_id
