@@ -68,17 +68,17 @@ export const clip = (text: string, max: number) =>
     .slice(0, max)
     .join("");
 
-const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
+const ENTITY: Record<string, string> = { amp: "&", lt: "", gt: "", quot: '"', nbsp: " " };
 ENTITY["#39"] = "'";
 
-// Steam sends these fields as HTML. Store plain text only, so no render path
-// ever trusts upstream markup.
+// Steam sends these fields as HTML. Store plain text with no angle brackets,
+// so no render path ever trusts upstream markup.
 function htmlLines(html: unknown): string[] {
   if (typeof html !== "string") return [];
   return html
     .slice(0, 20_000)
     .replace(/<br\s*\/?>|<\/?(?:li|p|ul|div|h[1-6])\b[^>]*>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
+    .replace(/<[^>]*>|[<>]/g, "")
     .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITY[name]!)
     .split("\n")
     .map((line) => clip(line.replace(/\s+/g, " ").trim(), 300))

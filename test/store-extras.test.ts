@@ -27,7 +27,7 @@ const APP = {
   pc_requirements: {
     minimum:
       "<strong>Minimum:</strong><br><ul><li><strong>OS:</strong> Windows&nbsp;10</li><li>Memory: 8 GB</li></ul>",
-    recommended: `<h2>REQUIRED</h2><ul><li><b>GPU:</b> RTX &amp; more</li><li>${"a".repeat(299)}\ud800😀\0</li></ul>`,
+    recommended: `<h2>REQUIRED</h2><ul><li><b>GPU:</b> RTX &lt;script&gt; &amp; more</li><li>${"a".repeat(299)}\ud800😀\0</li></ul>`,
   },
   mac_requirements: [],
   supported_languages:
@@ -60,7 +60,7 @@ describe("Steam store extras", () => {
       platforms: { windows: true, mac: true, linux: false },
       pcRequirements: {
         minimum: ["OS: Windows 10", "Memory: 8 GB"],
-        recommended: ["REQUIRED", "GPU: RTX & more", `${"a".repeat(299)}😀`],
+        recommended: ["REQUIRED", "GPU: RTX script & more", `${"a".repeat(299)}😀`],
       },
       macRequirements: null,
       languages: { interface: ["English", "French", "German"], audio: ["English", "German"] },
