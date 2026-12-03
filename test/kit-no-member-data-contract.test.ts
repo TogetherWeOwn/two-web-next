@@ -1081,13 +1081,27 @@ describe("Kit store deals anonymous payloads", () => {
     "store=2game",
     "store=constructor",
     "store=",
+    "store=unknown&view=games",
+    "store=humble&view=games",
+    `out=${offer.row.id}&source=hub&store=humble`,
+    `out=${offer.row.id}&source=hub&store=humble&store=humble`,
   ])("GET /deals?%s is not found without reading the catalog", async (search) => {
     const execute = vi.fn(async () => [offer.row]);
-    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    useEnv(
+      baseEnv({ DEALS_HUB_ENABLED: "true", IGDB_GAMES_ENABLED: "true", ADMIN_DB: { execute } }),
+    );
     await expect(loads.dealsLoad(guestArgs(`${origin}/deals?${search}`))).rejects.toMatchObject({
       status: 404,
     });
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("GET /deals?store=steam with no current deals stays out of the index", async () => {
+    const setHeaders = vi.fn();
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute: async () => [] } }));
+    const data = await loads.dealsLoad({ ...guestArgs(`${origin}/deals?store=steam`), setHeaders });
+    expect(data).toMatchObject({ store: "Steam", deals: [] });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 });
 

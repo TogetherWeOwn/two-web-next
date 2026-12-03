@@ -17,6 +17,18 @@ export const csr = false;
 
 export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   if (env.DEALS_HUB_ENABLED !== "true") error(404, "Deals not found");
+  const [storeParam, repeatStore] = url.searchParams.getAll("store");
+  const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
+  // A store page stands alone: never mix it with a redirect or the directory.
+  if (
+    storeParam !== undefined &&
+    (!store ||
+      repeatStore !== undefined ||
+      url.searchParams.has("out") ||
+      url.searchParams.has("view"))
+  ) {
+    error(404, "Store deals not found");
+  }
   if (url.searchParams.has("out")) {
     const location = await sponsoredDealLocation(request, env);
     if (!location) error(404, "Offer not found");
@@ -44,12 +56,9 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
       canonical: canonicalUrl(env.APP_URL, `/deals?view=games${page === 1 ? "" : `&page=${page}`}`),
     };
   }
-  const [storeParam, repeatStore] = url.searchParams.getAll("store");
-  const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
-  if (storeParam !== undefined && (!store || repeatStore !== undefined)) {
-    error(404, "Store deals not found");
-  }
   const deals = await loadCatalogDeals(await catalogDb(env), undefined, store);
+  // A paused merchant leaves its store page empty; keep that out of the index.
+  if (store && !deals.length) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
   const storeName = store && DEAL_STORES[store].name;
   return {
