@@ -4,6 +4,8 @@ import { alertRequestError } from "../../../../../src/alerts";
 import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
+import { gdaClient } from "../../../../../src/games/gda";
+import { shadowParity } from "../../../../../src/games/gda-parity";
 import {
   gamePriceBlock,
   loadGamePriceInputs,
@@ -24,7 +26,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     error(404, "Game not found");
   const db = await catalogDb(env);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
-  const loaded = await loadCatalogGame(
+  const found = await loadCatalogGame(
     db,
     slug,
     (work) => {
@@ -41,8 +43,13 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     dealsEnabled,
     request.method === "GET",
   );
-  if (!loaded) error(404, "Game not found");
-  const { igdbId, ...game } = loaded;
+  if (!found) error(404, "Game not found");
+  // The IGDB id joins shadow parity only; it stays out of the page data.
+  const { igdbId, ...game } = found;
+  const gda = gdaClient(env);
+  if (gda && request.method === "GET") {
+    waitUntil(shadowParity(gda, game.deals, { ...game, igdbId, slug }).catch(() => {}));
+  }
   const { deals, genres, details, name, platforms } = game;
   const about = [
     genres.length && `IGDB lists ${name} under ${list.format(genres)}.`,
@@ -84,7 +91,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     prices,
-    search: gameSearchMeta(loaded, mergeGameOffers(deals, priceOffers)),
-    jsonLd: gameJsonLd(canonical, loaded, deals, dealsEnabled, priceOffers),
+    search: gameSearchMeta(game, mergeGameOffers(deals, priceOffers)),
+    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled, priceOffers),
   };
 };

@@ -74,7 +74,11 @@ const isGameFor =
     ) {
       return false;
     }
-    return meta.first_release_date == null || Number.isFinite(meta.first_release_date);
+    // Unix seconds that a Date can represent, so callers can format them safely.
+    const release = meta.first_release_date;
+    return (
+      release == null || (Number.isSafeInteger(release) && Math.abs(release as number) <= 8.64e12)
+    );
   };
 
 const isAmount = (value: unknown) =>
@@ -126,7 +130,13 @@ async function readCapped(response: Response): Promise<string | null> {
     }
     chunks.push(chunk.value);
   }
-  return new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 /**

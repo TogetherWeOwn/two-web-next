@@ -425,16 +425,23 @@ describe.skipIf(!process.env.DATABASE_URL)(
           wishlist: [entry(1, "alpha")],
           ignored: [entry(2, "beta")],
           owned: [],
+          hidden: [],
         });
         expect(await store.set(me, 1, "ignored")).toBe(true);
         expect((await store.read(me)).ignored.map((g) => g.igdbId).sort()).toEqual([1, 2]);
-        expect(await store.set(me, 2, null)).toBe(true);
+        await store.remove(me, "beta");
         expect(await store.read(me)).toEqual({
           wishlist: [],
           ignored: [entry(1, "alpha")],
           owned: [],
+          hidden: [],
         });
-        expect(await store.read(SUBJECT.userId)).toEqual({ wishlist: [], ignored: [], owned: [] });
+        expect(await store.read(SUBJECT.userId)).toEqual({
+          wishlist: [],
+          ignored: [],
+          owned: [],
+          hidden: [],
+        });
         // Delisting hides game 1: a refused write keeps it, the next saved write purges it.
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
         const mine = async () =>
@@ -513,6 +520,76 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(rows).toBe(MAX_ACCOUNT_GAME_LIST_ROWS);
         expect(await store.set(me, 900_000, "ignored")).toBe(true);
         expect(await store.set(SUBJECT.userId, 2, "wishlist")).toBe(true);
+        // A delisted entry holds no slot: the add purges it in the same write.
+        await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 900_001));
+        expect(await store.set(me, 2, "wishlist")).toBe(true);
+        expect(await fixture.db.$count(memberGameLists, eq(memberGameLists.memberId, me))).toBe(
+          MAX_ACCOUNT_GAME_LIST_ROWS,
+        );
+      });
+
+      it("lets the owner remove delisted entries, by slug or by purge", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const listed = (id: number, allowlisted: boolean) =>
+          fixture.db.update(games).set({ allowlisted }).where(eq(games.igdbId, id));
+        await store.set(me, 1, "wishlist");
+        await store.set(me, 2, "ignored");
+        await store.set(SUBJECT.userId, 1, "wishlist");
+        await listed(1, false);
+        await store.remove(me, "alpha");
+        await listed(1, true);
+        expect(await store.read(me)).toEqual({
+          wishlist: [],
+          ignored: [entry(2, "beta")],
+          owned: [],
+          hidden: [],
+        });
+        expect((await store.read(SUBJECT.userId)).wishlist).toEqual([entry(1, "alpha")]);
+        await listed(2, false);
+        expect((await store.read(me)).hidden).toEqual([entry(2, "beta")]);
+        await store.remove(me, "nope");
+        await listed(2, true);
+        expect((await store.read(me)).ignored).toEqual([]);
+      });
+
+      it("decides the purge and the save from one snapshot", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        await store.set(me, 1, "wishlist");
+        await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
+        // The holder locks the hidden row, so the save's purge waits on it with
+        // a snapshot where game 1 is hidden; the holder relists it on release.
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const holder = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+        let pending: Promise<boolean> | undefined;
+        try {
+          await holder.begin(async (tx) => {
+            await tx`select 1 from member_game_lists where member_id = ${me} for update`;
+            pending = store.set(me, 1, "ignored");
+            pending.catch(() => {});
+            for (let i = 0; ; i++) {
+              const [row] = await tx<{ blocked: boolean }[]>`
+                select pg_backend_pid() = any(pg_blocking_pids(${backend!.pid})) as blocked`;
+              if (row?.blocked) break;
+              if (i > 100) throw new Error("the save never waited on the hidden row");
+              await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+            await tx`update games set allowlisted = true where igdb_id = 1`;
+          });
+        } finally {
+          await holder.end({ timeout: 5 });
+        }
+        expect(await pending).toBe(false);
+        expect((await store.read(me)).wishlist).toEqual([entry(1, "alpha")]);
       });
 
       it("cascades erasure and catalog removal", async () => {
