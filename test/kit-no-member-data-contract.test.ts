@@ -1135,6 +1135,27 @@ describe("Kit catalog anonymous payloads", () => {
     },
   );
 
+  it.each([true, false])("GET /games/:slug Steam store details need the flag (%s)", async (on) => {
+    const [game] = catalogPayloads;
+    const details = { platforms: { windows: true }, metacritic: { score: 90, url: null } };
+    const execute = vi.fn().mockResolvedValueOnce([{ ...game.row, steam_app_id: "620" }]);
+    const $client = vi.fn().mockResolvedValue([{ details, due: false }]);
+    useEnv(
+      baseEnv({
+        ...{ IGDB_GAMES_ENABLED: "true", GAME_EXTRAS_ENABLED: String(on) },
+        ADMIN_DB: { execute, $client },
+      }),
+    );
+    const data = await loads.gameLoad({
+      ...guestArgs("https://next.example.test/games/example-game"),
+      params: { slug: "example-game" },
+    });
+    if (on) expect(data).toMatchObject({ steamStore: { appId: 620, ...details } });
+    else expect(data).not.toHaveProperty("steamStore");
+    expect(data).not.toHaveProperty("steamAppId");
+    expect($client.mock.calls.map(([, appId]) => appId)).toEqual(on ? [620] : []);
+  });
+
   it("GET /deals redirects a verified sponsored offer with noindex", async () => {
     const offer = catalogPayloads[1];
     const url = `https://next.example.test/deals?out=${offer.row.id}&source=hub`;

@@ -634,6 +634,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       details: null,
       community: null,
       steamPopularity: null,
+      steamAppId: null,
       deals: [],
       related: expect.not.arrayContaining([expect.objectContaining({ slug: "cached-blocked" })]),
     });

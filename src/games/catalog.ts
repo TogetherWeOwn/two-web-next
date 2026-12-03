@@ -37,9 +37,10 @@ export async function loadCatalogGame(
     details: GameDetails | null;
     community: CommunityCounts | null;
     steam_popularity: SteamPopularity | null;
+    steam_app_id: number | null;
     related: RelatedGame[];
   }>(sql`
-    SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details,
+    SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details, steam_app_id,
       (details IS NULL OR stale_at <= now()) AS stale, ${communityCounts} AS community,
       ${steamPopularity} AS steam_popularity,
       ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers,
@@ -77,6 +78,7 @@ export async function loadCatalogGame(
     details: game.details ?? null,
     community: game.community ?? null,
     steamPopularity: game.steam_popularity ?? null,
+    steamAppId: game.steam_app_id == null ? null : Number(game.steam_app_id),
     deals: (game.offers ?? []).flatMap(renderOffer),
     related: game.related,
   };

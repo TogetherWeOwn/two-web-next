@@ -126,3 +126,54 @@ it("opens the Global section for ranks alone and shows Community ranks as tiers"
     cleanup();
   }
 });
+
+it("renders cached Steam store details only when the loader sends them", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game] = catalogPayloads;
+    const page = (steamStore?: object) =>
+      renderPage({
+        ...game.expected,
+        canonical: `https://example.test${game.path}`,
+        jsonLd: "{}",
+        ...(steamStore && { steamStore }),
+      });
+    expect(page()).not.toContain("game-steam-store");
+    const html = page({
+      appId: 620,
+      platforms: { windows: true, mac: true, linux: false },
+      pcRequirements: { minimum: ["OS: Windows 7", "Memory: 2 GB RAM"], recommended: [] },
+      macRequirements: null,
+      languages: { interface: ["English", "French & more"], audio: ["English"] },
+      controller: "full",
+      deck: "verified",
+      achievements: 1234,
+      cloud: true,
+      dlc: [621],
+      metacritic: { score: 95, url: "https://www.metacritic.com/game/pc/portal-2" },
+    });
+    for (const part of [
+      '<h2 id="game-steam-store">Steam store details</h2>',
+      "95 out of 100",
+      '<a href="https://www.metacritic.com/game/pc/portal-2" rel="noreferrer">Metacritic page</a>',
+      "Windows and macOS",
+      "Full controller support",
+      "Verified",
+      "1,234",
+      "Saves sync with Steam Cloud",
+      "1 item",
+      "Languages · 2",
+      "English, French &amp; more",
+      "Windows system requirements",
+      "<li>OS: Windows 7</li>",
+      '<a href="https://store.steampowered.com/app/620/" rel="noreferrer">Example Game on Steam</a>',
+      "Metacritic score as listed on Steam",
+    ])
+      expect(html).toContain(part);
+    expect(html).not.toMatch(/macOS system requirements|Recommended<\/h4>|Linux and SteamOS/);
+  } finally {
+    cleanup();
+  }
+});

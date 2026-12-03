@@ -14,6 +14,7 @@ import {
 import { readGameRankDisplay } from "../../../../../src/games/rank-display";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
+import { steamStoreExtras } from "../../../../../src/games/store-extras";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
 import { gameReviewsFor } from "#lib/server/game-reviews.ts";
@@ -47,13 +48,18 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   );
   if (!found) error(404, "Game not found");
   // The IGDB id joins the Game Data API only; it stays out of the page data.
-  const { igdbId, ...local } = found;
-  // Only GET pages spend GDA quota; HEAD and the rest serve the catalog.
+  const { igdbId, steamAppId, ...local } = found;
+  // Only GET pages spend GDA quota or Steam refreshes; HEAD and the rest serve the catalog.
   const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const [game, prices] = await Promise.all([
+  const [game, prices, steamStore] = await Promise.all([
     gda ? gdaGamePage(gda, local, igdbId, slug) : local,
     env.GAME_PRICES_ENABLED === "true"
       ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
+      : null,
+    steamAppId && request.method === "GET"
+      ? steamStoreExtras(db.$client, env, steamAppId, waitUntil).then(
+          (extras) => extras && { appId: steamAppId, ...extras },
+        )
       : null,
   ]);
   const { deals, genres, details, name, platforms } = game;
@@ -79,6 +85,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     ...game,
     community,
     ...(ranks && { ranks }),
+    ...(steamStore && { steamStore }),
     slug,
     dealsEnabled,
     about,
