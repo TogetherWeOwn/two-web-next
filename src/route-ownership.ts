@@ -1,9 +1,4 @@
-import {
-  catalogBuildEnabled,
-  catalogNamespace,
-  catalogNotFound,
-  gameSlugFromPath,
-} from "./games/routes";
+import { catalogNamespace, catalogNotFound, gameSlugFromPath } from "./games/routes";
 // Exact route ownership for the SvelteKit strangler.
 //
 // One method-aware, server-controlled decision per request, made in the Kit
@@ -740,6 +735,8 @@ export interface KitResolveOptions {
   transformPageChunk?: (input: { html: string }) => string;
 }
 
+declare const __TWO_WEB_1033_COMPAT__: boolean;
+
 export interface HookDispatchDeps {
   catalog?: { games?: string; deals?: string; index?: string };
   appUrl: string;
@@ -1132,7 +1129,10 @@ async function dispatchOwnedRequest(
   const path = new URL(event.request.url).pathname;
   if (catalogNamespace(path)) {
     const method = event.request.method;
-    const catalog = catalogBuildEnabled() ? deps.catalog : undefined;
+    const catalog =
+      typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__
+        ? undefined
+        : deps.catalog;
     const enabled =
       path === "/deals"
         ? catalog?.deals === "true"
