@@ -1,4 +1,4 @@
-import { error } from "@sveltejs/kit";
+import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
 import {
   GAMES_INDEX_SORTS,
@@ -11,6 +11,7 @@ import {
   type GamesQuery,
   parseGamesQuery,
 } from "../../../../src/games/browse-filters";
+import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
 import { catalogDb } from "../../../../src/games/catalog";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
@@ -18,7 +19,14 @@ import type { PageServerLoad } from "./$types";
 
 export const csr = false;
 
-const SORT_LABELS = { popular: "Popular", release: "Newest", name: "A–Z" } as const;
+const SORT_LABELS = {
+  popular: "Popular",
+  release: "Newest",
+  name: "A–Z",
+  critic: "Critic score",
+  soonest: "Releasing soonest",
+  price: "Lowest price",
+} as const;
 
 function single(url: URL, name: string): string | undefined | null {
   const [value, repeat] = url.searchParams.getAll(name);
@@ -42,8 +50,10 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   }
   const deals = env.DEALS_HUB_ENABLED === "true";
   // Filters stay unparsed until the browse filters launch.
-  const query =
-    env.GAMES_FILTERS_ENABLED === "true" ? parseGamesQuery(url.searchParams, deals) : undefined;
+  const filtersOn = env.GAMES_FILTERS_ENABLED === "true";
+  const cleaned = filtersOn ? normalizeGamesSearch(url.searchParams) : null;
+  if (cleaned) redirect(303, cleaned);
+  const query = filtersOn ? parseGamesQuery(url.searchParams, deals) : undefined;
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
   const sort = (sortParam ?? defaultSort(query ?? undefined)) as GamesIndexSort;
@@ -78,7 +88,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     sort,
     page,
     preset: query?.preset ?? null,
-    sorts: GAMES_INDEX_SORTS.map((value) => ({
+    sorts: sorts.map((value) => ({
       value,
       label: SORT_LABELS[value],
       href: gamesIndexHref(value, 1, query),
@@ -87,5 +97,6 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical: canonicalUrl(env.APP_URL, href),
+    filters: query ? gamesFilterForm(query, deals, sort) : null,
   };
 };

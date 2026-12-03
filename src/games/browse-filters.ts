@@ -79,7 +79,7 @@ export function parseGamesQuery(search: URLSearchParams, deals: boolean): GamesQ
   for (const [name, key, parse, list, needsDeals] of PARAMS) {
     const raw = search.getAll(name);
     if (!raw.length) continue;
-    if ((needsDeals && !deals) || (!list && raw.length > 1) || raw.length > 5) return null;
+    if ((needsDeals && !deals) || (!list && raw.length > 1) || raw.length > 8) return null;
     const values = [...new Set(raw)].sort();
     const parsed = values.map((value) => parse(value));
     if (parsed.includes(undefined)) return null;
