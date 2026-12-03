@@ -69,6 +69,8 @@ export function accountGameLists(db: Db) {
             belowCents: lists.alertBelowCents,
             email: lists.alertEmail,
             discord: lists.alertDiscord,
+            alertSetAt: lists.alertSetAt,
+            addedAt: lists.addedAt,
             ...state,
             ...gameFields,
           })
@@ -102,11 +104,13 @@ export function accountGameLists(db: Db) {
         ignored: shown.filter((row) => row.list === "ignored").map(game),
         owned: owned.map(game),
         hidden: listed.filter((row) => !shown.includes(row)).map(game),
+        // An alert set before the row's last list change is stale: an older
+        // Worker may have moved the game without clearing it.
         alerts: Object.fromEntries(
-          shown.flatMap(({ list, slug, belowCents, email, discord }) =>
-            list !== "wishlist" || belowCents === null
-              ? []
-              : [[slug, { belowCents, email, discord }]],
+          shown.flatMap(({ list, slug, belowCents, email, discord, alertSetAt, addedAt }) =>
+            list === "wishlist" && belowCents !== null && alertSetAt && alertSetAt >= addedAt
+              ? [[slug, { belowCents, email, discord }]]
+              : [],
           ),
         ),
       };
@@ -161,7 +165,8 @@ export function accountGameLists(db: Db) {
               alert_below_cents = CASE
                 WHEN ${lists}.list = excluded.list THEN ${lists}.alert_below_cents END,
               alert_email = ${lists}.list = excluded.list AND ${lists}.alert_email,
-              alert_discord = ${lists}.list = excluded.list AND ${lists}.alert_discord
+              alert_discord = ${lists}.list = excluded.list AND ${lists}.alert_discord,
+              alert_set_at = CASE WHEN ${lists}.list = excluded.list THEN ${lists}.alert_set_at END
           RETURNING 1`);
         if (rows.length === 1) return true;
         await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_write`);
@@ -171,8 +176,8 @@ export function accountGameLists(db: Db) {
 
     /**
      * Set or clear the price alert on the owner's wishlist entry. Like other
-     * saves, it first purges the owner's delisted entries, alerts included, so
-     * clearing always succeeds. Setting returns false without a published entry.
+     * saves, it first purges the owner's delisted entries, alerts included,
+     * and a refused write changes nothing. Clearing always succeeds.
      */
     async setAlert(memberId: string, slug: string, alert: PriceAlert | null): Promise<boolean> {
       if (alert && !isPriceAlert(alert)) return false;
@@ -182,23 +187,32 @@ export function accountGameLists(db: Db) {
           .from(users)
           .where(eq(users.id, memberId))
           .for("no key update");
+        await tx.execute(sql`SAVEPOINT account_game_alert_write`);
         await tx.execute(pruneHidden(memberId));
+        const target = tx
+          .select({ igdbId: games.igdbId })
+          .from(games)
+          .where(alert ? and(eq(games.slug, slug), published) : eq(games.slug, slug));
         const rows = await tx
           .update(lists)
           .set({
             alertBelowCents: alert?.belowCents ?? null,
             alertEmail: alert?.email ?? false,
             alertDiscord: alert?.discord ?? false,
+            // Wall-clock time after the lock, so it is never before added_at.
+            alertSetAt: alert ? sql`clock_timestamp()` : null,
           })
           .where(
             and(
               eq(lists.memberId, memberId),
               eq(lists.list, "wishlist"),
-              sql`${lists.igdbId} = (SELECT ${games.igdbId} FROM ${games} WHERE ${games.slug} = ${slug})`,
+              sql`${lists.igdbId} = (${target})`,
             ),
           )
           .returning({ memberId: lists.memberId });
-        return alert === null || rows.length === 1;
+        if (alert === null || rows.length === 1) return true;
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_alert_write`);
+        return false;
       });
     },
 

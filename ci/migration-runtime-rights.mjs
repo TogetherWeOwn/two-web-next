@@ -26,6 +26,14 @@ const RIGHTS_EXTENSIONS = {
     "public.games": ["UPDATE(details)", "UPDATE(steam_app_id)"],
   },
   "drizzle/1041_deal-price-tracking.sql": DEAL_PRICE_RIGHTS,
+  "drizzle/1050_account-price-alerts.sql": {
+    "public.member_game_lists": [
+      "UPDATE(alert_below_cents)",
+      "UPDATE(alert_email)",
+      "UPDATE(alert_discord)",
+      "UPDATE(alert_set_at)",
+    ],
+  },
   "drizzle/1044_affiliate-program-writes.sql": {
     "public.store_affiliate_configs": [
       "UPDATE(enabled)",
@@ -44,16 +52,7 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.member_steam_link_requests": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.member_steam_links": ["DELETE", "INSERT", "SELECT", "UPDATE"],
   "public.member_steam_games": ["DELETE", "INSERT", "SELECT"],
-  "public.member_game_lists": [
-    "DELETE",
-    "INSERT",
-    "SELECT",
-    "UPDATE(added_at)",
-    "UPDATE(alert_below_cents)",
-    "UPDATE(alert_discord)",
-    "UPDATE(alert_email)",
-    "UPDATE(list)",
-  ],
+  "public.member_game_lists": ["DELETE", "INSERT", "SELECT", "UPDATE(added_at)", "UPDATE(list)"],
   "public.game_reviews": [
     "DELETE",
     "INSERT",

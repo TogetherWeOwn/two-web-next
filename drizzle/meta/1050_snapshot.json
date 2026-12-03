@@ -1,5 +1,5 @@
 {
-  "id": "5bba9032-7487-4df8-85d4-ff61281545a4",
+  "id": "3db11352-97ab-4ed7-af7f-2711f09afd08",
   "prevId": "a58425a9-ca7e-4f8b-865f-675029075133",
   "version": "7",
   "dialect": "postgresql",
@@ -935,6 +935,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "alert_set_at": {
+          "name": "alert_set_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1000,7 +1006,7 @@
         },
         "member_game_lists_alert_check": {
           "name": "member_game_lists_alert_check",
-          "value": "CASE WHEN \"member_game_lists\".\"alert_below_cents\" IS NULL THEN NOT (\"member_game_lists\".\"alert_email\" OR \"member_game_lists\".\"alert_discord\")\n        ELSE \"member_game_lists\".\"alert_below_cents\" BETWEEN 0 AND 100000 AND (\"member_game_lists\".\"alert_email\" OR \"member_game_lists\".\"alert_discord\") END"
+          "value": "CASE WHEN \"member_game_lists\".\"alert_below_cents\" IS NULL\n        THEN NOT (\"member_game_lists\".\"alert_email\" OR \"member_game_lists\".\"alert_discord\") AND \"member_game_lists\".\"alert_set_at\" IS NULL\n        ELSE \"member_game_lists\".\"alert_below_cents\" BETWEEN 0 AND 100000 AND (\"member_game_lists\".\"alert_email\" OR \"member_game_lists\".\"alert_discord\")\n          AND \"member_game_lists\".\"alert_set_at\" IS NOT NULL END"
         }
       },
       "isRLSEnabled": false

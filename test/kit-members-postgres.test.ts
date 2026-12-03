@@ -487,19 +487,20 @@ describe.skipIf(!process.env.DATABASE_URL)(
           alertEmail: false,
           alertDiscord: false,
         });
-        // An alert an older Worker left on an ignored row is never read, and the
-        // next move drops it. The table still refuses an alert without a channel.
-        const beta = and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 2));
-        await fixture.db
-          .update(memberGameLists)
-          .set({ alertBelowCents: 5, alertEmail: true })
-          .where(beta);
-        expect((await store.read(me)).alerts).toEqual({});
-        await store.set(me, 2, "wishlist");
+        // An older Worker's moves (ignored, then back) leave the columns but
+        // reset added_at, so the alert reads as stale.
+        expect(await store.setAlert(me, "alpha", alert)).toBe(true);
+        const alpha = and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 1));
+        for (const list of ["ignored", "wishlist"] as const)
+          await fixture.db.update(memberGameLists).set({ list, addedAt: sql`now()` }).where(alpha);
         expect((await store.read(me)).alerts).toEqual({});
         await expect(
-          fixture.db.update(memberGameLists).set({ alertBelowCents: 5 }).where(beta),
+          fixture.db.update(memberGameLists).set({ alertEmail: false }).where(alpha),
         ).rejects.toThrow();
+        // A refused alert save keeps the delisted entry it would have purged.
+        await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 2));
+        expect(await store.setAlert(me, "missing", alert)).toBe(false);
+        expect((await store.read(me)).hidden).toEqual([entry(2, "beta")]);
         // Clearing a delisted game's alert purges the entry, like any save.
         expect(await store.setAlert(me, "alpha", alert)).toBe(true);
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
