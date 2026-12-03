@@ -171,19 +171,27 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         await consent.check();
         await save.click();
         const limited = await context.request.post(steam + "/auth/steam/sync", {
-          headers: { origin: steam, accept: "application/json" },
+          headers: { origin: steam },
         });
         assert.equal(limited.status(), 429, "changing consent keeps the per-member sync limit");
-        const refusal = limited.headers();
+        await limited.dispose();
+        // The profile form's sync uses the branded refusal, not the programmatic one.
+        const branded = await context.request.post(steam + "/auth/steam/sync?from=profile", {
+          headers: { origin: steam, accept: "application/json" },
+        });
+        assert.equal(branded.status(), 429, "the profile sync keeps the per-member sync limit");
+        const refusal = branded.headers();
         assert.equal(refusal["content-type"], "application/json");
         assert.equal(refusal["cache-control"], "no-store, private");
         assert.equal(refusal.vary, "Accept");
         assert.match(refusal["retry-after"], /^[1-9]\d*$/);
-        const envelope = await limited.json();
+        const envelope = await branded.json();
         assert.equal(envelope.code, "rate_limited");
         assert.equal(envelope.retry_after, Number(refusal["retry-after"]));
-        assert.equal("request_id" in envelope, false, "the Steam 429 carries no request ID");
-        await limited.dispose();
+        // The Kit hook adds the per-request reference; the endpoint adds no other ID.
+        assert.equal(envelope.request_id, refusal["x-request-id"]);
+        assert.equal("request_reference" in envelope, false);
+        await branded.dispose();
         await panel.getByRole("button", { name: "Unlink Steam" }).click();
         assert.match(await notice.textContent(), /unlinked/);
         assert.equal((await linksForOwner()).length, 0);
