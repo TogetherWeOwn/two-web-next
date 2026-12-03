@@ -75,12 +75,14 @@ ENTITY["#39"] = "'";
 // so no render path ever trusts upstream markup.
 function htmlLines(html: unknown): string[] {
   if (typeof html !== "string") return [];
+  // Splitting on "<" removes every tag start; the text keeps no "<" at all.
   return html
     .slice(0, 20_000)
     .replace(/<br\s*\/?>|<\/?(?:li|p|ul|div|h[1-6])\b[^>]*>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
+    .split("<")
+    .map((part, i) => (i === 0 ? part : part.slice(part.indexOf(">") + 1)))
+    .join("")
     .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITY[name]!)
-    .replace(/[<>]/g, "")
     .split("\n")
     .map((line) => clip(line.replace(/\s+/g, " ").trim(), 300))
     .filter((line) => line && !/^(minimum|recommended):?$/i.test(line))
