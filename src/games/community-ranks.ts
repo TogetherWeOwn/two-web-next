@@ -49,9 +49,12 @@ export async function refreshCommunityRanks(sql: postgres.Sql) {
         LIMIT 1
       ), libraries AS (
         SELECT library.app_id, count(*) AS owned, min(link.last_synced_at) AS synced_at,
-          count(*) FILTER (WHERE library.last_played_at BETWEEN now() - interval '7 days' AND now()) AS played
+          count(*) FILTER (WHERE week.played) AS played,
+          min(link.last_synced_at) FILTER (WHERE week.played) AS played_synced_at
         FROM member_steam_games library JOIN member_steam_links link USING (member_id)
         LEFT JOIN profiles ON profiles.user_id = library.member_id
+        CROSS JOIN LATERAL (SELECT library.last_played_at
+          BETWEEN now() - interval '7 days' AND now() AS played) week
         WHERE link.sync_opt_in AND link.profile_public
           AND link.last_synced_at >= now() - interval '48 hours'
           AND profiles.community_game_snapshots_opt_out IS NOT TRUE
@@ -73,14 +76,14 @@ export async function refreshCommunityRanks(sql: postgres.Sql) {
           ('rank_community_most_wanted', NULL::bigint, wishlists.wanted, NULL::timestamptz),
           ('rank_community_trending', NULL::bigint, wishlists.trending, NULL::timestamptz),
           ('rank_community_owned', game.steam_app_id, libraries.owned, libraries.synced_at + interval '48 hours'),
-          ('rank_community_played_week', game.steam_app_id, libraries.played, libraries.synced_at + interval '48 hours')
+          ('rank_community_played_week', game.steam_app_id, libraries.played, libraries.played_synced_at + interval '48 hours')
         ) ranked(metric, source_app_id, count, expires_at)
         WHERE game.allowlisted AND NOT EXISTS (SELECT 1 FROM fresh)
       )
       INSERT INTO game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
       SELECT igdb_id, 'community', metric, CASE WHEN score IS NOT NULL THEN
           rank() OVER (PARTITION BY metric, score IS NOT NULL ORDER BY score DESC) END,
-        -- A Steam rank expires with its oldest counted library sync.
+        -- A Steam rank expires with the oldest library sync it counts.
         source_app_id, now(), least(now() + interval '2 hours', expires_at)
       FROM metrics
       ON CONFLICT (igdb_id, scope, metric) DO UPDATE SET value = excluded.value,

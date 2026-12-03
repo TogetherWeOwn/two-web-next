@@ -220,7 +220,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     try {
       await client`insert into games (igdb_id, slug, allowlisted, steam_app_id) values
         (9200001, 'crank-a', true, 9200001), (9200002, 'crank-b', true, 9200002),
-        (9200003, 'crank-c', true, null), (9200004, 'crank-hidden', false, 9200004)`;
+        (9200003, 'crank-c', true, null), (9200004, 'crank-hidden', false, 9200004),
+        (9200005, 'crank-d', true, 9200005), (9200006, 'crank-e', true, 9200006)`;
       await client`insert into users (id, username, member)
         select ${member} || n, 'Synthetic Member', true from generate_series(1, 30) as n`;
       await client`insert into member_steam_links (member_id, steam_id64, sync_opt_in, profile_public, last_synced_at)
@@ -238,6 +239,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           when app = 9200001 then now() - interval '20 days' end
         from generate_series(1, 30) as n, (values (9200001), (9200002), (9200004)) apps(app)
         where app <> 9200002 or n <= 9 or n >= 28`;
+      // Games D (12 owners) and E (14) share the rounded bucket of 10, so they tie.
+      await client`insert into member_steam_games (member_id, app_id, playtime_minutes)
+        select ${member} || n, app, 60 from generate_series(1, 14) as n,
+          (values (9200005), (9200006)) apps(app) where app = 9200006 or n <= 12`;
       // Wishlists: 9 for A plus one opted-out account, 20 for C with 11 added this week.
       await client`insert into member_game_lists (member_id, igdb_id, list, added_at)
         select ${member} || n, game, 'wishlist', case when game = 9200003 and n <= 11
@@ -254,6 +259,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank_community_played_week", 1],
       ]);
       expect(await ranks(9200002)).toEqual([]);
+      expect(await ranks(9200005)).toEqual([["rank_community_owned", 2]]);
+      expect(await ranks(9200006)).toEqual([["rank_community_owned", 2]]);
       expect(await ranks(9200003)).toEqual([
         ["rank_community_most_wanted", 1],
         ["rank_community_trending", 1],
