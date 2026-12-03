@@ -49,6 +49,15 @@ The jobs preview keeps `APP_URL https://two-web-jobs-preview.invalid` so
 `qaEnabled()` stays false, and has no `DISCORD_GUILD_ID` or Discord or GDA
 secret, so it never sends a price alert.
 
+Custody (names only, never values): the three BOT names come through the
+existing staging-only granted custodian path. Do not rotate or substitute a
+credential to fill a gap, do not copy production or preview guild settings,
+and do not provision `QUEUE_RECONCILE_*` by inference. `QA_AUTH_TOKEN` is
+optional and probe-only: two older host QA-token sources disagree, so do not
+pick the older file merely because it exists. Establish the current approved
+staging QA source through the granted custodian before copying any probe
+token, and record which source was used without pasting a value.
+
 ## Price alert bindings
 
 The 10-minute cron owner sends price alerts (`hourlyPriceAlerts` in
@@ -73,12 +82,14 @@ staging and the production guild on production, never both.
 
 ### Before flag-on
 
-Staging jobs persists Workers traces until #3262 deploys. Discord fetch spans
-would store member and DM channel IDs from the request paths. Before turning
-delivery on, confirm that `wrangler.jobs.jsonc` on `main` has traces off and
-that the active staging jobs version was deployed from a commit that
-includes it (`npx wrangler deployments status --name two-web-jobs`).
-Production jobs keeps Workers observability off.
+Staging jobs traces record Discord request paths, which hold member and DM
+channel IDs. #3262 applies the Privacy and Legal ruling of 2026-12-03:
+staging jobs keeps traces, but samples at most 10% of invocations. Before
+turning delivery on, confirm that the active staging jobs version
+(`npx wrangler deployments status --name two-web-jobs`) was deployed from a
+commit that includes that sampling, and that the dashboard shows the same
+trace sampling for the Worker. Production jobs keeps Workers observability
+off.
 
 ### The shared bot token
 
@@ -94,10 +105,13 @@ bot is a prerequisite for staging flag-on. Its token then goes on
 `two-web-jobs-production` holds the production web token, because it is
 production runtime already authorized for production credentials
 ([production-jobs-handoff.md](./production-jobs-handoff.md)). This runbook
-never resets the shared web token. A reset invalidates the serving token at
-once, so it is a production credential rotation under
-[runbook.md, Secret rotation pointer](./runbook.md#secret-rotation-pointer-procedure-only)
-and its release-gate recovery requirements. Record
+never resets the shared web token and does not authorize a reset. A reset
+invalidates the serving token at once, so it is a production credential
+rotation owned by
+[runbook.md, Secret rotation pointer](./runbook.md#secret-rotation-pointer-procedure-only).
+Before any reset, that rotation needs a verified protected path that can
+install the replacement on the serving production web configuration as it is
+then, including any enabled catalog cutover. Record
 `two-web-jobs-production` as an extra holder that needs the new value.
 
 ### Set, rotate and read back
@@ -121,17 +135,17 @@ npx wrangler secret list --config wrangler.jobs.jsonc --format json | jq -r '.[]
 names-only readback proves a binding exists, not which value it holds.
 
 GDA key rotation: the key is read by the jobs Worker and the Kit web Worker of
-the same environment. Issue the new key while the old one stays valid. Put it
-on both Workers. For production Kit, use `deploy-production` `auth-refresh`
-with `provision_secrets`, never a direct `secret put`. A successful price read
-does not prove which key was used, so check GDA's per-key usage or other
-key-specific evidence. It must show requests on the new key from each Worker
-and none on the old key after both writes. Then revoke the old key and
-recheck both Workers: jobs `price_alerts` still reports `priced` whenever
-`games` is above zero, and Kit `gda_read` shows no `unauthorized`. If a
-Worker still uses the old key, put the new key on it before revoking. Never
-revoke while a Worker may still hold the old key, and never leave both keys
-valid after the run.
+the same environment. Issue the new key while the old one stays valid, and
+put it on both Workers. Production Kit takes it only through the protected
+production procedure in
+[runbook.md](./runbook.md#secret-rotation-pointer-procedure-only), never a
+direct `secret put`. Worker logs cannot prove which key a request used, and
+production jobs has no logs. Revoke the old key only when GDA's own per-key
+request records show requests from each Worker on the new key, and no requests
+on the old key since both writes. If GDA cannot attribute requests to a key,
+leave the old key valid and hand the revocation to the GDA custodian. After
+revocation, GDA's records must show each Worker still making requests on the
+new key.
 
 ### Turn delivery off
 

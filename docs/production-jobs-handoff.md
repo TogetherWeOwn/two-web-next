@@ -60,8 +60,8 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
     DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env production`. This
     command targets only `two-web-jobs-production`. Never run a direct
     `secret put` against the production web Worker: its secret changes go
-    through `deploy-production` `auth-refresh` with `provision_secrets`
-    ([runbook.md](./runbook.md#secret-rotation-pointer-procedure-only)).
+    through the protected production procedure in
+    [runbook.md, Secret rotation pointer](./runbook.md#secret-rotation-pointer-procedure-only).
     This runbook never resets the token; see
     [jobs-handoff.md, The shared bot token](./jobs-handoff.md#the-shared-bot-token).
     Run every secret write with `WRANGLER_LOG_SANITIZE=true` and
