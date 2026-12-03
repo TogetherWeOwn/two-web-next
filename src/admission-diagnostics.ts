@@ -26,7 +26,16 @@ export function warnAdmissionStoreFailure(
   throttle: "join" | "profile-write",
   err: unknown,
 ): void {
-  const requestId = safeRequestId(c.get("requestId"));
+  warnAdmissionStoreFailureFor(c.get("requestId"), throttle, err);
+}
+
+/** Fetch form: the caller passes the request ID it already holds. */
+export function warnAdmissionStoreFailureFor(
+  rawRequestId: unknown,
+  throttle: "join" | "profile-write",
+  err: unknown,
+): void {
+  const requestId = safeRequestId(rawRequestId);
   console.warn(
     JSON.stringify({
       event: throttle === "join" ? "join.throttle.store_failed" : "profile.throttle.store_failed",

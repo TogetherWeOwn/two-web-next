@@ -6,12 +6,12 @@
 // names, so existing importers keep working untouched.
 import type { Context } from "hono";
 import postgres from "postgres";
-import { warnAdmissionStoreFailure } from "../admission-diagnostics";
+import { warnAdmissionStoreFailureFor } from "../admission-diagnostics";
 import { rateLimitExceeded } from "../errors";
 import { isDatabaseUnavailable } from "../db/errors";
 import type { Env } from "../env";
 import { databaseOptions, databaseUrl } from "../db/connection";
-import { clientKey } from "../throttle";
+import { requestClientKey } from "../throttle";
 import { type SessionStore, type Sql } from "../sessions";
 import {
   type BotAdd,
@@ -52,10 +52,14 @@ export type Ctx = Context<{ Bindings: Env }>;
 // and attempts degrade to no-ops so the DB-free funnel stays up. No DDL here
 // (TOG-19721): join_attempts/web_throttle_hits come from the migrate workflow
 // (drizzle/1000); the runtime role stays read/write-only.
-export async function joinStore(c: Ctx): Promise<Sql | null> {
-  const deps = (c.env as EnvWithJoin).JOIN_DEPS;
+export function joinStore(c: Ctx): Promise<Sql | null> {
+  return joinStoreFor(c.env);
+}
+
+export async function joinStoreFor(env: Env): Promise<Sql | null> {
+  const deps = (env as EnvWithJoin).JOIN_DEPS;
   if (deps?.store) return deps.store();
-  const url = databaseUrl(c.env);
+  const url = databaseUrl(env);
   if (!url) return null;
   return postgres(url, databaseOptions) as unknown as Sql;
 }
@@ -84,17 +88,21 @@ export const joinRedirectUri = (env: Env) => `${env.APP_URL}/join/callback`;
 // leg warns here; the null-store allow already warns inside checkJoinThrottle.
 // Neither warning changes the admission policy.
 export async function throttled(c: Ctx): Promise<Response | null> {
-  const verdict = await joinStore(c)
-    .then((sql) =>
-      checkJoinThrottle(sql, `${JOIN_THROTTLE_BUCKET}:${clientKey(c)}`, JOIN_THROTTLE_PER_MINUTE),
-    )
-    .catch((err: unknown) => {
-      if (isDatabaseUnavailable(err)) throw err;
-      warnAdmissionStoreFailure(c, "join", err);
-      return { limited: false } as const;
-    });
+  const verdict = await joinThrottleVerdict(c.req.raw, c.env, c.get("requestId"));
   if (!verdict.limited) return null;
   return rateLimitExceeded(c, verdict.retryAfter);
+}
+
+/** Fetch form of the shared join budget; the caller renders any refusal. */
+export function joinThrottleVerdict(request: Request, env: Env, requestId: unknown) {
+  const bucket = `${JOIN_THROTTLE_BUCKET}:${requestClientKey(request.headers)}`;
+  return joinStoreFor(env)
+    .then((sql) => checkJoinThrottle(sql, bucket, JOIN_THROTTLE_PER_MINUTE))
+    .catch((err: unknown) => {
+      if (isDatabaseUnavailable(err)) throw err;
+      warnAdmissionStoreFailureFor(requestId, "join", err);
+      return { limited: false } as const;
+    });
 }
 
 // The router passes session storage and issuance in at mount time.

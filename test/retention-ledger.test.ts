@@ -564,7 +564,7 @@ describe("retention ledger doc rows", () => {
     // a swap that still contains both strings must fail here.
     for (const [path, route, flow] of [
       ["src/auth/discord-login.ts", "export async function startDiscordLogin(", "auth"],
-      ["src/join/route-start.ts", 'app.get("/join/discord"', "join"],
+      ["src/join/route-start.ts", "export async function startDiscordJoin(", "join"],
     ] as const) {
       const body = read(path);
       const start = body.indexOf(route);

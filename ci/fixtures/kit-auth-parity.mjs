@@ -1008,6 +1008,60 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
       assert.equal(body.request_id, ray);
     }
   }
+  // Both owners call one Fetch start, so a refused GET is byte-identical.
+  const bytes = async (response) => [
+    response.status,
+    ...["content-type", "cache-control", "retry-after", "vary", "set-cookie", "location"].map(
+      (name) => response.headers.get(name),
+    ),
+    Buffer.from(await response.clone().arrayBuffer()),
+  ];
+  // Each owner must negotiate the right representation, not merely agree.
+  const negotiated = async (response, accept, code) => {
+    const type = response.headers.get("content-type");
+    const body = await response.clone().text();
+    if (accept === "application/json") {
+      assert.equal(type, "application/json");
+      assert.equal(
+        JSON.parse(body)[code === 429 ? "code" : "error"],
+        code === 429 ? "rate_limited" : "db_unavailable",
+      );
+    } else {
+      assert.equal(type, "text/html; charset=UTF-8");
+      assert.match(body, /^\s*<!doctype html>/i);
+      assert.match(body, new RegExp(ray));
+    }
+  };
+  for (const accept of ["application/json", "text/html"]) {
+    const [kit, hono] = await Promise.all(
+      ["true", "false"].map((flag) => request(joinStart, { flag, headers: { accept } })),
+    );
+    owns(kit, 429, true);
+    owns(hono, 429, false);
+    for (const response of [kit, hono]) await negotiated(response, accept, 429);
+    assert.deepEqual(await bytes(kit), await bytes(hono), accept);
+  }
+  // A classified throttle-store outage fails closed with the same 503 on both owners.
+  for (const accept of ["application/json", "text/html"]) {
+    const [kit, hono] = await Promise.all(
+      ["true", "false"].map((flag) =>
+        request(joinStart, {
+          flag,
+          headers: { accept, "x-fixture-oauth-start-fault": "throttle-outage" },
+        }),
+      ),
+    );
+    owns(kit, 503, true);
+    owns(hono, 503, false);
+    assert.equal(kit.headers.get("retry-after"), "60");
+    assert.equal(kit.headers.has("set-cookie"), false);
+    assert.equal(kit.headers.has("location"), false);
+    for (const response of [kit, hono]) {
+      assert.equal(response.headers.get("x-fixture-journey-calls"), "");
+      await negotiated(response, accept, 503);
+    }
+    assert.deepEqual(await bytes(kit), await bytes(hono), `outage ${accept}`);
+  }
   console.log("PASS installed Join start caps the shared throttle before issuing cookies");
 
   const restored = cookiePair(await signedCookieHeader(expiredName, "restored|/events", secret));

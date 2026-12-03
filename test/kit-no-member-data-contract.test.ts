@@ -996,9 +996,12 @@ describe("Kit catalog anonymous payloads", () => {
       deals: deal.expected.deals,
       community: steamSettings ? community : null,
     });
-    expect(JSON.parse(data.jsonLd)["@graph"][1]).toMatchObject({
-      offers: { "@type": "AggregateOffer", lowPrice: 19.99, offerCount: 1 },
+    const structured = JSON.parse(data.jsonLd)["@graph"][1];
+    expect(structured).toMatchObject({
+      "@type": ["VideoGame", "Product"],
+      offers: { "@type": "AggregateOffer", lowPrice: 19.99, priceCurrency: "USD", offerCount: 1 },
     });
+    expect(structured.offers.offers[0]).toMatchObject({ price: 19.99, priceCurrency: "USD" });
     expect(execute).toHaveBeenCalledTimes(2);
     if (steamSettings) expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
     else expect(setHeaders).not.toHaveBeenCalled();
