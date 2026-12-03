@@ -95,7 +95,7 @@ export function parseSteamCallback(url: URL, origin: string, state: string, now 
 }
 
 // Fixed hosts, no redirects, no provider payload or exception text in logs.
-async function steamText(
+export async function steamText(
   url: string,
   options: RequestInit,
   cap: number,

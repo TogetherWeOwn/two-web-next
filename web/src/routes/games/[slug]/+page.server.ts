@@ -5,6 +5,11 @@ import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gdaClient } from "../../../../../src/games/gda";
 import { shadowParity } from "../../../../../src/games/gda-parity";
 import { gameJsonLd } from "../../../../../src/games/catalog-seo";
+import {
+  gamePriceBlock,
+  loadGamePriceInputs,
+  priceBlockOffers,
+} from "../../../../../src/games/price-block";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
@@ -43,6 +48,10 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     waitUntil(shadowParity(gda, game.deals, { ...game, igdbId, slug }).catch(() => {}));
   }
   const { deals } = game;
+  const prices =
+    env.GAME_PRICES_ENABLED === "true"
+      ? gamePriceBlock(await loadGamePriceInputs(slug), Date.now())
+      : null;
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   // Publish snapshots only where members can manage their opt-out.
   const community = steamLinkingOrigin(env) === url.origin ? game.community : null;
@@ -54,6 +63,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     dealsEnabled,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled),
+    prices,
+    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled, priceBlockOffers(prices)),
   };
 };

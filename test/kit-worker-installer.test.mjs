@@ -135,11 +135,22 @@ describe("installWorkerFacade", () => {
       const ctx = { waitUntil: (work) => background.push(work) };
       // Enabled catalog jobs fail here (no Twitch credentials, no database), but
       // they settle beside reconcile with a fixed warning and never reject.
-      const catalogEnv = { ...env, IGDB_GAMES_ENABLED: "true", DEALS_HUB_ENABLED: "true" };
+      const catalogEnv = {
+        ...env,
+        IGDB_GAMES_ENABLED: "true",
+        DEALS_HUB_ENABLED: "true",
+        GAME_RANKS_ENABLED: "true",
+      };
       await expect(worker.scheduled({ cron: RECONCILE_CRON }, catalogEnv, ctx)).rejects.toThrow(
         missingDatabase,
       );
-      const expectedCatalogJobs = ["deals", "game-stats", "igdb", "steam-popularity"];
+      const expectedCatalogJobs = [
+        "deals",
+        "game-stats",
+        "global-ranks",
+        "igdb",
+        "steam-popularity",
+      ];
       expect(background).toHaveLength(expectedCatalogJobs.length);
       await expect(Promise.all(background)).resolves.toEqual(
         expectedCatalogJobs.map(() => undefined),

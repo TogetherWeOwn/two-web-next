@@ -259,8 +259,9 @@ canonical web prefix through `1033` and accept the additive `1034`–`1037`
 transition. The documented dormant suffix can remain absent, including the
 default-off catalog migrations `1040` and `1041`, Steam migrations `1042`–`1043`,
 affiliate settings grants in migration `1044`, the launch catalog seed in
-migration `1045`, and the game detail and statistics storage in migration `1046`.
-Catalog cutover requires `1046` before enabling `IGDB_GAMES_ENABLED`.
+migration `1045`, the game detail and statistics storage in migration `1046`, the
+Steam store extras in migration `1047`, and the account game lists in migration `1048`.
+Catalog cutover requires the full journal through `1048` before enabling `IGDB_GAMES_ENABLED`.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
 absence never appears as an applied migration. Ordinary builds require the

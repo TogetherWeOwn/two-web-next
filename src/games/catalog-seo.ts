@@ -16,22 +16,27 @@ function breadcrumbs(canonical: string, trail: { name: string; path: string }[])
   };
 }
 
-function offerNode(offer: CatalogDeal) {
+type SeoOffer = Pick<CatalogDeal, "store" | "amount" | "currency" | "href"> & {
+  validUntil?: string | null;
+};
+
+function offerNode(offer: SeoOffer) {
   return {
     "@type": "Offer",
     seller: { "@type": "Organization", name: offer.store },
     price: offer.amount,
     priceCurrency: offer.currency,
-    priceValidUntil: offer.validUntil.slice(0, 10),
-    validThrough: offer.validUntil,
+    ...(offer.validUntil
+      ? { priceValidUntil: offer.validUntil.slice(0, 10), validThrough: offer.validUntil }
+      : {}),
     url: offer.href,
   };
 }
 
-function groupOffers(offers: CatalogDeal[], by: "currency" | "slug") {
-  const grouped = new Map<string, [CatalogDeal, ...CatalogDeal[]]>();
+function groupOffers<T extends SeoOffer & { slug?: string }>(offers: T[], by: "currency" | "slug") {
+  const grouped = new Map<string, [T, ...T[]]>();
   for (const offer of offers) {
-    const key = offer[by];
+    const key = offer[by] ?? "";
     const group = grouped.get(key);
     if (group) group.push(offer);
     else grouped.set(key, [offer]);
@@ -39,7 +44,7 @@ function groupOffers(offers: CatalogDeal[], by: "currency" | "slug") {
   return grouped;
 }
 
-function aggregateOffers(offers: CatalogDeal[]) {
+function aggregateOffers(offers: SeoOffer[]) {
   const aggregates = Array.from(groupOffers(offers, "currency"), ([currency, priced]) => ({
     "@type": "AggregateOffer",
     priceCurrency: currency,
@@ -56,7 +61,11 @@ export function gameJsonLd(
   game: CatalogGame,
   offers: CatalogDeal[],
   dealsEnabled: boolean,
+  priceOffers: SeoOffer[] = [],
 ) {
+  const key = (o: SeoOffer) => `${o.store.toLowerCase()}:${o.currency}`; // API beats same-store deal
+  const apiStores = new Set(priceOffers.map(key));
+  const allOffers = [...offers.filter((o) => !apiStores.has(key(o))), ...priceOffers];
   return safeJsonLd({
     "@context": context,
     "@graph": [
@@ -67,7 +76,7 @@ export function gameJsonLd(
       {
         // Product makes a priced page eligible for Google product snippets;
         // without offers it would be an invalid Product, so stay VideoGame.
-        "@type": offers.length ? ["VideoGame", "Product"] : "VideoGame",
+        "@type": allOffers.length ? ["VideoGame", "Product"] : "VideoGame",
         "@id": `${canonical}#game`,
         url: canonical,
         name: game.name,
@@ -76,7 +85,7 @@ export function gameJsonLd(
         ...(game.genres.length ? { genre: game.genres } : {}),
         ...(game.platforms.length ? { gamePlatform: game.platforms } : {}),
         ...(game.releaseDate ? { datePublished: game.releaseDate } : {}),
-        ...(offers.length ? { offers: aggregateOffers(offers) } : {}),
+        ...(allOffers.length ? { offers: aggregateOffers(allOffers) } : {}),
       },
     ],
   });
