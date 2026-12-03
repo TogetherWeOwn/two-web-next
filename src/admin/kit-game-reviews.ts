@@ -39,7 +39,9 @@ function parseDecision(value: unknown) {
   if (Object.keys(rest).length || (status !== "visible" && status !== "hidden")) return null;
   if (typeof seen !== "string" || !revision.test(seen)) return null;
   const at = new Date(seen);
-  return Number.isNaN(at.getTime()) || at.toISOString() !== seen ? null : { status, at };
+  return Number.isNaN(at.getTime()) || at.toISOString() !== seen
+    ? null
+    : { status: status as "visible" | "hidden", at };
 }
 
 async function readDecision(request: Request) {

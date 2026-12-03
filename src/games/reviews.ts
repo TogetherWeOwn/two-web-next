@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { audit, boundModeratorWrite } from "../admin/store-shared";
 import type { Db } from "../db";
+import { keyedMemberRead } from "../member-reads";
 import { games } from "../db/catalog-schema";
 import { gameReviewReports, gameReviews } from "../db/schema";
 
@@ -134,36 +135,40 @@ export function gameReviewStore(db: Db) {
     async moderationQueue() {
       const reported = sql`${gameReviews.id} IN (SELECT review_id FROM ${gameReviewReports})`;
       // The owner columns stay in both projections so the access log names whose data was read.
-      const rows = await db
-        .select({
-          id: gameReviews.id,
-          memberId: gameReviews.memberId,
-          rating: gameReviews.rating,
-          body: gameReviews.body,
-          status: gameReviews.status,
-          updatedAt: gameReviews.updatedAt,
-          slug: games.slug,
-          name: games.name,
-        })
-        .from(gameReviews)
-        .innerJoin(games, eq(games.igdbId, gameReviews.igdbId))
-        .where(or(eq(gameReviews.status, "pending"), reported))
-        .orderBy(asc(gameReviews.updatedAt), asc(gameReviews.id))
-        .limit(MODERATION_QUEUE_LIMIT);
+      const rows = await keyedMemberRead(() =>
+        db
+          .select({
+            id: gameReviews.id,
+            memberId: gameReviews.memberId,
+            rating: gameReviews.rating,
+            body: gameReviews.body,
+            status: gameReviews.status,
+            updatedAt: gameReviews.updatedAt,
+            slug: games.slug,
+            name: games.name,
+          })
+          .from(gameReviews)
+          .innerJoin(games, eq(games.igdbId, gameReviews.igdbId))
+          .where(or(eq(gameReviews.status, "pending"), reported))
+          .orderBy(asc(gameReviews.updatedAt), asc(gameReviews.id))
+          .limit(MODERATION_QUEUE_LIMIT),
+      );
       const reports = rows.length
-        ? await db
-            .select({
-              reviewId: gameReviewReports.reviewId,
-              reporterId: gameReviewReports.reporterId,
-              reason: gameReviewReports.reason,
-            })
-            .from(gameReviewReports)
-            .where(
-              inArray(
-                gameReviewReports.reviewId,
-                rows.map((row) => row.id),
+        ? await keyedMemberRead(() =>
+            db
+              .select({
+                reviewId: gameReviewReports.reviewId,
+                reporterId: gameReviewReports.reporterId,
+                reason: gameReviewReports.reason,
+              })
+              .from(gameReviewReports)
+              .where(
+                inArray(
+                  gameReviewReports.reviewId,
+                  rows.map((row) => row.id),
+                ),
               ),
-            )
+          )
         : [];
       return rows.map(({ memberId: _m, updatedAt, slug, name, ...review }) => {
         const counts: Partial<Record<ReviewReportReason, number>> = {};
