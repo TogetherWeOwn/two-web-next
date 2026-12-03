@@ -329,6 +329,10 @@ export async function runMigration(mode, env = process.env, options = {}) {
         "Production migration apply requires PRODUCTION_MIGRATION_APPLY_NOT_AFTER in UTC (YYYY-MM-DDTHH:MM:SSZ).",
       );
     }
+    // The pin is Environment state read when the job starts; the input is fixed
+    // at dispatch. A queued run whose pin was replaced for a newer dispatch refuses.
+    if (env.PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER !== applyNotAfter)
+      refuse("Production migration apply deadline does not match this dispatch's apply_not_after.");
   }
   const migrations = journal();
   const scope =

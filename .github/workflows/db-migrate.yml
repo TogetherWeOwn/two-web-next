@@ -13,6 +13,10 @@ on:
         description: Verify the approved production ledger end without applying migrations
         type: boolean
         default: false
+      apply_not_after:
+        description: Production apply only; must equal the approved PRODUCTION_MIGRATION_APPLY_NOT_AFTER (YYYY-MM-DDTHH:MM:SSZ)
+        type: string
+        default: ""
       apply_bot_v1:
         description: Install and verify the Steam bot contract on staging
         type: boolean
@@ -165,6 +169,8 @@ jobs:
           PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ inputs.target == 'production' && vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 || '' }}
           PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: ${{ steps.production-scope.outputs.pending_tags }}
           PRODUCTION_MIGRATION_APPLY_NOT_AFTER: ${{ inputs.target == 'production' && vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER || '' }}
+          # Bound to this dispatch, so a queued run cannot adopt a later replacement pin.
+          PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: ${{ inputs.target == 'production' && inputs.apply_not_after || '' }}
           STAGING_MIGRATION_HOLD: ${{ vars.STAGING_MIGRATION_HOLD }}
           # Provision ONLY as secrets on the matching GitHub Environment.
           # The unselected target is not exposed to the process. No DATABASE_URL fallback.

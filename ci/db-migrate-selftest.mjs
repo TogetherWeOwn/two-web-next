@@ -49,6 +49,8 @@ const script = fileURLToPath(new URL("./db-migrate.mjs", import.meta.url));
 const source = fileURLToPath(new URL("../drizzle", import.meta.url));
 const journal = JSON.parse(readFileSync(join(source, "meta/_journal.json"), "utf8"));
 const tags = journal.entries.map((entry) => entry.tag);
+// Within the runner's 3-hour cap for the whole selftest run.
+const applyNotAfter = new Date(Date.now() + 2 * 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
 const productionEnv = {
   MIGRATION_TARGET: "production",
   PRODUCTION_DEPLOY_ENABLED: "true",
@@ -57,10 +59,8 @@ const productionEnv = {
   PRODUCTION_MIGRATION_APPROVED_SHA: "a".repeat(40),
   PRODUCTION_MIGRATION_IDENTITY_SHA256: "b".repeat(64),
   PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: tags.join(","),
-  // Within the runner's 3-hour cap for the whole selftest run.
-  PRODUCTION_MIGRATION_APPLY_NOT_AFTER: new Date(Date.now() + 2 * 3_600_000)
-    .toISOString()
-    .replace(/\.\d{3}Z$/, "Z"),
+  PRODUCTION_MIGRATION_APPLY_NOT_AFTER: applyNotAfter,
+  PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: applyNotAfter,
 };
 const identityHash = (database, role) =>
   createHash("sha256").update(database).update(Buffer.of(0)).update(role).digest("hex");
@@ -919,7 +919,12 @@ test("production checks attempt, deadline and scope before applying the approved
         );
       }
       assert.deepEqual(await migrationState(client), before);
-      const expired = { ...approved, PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2000-01-01T00:00:00Z" };
+      const deadline = (value) => ({
+        PRODUCTION_MIGRATION_APPLY_NOT_AFTER: value,
+        PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: value,
+      });
+      const expired = { ...approved, ...deadline("2000-01-01T00:00:00Z") };
+      const replaced = /does not match this dispatch/;
       const invalidDeadline = /requires PRODUCTION_MIGRATION_APPLY_NOT_AFTER in UTC/;
       for (const [overrides, refusal] of [
         [{ GITHUB_RUN_ATTEMPT: "2" }, /requires run attempt 1/],
@@ -928,16 +933,15 @@ test("production checks attempt, deadline and scope before applying the approved
         [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00+00:00" }, invalidDeadline],
         [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00Z\n" }, invalidDeadline],
         [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-02-29T00:00:00Z" }, invalidDeadline],
+        [{ PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: undefined }, replaced],
+        [{ PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: "2000-01-01T00:00:00Z" }, replaced],
       ]) {
         output.length = 0;
         await assert.rejects(run("apply", { ...approved, ...overrides }), refusal);
         assert.deepEqual(output, []);
         assert.deepEqual(await migrationState(client), before);
       }
-      const farFuture = {
-        ...approved,
-        PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00Z",
-      };
+      const farFuture = { ...approved, ...deadline("2099-01-01T00:00:00Z") };
       for (const [deadlineEnv, refusal] of [
         [expired, /apply deadline has passed/],
         [farFuture, /more than 3 hours away/],

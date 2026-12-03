@@ -232,6 +232,12 @@ test("db-migrate admits staging and production through one explicit gate before 
       "PRODUCTION_MIGRATION_APPLY_NOT_AFTER: ${{ inputs.target == 'production' && vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER || '' }}",
     ),
   );
+  assert.ok(
+    migrationEnv.includes(
+      "PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: ${{ inputs.target == 'production' && inputs.apply_not_after || '' }}",
+    ),
+  );
+  assert.match(dbMigrate, /apply_not_after:\n[^\n]+\n        type: string\n        default: ""/);
   assert.match(dbMigrate, /readback_only:\n[^\n]+\n        type: boolean\n        default: false/);
   for (const mode of ["plan", "apply"]) {
     assert.ok(
