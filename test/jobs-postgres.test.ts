@@ -208,8 +208,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
 
       // The Most played sort orders by the Global rank, against name order, and keeps
       // unranked games last.
-      await client`update games set fetched_at = now(), stale_at = now() + interval '1 day',
-        name = case igdb_id when 9100001 then 'Zeta' when 9100002 then 'Beta' else 'Alpha' end`;
+      await client`update games set fetched_at = now(), stale_at = now() + interval '24 hours',
+        name = case igdb_id when 9100001 then 'Zeta' when 9100002 then 'Beta' else 'Alpha' end
+        where igdb_id between 9100001 and 9100004`;
       const played = async () =>
         (
           await listGamesIndex(isolated.db, { sort: "most-played", page: 1, community: false })
@@ -322,7 +323,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await wanted(false)).toEqual([["crank-c", null]]);
       // Games in one tier sort by name, never by their exact positions.
       await client`update games set name = 'Rank A', fetched_at = now(),
-        stale_at = now() + interval '1 day' where igdb_id = 9200001`;
+        stale_at = now() + interval '24 hours' where igdb_id = 9200001`;
       await client`insert into game_member_stats (igdb_id, scope, metric, value, observed_at, valid_until)
         values (9200001, 'community', 'rank_community_most_wanted', 2, now(), now() + interval '1 hour')
         on conflict (igdb_id, scope, metric) do update set value = excluded.value`;
