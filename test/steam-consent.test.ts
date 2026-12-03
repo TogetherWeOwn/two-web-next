@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { POLICY_VERSION } from "../src/privacy";
 import { dispatchHookRequest } from "../src/route-ownership";
 import { handleSteamRequest, readSteamNotice } from "../src/steam/handler";
-import { KIT_STEAM_ROUTES, STEAM_LOGIN_PATH, steamLinkingOrigin } from "../src/steam/routes";
+import {
+  KIT_STEAM_ROUTES,
+  STEAM_LOGIN_PATH,
+  steamLinkingOrigin,
+  steamNotices,
+} from "../src/steam/routes";
 import { origin, steamId } from "./helpers/steam-assertion";
 import { env, memberId, post, setup, startRequest } from "./helpers/steam-handler-fixture";
 
@@ -212,6 +217,10 @@ describe("Steam route and consent guardrails", () => {
     );
     expect(failed.hash).toBe("#community-counts");
     expect(failed.searchParams.get("steam_notice")).toMatch(/^community_snapshots_unavailable\./);
+    expect(await readSteamNotice(failed, env.SESSION_SECRET, memberId)).toBe(
+      steamNotices.community_snapshots_unavailable,
+    );
+    expect(await readSteamNotice(failed, env.SESSION_SECRET, `${memberId}1`)).toBeNull();
     warn.mockRestore();
   });
 

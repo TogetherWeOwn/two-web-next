@@ -14,6 +14,9 @@ function signNotice(secret: string, memberId: string, notice: string, expires: s
   return hmacSha256Hex(secret, JSON.stringify(["steam-profile-notice", memberId, notice, expires]));
 }
 
+// key + "." + 13-digit expiry + "." + 64-hex MAC
+const MAX_NOTICE_LENGTH = Math.max(...Object.keys(steamNotices).map((key) => key.length)) + 79;
+
 export async function readSteamNotice(
   url: URL,
   secret: string,
@@ -21,7 +24,7 @@ export async function readSteamNotice(
   now = Date.now(),
 ) {
   const wire = url.searchParams.get("steam_notice");
-  if (!secret || !wire || wire.length > 104) return null;
+  if (!secret || !wire || wire.length > MAX_NOTICE_LENGTH) return null;
   const [notice, expires, mac, extra] = wire.split(".");
   if (!notice || !Object.hasOwn(steamNotices, notice) || !expires || !mac || extra !== undefined)
     return null;
