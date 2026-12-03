@@ -1013,9 +1013,13 @@ describe("Kit catalog anonymous payloads", () => {
     assertNoMemberBytes(serializePayload(data), "/games/example-game");
   });
 
-  it.each([true, false])(
-    "GET /games/:slug ranks need the flag and Steam settings (%s)",
-    async (steam) => {
+  it.each([
+    ["https://next.example.test", true, true],
+    ["https://next.example.test", false, false],
+    ["https://mirror.example.test", true, false],
+  ])(
+    "GET /games/:slug ranks from %s need the flag and Steam settings (%s)",
+    async (from, steam, members) => {
       const [game] = catalogPayloads;
       const at = "2026-12-01T00:00:00.000Z";
       const rank = (metric: string, value: string) => ({ metric, rank: value, observed_at: at });
@@ -1036,7 +1040,7 @@ describe("Kit catalog anonymous payloads", () => {
       );
       const setHeaders = vi.fn();
       const data = (await loads.gameLoad({
-        ...guestArgs("https://next.example.test/games/example-game"),
+        ...guestArgs(`${from}/games/example-game`),
         params: { slug: "example-game" },
         setHeaders,
       })) as { ranks: { global: object[]; community: object[] } };
@@ -1044,13 +1048,13 @@ describe("Kit catalog anonymous payloads", () => {
         expect.objectContaining({ key: "rank_steam_most_played", rank: 3, source: "Steam Charts" }),
       ]);
       expect(data.ranks.community).toEqual(
-        steam ? [expect.objectContaining({ key: "rank_community_most_wanted", tier: 100 })] : [],
+        members ? [expect.objectContaining({ key: "rank_community_most_wanted", tier: 100 })] : [],
       );
       expect(data).not.toHaveProperty("igdbId");
       expect(serializePayload(data.ranks)).not.toMatch(/\b42\b|1001/);
-      expect(execute).toHaveBeenCalledTimes(steam ? 4 : 3);
+      expect(execute).toHaveBeenCalledTimes(members ? 4 : 3);
       // A Community tier alone, with no Community counts, still keeps the page out of caches.
-      expect(setHeaders.mock.calls).toEqual(steam ? [[{ "cache-control": "no-store" }]] : []);
+      expect(setHeaders.mock.calls).toEqual(members ? [[{ "cache-control": "no-store" }]] : []);
       assertNoMemberBytes(serializePayload(data), "/games/example-game");
     },
   );
