@@ -78,7 +78,8 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
         return member.status === 404 && (await json(member))?.code === 10007 ? "skip" : "retry";
       const text = await content();
       if (text === null) return "skip";
-      // SUPPRESS_EMBEDS (1 << 2): no link preview, so Discord never fetches the stop link.
+      // SUPPRESS_EMBEDS (1 << 2): no link previews. A scanner may still fetch
+      // the stop link, so its GET stays read-only.
       const message = { content: text, allowed_mentions: { parse: [] }, flags: 4 };
       const sent = await call(`/channels/${id}/messages`, SEND_TIMEOUT_MS, message).catch(
         () => null,

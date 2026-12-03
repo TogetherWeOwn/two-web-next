@@ -165,8 +165,8 @@ const title = (name: string) =>
  * The DM and the games it names, or null if none fit; unnamed games stay active
  * for a later run. The ruling limits a DM to each game, its price, a store link
  * and the stop link. Steam store links earn no commission, so none carries an
- * affiliate label; a commission-earning link must add one. Angle brackets stop
- * Discord fetching a preview, which would follow the stop link.
+ * affiliate label; a commission-earning link must add one. Angle brackets ask
+ * Discord not to preview a link.
  */
 export function alertMessage(fired: Fired[], stopUrl: string) {
   const footer = `Stop price alerts: <${stopUrl}>`;
