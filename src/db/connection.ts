@@ -81,7 +81,14 @@ async function runBoundStatement<T>(
   text: string,
   statement: (connection: BoundConnection) => PromiseLike<T>,
 ): Promise<T> {
-  const connection = await reserve();
+  return runReservedStatement(await reserve(), text, statement);
+}
+
+async function runReservedStatement<T>(
+  connection: BoundConnection,
+  text: string,
+  statement: (connection: BoundConnection) => PromiseLike<T>,
+): Promise<T> {
   const pipelined = pipelinableRead(text);
   let open = false;
   let committing = false;
@@ -112,6 +119,126 @@ async function runBoundStatement<T>(
   } finally {
     connection.release();
   }
+}
+
+type QueuedRead = {
+  text: string;
+  statement: (connection: BoundConnection) => PromiseLike<unknown>;
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+  fence: number;
+  served: boolean;
+  /** Set once this read's own lease request was refused. */
+  refused?: { error: unknown };
+};
+
+// A SELECT can still change its transaction or the database: set_config,
+// locks, sequences, notifications, large objects, dblink. Quotes are dropped
+// before matching, so `pg_catalog."set_config"(...)` is caught too, and any
+// comment or Unicode identifier fails closed. Such a statement never shares
+// a transaction with other reads.
+const groupableRead = (text: string) =>
+  pipelinableRead(text) &&
+  !/;|u&"|--|\/\*/i.test(text) &&
+  !/set_config|advisory|nextval|setval|notify|lo_|dblink|\bfor\s+(?:update|share|no\s+key|key\s+share)\b/i.test(
+    text.replaceAll('"', ""),
+  );
+
+/**
+ * Reads waiting for a `max: 1` client's lease share one bound transaction
+ * (BEGIN, then one batch: SET LOCAL, the SELECTs, COMMIT): two round trips,
+ * the shape Hyperdrive already sees for one read. Each read still requests
+ * its own lease when issued (joined reads hand theirs back), and joins only
+ * reads with no write or `begin` between them (the fence). Statements keep
+ * their own READ COMMITTED snapshot and bound; they share now(). On failure
+ * the named read (else the first) rejects, the first re-runs on this lease
+ * and the others re-run from their own queued lease requests.
+ */
+function boundReadGroups(reserve: () => Promise<BoundConnection>) {
+  let waiting: QueuedRead[] = [];
+  let fence = 0;
+  const runGroup = async (connection: BoundConnection, group: QueuedRead[]) => {
+    let open = false;
+    let retry: QueuedRead | undefined;
+    try {
+      await connection.unsafe("begin");
+      open = true;
+      const results = await connection.batch([
+        connection.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL),
+        ...group.map(
+          (read) => read.statement(connection) as unknown as postgres.PendingQuery<postgres.Row[]>,
+        ),
+        connection.unsafe("commit"),
+      ]);
+      group.forEach((read, i) => read.resolve(results[i + 1]));
+    } catch (error) {
+      const at = (error as { index?: number }).index;
+      if (open && at !== group.length + 1) {
+        try {
+          await connection.unsafe("rollback");
+        } catch {
+          // As in runReservedStatement: the original error is the outcome.
+        }
+      }
+      const [leader] = group;
+      const culprit = (at !== undefined && group[at - 1]) || leader;
+      culprit?.reject(error);
+      if (leader !== culprit) retry = leader;
+      const rest = group.filter((read) => read !== culprit && read !== leader);
+      for (const read of rest) {
+        if (read.refused) read.reject(read.refused.error);
+        else read.served = false;
+      }
+      waiting.unshift(...rest.filter((read) => !read.served));
+    }
+    if (retry) {
+      await runReservedStatement(connection, retry.text, retry.statement).then(
+        retry.resolve,
+        retry.reject,
+      );
+    } else connection.release();
+  };
+  return {
+    /** Call before any other operation that takes this client's lease. */
+    fence: () => {
+      fence++;
+    },
+    read: <T>(text: string, statement: (connection: BoundConnection) => PromiseLike<T>) =>
+      new Promise<T>((resolve, reject) => {
+        const self: QueuedRead = {
+          text,
+          statement,
+          resolve: resolve as (value: unknown) => void,
+          reject,
+          fence,
+          served: false,
+        };
+        waiting.push(self);
+        reserve().then(
+          (connection) => {
+            if (self.served) {
+              connection.release();
+              return;
+            }
+            const group = waiting.filter((read) => read.fence === self.fence);
+            for (const read of group) read.served = true;
+            waiting = waiting.filter((read) => !read.served);
+            if (group.length === 1) {
+              void runReservedStatement(connection, text, statement).then(resolve, reject);
+            } else {
+              void runGroup(connection, group);
+            }
+          },
+          (error: unknown) => {
+            self.refused = { error };
+            if (self.served) return;
+            self.served = true;
+            waiting = waiting.filter((read) => read !== self);
+            reject(error);
+          },
+        );
+      }),
+  };
 }
 
 type ReserveCapableSql = Sql & { reserve: () => Promise<BoundConnection> };
@@ -145,8 +272,12 @@ export function withPerRequestStatementBound(sql: Sql): Sql {
  * postgres.js client (the dbFor path): top-level `unsafe` queries each run
  * in a short transaction starting with SET LOCAL statement_timeout, two or
  * three round trips each (runBoundStatement), and `begin` injects the same statement
- * first so transaction bodies are bounded too. Mutates and returns the
- * client — call only on a client nothing else holds. The `unsafe`
+ * first so transaction bodies are bounded too. With `groupReads`, plain
+ * SELECTs waiting for the lease share one bound transaction
+ * (boundReadGroups); pass it only for a client whose every caller goes
+ * through `unsafe` and `begin` here, as drizzle does in dbFor, so the fence
+ * sees every write. Mutates and returns the client — call only on a client
+ * nothing else holds. The `unsafe`
  * replacement keeps the PendingQuery surface the two consumers need: await
  * plus `.values()` for drizzle's mapped rows, and `.execute()` passed
  * straight through to the native client for postgres.js `begin` internals;
@@ -154,6 +285,7 @@ export function withPerRequestStatementBound(sql: Sql): Sql {
  */
 export function installPerRequestStatementBound<TClient extends postgres.Sql>(
   client: TClient,
+  { groupReads = false }: { groupReads?: boolean } = {},
 ): TClient {
   const rawUnsafe = client.unsafe.bind(client) as (...args: Parameters<postgres.Sql["unsafe"]>) => {
     execute: () => Promise<unknown>;
@@ -162,6 +294,12 @@ export function installPerRequestStatementBound<TClient extends postgres.Sql>(
     ...call: [...unknown[], (tx: postgres.Sql) => Promise<unknown>]
   ) => Promise<unknown>;
   const reserve = client.reserve.bind(client) as () => Promise<BoundConnection>;
+  const groups = groupReads ? boundReadGroups(reserve) : undefined;
+  const run = <T>(text: string, statement: (connection: BoundConnection) => PromiseLike<T>) => {
+    if (groups && groupableRead(text)) return groups.read(text, statement);
+    groups?.fence();
+    return runBoundStatement(reserve, text, statement);
+  };
   const boundUnsafe = ((...args: Parameters<postgres.Sql["unsafe"]>) => {
     let plain: Promise<unknown> | undefined;
     let valued: Promise<unknown> | undefined;
@@ -170,13 +308,11 @@ export function installPerRequestStatementBound<TClient extends postgres.Sql>(
       execute: () => Promise<unknown>;
     } = {
       then: (onfulfilled, onrejected) =>
-        (plain ??= runBoundStatement(reserve, args[0], (connection) =>
-          connection.unsafe(...args),
-        )).then(onfulfilled, onrejected),
-      values: () =>
-        (valued ??= runBoundStatement(reserve, args[0], (connection) =>
-          connection.unsafe(...args).values(),
-        )),
+        (plain ??= run(args[0], (connection) => connection.unsafe(...args))).then(
+          onfulfilled,
+          onrejected,
+        ),
+      values: () => (valued ??= run(args[0], (connection) => connection.unsafe(...args).values())),
       execute: () => rawUnsafe(...args).execute(),
     };
     return pending;
@@ -184,6 +320,7 @@ export function installPerRequestStatementBound<TClient extends postgres.Sql>(
   const boundBegin = ((...args: unknown[]) => {
     const fn = args[args.length - 1] as (tx: postgres.Sql) => Promise<unknown>;
     const head = args.slice(0, -1);
+    groups?.fence();
     return rawBegin(...head, async (tx: postgres.Sql) => {
       await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
       return fn(tx);
