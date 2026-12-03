@@ -363,25 +363,28 @@ export async function handleScheduled(
         // A throwing alert sink must not fail a committed pass.
       }
     }
-    if (controller.cron === RECONCILE_CRON && steamSyncEnabled(env) && env.STEAM_WEB_API_KEY) {
+    const hourly = controller.cron === RECONCILE_CRON;
+    const steamKey = hourly && steamSyncEnabled(env) ? env.STEAM_WEB_API_KEY : "";
+    const gda = hourly && alertDeliveryDue(env, controller.scheduledTime) ? gdaClient(env) : null;
+    // One statement bound for both hourly passes.
+    const db =
+      steamKey || gda
+        ? drizzle(installPerRequestStatementBound(dispatchClient), {
+            schema: { ...schema, ...adminSchema },
+          })
+        : null;
+    if (db && steamKey) {
       runningSteam = true;
-      const db = drizzle(installPerRequestStatementBound(dispatchClient), {
-        schema: { ...schema, ...adminSchema },
-      });
       // A failed sync still lets the hour's alerts run, then fails the invocation.
-      steamFailed = await syncSteamDaily(steamStore(db), env.STEAM_WEB_API_KEY).then(
+      steamFailed = await syncSteamDaily(steamStore(db), steamKey).then(
         () => false,
         () => true,
       );
     }
-    const alertsDue =
-      controller.cron === RECONCILE_CRON && alertDeliveryDue(env, controller.scheduledTime);
-    const gda = alertsDue ? gdaClient(env) : null;
-    if (gda) {
-      // After the Steam sync, so it keeps its time. Never throws: a failed pass logs a
-      // count and the alerts wait for the next hour.
+    if (db && gda) {
+      // After the Steam sync; never throws, so failed alerts wait for the next hour.
       await deliverPriceAlerts({
-        store: alertDeliveryStore(drizzle(installPerRequestStatementBound(dispatchClient))),
+        store: alertDeliveryStore(db),
         gda,
         dm: discordDm(env.DISCORD_BOT_TOKEN, env.DISCORD_GUILD_ID),
         appUrl: env.APP_URL,

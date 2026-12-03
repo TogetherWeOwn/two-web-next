@@ -145,10 +145,10 @@ export async function deliverPriceAlerts({ store, gda, dm, appUrl, now, clock = 
         // No message fits only with an oversized APP_URL; stop like a send failure.
         const message = alertMessage(alerts, appUrl);
         outcome = message ? await send(message.content) : "retry";
+        tally[outcome]++; // counted now, so a failed commit still shows what Discord did
         return outcome === "retry" || outcome === "skip" ? null : (message?.shown ?? null);
       });
       if (!outcome) continue;
-      tally[outcome]++;
       tally.fired += fired ?? 0;
       // After a shared failure or a possibly delivered 5xx, leave the rest for the next run.
       if (outcome === "retry" || outcome === "unknown") break;
