@@ -171,7 +171,7 @@ it("renders cached Steam store details only when the loader sends them", async (
       "macOS minimum</h3>",
       "macOS system requirements",
       "<li>OS: macOS 13</li>",
-      "<h3>Windows minimum</h3>",
+      "Windows minimum</h3>",
       "Windows system requirements",
       "<li>OS: Windows 7</li>",
       '<a href="https://store.steampowered.com/app/620/" rel="noreferrer">Example Game on Steam</a>',

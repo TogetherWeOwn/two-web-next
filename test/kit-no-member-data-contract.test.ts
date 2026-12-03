@@ -1141,7 +1141,7 @@ describe("Kit catalog anonymous payloads", () => {
     [true, true, "GET"],
     [true, false, "HEAD"],
   ])(
-    "/games/:slug Steam store details need the flag (%s, read fails %s, %s)",
+    "GET /games/:slug Steam store details need the flag and GET (%s, read fails %s, %s)",
     async (flag, fails, method) => {
       const [game] = catalogPayloads;
       const details = { platforms: { windows: true }, metacritic: { score: 90, url: null } };
