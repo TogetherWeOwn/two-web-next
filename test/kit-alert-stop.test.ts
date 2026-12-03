@@ -1,0 +1,133 @@
+import { fileURLToPath } from "node:url";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { build } from "esbuild";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+  ALERT_STOP_PATH,
+  alertStopKey,
+  kitAlertStopFamily,
+  sealAlertStop,
+} from "../src/games/alert-stop";
+
+const secret = "local-alert-stop-fixture".repeat(2);
+const execute = vi.fn<(_query: SQL) => Promise<unknown[]>>(async () => []);
+const dbFor = vi.fn(async (): Promise<{ execute: typeof execute } | null> => ({ execute }));
+const endpoint = `https://next.example.test${ALERT_STOP_PATH}`;
+const member = "900000000000001398";
+const fixtures = globalThis as typeof globalThis & { alertStopFixtureDb?: typeof dbFor };
+type RequestEvent = { request: Request; url: URL; setHeaders: typeof setHeaders };
+const setHeaders = vi.fn<(headers: Record<string, string>) => void>();
+let page: {
+  load(event: RequestEvent): Promise<unknown>;
+  actions: { default(event: RequestEvent): Promise<unknown> };
+};
+let token: string;
+let foreign: string;
+
+beforeAll(async () => {
+  token = await sealAlertStop((await alertStopKey(secret))!, member);
+  foreign = await sealAlertStop((await alertStopKey(secret + "other deployment"))!, member);
+  const { outputFiles } = await build({
+    entryPoints: [
+      fileURLToPath(new URL("../web/src/routes/alerts/stop/+page.server.ts", import.meta.url)),
+    ],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    tsconfigRaw: { compilerOptions: {} },
+    write: false,
+    plugins: [
+      {
+        name: "alert-stop-fixtures",
+        setup(plugin) {
+          plugin.onResolve(
+            { filter: /^(?:cloudflare:workers|@sveltejs\/kit)$|src\/admin\/db$/ },
+            ({ path }) => ({
+              path,
+              namespace: "fixture",
+            }),
+          );
+          plugin.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
+            contents:
+              {
+                "cloudflare:workers": `export const env = { ALERT_STOP_SECRET: ${JSON.stringify(secret)} };`,
+                "@sveltejs/kit": "export const fail = (status, data) => ({ status, data });",
+              }[path] ?? "export const dbFor = globalThis.alertStopFixtureDb;",
+          }));
+        },
+      },
+    ],
+  });
+  fixtures.alertStopFixtureDb = dbFor;
+  try {
+    page = await import(
+      `data:text/javascript;base64,${Buffer.from(outputFiles[0]!.contents).toString("base64")}`
+    );
+  } finally {
+    delete fixtures.alertStopFixtureDb;
+  }
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+it("owns public GET and POST only when the stop secret is configured", () => {
+  expect(kitAlertStopFamily({}).flag).toBeUndefined();
+  expect(kitAlertStopFamily({ ALERT_STOP_SECRET: "short" }).flag).toBeUndefined();
+  expect(kitAlertStopFamily({ ALERT_STOP_SECRET: secret })).toEqual({
+    flag: "true",
+    routes: ["GET", "POST"].map((method) => ({
+      method,
+      path: ALERT_STOP_PATH,
+      enabled: true,
+      reads: "public",
+    })),
+  });
+});
+
+it("validates GET without reading or writing the DB, and returns only validity and token", async () => {
+  const load = (t: string) => page.load(event(new Request(`${endpoint}?t=${t}`)));
+  expect(await load(token)).toEqual({ valid: true, token });
+  expect(await load(foreign)).toEqual({ valid: false, token: null });
+  expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store, private" });
+  expect(dbFor).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
+});
+
+const event = (request: Request) => ({ request, url: new URL(request.url), setHeaders });
+const post = (body: URLSearchParams) =>
+  page.actions.default(event(new Request(endpoint, { method: "POST", body })));
+
+it("refuses invalid, foreign, missing, duplicate and oversized form tokens before the DB", async () => {
+  for (const body of [
+    "t=invalid",
+    `t=${foreign}`,
+    "",
+    `t=${token}&t=${token}`,
+    `t=${token}&x=${"a".repeat(128)}`,
+  ]) {
+    expect(await post(new URLSearchParams(body))).toEqual({ status: 400, data: { invalid: true } });
+  }
+  expect(dbFor).not.toHaveBeenCalled();
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it("stops only the member sealed in a valid posted token", async () => {
+  expect(await post(new URLSearchParams({ t: token }))).toEqual({ stopped: true });
+  expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store, private" });
+  expect(execute).toHaveBeenCalledOnce();
+  const update = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+  expect(update.sql).toContain("WHERE member_id = $1");
+  expect(update.params).toEqual([member]);
+});
+
+it("returns 503 when the DB is missing", async () => {
+  dbFor.mockResolvedValueOnce(null);
+  expect(await post(new URLSearchParams({ t: token }))).toEqual({
+    status: 503,
+    data: { unavailable: true },
+  });
+  expect(execute).not.toHaveBeenCalled();
+});
