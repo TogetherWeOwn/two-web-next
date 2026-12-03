@@ -55,16 +55,25 @@ any other host.
   HTTPS URL and the same containing-site origin. It cannot be combined with
   `uriPrefix` or include a query or fragment. The scanner still visits the
   endpoint and checks it for every other plugin.
+- An optional `evidence` string (1-256 characters) is allowed only with
+  `getUri`. It further limits that exemption to instances whose reported
+  evidence is exactly that string, so other findings on the same page still count.
 - Before subtracting any scoped instances, the explicit `count` must be a
   non-negative safe integer (number or canonical integer string) equal to the
   supplied instance-list length. Missing, malformed or inconsistent counts fail
   closed with a diagnostic that contains only structural indexes, not raw input.
   Without instances the alert stays; with complete evidence, only proven edge
   hits are subtracted and every unproved or Worker-served hit remains counted.
-  The committed exceptions cover plugin 10096 under `/cdn-cgi/` and plugins
-  10038 and 10063 for `GET https://next.togetherweown.com/cdn-cgi/rum`. The
-  latter response is a Cloudflare-managed HTML 404 without CSP or
-  Permissions-Policy. The timezone planner exception covers Low plugin 10096
+  The committed exceptions cover plugin 10096 under `/cdn-cgi/`, plugin 10035
+  under `/cdn-cgi/challenge-platform/`, Medium plugin 10099 (SQL source
+  disclosure) for one exact staging game-page GET URI and its exact observed
+  evidence (third-party description prose "select from a roster of operators
+  drawn from counter"), and plugins 10038 and 10063 for
+  `GET https://next.togetherweown.com/cdn-cgi/rum`. Cloudflare serves the
+  challenge-platform script and its redirects at the edge without
+  Strict-Transport-Security, while every Worker response carries it; other
+  `/cdn-cgi/` and Worker-served 10035 hits still count. The `/cdn-cgi/rum`
+  response is a Cloudflare-managed HTML 404 without CSP or Permissions-Policy. The timezone planner exception covers Low plugin 10096
   response-body evidence on the exact staging planner GET when the timestamp
   matches a time generated for the URL's date and regions or its fixed example.
   The default date calculation accounts for the scan time and cache lifetime.

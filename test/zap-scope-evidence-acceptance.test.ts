@@ -276,6 +276,12 @@ describe("ZAP scoped exemption requires complete target-path evidence", () => {
     expect(budget.maxLow).toBe(0);
     expect(budget.ignore).toMatchObject([
       { pluginId: "10096", uriPrefix: "/cdn-cgi/" },
+      { pluginId: "10035", uriPrefix: "/cdn-cgi/challenge-platform/" },
+      {
+        pluginId: "10099",
+        getUri: "https://next.togetherweown.com/games/rainbow-six-siege",
+        evidence: "select from a roster of operators drawn from counter",
+      },
       { pluginId: "10096", publicPlannerTimestamps: true },
       { pluginId: "10038", getUri: "https://next.togetherweown.com/cdn-cgi/rum" },
       { pluginId: "10063", getUri: "https://next.togetherweown.com/cdn-cgi/rum" },

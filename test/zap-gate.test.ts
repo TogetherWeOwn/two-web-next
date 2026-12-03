@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Standalone tooling has no declaration file.
 import { markdown, summarize } from "../ci/zap-gate.mjs";
@@ -376,5 +377,90 @@ describe("ci/zap-gate.mjs", () => {
     expect(result.exit).toBe(1);
     expect(result.out).not.toContain("private-canary");
     expect(Buffer.byteLength(result.out)).toBeLessThan(8192);
+  });
+});
+
+describe("checked-in budget: edge HSTS on the Cloudflare challenge platform", () => {
+  const budget = JSON.parse(
+    readFileSync(new URL("../ci/zap-budget.json", import.meta.url), "utf8"),
+  );
+  const hsts = (uri: string) =>
+    report([
+      {
+        ...alert(10035, "1", "Strict-Transport-Security Header Not Set"),
+        count: "1",
+        instances: [{ uri, method: "GET" }],
+      },
+    ]);
+
+  it("ignores 10035 only on /cdn-cgi/challenge-platform/ instances", () => {
+    expect(
+      summarize(
+        hsts("https://next.togetherweown.com/cdn-cgi/challenge-platform/scripts/jsd/main.js"),
+        budget,
+      ).failures,
+    ).toEqual([]);
+  });
+
+  it("still counts 10035 on Worker-served and other /cdn-cgi/ URIs", () => {
+    expect(summarize(hsts("https://next.togetherweown.com/events"), budget).failures).not.toEqual(
+      [],
+    );
+    expect(
+      summarize(hsts("https://next.togetherweown.com/cdn-cgi/rum"), budget).failures,
+    ).not.toEqual([]);
+  });
+});
+
+describe("checked-in budget: SQL-like prose on one game page", () => {
+  const budget = JSON.parse(
+    readFileSync(new URL("../ci/zap-budget.json", import.meta.url), "utf8"),
+  );
+  const page = "https://next.togetherweown.com/games/rainbow-six-siege";
+  const known = "select from a roster of operators drawn from counter";
+  const sql = (instances: { uri: string; evidence: string }[]) =>
+    report([
+      {
+        ...alert(10099, "2", "Source Code Disclosure - SQL"),
+        count: String(instances.length),
+        instances: instances.map((i) => ({ ...i, method: "GET" })),
+      },
+    ]);
+
+  it("ignores only the known evidence on the exact page", () => {
+    expect(summarize(sql([{ uri: page, evidence: known }]), budget).failures).toEqual([]);
+  });
+
+  it("still counts different or mixed evidence on the same page", () => {
+    expect(
+      summarize(sql([{ uri: page, evidence: "SELECT id FROM users" }]), budget).failures,
+    ).not.toEqual([]);
+    expect(
+      summarize(
+        sql([
+          { uri: page, evidence: known },
+          { uri: page, evidence: "SELECT id FROM users" },
+        ]),
+        budget,
+      ).failures,
+    ).not.toEqual([]);
+  });
+
+  it("still counts the known evidence on any other page", () => {
+    expect(
+      summarize(
+        sql([{ uri: "https://next.togetherweown.com/games/portal-2", evidence: known }]),
+        budget,
+      ).failures,
+    ).not.toEqual([]);
+  });
+
+  it("rejects evidence without an exact getUri", () => {
+    const bad = {
+      maxMedium: 0,
+      maxLow: 0,
+      ignore: [{ pluginId: "10099", uriPrefix: "/games/", evidence: known, why: "t" }],
+    };
+    expect(summarize(sql([{ uri: page, evidence: known }]), bad).failures).not.toEqual([]);
   });
 });
