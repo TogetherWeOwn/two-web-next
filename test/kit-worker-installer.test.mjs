@@ -145,6 +145,7 @@ describe("installWorkerFacade", () => {
         missingDatabase,
       );
       const expectedCatalogJobs = [
+        "community-ranks",
         "deals",
         "game-stats",
         "global-ranks",

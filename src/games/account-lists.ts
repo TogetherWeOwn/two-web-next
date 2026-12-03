@@ -112,7 +112,9 @@ export function accountGameLists(db: Db) {
               OR (SELECT count(*) FROM ${lists} WHERE member_id = ${memberId}) < ${MAX_ACCOUNT_GAME_LIST_ROWS}
             )
           ON CONFLICT (member_id, igdb_id)
-            DO UPDATE SET list = excluded.list, added_at = now()
+            -- Saving the same list again keeps its date, so re-saves never count as new adds.
+            DO UPDATE SET list = excluded.list, added_at = CASE
+              WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END
           RETURNING 1`);
           if (rows.length !== 1) return false;
         }
