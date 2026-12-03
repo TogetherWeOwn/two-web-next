@@ -34,13 +34,13 @@ export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
 export type DmOutcome = "sent" | "refused" | "unknown" | "skip" | "retry";
 export type DmSend = (content: string) => Promise<DmOutcome>;
 const DISCORD_TIMEOUT_MS = 5_000;
-/** The send runs while the member's alert rows are locked, under account-list writers' 5 s bound. */
+/** Each request inside `deliver`'s transaction (membership, then message) is bounded tighter. */
 const SEND_TIMEOUT_MS = 3_000;
 
 /**
- * Prepare a DM before any row is locked: confirm the member is in the guild
- * now (Discord's answer, not the stored flag) and open the DM channel. Returns
- * the one short request left to make under the lock, or why not to make it.
+ * Open the DM channel before `deliver` starts. The returned send confirms the
+ * member is in the guild now (Discord's answer, not the stored flag), then
+ * posts the message, so no database work sits between the check and the DM.
  */
 export function discordDm(botToken: string, guildId: string, transport: typeof fetch = fetch) {
   const headers = {
@@ -61,8 +61,9 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
     res.json().catch(() => null) as Promise<Record<string, unknown> | null>;
   // Only codes about this one recipient are theirs; any other failure is shared.
   const failed = async (res: Response): Promise<DmOutcome> => {
-    const code = res.status === 403 || res.status === 400 ? (await json(res))?.code : null;
-    return code === 50007 ? "refused" : code === 50278 ? "skip" : "retry";
+    const code = [400, 403, 404].includes(res.status) ? (await json(res))?.code : null;
+    if (code === 50007) return "refused";
+    return code === 50278 || code === 10013 ? "skip" : "retry"; // no mutual guild, Unknown User
   };
   return async (memberId: string): Promise<"skip" | "retry" | DmSend> => {
     if (!snowflake.test(memberId)) return "skip";
@@ -72,13 +73,17 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
     if (outcome) return outcome === "skip" ? "skip" : "retry";
     const id = (await json(channel))?.id;
     if (typeof id !== "string" || !snowflake.test(id)) return "retry";
-    // Membership last, just before the send: someone who left is skipped.
-    const member = await call(`/guilds/${guildId}/members/${memberId}`).catch(() => null);
-    if (!member) return "retry";
-    if (member.status !== 200)
-      // Only Unknown Member (10007) proves the member left; any other answer is shared.
-      return member.status === 404 && (await json(member))?.code === 10007 ? "skip" : "retry";
     return async (content) => {
+      // Membership is checked inside the send, right before the message: someone who left is skipped.
+      const member = await call(
+        `/guilds/${guildId}/members/${memberId}`,
+        undefined,
+        SEND_TIMEOUT_MS,
+      ).catch(() => null);
+      if (!member) return "retry";
+      if (member.status !== 200)
+        // Only Unknown Member (10007) proves the member left; any other answer is shared.
+        return member.status === 404 && (await json(member))?.code === 10007 ? "skip" : "retry";
       const message = { content, allowed_mentions: { parse: [] } };
       const sent = await call(`/channels/${id}/messages`, message, SEND_TIMEOUT_MS).catch(
         () => null,

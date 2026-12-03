@@ -68,7 +68,7 @@ describe("price alert delivery", () => {
     expect(alertDeliveryDue({ ...env, DISCORD_GUILD_ID: "" }, NOW)).toBe(false);
   });
 
-  it("checks guild membership and opens the channel first, then sends without mentions", async () => {
+  it("opens the channel, then checks guild membership right before sending without mentions", async () => {
     const calls: [string, RequestInit][] = [];
     // The member lookup answers `pre`, the message `status`, both with `code`.
     const discord = (status: number, code?: number, pre = 200) =>
@@ -97,13 +97,14 @@ describe("price alert delivery", () => {
     expect(headers.get("authorization")).toBe("Bot tok");
     expect(headers.get("user-agent")).toMatch(/^DiscordBot \(/);
     expect(calls.map(([, init]) => init.redirect)).toEqual(["manual", "manual", "manual"]);
-    // Prepared without a send: nothing is posted until the caller holds the rows.
+    // Prepared without a send: only the channel is opened.
     calls.length = 0;
     expect(typeof (await discordDm("tok", "7", discord(200))("42"))).toBe("function");
-    expect(calls.some(([url]) => url.endsWith("/messages"))).toBe(false);
+    expect(calls.map(([url]) => url)).toEqual(["https://discord.com/api/v10/users/@me/channels"]);
     expect(await dm(discord(403, 50007))).toBe("refused");
     // No mutual guild keeps the alert and lets the run go on; any other failure stops it.
     expect(await dm(discord(400, 50278))).toBe("skip");
+    expect(await dm(discord(404, 10013))).toBe("skip"); // Unknown User
     for (const status of [307, 400, 401, 403, 429]) expect(await dm(discord(status))).toBe("retry");
     // A 5xx on the message may have been delivered: the alert is used and the run stops.
     expect(await dm(discord(502))).toBe("unknown");
