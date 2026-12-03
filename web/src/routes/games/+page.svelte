@@ -34,6 +34,9 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
             {/if}
             {#if game.genres.length}<p class="meta">{game.genres.slice(0, 3).join(", ")}</p>{/if}
             {#if game.platforms.length}<p class="meta">{game.platforms.slice(0, 3).join(", ")}</p>{/if}
+            {#if "rank" in game && game.rank}
+              <p class="badges"><Tag variant="ok">{data.rank?.label} · {game.rank}</Tag></p>
+            {/if}
             {#if game.community?.owned || game.community?.played_this_month}
               <p class="badges">
                 {#if game.community.owned}<Tag variant="echo">{count.format(game.community.owned)}+ members own</Tag>{/if}
@@ -56,6 +59,9 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
     </nav>
   {/if}
   <p>Game data from <a href="https://www.igdb.com/">IGDB.com</a>. Community counts are rounded down to the nearest 5 and appear only from 10 member accounts.</p>
+  {#if data.rank}
+    <p>{data.rank.label}: {data.rank.detail}. Source: {#if data.rank.url}<a href={data.rank.url} rel="noreferrer">{data.rank.source}</a>{:else}{data.rank.source}{/if}. Global ranks use worldwide public sources only. Community ranks count member accounts and show as Top 100, 250, 500 or 1,000.</p>
+  {/if}
 </Shell>
 
 <style>

@@ -9,6 +9,7 @@ import {
   loadGamePriceInputs,
   priceBlockOffers,
 } from "../../../../../src/games/price-block";
+import { readGameRankDisplay } from "../../../../../src/games/rank-display";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
@@ -23,7 +24,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     error(404, "Game not found");
   const db = await catalogDb(env);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
-  const game = await loadCatalogGame(
+  const loaded = await loadCatalogGame(
     db,
     slug,
     (work) => {
@@ -40,7 +41,8 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     dealsEnabled,
     request.method === "GET",
   );
-  if (!game) error(404, "Game not found");
+  if (!loaded) error(404, "Game not found");
+  const { igdbId, ...game } = loaded;
   const { deals, genres, details, name, platforms } = game;
   const about = [
     genres.length && `IGDB lists ${name} under ${list.format(genres)}.`,
@@ -57,11 +59,17 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
   // Publish snapshots only where members can manage their opt-out.
-  const community = steamLinkingOrigin(env) === url.origin ? game.community : null;
-  if (community) setHeaders({ "cache-control": "no-store" });
+  const membersVisible = steamLinkingOrigin(env) === url.origin;
+  const community = membersVisible ? game.community : null;
+  const ranks =
+    env.GAME_RANKS_ENABLED === "true"
+      ? await readGameRankDisplay(db, igdbId, membersVisible)
+      : null;
+  if (community || ranks?.community.length) setHeaders({ "cache-control": "no-store" });
   return {
     ...game,
     community,
+    ranks,
     slug,
     dealsEnabled,
     about,
@@ -76,7 +84,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     prices,
-    search: gameSearchMeta(game, mergeGameOffers(deals, priceOffers)),
-    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled, priceOffers),
+    search: gameSearchMeta(loaded, mergeGameOffers(deals, priceOffers)),
+    jsonLd: gameJsonLd(canonical, loaded, deals, dealsEnabled, priceOffers),
   };
 };

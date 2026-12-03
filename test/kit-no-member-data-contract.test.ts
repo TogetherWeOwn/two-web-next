@@ -1013,6 +1013,45 @@ describe("Kit catalog anonymous payloads", () => {
     assertNoMemberBytes(serializePayload(data), "/games/example-game");
   });
 
+  it.each([true, false])(
+    "GET /games/:slug ranks need the flag and Steam settings (%s)",
+    async (steam) => {
+      const [game] = catalogPayloads;
+      const at = "2026-12-01T00:00:00.000Z";
+      const rank = (metric: string, value: string) => ({ metric, rank: value, observed_at: at });
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce([{ ...game.row, offers: [] }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([rank("rank_steam_most_played", "3")])
+        .mockResolvedValueOnce([
+          rank("rank_community_most_wanted", "42"),
+          rank("rank_community_owned", "1001"),
+        ]);
+      useEnv(
+        baseEnv({
+          ...{ IGDB_GAMES_ENABLED: "true", GAME_RANKS_ENABLED: "true" },
+          ...{ STEAM_LINKING_ENABLED: String(steam), ADMIN_DB: { execute } },
+        }),
+      );
+      const data = (await loads.gameLoad({
+        ...guestArgs("https://next.example.test/games/example-game"),
+        params: { slug: "example-game" },
+        setHeaders: vi.fn(),
+      })) as { ranks: { global: object[]; community: object[] } };
+      expect(data.ranks.global).toEqual([
+        expect.objectContaining({ key: "rank_steam_most_played", rank: 3, source: "Steam Charts" }),
+      ]);
+      expect(data.ranks.community).toEqual(
+        steam ? [expect.objectContaining({ key: "rank_community_most_wanted", tier: 100 })] : [],
+      );
+      expect(data).not.toHaveProperty("igdbId");
+      expect(serializePayload(data.ranks)).not.toMatch(/\b42\b|1001/);
+      expect(execute).toHaveBeenCalledTimes(steam ? 4 : 3);
+      assertNoMemberBytes(serializePayload(data), "/games/example-game");
+    },
+  );
+
   it("GET /deals redirects a verified sponsored offer with noindex", async () => {
     const offer = catalogPayloads[1];
     const url = `https://next.example.test/deals?out=${offer.row.id}&source=hub`;
@@ -1169,6 +1208,8 @@ describe("Kit games browse anonymous payloads", () => {
       "page=0",
       "page=1000",
       "sort=price",
+      "sort=most-played",
+      "sort=most-wanted",
       "sort=name&sort=name",
       "page=1&page=2",
     ]) {
@@ -1231,6 +1272,52 @@ describe("Kit games browse anonymous payloads", () => {
         status: 404,
       });
     }
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("adds rank sorts behind the ranks flag and keeps Community ranks to tiers", async () => {
+    const ranked = [
+      { ...row, rank: "7" },
+      { ...row, rank: "1500" },
+      { ...row, rank: null },
+    ];
+    const execute = vi.fn().mockResolvedValue(ranked);
+    useEnv(
+      baseEnv({
+        ...{ IGDB_GAMES_ENABLED: "true", GAMES_INDEX_ENABLED: "true" },
+        ...{ GAME_RANKS_ENABLED: "true", STEAM_LINKING_ENABLED: "true", ADMIN_DB: { execute } },
+      }),
+    );
+    const wanted = (await loads.gamesLoad(guestArgs(`${origin}/games?sort=most-wanted`))) as {
+      games: { rank?: string | null }[];
+      rank: unknown;
+    };
+    expect(wanted.games.map((game) => game.rank)).toEqual(["Community Top 100", null, null]);
+    expect(wanted.rank).toMatchObject({
+      label: "Most wanted",
+      source: "Together We Own wishlists",
+    });
+    assertNoMemberBytes(serializePayload(wanted), "/games");
+    const played = (await loads.gamesLoad(guestArgs(`${origin}/games?sort=most-played`))) as {
+      games: { rank?: string | null }[];
+    };
+    expect(played.games.map((game) => game.rank)).toEqual(["Global #7", "Global #1500", null]);
+    const mirror = "https://mirror.example.test";
+    const listed = (await loads.gamesLoad(guestArgs(`${mirror}/games`))) as {
+      sorts: { value: string }[];
+      games: object[];
+    };
+    expect(listed.sorts.map(({ value }) => value)).toEqual([
+      "popular",
+      "release",
+      "name",
+      "most-played",
+    ]);
+    expect(listed.games[0]).not.toHaveProperty("rank");
+    execute.mockClear();
+    await expect(
+      loads.gamesLoad(guestArgs(`${mirror}/games?sort=most-wanted`)),
+    ).rejects.toMatchObject({ status: 404 });
     expect(execute).not.toHaveBeenCalled();
   });
 

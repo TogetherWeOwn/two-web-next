@@ -146,7 +146,7 @@ const playtimes = $derived([
         </section>
       {/if}
 
-      <WorldwideGameStats steam={data.steamPopularity} igdb={details} />
+      <WorldwideGameStats steam={data.steamPopularity} igdb={details} ranks={data.ranks?.global} />
 
       {#if details?.screenshots.length || details?.artworks.length || details?.videos.length}
         <section aria-labelledby="game-media">
@@ -220,6 +220,14 @@ const playtimes = $derived([
               {#if count != null}
                 {@render fact(label, [`${numberFormat.format(count)}+ members on Steam`])}
               {/if}
+            {/each}
+          </dl>
+        {/if}
+        {#if data.ranks?.community.length}
+          <h3>Community ranks</h3>
+          <dl class="facts">
+            {#each data.ranks.community as rank (rank.key)}
+              {@render fact(rank.label, [`Top ${numberFormat.format(rank.tier)} · ${rank.source}`])}
             {/each}
           </dl>
         {/if}

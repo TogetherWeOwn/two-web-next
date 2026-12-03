@@ -206,6 +206,19 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       });
       expect(await ranks(9100001)).toContainEqual(["rank_steam_top_sellers", 1]);
 
+      // The Most played sort orders by the Global rank and keeps unranked games last.
+      await client`update games set fetched_at = now() where igdb_id between 9100001 and 9100004`;
+      const played = await listGamesIndex(isolated.db, {
+        sort: "most-played",
+        page: 1,
+        community: false,
+      });
+      expect(played.games.map(({ slug, rank }) => [slug, rank])).toEqual([
+        ["rank-a", "Global #1"],
+        ["rank-b", "Global #2"],
+        ["rank-c", null],
+      ]);
+
       // A remapped Steam app hides ranks that were computed for the previous app.
       await client`update games set steam_app_id = null where igdb_id = 9100002`;
       expect(await ranks(9100002)).toEqual([["rank_igdb_popularity", 1]]);
@@ -290,6 +303,13 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         label: "Most wanted",
         source: "Together We Own wishlists",
       });
+      // The Most wanted sort reads Community ranks only where members manage their opt-out.
+      const wanted = async (community: boolean) =>
+        (await listGamesIndex(isolated.db, { sort: "most-wanted", page: 1, community })).games.map(
+          ({ slug, rank }) => [slug, rank],
+        );
+      expect(await wanted(true)).toEqual([["crank-c", "Community Top 100"]]);
+      expect(await wanted(false)).toEqual([["crank-c", null]]);
 
       // A run within the hour is a no-op.
       const before =
@@ -578,6 +598,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await load("cached-blocked")).toBeNull();
     expect(queued).toHaveLength(0);
     expect(await load("cached-allowed")).toEqual({
+      igdbId: 9000007,
       name: "Passage",
       summary: null,
       coverUrl: null,

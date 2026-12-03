@@ -1,8 +1,13 @@
 <script lang="ts">
+import type { GlobalRank } from "../../../src/games/global-ranks";
 import { type GameDetails, IGDB_POPULARITY_LABELS } from "../../../src/games/igdb-details";
 import type { SteamPopularity } from "../../../src/games/worldwide-popularity";
 
-let { steam, igdb }: { steam: SteamPopularity | null; igdb: GameDetails | null } = $props();
+let {
+  steam,
+  igdb,
+  ranks = [],
+}: { steam: SteamPopularity | null; igdb: GameDetails | null; ranks?: GlobalRank[] } = $props();
 const numbers = new Intl.NumberFormat("en");
 const scores = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const indices = new Intl.NumberFormat("en", { maximumSignificantDigits: 4 });
@@ -21,9 +26,21 @@ const peaks = $derived([
 ]);
 </script>
 
-{#if played || reviews || igdb?.popularity?.length || igdb?.critics || igdb?.players}
+{#if ranks.length || played || reviews || igdb?.popularity?.length || igdb?.critics || igdb?.players}
   <section aria-labelledby="game-worldwide">
     <h2 id="game-worldwide">Global</h2>
+
+    {#if ranks.length}
+      <h3>Ranks</h3>
+      <dl class="global-facts">
+        {#each ranks as rank (rank.key)}
+          <div>
+            <dt>{rank.label}</dt>
+            <dd>#{numbers.format(rank.rank)} · <a href={rank.url} rel="noreferrer">{rank.source}</a></dd>
+          </div>
+        {/each}
+      </dl>
+    {/if}
 
     {#if played || reviews}
       <h3>Steam</h3>
