@@ -168,17 +168,18 @@ it("renders cached Steam store details only when the loader sends them", async (
       "Languages · 2",
       "English, French &amp; more",
       "Supported languages</dt>",
-      "Full audio</dt>",
+      "macOS minimum</h3>",
       "macOS system requirements",
       "<li>OS: macOS 13</li>",
-      "<h3>Minimum</h3>",
+      "<h3>Windows minimum</h3>",
       "Windows system requirements",
       "<li>OS: Windows 7</li>",
       '<a href="https://store.steampowered.com/app/620/" rel="noreferrer">Example Game on Steam</a>',
       "</a>.<!--[0--> Metacritic score as listed on Steam.",
     ])
       expect(html).toContain(part);
-    expect(html).not.toMatch(/Recommended<\/h3>|Linux and SteamOS/);
+    expect(html).toMatch(/Full audio<\/dt><dd[^>]*>English<\/dd>/);
+    expect(html).not.toMatch(/recommended<\/h3>|Linux and SteamOS/);
     const many = page({ ...steam, dlc: Array.from({ length: 200 }, (_, i) => i + 1) });
     expect(many).toContain("200+ items");
   } finally {

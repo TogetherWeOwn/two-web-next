@@ -13,9 +13,10 @@ export type Sql = postgres.Sql;
 
 // Request paths pass their Drizzle client: db.execute keeps the per-request
 // statement timeout and read fence that dbFor installs on every query here.
-export const viaDb = (db: Pick<Db, "execute">) =>
+// `after` holds each query until other request work on the same client settles.
+export const viaDb = (db: Pick<Db, "execute">, after: Promise<unknown> = Promise.resolve()) =>
   ((strings: TemplateStringsArray, ...values: unknown[]) =>
-    db.execute(drizzleSql(strings, ...values))) as unknown as Sql;
+    after.then(() => db.execute(drizzleSql(strings, ...values)))) as unknown as Sql;
 export type Fetcher = typeof fetch;
 export type Defer = (task: Promise<unknown>) => void;
 export type ExtrasEnv = {
@@ -253,12 +254,13 @@ export async function steamStoreExtras(
   appId: number,
   defer: Defer,
   fetcher: Fetcher = fetch,
+  refreshSql: Sql = sql,
 ): Promise<SteamStoreExtras | null> {
   if (!gameExtrasEnabled(env) || !Number.isSafeInteger(appId) || appId < 1 || appId > 4_294_967_295)
     return null;
   const [row] = await sql<{ details: SteamStoreExtras | null; due: boolean }[]>`
     select details, refresh_after <= now() as due
     from game_steam_store_details where app_id = ${appId}`;
-  if (!row || row.due) defer(background(refreshSteamStoreExtras(sql, appId, fetcher)));
+  if (!row || row.due) defer(background(refreshSteamStoreExtras(refreshSql, appId, fetcher)));
   return row?.details ?? null;
 }

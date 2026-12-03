@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   fetchSteamStoreExtras,
   refreshSteamStoreExtras,
@@ -53,6 +53,35 @@ describe("Steam store extras", () => {
       expect(await steamStoreExtras(boom, { GAME_EXTRAS_ENABLED: flag }, 10, boom)).toBeNull();
     for (const appId of [0, 1.5, 2 ** 32])
       expect(await steamStoreExtras(boom, { GAME_EXTRAS_ENABLED: "true" }, appId, boom)).toBeNull();
+  });
+
+  it("holds request-client queries until the gate settles", async () => {
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const execute = vi.fn(async () => [{ ok: 1 }]);
+    const pending = viaDb({ execute } as never, gate)`select 1`;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(execute).not.toHaveBeenCalled();
+    open();
+    expect(await pending).toEqual([{ ok: 1 }]);
+  });
+
+  it("refreshes a missing row through the refresh client only", async () => {
+    const read = vi.fn(async () => []);
+    const refresh = vi.fn(async () => []);
+    const deferred: Promise<unknown>[] = [];
+    const extras = await steamStoreExtras(
+      read as never,
+      { GAME_EXTRAS_ENABLED: "true" },
+      10,
+      (task) => deferred.push(task),
+      fakeFetch([]).fetcher,
+      refresh as never,
+    );
+    await Promise.all(deferred);
+    expect([extras, read.mock.calls.length, refresh.mock.calls.length]).toEqual([null, 1, 1]);
   });
 
   it("maps appdetails and the Deck report without prices", async () => {

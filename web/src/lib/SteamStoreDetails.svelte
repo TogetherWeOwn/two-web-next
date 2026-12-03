@@ -82,8 +82,8 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
     {#each requirements as req (req.system)}
       <details>
         <summary>{req.system} system requirements</summary>
-        {@render lines("Minimum", req.minimum)}
-        {@render lines("Recommended", req.recommended)}
+        {@render lines(`${req.system} minimum`, req.minimum)}
+        {@render lines(`${req.system} recommended`, req.recommended)}
       </details>
     {/each}
 
@@ -113,6 +113,15 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
   summary {
     cursor: pointer;
     font-weight: 600;
+  }
+
+  /* Requirement headings sit under their summary, so they read as labels, not page headings. */
+  details h3 {
+    margin-block: 0.75rem 0.25rem;
+    font: inherit;
+    font-weight: 600;
+    letter-spacing: normal;
+    text-transform: none;
   }
 
   .lines {

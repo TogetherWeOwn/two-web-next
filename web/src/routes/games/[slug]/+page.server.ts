@@ -51,14 +51,20 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const { igdbId, steamAppId, ...local } = found;
   // Only GET pages spend GDA quota or Steam refreshes; HEAD and the rest serve the catalog.
   const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const [game, prices, steamStore] = await Promise.all([
+  // Publish snapshots only where members can manage their opt-out.
+  const membersVisible = steamLinkingOrigin(env) === url.origin;
+  const ranksRead =
+    env.GAME_RANKS_ENABLED === "true" ? readGameRankDisplay(db, igdbId, membersVisible) : null;
+  // A Steam refresh shares the request client, so it starts only after the rank read settles.
+  const refreshDb = viaDb(db, Promise.allSettled([ranksRead]));
+  const [game, prices, steamStore, ranks] = await Promise.all([
     gda ? gdaGamePage(gda, local, igdbId, slug) : local,
     env.GAME_PRICES_ENABLED === "true"
       ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
       : null,
     steamAppId && request.method === "GET"
       ? // Bounded like every other request query; a failed cache read only hides the section.
-        steamStoreExtras(viaDb(db), env, steamAppId, waitUntil).then(
+        steamStoreExtras(viaDb(db), env, steamAppId, waitUntil, fetch, refreshDb).then(
           (extras) => extras && { appId: steamAppId, ...extras },
           (failure) => {
             logFailure("steam_read", failure);
@@ -66,6 +72,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
           },
         )
       : null,
+    ranksRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
   const about = [
@@ -78,13 +85,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const priceOffers = priceBlockOffers(prices);
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
-  // Publish snapshots only where members can manage their opt-out.
-  const membersVisible = steamLinkingOrigin(env) === url.origin;
   const community = membersVisible ? game.community : null;
-  const ranks =
-    env.GAME_RANKS_ENABLED === "true"
-      ? await readGameRankDisplay(db, igdbId, membersVisible)
-      : null;
   if (community || ranks?.community.length) setHeaders({ "cache-control": "no-store" });
   return {
     ...game,
