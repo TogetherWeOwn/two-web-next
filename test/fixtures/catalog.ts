@@ -62,6 +62,7 @@ export const affiliateRefusals = [
   ],
 ] as const;
 
+const catalogDetails = { ...cachedGame.details, developers: [] };
 export const catalogPayloads = [
   {
     load: "gameLoad",
@@ -76,7 +77,7 @@ export const catalogPayloads = [
       genres: ["Adventure"],
       release_date: "2025-02-01",
       stale: false,
-      details: cachedGame.details,
+      details: catalogDetails,
       related: [{ slug: "other-game", name: "Other Game" }],
     },
     expected: {
@@ -90,12 +91,12 @@ export const catalogPayloads = [
       platforms: ["PC (Microsoft Windows)"],
       genres: ["Adventure"],
       releaseDate: "2025-02-01",
-      details: cachedGame.details,
+      details: catalogDetails,
       igdbUrl: "https://www.igdb.com/games/example-game--1",
       community: null,
       steamPopularity: null,
       about:
-        "IGDB lists Example Game under Adventure. Example Game was developed by Example Studio. Listed platforms include PC (Microsoft Windows).",
+        "IGDB lists Example Game under Adventure. Listed platforms include PC (Microsoft Windows).",
       related: [{ slug: "other-game", name: "Other Game" }],
       prices: null,
     },

@@ -78,9 +78,8 @@ it.each([
       cache.match.mockImplementation(async () => new Response(bytes, { headers: image.headers }));
     });
 
-    const first = await serve(
-      new Request(url, { headers: { Cookie: "viewer=1", Range: "bytes=0-9" } }),
-    );
+    const requestHeaders = { Cookie: "viewer=1", Range: "bytes=0-9" };
+    const first = await serve(new Request(url, { headers: requestHeaders }));
     expect(first.status).toBe(200);
     expect(first.headers.get("Cache-Control")).toBe("public, max-age=2592000, immutable");
     expect(first.headers.get("Content-Type")).toBe(type);
@@ -167,15 +166,14 @@ const [game, deals] = catalogPayloads;
 const credit = /<a href="https:\/\/www\.igdb\.com"[^>]*>Game data by IGDB\.com<\/a>/g;
 const gameLink =
   /<a href="https:\/\/www\.igdb\.com\/games\/example-game--1"[^>]*>View on IGDB\.com<\/a>/;
-const directory = { games: [game.expected], page: 1, hasNext: false };
 
 it.each([
   ["games", { page: 1, sorts: [], games: [game.expected] }, game.expected.coverUrl],
   ["games/[slug]", game.expected, game.expected.coverUrl],
-  ["games/[slug]", { ...game.expected, igdbUrl: null }, game.expected.coverUrl],
+  ["games/[slug]", { ...game.expected, igdbUrl: undefined }, game.expected.coverUrl],
   ["deals", deals.expected, deals.expected.deals[0].coverUrl],
   ["deals", { ...deals.expected, deals: [] }, null],
-  ["deals", { directory }, null],
+  ["deals", { directory: { games: [game.expected], page: 1, hasNext: false } }, null],
 ] as const)("renders server-side IGDB links and images on %s", async (path, data, cover) => {
   const { renderPage, cleanup } = await createKitSsrRenderer(`web/src/routes/${path}/+page.svelte`);
   try {

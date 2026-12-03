@@ -67,7 +67,7 @@ export async function loadCatalogGame(
   const { data: providerSlug } = igdbSlug.safeParse(game.details?.igdbSlug);
   return {
     name: game.name,
-    igdbUrl: providerSlug ? `https://www.igdb.com/games/${providerSlug}` : null,
+    ...(providerSlug ? { igdbUrl: `https://www.igdb.com/games/${providerSlug}` } : {}),
     summary: game.summary,
     coverUrl: cachedIgdbCover(game.cover_url),
     platforms: game.platforms,

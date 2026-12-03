@@ -54,8 +54,7 @@ export async function serveIgdbImage(
     "X-Content-Type-Options": "nosniff",
   };
 
-  // Only the canonical URL identifies a public image. Incoming cookies,
-  // authorization, conditional and range headers stay out of both requests.
+  // Build the cache key and origin request without forwarding viewer headers.
   const key = new Request(`${url.origin}${url.pathname}`);
   const cached = await cache.match(key).catch(cacheFailure);
   if (cached?.status === 200 && cached.headers.get("Content-Type") === image.type) {

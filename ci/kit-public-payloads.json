@@ -447,6 +447,11 @@
   ],
   "outOfScope": [
     {
+      "route": "GET /igdb-images/:size/:filename",
+      "binding": "web/src/routes/igdb-images/[size]/[filename]/+server.ts",
+      "reason": "The endpoint serves public image bytes only. The image route tests cover credential independence and the wire response."
+    },
+    {
       "route": "GET /llms.txt",
       "binding": "web/src/routes/llms.txt/+server.ts",
       "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
