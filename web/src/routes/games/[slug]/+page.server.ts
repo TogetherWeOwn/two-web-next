@@ -69,7 +69,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   return {
     ...game,
     community,
-    ranks,
+    ...(ranks && { ranks }),
     slug,
     dealsEnabled,
     about,

@@ -1034,10 +1034,11 @@ describe("Kit catalog anonymous payloads", () => {
           ...{ STEAM_LINKING_ENABLED: String(steam), ADMIN_DB: { execute } },
         }),
       );
+      const setHeaders = vi.fn();
       const data = (await loads.gameLoad({
         ...guestArgs("https://next.example.test/games/example-game"),
         params: { slug: "example-game" },
-        setHeaders: vi.fn(),
+        setHeaders,
       })) as { ranks: { global: object[]; community: object[] } };
       expect(data.ranks.global).toEqual([
         expect.objectContaining({ key: "rank_steam_most_played", rank: 3, source: "Steam Charts" }),
@@ -1048,6 +1049,8 @@ describe("Kit catalog anonymous payloads", () => {
       expect(data).not.toHaveProperty("igdbId");
       expect(serializePayload(data.ranks)).not.toMatch(/\b42\b|1001/);
       expect(execute).toHaveBeenCalledTimes(steam ? 4 : 3);
+      // A Community tier alone, with no Community counts, still keeps the page out of caches.
+      expect(setHeaders.mock.calls).toEqual(steam ? [[{ "cache-control": "no-store" }]] : []);
       assertNoMemberBytes(serializePayload(data), "/games/example-game");
     },
   );

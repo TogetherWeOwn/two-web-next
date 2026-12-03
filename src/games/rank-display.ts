@@ -5,7 +5,7 @@ import { GAME_STAT_SCOPE_LABELS, readGlobalRanks } from "./global-ranks";
 type Scope = keyof typeof GAME_STAT_SCOPE_LABELS;
 
 // Community ranks publish as tiers only, so a page never shows an exact position.
-const COMMUNITY_TIERS = [100, 250, 500, 1_000] as const;
+export const COMMUNITY_TIERS = [100, 250, 500, 1_000] as const;
 
 export function communityTier(rank: number) {
   return COMMUNITY_TIERS.find((tier) => rank <= tier) ?? null;

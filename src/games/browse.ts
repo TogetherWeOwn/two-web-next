@@ -8,10 +8,15 @@ import {
 } from "./browse-filters";
 import { coverUrl, liveOffer } from "./catalog";
 import { type CommunityCounts, communityCounts } from "./community-counts";
-import { rankText } from "./rank-display";
+import { COMMUNITY_TIERS, rankText } from "./rank-display";
 
 export const GAMES_INDEX_PAGE_SIZE = 24;
 export const GAMES_INDEX_SORTS = ["popular", "release", "name"] as const;
+// Community sorts order by the published tier, so the order shows no more than the tag.
+const communityTierSql = sql`CASE ${sql.raw(
+  COMMUNITY_TIERS.map((tier) => `WHEN min(stat.value) <= ${tier} THEN ${tier}`).join(" "),
+)} END`;
+
 // Each rank sort orders by one batch-computed rank of its scope.
 export const GAMES_RANK_SORTS = {
   "most-played": { label: "Most played", scope: "global", metric: "rank_steam_peak_players" },
@@ -67,7 +72,8 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
   // Community ranks stay unread where members cannot manage their opt-out.
   const ranked =
     rankSort && (rankSort.scope === "global" || community)
-      ? sql`(SELECT min(stat.value) AS rank FROM game_member_stats stat
+      ? sql`(SELECT ${rankSort.scope === "community" ? communityTierSql : sql`min(stat.value)`} AS rank
+      FROM game_member_stats stat
       WHERE stat.igdb_id = game.igdb_id AND stat.scope = ${rankSort.scope}
         AND stat.metric = ${rankSort.metric} AND stat.valid_until > now()
         AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`

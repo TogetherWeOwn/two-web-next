@@ -310,6 +310,15 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         );
       expect(await wanted(true)).toEqual([["crank-c", "Community Top 100"]]);
       expect(await wanted(false)).toEqual([["crank-c", null]]);
+      // Games in one tier sort by name, never by their exact positions.
+      await client`update games set name = 'Rank A', fetched_at = now() where igdb_id = 9200001`;
+      await client`insert into game_member_stats (igdb_id, scope, metric, value, observed_at, valid_until)
+        values (9200001, 'community', 'rank_community_most_wanted', 2, now(), now() + interval '1 hour')
+        on conflict (igdb_id, scope, metric) do update set value = excluded.value`;
+      expect(await wanted(true)).toEqual([
+        ["crank-a", "Community Top 100"],
+        ["crank-c", "Community Top 100"],
+      ]);
 
       // A run within the hour is a no-op.
       const before =
