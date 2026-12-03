@@ -102,9 +102,11 @@ export async function deliverPriceAlerts({ store, gda, dm, appUrl, now, clock = 
       tally.members++;
       let outcome = "retry" as DmOutcome;
       const fired = await store.deliver(memberId, quotes, async (alerts) => {
-        const { content, shown } = alertMessage(alerts, appUrl);
-        outcome = await dm(memberId, content);
-        return outcome === "retry" ? null : shown;
+        // No message fits only with an oversized APP_URL; stop like a send failure.
+        const message = alertMessage(alerts, appUrl);
+        if (!message) return null;
+        outcome = await dm(memberId, message.content);
+        return outcome === "retry" ? null : message.shown;
       });
       if (fired === 0) continue;
       tally[outcome]++;
