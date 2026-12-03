@@ -1049,8 +1049,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(THROTTLE_STORE).not.toHaveBeenCalled();
         expect((await decide({ ...hide, revision: at(1).toISOString() })).status).toBe(409);
         expect((await decide(hide)).status).toBe(204);
-        // A decision advances the revision, so a retried request cannot land twice.
-        expect((await decide(hide)).status).toBe(409);
+        expect((await decide(hide)).status).toBe(409); // the decision advanced the revision
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
         const audits = await pool.db
           .select()

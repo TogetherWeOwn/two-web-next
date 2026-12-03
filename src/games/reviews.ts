@@ -139,8 +139,7 @@ export function gameReviewStore(db: Db) {
      */
     async moderationQueue() {
       const reported = sql`${gameReviews.id} IN (SELECT review_id FROM ${gameReviewReports})`;
-      // One snapshot: the reports that put a review in the queue are the ones counted and
-      // audited. Both projections keep their owner column for the access log.
+      // One snapshot, so the reports that queued a review are the ones counted and audited.
       const read = async (tx: Db) => {
         const rows = await keyedMemberRead(() =>
           tx
