@@ -1,5 +1,5 @@
 import { error, redirect } from "@sveltejs/kit";
-import { env } from "cloudflare:workers";
+import { env, waitUntil } from "cloudflare:workers";
 import {
   CATALOG_DIRECTORY_SIZE,
   catalogDb,
@@ -9,6 +9,8 @@ import {
   loadCatalogDeals,
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
+import { gdaClient } from "../../../../src/games/gda";
+import { shadowParity } from "../../../../src/games/gda-parity";
 import { sponsoredDealLocation } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
@@ -57,6 +59,8 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     };
   }
   const deals = await loadCatalogDeals(await catalogDb(env), undefined, store);
+  const gda = gdaClient(env);
+  if (gda && request.method === "GET") waitUntil(shadowParity(gda, deals).catch(() => {}));
   // A paused merchant leaves its store page empty; keep that out of the index.
   if (store && !deals.length) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
