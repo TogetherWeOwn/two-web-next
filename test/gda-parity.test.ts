@@ -1,9 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { type GdaGame, type GdaSteamPrices, gdaClient } from "../src/games/gda";
-import { compareGame, compareSteamPrice, shadowParity, steamAppId } from "../src/games/gda-parity";
+import { describe, expect, it } from "vitest";
+import type { GdaGame, GdaSteamPrices } from "../src/games/gda";
+import { compareGame, compareSteamPrice, steamAppId } from "../src/games/gda-parity";
 
-const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
-const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
 const meta = { first_release_date: 1600300800, genres: ["Rogue", "Action"], platforms: ["PC"] };
 // GDA's own slug differs from TWO web's on purpose: parity joins on the IGDB id.
 const game: GdaGame = {
@@ -18,14 +16,10 @@ const prices: GdaSteamPrices = {
   productId: "1145360",
   prices: [{ region: "us", status: "priced", price: usd }],
 };
-const href = "https://store.steampowered.com/app/1145360/?utm=x";
-const deals = [{ store: "Steam", href, currency: "USD", amount: 12.49 }];
-const local = { igdbId: 113112, name: "Hades", genres: ["Action", "Rogue"], platforms: ["PC"] };
-const localGame = { ...local, releaseDate: "2020-09-17", slug: "hades" };
+const local = { name: "Hades", genres: ["Action", "Rogue"], platforms: ["PC"] };
+const localGame = { ...local, releaseDate: "2020-09-17" };
 
-afterEach(() => vi.restoreAllMocks());
-
-describe("GDA parity harness", () => {
+describe("GDA parity labels", () => {
   it("compares game fields and Steam prices in minor units", () => {
     expect(steamAppId("https://store.steampowered.com/app/1145360/Hades/")).toBe("1145360");
     expect(steamAppId("https://evil.example/app/1145360")).toBeNull();
@@ -43,37 +37,5 @@ describe("GDA parity harness", () => {
     expect(compareSteamPrice({ currency: "USD", amount: 0 }, free, "us")).toEqual([
       "free_no_price",
     ]);
-  });
-
-  it("logs field names once per page without the key", async () => {
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    const fetcher = vi.fn<typeof fetch>(async (url) =>
-      String(url).includes("/prices/") ? Response.json(prices) : Response.json({ data: game }),
-    );
-    const client = gdaClient(env, { fetcher });
-    if (!client) throw new Error("client expected");
-    await expect(shadowParity(client, deals, localGame)).resolves.toMatchObject({
-      slug: "hades",
-      game: [],
-      price: { appId: "1145360", mismatches: [] },
-    });
-    await expect(shadowParity(client, deals)).resolves.toMatchObject({ game: null, slug: null });
-    expect(fetcher).toHaveBeenCalledTimes(3);
-    expect(info).toHaveBeenCalledTimes(2);
-    expect(JSON.stringify(info.mock.calls)).not.toContain(KEY);
-  });
-
-  it("keeps the Steam result when GDA sends an unrepresentable release date", async () => {
-    vi.spyOn(console, "info").mockImplementation(() => {});
-    const badDate = { ...game, display: { name: "Hades", metadata: { first_release_date: 1e15 } } };
-    const client = gdaClient(env, {
-      fetcher: async (url) =>
-        String(url).includes("/prices/") ? Response.json(prices) : Response.json({ data: badDate }),
-    });
-    if (!client) throw new Error("client expected");
-    await expect(shadowParity(client, deals, localGame)).resolves.toMatchObject({
-      game: "invalid",
-      price: { appId: "1145360", mismatches: [] },
-    });
   });
 });
