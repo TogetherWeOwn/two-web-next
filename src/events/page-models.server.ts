@@ -129,19 +129,21 @@ export async function loadCalendarPageModel(args: {
   // List page one issues its rows synchronously inside `listUpcoming`, so the
   // lookup may queue right behind them in the same read group. Every other path
   // (later pages, and the grid, whose month rows are read later) releases it
-  // only after the canonical reads succeed. A failed canonical read skips it.
-  let releaseDedupe!: (run: boolean) => void;
-  const dedupeReleased = new Promise<boolean>((resolve) => {
+  // only after the canonical reads succeed. A lookup not yet issued when the
+  // canonical reads fail is skipped, even after an early release.
+  let releaseDedupe!: () => void;
+  const dedupeReleased = new Promise<void>((resolve) => {
     releaseDedupe = resolve;
   });
+  let canonicalFailed = false;
   const canonicalRead = async () => {
     try {
-      const result = await canonicalReads();
-      releaseDedupe(true);
-      return result;
+      return await canonicalReads();
     } catch (err) {
-      releaseDedupe(false);
+      canonicalFailed = true;
       throw err;
+    } finally {
+      releaseDedupe();
     }
   };
   const canonicalReads = async () => {
@@ -165,7 +167,7 @@ export async function loadCalendarPageModel(args: {
 
     // Independent reads start together like the homepage (perf(home) #856).
     const upcomingRead = listUpcoming(db, now, opts, listPage);
-    if (view === "list" && listPage === 1) releaseDedupe(true);
+    if (view === "list" && listPage === 1) releaseDedupe();
     const [games, upcomingPage, localPast] = await Promise.all([
       gamesRead,
       upcomingRead,
@@ -180,7 +182,8 @@ export async function loadCalendarPageModel(args: {
     // On list page one the lookup joins the read group the page reads are
     // still queued for, instead of opening its own round trip after them. When
     // the canonical reads failed the model rejects, so the lookup never starts.
-    if (!(await dedupeReleased)) return { discordRows: rows, persistedIds: new Set<string>() };
+    await dedupeReleased;
+    if (canonicalFailed) return { discordRows: rows, persistedIds: new Set<string>() };
     const persisted = async () =>
       persistedDiscordIds(
         db,

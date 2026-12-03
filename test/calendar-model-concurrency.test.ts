@@ -308,4 +308,24 @@ describe("calendar page-model read issue order", () => {
     for (let i = 0; i < 50; i++) await Promise.resolve();
     expect(issued).not.toContain("persisted");
   });
+
+  it("skips an early-released lookup when the count fails before the snapshot settles", async () => {
+    const { db, issued } = recordingDb(Promise.reject(new Error("count failed")));
+    let releaseSnapshot!: (rows: DiscordTransient[]) => void;
+    const snapshot = new Promise<DiscordTransient[]>((r) => {
+      releaseSnapshot = r;
+    });
+    await expect(
+      loadCalendarPageModel({
+        db,
+        input: resolveCalendarInput({}),
+        includeDrafts: false,
+        discord: { upcoming: () => snapshot, lastReadFailed: () => false },
+        now: NOW,
+      }),
+    ).rejects.toThrow("Failed query: select count(*)");
+    releaseSnapshot([transient]);
+    for (let i = 0; i < 50; i++) await Promise.resolve();
+    expect(issued).not.toContain("persisted");
+  });
 });
