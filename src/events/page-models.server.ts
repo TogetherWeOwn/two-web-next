@@ -124,20 +124,24 @@ export async function loadCalendarPageModel(args: {
 
   // Only the web DB reads depend on the game list. Keep their whole pipeline
   // parallel with Discord, so a pending snapshot never delays the list reads.
-  // The Discord dedupe must not read an older snapshot than the upcoming page
-  // rows: an id persisted between the two reads would render twice. Page one
-  // issues its rows synchronously inside `listUpcoming`, so the lookup may queue
-  // right behind them in the same read group; every other path releases it
-  // only after the canonical reads settle.
-  let releaseDedupe!: () => void;
-  const dedupeReleased = new Promise<void>((resolve) => {
+  // The Discord dedupe must not read an older snapshot than the canonical rows
+  // it dedupes against: an id persisted between the reads would render twice.
+  // List page one issues its rows synchronously inside `listUpcoming`, so the
+  // lookup may queue right behind them in the same read group. Every other path
+  // (later pages, and the grid, whose month rows are read later) releases it
+  // only after the canonical reads succeed. A failed canonical read skips it.
+  let releaseDedupe!: (run: boolean) => void;
+  const dedupeReleased = new Promise<boolean>((resolve) => {
     releaseDedupe = resolve;
   });
   const canonicalRead = async () => {
     try {
-      return await canonicalReads();
-    } finally {
-      releaseDedupe();
+      const result = await canonicalReads();
+      releaseDedupe(true);
+      return result;
+    } catch (err) {
+      releaseDedupe(false);
+      throw err;
     }
   };
   const canonicalReads = async () => {
@@ -161,7 +165,7 @@ export async function loadCalendarPageModel(args: {
 
     // Independent reads start together like the homepage (perf(home) #856).
     const upcomingRead = listUpcoming(db, now, opts, listPage);
-    if (listPage === 1) releaseDedupe();
+    if (view === "list" && listPage === 1) releaseDedupe(true);
     const [games, upcomingPage, localPast] = await Promise.all([
       gamesRead,
       upcomingRead,
@@ -173,9 +177,10 @@ export async function loadCalendarPageModel(args: {
     const rows = await (phases
       ? phases.measure("discord_snapshot", () => discord.upcoming(now))
       : discord.upcoming(now));
-    // On page one the lookup joins the read group the page reads are still
-    // queued for, instead of opening its own round trip after them.
-    await dedupeReleased;
+    // On list page one the lookup joins the read group the page reads are
+    // still queued for, instead of opening its own round trip after them. When
+    // the canonical reads failed the model rejects, so the lookup never starts.
+    if (!(await dedupeReleased)) return { discordRows: rows, persistedIds: new Set<string>() };
     const persisted = async () =>
       persistedDiscordIds(
         db,
