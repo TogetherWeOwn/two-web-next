@@ -23,25 +23,18 @@ export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
   new Date(scheduledTime).getUTCMinutes() < 10;
 
 /**
- * sent; refused: Discord's "cannot send messages to this user" (50007), so the
- * alert is used; unknown: the message request failed without a response or with
- * a 5xx and may have been delivered, so the alert is used rather than risk a
- * duplicate, and the run stops; skip: not a guild member, or no mutual guild
- * (50278), so the alert stays and the run goes on; retry: anything else
- * (credentials, rate limit, edge block, outage, redirect), so the alert stays
- * and the run stops.
+ * sent, or refused (50007): the alert is used. unknown (no response or a 5xx,
+ * may have arrived): used, and the run stops. skip (about this recipient only):
+ * kept, the run goes on. retry (any shared failure): kept, the run stops.
  */
 export type DmOutcome = "sent" | "refused" | "unknown" | "skip" | "retry";
-export type DmSend = (content: string) => Promise<DmOutcome>;
+/** Checks membership, then builds the message (null: nothing left to send) and posts it. */
+export type DmSend = (content: () => Promise<string | null>) => Promise<DmOutcome>;
 const DISCORD_TIMEOUT_MS = 5_000;
 /** Each request inside `deliver`'s transaction (membership, then message) is bounded tighter. */
 const SEND_TIMEOUT_MS = 3_000;
 
-/**
- * Open the DM channel before `deliver` starts. The returned send confirms the
- * member is in the guild now (Discord's answer, not the stored flag), then
- * posts the message, so no database work sits between the check and the DM.
- */
+/** Opens the DM channel before `deliver`; the send asks Discord about membership right before posting. */
 export function discordDm(botToken: string, guildId: string, transport: typeof fetch = fetch) {
   const headers = {
     authorization: `Bot ${botToken}`,
@@ -49,7 +42,7 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
     "user-agent": "DiscordBot (https://togetherweown.com, 1)",
   };
   // Plain fetch keeps the status once headers arrive; a redirect is never followed.
-  const call = (path: string, body?: unknown, ms = DISCORD_TIMEOUT_MS) =>
+  const call = (path: string, ms: number, body?: unknown) =>
     transport(`${DISCORD_API}${path}`, {
       method: body === undefined ? "GET" : "POST",
       headers,
@@ -67,26 +60,26 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
   };
   return async (memberId: string): Promise<"skip" | "retry" | DmSend> => {
     if (!snowflake.test(memberId)) return "skip";
-    const channel = await call("/users/@me/channels", { recipient_id: memberId }).catch(() => null);
+    const channel = await call("/users/@me/channels", DISCORD_TIMEOUT_MS, {
+      recipient_id: memberId,
+    }).catch(() => null);
     if (!channel) return "retry";
     const outcome = channel.status === 200 ? null : await failed(channel);
-    // A refusal here is about this recipient; the alert stays and the run goes on.
     if (outcome) return outcome === "retry" ? "retry" : "skip";
     const id = (await json(channel))?.id;
     if (typeof id !== "string" || !snowflake.test(id)) return "retry";
     return async (content) => {
-      // Membership is checked inside the send, right before the message: someone who left is skipped.
-      const member = await call(
-        `/guilds/${guildId}/members/${memberId}`,
-        undefined,
-        SEND_TIMEOUT_MS,
-      ).catch(() => null);
+      const member = await call(`/guilds/${guildId}/members/${memberId}`, SEND_TIMEOUT_MS).catch(
+        () => null,
+      );
       if (!member) return "retry";
       if (member.status !== 200)
         // Only Unknown Member (10007) proves the member left; any other answer is shared.
         return member.status === 404 && (await json(member))?.code === 10007 ? "skip" : "retry";
-      const message = { content, allowed_mentions: { parse: [] } };
-      const sent = await call(`/channels/${id}/messages`, message, SEND_TIMEOUT_MS).catch(
+      const text = await content();
+      if (text === null) return "skip";
+      const message = { content: text, allowed_mentions: { parse: [] } };
+      const sent = await call(`/channels/${id}/messages`, SEND_TIMEOUT_MS, message).catch(
         () => null,
       );
       if (!sent || sent.status >= 500) return "unknown";
@@ -141,10 +134,12 @@ export async function deliverPriceAlerts({ store, gda, dm, appUrl, now, clock = 
         continue;
       }
       let outcome: DmOutcome | null = null;
-      const fired = await store.deliver(memberId, quotes, async (alerts) => {
-        // No message fits only with an oversized APP_URL; stop like a send failure.
-        const message = alertMessage(alerts, appUrl);
-        outcome = message ? await send(message.content) : "retry";
+      const fired = await store.deliver(memberId, quotes, async (_, current) => {
+        // Built after the membership check, from the alerts still set as read.
+        let message = null as ReturnType<typeof alertMessage>;
+        outcome = await send(
+          async () => (message = alertMessage(await current(), appUrl))?.content ?? null,
+        );
         tally[outcome]++; // counted now, so a failed commit still shows what Discord did
         return outcome === "retry" || outcome === "skip" ? null : (message?.shown ?? null);
       });

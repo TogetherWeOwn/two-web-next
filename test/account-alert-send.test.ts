@@ -40,7 +40,10 @@ const game = (id: number) => ({
   steamAppId: `${id}0`,
 });
 const fired = (id: number): delivery.Fired => ({ ...game(id), belowCents: 2000, priceCents: 1999 });
-type Send = (f: delivery.Fired[]) => Promise<delivery.Fired[] | null>;
+type Send = (
+  f: delivery.Fired[],
+  current: () => Promise<delivery.Fired[]>,
+) => Promise<delivery.Fired[] | null>;
 /** A store whose members each have alerts on the given games; records what was cleared. */
 const storeWith = (alerts: Record<string, number[]>) => {
   const cleared: string[] = [];
@@ -49,7 +52,8 @@ const storeWith = (alerts: Record<string, number[]>) => {
     dueGames: vi.fn(async () => [1, 2, 3].map(game)),
     dueMembers: vi.fn(async (_q: delivery.Quote[], _limit: number) => Object.keys(alerts)),
     deliver: vi.fn(async (member: string, _q: delivery.Quote[], sendTo: Send) => {
-      const used = await sendTo((alerts[member] ?? []).map(fired));
+      const list = (alerts[member] ?? []).map(fired);
+      const used = await sendTo(list, async () => list);
       for (const f of used ?? []) cleared.push(`${member}:${f.igdbId}`);
       return used ? used.length : null;
     }),
@@ -71,15 +75,15 @@ describe("price alert delivery", () => {
   it("opens the channel, then checks guild membership right before sending without mentions", async () => {
     const calls: [string, RequestInit][] = [];
     // The member lookup answers `pre`, the message `status`, both with `code`.
-    const discord = (status: number, code?: number, pre = 200) =>
+    const discord = (status: number, code?: number, pre = 200, open = 200) =>
       (async (url: string, init: RequestInit) => {
         calls.push([url, init]);
-        const at = url.endsWith("/messages") ? status : url.includes("/guilds/") ? pre : 200;
+        const at = url.endsWith("/messages") ? status : url.includes("/guilds/") ? pre : open;
         return new Response(JSON.stringify({ id: "123", code }), { status: at });
       }) as unknown as typeof fetch;
-    const dm = async (transport: typeof fetch, member = "42") => {
+    const dm = async (transport: typeof fetch, member = "42", text: string | null = "hi") => {
       const send = await discordDm("tok", "7", transport)(member);
-      return typeof send === "string" ? send : send("hi");
+      return typeof send === "string" ? send : send(async () => text);
     };
     expect(await dm(discord(200))).toBe("sent");
     expect(
@@ -105,11 +109,9 @@ describe("price alert delivery", () => {
     // No mutual guild keeps the alert and lets the run go on; any other failure stops it.
     expect(await dm(discord(400, 50278))).toBe("skip");
     expect(await dm(discord(404, 10013))).toBe("skip"); // Unknown User
-    const closed = (async (url: string) =>
-      new Response(JSON.stringify({ code: 50007 }), {
-        status: url.endsWith("/channels") ? 400 : 200,
-      })) as unknown as typeof fetch;
-    expect(await discordDm("tok", "7", closed)("42")).toBe("skip");
+    expect(await dm(discord(200, 50007, 200, 400))).toBe("skip"); // refused at channel open
+    // Nothing still set after the membership check: no message is posted.
+    expect(await dm(discord(200), "42", null)).toBe("skip");
     for (const status of [307, 400, 401, 403, 429]) expect(await dm(discord(status))).toBe("retry");
     // A 5xx on the message may have been delivered: the alert is used and the run stops.
     expect(await dm(discord(502))).toBe("unknown");
@@ -149,8 +151,8 @@ describe("price alert delivery", () => {
     const dm = vi.fn(async (member: string) =>
       member === "e"
         ? ("skip" as const)
-        : async (content: string) => {
-            posted.push(content);
+        : async (content: () => Promise<string | null>) => {
+            posted.push((await content()) ?? "");
             return outcomes[member] ?? "sent";
           },
     );
@@ -177,14 +179,16 @@ describe("price alert delivery", () => {
     // A send whose alert changed meanwhile clears nothing but still counts as sent.
     const changed = storeWith({ a: [1] });
     changed.deliver.mockImplementationOnce(async (_m, _q, sendTo) => {
-      await sendTo([fired(1)]);
+      await sendTo([fired(1)], async () => [fired(1)]);
       return 0;
     });
     const changedRun = { store: changed, gda, dm, appUrl: APP, now: NOW, clock };
     expect(await deliverPriceAlerts(changedRun)).toMatchObject({ sent: 1, fired: 0 });
     // A possibly delivered 5xx uses the alert and stops the run.
     const lost = storeWith({ a: [1], b: [1] });
-    const unsure = vi.fn(async () => async () => "unknown" as const);
+    const unsure = vi.fn(
+      async () => async (c: () => Promise<unknown>) => (await c(), "unknown" as const),
+    );
     const lostRun = { store: lost, gda, dm: unsure, appUrl: APP, now: NOW, clock };
     expect(await deliverPriceAlerts(lostRun)).toMatchObject({ members: 1, unknown: 1, fired: 1 });
     // Near the end of the budget, no new member starts; the rest wait for the next run.
