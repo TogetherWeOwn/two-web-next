@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -376,5 +376,36 @@ describe("ci/zap-gate.mjs", () => {
     expect(result.exit).toBe(1);
     expect(result.out).not.toContain("private-canary");
     expect(Buffer.byteLength(result.out)).toBeLessThan(8192);
+  });
+});
+
+describe("checked-in budget: edge HSTS on the Cloudflare challenge platform", () => {
+  const budget = JSON.parse(
+    readFileSync(new URL("../ci/zap-budget.json", import.meta.url), "utf8"),
+  );
+  const hsts = (uri: string) =>
+    report([
+      {
+        ...alert(10035, "1", "Strict-Transport-Security Header Not Set"),
+        instances: [{ uri, method: "GET" }],
+      },
+    ]);
+
+  it("ignores 10035 only on /cdn-cgi/challenge-platform/ instances", () => {
+    expect(
+      summarize(
+        hsts("https://next.togetherweown.com/cdn-cgi/challenge-platform/scripts/jsd/main.js"),
+        budget,
+      ).failures,
+    ).toEqual([]);
+  });
+
+  it("still counts 10035 on Worker-served and other /cdn-cgi/ URIs", () => {
+    expect(summarize(hsts("https://next.togetherweown.com/events"), budget).failures).not.toEqual(
+      [],
+    );
+    expect(
+      summarize(hsts("https://next.togetherweown.com/cdn-cgi/rum"), budget).failures,
+    ).not.toEqual([]);
   });
 });
