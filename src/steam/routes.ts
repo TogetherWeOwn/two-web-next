@@ -38,8 +38,10 @@ export const steamNotices = {
   unlinked: "Steam account unlinked. Imported Steam data was deleted.",
   consent_on: "Steam sync is on. Select Sync now to import your library and playtime.",
   consent_off: "Steam sync is off. Imported Steam data was deleted.",
-  community_snapshots_off: "Your games will be excluded from future Community snapshots.",
-  community_snapshots_on: "Your synced games can be included in future Community snapshots.",
+  community_snapshots_off:
+    "Your wishlists and Steam games will be excluded from future Community counts and ranks.",
+  community_snapshots_on:
+    "Your wishlists and eligible synced Steam games can be included in future Community counts and ranks.",
   synced: "Steam library and playtime synced.",
   sync_wait: "Sync needs to be on. If you just started a sync, wait a minute before trying again.",
   sync_private:
