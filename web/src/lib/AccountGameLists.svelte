@@ -50,7 +50,7 @@ const sections = $derived([
       <p id="account-games-alert-help" class="profile-hint">
         Price alerts go by Discord DM only. Each alert is used once: our bot messages you when a wishlist
         game's US Steam price is at or below your price, up to $1000. Stay in the server and allow DMs from
-        server members. Games without a Steam store listing cannot have alerts. Email alerts are not sent
+        server members. Price alerts require a linked Steam listing. Email alerts are not sent
         yet: saving a Discord alert replaces a saved email alert, and turning an alert off clears it.
       </p>
     {/if}
@@ -71,7 +71,7 @@ const sections = $derived([
               <div class="alert-row">
                 <p class="alert-status">
                   {#if !priced}
-                    No price alerts: this game has no Steam store listing.
+                    Price alerts require a linked Steam listing.
                   {:else if alert?.discord}
                     Discord DM when the US Steam price is ${dollars(alert.belowCents)} or less.
                   {:else}

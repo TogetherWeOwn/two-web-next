@@ -85,7 +85,8 @@ it("shows saved alerts, labels a stored email channel, and clears per game", () 
 
 it("offers no save on a game without a Steam listing, but keeps an alert clearable", () => {
   const html = render(true, ["a"], { a: { belowCents: 100, email: false, discord: true } }, ["a"]);
-  expect(html).toContain("No price alerts: this game has no Steam store listing.");
+  // Once in the help line, once in this game's status.
+  expect(html.split("Price alerts require a linked Steam listing.")).toHaveLength(3);
   const alertForms = forms(html).filter((f) => f.includes('name="alert"'));
   expect(alertForms).toHaveLength(1);
   expect(alertForms[0]).toContain('name="alert" value="off"');

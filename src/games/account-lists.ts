@@ -214,7 +214,12 @@ export function accountGameLists(db: Db) {
         const target = tx
           .select({ igdbId: games.igdbId })
           .from(games)
-          .where(alert ? and(eq(games.slug, slug), published) : eq(games.slug, slug));
+          // Delivery prices only Steam games, so an alert needs a current Steam app.
+          .where(
+            alert
+              ? and(eq(games.slug, slug), published, isNotNull(games.steamAppId))
+              : eq(games.slug, slug),
+          );
         const rows = await tx
           .update(lists)
           .set({

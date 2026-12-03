@@ -475,6 +475,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.setAlert(me, "missing", alert)).toBe(false);
         expect(await store.setAlert(me, "alpha", { ...alert, email: false })).toBe(false);
         expect(await store.setAlert(me, "alpha", { ...alert, belowCents: 100_001 })).toBe(false);
+        // Beta has no Steam app: delivery could never price it.
+        await store.set(me, 2, "wishlist");
+        expect(await store.setAlert(me, "beta", alert)).toBe(false);
+        expect(await store.setAlert(me, "beta", null)).toBe(true);
+        await store.set(me, 2, "ignored");
         expect((await store.read(me)).alerts).toEqual({ alpha: alert });
         expect((await store.read(SUBJECT.userId)).alerts).toEqual({});
         // Re-saving the wishlist keeps the alert; moving the game drops it.
