@@ -60,6 +60,13 @@ export async function verifySignedCookie(
   }
 }
 
+/** Hono getSignedCookie for one name: no Cookie header reads nothing, else first pair then MAC. */
+export async function readSignedCookie(request: Request, name: string, secret: string) {
+  const header = request.headers.get("cookie");
+  if (!header) return null;
+  return verifySignedCookie(signedCookiePairs(header, new Set([name])).get(name), secret, "hono");
+}
+
 const scope = { path: "/", secure: true, httpOnly: true, sameSite: "lax" } as const;
 
 function checkScope(name: string, ageSeconds: number | undefined) {

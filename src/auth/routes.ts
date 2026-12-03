@@ -6,7 +6,6 @@
 // The caller supplies session storage and issuance at mount time, as it
 // does for the join router.
 import { type Context, Hono } from "hono";
-import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { requestBodyLimit } from "../body-limit";
 import { isDatabaseUnavailable } from "../db/errors";
 import { hasOversizedOAuthParams } from "../oauth-code-state-length";
@@ -19,27 +18,25 @@ import {
   isProviderOutage,
 } from "../discord";
 import type { Env } from "../env";
+import { publicRateLimitResponse } from "../error-responses";
+import { issueLoginSession } from "../http/login-session";
+import { clearedCookieHeader, readSignedCookie } from "../http/signed-cookie";
 import { safeRequestId } from "../request-log";
 import type { QaIdentity } from "../qa";
-import { consumeLoginReturn, JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE } from "../return-journey";
+import { loginIntendedCookie, takeLoginReturn } from "../return-journey";
 import { parseModeratorRoleIds, recomputeModerator } from "../roles";
 import { type DbSessionRow, hashToken, type SessionStore } from "../sessions";
 import {
   AUTH_THROTTLE_PER_MINUTE,
   WRITE_THROTTLE_PER_MINUTE,
+  checkRequestThrottle,
   throttle,
-  throttleGuard,
 } from "../throttle";
 import { publicReadGuard } from "../events/routes-shared";
-import {
-  consumeExpiredWrite,
-  flashExpiredWrite,
-  reflashPendingExpiredWrite,
-  recoveryLanding,
-} from "../write-recovery";
+import { expiredWriteCookie, recoveryLanding, takeExpiredWrite } from "../write-recovery";
 import { SESSION_COOKIE } from "../session-cookie";
 import { startDiscordLogin } from "./discord-login";
-import { discordRedirectLocation } from "./discord-redirect";
+import { discordRedirectLocation, firstQueryValue } from "./discord-redirect";
 import { admitQaLogin, issueQaLogin } from "./qa-login";
 import { signOut, signOutEverywhere } from "./sign-out";
 import { discordCallbackUri, STATE_COOKIE } from "./state";
@@ -60,13 +57,27 @@ export type AuthHooks = {
   issueSession: (c: Ctx, store: SessionStore, row: DbSessionRow) => Promise<void>;
 };
 
-export async function completeDiscordLogin(c: Ctx, hooks: AuthHooks) {
+export async function completeDiscordLogin(
+  request: Request,
+  env: Env,
+  storeFor: () => Promise<SessionStore>,
+  rawRequestId?: unknown,
+  // Caller-owned so a thrown failure can still send the cookies set so far.
+  headers = new Headers(),
+): Promise<Response> {
+  const requestId = safeRequestId(rawRequestId);
   // Clears the state cookie and issues the session on success: every outcome is
   // per-visitor, so a shared cache must never keep one.
-  c.header("cache-control", "no-store, private");
-  const code = c.req.query("code");
-  const state = c.req.query("state");
-  const oauthError = c.req.query("error");
+  headers.set("cache-control", "no-store, private");
+  const redirect = (location: string) => {
+    // Hono's redirect parity: a stored destination may carry non-Latin-1 text.
+    headers.set("location", /[^\x00-\xFF]/.test(location) ? encodeURI(location) : location);
+    return new Response(null, { status: 302, headers });
+  };
+  const { search } = new URL(request.url);
+  const code = firstQueryValue(search, "code");
+  const state = firstQueryValue(search, "state");
+  const oauthError = firstQueryValue(search, "error");
   // Inbound length bound: refuse oversized code/state before throttle spend
   // or any journey consume, exchange, or session work. Refusals keep today's
   // path, so the error param is peeked first and oversized maps to the
@@ -75,17 +86,21 @@ export async function completeDiscordLogin(c: Ctx, hooks: AuthHooks) {
   if (!oauthError && hasOversizedOAuthParams(code, state)) {
     console.warn("discord sign-in failed", {
       exception: "OversizedOAuthParams",
-      request_id: safeRequestId(c.get("requestId")),
+      request_id: requestId,
     });
-    return c.redirect("/?n=signin_failed", 302);
+    return redirect("/?n=signin_failed");
   }
-  const limited = await throttleGuard(c, "login-callback", AUTH_THROTTLE_PER_MINUTE);
-  if (limited) return limited;
-  const expected = await getSignedCookie(c, c.env.SESSION_SECRET, STATE_COOKIE);
-  const store =
-    state && typeof expected === "string" && state === expected
-      ? await hooks.storeFor(c).catch(() => null)
-      : null;
+  const verdict = await checkRequestThrottle(
+    request,
+    env,
+    "login-callback",
+    AUTH_THROTTLE_PER_MINUTE,
+  );
+  if (verdict.limited) {
+    return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
+  }
+  const expected = await readSignedCookie(request, STATE_COOKIE, env.SESSION_SECRET);
+  const store = state && state === expected ? await storeFor().catch(() => null) : null;
   const admitted =
     store &&
     (await store.journeys.consume(await hashToken(state!), "auth").catch((err: unknown) => {
@@ -105,16 +120,18 @@ export async function completeDiscordLogin(c: Ctx, hooks: AuthHooks) {
     // (a matching state cookie with an acquirable store), not journey
     // admission: a replayed denial keeps the cancelled-consent copy,
     // while a denial that never presented state keeps the generic one.
-    if (oauthError === "access_denied" && store) return c.redirect("/?n=signin_denied", 302);
-    return c.redirect("/?n=signin_failed", 302);
+    if (oauthError === "access_denied" && store) return redirect("/?n=signin_denied");
+    return redirect("/?n=signin_failed");
   }
   // Admitted terminal path: consume the return journey exactly once —
   // success, denial and failure all clear it (legacy forget on login_next
   // + url.intended). The failed auto-join re-record below re-sets the
   // intended cookie after this clear.
-  deleteCookie(c, STATE_COOKIE, { path: "/", secure: true, httpOnly: true, sameSite: "Lax" });
-  const returnTo = await consumeLoginReturn(c);
-  const expiredWrite = await consumeExpiredWrite(c);
+  const appendCookie = (line: string) => headers.append("set-cookie", line);
+  appendCookie(clearedCookieHeader(STATE_COOKIE));
+  const { returnTo, cookies } = await takeLoginReturn(request, env.SESSION_SECRET);
+  const { next: expiredWrite, cookie } = await takeExpiredWrite(request, env.SESSION_SECRET);
+  for (const line of [...cookies, cookie]) appendCookie(line);
   // A consent-screen refusal arrives as an `error` param before any code
   // exists. Denied gets its own sentence (the member chose this); any other
   // OAuth error keeps the generic one. Legacy DiscordLoginTest: the
@@ -125,22 +142,19 @@ export async function completeDiscordLogin(c: Ctx, hooks: AuthHooks) {
   // denial keeps the denied copy in the stray branch for the same reason.
   // The journey itself is consumed exactly once above.
   if (oauthError) {
-    return c.redirect(
-      oauthError === "access_denied" ? "/?n=signin_denied" : "/?n=signin_failed",
-      302,
-    );
+    return redirect(oauthError === "access_denied" ? "/?n=signin_denied" : "/?n=signin_failed");
   }
 
-  if (!code) return c.redirect("/?n=signin_failed", 302);
+  if (!code) return redirect("/?n=signin_failed");
 
   let accessToken: string;
   let user;
   try {
     accessToken = await exchangeCode(
       code,
-      c.env.DISCORD_CLIENT_ID,
-      c.env.DISCORD_CLIENT_SECRET,
-      discordCallbackUri(c.env),
+      env.DISCORD_CLIENT_ID,
+      env.DISCORD_CLIENT_SECRET,
+      discordCallbackUri(env),
     );
     user = await fetchUser(accessToken);
   } catch (err) {
@@ -151,25 +165,22 @@ export async function completeDiscordLogin(c: Ctx, hooks: AuthHooks) {
       exception: meta.exception,
       kind: meta.kind,
       status: meta.status,
-      request_id: safeRequestId(c.get("requestId")),
+      request_id: requestId,
     });
-    return c.redirect(
-      isProviderOutage(meta.kind) ? "/?n=signin_unavailable" : "/?n=signin_failed",
-      302,
-    );
+    return redirect(isProviderOutage(meta.kind) ? "/?n=signin_unavailable" : "/?n=signin_failed");
   }
 
   // Auto-join: a guild join failure never blocks sign-in. The access token is used once here and
   // never stored. An unset binding reads back as undefined (not ""), so a
   // missing token takes the same fail-closed invite-fallback path as a blank one.
-  const botBlank = (c.env.DISCORD_BOT_TOKEN ?? "").trim() === "";
+  const botBlank = (env.DISCORD_BOT_TOKEN ?? "").trim() === "";
   const add = botBlank
     ? { result: "failed" as const }
     : await addGuildMemberDetailed(
-        c.env.DISCORD_GUILD_ID,
+        env.DISCORD_GUILD_ID,
         user.id,
         accessToken,
-        c.env.DISCORD_BOT_TOKEN,
+        env.DISCORD_BOT_TOKEN,
       ).catch(() => ({ result: "transport_failure" as const }));
   const join = add.result;
   // A usable 429 backoff rides to the same redirect as a header; every other
@@ -177,8 +188,8 @@ export async function completeDiscordLogin(c: Ctx, hooks: AuthHooks) {
   const joinRetryAfter = add.result === "rate_limited" ? add.retryAfter : undefined;
   if (join !== "joined" && join !== "already_member")
     console.warn("guild auto-join failed", {
-      request_id: c.get("requestId"),
-      guild_id: c.env.DISCORD_GUILD_ID,
+      request_id: requestId,
+      guild_id: env.DISCORD_GUILD_ID,
       kind: join,
     });
 
@@ -187,13 +198,13 @@ export async function completeDiscordLogin(c: Ctx, hooks: AuthHooks) {
   const moderator = botBlank
     ? false
     : await recomputeModerator({
-        guildId: c.env.DISCORD_GUILD_ID,
+        guildId: env.DISCORD_GUILD_ID,
         userId: user.id,
-        botToken: c.env.DISCORD_BOT_TOKEN,
-        moderatorRoleIds: parseModeratorRoleIds(c.env.DISCORD_MODERATOR_ROLE_IDS),
+        botToken: env.DISCORD_BOT_TOKEN,
+        moderatorRoleIds: parseModeratorRoleIds(env.DISCORD_MODERATOR_ROLE_IDS),
       });
 
-  await hooks.issueSession(c, store, {
+  await issueLoginSession({ request, env, requestId, appendCookie }, store, {
     userId: user.id,
     username: user.global_name ?? user.username,
     avatar: user.avatar,
@@ -212,22 +223,17 @@ export async function completeDiscordLogin(c: Ctx, hooks: AuthHooks) {
   // it and flash the resubmit banner. Successful joins keep the legacy
   // precedence: explicit next, then intended page, then notice.
   if (join !== "joined" && join !== "already_member") {
-    if (returnTo) {
-      await setSignedCookie(c, LOGIN_INTENDED_COOKIE, returnTo, c.env.SESSION_SECRET, {
-        path: "/",
-        secure: true,
-        httpOnly: true,
-        sameSite: "Lax",
-        maxAge: JOURNEY_TTL_SECONDS,
-      });
+    if (returnTo) appendCookie(await loginIntendedCookie(returnTo, env.SESSION_SECRET));
+    if (expiredWrite) {
+      appendCookie(await expiredWriteCookie("pending", expiredWrite, env.SESSION_SECRET));
     }
-    await reflashPendingExpiredWrite(c, expiredWrite);
-    const failed = c.redirect("/?n=join_failed", 302);
-    if (joinRetryAfter !== undefined) failed.headers.set("Retry-After", String(joinRetryAfter));
-    return failed;
+    if (joinRetryAfter !== undefined) headers.set("Retry-After", String(joinRetryAfter));
+    return redirect("/?n=join_failed");
   }
-  await flashExpiredWrite(c, expiredWrite);
-  return c.redirect(returnTo ?? `/?n=${join}`, 302);
+  if (expiredWrite) {
+    appendCookie(await expiredWriteCookie("restored", expiredWrite, env.SESSION_SECRET));
+  }
+  return redirect(returnTo ?? `/?n=${join}`);
 }
 
 export function registerLogoutRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHooks) {
@@ -269,7 +275,16 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHook
     startDiscordLogin(c.req.raw, c.env, () => hooks.storeFor(c), c.get("requestId")),
   );
 
-  app.get("/auth/discord/callback", (c) => completeDiscordLogin(c, hooks));
+  app.get("/auth/discord/callback", async (c) => {
+    const headers = new Headers();
+    const storeFor = () => hooks.storeFor(c);
+    try {
+      return await completeDiscordLogin(c.req.raw, c.env, storeFor, c.get("requestId"), headers);
+    } catch (err) {
+      for (const line of headers.getSetCookie()) c.header("set-cookie", line, { append: true });
+      throw err;
+    }
+  });
 
   registerLogoutRoutes(app, hooks);
 
