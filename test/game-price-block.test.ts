@@ -16,16 +16,11 @@ const price = (store: string, json: string, extra: Partial<GdaPrice> = {}): GdaP
 });
 const usd = (final: number, initial = final) =>
   `{"currency":"USD","exponent":2,"initialMinor":${initial},"finalMinor":${final},"discountPercent":${100 - Math.round((final / initial) * 100)}}`;
-const change = (observedAt: string, finalMinor: number) => ({
-  observedAt,
-  status: "priced" as const,
-  price: { currency: "USD", exponent: 2, finalMinor },
-});
-const history = [
-  change("2026-11-01T00:00:00Z", 1999),
-  change("2025-01-01T00:00:00Z", 3999),
-  change("2026-06-01T00:00:00Z", 3999),
-];
+// GET .../history `changes`, deliberately out of order.
+const history = JSON.parse(`[
+  {"observedAt":"2026-11-01T00:00:00Z","status":"priced","price":{"currency":"USD","exponent":2,"finalMinor":1999}},
+  {"observedAt":"2025-01-01T00:00:00Z","status":"priced","price":{"currency":"USD","exponent":2,"finalMinor":3999}},
+  {"observedAt":"2026-06-01T00:00:00Z","status":"priced","price":{"currency":"USD","exponent":2,"finalMinor":3999}}]`);
 const old = { changedAt: "2025-01-01T00:00:00Z", lows: null };
 const sale = { history, saleEndsAt: "2026-12-06T12:00:00Z", subscriptions: ["GAME_PASS", "X"] };
 const inputs = [

@@ -100,10 +100,8 @@ function chart(input: GamePriceInput, currency: string, now: number) {
     .sort((a, b) => a.at - b.at);
   const start = points[0]?.at;
   if (start === undefined || points.length < 2) return null;
-  const [lo, hi] = [
-    Math.min(...points.map((p) => p.minor)),
-    Math.max(...points.map((p) => p.minor)),
-  ];
+  const minors = points.map((p) => p.minor);
+  const [lo, hi] = [Math.min(...minors), Math.max(...minors)];
   const x = (at: number) =>
     (((Math.min(at, now) - start) / Math.max(now - start, 1)) * 300).toFixed(1);
   const y = (minor: number) => (hi === lo ? 40 : 4 + ((hi - minor) / (hi - lo)) * 72).toFixed(1);
