@@ -1,8 +1,10 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
 import { sql as query } from "drizzle-orm";
+import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
 import { refreshGameStats } from "../src/games/game-stats-job";
+import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
 import { recordStorePrices } from "../src/games/deal-prices";
 import { sampleSteamPopularity } from "../src/games/steam-popularity-job";
@@ -105,6 +107,105 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(
         await client`select review_total, review_positive from game_steam_apps where app_id = 9000020`,
       ).toEqual([{ review_total: 200, review_positive: 180 }]);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it("ranks the catalog from public sources and caches each chart for a day", async () => {
+    const capsule = (path: string) => ({
+      logo: `https://shared.steamstatic.com/${path}/c.jpg?t=1`,
+    });
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    try {
+      const popularity = (value: number) =>
+        JSON.stringify({
+          popularity: [
+            { type: 2, value: 999, at: 1 },
+            { type: 1, value, at: 1 },
+          ],
+        });
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id, details) values
+      (9100001, 'rank-a', true, 9100001, ${popularity(50)}::text::jsonb),
+      (9100002, 'rank-b', true, 9100002, ${popularity(80)}::text::jsonb),
+      (9100003, 'rank-c', true, null, null),
+      (9100004, 'rank-hidden', false, 9100004, ${popularity(900)}::text::jsonb)`;
+      await client`insert into game_steam_apps (app_id) values (9100001), (9100002), (9100004)`;
+      await client`insert into game_steam_player_samples values
+      (9100001, now() - interval '1 hour', 500), (9100002, now() - interval '2 hours', 100),
+      (9100002, now() - interval '30 hours', 9999), (9100004, now(), 1000000)`;
+      let topSellersUp = false;
+      const fetcher = vi.fn<typeof fetch>(async (input) => {
+        const url = String(input);
+        if (topSellersUp && url.includes("GetWeeklyTopSellers"))
+          return Response.json({ response: { ranks: [{ rank: 1, appid: 9100001, item: {} }] } });
+        if (url.includes("GetMostPlayedGames"))
+          return Response.json({ response: { ranks: [{ rank: 3, appid: 9100002 }] } });
+        if (url.includes("popularwishlist"))
+          return Response.json({
+            items: [
+              capsule("steam/bundles/9100002"),
+              capsule("steam/apps/9100001/hash"),
+              capsule("steam/apps/9100001/again"),
+            ],
+          });
+        return new Response("unavailable", { status: 503 });
+      });
+
+      await refreshGlobalRanks(client, fetcher);
+      expect(fetcher).toHaveBeenCalledTimes(3);
+      const ranks = async (id: number) =>
+        (await readGlobalRanks(isolated.db, id)).map(({ key, rank }) => [key, rank]);
+      expect(await ranks(9100001)).toEqual([
+        ["rank_igdb_popularity", 2],
+        ["rank_steam_most_wishlisted", 2],
+        ["rank_steam_peak_players", 1],
+      ]);
+      expect(await ranks(9100002)).toEqual([
+        ["rank_igdb_popularity", 1],
+        ["rank_steam_most_played", 3],
+        ["rank_steam_peak_players", 2],
+      ]);
+      expect(await ranks(9100003)).toEqual([]);
+      expect(await ranks(9100004)).toEqual([]);
+      const [igdb] = await readGlobalRanks(isolated.db, 9100002);
+      expect(igdb).toMatchObject({
+        label: "IGDB visit popularity, among our games",
+        source: "IGDB",
+      });
+
+      // Unranked rows mark fresh charts. Only the failed chart retries.
+      const before = await client`select metric, observed_at from game_member_stats order by 1, 2`;
+      fetcher.mockClear();
+      await refreshGlobalRanks(client, fetcher);
+      expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+        expect.stringContaining("GetWeeklyTopSellers"),
+      ]);
+      expect(await client`select metric, observed_at from game_member_stats order by 1, 2`).toEqual(
+        before,
+      );
+
+      // An expired chart is fetched again. The wishlist chart reads the US store.
+      await client`update game_member_stats set observed_at = observed_at - interval '25 hours'
+        where metric = 'rank_steam_most_wishlisted'`;
+      topSellersUp = true;
+      fetcher.mockClear();
+      await refreshGlobalRanks(client, fetcher);
+      expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual([
+        expect.stringContaining("GetWeeklyTopSellers"),
+        expect.stringMatching(/filter=popularwishlist.*&cc=US$/),
+      ]);
+      expect((await readGlobalRanks(isolated.db, 9100001))[1]).toMatchObject({
+        key: "rank_steam_most_wishlisted",
+        label: "Steam Most Wishlisted (US store)",
+        rank: 2,
+      });
+      expect(await ranks(9100001)).toContainEqual(["rank_steam_top_sellers", 1]);
+
+      // A remapped Steam app hides ranks that were computed for the previous app.
+      await client`update games set steam_app_id = null where igdb_id = 9100002`;
+      expect(await ranks(9100002)).toEqual([["rank_igdb_popularity", 1]]);
     } finally {
       await isolated.dispose();
     }
@@ -424,6 +525,58 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       { scope: "community", metric: "owned", value: 10 },
       { scope: "community", metric: "played_this_month", value: null },
     ]);
+  });
+
+  it("browses published games by public counts, release and name", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, release_date, steam_app_id)
+      values (9000071, 'browse-a', true, 'Browse Alpha', now(), now() + interval '1 day', '2020-01-01', 51),
+        (9000072, 'browse-b', true, 'Browse Beta', now(), now() + interval '1 day', '2024-06-01', 52),
+        (9000073, 'browse-c', true, 'Browse Gamma', now(), now() + interval '1 day', null, 53),
+        (9000074, 'browse-d', false, 'Browse Delta', now(), now() + interval '1 day', null, 54),
+        (9000075, 'browse-e', true, 'Browse Epsilon', now(), now() + interval '1 day', null, 55),
+        (9000076, 'browse-f', true, 'Browse Zulu', now(), now() + interval '1 day', null, 56)`;
+    await sql`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+      values (9000071, 'community', 'owned', 26, 51, now(), now() + interval '1 day'),
+        (9000071, 'community', 'played_this_month', 9, 51, now(), now() + interval '1 day'),
+        (9000072, 'community', 'owned', 29, 52, now(), now() + interval '1 day'),
+        (9000073, 'community', 'owned', 30, 53, now(), now() + interval '1 day'),
+        (9000074, 'community', 'owned', 500, 54, now(), now() + interval '1 day'),
+        (9000075, 'community', 'owned', 100, 99, now(), now() + interval '1 day'),
+        (9000076, 'community', 'owned', 9, 56, now(), now() + interval '1 day')`;
+    const browse = async (sort: GamesIndexSort, community = true) => {
+      const games = [];
+      for (let page = 1; ; page++) {
+        const result = await listGamesIndex(fixture!.db, { sort, page, community });
+        games.push(...result.games);
+        if (!result.hasNext) break;
+      }
+      return games.filter((game) => game.slug.startsWith("browse-"));
+    };
+    const popular = await browse("popular");
+    // Alpha (26) and Beta (29) share the published bucket of 25, so name breaks the tie.
+    expect(popular.map(({ slug, community }) => [slug, community])).toEqual([
+      ["browse-c", { owned: 30 }],
+      ["browse-a", { owned: 25 }],
+      ["browse-b", { owned: 25 }],
+      ["browse-e", null],
+      ["browse-f", null],
+    ]);
+    expect((await browse("release")).map(({ slug }) => slug)).toEqual([
+      "browse-b",
+      "browse-a",
+      "browse-e",
+      "browse-c",
+      "browse-f",
+    ]);
+    const hidden = await browse("popular", false);
+    expect(hidden.map(({ slug }) => slug)).toEqual([
+      "browse-a",
+      "browse-b",
+      "browse-e",
+      "browse-c",
+      "browse-f",
+    ]);
+    expect(hidden.every(({ community }) => community === null)).toBe(true);
   });
 
   it("links published games that share the most genres, never itself or unpublished games", async () => {

@@ -9,6 +9,8 @@ import { games } from "../src/db/catalog-schema";
 import { memberReadDb, observeMemberReads } from "../src/db/member-reads";
 import { eq, gte, lte, or } from "drizzle-orm";
 import {
+  gameReviewReports,
+  gameReviews,
   memberGameLists,
   memberSteamGames,
   memberSteamLinkRequests,
@@ -24,6 +26,7 @@ import {
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
+import { gameReviewStore } from "../src/games/reviews";
 import { steamStore } from "../src/steam/store";
 import { MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import {
@@ -539,6 +542,129 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await fixture.db.select().from(memberDataAccessLogs)).toMatchObject([
           { subjectUserIds: [MEMBER.userId] },
         ]);
+      });
+    });
+
+    describe("game review storage", () => {
+      let pool: MemberDataFixture;
+      const GAME = 910_001;
+      const OTHER_GAME = 910_002;
+      beforeAll(async () => {
+        pool = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 2 });
+      });
+      beforeEach(async () => {
+        await pool.reset();
+        await seed(pool.db);
+        const fetchedAt = new Date("2026-12-01T00:00:00Z");
+        const staleAt = new Date("2026-12-08T00:00:00Z");
+        await pool.db.insert(games).values([
+          {
+            igdbId: GAME,
+            slug: "review-alpha",
+            allowlisted: true,
+            name: "Alpha",
+            fetchedAt,
+            staleAt,
+          },
+          { igdbId: OTHER_GAME, slug: "review-beta" },
+        ]);
+      });
+      // The shared reset keeps catalog rows; remove this file's games (cascades reviews).
+      afterEach(() => pool?.db.delete(games).where(gte(games.igdbId, GAME)));
+      afterAll(() => pool?.dispose());
+
+      const review = (memberId: string, extra: Partial<typeof gameReviews.$inferInsert> = {}) =>
+        pool.db
+          .insert(gameReviews)
+          .values({ memberId, igdbId: GAME, rating: 4, ...extra })
+          .returning();
+
+      it("starts pending and enforces rating, body, status and one review per game", async () => {
+        const [row] = await review(MEMBER.userId, { body: "Good co-op." });
+        expect(row).toMatchObject({ status: "pending", rating: 4, body: "Good co-op." });
+        const bad = [{ rating: 0 }, { rating: 6 }, { body: " \t\n" }, { body: "x".repeat(2001) }];
+        for (const extra of [...bad, { status: "deleted" as never }])
+          await expect(review(SUBJECT.userId, extra)).rejects.toThrow();
+        await expect(review(MEMBER.userId)).rejects.toThrow();
+        await expect(review(MEMBER.userId, { igdbId: OTHER_GAME })).resolves.toHaveLength(1);
+      });
+
+      it("erases a member's reviews and filed reports, and catalog removal drops reviews", async () => {
+        const [mine] = await review(MEMBER.userId);
+        const [theirs] = await review(SUBJECT.userId);
+        await pool.db.insert(gameReviewReports).values([
+          { reviewId: mine!.id, reporterId: SUBJECT.userId, reason: "spam" },
+          { reviewId: theirs!.id, reporterId: MEMBER.userId, reason: "spoiler" },
+          { reviewId: theirs!.id, reporterId: MODERATOR.userId, reason: "abuse" },
+        ]);
+        await pool.db.delete(users).where(eq(users.id, MEMBER.userId));
+        expect(await pool.db.select({ id: gameReviews.id }).from(gameReviews)).toEqual([
+          { id: theirs!.id },
+        ]);
+        expect(await pool.db.select().from(gameReviewReports)).toMatchObject([
+          { reviewId: theirs!.id, reporterId: MODERATOR.userId },
+        ]);
+        await pool.db.delete(games).where(eq(games.igdbId, GAME));
+        expect(await pool.db.$count(gameReviews)).toBe(0);
+        expect(await pool.db.$count(gameReviewReports)).toBe(0);
+      });
+
+      it("publishes visible reviews without authors and scores only from three of them", async () => {
+        const store = gameReviewStore(pool.db);
+        const rows: (typeof gameReviews.$inferSelect)[] = [];
+        for (const [i, actor] of [MEMBER, SUBJECT, MODERATOR].entries())
+          rows.push((await review(actor.userId, { rating: i + 3, body: `r${i}` }))[0]!);
+        await review(OUTSIDER.userId, { rating: 1, status: "hidden" });
+        expect(await store.publicReviews("review-alpha")).toEqual({ score: null, reviews: [] });
+        for (const row of rows.slice(0, 2))
+          expect(await store.setStatus(row.id, row.updatedAt, "visible")).toBe(true);
+        const two = await store.publicReviews("review-alpha");
+        expect(two.score).toBeNull();
+        expect(Object.keys(two.reviews[0]!).sort()).toEqual(["body", "createdAt", "id", "rating"]);
+        await store.setStatus(rows[2]!.id, rows[2]!.updatedAt, "visible");
+        expect((await store.publicReviews("review-alpha")).score).toEqual({ average: 4, count: 3 });
+      });
+
+      it("records reports without hiding the review and clears them on a decision", async () => {
+        const store = gameReviewStore(pool.db);
+        const { id, updatedAt } = (await review(MEMBER.userId))[0]!;
+        const report = (
+          actor: { userId: string },
+          slug = "review-alpha",
+          reason = "abuse" as const,
+        ) => store.report(actor.userId, slug, id, reason);
+        expect(await report(SUBJECT)).toBe(false);
+        await store.setStatus(id, updatedAt, "visible");
+        expect([await report(MEMBER), await report(SUBJECT, "review-beta")]).toEqual([
+          false,
+          false,
+        ]);
+        for (const actor of [SUBJECT, MODERATOR, OUTSIDER]) expect(await report(actor)).toBe(true);
+        // A repeat report answers true and keeps the first reason.
+        expect(await report(SUBJECT, "review-alpha", "spam" as never)).toBe(true);
+        expect(
+          await pool.db.select({ reason: gameReviewReports.reason }).from(gameReviewReports),
+        ).toEqual([{ reason: "abuse" }, { reason: "abuse" }, { reason: "abuse" }]);
+        const [row] = await pool.db.select().from(gameReviews).where(eq(gameReviews.id, id));
+        expect(row!.status).toBe("visible");
+        // A decision on a different revision changes nothing and keeps the reports.
+        expect(await store.setStatus(id, new Date(0), "hidden")).toBe(false);
+        expect(await pool.db.$count(gameReviewReports)).toBe(3);
+        // While a hide holds the row, a report returns at once without recording anything.
+        let release!: () => void;
+        let locked!: () => void;
+        const held = new Promise<void>((resolve) => (release = resolve));
+        const holding = new Promise<void>((resolve) => (locked = resolve));
+        const hide = pool.db.transaction(async (tx) => {
+          await gameReviewStore(tx as never).setStatus(id, updatedAt, "hidden");
+          locked();
+          await held;
+        });
+        await holding;
+        expect(await report(OUTSIDER)).toBe(false);
+        release();
+        await hide;
+        expect(await pool.db.$count(gameReviewReports)).toBe(0);
       });
     });
   },

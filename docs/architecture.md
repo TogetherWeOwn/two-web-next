@@ -40,7 +40,8 @@ the policy/SEO leaves (`registerSeoLeaves`: `/privacy`, `/sitemap_index.xml`,
 
 There is no global database pool. Each request builds a short-lived client
 from `databaseUrl(c.env)` with `databaseOptions`
-([src/index.tsx](../src/index.tsx), `storeFor`/`rosterSqlFor`): sessions and
+([src/http/session.ts](../src/http/session.ts) `storeForEnv`,
+[src/http/login-session.ts](../src/http/login-session.ts) `rosterSqlFor`): sessions and
 the roster through `src/sessions.ts` and `src/db/roster.ts`, page reads
 through [src/db/](../src/db/). Without a configured database the app fails
 closed to guest sessions and unavailable DB features rather than crashing.

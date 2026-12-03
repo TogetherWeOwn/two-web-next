@@ -133,6 +133,12 @@
       "tests": ["Kit catalog anonymous payloads"]
     },
     {
+      "id": "kit-payload-games-index",
+      "route": "GET /games",
+      "binding": "web/src/routes/games/+page.server.ts",
+      "tests": ["Kit games browse anonymous payloads"]
+    },
+    {
       "id": "kit-payload-deals",
       "route": "GET /deals",
       "binding": "web/src/routes/deals/+page.server.ts",
