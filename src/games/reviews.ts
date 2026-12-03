@@ -139,40 +139,43 @@ export function gameReviewStore(db: Db) {
      */
     async moderationQueue() {
       const reported = sql`${gameReviews.id} IN (SELECT review_id FROM ${gameReviewReports})`;
-      // The owner columns stay in both projections so the access log names whose data was read.
-      const rows = await keyedMemberRead(() =>
-        db
-          .select({
-            id: gameReviews.id,
-            memberId: gameReviews.memberId,
-            rating: gameReviews.rating,
-            body: gameReviews.body,
-            status: gameReviews.status,
-            updatedAt: gameReviews.updatedAt,
-            slug: games.slug,
-            name: games.name,
-          })
-          .from(gameReviews)
-          .innerJoin(games, eq(games.igdbId, gameReviews.igdbId))
-          .where(or(eq(gameReviews.status, "pending"), reported))
-          .orderBy(asc(gameReviews.updatedAt), asc(gameReviews.id))
-          .limit(MODERATION_QUEUE_LIMIT),
-      );
-      const ids = rows.map((row) => row.id);
-      const reports = ids.length
-        ? await keyedMemberRead(() =>
-            db.select().from(gameReviewReports).where(inArray(gameReviewReports.reviewId, ids)),
-          )
-        : [];
-      return rows.flatMap(({ memberId: _m, updatedAt, slug, name, ...review }) => {
+      // One snapshot: the reports that put a review in the queue are the ones counted and
+      // audited. Both projections keep their owner column for the access log.
+      const read = async (tx: Db) => {
+        const rows = await keyedMemberRead(() =>
+          tx
+            .select({
+              id: gameReviews.id,
+              memberId: gameReviews.memberId,
+              rating: gameReviews.rating,
+              body: gameReviews.body,
+              status: gameReviews.status,
+              updatedAt: gameReviews.updatedAt,
+              slug: games.slug,
+              name: games.name,
+            })
+            .from(gameReviews)
+            .innerJoin(games, eq(games.igdbId, gameReviews.igdbId))
+            .where(or(eq(gameReviews.status, "pending"), reported))
+            .orderBy(asc(gameReviews.updatedAt), asc(gameReviews.id))
+            .limit(MODERATION_QUEUE_LIMIT),
+        );
+        const ids = rows.map((row) => row.id);
+        const reports = ids.length
+          ? await keyedMemberRead(() =>
+              tx.select().from(gameReviewReports).where(inArray(gameReviewReports.reviewId, ids)),
+            )
+          : [];
+        return { rows, reports };
+      };
+      const snapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
+      const { rows, reports } = await db.transaction((tx) => read(tx as never), snapshot);
+      return rows.map(({ memberId: _m, updatedAt, slug, name, ...review }) => {
         const counts: Partial<Record<ReviewReportReason, number>> = {};
         for (const { reviewId, reason } of reports)
           if (reviewId === review.id) counts[reason] = (counts[reason] ?? 0) + 1;
-        // A decision between the two reads cleared this review's reports: it left the queue.
-        if (review.status !== "pending" && !Object.keys(counts).length) return [];
-        // The revision a decision must name, to the millisecond.
-        const revision = updatedAt.toISOString();
-        return [{ ...review, game: { slug, name }, revision, reports: counts }];
+        const revision = updatedAt.toISOString(); // a decision must name it, to the millisecond
+        return { ...review, game: { slug, name }, revision, reports: counts };
       });
     },
 

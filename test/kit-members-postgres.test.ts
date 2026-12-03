@@ -1042,6 +1042,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await decide(hide, "text/plain")).status).toBe(415);
         expect((await decide({ ...hide, status: "pending" })).status).toBe(400);
         expect((await decide({ ...hide, revision: "2030-01-01" })).status).toBe(400);
+        expect((await decide({ ...hide, revision: "-010000-01-01T00:00:00.000Z" })).status).toBe(
+          400,
+        );
         expect((await decide(JSON.stringify(hide).padEnd(1_025))).status).toBe(413);
         expect(THROTTLE_STORE).not.toHaveBeenCalled();
         expect((await decide({ ...hide, revision: at(1).toISOString() })).status).toBe(409);

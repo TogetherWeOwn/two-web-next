@@ -16,10 +16,8 @@ const index = "/admin/game-reviews";
 const decide = "/admin/game-reviews/:id";
 const decidePath =
   /^\/admin\/game-reviews\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
-const DECISION_BYTES = 1_024;
 
-// The moderator queue for member game reviews. Both endpoints own moderator
-// admission and the read-audit boundary, and answer 404 while the flag is off.
+// Both endpoints own moderator admission and the read-audit boundary; 404 while the flag is off.
 export const KIT_GAME_REVIEW_ADMIN_ROUTES = [
   { method: "GET", path: index, enabled: true, reads: "public" },
   {
@@ -38,7 +36,8 @@ function parseDecision(value: unknown) {
   if (typeof value !== "object" || value === null) return null;
   const { status, revision: seen, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length || (status !== "visible" && status !== "hidden")) return null;
-  if (typeof seen !== "string") return null;
+  // Four-digit CE years only, as the queue emits; others are outside Postgres's range.
+  if (typeof seen !== "string" || !/^[1-9]\d{3}-/.test(seen)) return null;
   const at = new Date(seen);
   return Number.isNaN(at.getTime()) || at.toISOString() !== seen
     ? null
@@ -49,7 +48,7 @@ async function readDecision(request: Request) {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") return "unsupported" as const;
   // A declared or streamed overflow is refused before the throttle, as on the affiliate route.
-  const body = await readCappedBody(request, DECISION_BYTES);
+  const body = await readCappedBody(request, 1_024);
   if (body.truncated) return "too_large";
   try {
     return parseDecision(JSON.parse(body.text));
@@ -58,7 +57,6 @@ async function readDecision(request: Request) {
   }
 }
 
-// The dispatcher checked origin and path. Both owners use the same moderator guard.
 export async function fetchKitGameReviewQueue(request: Request, env: Env, requestId: string) {
   const path = new URL(request.url).pathname;
   const read = path === index && (request.method === "GET" || request.method === "HEAD");
@@ -90,7 +88,7 @@ export async function fetchKitGameReviewQueue(request: Request, env: Env, reques
       if (!db) return void (c.res = c.json({ error: "unavailable" }, 503));
       const actor = c.get("adminActor").id;
       const landed = await gameReviewStore(db).setStatus(id!, decision.at, decision.status, actor);
-      // 409: a newer edit or a removed review. Reload the queue and decide again.
+      // 409: a newer edit, report or decision, or a removed review. Reload and decide again.
       c.res = new Response(null, { status: landed ? 204 : 409 });
     });
     return denied ?? c.res;
