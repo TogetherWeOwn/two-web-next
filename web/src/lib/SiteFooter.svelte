@@ -1,4 +1,6 @@
 <script lang="ts">
+import { dealsLink } from "#lib/catalog-nav.ts";
+
 // The content theme renders leaf-CSS classes only (Hono parity): the served
 // content leaf carries no layout stylesheet (transformContentLeafChunk strips
 // it), so Tailwind utilities would arrive unstyled. The leaf block's
@@ -11,6 +13,7 @@ let {
   theme?: "home" | "event" | "content" | "join" | "profile" | "schedule" | null;
 } = $props();
 
+const dealsLinked = dealsLink();
 const footerClass = $derived(
   theme === "content" ? "" : "border-t border-lobby-line bg-lobby-raised text-lobby-muted",
 );
@@ -21,6 +24,7 @@ const footerClass = $derived(
 <footer class={footerClass}>
   Together We Own · adult gaming community <span>· © TWO Gaming LLC</span>
   <nav aria-label="Site">
+    {#if dealsLinked()}<a href="/deals">Game deals</a>{/if}
     <a href="/about">About</a> <a href="/faq">FAQ</a> <a href="/rules">House rules</a>
     <a href="/privacy">Privacy</a>
     <a href="/terms">Terms</a>

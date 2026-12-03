@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { headerIndexingRules } from "./robots-directives.mjs";
+import { hasExpectedSitemaps, headerIndexingRules } from "./robots-directives.mjs";
 
 const exec = promisify(execFile);
 export const ORIGIN_HEADER = "x-two-origin";
@@ -508,18 +508,10 @@ export async function runChecks(
     "use a published sitemap event or --event-key; never skip a frozen pattern",
   );
   await measure(`${origin}/robots.txt`, (robots, record) => {
-    const body = (robots?.body ?? "")
-      .split(/\r?\n/)
-      .map((line) => line.split("#", 1)[0])
-      .join("\n");
-    const robotsSitemaps = [...body.matchAll(/^[ \t]*Sitemap:[ \t]*(\S+)[ \t]*$/gim)].map(
-      (match) => match[1],
-    );
+    const body = robots?.body ?? "";
     record(
       "robots-sitemap",
-      robots?.status === 200 &&
-        robotsSitemaps.length > 0 &&
-        robotsSitemaps.every((url) => url === `${origin}/sitemap_index.xml`),
+      robots?.status === 200 && hasExpectedSitemaps(body, origin),
       "robots sitemap advertises the target origin",
     );
     const groups = robotsGroups(body);

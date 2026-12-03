@@ -191,8 +191,19 @@ const playtimes = $derived([
 
       {#if details?.similar.length}
         <section aria-labelledby="game-similar">
-          <h2 id="game-similar">Similar games</h2>
+          <h2 id="game-similar">Similar games on IGDB</h2>
           <ul>{#each details.similar as game}<li>{@render gameLink(game)}</li>{/each}</ul>
+        </section>
+      {/if}
+
+      {#if data.related.length}
+        <section aria-labelledby="related-games">
+          <h2 id="related-games">Similar games</h2>
+          <ul class="wrap-anywhere">
+            {#each data.related as game (game.slug)}
+              <li><a href={`/games/${game.slug}`}>{game.name}</a></li>
+            {/each}
+          </ul>
         </section>
       {/if}
     </div>

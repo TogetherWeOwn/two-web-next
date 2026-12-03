@@ -32,6 +32,7 @@ import {
   kitCoreOpsFamily,
 } from "../../src/route-ownership";
 import { dispatchEventDetailRequest } from "../../src/events/kit-detail";
+import { dealsHubLinked } from "../../src/games/routes";
 import {
   EVENT_CALENDAR_ROUTE,
   KIT_EVENT_CALENDAR_ROUTE,
@@ -83,6 +84,7 @@ const admitCapture: Handle = ({ event, resolve }) => {
 
 const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
   let honoOwned = false;
+  if (dealsHubLinked(env.DEALS_HUB_ENABLED)) event.locals.dealsLinked = true;
   const response = await dispatchHookRequest(event, {
     appUrl: env.APP_URL,
     catalog: { games: env.IGDB_GAMES_ENABLED, deals: env.DEALS_HUB_ENABLED },

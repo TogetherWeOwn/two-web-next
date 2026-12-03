@@ -100,7 +100,7 @@ describe("IGDB multiquery", () => {
     expect(cancelled).toEqual(["token", "catalog", "utf8", "limited", "failed"]);
   });
 
-  it("splits an oversized batch so healthy IDs still settle", async () => {
+  it("splits batches over the byte or JSON container limit", async () => {
     const oversized = () =>
       new Response(
         new ReadableStream<Uint8Array>({
@@ -110,10 +110,11 @@ describe("IGDB multiquery", () => {
         }),
       );
     const catalog = (id: number) => Response.json(batchResponse([{ ...upstreamGame, id }], id));
+    const manyContainers = batchResponse([{ ...upstreamGame, keywords: Array(20_001).fill({}) }]);
     const fetcher = vi
       .fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ access_token: "fixture", expires_in: 1_000 }))
-      .mockResolvedValueOnce(oversized())
+      .mockResolvedValueOnce(Response.json(manyContainers))
       .mockResolvedValueOnce(catalog(1))
       .mockResolvedValueOnce(oversized())
       .mockResolvedValueOnce(catalog(3))

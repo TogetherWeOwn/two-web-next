@@ -65,6 +65,7 @@ export const catalogPayloads = [
       genres: ["Adventure"],
       release_date: "2025-02-01",
       stale: false,
+      related: [{ slug: "other-game", name: "Other Game" }],
     },
     expected: {
       name: "Example Game",
@@ -83,6 +84,7 @@ export const catalogPayloads = [
       about:
         "IGDB lists Example Game under Adventure. Listed platforms include PC (Microsoft Windows).",
       crossplay: { href: "/tools/crossplay-checker" },
+      related: [{ slug: "other-game", name: "Other Game" }],
     },
   },
   {
