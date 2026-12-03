@@ -1,0 +1,178 @@
+import { type SQL, sql } from "drizzle-orm";
+import type { Db } from "../db";
+import { games } from "../db/catalog-schema";
+import { memberGameLists, users } from "../db/schema";
+import { MAX_ALERT_CENTS } from "./account-lists";
+import type { GdaClient } from "./gda";
+
+// Price alert matching for delivery (flag-off; src/games/alert-send.ts sends).
+// Each member's matched Discord alerts are locked, sent and cleared in one
+// transaction, so an alert fires once and no send history is kept. Email alerts
+// stay stored and unsent.
+
+/** GDA serves a priced quote for up to 72 hours after its last check. */
+const QUOTE_TTL_MS = 72 * 3_600_000;
+const MAX_DM_CHARS = 2_000;
+
+export type DueGame = { igdbId: number; slug: string; name: string; steamAppId: string };
+export type Quote = { igdbId: number; steamAppId: string; cents: number };
+export type Fired = {
+  igdbId: number;
+  slug: string;
+  name: string;
+  belowCents: number;
+  priceCents: number;
+};
+
+const lists = memberGameLists;
+const published = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
+// Active = a current member's Discord alert on a wishlist entry, set after the
+// row's last list change (the stale-alert rule from #3255).
+const activeDiscord = sql`l.list = 'wishlist' AND l.alert_discord
+  AND l.alert_set_at > l.added_at
+  AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
+/** Alerts at or above a quote for the game's current Steam app, on a still-published game. */
+const matching = (quotes: Quote[], where: SQL) => sql`
+  FROM ${lists} l JOIN ${games} g ON g.igdb_id = l.igdb_id
+  JOIN (VALUES ${sql.join(
+    quotes.map((q) => sql`(${q.igdbId}::integer, ${q.steamAppId}::bigint, ${q.cents}::integer)`),
+    sql`, `,
+  )}) AS q(igdb_id, app_id, cents) ON q.igdb_id = l.igdb_id AND g.steam_app_id = q.app_id
+  WHERE ${activeDiscord} AND ${published} AND l.alert_below_cents >= q.cents AND ${where}`;
+
+// Driver errors carry bound parameters (member IDs, games); callers get a bare error.
+async function redacted<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch {
+    throw new Error("Price alert store query failed");
+  }
+}
+
+export function alertDeliveryStore(db: Db) {
+  return {
+    /** Published Steam games with an active alert, in random order so a capped run is fair. */
+    async dueGames(limit: number): Promise<DueGame[]> {
+      return redacted(() =>
+        db.execute<DueGame>(sql`
+        SELECT g.igdb_id AS "igdbId", g.slug, g.name, g.steam_app_id::text AS "steamAppId"
+        FROM ${games} g
+        WHERE ${published} AND g.steam_app_id IS NOT NULL
+          AND EXISTS (SELECT 1 FROM ${lists} l WHERE l.igdb_id = g.igdb_id AND ${activeDiscord})
+        ORDER BY random() LIMIT ${limit}`),
+      );
+    },
+
+    /** In random order, so members a run skips can't hold back the rest. */
+    async dueMembers(quotes: Quote[], limit: number): Promise<string[]> {
+      if (quotes.length === 0) return [];
+      const rows = await redacted(() =>
+        db.execute<{ memberId: string }>(sql`
+        SELECT "memberId" FROM (SELECT DISTINCT l.member_id AS "memberId"
+          ${matching(quotes, sql`true`)}) m ORDER BY random() LIMIT ${limit}`),
+      );
+      return rows.map((r) => r.memberId);
+    },
+
+    /**
+     * Send the member's matched Discord alerts and turn off Discord on the ones
+     * `send` names, then commit. A per-member advisory lock makes a concurrent
+     * run skip the member, and catalog rows are share-locked so a refresh skips
+     * the game. Delivery locks no users or alert row while `send` runs, so a
+     * member's own saves and sign-in never wait on Discord. The clear applies
+     * only to alerts still set as they were read: one changed or cleared during
+     * the send stays as the member left it. `send` calls `current()` right
+     * before posting, to name only alerts still set as read. When `send`
+     * returns null, nothing changes. If the transaction rolls back after a
+     * send, the alerts stay active and the next run may send again. Callers
+     * open the DM channel before calling, so `send` is a short membership check
+     * and the message.
+     */
+    async deliver(
+      memberId: string,
+      quotes: Quote[],
+      send: (fired: Fired[], current: () => Promise<Fired[]>) => Promise<Fired[] | null>,
+    ): Promise<number | null> {
+      if (quotes.length === 0) return 0;
+      return redacted(() =>
+        db.transaction(async (tx) => {
+          const [claim] = await tx.execute<{ got: boolean }>(sql`
+          SELECT pg_try_advisory_xact_lock(hashtextextended(${`price-alert:${memberId}`}, 0)) AS got`);
+          if (!claim?.got) return 0;
+          const rows = await tx.execute<Fired & { setAt: string }>(sql`
+          SELECT l.igdb_id AS "igdbId", g.slug, g.name, l.alert_below_cents AS "belowCents",
+            q.cents AS "priceCents", l.alert_set_at::text AS "setAt"
+            ${matching(quotes, sql`l.member_id = ${memberId}`)}
+          ORDER BY l.igdb_id FOR SHARE OF g SKIP LOCKED`);
+          if (rows.length === 0) return 0;
+          // Snapshot what was read: `send` gets copies and cannot widen the clear.
+          const read = new Map(rows.map((r) => [r.igdbId, r.setAt]));
+          const fired = rows.map(({ setAt: _, ...f }) => f);
+          const asRead = (pairs: [number, string][]) =>
+            sql`(VALUES ${sql.join(
+              pairs.map(([id, at]) => sql`(${id}::integer, ${at}::timestamptz)`),
+              sql`, `,
+            )}) AS s(igdb_id, set_at)`;
+          const still = sql`l.member_id = ${memberId} AND l.igdb_id = s.igdb_id
+            AND l.alert_set_at = s.set_at AND ${activeDiscord}`;
+          const copies = (list: Fired[]) => list.map((f) => ({ ...f }));
+          const current = async () => {
+            const live = await tx.execute<{ igdbId: number }>(sql`
+            SELECT l.igdb_id AS "igdbId" FROM ${lists} l, ${asRead([...read])} WHERE ${still}`);
+            const ids = new Set(live.map((r) => r.igdbId));
+            return copies(fired.filter((f) => ids.has(f.igdbId)));
+          };
+          const sent = new Set((await send(copies(fired), current))?.map((f) => f.igdbId));
+          const used = [...read].filter(([id]) => sent.has(id));
+          if (used.length === 0) return null;
+          // Only the Discord channel is used up; an alert that also wants email keeps it.
+          const cleared = await tx.execute(sql`
+          UPDATE ${lists} AS l SET alert_discord = false,
+            alert_below_cents = CASE WHEN l.alert_email THEN l.alert_below_cents END,
+            alert_set_at = CASE WHEN l.alert_email THEN l.alert_set_at END
+          FROM ${asRead(used)} WHERE ${still} RETURNING l.igdb_id`);
+          return cleared.length;
+        }),
+      );
+    },
+  };
+}
+
+/** The US Steam price in cents, or null for a failed, unpriced, stale, non-USD or out-of-range quote. */
+export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
+  const result = await gda.steamPrices(appId, "us");
+  const entry = result.ok ? result.data.prices[0] : undefined;
+  if (entry?.status !== "priced") return null;
+  const { currency, exponent, finalMinor } = entry.price;
+  const checked = Date.parse(entry.checkedAt ?? "");
+  const fresh = checked <= now && now - checked < QUOTE_TTL_MS;
+  const usable = currency === "USD" && exponent === 2 && finalMinor <= MAX_ALERT_CENTS;
+  return usable && fresh ? finalMinor : null;
+}
+
+// Direction overrides and isolates: a title can't reorder the price text after it.
+const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+/** One line of plain text: a catalog title can't add lines, links or Discord formatting. */
+const title = (name: string) =>
+  [...name.replace(/\s+/g, " ").replace(BIDI, "")] // code points, so a cut never splits a character
+    .slice(0, 80)
+    .join("")
+    .replace(/[\\*_~`|[\]()<>#]/g, "\\$&")
+    .replace(/:\/\//g, ":\u200b//"); // a zero-width space stops Discord autolinking
+
+/** The DM and the games it names, or null if none fit; unnamed games stay active for a later run. */
+export function alertMessage(fired: Fired[], appUrl: string) {
+  const origin = new URL(appUrl).origin;
+  const link = (path: string) => new URL(path, origin).href;
+  const footer = `Each Discord alert sends once. Set a new one or manage alerts on your profile: ${link("/profile#account-games")}`;
+  const lines = ["Together We Own price alert:"];
+  const shown: Fired[] = [];
+  for (const f of fired) {
+    const line = `- ${title(f.name)} is ${usd(f.priceCents)} on Steam (your alert: ${usd(f.belowCents)}) ${link(`/games/${f.slug}`)}`;
+    if ([...lines, line, footer].join("\n").length > MAX_DM_CHARS) break;
+    lines.push(line);
+    shown.push(f);
+  }
+  return shown.length ? { content: [...lines, footer].join("\n"), shown } : null;
+}

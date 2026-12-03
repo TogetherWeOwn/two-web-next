@@ -26,6 +26,7 @@ import {
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
+import { alertDeliveryStore } from "../src/games/alert-delivery";
 import { gameReviewStore } from "../src/games/reviews";
 import { steamStore } from "../src/steam/store";
 import { MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
@@ -511,6 +512,143 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
         expect(await store.setAlert(me, "alpha", null)).toBe(true);
         expect((await store.read(me)).hidden).toEqual([]);
+      });
+
+      it("delivers each current member's matched Discord alerts once, without blocking member writes", async () => {
+        const lists = accountGameLists(fixture.db);
+        const delivery = alertDeliveryStore(fixture.db);
+        const me = MEMBER.userId;
+        const discord = { belowCents: 1000, email: false, discord: true };
+        for (const id of [me, SUBJECT.userId, OUTSIDER.userId]) await lists.set(id, 1, "wishlist");
+        await lists.setAlert(me, "alpha", discord);
+        await lists.setAlert(SUBJECT.userId, "alpha", { ...discord, email: true, discord: false });
+        await lists.setAlert(OUTSIDER.userId, "alpha", discord);
+        // Only alpha has a Steam app, an active Discord alert and a current member.
+        const alpha = { igdbId: 1, slug: "alpha", name: "ALPHA", steamAppId: "440" };
+        expect(await delivery.dueGames(40)).toEqual([alpha]);
+        const quote = (cents: number, igdbId = 1, steamAppId = "440") => ({
+          igdbId,
+          steamAppId,
+          cents,
+        });
+        expect(await delivery.dueMembers([quote(1001)], 50)).toEqual([]);
+        expect(await delivery.dueMembers([quote(1000, 1, "570")], 50)).toEqual([]);
+        expect(await delivery.dueMembers([quote(1000)], 50)).toEqual([me]);
+        expect(await delivery.dueMembers([], 50)).toEqual([]);
+        // With two current members due, each send carries only its own member's alert.
+        const both = { ...discord, email: true };
+        await lists.setAlert(SUBJECT.userId, "alpha", both);
+        expect((await delivery.dueMembers([quote(1000)], 50)).sort()).toEqual(
+          [me, SUBJECT.userId].sort(),
+        );
+        const ownSend = vi.fn(async (_f: unknown[]) => null);
+        expect(await delivery.deliver(me, [quote(1000)], ownSend)).toBeNull();
+        expect(ownSend.mock.calls[0]?.[0]).toEqual([
+          expect.objectContaining({ igdbId: 1, belowCents: 1000 }),
+        ]);
+        // Membership revoked after discovery: the member is skipped without a send.
+        const revoke = (member: boolean) =>
+          fixture.db.update(users).set({ member }).where(eq(users.id, SUBJECT.userId));
+        await revoke(false);
+        const theirs = vi.fn(async (f: unknown[]) => f);
+        expect(await delivery.deliver(SUBJECT.userId, [quote(1000)], theirs as never)).toBe(0);
+        expect(theirs).not.toHaveBeenCalled();
+        await revoke(true);
+        expect(await delivery.deliver(SUBJECT.userId, [quote(1000)], theirs as never)).toBe(1);
+        expect(theirs.mock.calls[0]?.[0]).toHaveLength(1);
+        expect((await lists.read(SUBJECT.userId)).alerts.alpha).toEqual({
+          ...both,
+          discord: false,
+        });
+        expect((await lists.read(me)).alerts).toEqual({ alpha: discord });
+        // A refused send, or a failure after the send that rolls back, changes nothing.
+        expect(await delivery.deliver(me, [quote(1000)], async () => null)).toBeNull();
+        const lost = delivery.deliver(me, [quote(1000)], async () =>
+          Promise.reject(new Error("lost")),
+        );
+        await expect(lost).rejects.toThrow("Price alert store query failed");
+        expect((await lists.read(me)).alerts).toEqual({ alpha: discord });
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const other = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        await fixture.db
+          .insert(games)
+          .values([published(900_001, "gamma", 570), published(900_002, "delta", 730)]);
+        await lists.set(me, 900_001, "wishlist");
+        await lists.setAlert(me, "gamma", { ...discord, email: true });
+        await lists.set(me, 900_002, "wishlist");
+        await lists.setAlert(me, "delta", discord);
+        const quotes = [quote(999), quote(999, 900_001, "570")];
+        try {
+          // Another run on the same member skips it.
+          await other.begin(async (tx) => {
+            await tx`select pg_advisory_xact_lock(hashtextextended(${`price-alert:${me}`}, 0))`;
+            expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(0);
+          });
+          // A catalog refresh in progress skips its game.
+          await other.begin(async (tx) => {
+            await tx`select 1 from games where igdb_id = 1 for no key update`;
+            expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
+          });
+          // A database failure after a successful send leaves the alert active.
+          const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+          const failed = delivery.deliver(me, [quote(999)], async (fired) => {
+            await other`select pg_terminate_backend(${backend!.pid})`;
+            return fired;
+          });
+          await expect(failed).rejects.toThrow("Price alert store query failed");
+          expect((await lists.read(me)).alerts.alpha).toEqual(discord);
+          // A Discord-only alert is cleared after its send and does not fire again.
+          expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(1);
+          expect((await lists.read(me)).alerts.alpha).toBeUndefined();
+          expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
+          await lists.setAlert(me, "alpha", discord);
+          // The member's own writes never wait on a send: an alert changed during
+          // it stays active, and only matched alerts the send names are used, even
+          // if the send edits what it was given.
+          const used = await delivery.deliver(me, quotes, async (fired, current) => {
+            expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
+            await other`update member_game_lists set alert_below_cents = 1500,
+              alert_set_at = clock_timestamp() where member_id = ${me} and igdb_id = 1`;
+            // The re-check before posting names only alerts still set as read.
+            expect((await current()).map((f) => f.igdbId)).toEqual([900_001]);
+            const gamma = { ...fired[1]! };
+            fired[1]!.igdbId = 900_002;
+            return [fired[0]!, fired[1]!, gamma];
+          });
+          expect(used).toBe(1);
+        } finally {
+          await other.end();
+        }
+        // Gamma keeps its email channel; alpha keeps its new target; delta is untouched.
+        expect((await lists.read(me)).alerts).toEqual({
+          alpha: { ...discord, belowCents: 1500 },
+          delta: discord,
+          gamma: { ...discord, email: true, discord: false },
+        });
+        await lists.setAlert(me, "alpha", discord);
+        // A Steam app change, delisting or an older Worker's list move after
+        // discovery matches nothing.
+        await fixture.db.update(games).set({ steamAppId: 731 }).where(eq(games.igdbId, 900_002));
+        expect(await delivery.deliver(me, [quote(1, 900_002, "730")], async (f) => f)).toBe(0);
+        const due = (await delivery.dueGames(40)).sort((a, b) => a.igdbId - b.igdbId);
+        expect(due).toEqual([
+          alpha,
+          { igdbId: 900_002, slug: "delta", name: "DELTA", steamAppId: "731" },
+        ]);
+        await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 900_002));
+        expect(await delivery.deliver(me, [quote(1, 900_002, "731")], async (f) => f)).toBe(0);
+        const mine = and(eq(memberGameLists.memberId, me), eq(memberGameLists.igdbId, 1));
+        for (const list of ["ignored", "wishlist"] as const)
+          await fixture.db.update(memberGameLists).set({ list, addedAt: sql`now()` }).where(mine);
+        expect(await delivery.deliver(me, [quote(1)], async (f) => f)).toBe(0);
+        expect(await delivery.dueGames(40)).toEqual([]);
       });
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {
