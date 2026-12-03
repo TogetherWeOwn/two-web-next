@@ -2,6 +2,8 @@ import { error } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
+import { gdaClient } from "../../../../../src/games/gda";
+import { shadowParity } from "../../../../../src/games/gda-parity";
 import { gameJsonLd } from "../../../../../src/games/catalog-seo";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { canonicalUrl } from "../../../../../src/seo";
@@ -16,7 +18,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     error(404, "Game not found");
   const db = await catalogDb(env);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
-  const game = await loadCatalogGame(
+  const found = await loadCatalogGame(
     db,
     slug,
     (work) => {
@@ -33,7 +35,13 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     dealsEnabled,
     request.method === "GET",
   );
-  if (!game) error(404, "Game not found");
+  if (!found) error(404, "Game not found");
+  // The IGDB id joins shadow parity only; it stays out of the page data.
+  const { igdbId, ...game } = found;
+  const gda = gdaClient(env);
+  if (gda && request.method === "GET") {
+    waitUntil(shadowParity(gda, game.deals, { ...game, igdbId, slug }).catch(() => {}));
+  }
   const { deals } = game;
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   // Publish snapshots only where members can manage their opt-out.

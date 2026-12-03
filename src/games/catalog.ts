@@ -71,6 +71,7 @@ export async function loadCatalogGame(
     );
   }
   return {
+    igdbId: game.igdb_id,
     name: game.name,
     summary: game.summary,
     coverUrl: coverUrl(game.cover_url),
