@@ -1,6 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
+import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import {
@@ -54,6 +55,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       : null;
   const priceOffers = priceBlockOffers(prices);
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
+  const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
   // Publish snapshots only where members can manage their opt-out.
   const community = steamLinkingOrigin(env) === url.origin ? game.community : null;
   if (community) setHeaders({ "cache-control": "no-store" });
@@ -63,6 +65,14 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     slug,
     dealsEnabled,
     about,
+    crossplay: crossplay
+      ? {
+          href: crossplay.href,
+          activity: crossplay.activity,
+          pools: crossplay.partyPools,
+          note: crossplay.note,
+        }
+      : { href: CROSSPLAY_PATH },
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     prices,
