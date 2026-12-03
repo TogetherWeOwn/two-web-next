@@ -1,18 +1,24 @@
 import { z } from "zod";
+import {
+  detailExtras,
+  detailFields,
+  type GameDetails,
+  gameId,
+  imageId,
+  pgText,
+  projectIgdbDetails,
+} from "./igdb-details";
 
 const FETCH_TIMEOUT_MS = 5_000;
-// A large record: name 500, summary 25,000 and two lists of 100 names of 200
-// characters, each escaped as \uXXXX. Escaped supplementary characters can be
-// larger still, so settle() splits any response over the cap.
-const MAX_RECORD_BYTES = 6 * (500 + 25_000 + 2 * 100 * 200) + 8 * 1024;
+const MAX_QUERY_RESULTS = 500;
 const MAX_CATALOG_BYTES = 8 * 1024 * 1024;
-// One batch runs per ten-minute cron.
-export const IGDB_BATCH_SIZE = Math.floor((MAX_CATALOG_BYTES - 64 * 1024) / MAX_RECORD_BYTES);
+// Expanded records vary in size. The byte and shape caps below remain hard
+// limits, and oversized responses are split using the existing request budget.
+export const IGDB_BATCH_SIZE = 20;
 const MAX_TOKEN_BYTES = 16 * 1024;
-// A valid catalog response nests at most six levels: tuple, query, result,
-// game, list and name. Each game adds at most 204 containers.
-const MAX_JSON_DEPTH = 8;
-const MAX_JSON_CONTAINERS = 8 + IGDB_BATCH_SIZE * 204;
+// The deepest expansion is an age rating descriptor's type name.
+const MAX_JSON_DEPTH = 9;
+const MAX_JSON_CONTAINERS = 20_000;
 
 // Bisection after an oversized catalog response: one bad record costs about
 // 2*log2(batch) extra requests, paced under IGDB's four requests per second.
@@ -44,27 +50,27 @@ function boundedJsonShape(text: string) {
     else if (char === 0x5b || char === 0x7b) {
       depth += 1;
       containers += 1;
-      if (depth > MAX_JSON_DEPTH || containers > MAX_JSON_CONTAINERS) return false;
+      if (depth > MAX_JSON_DEPTH) return false;
     } else if (char === 0x5d || char === 0x7d) depth -= 1;
   }
+  if (containers > MAX_JSON_CONTAINERS) throw new ResponseTooLarge();
   return true;
 }
-const gameId = z.number().int().min(1).max(2_147_483_647);
-const pgText = z
-  .string()
-  .refine((value) => !value.includes("\0") && !/[\uD800-\uDFFF]/u.test(value));
 const names = z.array(z.object({ name: pgText.min(1).max(200) })).max(100);
 const recordId = z.object({ id: gameId });
 const metadata = z.object({
   name: pgText.trim().min(1).max(500),
   summary: pgText.max(25_000).optional(),
-  cover: z.object({ image_id: z.string().regex(/^[a-z0-9]{1,32}$/) }).optional(),
+  cover: z.object({ image_id: imageId }).optional(),
   platforms: names.optional(),
   genres: names.optional(),
   first_release_date: z.number().int().min(-62_135_596_800).max(253_402_300_799).optional(),
 });
 const upstreamGames = z.tuple([
   z.object({ name: z.literal("catalog"), result: z.array(z.unknown()).max(IGDB_BATCH_SIZE) }),
+  z.object({ name: z.literal("times"), result: z.array(z.unknown()).max(MAX_QUERY_RESULTS) }),
+  z.object({ name: z.literal("editions"), result: z.array(z.unknown()).max(MAX_QUERY_RESULTS) }),
+  z.object({ name: z.literal("popularity"), result: z.array(z.unknown()).max(MAX_QUERY_RESULTS) }),
 ]);
 const appToken = z.object({
   access_token: z.string().regex(/^[a-zA-Z0-9._~-]{1,512}$/),
@@ -79,6 +85,8 @@ export type IgdbGame = {
   platforms: string[];
   genres: string[];
   release_date: string | null;
+  details: GameDetails | null;
+  steam_app_id: number | null;
 };
 
 export type IgdbBatch = { games: IgdbGame[] } | { retryAfter: string | null };
@@ -198,9 +206,13 @@ export function createIgdbClient(
   }
 
   async function catalog(ids: readonly number[], bearer: string): Promise<IgdbBatch> {
+    const filter = ids.join(",");
     const response = await post(
       "https://api.igdb.com/v4/multiquery",
-      `query games "catalog" { fields name,summary,cover.image_id,platforms.name,genres.name,first_release_date; where id = (${ids.join(",")}); limit ${ids.length}; };`,
+      `query games "catalog" { fields name,summary,cover.image_id,platforms.name,genres.name,first_release_date,${detailFields}; where id = (${filter}); limit ${ids.length}; };
+query game_time_to_beats "times" { fields game_id,hastily,normally,completely,count; where game_id = (${filter}); limit ${MAX_QUERY_RESULTS}; };
+query games "editions" { fields name,slug,version_parent,version_title; where version_parent = (${filter}); sort id asc; limit ${MAX_QUERY_RESULTS}; };
+query popularity_primitives "popularity" { fields game_id,popularity_type,calculated_at,value; where game_id = (${filter}) & popularity_type = (1,2,3,4,5); sort calculated_at desc; limit ${MAX_QUERY_RESULTS}; };`,
       { "Client-ID": clientId, Authorization: `Bearer ${bearer}`, Accept: "application/json" },
     );
     if (!response.ok) discard(response);
@@ -209,14 +221,22 @@ export function createIgdbClient(
     if (!response.ok) throw new Error(`IGDB multiquery failed (${response.status})`);
     const parsed = upstreamGames.safeParse(await json(response, MAX_CATALOG_BYTES));
     if (!parsed.success) throw new Error("Invalid IGDB multiquery response");
+    const [records, times, editions, popularity] = parsed.data;
+    if (
+      ids.length > 1 &&
+      [editions, popularity].some((query) => query.result.length === MAX_QUERY_RESULTS)
+    )
+      throw new ResponseTooLarge();
+    const extras = detailExtras(times.result, editions.result, popularity.result);
     const remaining = new Set(ids);
     const games: IgdbGame[] = [];
-    for (const row of parsed.data[0].result) {
+    for (const row of records.result) {
       const id = recordId.safeParse(row);
       if (!id.success) continue;
       if (!remaining.delete(id.data.id)) throw new Error("Unexpected IGDB game identifier");
       const { data: game } = metadata.safeParse(row);
       if (!game) continue;
+      const projection = projectIgdbDetails(id.data.id, row, extras);
       games.push({
         igdb_id: id.data.id,
         name: game.name,
@@ -226,6 +246,8 @@ export function createIgdbClient(
           : null,
         platforms: game.platforms?.map(({ name }) => name) ?? [],
         genres: game.genres?.map(({ name }) => name) ?? [],
+        details: projection?.details ?? null,
+        steam_app_id: projection?.steamAppId ?? null,
         release_date:
           game.first_release_date === undefined
             ? null
