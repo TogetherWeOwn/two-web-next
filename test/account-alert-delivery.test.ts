@@ -72,6 +72,8 @@ describe("price alert matching", () => {
     expect(linked?.content).toContain(`- ${"x".repeat(79)}😀 is $19.99`);
     const bare = alertMessage([{ ...fired(1), name: "see https://evil.example" }], APP)?.content;
     expect(bare).toContain("see https:\u200b//evil.example is");
+    const flipped = alertMessage([{ ...fired(1), name: "Evil \u202eGame\u2066" }], APP)?.content;
+    expect(flipped).toContain("- Evil Game is $19.99");
     expect(alertMessage([long], `https://${"x".repeat(1800)}.example.com`)).toBeNull();
   });
 });

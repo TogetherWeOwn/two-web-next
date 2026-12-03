@@ -73,14 +73,16 @@ export function alertDeliveryStore(db: Db) {
     },
 
     /**
-     * Lock the member's matched alerts and share-lock their catalog rows (a
-     * concurrent run or catalog refresh skips them), then send and turn off
-     * Discord on the locked alerts `send` names. A refused send changes none.
-     * If the transaction rolls back after a send, the alerts stay active and the
-     * next run may send again. Member writes to these rows wait for the send,
-     * so `send` must be one short request: callers check guild membership and
-     * open the DM channel before calling. The users row is not locked, so
-     * sign-in and roster refresh never wait on delivery.
+     * Send the member's matched Discord alerts and turn off Discord on the ones
+     * `send` names, then commit. A per-member advisory lock makes a concurrent
+     * run skip the member, and catalog rows are share-locked so a refresh skips
+     * the game. Delivery locks no users or alert row while `send` runs, so a
+     * member's own saves and sign-in never wait on Discord. The clear applies
+     * only to alerts still set as they were read: one changed or cleared during
+     * the send stays as the member left it. A refused send changes nothing. If
+     * the transaction rolls back after a send, the alerts stay active and the
+     * next run may send again. Callers check guild membership and open the DM
+     * channel before calling, so `send` is one short request.
      */
     async deliver(
       memberId: string,
@@ -90,27 +92,34 @@ export function alertDeliveryStore(db: Db) {
       if (quotes.length === 0) return 0;
       return redacted(() =>
         db.transaction(async (tx) => {
-          const fired = await tx.execute<Fired>(sql`
+          const [claim] = await tx.execute<{ got: boolean }>(sql`
+          SELECT pg_try_advisory_xact_lock(hashtextextended(${`price-alert:${memberId}`}, 0)) AS got`);
+          if (!claim?.got) return 0;
+          const rows = await tx.execute<Fired & { setAt: string }>(sql`
           SELECT l.igdb_id AS "igdbId", g.slug, g.name, l.alert_below_cents AS "belowCents",
-            q.cents AS "priceCents" ${matching(quotes, sql`l.member_id = ${memberId}`)}
-          ORDER BY l.igdb_id FOR UPDATE OF l SKIP LOCKED FOR SHARE OF g SKIP LOCKED`);
-          if (fired.length === 0) return 0;
-          // Snapshot the locked IDs: `send` gets copies and cannot widen the clear.
-          const locked = fired.map((f) => f.igdbId);
+            q.cents AS "priceCents", l.alert_set_at::text AS "setAt"
+            ${matching(quotes, sql`l.member_id = ${memberId}`)}
+          ORDER BY l.igdb_id FOR SHARE OF g SKIP LOCKED`);
+          if (rows.length === 0) return 0;
+          // Snapshot what was read: `send` gets copies and cannot widen the clear.
+          const read = new Map(rows.map((r) => [r.igdbId, r.setAt]));
+          const fired = rows.map(({ setAt: _, ...f }) => f);
           const sent = new Set((await send(fired.map((f) => ({ ...f }))))?.map((f) => f.igdbId));
-          const used = locked.filter((id) => sent.has(id));
+          const used = [...read].filter(([id]) => sent.has(id));
           if (used.length === 0) return null;
           // Only the Discord channel is used up; an alert that also wants email keeps it.
-          await tx.execute(sql`
-          UPDATE ${lists} SET alert_discord = false,
-            alert_below_cents = CASE WHEN alert_email THEN alert_below_cents END,
-            alert_set_at = CASE WHEN alert_email THEN alert_set_at END
-          WHERE member_id = ${memberId}
-            AND igdb_id IN (${sql.join(
-              used.map((id) => sql`${id}`),
-              sql`, `,
-            )})`);
-          return used.length;
+          const cleared = await tx.execute(sql`
+          UPDATE ${lists} AS l SET alert_discord = false,
+            alert_below_cents = CASE WHEN l.alert_email THEN l.alert_below_cents END,
+            alert_set_at = CASE WHEN l.alert_email THEN l.alert_set_at END
+          FROM (VALUES ${sql.join(
+            used.map(([id, at]) => sql`(${id}::integer, ${at}::timestamptz)`),
+            sql`, `,
+          )}) AS s(igdb_id, set_at)
+          WHERE l.member_id = ${memberId} AND l.igdb_id = s.igdb_id
+            AND l.alert_discord AND l.alert_set_at = s.set_at
+          RETURNING l.igdb_id`);
+          return cleared.length;
         }),
       );
     },
@@ -129,10 +138,12 @@ export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
   return usable && fresh ? finalMinor : null;
 }
 
+// Direction overrides and isolates: a title can't reorder the price text after it.
+const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 /** One line of plain text: a catalog title can't add lines, links or Discord formatting. */
 const title = (name: string) =>
-  [...name.replace(/\s+/g, " ")] // code points, so a cut never splits a character
+  [...name.replace(/\s+/g, " ").replace(BIDI, "")] // code points, so a cut never splits a character
     .slice(0, 80)
     .join("")
     .replace(/[\\*_~`|[\]()<>#]/g, "\\$&")

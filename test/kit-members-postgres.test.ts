@@ -514,7 +514,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await store.read(me)).hidden).toEqual([]);
       });
 
-      it("delivers each current member's matched Discord alerts once, under a row lock", async () => {
+      it("delivers each current member's matched Discord alerts once, without blocking member writes", async () => {
         const lists = accountGameLists(fixture.db);
         const delivery = alertDeliveryStore(fixture.db);
         const me = MEMBER.userId;
@@ -535,6 +535,32 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await delivery.dueMembers([quote(1000, 1, "570")], 50)).toEqual([]);
         expect(await delivery.dueMembers([quote(1000)], 50)).toEqual([me]);
         expect(await delivery.dueMembers([], 50)).toEqual([]);
+        // With two current members due, each send carries only its own member's alert.
+        const both = { ...discord, email: true };
+        await lists.setAlert(SUBJECT.userId, "alpha", both);
+        expect((await delivery.dueMembers([quote(1000)], 50)).sort()).toEqual(
+          [me, SUBJECT.userId].sort(),
+        );
+        const ownSend = vi.fn(async () => null);
+        expect(await delivery.deliver(me, [quote(1000)], ownSend)).toBeNull();
+        expect(ownSend).toHaveBeenCalledWith([
+          expect.objectContaining({ igdbId: 1, belowCents: 1000 }),
+        ]);
+        // Membership revoked after discovery: the member is skipped without a send.
+        const revoke = (member: boolean) =>
+          fixture.db.update(users).set({ member }).where(eq(users.id, SUBJECT.userId));
+        await revoke(false);
+        const theirs = vi.fn(async (f: unknown[]) => f);
+        expect(await delivery.deliver(SUBJECT.userId, [quote(1000)], theirs as never)).toBe(0);
+        expect(theirs).not.toHaveBeenCalled();
+        await revoke(true);
+        expect(await delivery.deliver(SUBJECT.userId, [quote(1000)], theirs as never)).toBe(1);
+        expect(theirs.mock.calls[0]?.[0]).toHaveLength(1);
+        expect((await lists.read(SUBJECT.userId)).alerts.alpha).toEqual({
+          ...both,
+          discord: false,
+        });
+        expect((await lists.read(me)).alerts).toEqual({ alpha: discord });
         // A refused send, or a failure after the send that rolls back, changes nothing.
         expect(await delivery.deliver(me, [quote(1000)], async () => null)).toBeNull();
         const lost = delivery.deliver(me, [quote(1000)], async () =>
@@ -559,11 +585,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await lists.set(me, 900_002, "wishlist");
         await lists.setAlert(me, "delta", discord);
         const quotes = [quote(999), quote(999, 900_001, "570")];
-        let lockedDuringSend: readonly unknown[] = [];
         try {
-          // Another run holding the rows skips the member.
+          // Another run on the same member skips it.
           await other.begin(async (tx) => {
-            await tx`select 1 from member_game_lists where member_id = ${me} for update`;
+            await tx`select pg_advisory_xact_lock(hashtextextended(${`price-alert:${me}`}, 0))`;
             expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(0);
           });
           // A catalog refresh in progress skips its game.
@@ -584,28 +609,28 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect((await lists.read(me)).alerts.alpha).toBeUndefined();
           expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
           await lists.setAlert(me, "alpha", discord);
-          // The lock holds during the send, and only locked alerts the send names
-          // are used, even if the send edits what it was given.
+          // The member's own writes never wait on a send: an alert changed during
+          // it stays active, and only matched alerts the send names are used, even
+          // if the send edits what it was given.
           const used = await delivery.deliver(me, quotes, async (fired) => {
             expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
-            lockedDuringSend = [
-              ...(await other`select igdb_id from member_game_lists where member_id = ${me} for update skip locked`),
-            ];
+            await other`update member_game_lists set alert_below_cents = 1500,
+              alert_set_at = clock_timestamp() where member_id = ${me} and igdb_id = 1`;
             const gamma = { ...fired[1]! };
             fired[1]!.igdbId = 900_002;
-            return [fired[1]!, gamma];
+            return [fired[0]!, fired[1]!, gamma];
           });
           expect(used).toBe(1);
         } finally {
           await other.end();
         }
-        expect(lockedDuringSend).toEqual([{ igdb_id: 900_002 }]);
-        // Gamma keeps its email channel; alpha and delta are untouched.
+        // Gamma keeps its email channel; alpha keeps its new target; delta is untouched.
         expect((await lists.read(me)).alerts).toEqual({
-          alpha: discord,
+          alpha: { ...discord, belowCents: 1500 },
           delta: discord,
           gamma: { ...discord, email: true, discord: false },
         });
+        await lists.setAlert(me, "alpha", discord);
         // A Steam app change, delisting or an older Worker's list move after
         // discovery matches nothing.
         await fixture.db.update(games).set({ steamAppId: 731 }).where(eq(games.igdbId, 900_002));
