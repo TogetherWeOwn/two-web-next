@@ -134,11 +134,13 @@ type QueuedRead = {
 
 // A SELECT can still change its transaction or the database: set_config,
 // locks, sequences, notifications, large objects, dblink. Quotes are dropped
-// before matching, so `pg_catalog."set_config"(...)` is caught too. Such a
-// statement never shares a transaction with other reads.
+// before matching, so `pg_catalog."set_config"(...)` is caught too, and any
+// comment or Unicode identifier fails closed. Such a statement never shares
+// a transaction with other reads.
 const groupableRead = (text: string) =>
   pipelinableRead(text) &&
-  !/;|u&"|set_config|advisory|nextval|setval|notify|lo_|dblink|\bfor\s+(?:update|share|no\s+key|key\s+share)\b/i.test(
+  !/;|u&"|--|\/\*/i.test(text) &&
+  !/set_config|advisory|nextval|setval|notify|lo_|dblink|\bfor\s+(?:update|share|no\s+key|key\s+share)\b/i.test(
     text.replaceAll('"', ""),
   );
 
@@ -152,15 +154,16 @@ const groupableRead = (text: string) =>
  * only if no write or `begin` was issued between the two (the fence). Each
  * statement keeps its own READ COMMITTED snapshot and timeout bound; grouped
  * reads share now(). If the group fails, the read it names (else the first)
- * rejects, and the others go back to waiting on their own lease requests,
- * which are still queued behind this lease: they run where they would have
- * run alone, on whatever connection the pool then grants.
+ * rejects. The first read, whose lease this is, runs again on it; the others
+ * go back to waiting on their own lease requests, still queued behind this
+ * lease, so they run where they would have run alone.
  */
 function boundReadGroups(reserve: () => Promise<BoundConnection>) {
   let waiting: QueuedRead[] = [];
   let fence = 0;
   const runGroup = async (connection: BoundConnection, group: QueuedRead[]) => {
     let open = false;
+    let retry: QueuedRead | undefined;
     try {
       await connection.unsafe("begin");
       open = true;
@@ -181,17 +184,25 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
           // As in runReservedStatement: the original error is the outcome.
         }
       }
-      const culprit = (at !== undefined && group[at - 1]) || group[0];
+      const [leader] = group;
+      const culprit = (at !== undefined && group[at - 1]) || leader;
       culprit?.reject(error);
-      const rest = group.filter((read) => read !== culprit);
+      // The leader's own lease request is this lease, so it runs again here,
+      // first, as it would have alone. The others still have theirs queued.
+      if (leader !== culprit) retry = leader;
+      const rest = group.filter((read) => read !== culprit && read !== leader);
       for (const read of rest) {
         if (read.refused) read.reject(read.refused.error);
         else read.served = false;
       }
       waiting = [...rest.filter((read) => !read.served), ...waiting];
-    } finally {
-      connection.release();
     }
+    if (retry) {
+      await runReservedStatement(connection, retry.text, retry.statement).then(
+        retry.resolve,
+        retry.reject,
+      );
+    } else connection.release();
   };
   return {
     /** Call before any other operation that takes this client's lease. */

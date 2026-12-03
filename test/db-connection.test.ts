@@ -396,14 +396,14 @@ describe("per-request statement bound adapters (offline)", () => {
     await Promise.all([
       unsafe("SELECT 1").values(),
       unsafe("select set_config('statement_timeout', '0', true)").values(),
-      unsafe("SELECT * FROM t FOR UPDATE").values(),
+      unsafe("SELECT * FROM t FOR /* x */ UPDATE").values(),
       unsafe(`select pg_catalog."set_config"('statement_timeout', '30s', true)`).values(),
       unsafe("SELECT 2").values(),
     ]);
     expect(batches()).toEqual([
       one("SELECT 1"),
       one("select set_config('statement_timeout', '0', true)"),
-      one("SELECT * FROM t FOR UPDATE"),
+      one("SELECT * FROM t FOR /* x */ UPDATE"),
       one(`select pg_catalog."set_config"('statement_timeout', '30s', true)`),
       one("SELECT 2"),
     ]);
@@ -428,9 +428,24 @@ describe("per-request statement bound adapters (offline)", () => {
     expect(calls).toContain("unsafe:rollback");
     expect(batches()).toEqual([
       group("SELECT 1", "SELECT 2", "SELECT 3"),
-      group("SELECT 1", "SELECT 3"),
+      one("SELECT 1"),
+      one("SELECT 3"),
       `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:UPDATE t SET a = 1`,
     ]);
+  });
+
+  it("runs the first read again when the read after it fails", async () => {
+    const error = new Error("division by zero");
+    const { unsafe, batches } = leaseDouble({ index: 2, error });
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+    ]);
+    expect(settled).toEqual([
+      { status: "fulfilled", value: [["SELECT 1"]] },
+      { status: "rejected", reason: error },
+    ]);
+    expect(batches()).toEqual([group("SELECT 1", "SELECT 2"), one("SELECT 1")]);
   });
 
   it("charges a failed group COMMIT to the first read, without a rollback", async () => {
