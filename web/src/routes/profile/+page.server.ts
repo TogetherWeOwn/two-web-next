@@ -53,8 +53,12 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
   if (outcome.isOwner && steamLinkingOrigin(env) === url.origin) {
     const db = await dbFor({ env });
     if (!db) error(503, "Member data is temporarily unavailable.");
+    const store = steamStore(db);
+    const link = await store.profile(outcome.member.id);
     steam = {
-      link: await steamStore(db).profile(outcome.member.id),
+      link,
+      communityOptOut:
+        link?.communitySnapshotsOptOut ?? (await store.communitySnapshotsOptOut(outcome.member.id)),
       canSync: Boolean(env.STEAM_WEB_API_KEY),
       notice: await readSteamNotice(url, env.SESSION_SECRET, outcome.member.id),
     };
