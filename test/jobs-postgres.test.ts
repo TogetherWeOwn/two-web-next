@@ -33,6 +33,8 @@ import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 import { registerJobsServerTimeoutsAcceptance } from "./helpers/jobs-server-timeouts-acceptance";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 
+const HUMBLE_IMPACT = "https://humblebundleinc.sjv.io/c/4850778/2059850/25796";
+
 // Real Postgres, guarded before driver construction: agent-testdb or the CI
 // service only. Each fixture migrates and drops only its disposable schema.
 describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock", () => {
@@ -357,13 +359,18 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   });
 
   it("seeds merchant settings and stores independent historical lows", async () => {
-    const stores = await sql`select store_key, enabled, affiliate_tag, link_method, param_name,
-      product_hosts from store_affiliate_configs order by store_key`;
+    const stores = await sql`select store_key, network, enabled, affiliate_tag, link_method,
+      param_name, link_template, product_hosts from store_affiliate_configs order by store_key`;
+    const keys = (network: string) =>
+      stores.filter((store) => store.network === network).map(({ store_key }) => store_key);
     expect(stores.map(({ store_key }) => store_key)).toEqual(
-      "2game battlenet ea epic eshop fanatical gmg gog humble-bundle psn steam ubisoft xbox".split(
-        " ",
-      ),
+      `2game battlenet ea epic eshop fanatical gamersgate gmg gog guildwars2 humble-bundle
+        indiegala psn steam ubisoft voidu xbox`.split(/\s+/),
     );
+    expect([keys("cj"), keys("impact")]).toEqual([
+      ["fanatical", "gamersgate", "gog", "guildwars2", "voidu"],
+      ["eshop", "gmg", "ubisoft"],
+    ]);
     expect(stores.filter(({ enabled }) => enabled).map(({ store_key }) => store_key)).toEqual([
       "humble-bundle",
       "steam",
@@ -372,8 +379,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       stores.every(({ affiliate_tag, product_hosts }) => !affiliate_tag && product_hosts.length),
     ).toBe(true);
     expect(stores.find(({ store_key }) => store_key === "humble-bundle")).toMatchObject({
-      link_method: "param",
-      param_name: "partner",
+      link_method: "network_template",
+      link_template: `${HUMBLE_IMPACT}?u={url_encoded}`,
       product_hosts: ["humblebundle.com", "www.humblebundle.com"],
     });
     await expect(
@@ -398,6 +405,14 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     ) insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
       select igdb_id, 'steam', n::text, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
       from steam_game cross join generate_series(1, 100) as offers(n)`;
+    // The seeded Impact deep link serves Humble offers without a feed link.
+    expect(await loadCatalogDeals(fixture!.db, "catalog-deal")).toEqual([
+      expect.objectContaining({
+        href: `${HUMBLE_IMPACT}?u=${encodeURIComponent("https://www.humblebundle.com/store/catalog-deal")}`,
+        sponsored: true,
+      }),
+    ]);
+    await sql`update store_affiliate_configs set link_method = 'param' where store_key = 'humble-bundle'`;
     expect(await loadCatalogDeals(fixture!.db, "catalog-deal")).toEqual([]);
     await sql`update store_affiliate_configs set affiliate_tag = 'fixture' where store_key = 'humble-bundle'`;
     await sql`update game_deals set is_discounted = true where id = ${deal!.id}`;

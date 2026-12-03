@@ -372,6 +372,13 @@
       "when": 1796313499683,
       "tag": "1052_store-affiliate-methods",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796320467635,
+      "tag": "1053_affiliate-accounts",
+      "breakpoints": true
     }
   ]
 }

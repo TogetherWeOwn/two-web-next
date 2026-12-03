@@ -91,6 +91,21 @@ against its contract before enabling it. Example:
   "link_template": "https://example.sjv.io/c/<id>/<ad>/<campaign>?u={url_encoded}&subId1={sub_id}" }
 ```
 
+### Affiliate accounts
+
+Migration `1053` seeds these rows in `store_affiliate_configs`. Only Humble
+Bundle is live; enable another program by PATCH once its approval and IDs
+arrive. Never add keyshops or grey-market stores.
+
+| Store key | Program | State and IDs |
+|---|---|---|
+| `humble-bundle` | Impact, media partner 4850778 | Enabled, `network_template` `https://humblebundleinc.sjv.io/c/4850778/2059850/25796?u={url_encoded}`. A feed row's own Impact link still wins. |
+| `gog`, `fanatical`, `gamersgate`, `voidu`, `guildwars2` | CJ, CID 8145233, PID 101949788 | Disabled. Advertisers 5877442, 5002882, 2821123, 5018082, 4120297. After approval set `https://www.anrdoezrs.net/click-101949788-<ad ID>?url={url_encoded}`. |
+| `gmg`, `ubisoft`, `eshop`, `2game` | Impact, account 4850778 | Disabled; campaign IDs pending. |
+| `indiegala` | Tapfiliate (3% store, 15% bundles) | Disabled; referral ID pending, then `param`. |
+
+Awin has no store programs yet; its click host is already allowlisted.
+
 ## Open the public hub
 
 The catalog and price jobs run on the Worker that owns the crons. On staging

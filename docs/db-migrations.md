@@ -262,9 +262,9 @@ affiliate settings grants in migration `1044`, the launch catalog seed in
 migration `1045`, the game detail and statistics storage in migration `1046`, the
 Steam store extras in migration `1047`, the account game lists in migration `1048`, the
 opt-in member game review storage in migration `1049`, price alerts in migration `1050`, the
-popular game catalog seed in migration `1051`, and the per-store affiliate link methods in
-migration `1052`.
-Catalog cutover requires the full journal through `1052` before enabling `IGDB_GAMES_ENABLED`.
+popular game catalog seed in migration `1051`, the per-store affiliate link methods in
+migration `1052`, and the affiliate account seed in migration `1053`.
+Catalog cutover requires the full journal through `1053` before enabling `IGDB_GAMES_ENABLED`.
 An applied web timestamp after a missing entry keeps that hole pending, and a malformed or unreadable ledger
 stays unready. `migration_ledger` reports only actual reads, so an optional
 absence never appears as an applied migration. Ordinary builds require the
