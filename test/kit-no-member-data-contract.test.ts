@@ -990,6 +990,8 @@ describe("Kit catalog anonymous payloads", () => {
       setHeaders,
     })) as { jsonLd: string };
     expect(data).toMatchObject({
+      about:
+        "IGDB lists Example Game under Adventure. Listed platforms include PC (Microsoft Windows).",
       hasAffiliateLinks: true,
       deals: deal.expected.deals,
       community: steamSettings ? community : null,

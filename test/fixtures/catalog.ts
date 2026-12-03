@@ -81,6 +81,8 @@ export const catalogPayloads = [
       details: null,
       community: null,
       steamPopularity: null,
+      about:
+        "IGDB lists Example Game under Adventure. Listed platforms include PC (Microsoft Windows).",
       related: [{ slug: "other-game", name: "Other Game" }],
       prices: null,
     },
