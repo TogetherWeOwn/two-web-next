@@ -140,6 +140,7 @@ describe("installWorkerFacade", () => {
         IGDB_GAMES_ENABLED: "true",
         DEALS_HUB_ENABLED: "true",
         GAME_RANKS_ENABLED: "true",
+        GAME_EXTRAS_ENABLED: "true",
       };
       await expect(worker.scheduled({ cron: RECONCILE_CRON }, catalogEnv, ctx)).rejects.toThrow(
         missingDatabase,
@@ -151,6 +152,7 @@ describe("installWorkerFacade", () => {
         "global-ranks",
         "igdb",
         "steam-popularity",
+        "steam-store",
       ];
       expect(background).toHaveLength(expectedCatalogJobs.length);
       await expect(Promise.all(background)).resolves.toEqual(
