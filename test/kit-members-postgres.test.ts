@@ -408,6 +408,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await store.set(me, 99, "wishlist")).toBe(false);
         expect(await store.set(me, 0, "wishlist")).toBe(false);
         expect(await store.set(me, 1, "owned" as never)).toBe(false);
+        expect(await store.find("alpha")).toBe(1);
+        expect(await store.find("hidden")).toBeNull();
         expect(await store.read(me)).toEqual({
           wishlist: [entry(1, "alpha")],
           ignored: [entry(2, "beta")],
