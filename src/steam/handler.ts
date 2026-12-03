@@ -128,6 +128,7 @@ export async function handleSteamRequest(
   if (request.method === "POST" && request.headers.get("origin") !== origin) return reply(403);
   if (!env.SESSION_SECRET) return reply(503);
   let owner: string | undefined;
+  let failure: SteamNotice = "unavailable";
   try {
     const principal = await deps.principal();
     if (typeof principal === "number") return reply(principal);
@@ -175,6 +176,7 @@ export async function handleSteamRequest(
       const value = await consentValue(request);
       if (value === null) return reply(400);
       if (value.preference === "community-snapshots") {
+        failure = "community_snapshots_unavailable";
         if (!(await principal.isActive())) return reply(401);
         await store.setCommunitySnapshotsOptOut(memberId, value.checked);
         return show(value.checked ? "community_snapshots_off" : "community_snapshots_on");
@@ -194,6 +196,6 @@ export async function handleSteamRequest(
   } catch {
     // Database/HTTP errors can contain identifiers or request headers.
     console.warn("Steam account request failed", { action });
-    return owner ? profile(env.SESSION_SECRET, owner, "unavailable") : reply(503);
+    return owner ? profile(env.SESSION_SECRET, owner, failure) : reply(503);
   }
 }

@@ -42,6 +42,8 @@ export const steamNotices = {
     "Your wishlists and Steam games will be excluded from future Community counts and ranks.",
   community_snapshots_on:
     "Your wishlists and eligible synced Steam games can be included in future Community counts and ranks.",
+  community_snapshots_unavailable:
+    "Your Community preference could not be saved. Try again shortly.",
   synced: "Steam library and playtime synced.",
   sync_wait: "Sync needs to be on. If you just started a sync, wait a minute before trying again.",
   sync_private:

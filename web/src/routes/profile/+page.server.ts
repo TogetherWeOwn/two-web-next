@@ -56,7 +56,8 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
     const notice = await readSteamNotice(url, env.SESSION_SECRET, outcome.member.id);
     const community =
       notice === steamNotices.community_snapshots_on ||
-      notice === steamNotices.community_snapshots_off;
+      notice === steamNotices.community_snapshots_off ||
+      notice === steamNotices.community_snapshots_unavailable;
     const store = steamStore(db);
     const link = await store.profile(outcome.member.id);
     steam = {

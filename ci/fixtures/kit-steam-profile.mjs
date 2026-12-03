@@ -126,9 +126,11 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         await capture("community-opted-out", counts);
         await optOut.uncheck();
         await saveCounts.click();
+        assert.equal(new URL(page.url()).hash, "#community-counts");
         assert.equal(await optOut.isChecked(), false);
         assert.equal(await savedOptOut(), false);
         assert.match(await counts.getByRole("status").textContent(), /can be included/);
+        assert.equal(await notice.count(), 0);
         await capture("community-included", counts);
         await page.goto(steam + "/profile");
 

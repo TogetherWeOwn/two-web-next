@@ -204,6 +204,15 @@ describe("Steam route and consent guardrails", () => {
       [memberId, false],
     ]);
     expect(f.store.setConsent).not.toHaveBeenCalled();
+    f.store.setCommunitySnapshotsOptOut.mockRejectedValueOnce(new Error("db down"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = new URL(
+      (await save("preference=community-snapshots&opt_out=1")).headers.get("location") ?? "",
+      origin,
+    );
+    expect(failed.hash).toBe("#community-counts");
+    expect(failed.searchParams.get("steam_notice")).toMatch(/^community_snapshots_unavailable\./);
+    warn.mockRestore();
   });
 
   it("clears a private library without committing malformed or revoked-session results", async () => {
