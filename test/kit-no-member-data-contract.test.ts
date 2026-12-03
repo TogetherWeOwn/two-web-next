@@ -1135,26 +1135,39 @@ describe("Kit catalog anonymous payloads", () => {
     },
   );
 
-  it.each([true, false])("GET /games/:slug Steam store details need the flag (%s)", async (on) => {
-    const [game] = catalogPayloads;
-    const details = { platforms: { windows: true }, metacritic: { score: 90, url: null } };
-    const execute = vi.fn().mockResolvedValueOnce([{ ...game.row, steam_app_id: "620" }]);
-    const $client = vi.fn().mockResolvedValue([{ details, due: false }]);
-    useEnv(
-      baseEnv({
-        ...{ IGDB_GAMES_ENABLED: "true", GAME_EXTRAS_ENABLED: String(on) },
-        ADMIN_DB: { execute, $client },
-      }),
-    );
-    const data = await loads.gameLoad({
-      ...guestArgs("https://next.example.test/games/example-game"),
-      params: { slug: "example-game" },
-    });
-    if (on) expect(data).toMatchObject({ steamStore: { appId: 620, ...details } });
-    else expect(data).not.toHaveProperty("steamStore");
-    expect(data).not.toHaveProperty("steamAppId");
-    expect($client.mock.calls.map(([, appId]) => appId)).toEqual(on ? [620] : []);
-  });
+  it.each([
+    [true, false],
+    [false, false],
+    [true, true],
+  ])(
+    "GET /games/:slug Steam store details need the flag (%s, read fails %s)",
+    async (flag, fails) => {
+      const [game] = catalogPayloads;
+      const details = { platforms: { windows: true }, metacritic: { score: 90, url: null } };
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce([{ ...game.row, steam_app_id: "620" }])
+        .mockResolvedValue([]);
+      const $client = fails
+        ? vi.fn().mockRejectedValue(new Error("lock timeout"))
+        : vi.fn().mockResolvedValue([{ details, due: false }]);
+      const on = flag && !fails;
+      useEnv(
+        baseEnv({
+          ...{ IGDB_GAMES_ENABLED: "true", GAME_EXTRAS_ENABLED: String(flag) },
+          ADMIN_DB: { execute, $client },
+        }),
+      );
+      const data = await loads.gameLoad({
+        ...guestArgs("https://next.example.test/games/example-game"),
+        params: { slug: "example-game" },
+      });
+      if (on) expect(data).toMatchObject({ steamStore: { appId: 620, ...details } });
+      else expect(data).not.toHaveProperty("steamStore");
+      expect(data).not.toHaveProperty("steamAppId");
+      expect($client.mock.calls.map(([, appId]) => appId)).toEqual(flag ? [620] : []);
+    },
+  );
 
   it("GET /deals redirects a verified sponsored offer with noindex", async () => {
     const offer = catalogPayloads[1];
