@@ -25,7 +25,7 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
 
 <section id="reviews" class="game-reviews" aria-labelledby="game-reviews">
   <h2 id="game-reviews">Member reviews</h2>
-  {#if notice}<p role="status" class="notice">{notice}</p>{/if}
+  {#if notice}<p role="status" class="review-notice">{notice}</p>{/if}
   <p class="score">{scoreSummary(reviews.score)}</p>
 
   {#if reviews.writer}
@@ -61,7 +61,7 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
   {/if}
 
   {#if reviews.reviews.length}
-    <ul class="review-list">
+    <ul class="review-list" role="list">
       {#each reviews.reviews as review (review.id)}
         <li>
           <p><span role="img" aria-label={`${review.rating} out of 5`}>{stars(review.rating)}</span> · <time datetime={new Date(review.createdAt).toISOString()}>{day.format(new Date(review.createdAt))}</time></p>
@@ -74,6 +74,7 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
                 <input type="hidden" name="review" value={review.id} />
                 <label for={`reason-${review.id}`}>Reason</label>
                 <select id={`reason-${review.id}`} name="reason" required>
+                  <option value="">Choose a reason</option>
                   {#each REVIEW_REPORT_REASONS as reason}<option value={reason}>{reasons[reason]}</option>{/each}
                 </select>
                 <button type="submit">Send report</button>
@@ -94,9 +95,12 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
     gap: 0.75rem;
   }
 
+  /* The site sheet paints fieldsets light; keep the dark surface and its ink. */
   .review-form fieldset {
     border: 1px solid var(--color-lobby-line);
     border-radius: 0.5rem;
+    background: var(--color-lobby-raised);
+    color: var(--color-lobby-ink);
   }
 
   .rating {
@@ -122,6 +126,12 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
 
   .review-body {
     white-space: pre-line;
+  }
+
+  .review-notice {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border-inline-start: 4px solid var(--color-lobby-accent);
   }
 
   .muted {

@@ -1004,18 +1004,11 @@ describe("Kit catalog anonymous payloads", () => {
       "222222222222222222": "B hidden",
     };
     const cookies: Record<string, string> = {};
+    const expiresAt = new Date(Date.now() + 3_600_000);
+    const memberRow = { username: "m", avatar: null, member: true, moderator: false, expiresAt };
     for (const userId of Object.keys(own)) {
       const token = newSessionToken();
-      const expiresAt = new Date(Date.now() + 3_600_000);
-      await store.create({
-        tokenHash: await hashToken(token),
-        userId,
-        username: "m",
-        avatar: null,
-        member: true,
-        moderator: false,
-        expiresAt,
-      });
+      await store.create({ ...memberRow, tokenHash: await hashToken(token), userId });
       const secret = String(baseEnv().SESSION_SECRET);
       cookies[userId] = (
         await serializeSigned("__Host-two_session", token, secret, { path: "/", secure: true })
@@ -1029,14 +1022,8 @@ describe("Kit catalog anonymous payloads", () => {
       };
     });
     const load = async (cookie: string, sessions: unknown = store) => {
-      useEnv(
-        baseEnv({
-          [game!.flag]: "true",
-          GAME_REVIEWS_ENABLED: "true",
-          ADMIN_DB: db,
-          SESSION_STORE: sessions,
-        }),
-      );
+      const flags = { [game!.flag]: "true", GAME_REVIEWS_ENABLED: "true" };
+      useEnv(baseEnv({ ...flags, ADMIN_DB: db, SESSION_STORE: sessions }));
       const url = `https://next.example.test${game!.path}`;
       const args = guestArgs(url);
       const request = new Request(url, { headers: { cookie } });
@@ -1052,19 +1039,11 @@ describe("Kit catalog anonymous payloads", () => {
       for (const other of Object.keys(own)) expect(bytes).not.toContain(other);
       expect(bytes).not.toContain(Object.values(own).find((b) => b !== body));
     }
-    expect((await load("")).reviews).toMatchObject({ writer: false, own: null });
-    const broken = {
-      statusHash: async () => {
-        throw new Error("timeout");
-      },
-    };
-    const failing = new Proxy(store, {
-      get: (t, k) => (k in broken ? broken[k as "statusHash"] : Reflect.get(t, k)),
-    });
-    expect((await load(cookies["111111111111111111"]!, failing)).reviews).toMatchObject({
-      writer: false,
-      own: null,
-    });
+    const guest = { writer: false, own: null };
+    expect((await load("")).reviews).toMatchObject(guest);
+    // A failed session read keeps the public page and hides the private parts.
+    const failing = { ...store, statusHash: () => Promise.reject(new Error("timeout")) };
+    expect((await load(cookies["111111111111111111"]!, failing)).reviews).toMatchObject(guest);
   });
 
   it.each([true, false])("GET /games stats need Steam settings (%s)", async (steamSettings) => {
