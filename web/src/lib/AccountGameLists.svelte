@@ -52,7 +52,7 @@ const sections = $derived([
         {#each section.games as game (game.igdbId)}
           <li>
             <a href="/games/{game.slug}">{game.name}</a>
-            <form method="post" action="/account/games" class="inline">
+            <form method="post" action="/account/games" class="remove-form">
               <input type="hidden" name="game" value={game.slug} />
               <input type="hidden" name="list" value="none" />
               <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name} from {section.title}">Remove</button>
@@ -80,6 +80,6 @@ const sections = $derived([
   select { min-block-size: 3rem; padding-inline: 0.75rem; font: inherit; }
   ul { list-style: none; padding: 0; }
   li { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-block: 0.5rem; }
-  form.inline { margin: 0; }
+  form.remove-form { margin: 0; }
   .games-notice { border-inline-start: 4px solid var(--brand); padding: 0.75rem; }
 </style>
