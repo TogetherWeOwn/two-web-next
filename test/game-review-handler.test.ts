@@ -91,8 +91,40 @@ describe("game review API", () => {
       KIT_GAME_REVIEW_ROUTES.filter((r) => r.dynamic.matches(raw, decoded)).map((r) => r.method);
     expect(matches("/game-reviews/hades")).toEqual(["GET", "PUT", "DELETE"]);
     expect(matches("/game-reviews/hades/reports")).toEqual(["POST"]);
+    expect(matches("/game-reviews/hades/form")).toEqual(["POST"]);
     expect(matches("/game-reviews/ha%64es", "/game-reviews/hades")).toEqual([]);
     for (const path of ["/game-reviews/hades/", "/game-reviews/a/b", "/games/hades"])
       expect(matches(path)).toEqual([]);
+  });
+
+  it("replays the no-JavaScript form as the JSON writes and redirects with the outcome", async () => {
+    const { store, deps } = setup();
+    const post = (fields: Record<string, string>, origin = ORIGIN, path = "form") =>
+      handleGameReviewRequest(
+        new Request(`${ORIGIN}/game-reviews/hades/${path}`, {
+          method: "POST",
+          body: new URLSearchParams(fields),
+          headers: { origin },
+        }),
+        env,
+        { ...deps, limitRequest: async () => null },
+      ).then((r) => [r.status, r.headers.get("location")]);
+    const back = (outcome: string) => [303, `/games/hades?review=${outcome}#reviews`];
+    const save = { action: "save", rating: "4", body: " Fun ", consent: "yes" };
+    expect(await post(save)).toEqual(back("saved"));
+    expect(store.save).toHaveBeenCalledWith("member-1", "hades", { rating: 4, body: "Fun" });
+    for (const bad of [{ consent: "" }, { rating: "6" }, { rating: "" }, { action: "hide" }])
+      expect(await post({ ...save, ...bad })).toEqual(back("400"));
+    expect(await post(save, "https://x.test")).toEqual(back("403"));
+    expect(deps.principal).toHaveBeenCalledTimes(1);
+    expect(await post({ action: "delete" })).toEqual(back("deleted"));
+    expect(store.remove).toHaveBeenCalledWith("member-1", "hades");
+    expect(await post({ action: "report", review: REVIEW, reason: "abuse" })).toEqual(
+      back("reported"),
+    );
+    expect(store.report).toHaveBeenCalledWith("member-1", "hades", REVIEW, "abuse");
+    expect(await post({ action: "report", review: REVIEW, reason: "meh" })).toEqual(back("400"));
+    const get = new Request(`${ORIGIN}/game-reviews/hades/form`);
+    expect((await handleGameReviewRequest(get, env, deps as never)).status).toBe(405);
   });
 });

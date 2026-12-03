@@ -58,6 +58,21 @@ export function gameReviewStore(db: Db) {
       return { score, reviews: rows.map(({ total: _t, average: _a, ...review }) => review) };
     },
 
+    /** The caller's own review of a published game in any status, for their edit form only. */
+    async ownReview(memberId: string, slug: string) {
+      const [row] = await db
+        .select({
+          id: gameReviews.id,
+          rating: gameReviews.rating,
+          body: gameReviews.body,
+          status: gameReviews.status,
+        })
+        .from(gameReviews)
+        .where(and(eq(gameReviews.memberId, memberId), eq(gameReviews.igdbId, gameId(slug))))
+        .limit(1);
+      return row ?? null;
+    },
+
     /** Writes or replaces the caller's review. Every write waits for moderation again. */
     async save(memberId: string, slug: string, input: ReviewInput): Promise<boolean> {
       const rows = await db.execute(sql`
