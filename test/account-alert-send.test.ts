@@ -105,6 +105,11 @@ describe("price alert delivery", () => {
     // No mutual guild keeps the alert and lets the run go on; any other failure stops it.
     expect(await dm(discord(400, 50278))).toBe("skip");
     expect(await dm(discord(404, 10013))).toBe("skip"); // Unknown User
+    const closed = (async (url: string) =>
+      new Response(JSON.stringify({ code: 50007 }), {
+        status: url.endsWith("/channels") ? 400 : 200,
+      })) as unknown as typeof fetch;
+    expect(await discordDm("tok", "7", closed)("42")).toBe("skip");
     for (const status of [307, 400, 401, 403, 429]) expect(await dm(discord(status))).toBe("retry");
     // A 5xx on the message may have been delivered: the alert is used and the run stops.
     expect(await dm(discord(502))).toBe("unknown");
@@ -169,6 +174,14 @@ describe("price alert delivery", () => {
     expect(
       (await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW, clock })).failed,
     ).toBe(1);
+    // A send whose alert changed meanwhile clears nothing but still counts as sent.
+    const changed = storeWith({ a: [1] });
+    changed.deliver.mockImplementationOnce(async (_m, _q, sendTo) => {
+      await sendTo([fired(1)]);
+      return 0;
+    });
+    const changedRun = { store: changed, gda, dm, appUrl: APP, now: NOW, clock };
+    expect(await deliverPriceAlerts(changedRun)).toMatchObject({ sent: 1, fired: 0 });
     // A possibly delivered 5xx uses the alert and stops the run.
     const lost = storeWith({ a: [1], b: [1] });
     const unsure = vi.fn(async () => async () => "unknown" as const);

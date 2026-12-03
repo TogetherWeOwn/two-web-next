@@ -70,7 +70,8 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
     const channel = await call("/users/@me/channels", { recipient_id: memberId }).catch(() => null);
     if (!channel) return "retry";
     const outcome = channel.status === 200 ? null : await failed(channel);
-    if (outcome) return outcome === "skip" ? "skip" : "retry";
+    // A refusal here is about this recipient; the alert stays and the run goes on.
+    if (outcome) return outcome === "retry" ? "retry" : "skip";
     const id = (await json(channel))?.id;
     if (typeof id !== "string" || !snowflake.test(id)) return "retry";
     return async (content) => {
