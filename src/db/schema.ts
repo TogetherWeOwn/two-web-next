@@ -119,7 +119,7 @@ export const memberGameLists = pgTable(
     check(
       "member_game_lists_alert_check",
       // Not tied to the list, so an older Worker's list moves still succeed.
-      // An alert is active only on a wishlist row it was set after added_at.
+      // An alert is active only on a wishlist row set after its added_at.
       sql`CASE WHEN ${t.alertBelowCents} IS NULL
         THEN NOT (${t.alertEmail} OR ${t.alertDiscord}) AND ${t.alertSetAt} IS NULL
         ELSE ${t.alertBelowCents} BETWEEN 0 AND 100000 AND (${t.alertEmail} OR ${t.alertDiscord})

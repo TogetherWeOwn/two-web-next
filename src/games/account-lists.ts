@@ -69,8 +69,6 @@ export function accountGameLists(db: Db) {
             belowCents: lists.alertBelowCents,
             email: lists.alertEmail,
             discord: lists.alertDiscord,
-            alertSetAt: lists.alertSetAt,
-            addedAt: lists.addedAt,
             ...state,
             ...gameFields,
           })
@@ -99,16 +97,34 @@ export function accountGameLists(db: Db) {
           .limit(MAX_OWNED_GAMES_READ),
       );
       const shown = listed.filter((r) => r.allowlisted && r.fetchedAt !== null);
+      // An alert set before the row's last list change is stale: an older
+      // Worker may have moved the game without clearing it. Compare in SQL at
+      // full precision, and only when the owner has an alert at all.
+      const alerting = shown.some((r) => r.list === "wishlist" && r.belowCents !== null);
+      const current = alerting
+        ? await keyedMemberRead(() =>
+            db
+              .select({ memberId: lists.memberId, igdbId: lists.igdbId })
+              .from(lists)
+              .where(
+                and(
+                  eq(lists.memberId, memberId),
+                  eq(lists.list, "wishlist"),
+                  sql`${lists.alertSetAt} > ${lists.addedAt}`,
+                ),
+              )
+              .limit(MAX_ACCOUNT_GAME_LIST_ROWS),
+          )
+        : [];
+      const active = new Set(current.map((row) => row.igdbId));
       return {
         wishlist: shown.filter((row) => row.list === "wishlist").map(game),
         ignored: shown.filter((row) => row.list === "ignored").map(game),
         owned: owned.map(game),
         hidden: listed.filter((row) => !shown.includes(row)).map(game),
-        // An alert set before the row's last list change is stale: an older
-        // Worker may have moved the game without clearing it.
         alerts: Object.fromEntries(
-          shown.flatMap(({ list, slug, belowCents, email, discord, alertSetAt, addedAt }) =>
-            list === "wishlist" && belowCents !== null && alertSetAt && alertSetAt >= addedAt
+          shown.flatMap(({ igdbId, slug, belowCents, email, discord }) =>
+            belowCents !== null && active.has(igdbId)
               ? [[slug, { belowCents, email, discord }]]
               : [],
           ),
