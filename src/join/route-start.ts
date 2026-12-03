@@ -25,11 +25,21 @@ export function registerJoinStartRoutes(app: Hono<{ Bindings: Env }>, hooks: Joi
   app.get("/join/discord", (c) => startDiscordJoin(c, hooks));
 }
 
-type JoinStartResult = "started" | "degraded" | "rate_limited";
+type JoinStartResult = "started" | "degraded" | "rate_limited" | "unavailable";
+
+// Known attribution labels. Any other source, even one that passed
+// sanitizeSource, is logged as "other", so a pasted ID never reaches the logs.
+const START_SOURCE_LABELS = new Set(["seo_deals", "seo_tool_crossplay", "seo_tool_timezone"]);
+
+export function joinStartSourceLabel(source: string | null): string | null {
+  if (source === null) return null;
+  if (START_SOURCE_LABELS.has(source)) return source;
+  return /^seo_game_[a-z0-9-]+$/.test(source) ? "seo_game" : "other";
+}
 
 // Funnel step 2 of view -> OAuth start -> join_attempts outcome. One line per
 // user-activated start, so prefetches, HEAD and scripted hits never count.
-// Only the sanitized attribution source travels: no IDs, cookies or state.
+// Only a fixed attribution label travels: no IDs, cookies or state.
 function countJoinStart(c: Ctx, result: JoinStartResult, source: string | null) {
   if (
     c.req.method !== "GET" ||
@@ -37,12 +47,19 @@ function countJoinStart(c: Ctx, result: JoinStartResult, source: string | null) 
     c.req.header("Sec-Fetch-User") !== "?1"
   )
     return;
-  console.info({ event: "join_oauth_start", result, source });
+  console.info({ event: "join_oauth_start", result, source: joinStartSourceLabel(source) });
 }
 
 export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "storeFor">) {
   const source = sanitizeSource(c.req.query("source"));
-  const limited = await throttled(c);
+  let limited: Response | null;
+  try {
+    limited = await throttled(c);
+  } catch (err) {
+    // A classified outage keeps its 503 from the route's error handler.
+    countJoinStart(c, "unavailable", source);
+    throw err;
+  }
   if (limited) {
     countJoinStart(c, "rate_limited", source);
     return limited;
@@ -70,7 +87,13 @@ export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "st
       ? `/join?notice=${JOIN_START_FAILED_NOTICE}`
       : `/join?notice=${JOIN_START_FAILED_NOTICE}&${intent}`;
   const state = crypto.randomUUID();
-  const store = await hooks.storeFor(c);
+  let store: Awaited<ReturnType<typeof hooks.storeFor>>;
+  try {
+    store = await hooks.storeFor(c);
+  } catch (err) {
+    countJoinStart(c, "unavailable", source);
+    throw err;
+  }
   // A transient journey-store failure degrades to /join, never a 500 —
   // the same posture as GET /auth/discord. No state cookie is minted.
   try {

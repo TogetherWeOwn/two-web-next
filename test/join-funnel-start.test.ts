@@ -65,12 +65,12 @@ describe("join OAuth start funnel count", () => {
     store.journeys.issue = async () => {
       throw new Error("store down");
     };
-    const res = await start({ headers: activated, query: "?source=hub" }, store);
+    const res = await start({ headers: activated, query: "?source=seo_game_celeste" }, store);
     expect(res.headers.get("location")).toMatch(/^\/join\?notice=/);
     expect(info).toHaveBeenCalledExactlyOnceWith({
       event: "join_oauth_start",
       result: "degraded",
-      source: "hub",
+      source: "seo_game",
     });
   });
 
@@ -91,5 +91,48 @@ describe("join OAuth start funnel count", () => {
       result: "rate_limited",
       source: null,
     });
+  });
+
+  it("logs an ID-shaped or unknown source only as other", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    for (const raw of ["123456789012345678", "0b9f3c1e-2a4d-4c8b-9e7f-1a2b3c4d5e6f", "partner"]) {
+      await start({ headers: activated, query: `?source=${raw}` });
+    }
+    expect(info.mock.calls.map(([line]) => line)).toEqual(
+      Array(3).fill({ event: "join_oauth_start", result: "started", source: "other" }),
+    );
+  });
+
+  it("names a database outage as unavailable and keeps the error for the 503", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const outage = Object.assign(new Error("connect refused"), { code: "ECONNREFUSED" });
+    const bindings: EnvWithJoin = {
+      ...env,
+      JOIN_DEPS: { store: async () => Promise.reject(outage) },
+    } as EnvWithJoin;
+    await expect(
+      start(
+        { headers: activated, query: "?source=seo_deals" },
+        createMemorySessionStore(),
+        bindings,
+      ),
+    ).rejects.toBe(outage);
+    await expect(
+      startDiscordJoin(
+        new Context<{ Bindings: Env }>(
+          new Request(`${env.APP_URL}/join/discord`, { headers: activated }),
+          { env, path: "/join/discord" },
+        ),
+        {
+          storeFor: async () => {
+            throw outage;
+          },
+        },
+      ),
+    ).rejects.toBe(outage);
+    expect(info.mock.calls.map(([line]) => line)).toEqual([
+      { event: "join_oauth_start", result: "unavailable", source: "seo_deals" },
+      { event: "join_oauth_start", result: "unavailable", source: null },
+    ]);
   });
 });
