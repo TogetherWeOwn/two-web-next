@@ -21,6 +21,15 @@ it("leads a priced game's title and description with the lowest USD offer", () =
   });
 });
 
+it("shortens a long game name so the price still fits", () => {
+  const long = { ...game, name: `Hades ${"Deluxe ".repeat(21)}Edition` };
+  const { description } = gameSearchMeta(long, [offer("Steam", 19.99)]);
+  expect(description.length).toBeLessThanOrEqual(155);
+  expect(description).toMatch(
+    /^Hades Deluxe .*… from \$19\.99 at Steam\. Compare 1 verified store offer\.$/,
+  );
+});
+
 it("falls back to the largest currency group, then to the summary without offers", () => {
   const cad = gameSearchMeta(game, [offer("Humble", 2.345, "CAD"), offer("GOG", 9, "EUR")]);
   expect(cad.description).toBe("Hades from CAD 2.345 at Humble. Compare 2 verified store offers.");
@@ -29,8 +38,8 @@ it("falls back to the largest currency group, then to the summary without offers
   expect(plain.title).toBe("Hades");
   expect(plain.description.length).toBeLessThanOrEqual(155);
   expect(plain.description).toMatch(/^Hades · word word .* word…$/);
-  const emoji = gameSearchMeta({ ...game, summary: `${"x".repeat(146)}🎮🎮🎮🎮` }, []);
-  expect(emoji.description).toBe(`Hades · ${"x".repeat(146)}…`);
+  const emoji = gameSearchMeta({ ...game, summary: `${"x".repeat(145)}👍🏽🎮🎮🎮` }, []);
+  expect(emoji.description).toBe(`Hades · ${"x".repeat(145)}👍🏽…`);
   const blank = gameSearchMeta({ ...game, summary: "   " }, []).description;
   expect(blank).toBe("Find verified store offers and game details for Hades on Together We Own.");
 });
