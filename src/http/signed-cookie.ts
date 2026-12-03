@@ -85,6 +85,12 @@ export async function signedCookieHeader(
   return `${name}=${encoded}${age}; Path=/; HttpOnly; Secure; SameSite=Lax`;
 }
 
+/** Raw expiring Set-Cookie; matches Hono's deleteCookie for this scope. */
+export function clearedCookieHeader(name: string) {
+  checkScope(name, 0);
+  return `${name}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`;
+}
+
 type CookieWriter = {
   set(
     name: string,

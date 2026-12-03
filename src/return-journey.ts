@@ -22,6 +22,7 @@
 import type { Context } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import type { Env } from "./env";
+import { clearedCookieHeader, signedCookieHeader } from "./http/signed-cookie";
 import { safeNext } from "./join/service";
 import { expiredWriteBounce } from "./write-recovery";
 
@@ -53,15 +54,15 @@ export const deleteOpts = { ...cookieOpts };
  * intended cookie is untouched — the callback falls back to it.
  */
 export async function rememberLoginNext(c: Ctx, raw: string | undefined): Promise<void> {
+  c.header("set-cookie", await loginNextCookie(raw, c.env.SESSION_SECRET), { append: true });
+}
+
+/** The one Set-Cookie line for a new login's explicit destination. */
+export async function loginNextCookie(raw: string | undefined, secret: string): Promise<string> {
   const next = safeNext(raw);
-  if (next) {
-    await setSignedCookie(c, LOGIN_NEXT_COOKIE, next, c.env.SESSION_SECRET, {
-      ...cookieOpts,
-      maxAge: JOURNEY_TTL_SECONDS,
-    });
-  } else {
-    deleteCookie(c, LOGIN_NEXT_COOKIE, deleteOpts);
-  }
+  return next
+    ? signedCookieHeader(LOGIN_NEXT_COOKIE, next, secret, JOURNEY_TTL_SECONDS)
+    : clearedCookieHeader(LOGIN_NEXT_COOKIE);
 }
 
 /**
