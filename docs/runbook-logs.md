@@ -66,7 +66,7 @@ nonnegative monotonic wall times, in milliseconds:
 | `calendar_model` | Complete calendar page-model load, including its fallbacks and search recording |
 | `canonical_read` | Initial canonical pipeline: published games, optional jump rank, parallel upcoming/past reads |
 | `discord_snapshot` | Discord source's upcoming snapshot call (including its existing cache/fallback behavior) |
-| `discord_dedupe` | Persisted Discord-ID read and transient deduplication/filtering |
+| `discord_dedupe` | Persisted Discord-ID read only. On a plain page-one render it can overlap `canonical_read` (since #3237); the synchronous transient filtering after it is untimed |
 | `render_cache` | HTML render and existing eligible anonymous-cache body buffering/settlement; HTML render only on a cache hit |
 
 The object has at most these six keys. Missing means not observed, skipped or

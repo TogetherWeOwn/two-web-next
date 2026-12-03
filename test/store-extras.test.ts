@@ -132,4 +132,29 @@ describe("Postgres extras cache", () => {
     expect(row).toEqual({ details: null, fetched_at: null, backoff: true });
     expect(await refreshSteamStoreExtras(sql, 11, down.fetcher)).toBe(false);
   });
+
+  it("drops a late completion after its claim expired", async () => {
+    const sql = fixture.client;
+    const expire = () =>
+      sql`update game_steam_store_details set refresh_after = now() - interval '1 second'`;
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const started = new Promise<void>((resolve) => (entered = resolve));
+    const { fetcher } = fakeFetch(steamRoutes());
+    const slow = (async (...args) => {
+      entered();
+      return gate.then(() => fetcher(...args));
+    }) as typeof fetch;
+    await expire();
+    const late = refreshSteamStoreExtras(sql, 10, slow);
+    await started;
+    await expire();
+    expect(await refreshSteamStoreExtras(sql, 10, fakeFetch([]).fetcher)).toBe(true);
+    release();
+    expect(await late).toBe(true);
+    const [row] = await sql`select refresh_after < now() + interval '1 hour' as backoff
+      from game_steam_store_details where app_id = 10`;
+    expect(row?.backoff).toBe(true);
+  });
 });

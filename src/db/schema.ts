@@ -16,6 +16,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import { games } from "./catalog-schema";
 
 // First data slice (W3): Discord users who have signed in. Sessions stay in
 // signed cookies; this table is the durable roster (member = in the TWO guild
@@ -88,6 +89,27 @@ export const memberSteamGames = pgTable(
     check("member_steam_games_app_id_check", sql`${t.appId} BETWEEN 1 AND 4294967295`),
     check("member_steam_games_playtime_check", sql`${t.playtimeMinutes} >= 0`),
     check("member_steam_games_playtime_2w_check", sql`${t.playtime2wMinutes} >= 0`),
+  ],
+);
+
+// A signed-in account's own wishlist and ignore list, keyed on catalog games.
+// Owned games are not stored here: they come from member_steam_games.
+export const memberGameLists = pgTable(
+  "member_game_lists",
+  {
+    memberId: text("member_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    igdbId: integer("igdb_id")
+      .notNull()
+      .references(() => games.igdbId, { onDelete: "cascade" }),
+    list: text("list").$type<"wishlist" | "ignored">().notNull(),
+    addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.memberId, t.igdbId] }),
+    index("member_game_lists_igdb_id_idx").on(t.igdbId),
+    check("member_game_lists_list_check", sql`${t.list} IN ('wishlist', 'ignored')`),
   ],
 );
 

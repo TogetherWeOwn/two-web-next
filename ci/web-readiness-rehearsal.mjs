@@ -160,6 +160,7 @@ export async function rehearseWebReadiness(owner, url, botOwner, botUrl) {
             "1045_launch-game-catalog",
             "1046_game-details",
             "1047_game-store-extras",
+            "1048_account-game-lists",
           ].includes(tag),
       );
       const applied = new Set(expected?.map(({ tag }) => tag));

@@ -3,6 +3,11 @@ import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameJsonLd } from "../../../../../src/games/catalog-seo";
+import {
+  gamePriceBlock,
+  loadGamePriceInputs,
+  priceBlockOffers,
+} from "../../../../../src/games/price-block";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
@@ -43,6 +48,10 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   ]
     .filter(Boolean)
     .join(" ");
+  const prices =
+    env.GAME_PRICES_ENABLED === "true"
+      ? gamePriceBlock(await loadGamePriceInputs(slug), Date.now())
+      : null;
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   // Publish snapshots only where members can manage their opt-out.
   const community = steamLinkingOrigin(env) === url.origin ? game.community : null;
@@ -55,6 +64,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     about,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled),
+    prices,
+    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled, priceBlockOffers(prices)),
   };
 };
