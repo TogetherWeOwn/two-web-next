@@ -19,6 +19,7 @@ export type Env = AgentEventsEnv & {
   LEADERBOARD_SYNC_ENABLED?: string;
   IGDB_GAMES_ENABLED?: string;
   DEALS_HUB_ENABLED?: string;
+  GAME_EXTRAS_ENABLED?: string;
   TWITCH_CLIENT_ID?: string;
   TWITCH_CLIENT_SECRET?: string;
   STEAM_LINKING_ENABLED?: string;

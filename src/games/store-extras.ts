@@ -1,0 +1,247 @@
+import type postgres from "postgres";
+import { z } from "zod";
+
+// Flag-off read-through cache for public game data from store providers,
+// starting with Steam store fields. Readers return whatever is cached and hand a
+// refresh to `defer` (ctx.waitUntil) when the row is missing or due. One
+// atomic claim on `refresh_after` keeps concurrent isolates to one upstream
+// call per row. Prices and review summaries are owned elsewhere.
+
+type Sql = postgres.Sql;
+type Fetcher = typeof fetch;
+type Defer = (task: Promise<unknown>) => void;
+type Json = Parameters<Sql["json"]>[0];
+export type ExtrasEnv = {
+  GAME_EXTRAS_ENABLED?: string;
+};
+
+const FETCH_TIMEOUT_MS = 5_000;
+const CLAIM_SECONDS = 60;
+const STEAM_TTL_SECONDS = 24 * 3_600;
+const STEAM_RETRY_SECONDS = 15 * 60;
+const MAX_LINES = 40;
+const MAX_LANGUAGES = 120;
+const MAX_DLC = 200;
+
+export const gameExtrasEnabled = (env: ExtrasEnv) => env.GAME_EXTRAS_ENABLED === "true";
+
+class UpstreamError extends Error {}
+
+async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit, cap: number) {
+  let response: Response;
+  try {
+    response = await fetcher(url, {
+      ...init,
+      redirect: "manual",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+  } catch {
+    throw new UpstreamError("transport failed"); // Never surface network details.
+  }
+  if (!response.ok || !response.body) {
+    void response.body?.cancel().catch(() => {});
+    throw new UpstreamError(`status ${response.status}`);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let text = "";
+  let bytes = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      bytes += chunk.value.byteLength;
+      if (bytes > cap) throw new UpstreamError("response too large");
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode()) as unknown;
+  } catch (error) {
+    throw error instanceof UpstreamError ? error : new UpstreamError("invalid JSON");
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
+ENTITY["#39"] = "'";
+
+// Steam sends these fields as HTML. Store plain text only, so no render path
+// ever trusts upstream markup.
+function htmlLines(html: unknown): string[] {
+  if (typeof html !== "string") return [];
+  return html
+    .slice(0, 20_000)
+    .replace(/<br\s*\/?>|<\/(?:li|p|ul|div)>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITY[name]!)
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim().slice(0, 300))
+    .filter((line) => line && !/^(minimum|recommended):?$/i.test(line))
+    .slice(0, MAX_LINES);
+}
+
+const requirements = z
+  .union([
+    z.object({ minimum: z.unknown(), recommended: z.unknown() }).partial(),
+    z.array(z.never()),
+  ])
+  .optional()
+  .transform((value) => {
+    const req = Array.isArray(value) || !value ? {} : value;
+    const minimum = htmlLines(req.minimum);
+    const recommended = htmlLines(req.recommended);
+    return minimum.length || recommended.length ? { minimum, recommended } : null;
+  });
+
+function steamLanguages(html: unknown) {
+  const text = typeof html === "string" ? html.slice(0, 20_000).split(/<br\s*\/?>/i)[0]! : "";
+  const all: string[] = [];
+  const audio: string[] = [];
+  for (const part of text.split(",").slice(0, MAX_LANGUAGES)) {
+    const name = htmlLines(part).join(" ").replaceAll("*", "").trim().slice(0, 60);
+    if (!name || all.includes(name)) continue;
+    all.push(name);
+    if (part.includes("*")) audio.push(name);
+  }
+  return { interface: all, audio };
+}
+
+const appData = z.object({
+  platforms: z
+    .object({ windows: z.boolean(), mac: z.boolean(), linux: z.boolean() })
+    .partial()
+    .default({}),
+  pc_requirements: requirements,
+  mac_requirements: requirements,
+  supported_languages: z.string().optional(),
+  controller_support: z.enum(["full", "partial"]).optional(),
+  categories: z
+    .array(z.object({ id: z.number().int() }))
+    .max(200)
+    .optional(),
+  achievements: z.object({ total: z.number().int().min(0).max(100_000) }).optional(),
+  dlc: z.array(z.number().int().min(1).max(4_294_967_295)).optional(),
+  metacritic: z
+    .object({
+      score: z.number().int().min(0).max(100),
+      url: z
+        .string()
+        .max(500)
+        .regex(/^https:\/\/www\.metacritic\.com\//)
+        .optional(),
+    })
+    .optional(),
+});
+const DECK = { 1: "unsupported", 2: "playable", 3: "verified" } as const;
+const deckReport = z.object({ results: z.object({ resolved_category: z.number().int() }) });
+
+export type SteamStoreExtras = ReturnType<typeof steamExtras>;
+
+function steamExtras(data: z.infer<typeof appData>, deck: string | null) {
+  const category = new Set(data.categories?.map(({ id }) => id));
+  return {
+    platforms: {
+      windows: data.platforms.windows ?? false,
+      mac: data.platforms.mac ?? false,
+      linux: data.platforms.linux ?? false,
+    },
+    pcRequirements: data.pc_requirements,
+    macRequirements: data.mac_requirements,
+    languages: steamLanguages(data.supported_languages),
+    controller:
+      data.controller_support ?? (category.has(28) ? "full" : category.has(18) ? "partial" : null),
+    deck,
+    achievements: data.achievements?.total ?? null,
+    cloud: category.has(23),
+    dlc: [...new Set(data.dlc)].slice(0, MAX_DLC),
+    metacritic: data.metacritic
+      ? { score: data.metacritic.score, url: data.metacritic.url ?? null }
+      : null,
+  };
+}
+
+/** Steam store extras for one app, or null when Steam has no store data for it. */
+export async function fetchSteamStoreExtras(appId: number, fetcher: Fetcher = fetch) {
+  const store = "https://store.steampowered.com";
+  const body = await fetchJson(
+    fetcher,
+    `${store}/api/appdetails?appids=${appId}&l=english`,
+    {},
+    2 << 20,
+  );
+  const entry = z
+    .record(z.string(), z.object({ success: z.boolean(), data: z.unknown().optional() }))
+    .safeParse(body);
+  if (!entry.success) throw new UpstreamError("invalid appdetails");
+  const app = entry.data[String(appId)];
+  if (!app) throw new UpstreamError("invalid appdetails");
+  if (!app.success) return null;
+  const data = appData.safeParse(app.data);
+  if (!data.success) throw new UpstreamError("invalid appdetails");
+  // The Deck rating is optional: a failed report never blocks the store fields.
+  const deck = await fetchJson(
+    fetcher,
+    `${store}/saleaction/ajaxgetdeckappcompatibilityreport?nAppID=${appId}`,
+    {},
+    64 << 10,
+  ).then(
+    (report) => {
+      const parsed = deckReport.safeParse(report);
+      const category = parsed.success ? parsed.data.results.resolved_category : 0;
+      return DECK[category as keyof typeof DECK] ?? null;
+    },
+    () => null,
+  );
+  return steamExtras(data.data, deck);
+}
+
+function logFailure(source: string, error: unknown) {
+  const reason = error instanceof UpstreamError ? error.message : "refresh failed";
+  console.warn(JSON.stringify({ event: "game_extras_refresh_failed", source, reason }));
+}
+
+/** Claims, fetches and stores one Steam app row. Returns false when another isolate owns the refresh. */
+export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: Fetcher = fetch) {
+  const [claim] = await sql`
+    insert into game_steam_store_details (app_id, refresh_after)
+    values (${appId}, now() + make_interval(secs => ${CLAIM_SECONDS}))
+    on conflict (app_id) do update set refresh_after = excluded.refresh_after
+    where game_steam_store_details.refresh_after <= now()
+    returning app_id`;
+  if (!claim) return false;
+  try {
+    const details = await fetchSteamStoreExtras(appId, fetcher);
+    await sql`
+      update game_steam_store_details
+      set details = ${details === null ? null : sql.json(details as Json)}, fetched_at = now(),
+        refresh_after = now() + make_interval(secs => ${STEAM_TTL_SECONDS})
+      where app_id = ${appId}`;
+  } catch (error) {
+    logFailure("steam", error);
+    await sql`
+      update game_steam_store_details
+      set refresh_after = now() + make_interval(secs => ${STEAM_RETRY_SECONDS})
+      where app_id = ${appId}`;
+  }
+  return true;
+}
+
+const background = (task: Promise<unknown>) => task.catch((error) => logFailure("store", error));
+
+/** Cached Steam extras for an app. Schedules a refresh when missing or due. Null while the flag is off. */
+export async function steamStoreExtras(
+  sql: Sql,
+  env: ExtrasEnv,
+  appId: number,
+  defer: Defer,
+  fetcher: Fetcher = fetch,
+): Promise<SteamStoreExtras | null> {
+  if (!gameExtrasEnabled(env) || !Number.isSafeInteger(appId) || appId < 1 || appId > 4_294_967_295)
+    return null;
+  const [row] = await sql<{ details: SteamStoreExtras | null; due: boolean }[]>`
+    select details, refresh_after <= now() as due
+    from game_steam_store_details where app_id = ${appId}`;
+  if (!row || row.due) defer(background(refreshSteamStoreExtras(sql, appId, fetcher)));
+  return row?.details ?? null;
+}
