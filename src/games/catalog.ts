@@ -129,7 +129,9 @@ function offerQuery(filter: ReturnType<typeof sql>) {
       d.affiliate_url,
       d.historical_low_cents, d.is_historical_low, d.observed_at, d.valid_until,
       s.name, s.store_key AS "storeKey", s.network, s.enabled,
-      s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate"
+      s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate",
+      s.link_method AS "linkMethod", s.param_name AS "paramName",
+      s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
     WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND ${liveOffer} AND ${filter}
     ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key

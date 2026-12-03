@@ -356,13 +356,28 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   });
 
   it("seeds merchant settings and stores independent historical lows", async () => {
-    expect(
-      await sql`select store_key, enabled, affiliate_tag from store_affiliate_configs order by store_key`,
-    ).toEqual([
-      { store_key: "2game", enabled: false, affiliate_tag: null },
-      { store_key: "humble-bundle", enabled: true, affiliate_tag: null },
-      { store_key: "steam", enabled: true, affiliate_tag: null },
+    const stores = await sql`select store_key, enabled, affiliate_tag, link_method, param_name,
+      product_hosts from store_affiliate_configs order by store_key`;
+    expect(stores.map(({ store_key }) => store_key)).toEqual(
+      "2game battlenet ea epic eshop fanatical gmg gog humble-bundle psn steam ubisoft xbox".split(
+        " ",
+      ),
+    );
+    expect(stores.filter(({ enabled }) => enabled).map(({ store_key }) => store_key)).toEqual([
+      "humble-bundle",
+      "steam",
     ]);
+    expect(
+      stores.every(({ affiliate_tag, product_hosts }) => !affiliate_tag && product_hosts.length),
+    ).toBe(true);
+    expect(stores.find(({ store_key }) => store_key === "humble-bundle")).toMatchObject({
+      link_method: "param",
+      param_name: "partner",
+      product_hosts: ["humblebundle.com", "www.humblebundle.com"],
+    });
+    await expect(
+      sql`update store_affiliate_configs set link_method = 'param' where store_key = 'gog'`,
+    ).rejects.toThrow(/store_affiliate_configs_link_valid/);
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
       values (9000004, 'catalog-deal', true, 'Catalog Deal', now(), now() + interval '24 hours')`;
     const [deal] = await sql<{ id: string }[]>`insert into game_deals

@@ -41,6 +41,10 @@ export const humbleAffiliateConfig = {
   network: "humble",
   affiliateTag: "two-store",
   utmTemplate: { utm_source: "two", next: "https://example.org" },
+  linkMethod: "param",
+  paramName: "partner",
+  linkTemplate: null,
+  productHosts: ["humblebundle.com", "www.humblebundle.com"],
 } as const;
 
 export const affiliateRefusals = [

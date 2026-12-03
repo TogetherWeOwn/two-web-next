@@ -115,6 +115,8 @@ describe("catalog route and affiliate boundaries", () => {
         ...config,
         storeKey: "steam",
         network: "steam",
+        linkMethod: "none",
+        productHosts: ["store.steampowered.com"],
       }),
     ).toBe("https://store.steampowered.com/app/123?utm_source=two");
   });
@@ -125,6 +127,8 @@ describe("catalog route and affiliate boundaries", () => {
       ...offer,
       storeKey: "steam",
       network: "steam",
+      linkMethod: "none",
+      productHosts: ["store.steampowered.com"],
       name: "Steam",
       cover_url: "https://example.org/cover.jpg",
       product_url: "https://store.steampowered.com/app/400/?partner=old",

@@ -153,15 +153,36 @@ export const affiliateNetwork = pgEnum("affiliate_network", [
   "steam",
 ]);
 
-export const storeAffiliateConfigs = pgTable("store_affiliate_configs", {
-  storeKey: text("store_key").primaryKey(),
-  name: text("name").notNull(),
-  network: affiliateNetwork("network").notNull(),
-  affiliateTag: text("affiliate_tag"),
-  utmTemplate: jsonb("utm_template").$type<Record<string, string>>(),
-  enabled: boolean("enabled").notNull().default(false),
-  updatedAt: instant("updated_at").notNull().defaultNow(),
-});
+export const affiliateLinkMethods = ["none", "param", "network_template"] as const;
+
+// One row per store. The link method, parameter name, template and product
+// hosts are data, so enabling a program needs no code change.
+export const storeAffiliateConfigs = pgTable(
+  "store_affiliate_configs",
+  {
+    storeKey: text("store_key").primaryKey(),
+    name: text("name").notNull(),
+    network: affiliateNetwork("network").notNull(),
+    affiliateTag: text("affiliate_tag"),
+    utmTemplate: jsonb("utm_template").$type<Record<string, string>>(),
+    enabled: boolean("enabled").notNull().default(false),
+    updatedAt: instant("updated_at").notNull().defaultNow(),
+    linkMethod: text("link_method", { enum: affiliateLinkMethods }).notNull().default("none"),
+    paramName: text("param_name"),
+    linkTemplate: text("link_template"),
+    productHosts: text("product_hosts").array().notNull().default(sql`'{}'::text[]`),
+  },
+  (t) => [
+    check(
+      "store_affiliate_configs_link_valid",
+      sql`coalesce(CASE ${t.linkMethod} WHEN 'none' THEN true
+        WHEN 'param' THEN ${t.paramName} ~ '^[A-Za-z][A-Za-z0-9_-]{0,31}$' AND ${t.paramName} !~* '^utm_'
+        WHEN 'network_template' THEN char_length(${t.linkTemplate}) BETWEEN 1 AND 1024
+        ELSE false END, false)`,
+    ),
+    check("store_affiliate_configs_hosts_bounded", sql`cardinality(${t.productHosts}) <= 16`),
+  ],
+);
 
 export const gameDeals = pgTable(
   "game_deals",
