@@ -99,7 +99,8 @@
       "vars": {
         "APP_URL": "https://two-web-jobs-preview.invalid"
       },
-      "observability": { "enabled": true }
+      // Explicit, so a future Cloudflare default cannot start persisting traces.
+      "observability": { "enabled": true, "traces": { "enabled": false } }
     },
     // Production jobs owner: consumes the production queues and owns both
     // production crons, mirroring the staging split (one consumer per queue,
@@ -174,6 +175,9 @@
       "invocation_logs": true,
       "persist": true
     },
-    "traces": { "enabled": true, "head_sampling_rate": 1.0, "persist": true }
+    // At most 10% of invocations keep traces: this Worker runs the price
+    // alert cron, and its automatic Discord fetch spans record URL paths that
+    // hold member and DM channel IDs (Privacy and Legal ruling, 2026-12-03).
+    "traces": { "enabled": true, "head_sampling_rate": 0.1, "persist": true }
   }
 }
