@@ -28,9 +28,10 @@ launch map in `wrangler.jobs.jsonc`.
 ```
 
 Launch with IGDB as the primary source for game metadata and images and Steam
-as the offer source. Include only verified Steam mappings for launch. Keep
-Humble Bundle disabled in the affiliate settings until Impact verifies the
-site and the production credentials are available. Keep 2Game disabled.
+as the offer source. Include only verified Steam mappings for launch. The
+Humble Bundle row is seeded enabled with the Impact deep link, but Humble
+offers appear only after its feed runs, which needs Impact's site verification
+and the production credentials below. Keep 2Game disabled.
 
 When adding Humble, use Impact's catalog item `Id` for the Humble key. Provision
 `IMPACT_ACCOUNT_SID` and `IMPACT_AUTH_TOKEN` as jobs Worker secrets. Set
@@ -94,8 +95,9 @@ against its contract before enabling it. Example:
 ### Affiliate accounts
 
 Migration `1053` seeds these rows in `store_affiliate_configs`. Only Humble
-Bundle is live; enable another program by PATCH once its approval and IDs
-arrive. Never add keyshops or grey-market stores.
+Bundle is enabled. Set another program's IDs by PATCH once its approval
+arrives; its offers appear only once an offer source (a feed or the Game Data
+API read) serves that store. Never add keyshops or grey-market stores.
 
 | Store key | Program | State and IDs |
 |---|---|---|
