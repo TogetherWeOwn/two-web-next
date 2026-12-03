@@ -1,6 +1,8 @@
 // Pins the staged game-review privacy text (docs/privacy-drafts/game-reviews.md)
 // to the code it describes, so the draft cannot drift before it is folded in.
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import {
   MIN_REVIEWS_FOR_SCORE,
@@ -8,14 +10,10 @@ import {
   REVIEW_REPORT_REASONS,
 } from "../src/games/reviews";
 
-const draft = readFileSync(
-  new URL("../docs/privacy-drafts/game-reviews.md", import.meta.url),
-  "utf8",
-);
-const migration = readFileSync(
-  new URL("../drizzle/1049_game-reviews.sql", import.meta.url),
-  "utf8",
-);
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (path: string) => readFileSync(resolve(root, path), "utf8");
+const draft = read("docs/privacy-drafts/game-reviews.md");
+const migration = read("drizzle/1049_game-reviews.sql");
 const text = draft.replace(/\s+/g, " ");
 
 it("states the rating range, text cap and consent the write parser enforces", () => {
