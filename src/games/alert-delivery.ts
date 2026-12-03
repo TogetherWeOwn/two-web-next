@@ -40,27 +40,41 @@ const matching = (quotes: Quote[], where: SQL) => sql`
   )}) AS q(igdb_id, app_id, cents) ON q.igdb_id = l.igdb_id AND g.steam_app_id = q.app_id
   WHERE ${activeDiscord} AND ${published} AND l.alert_below_cents >= q.cents AND ${where}`;
 
+// Driver errors carry bound parameters (member IDs, games); callers get a bare error.
+async function redacted<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch {
+    throw new Error("Price alert store query failed");
+  }
+}
+
 export function alertDeliveryStore(db: Db) {
   return {
     /** Published Steam games with an active alert, in random order so a capped run is fair. */
     async dueGames(limit: number): Promise<DueGame[]> {
-      return db.execute<DueGame>(sql`
+      return redacted(() =>
+        db.execute<DueGame>(sql`
         SELECT g.igdb_id AS "igdbId", g.slug, g.name, g.steam_app_id::text AS "steamAppId"
         FROM ${games} g
         WHERE ${published} AND g.steam_app_id IS NOT NULL
           AND EXISTS (SELECT 1 FROM ${lists} l WHERE l.igdb_id = g.igdb_id AND ${activeDiscord})
-        ORDER BY random() LIMIT ${limit}`);
+        ORDER BY random() LIMIT ${limit}`),
+      );
     },
 
     async dueMembers(quotes: Quote[], limit: number): Promise<string[]> {
       if (quotes.length === 0) return [];
-      const rows = await db.execute<{ memberId: string }>(sql`
-        SELECT DISTINCT l.member_id AS "memberId" ${matching(quotes, sql`true`)} LIMIT ${limit}`);
+      const rows = await redacted(() =>
+        db.execute<{ memberId: string }>(sql`
+        SELECT DISTINCT l.member_id AS "memberId" ${matching(quotes, sql`true`)} LIMIT ${limit}`),
+      );
       return rows.map((r) => r.memberId);
     },
 
     /**
-     * Lock the member's matched alerts (a concurrent run skips them), send, and
+     * Share-lock the current member's users row, so a roster change waits, and
+     * lock their matched alerts (a concurrent run skips either), then send and
      * turn off Discord on the locked alerts `send` names. A refused send changes
      * none. If the transaction rolls back after a send, the alerts stay active
      * and the next run may send again.
@@ -71,19 +85,23 @@ export function alertDeliveryStore(db: Db) {
       send: (fired: Fired[]) => Promise<Fired[] | null>,
     ): Promise<number | null> {
       if (quotes.length === 0) return 0;
-      return db.transaction(async (tx) => {
-        const fired = await tx.execute<Fired>(sql`
+      return redacted(() =>
+        db.transaction(async (tx) => {
+          const [member] = await tx.execute(sql`
+          SELECT 1 FROM ${users} WHERE id = ${memberId} AND member FOR SHARE SKIP LOCKED`);
+          if (!member) return 0;
+          const fired = await tx.execute<Fired>(sql`
           SELECT l.igdb_id AS "igdbId", g.slug, g.name, l.alert_below_cents AS "belowCents",
             q.cents AS "priceCents" ${matching(quotes, sql`l.member_id = ${memberId}`)}
           ORDER BY l.igdb_id FOR UPDATE OF l SKIP LOCKED`);
-        if (fired.length === 0) return 0;
-        // Snapshot the locked IDs: `send` gets copies and cannot widen the clear.
-        const locked = fired.map((f) => f.igdbId);
-        const sent = new Set((await send(fired.map((f) => ({ ...f }))))?.map((f) => f.igdbId));
-        const used = locked.filter((id) => sent.has(id));
-        if (used.length === 0) return null;
-        // Only the Discord channel is used up; an alert that also wants email keeps it.
-        await tx.execute(sql`
+          if (fired.length === 0) return 0;
+          // Snapshot the locked IDs: `send` gets copies and cannot widen the clear.
+          const locked = fired.map((f) => f.igdbId);
+          const sent = new Set((await send(fired.map((f) => ({ ...f }))))?.map((f) => f.igdbId));
+          const used = locked.filter((id) => sent.has(id));
+          if (used.length === 0) return null;
+          // Only the Discord channel is used up; an alert that also wants email keeps it.
+          await tx.execute(sql`
           UPDATE ${lists} SET alert_discord = false,
             alert_below_cents = CASE WHEN alert_email THEN alert_below_cents END,
             alert_set_at = CASE WHEN alert_email THEN alert_set_at END
@@ -92,8 +110,9 @@ export function alertDeliveryStore(db: Db) {
               used.map((id) => sql`${id}`),
               sql`, `,
             )})`);
-        return used.length;
-      });
+          return used.length;
+        }),
+      );
     },
   };
 }
@@ -111,16 +130,22 @@ export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
 }
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+/** One line of plain text: a catalog title can't add lines, links or Discord formatting. */
+const title = (name: string) =>
+  name
+    .replace(/\s+/g, " ")
+    .slice(0, 80)
+    .replace(/[\\*_~`|[\]()<>#]/g, "\\$&");
 
 /** The DM and the games it names, or null if none fit; unnamed games stay active for a later run. */
 export function alertMessage(fired: Fired[], appUrl: string) {
   const origin = new URL(appUrl).origin;
   const link = (path: string) => new URL(path, origin).href;
-  const footer = `These alerts are now off. Set or manage alerts on your profile: ${link("/profile#account-games")}`;
+  const footer = `These Discord alerts are now off. Set or manage alerts on your profile: ${link("/profile#account-games")}`;
   const lines = ["Together We Own price alert:"];
   const shown: Fired[] = [];
   for (const f of fired) {
-    const line = `- ${f.name.slice(0, 80)} is ${usd(f.priceCents)} on Steam (your alert: ${usd(f.belowCents)}) ${link(`/games/${f.slug}`)}`;
+    const line = `- ${title(f.name)} is ${usd(f.priceCents)} on Steam (your alert: ${usd(f.belowCents)}) ${link(`/games/${f.slug}`)}`;
     if ([...lines, line, footer].join("\n").length > MAX_DM_CHARS) break;
     lines.push(line);
     shown.push(f);

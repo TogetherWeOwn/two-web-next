@@ -61,6 +61,8 @@ describe("price alert matching", () => {
     expect(many?.shown.length).toBeGreaterThan(0);
     expect(many?.shown.length).toBeLessThan(20);
     expect(alertMessage([], APP)).toBeNull();
+    const forged = alertMessage([{ ...fired(1), name: "A\n[x](https://evil.example) *b*" }], APP);
+    expect(forged?.content).toContain("- A \\[x\\]\\(https://evil.example\\) \\*b\\* is $19.99");
     expect(alertMessage([long], `https://${"x".repeat(1800)}.example.com`)).toBeNull();
   });
 });

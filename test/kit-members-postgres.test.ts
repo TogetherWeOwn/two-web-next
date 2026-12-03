@@ -540,7 +540,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const lost = delivery.deliver(me, [quote(1000)], async () =>
           Promise.reject(new Error("lost")),
         );
-        await expect(lost).rejects.toThrow("lost");
+        await expect(lost).rejects.toThrow("Price alert store query failed");
         expect((await lists.read(me)).alerts).toEqual({ alpha: discord });
         const url = testDatabaseUrl(process.env.DATABASE_URL!);
         const other = postgres(url.href, {
@@ -561,7 +561,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const quotes = [quote(999), quote(999, 900_001, "570")];
         let lockedDuringSend: readonly unknown[] = [];
         try {
-          // A run that finds the rows locked by another run skips them.
+          // A roster change in progress, or another run holding the rows, skips the member.
+          await other.begin(async (tx) => {
+            await tx`select 1 from users where id = ${me} for no key update`;
+            expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(0);
+          });
           await other.begin(async (tx) => {
             await tx`select 1 from member_game_lists where member_id = ${me} for update`;
             expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(0);
