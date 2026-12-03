@@ -81,7 +81,14 @@ async function runBoundStatement<T>(
   text: string,
   statement: (connection: BoundConnection) => PromiseLike<T>,
 ): Promise<T> {
-  const connection = await reserve();
+  return runReservedStatement(await reserve(), text, statement);
+}
+
+async function runReservedStatement<T>(
+  connection: BoundConnection,
+  text: string,
+  statement: (connection: BoundConnection) => PromiseLike<T>,
+): Promise<T> {
   const pipelined = pipelinableRead(text);
   let open = false;
   let committing = false;
@@ -112,6 +119,98 @@ async function runBoundStatement<T>(
   } finally {
     connection.release();
   }
+}
+
+type QueuedRead = {
+  text: string;
+  statement: (connection: BoundConnection) => PromiseLike<unknown>;
+  resolve: (value: unknown) => void;
+  reject: (error: unknown) => void;
+};
+
+/**
+ * Plain SELECTs on one `max: 1` client queue behind its single reservation;
+ * run one by one, each costs its own two round trips. Instead, every read
+ * waiting when the reservation is granted shares one bound transaction:
+ * BEGIN alone, then SET LOCAL, the SELECTs and COMMIT as one batch. That is
+ * two round trips for the whole group, the same shape Hyperdrive sees for a
+ * single read. Under READ COMMITTED each statement still takes its own
+ * snapshot, and statement_timeout still bounds each one. A lone read runs
+ * exactly as runBoundStatement. If a group fails, the failing read rejects
+ * with its own error and every other read re-runs alone, so one bad read
+ * never fails its neighbours.
+ */
+function boundReadGroups(reserve: () => Promise<BoundConnection>) {
+  const queued: QueuedRead[] = [];
+  let draining = false;
+  const runAlone = (read: QueuedRead) =>
+    runBoundStatement(reserve, read.text, read.statement).then(read.resolve, read.reject);
+  const runGroup = async (connection: BoundConnection, group: QueuedRead[]) => {
+    let results: unknown[] | undefined;
+    let failure: { error: unknown; index?: number } | undefined;
+    let open = false;
+    try {
+      await connection.unsafe("begin");
+      open = true;
+      results = await connection.batch([
+        connection.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL),
+        ...group.map(
+          (read) => read.statement(connection) as unknown as postgres.PendingQuery<postgres.Row[]>,
+        ),
+        connection.unsafe("commit"),
+      ]);
+    } catch (error) {
+      failure = { error, index: (error as { index?: number }).index };
+      if (open && failure.index !== group.length + 1) {
+        try {
+          await connection.unsafe("rollback");
+        } catch {
+          // As in runReservedStatement: the original error is the outcome.
+        }
+      }
+    } finally {
+      connection.release();
+    }
+    if (results) {
+      group.forEach((read, i) => read.resolve(results[i + 1]));
+      return;
+    }
+    const at = failure?.index;
+    const culprit = at !== undefined && at >= 1 && at <= group.length ? group[at - 1] : undefined;
+    culprit?.reject(failure?.error);
+    await Promise.all(group.filter((read) => read !== culprit).map(runAlone));
+  };
+  const drain = async () => {
+    draining = true;
+    try {
+      while (queued.length > 0) {
+        let connection: BoundConnection;
+        try {
+          connection = await reserve();
+        } catch (error) {
+          for (const read of queued.splice(0)) read.reject(error);
+          continue;
+        }
+        const group = queued.splice(0);
+        const [only] = group;
+        if (group.length === 1 && only) {
+          await runReservedStatement(connection, only.text, only.statement).then(
+            only.resolve,
+            only.reject,
+          );
+        } else {
+          await runGroup(connection, group);
+        }
+      }
+    } finally {
+      draining = false;
+    }
+  };
+  return <T>(text: string, statement: (connection: BoundConnection) => PromiseLike<T>) =>
+    new Promise<T>((resolve, reject) => {
+      queued.push({ text, statement, resolve: resolve as (value: unknown) => void, reject });
+      if (!draining) void drain();
+    });
 }
 
 type ReserveCapableSql = Sql & { reserve: () => Promise<BoundConnection> };
@@ -145,7 +244,8 @@ export function withPerRequestStatementBound(sql: Sql): Sql {
  * postgres.js client (the dbFor path): top-level `unsafe` queries each run
  * in a short transaction starting with SET LOCAL statement_timeout, two or
  * three round trips each (runBoundStatement), and `begin` injects the same statement
- * first so transaction bodies are bounded too. Mutates and returns the
+ * first so transaction bodies are bounded too. Plain SELECTs that wait for
+ * the same reservation share one bound transaction (boundReadGroups). Mutates and returns the
  * client — call only on a client nothing else holds. The `unsafe`
  * replacement keeps the PendingQuery surface the two consumers need: await
  * plus `.values()` for drizzle's mapped rows, and `.execute()` passed
@@ -162,6 +262,11 @@ export function installPerRequestStatementBound<TClient extends postgres.Sql>(
     ...call: [...unknown[], (tx: postgres.Sql) => Promise<unknown>]
   ) => Promise<unknown>;
   const reserve = client.reserve.bind(client) as () => Promise<BoundConnection>;
+  const groupRead = boundReadGroups(reserve);
+  const run = <T>(text: string, statement: (connection: BoundConnection) => PromiseLike<T>) =>
+    pipelinableRead(text)
+      ? groupRead(text, statement)
+      : runBoundStatement(reserve, text, statement);
   const boundUnsafe = ((...args: Parameters<postgres.Sql["unsafe"]>) => {
     let plain: Promise<unknown> | undefined;
     let valued: Promise<unknown> | undefined;
@@ -170,13 +275,11 @@ export function installPerRequestStatementBound<TClient extends postgres.Sql>(
       execute: () => Promise<unknown>;
     } = {
       then: (onfulfilled, onrejected) =>
-        (plain ??= runBoundStatement(reserve, args[0], (connection) =>
-          connection.unsafe(...args),
-        )).then(onfulfilled, onrejected),
-      values: () =>
-        (valued ??= runBoundStatement(reserve, args[0], (connection) =>
-          connection.unsafe(...args).values(),
-        )),
+        (plain ??= run(args[0], (connection) => connection.unsafe(...args))).then(
+          onfulfilled,
+          onrejected,
+        ),
+      values: () => (valued ??= run(args[0], (connection) => connection.unsafe(...args).values())),
       execute: () => rawUnsafe(...args).execute(),
     };
     return pending;

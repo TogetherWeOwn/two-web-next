@@ -63,7 +63,7 @@ describe("per-request statement bound adapters (offline)", () => {
   type Lazy = { text: string; result: unknown };
   const reserveDouble = (
     calls: string[],
-    fail?: { index: number; error: Error },
+    fail?: { index: number; error: Error; once?: boolean },
     unsafeError?: { query: string; error: Error },
   ) => {
     const connection = Object.assign(
@@ -90,7 +90,11 @@ describe("per-request statement bound adapters (offline)", () => {
         },
         batch: async (queries: Lazy[]) => {
           calls.push(`batch:${queries.map((q) => q.text).join(" | ")}`);
-          if (fail) throw Object.assign(fail.error, { index: fail.index });
+          if (fail) {
+            const { error, index, once } = fail;
+            if (once) fail = undefined;
+            throw Object.assign(error, { index });
+          }
           return queries.map((q) => q.result);
         },
         release: () => calls.push("release"),
@@ -224,7 +228,7 @@ describe("per-request statement bound adapters (offline)", () => {
     expect(withPerRequestStatementBound(once)).toBe(once);
   });
 
-  const clientDouble = () => {
+  const clientDouble = (fail?: { index: number; error: Error; once?: boolean }) => {
     const calls: string[] = [];
     const execute = vi.fn(async () => "executed");
     const rawUnsafe = vi.fn((query: string) => {
@@ -239,7 +243,7 @@ describe("per-request statement bound adapters (offline)", () => {
     };
     const client = {
       unsafe: rawUnsafe,
-      ...reserveDouble(calls),
+      ...reserveDouble(calls, fail),
       begin: async (first: unknown, second?: unknown) => {
         const run = (typeof first === "function" ? first : second) as (
           tx: unknown,
@@ -275,6 +279,93 @@ describe("per-request statement bound adapters (offline)", () => {
     ]);
     expect(calls).toEqual(["reserve", ...pipeline("unsafe:SELECT 2"), "release"]);
     expect(rawUnsafe).not.toHaveBeenCalled();
+  });
+
+  const grouped = (...statements: string[]) => [
+    "unsafe:begin",
+    `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | ${statements.join(" | ")} | unsafe:commit`,
+  ];
+
+  it("runs reads waiting on the reservation as one bound transaction", async () => {
+    const { client, calls } = clientDouble();
+    const out = installPerRequestStatementBound(client as unknown as postgres.Sql);
+    const unsafe = out.unsafe as unknown as UnsafeDouble;
+    // Drizzle's mapped reads call .values() as they are issued.
+    const rows = await Promise.all([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+      unsafe("SELECT 3").values(),
+    ]);
+    expect(rows).toEqual([[["SELECT 1"]], [["SELECT 2"]], [["SELECT 3"]]]);
+    expect(calls).toEqual([
+      "reserve",
+      ...grouped("unsafe:SELECT 1", "unsafe:SELECT 2", "unsafe:SELECT 3"),
+      "release",
+    ]);
+  });
+
+  it("groups reads that queue while a group runs, and keeps writes out of groups", async () => {
+    const { client, calls } = clientDouble();
+    const out = installPerRequestStatementBound(client as unknown as postgres.Sql);
+    const unsafe = out.unsafe as unknown as UnsafeDouble;
+    const first = Promise.resolve(unsafe("SELECT 1"));
+    const write = Promise.resolve(unsafe("UPDATE t SET a = 1"));
+    await Promise.resolve();
+    const later = Promise.all([unsafe("SELECT 2"), unsafe("SELECT 3")]);
+    await Promise.all([first, write, later]);
+    expect(calls.filter((call) => call.startsWith("batch:"))).toEqual([
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:SELECT 1 | unsafe:commit`,
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:UPDATE t SET a = 1`,
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:SELECT 2 | unsafe:SELECT 3 | unsafe:commit`,
+    ]);
+  });
+
+  it("rejects only the failing read of a group and re-runs the others alone", async () => {
+    const error = new Error("canceling statement due to statement timeout");
+    const { client, calls } = clientDouble({ index: 2, error, once: true });
+    const out = installPerRequestStatementBound(client as unknown as postgres.Sql);
+    const unsafe = out.unsafe as unknown as UnsafeDouble;
+    const settled = await Promise.allSettled([
+      unsafe("SELECT 1").values(),
+      unsafe("SELECT 2").values(),
+      unsafe("SELECT 3").values(),
+    ]);
+    expect(settled.map((result) => result.status)).toEqual(["fulfilled", "rejected", "fulfilled"]);
+    expect((settled[1] as PromiseRejectedResult).reason).toBe(error);
+    expect(calls.slice(0, 5)).toEqual([
+      "reserve",
+      ...grouped("unsafe:SELECT 1", "unsafe:SELECT 2", "unsafe:SELECT 3"),
+      "unsafe:rollback",
+      "release",
+    ]);
+    // Each survivor runs as its own bound statement; a real max: 1 client
+    // serializes them, this double does not.
+    expect(
+      calls
+        .slice(5)
+        .filter((call) => call.startsWith("batch:"))
+        .sort(),
+    ).toEqual([
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:SELECT 1 | unsafe:commit`,
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:SELECT 3 | unsafe:commit`,
+    ]);
+  });
+
+  it("re-runs every read alone after a failed group COMMIT, without a rollback", async () => {
+    const { client, calls } = clientDouble({
+      index: 3,
+      error: new Error("commit lost"),
+      once: true,
+    });
+    const out = installPerRequestStatementBound(client as unknown as postgres.Sql);
+    const unsafe = out.unsafe as unknown as UnsafeDouble;
+    await expect(Promise.all([unsafe("SELECT 1"), unsafe("SELECT 2")])).resolves.toHaveLength(2);
+    expect(calls).not.toContain("unsafe:rollback");
+    expect(calls.filter((call) => call.startsWith("batch:"))).toEqual([
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:SELECT 1 | unsafe:SELECT 2 | unsafe:commit`,
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:SELECT 1 | unsafe:commit`,
+      `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:SELECT 2 | unsafe:commit`,
+    ]);
   });
 
   it("passes .execute() through for postgres.js begin internals", async () => {
