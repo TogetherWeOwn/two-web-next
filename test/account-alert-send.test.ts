@@ -5,7 +5,7 @@ import type { GdaClient, GdaPrice } from "../src/games/gda";
 
 const { alertDeliveryDue, deliverPriceAlerts, discordDm } = send;
 const NOW = Date.parse("2026-12-03T12:00:00Z");
-const APP = "https://togetherweown.com";
+const stopUrl = async (member: string) => `https://togetherweown.com/alerts/stop?t=${member}`;
 const on = "true";
 const env = {
   ACCOUNT_GAME_LISTS_ENABLED: on,
@@ -14,6 +14,7 @@ const env = {
   STEAM_LINKING_ENABLED: on,
   DISCORD_BOT_TOKEN: "bot",
   DISCORD_GUILD_ID: "7",
+  ALERT_STOP_SECRET: "s".repeat(32),
 };
 const priced = (finalMinor: number, currency = "USD", checkedAt = "2026-12-03T11:00:00Z") =>
   ({
@@ -39,7 +40,7 @@ const game = (id: number) => ({
   name: `Game ${id}`,
   steamAppId: `${id}0`,
 });
-const fired = (id: number): delivery.Fired => ({ ...game(id), belowCents: 2000, priceCents: 1999 });
+const fired = (id: number): delivery.Fired => ({ ...game(id), priceCents: 1999 });
 type Send = (
   f: delivery.Fired[],
   current: () => Promise<delivery.Fired[]>,
@@ -70,6 +71,8 @@ describe("price alert delivery", () => {
     expect(alertDeliveryDue({ ...env, ACCOUNT_GAME_LISTS_ENABLED: "1" }, NOW)).toBe(false);
     expect(alertDeliveryDue({ ...env, DISCORD_BOT_TOKEN: " " }, NOW)).toBe(false);
     expect(alertDeliveryDue({ ...env, DISCORD_GUILD_ID: "" }, NOW)).toBe(false);
+    // No stop link, no DM.
+    expect(alertDeliveryDue({ ...env, ALERT_STOP_SECRET: "s".repeat(31) }, NOW)).toBe(false);
   });
 
   it("opens the channel, then checks guild membership right before sending without mentions", async () => {
@@ -94,7 +97,7 @@ describe("price alert delivery", () => {
       [
         "https://discord.com/api/v10/channels/123/messages",
         "POST",
-        { content: "hi", allowed_mentions: { parse: [] } },
+        { content: "hi", allowed_mentions: { parse: [] }, flags: 4 },
       ],
     ]);
     const headers = new Headers(calls[0]?.[1].headers);
@@ -157,7 +160,7 @@ describe("price alert delivery", () => {
           },
     );
     const clock = () => NOW;
-    const tally = await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW, clock });
+    const tally = await deliverPriceAlerts({ store, gda, dm, stopUrl, now: NOW, clock });
     expect(store.dueGames).toHaveBeenCalledWith(send.ALERT_GAMES_PER_RUN);
     const quotes = [
       { igdbId: 1, steamAppId: "10", cents: 1500 },
@@ -165,7 +168,7 @@ describe("price alert delivery", () => {
     ];
     expect(store.dueMembers).toHaveBeenCalledWith(quotes, send.ALERT_MEMBERS_PER_RUN);
     expect(dm.mock.calls.map(([member]) => member)).toEqual(["a", "b", "e", "c"]);
-    expect(posted[0]).toMatch(/Game 1 .*\n- Game 2 /);
+    expect(posted[0]).toMatch(/Game 1: .*\n- Game 2: .*\nStop price alerts: <.*\?t=a>$/);
     expect(store.deliver.mock.calls.map(([member]) => member)).toEqual(["a", "b", "c"]);
     expect(store.cleared).toEqual(["a:1", "a:2", "b:1"]);
     const counts = { members: 4, fired: 3, sent: 1, refused: 1, skip: 1, retry: 1 };
@@ -173,23 +176,21 @@ describe("price alert delivery", () => {
     const logged = JSON.stringify(info.mock.calls);
     for (const secret of ['"a"', "Game", "1500"]) expect(logged).not.toContain(secret);
     store.dueGames.mockRejectedValueOnce(new Error("db down"));
-    expect(
-      (await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW, clock })).failed,
-    ).toBe(1);
+    expect((await deliverPriceAlerts({ store, gda, dm, stopUrl, now: NOW, clock })).failed).toBe(1);
     // A send whose alert changed meanwhile clears nothing but still counts as sent.
     const changed = storeWith({ a: [1] });
     changed.deliver.mockImplementationOnce(async (_m, _q, sendTo) => {
       await sendTo([fired(1)], async () => [fired(1)]);
       return 0;
     });
-    const changedRun = { store: changed, gda, dm, appUrl: APP, now: NOW, clock };
+    const changedRun = { store: changed, gda, dm, stopUrl, now: NOW, clock };
     expect(await deliverPriceAlerts(changedRun)).toMatchObject({ sent: 1, fired: 0 });
     // A possibly delivered 5xx uses the alert and stops the run.
     const lost = storeWith({ a: [1], b: [1] });
     const unsure = vi.fn(
       async () => async (c: () => Promise<unknown>) => (await c(), "unknown" as const),
     );
-    const lostRun = { store: lost, gda, dm: unsure, appUrl: APP, now: NOW, clock };
+    const lostRun = { store: lost, gda, dm: unsure, stopUrl, now: NOW, clock };
     expect(await deliverPriceAlerts(lostRun)).toMatchObject({ members: 1, unknown: 1, fired: 1 });
     // Near the end of the budget, no new member starts; the rest wait for the next run.
     const late = storeWith({ a: [1], b: [1] });
@@ -198,7 +199,7 @@ describe("price alert delivery", () => {
       t = NOW + send.ALERT_RUN_BUDGET_MS - 10_000;
       return "sent" as const;
     });
-    const run = { store: late, gda, dm: slow, appUrl: APP, now: NOW, clock: () => t };
+    const run = { store: late, gda, dm: slow, stopUrl, now: NOW, clock: () => t };
     expect((await deliverPriceAlerts(run)).members).toBe(1);
   });
 });

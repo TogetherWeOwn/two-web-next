@@ -35,6 +35,8 @@ export type Env = AgentEventsEnv & {
   STEAM_WEB_API_KEY?: string;
   ACCOUNT_GAME_LISTS_ENABLED?: string;
   ACCOUNT_PRICE_ALERTS_ENABLED?: string;
+  /** Secret, 32+ chars: seals price alert stop links (src/games/alert-stop.ts). */
+  ALERT_STOP_SECRET?: string;
   DISCORD_INVITE_URL: string;
   // Optional: surfaces the "Last updated" stamp on /rules (YYYY-MM-DD). Empty or unparseable
   // hides the stamp instead of 500ing (ports two-web TOG-7323).

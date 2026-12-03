@@ -29,6 +29,7 @@ import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
 import { alertDeliveryStore } from "../src/games/alert-delivery";
+import { stopPriceAlerts } from "../src/games/alert-stop";
 import { gameReviewStore } from "../src/games/reviews";
 import { steamStore } from "../src/steam/store";
 import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
@@ -558,7 +559,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const ownSend = vi.fn(async (_f: unknown[]) => null);
         expect(await delivery.deliver(me, [quote(1000)], ownSend)).toBeNull();
         expect(ownSend.mock.calls[0]?.[0]).toEqual([
-          expect.objectContaining({ igdbId: 1, belowCents: 1000 }),
+          { igdbId: 1, slug: "alpha", name: "ALPHA", steamAppId: "440", priceCents: 1000 },
         ]);
         // Membership revoked after discovery: the member is skipped without a send.
         const revoke = (member: boolean) =>
@@ -663,6 +664,23 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await fixture.db.update(memberGameLists).set({ list, addedAt: sql`now()` }).where(mine);
         expect(await delivery.deliver(me, [quote(1)], async (f) => f)).toBe(0);
         expect(await delivery.dueGames(40)).toEqual([]);
+      });
+
+      it("stops every price alert a member has from their stop link, and only theirs", async () => {
+        const lists = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const alert = { belowCents: 1000, email: true, discord: true };
+        for (const id of [me, SUBJECT.userId]) {
+          await lists.set(id, 1, "wishlist");
+          await lists.setAlert(id, "alpha", alert);
+        }
+        expect(await stopPriceAlerts(fixture.db, me)).toBe(1);
+        expect((await lists.read(me)).alerts).toEqual({});
+        expect((await lists.read(me)).wishlist).toEqual([
+          expect.objectContaining({ slug: "alpha" }),
+        ]);
+        expect((await lists.read(SUBJECT.userId)).alerts).toEqual({ alpha: alert });
+        expect(await stopPriceAlerts(fixture.db, me)).toBe(0);
       });
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {

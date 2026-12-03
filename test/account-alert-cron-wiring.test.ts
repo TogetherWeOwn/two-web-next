@@ -48,6 +48,7 @@ const env = (extra: Record<string, string> = {}) =>
     STEAM_LINKING_ENABLED: on,
     DISCORD_BOT_TOKEN: "bot",
     DISCORD_GUILD_ID: "7",
+    ALERT_STOP_SECRET: "s".repeat(32),
     GDA_ENABLED: on,
     GDA_API_URL: "https://gda.invalid/",
     GDA_API_KEY: "gda",
