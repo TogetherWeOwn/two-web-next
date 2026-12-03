@@ -42,6 +42,7 @@ type Dependencies = {
       | "complete"
       | "unlink"
       | "setConsent"
+      | "setCommunitySnapshotsOptOut"
       | "claimSync"
       | "finishSync"
       | "backOff"
@@ -95,9 +96,11 @@ async function consentValue(request: Request) {
   const body = await readCappedBody(request, 256);
   if (body.truncated || (body.bytes !== 0 && body.text === "")) return null;
   const fields = new URLSearchParams(body.text);
-  if (fields.get("preference") !== "steam") return null;
-  if (fields.size === 1) return false;
-  return fields.size === 2 && fields.get("sync") === "1" ? true : null;
+  const preference = fields.get("preference");
+  if (preference !== "steam" && preference !== "community-snapshots") return null;
+  const input = preference === "steam" ? "sync" : "opt_out";
+  if (fields.size === 1) return { preference, checked: false };
+  return fields.size === 2 && fields.get(input) === "1" ? { preference, checked: true } : null;
 }
 
 export async function handleSteamRequest(
@@ -161,10 +164,15 @@ export async function handleSteamRequest(
       return show("unlinked");
     }
     if (action === "consent") {
-      const optedIn = await consentValue(request);
-      if (optedIn === null) return reply(400);
-      if (!(await store.setConsent(memberId, optedIn))) return show("link_failed");
-      return show(optedIn ? "consent_on" : "consent_off");
+      const value = await consentValue(request);
+      if (value === null) return reply(400);
+      if (value.preference === "community-snapshots") {
+        if (!(await principal.isActive())) return reply(401);
+        await store.setCommunitySnapshotsOptOut(memberId, value.checked);
+        return show(value.checked ? "community_snapshots_off" : "community_snapshots_on");
+      }
+      if (!(await store.setConsent(memberId, value.checked))) return show("link_failed");
+      return show(value.checked ? "consent_on" : "consent_off");
     }
     if (!env.STEAM_WEB_API_KEY) return show("unavailable");
     const result = await syncSteamMember(store, memberId, env.STEAM_WEB_API_KEY, {

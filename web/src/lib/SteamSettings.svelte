@@ -4,7 +4,11 @@ let {
   canSync,
   notice,
 }: {
-  link: { syncOptIn: boolean; lastSyncedAt: string | null } | null;
+  link: {
+    syncOptIn: boolean;
+    lastSyncedAt: string | null;
+    communitySnapshotsOptOut: boolean;
+  } | null;
   canSync: boolean;
   notice: string | null;
 } = $props();
@@ -26,6 +30,15 @@ let {
       </label>
       <p id="steam-sync-help" class="profile-hint">With sync on, we can import your games and total playtime automatically or when you select Sync now. Turning sync off removes imported Steam data.</p>
       <button type="submit" class="btn profile-secondary">Save sync preference</button>
+    </form>
+    <form method="post" action="/auth/steam/consent" aria-labelledby="steam-community-label">
+      <input type="hidden" name="preference" value="community-snapshots" />
+      <label class="profile-field profile-switch steam-switch">
+        <input type="checkbox" name="opt_out" value="1" checked={link.communitySnapshotsOptOut} aria-describedby="steam-community-help" />
+        <span id="steam-community-label">Exclude my games from Community counts</span>
+      </label>
+      <p id="steam-community-help" class="profile-hint">This applies to future Community snapshots and keeps your Steam sync preference.</p>
+      <button type="submit" class="btn profile-secondary">Save Community preference</button>
     </form>
     {#if link.syncOptIn}
       {#if link.lastSyncedAt}

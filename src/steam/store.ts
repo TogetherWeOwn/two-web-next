@@ -4,6 +4,7 @@ import {
   memberSteamGames,
   memberSteamLinkRequests,
   memberSteamLinks,
+  profiles,
   steamApiBudget,
   users,
 } from "../db/schema";
@@ -98,13 +99,28 @@ export function steamStore(db: Db) {
             memberId: links.memberId,
             syncOptIn: links.syncOptIn,
             lastSyncedAt: links.lastSyncedAt,
+            // The member-read contract needs each joined table's owner key.
+            profileUserId: profiles.userId,
+            communitySnapshotsOptOut: profiles.communityGameSnapshotsOptOut,
           })
           .from(links)
+          .leftJoin(profiles, eq(profiles.userId, links.memberId))
           .where(eq(links.memberId, memberId)),
       );
       return row
-        ? { syncOptIn: row.syncOptIn, lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null }
+        ? {
+            syncOptIn: row.syncOptIn,
+            lastSyncedAt: row.lastSyncedAt?.toISOString() ?? null,
+            communitySnapshotsOptOut: row.communitySnapshotsOptOut ?? false,
+          }
         : null;
+    },
+    async setCommunitySnapshotsOptOut(memberId: string, optOut: boolean) {
+      const preference = { communityGameSnapshotsOptOut: optOut };
+      await db
+        .insert(profiles)
+        .values({ userId: memberId, ...preference })
+        .onConflictDoUpdate({ target: profiles.userId, set: preference });
     },
     async start(memberId: string, stateHash: string) {
       // Clear a bounded batch before taking the member lock.

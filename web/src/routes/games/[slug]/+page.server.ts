@@ -5,11 +5,12 @@ import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameJsonLd } from "../../../../../src/games/catalog-seo";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { canonicalUrl } from "../../../../../src/seo";
+import { steamLinkingOrigin } from "../../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
 
 export const csr = false;
 
-export const load: PageServerLoad = async ({ params, url, locals, request }) => {
+export const load: PageServerLoad = async ({ params, url, locals, request, setHeaders }) => {
   const slug = gameSlugFromPath(url.pathname);
   if (!slug || params.slug !== slug || env.IGDB_GAMES_ENABLED !== "true")
     error(404, "Game not found");
@@ -21,7 +22,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request }) => 
     (work) => {
       waitUntil(
         work.catch(() => {
-          alertRequestError(new Error("IGDB revalidation enqueue failed"), {
+          alertRequestError(new Error("Game catalog background write failed"), {
             method: request.method,
             route: "/games/:slug",
             requestId: locals.requestId,
@@ -30,12 +31,17 @@ export const load: PageServerLoad = async ({ params, url, locals, request }) => 
       );
     },
     dealsEnabled,
+    request.method === "GET",
   );
   if (!game) error(404, "Game not found");
   const { deals } = game;
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
+  // Publish snapshots only where members can manage their opt-out.
+  const community = steamLinkingOrigin(env) === url.origin ? game.community : null;
+  if (community) setHeaders({ "cache-control": "no-store" });
   return {
     ...game,
+    community,
     slug,
     dealsEnabled,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),

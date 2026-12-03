@@ -4,8 +4,9 @@ import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
 import { observeMemberReads } from "../src/db/member-reads";
-import { users } from "../src/db/schema";
+import { memberSteamLinks, users } from "../src/db/schema";
 import { keyedMemberRead, memberReadResponse } from "../src/member-reads";
+import { steamStore } from "../src/steam/store";
 import { MEMBER, MODERATOR, PERSONAL_STRINGS, seed, SUBJECT } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -114,6 +115,27 @@ describe.skipIf(!process.env.DATABASE_URL)("Kit member-read boundary (real Postg
     const body = await res.text();
     for (const value of [...PERSONAL_STRINGS, SUBJECT.username]) expect(body).not.toContain(value);
     expect(await logs()).toHaveLength(0);
+  });
+
+  it("releases the owner's Steam settings with and without a profile row", async () => {
+    await fixture.db
+      .insert(memberSteamLinks)
+      .values({ memberId: MEMBER.userId, steamId64: "76561197960265729" });
+    const store = steamStore(observeMemberReads(fixture.db));
+    const read = () =>
+      memberReadResponse(
+        meta,
+        declaration(MEMBER.userId),
+        (entry) => recordAccess(fixture.db, entry),
+        async () => Response.json(await store.profile(MEMBER.userId)),
+      );
+    const first = await read();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ communitySnapshotsOptOut: false });
+    await steamStore(fixture.db).setCommunitySnapshotsOptOut(MEMBER.userId, true);
+    const second = await read();
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ communitySnapshotsOptOut: true });
   });
 
   it("concurrent real Kit renders keep separate viewers and subject sets", async () => {

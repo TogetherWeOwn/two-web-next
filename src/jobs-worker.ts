@@ -1,13 +1,17 @@
 import { exceptionClass } from "./alerts";
 import type { JobsEnv } from "./env";
 import { handleDealsScheduled } from "./games/deals-job";
+import { handleGameStatsScheduled } from "./games/game-stats-job";
 import { handleIgdbScheduled } from "./games/igdb-job";
 import { handleSteamPopularityScheduled } from "./games/steam-popularity-job";
 import { handleQueue, handleScheduled } from "./jobs/worker";
 
 // A catalog job failure must not fail the shared cron invocation or reach the
 // reconcile paging path. Log a fixed job label and the exception class only.
-const catalogJob = (job: "igdb" | "deals" | "steam-popularity", work: Promise<unknown>) =>
+const catalogJob = (
+  job: "igdb" | "deals" | "game-stats" | "steam-popularity",
+  work: Promise<unknown>,
+) =>
   work.catch((error: unknown) => {
     console.warn("Catalog job failed.", { job, exception: exceptionClass(error) });
   });
@@ -24,6 +28,7 @@ export default {
     // An IGDB outage must not cancel reconciliation or enter its paging path.
     ctx.waitUntil(catalogJob("igdb", handleIgdbScheduled(controller, env)));
     ctx.waitUntil(catalogJob("deals", handleDealsScheduled(controller, env)));
+    ctx.waitUntil(catalogJob("game-stats", handleGameStatsScheduled(controller, env)));
     ctx.waitUntil(catalogJob("steam-popularity", handleSteamPopularityScheduled(controller, env)));
     return handleScheduled(controller, env);
   },

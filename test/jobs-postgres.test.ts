@@ -2,12 +2,14 @@
 import { createHash } from "node:crypto";
 import { sql as query } from "drizzle-orm";
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
+import { refreshGameStats } from "../src/games/game-stats-job";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
 import { recordStorePrices } from "../src/games/deal-prices";
 import { sampleSteamPopularity } from "../src/games/steam-popularity-job";
 import { type SteamPopularity, steamPopularity } from "../src/games/worldwide-popularity";
 import app from "../src/index";
 import { createMemorySessionStore } from "../src/sessions";
+import { steamStore } from "../src/steam/store";
 import type postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { pgReconciliationReads } from "../src/admin/reconciliation-reads";
@@ -376,6 +378,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       platforms: [],
       genres: [],
       releaseDate: null,
+      details: null,
+      community: null,
+      steamPopularity: null,
       deals: [],
       related: expect.not.arrayContaining([expect.objectContaining({ slug: "cached-blocked" })]),
     });
@@ -385,6 +390,40 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`select igdb_id from igdb_sync_queue where igdb_id in (9000007, 9000008)`,
     ).toEqual([{ igdb_id: 9000007 }]);
     expect(await sql`select igdb_id from games where slug = 'made-up-game'`).toEqual([]);
+  });
+
+  it("counts consented accounts and rounds Community totals at the publication floor", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, details, steam_app_id)
+      values (9000041, 'community-fixture', true, 'Community Fixture', now(), now() + interval '24 hours', '{}', 424242)`;
+    await sql`insert into users (id, username, member)
+      select 'catalog-test-' || n, 'Synthetic Member', n <= 8 from generate_series(1, 17) as n`;
+    await sql`insert into member_steam_links (member_id, steam_id64, sync_opt_in, profile_public, last_synced_at)
+      select 'catalog-test-' || n, (76561198000001000 + n)::text, n <> 15, n <> 16,
+        case when n = 15 then null when n = 17 then now() - interval '3 days' else now() end
+      from generate_series(1, 17) as n`;
+    await sql`insert into member_steam_games (member_id, app_id, playtime_minutes, last_played_at)
+      select 'catalog-test-' || n, 424242, 500,
+        case when n <= 10 then date_trunc('month', now(), 'UTC') end
+      from generate_series(1, 17) as n`;
+    const steam = steamStore(fixture!.db);
+    await steam.setCommunitySnapshotsOptOut("catalog-test-14", false);
+    await steam.setCommunitySnapshotsOptOut("catalog-test-14", true);
+    expect(await steam.profile("catalog-test-14")).toMatchObject({
+      communitySnapshotsOptOut: true,
+    });
+    await refreshGameStats(sql);
+    const totals = () => sql`select scope, metric, value::int
+      from game_member_stats where igdb_id = 9000041 order by scope, metric`;
+    expect(await totals()).toEqual([
+      { scope: "community", metric: "owned", value: 10 },
+      { scope: "community", metric: "played_this_month", value: 10 },
+    ]);
+    await steam.setCommunitySnapshotsOptOut("catalog-test-1", true);
+    await refreshGameStats(sql);
+    expect(await totals()).toEqual([
+      { scope: "community", metric: "owned", value: 10 },
+      { scope: "community", metric: "played_this_month", value: null },
+    ]);
   });
 
   it("links published games that share the most genres, never itself or unpublished games", async () => {

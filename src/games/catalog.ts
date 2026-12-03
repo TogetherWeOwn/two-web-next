@@ -3,6 +3,9 @@ import { dbFor } from "../admin/db";
 import type { Db } from "../db";
 import type { Env } from "../env";
 import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./affiliate";
+import { type CommunityCounts, communityCounts } from "./community-counts";
+import type { GameDetails } from "./igdb-details";
+import { type SteamPopularity, steamPopularity } from "./worldwide-popularity";
 
 const igdbCover =
   /^https:\/\/images\.igdb\.com\/igdb\/image\/upload\/t_cover_big\/[a-z0-9]{1,32}\.jpg$/;
@@ -25,6 +28,7 @@ export async function loadCatalogGame(
   slug: string,
   background: (work: Promise<unknown>) => void,
   includeOffers = false,
+  countView = false,
 ) {
   const [game] = await db.execute<{
     igdb_id: number;
@@ -36,10 +40,14 @@ export async function loadCatalogGame(
     release_date: string | null;
     stale: boolean;
     offers: Offer[] | null;
+    details: GameDetails | null;
+    community: CommunityCounts | null;
+    steam_popularity: SteamPopularity | null;
     related: RelatedGame[];
   }>(sql`
-    SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text,
-      coalesce(stale_at <= now(), true) AS stale,
+    SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details,
+      (details IS NULL OR stale_at <= now()) AS stale, ${communityCounts} AS community,
+      ${steamPopularity} AS steam_popularity,
       ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers,
       ${relatedGames} AS related
     FROM games game WHERE slug = ${slug} AND allowlisted`);
@@ -49,11 +57,19 @@ export async function loadCatalogGame(
     background(
       db.execute(sql`INSERT INTO igdb_sync_queue (igdb_id)
       SELECT igdb_id FROM games WHERE igdb_id = ${game.igdb_id}
-      AND allowlisted AND (stale_at IS NULL OR stale_at <= now())
+      AND allowlisted AND (details IS NULL OR stale_at <= now())
       ON CONFLICT DO NOTHING`),
     );
   }
   if (!game.name) return null;
+  if (countView) {
+    background(
+      db.execute(sql`
+      INSERT INTO game_page_views (igdb_id, views)
+      SELECT igdb_id, 1 FROM games WHERE igdb_id = ${game.igdb_id} AND allowlisted AND name IS NOT NULL
+      ON CONFLICT (igdb_id) DO UPDATE SET views = game_page_views.views + 1`),
+    );
+  }
   return {
     name: game.name,
     summary: game.summary,
@@ -61,6 +77,9 @@ export async function loadCatalogGame(
     platforms: game.platforms,
     genres: game.genres,
     releaseDate: game.release_date,
+    details: game.details ?? null,
+    community: game.community ?? null,
+    steamPopularity: game.steam_popularity ?? null,
     deals: (game.offers ?? []).flatMap(renderOffer),
     related: game.related,
   };

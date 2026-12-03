@@ -139,7 +139,7 @@ describe("installWorkerFacade", () => {
       await expect(worker.scheduled({ cron: RECONCILE_CRON }, catalogEnv, ctx)).rejects.toThrow(
         missingDatabase,
       );
-      const expectedCatalogJobs = ["deals", "igdb", "steam-popularity"];
+      const expectedCatalogJobs = ["deals", "game-stats", "igdb", "steam-popularity"];
       expect(background).toHaveLength(expectedCatalogJobs.length);
       await expect(Promise.all(background)).resolves.toEqual(
         expectedCatalogJobs.map(() => undefined),
