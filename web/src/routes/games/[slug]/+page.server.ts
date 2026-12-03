@@ -3,6 +3,11 @@ import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameJsonLd } from "../../../../../src/games/catalog-seo";
+import {
+  gamePriceBlock,
+  loadGamePriceInputs,
+  priceBlockOffers,
+} from "../../../../../src/games/price-block";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { canonicalUrl } from "../../../../../src/seo";
 import type { PageServerLoad } from "./$types";
@@ -33,6 +38,10 @@ export const load: PageServerLoad = async ({ params, url, locals, request }) => 
   );
   if (!game) error(404, "Game not found");
   const { deals } = game;
+  const prices =
+    env.GAME_PRICES_ENABLED === "true"
+      ? gamePriceBlock(await loadGamePriceInputs(slug), Date.now())
+      : null;
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
   return {
     ...game,
@@ -40,6 +49,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request }) => 
     dealsEnabled,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled),
+    prices,
+    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled, priceBlockOffers(prices)),
   };
 };

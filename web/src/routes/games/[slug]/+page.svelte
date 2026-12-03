@@ -1,6 +1,7 @@
 <script lang="ts">
 import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
 import DealCard from "#lib/DealCard.svelte";
+import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
 import type { PageProps } from "./$types";
@@ -24,6 +25,7 @@ let { data }: PageProps = $props();
       {#if data.genres.length}<p><strong>Genres</strong> {data.genres.join(", ")}</p>{/if}
     </div>
   </div>
+  {#if data.prices}<GamePriceBlock block={data.prices} />{/if}
   {#if data.dealsEnabled}
     <section aria-labelledby="game-deals">
       <h2 id="game-deals">Store offers</h2>
