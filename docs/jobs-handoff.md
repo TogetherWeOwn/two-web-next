@@ -124,11 +124,12 @@ forces sanitized logs and no log file:
 ```sh
 export WRANGLER_LOG_SANITIZE=true WRANGLER_WRITE_LOGS=false
 unset WRANGLER_LOG
+# --env="" pins the staging top level (two-web-jobs) even when CLOUDFLARE_ENV is set.
 # Only the staging-only alert bot's token, never the web token:
-npx wrangler secret put DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc < "$alert_bot_token_file"
-npx wrangler secret put GDA_API_URL --config wrangler.jobs.jsonc < "$gda_url_file"
-npx wrangler secret put GDA_API_KEY --config wrangler.jobs.jsonc < "$gda_key_file"
-npx wrangler secret list --config wrangler.jobs.jsonc --format json | jq -r '.[].name'
+npx wrangler secret put DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env="" < "$alert_bot_token_file"
+npx wrangler secret put GDA_API_URL --config wrangler.jobs.jsonc --env="" < "$gda_url_file"
+npx wrangler secret put GDA_API_KEY --config wrangler.jobs.jsonc --env="" < "$gda_key_file"
+npx wrangler secret list --config wrangler.jobs.jsonc --env="" --format json | jq -r '.[].name'
 ```
 
 `secret put` creates a new Worker version at once; no deploy is needed. The
@@ -154,7 +155,7 @@ Set `ACCOUNT_PRICE_ALERTS_ENABLED` (or `GDA_ENABLED`) to exactly `"false"` in
 retains the deployed value. Confirm the value on the active version in the
 Cloudflare dashboard (the Worker's Settings, Variables and Secrets). For an immediate stop without a deploy, delete
 the jobs copy of the token:
-`npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc`.
+`npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`.
 
 ## Readiness (jobs has no fetch handler)
 
