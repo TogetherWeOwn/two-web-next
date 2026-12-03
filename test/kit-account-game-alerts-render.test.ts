@@ -1,5 +1,13 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Env } from "../src/env";
+import { ownerGamesFor } from "../src/games/owner-games";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
+
+vi.mock("../src/admin/db", () => ({ dbFor: vi.fn(async () => ({})) }));
+vi.mock(import("../src/games/account-lists"), async (original) => ({
+  ...(await original()),
+  accountGameLists: () => ({ read: async () => lists([]) }) as never,
+}));
 
 let renderer: Awaited<ReturnType<typeof createKitSsrRenderer>>;
 beforeAll(async () => {
@@ -9,52 +17,97 @@ afterAll(() => renderer.cleanup());
 
 const game = (slug: string) => ({ igdbId: slug.length, slug, name: slug.toUpperCase() });
 type Alert = { belowCents: number; email: boolean; discord: boolean };
-const render = (alertsEnabled: boolean, alerts: Record<string, Alert> = {}) =>
-  renderer.renderPage(
-    {},
-    {
-      lists: {
-        wishlist: [game("a"), game("bb")],
-        ignored: [game("ccc")],
-        owned: [],
-        hidden: [],
-        alerts,
-      },
-      notSaved: false,
-      alertsEnabled,
-    },
-  );
+function lists(wishlist: string[], alerts: Record<string, Alert> = {}, unpriced: string[] = []) {
+  return {
+    wishlist: wishlist.map(game),
+    ignored: [game("ccc")],
+    owned: [],
+    hidden: [],
+    alerts,
+    unpriced,
+  };
+}
+const render = (alertsEnabled: boolean, ...args: Parameters<typeof lists>) =>
+  renderer.renderPage({}, { lists: lists(...args), notSaved: false, alertsEnabled });
 const forms = (html: string) => html.match(/<form[\s\S]*?<\/form>/g) ?? [];
+const gameOf = (form: string) => /name="game" value="([^"]*)"/.exec(form)?.[1];
+const posts = (form: string) =>
+  form.startsWith('<form method="post" action="/account/games"') ? gameOf(form) : null;
 
 it("shows no alert control while the alert flag is off", () => {
-  const html = render(false, { a: { belowCents: 999, email: false, discord: true } });
+  const html = render(false, ["a"], { a: { belowCents: 999, email: false, discord: true } });
   expect(html).not.toContain('name="alert"');
   expect(html).not.toContain("Discord DM");
 });
 
 it("offers a Discord-only alert on each wishlist game, never on ignored games", () => {
-  const html = render(true);
+  const html = render(true, ["a", "bb"]);
   const alertForms = forms(html).filter((f) => f.includes('name="alert"'));
-  expect(alertForms).toHaveLength(2);
+  expect(alertForms.map(posts)).toEqual(["a", "bb"]);
   for (const form of alertForms) {
+    const name = gameOf(form)?.toUpperCase();
     expect(form).toContain('name="channel" value="discord"');
     expect(form).not.toContain('value="email"');
+    expect(form).toContain(`aria-label="Discord DM at or below US$ for ${name}"`);
+    expect(form).toContain(`aria-label="Save alert for ${name}"`);
   }
-  expect(html).not.toContain("Save Discord price alert for CCC");
+  expect(html).not.toContain("alert for CCC");
   expect(html).toContain("Price alerts go by Discord DM only.");
-  expect(html).toContain("Email alerts are not sent yet.");
+  expect(html).toContain("Email alerts are not sent yet");
   expect(html).not.toContain("Turn off alert");
 });
 
-it("shows a saved Discord alert and labels a stored email channel as not sent", () => {
-  const html = render(true, {
+it("caps the browser pattern at the $1000 server limit", () => {
+  const pattern = /pattern="([^"]*)"/.exec(render(true, ["a"]))?.[1] ?? "";
+  const accepts = (v: string) => new RegExp(`^(?:${pattern})$`, "v").test(v);
+  for (const ok of ["0", "9.9", "999.99", "1000", "1000.00"]) expect(accepts(ok)).toBe(true);
+  for (const bad of ["1000.01", "1001", "9999", "1.999", "", "-1"])
+    expect(accepts(bad)).toBe(false);
+});
+
+it("shows saved alerts, labels a stored email channel, and clears per game", () => {
+  const html = render(true, ["a", "bb"], {
     a: { belowCents: 1999, email: false, discord: true },
     bb: { belowCents: 500, email: true, discord: false },
   });
   expect(html).toContain("Discord DM when the US Steam price is $19.99 or less.");
   expect(html).toMatch(/name="alert"[^>]*value="19\.99"/);
   expect(html).toContain("No Discord price alert.");
-  expect(html).toContain("Your saved email alert is not sent yet.");
+  expect(html).toContain(
+    "Your saved email alert is not sent yet. Saving a Discord alert replaces it.",
+  );
   const off = forms(html).filter((f) => f.includes('name="alert" value="off"'));
-  expect(off).toHaveLength(2);
+  expect(off.map(posts)).toEqual(["a", "bb"]);
+  expect(off[0]).toContain('aria-label="Turn off alert for A"');
+});
+
+it("offers no save on a game without a Steam listing, but keeps an alert clearable", () => {
+  const html = render(true, ["a"], { a: { belowCents: 100, email: false, discord: true } }, ["a"]);
+  expect(html).toContain("No price alerts: this game has no Steam store listing.");
+  const alertForms = forms(html).filter((f) => f.includes('name="alert"'));
+  expect(alertForms).toHaveLength(1);
+  expect(alertForms[0]).toContain('name="alert" value="off"');
+});
+
+it("reads no inherited alert for a slug such as constructor", () => {
+  const html = render(true, ["constructor"]);
+  expect(html).toContain("No Discord price alert.");
+  expect(html).not.toContain("Turn off alert");
+});
+
+describe("ownerGamesFor", () => {
+  const flags = {
+    ACCOUNT_GAME_LISTS_ENABLED: "true",
+    IGDB_GAMES_ENABLED: "true",
+    STEAM_LINKING_ENABLED: "true",
+  };
+  const url = new URL("https://togetherweown.com/profile");
+  it("passes the alert flag through to the profile", async () => {
+    const off = await ownerGamesFor(flags as unknown as Env, "1", url);
+    expect(off?.alertsEnabled).toBe(false);
+    const on = { ...flags, ACCOUNT_PRICE_ALERTS_ENABLED: "true" } as unknown as Env;
+    expect((await ownerGamesFor(on, "1", url))?.alertsEnabled).toBe(true);
+    const listsOff = { ...on, ACCOUNT_GAME_LISTS_ENABLED: "false" } as Env;
+    expect(await ownerGamesFor(listsOff, "1", url)).toBeUndefined();
+  });
 });

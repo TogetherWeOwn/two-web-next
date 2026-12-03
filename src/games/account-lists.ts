@@ -22,6 +22,8 @@ export const MAX_ALERT_CENTS = 100_000;
 export type AccountGameLists = Record<GameListKind | "owned" | "hidden", AccountGame[]> & {
   /** Alerts on shown wishlist entries, keyed by slug. */
   alerts: Record<string, PriceAlert>;
+  /** Shown wishlist slugs without a Steam app: delivery never prices them. */
+  unpriced: string[];
 };
 
 const lists = memberGameLists;
@@ -69,6 +71,7 @@ export function accountGameLists(db: Db) {
             belowCents: lists.alertBelowCents,
             email: lists.alertEmail,
             discord: lists.alertDiscord,
+            steamAppId: games.steamAppId,
             ...state,
             ...gameFields,
           })
@@ -122,6 +125,9 @@ export function accountGameLists(db: Db) {
         ignored: shown.filter((row) => row.list === "ignored").map(game),
         owned: owned.map(game),
         hidden: listed.filter((row) => !shown.includes(row)).map(game),
+        unpriced: shown
+          .filter((row) => row.list === "wishlist" && row.steamAppId === null)
+          .map((row) => row.slug),
         alerts: Object.fromEntries(
           shown.flatMap(({ igdbId, slug, belowCents, email, discord }) =>
             belowCents !== null && active.has(igdbId)

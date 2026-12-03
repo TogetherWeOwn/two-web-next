@@ -7,6 +7,7 @@ type Lists = {
   owned: Game[];
   hidden: Game[];
   alerts: Record<string, Alert>;
+  unpriced: string[];
 };
 let {
   lists,
@@ -14,6 +15,11 @@ let {
   alertsEnabled = false,
 }: { lists: Lists; notSaved: boolean; alertsEnabled?: boolean } = $props();
 const dollars = (cents: number) => (cents / 100).toFixed(2);
+// Own keys only: a slug such as "constructor" must not read Object.prototype.
+const alertFor = (slug: string) =>
+  Object.hasOwn(lists.alerts, slug) ? lists.alerts[slug] : undefined;
+// Up to the $1000 server cap, with at most two decimal places.
+const PRICE = "\\d{1,3}(\\.\\d{1,2})?|1000(\\.0{1,2})?";
 const empty = { wishlist: "Your wishlist is empty.", ignored: "Your ignore list is empty." };
 const sections = $derived([
   { key: "wishlist", title: "Wishlist", games: lists.wishlist },
@@ -25,7 +31,7 @@ const sections = $derived([
   <h2 id="account-games-heading">Your games</h2>
   <p class="profile-hint">Only you can see these lists.</p>
   {#if notSaved}
-    <p role="status" class="notice games-notice">That game could not be saved. Check the game page address and try again.</p>
+    <p role="status" class="notice games-notice">That change could not be saved. Check the game page address{alertsEnabled ? " or the alert price (up to $1000)" : ""} and try again.</p>
   {/if}
   <form method="post" action="/account/games">
     <label class="profile-field">
@@ -42,9 +48,10 @@ const sections = $derived([
     <h3 id="account-games-{section.key}">{section.title}</h3>
     {#if alertsEnabled && section.key === "wishlist"}
       <p id="account-games-alert-help" class="profile-hint">
-        Price alerts go by Discord DM only. Our bot messages you once when a wishlist game's US Steam
-        price is at or below your price, up to $1000. Stay in the server and allow DMs from server members.
-        Email alerts are not sent yet.
+        Price alerts go by Discord DM only. Each alert is used once: our bot messages you when a wishlist
+        game's US Steam price is at or below your price, up to $1000. Stay in the server and allow DMs from
+        server members. Games without a Steam store listing cannot have alerts. Email alerts are not sent
+        yet: saving a Discord alert replaces a saved email alert, and turning an alert off clears it.
       </p>
     {/if}
     {#if section.games.length === 0}
@@ -59,18 +66,22 @@ const sections = $derived([
               <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name} from {section.title}">Remove</button>
             </form>
             {#if alertsEnabled && section.key === "wishlist"}
-              {@const alert = lists.alerts[game.slug]}
+              {@const alert = alertFor(game.slug)}
+              {@const priced = !lists.unpriced.includes(game.slug)}
               <div class="alert-row">
                 <p class="alert-status">
-                  {#if alert?.discord}
+                  {#if !priced}
+                    No price alerts: this game has no Steam store listing.
+                  {:else if alert?.discord}
                     Discord DM when the US Steam price is ${dollars(alert.belowCents)} or less.
                   {:else}
                     No Discord price alert.
                   {/if}
                   {#if alert?.email}
-                    Your saved email alert is not sent yet.
+                    Your saved email alert is not sent yet. Saving a Discord alert replaces it.
                   {/if}
                 </p>
+                {#if priced}
                 <form method="post" action="/account/games" class="alert-form">
                   <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="channel" value="discord" />
                   <label>
@@ -80,18 +91,20 @@ const sections = $derived([
                       required
                       inputmode="decimal"
                       autocomplete="off"
-                      pattern={"\\d{1,4}(\\.\\d{1,2})?"}
+                      pattern={PRICE}
                       size="8"
                       value={alert?.discord ? dollars(alert.belowCents) : ""}
+                      aria-label="Discord DM at or below US$ for {game.name}"
                       aria-describedby="account-games-alert-help"
                     />
                   </label>
-                  <button type="submit" class="btn profile-secondary" aria-label="Save Discord price alert for {game.name}">Save alert</button>
+                  <button type="submit" class="btn profile-secondary" aria-label="Save alert for {game.name}">Save alert</button>
                 </form>
+                {/if}
                 {#if alert}
                   <form method="post" action="/account/games" class="remove-form">
                     <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="alert" value="off" />
-                    <button type="submit" class="btn profile-secondary" aria-label="Turn off price alert for {game.name}">Turn off alert</button>
+                    <button type="submit" class="btn profile-secondary" aria-label="Turn off alert for {game.name}">Turn off alert</button>
                   </form>
                 {/if}
               </div>
