@@ -53,6 +53,7 @@ export function alertDeliveryStore(db: Db) {
     },
 
     async dueMembers(quotes: Quote[], limit: number): Promise<string[]> {
+      if (quotes.length === 0) return [];
       const rows = await db.execute<{ memberId: string }>(sql`
         SELECT DISTINCT l.member_id AS "memberId" ${matching(quotes, sql`true`)} LIMIT ${limit}`);
       return rows.map((r) => r.memberId);
@@ -60,21 +61,25 @@ export function alertDeliveryStore(db: Db) {
 
     /**
      * Lock the member's matched alerts (a concurrent run skips them), send, and
-     * clear them only when `send` reports them used. A refused send rolls back.
+     * clear the locked alerts `send` reports used. A refused send clears none.
+     * If the clear or commit fails after a send, the next run may send again:
+     * delivery is at least once for a database failure, never for a Discord one.
      */
     async deliver(
       memberId: string,
       quotes: Quote[],
       send: (fired: Fired[]) => Promise<Fired[] | null>,
     ): Promise<number | null> {
+      if (quotes.length === 0) return 0;
       return db.transaction(async (tx) => {
         const fired = await tx.execute<Fired>(sql`
           SELECT l.igdb_id AS "igdbId", g.slug, g.name, l.alert_below_cents AS "belowCents",
             q.cents AS "priceCents" ${matching(quotes, sql`l.member_id = ${memberId}`)}
           ORDER BY l.igdb_id FOR UPDATE OF l SKIP LOCKED`);
         if (fired.length === 0) return 0;
-        const used = await send([...fired]);
-        if (!used?.length) return null;
+        const sent = new Set((await send([...fired]))?.map((f) => f.igdbId));
+        const used = fired.filter((f) => sent.has(f.igdbId));
+        if (used.length === 0) return null;
         await tx.execute(sql`
           UPDATE ${lists} SET alert_below_cents = NULL, alert_email = false,
             alert_discord = false, alert_set_at = NULL
@@ -103,9 +108,10 @@ export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
-/** The DM and the games it names; games that don't fit stay active for a later run. */
+/** The DM and the games it names, or null if none fit; unnamed games stay active for a later run. */
 export function alertMessage(fired: Fired[], appUrl: string) {
-  const link = (path: string) => new URL(path, appUrl).href;
+  const origin = new URL(appUrl).origin;
+  const link = (path: string) => new URL(path, origin).href;
   const footer = `These alerts are now off. Set or manage alerts on your profile: ${link("/profile#account-games")}`;
   const lines = ["Together We Own price alert:"];
   const shown: Fired[] = [];
@@ -115,5 +121,5 @@ export function alertMessage(fired: Fired[], appUrl: string) {
     lines.push(line);
     shown.push(f);
   }
-  return { content: [...lines, footer].join("\n"), shown };
+  return shown.length ? { content: [...lines, footer].join("\n"), shown } : null;
 }

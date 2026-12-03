@@ -48,15 +48,17 @@ describe("price alert matching", () => {
   });
 
   it("names only the games that fit a DM under Discord's limit, whatever the site URL", () => {
-    const one = alertMessage([{ ...fired(1), name: "Hades II" }], APP).content;
+    const one = alertMessage([{ ...fired(1), name: "Hades II" }], APP)?.content;
     expect(one).toContain(`- Hades II is $19.99 on Steam (your alert: $20.00) ${APP}/games/g1`);
     expect(one).toContain(
       `now off. Set or manage alerts on your profile: ${APP}/profile#account-games`,
     );
     const long = { ...fired(1), name: "N".repeat(200), slug: "s".repeat(55) };
-    const many = alertMessage(Array(20).fill(long), `https://${"x".repeat(50)}.example.com`);
-    expect(many.content.length).toBeLessThanOrEqual(2000);
-    expect(many.shown.length).toBeGreaterThan(0);
-    expect(many.shown.length).toBeLessThan(20);
+    const many = alertMessage(Array(20).fill(long), `https://${"x".repeat(50)}.example.com/a?b`);
+    expect(many?.content.length).toBeLessThanOrEqual(2000);
+    expect(many?.content).not.toContain("/a?b");
+    expect(many?.shown.length).toBeGreaterThan(0);
+    expect(many?.shown.length).toBeLessThan(20);
+    expect(alertMessage([], APP)).toBeNull();
   });
 });
