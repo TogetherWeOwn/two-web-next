@@ -38,7 +38,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     sortParam === null ||
     pageParam === null ||
     !GAMES_INDEX_SORTS.includes(sort) ||
-    (pageParam !== undefined && !/^[1-9][0-9]{0,7}$/.test(pageParam))
+    (pageParam !== undefined && !/^[1-9][0-9]{0,2}$/.test(pageParam))
   ) {
     error(404, "Games page not found");
   }

@@ -18,6 +18,7 @@ export const catalogRefusals = [
   ["/%67ames", { ...bothFlags, index: "true" }, "GET"],
   ["/games", { ...bothFlags, index: "true" }, "POST"],
   ["/games", { ...bothFlags, index: "true" }, "HEAD"],
+  ["/games", { ...bothFlags, index: "true" }, "OPTIONS"],
 ] as const;
 
 export const enabledCatalogDocuments = [

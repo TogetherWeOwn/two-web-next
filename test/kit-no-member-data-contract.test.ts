@@ -1097,6 +1097,7 @@ describe("Kit games browse anonymous payloads", () => {
     for (const query of [
       "page=02",
       "page=0",
+      "page=1000",
       "sort=price",
       "sort=name&sort=name",
       "page=1&page=2",

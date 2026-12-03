@@ -10,9 +10,9 @@ export type GamesIndexSort = (typeof GAMES_INDEX_SORTS)[number];
 // Popularity orders by the published, rounded count only, so ranks never
 // reveal a count below the small-count threshold.
 const orderBy = {
-  popular: sql`(community->>'owned')::bigint DESC NULLS LAST, name, slug`,
-  release: sql`release_date DESC NULLS LAST, name, slug`,
-  name: sql`name, slug`,
+  popular: sql`(community->>'owned')::bigint DESC NULLS LAST, game.name, game.slug`,
+  release: sql`game.release_date DESC NULLS LAST, game.name, game.slug`,
+  name: sql`game.name, game.slug`,
 } satisfies Record<GamesIndexSort, unknown>;
 
 export async function listGamesIndex(
@@ -28,7 +28,8 @@ export async function listGamesIndex(
     release_date: string | null;
     community: CommunityCounts | null;
   }>(sql`
-    SELECT slug, name, cover_url, genres, platforms, release_date::text, community
+    SELECT slug, name, cover_url, genres, platforms,
+      to_char(release_date, 'YYYY-MM-DD') AS release_date, community
     FROM games game,
       LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
     WHERE allowlisted AND fetched_at IS NOT NULL
