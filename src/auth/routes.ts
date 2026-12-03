@@ -130,8 +130,9 @@ export async function completeDiscordLogin(
   const appendCookie = (line: string) => headers.append("set-cookie", line);
   appendCookie(clearedCookieHeader(STATE_COOKIE));
   const { returnTo, cookies } = await takeLoginReturn(request, env.SESSION_SECRET);
+  for (const line of cookies) appendCookie(line);
   const { next: expiredWrite, cookie } = await takeExpiredWrite(request, env.SESSION_SECRET);
-  for (const line of [...cookies, cookie]) appendCookie(line);
+  appendCookie(cookie);
   // A consent-screen refusal arrives as an `error` param before any code
   // exists. Denied gets its own sentence (the member chose this); any other
   // OAuth error keeps the generic one. Legacy DiscordLoginTest: the

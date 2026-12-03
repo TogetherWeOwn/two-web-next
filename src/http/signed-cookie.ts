@@ -28,6 +28,21 @@ export function signedCookiePairs(header: string | null, names: ReadonlySet<stri
   return encoded;
 }
 
+/** Hono's tolerant cookie decode: on a malformed escape, decode only the well-formed runs. */
+function decodeLikeHono(encoded: string): string {
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return encoded.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run;
+      }
+    });
+  }
+}
+
 /** Verify an encoded wire value. The MAC covers the value, independent of the cookie name. */
 export async function verifySignedCookie(
   encoded: string | undefined,
@@ -41,7 +56,7 @@ export async function verifySignedCookie(
   let value: string;
   let mac: Uint8Array<ArrayBuffer>;
   try {
-    const decoded = decodeURIComponent(encoded);
+    const decoded = mode === "hono" ? decodeLikeHono(encoded) : decodeURIComponent(encoded);
     const separator = decoded.lastIndexOf(".");
     if (separator < 0) return null;
     value = decoded.slice(0, separator);

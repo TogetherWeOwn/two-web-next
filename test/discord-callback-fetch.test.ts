@@ -55,9 +55,10 @@ async function callback(next: string, store = createMemorySessionStore(), header
 }
 
 it("encodes a non-Latin-1 return destination like Hono's redirect", async () => {
-  const response = await callback("/e/café-night");
+  // Hono keeps Latin-1 text and encodes only characters above U+00FF.
+  const response = await callback("/e/東京-café");
   expect(response.status).toBe(302);
-  expect(response.headers.get("location")).toBe(encodeURI("/e/café-night"));
+  expect(response.headers.get("location")).toBe(encodeURI("/e/東京-café"));
 });
 
 it("leaves the cookies written before a thrown failure on the caller's headers", async () => {
