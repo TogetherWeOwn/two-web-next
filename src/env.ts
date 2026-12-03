@@ -31,6 +31,7 @@ export type Env = AgentEventsEnv & {
   TWITCH_CLIENT_SECRET?: string;
   STEAM_LINKING_ENABLED?: string;
   STEAM_WEB_API_KEY?: string;
+  ACCOUNT_GAME_LISTS_ENABLED?: string;
   DISCORD_INVITE_URL: string;
   // Optional: surfaces the "Last updated" stamp on /rules (YYYY-MM-DD). Empty or unparseable
   // hides the stamp instead of 500ing (ports two-web TOG-7323).
