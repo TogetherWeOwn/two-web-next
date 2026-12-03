@@ -78,8 +78,9 @@ function htmlLines(html: unknown): string[] {
   return html
     .slice(0, 20_000)
     .replace(/<br\s*\/?>|<\/?(?:li|p|ul|div|h[1-6])\b[^>]*>/gi, "\n")
-    .replace(/<[^>]*>|[<>]/g, "")
+    .replace(/<[^>]*>/g, "")
     .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITY[name]!)
+    .replace(/[<>]/g, "")
     .split("\n")
     .map((line) => clip(line.replace(/\s+/g, " ").trim(), 300))
     .filter((line) => line && !/^(minimum|recommended):?$/i.test(line))
