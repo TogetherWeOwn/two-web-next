@@ -1,7 +1,13 @@
 <script lang="ts">
 type Game = { igdbId: number; slug: string; name: string };
-type Lists = { wishlist: Game[]; ignored: Game[]; owned: Game[]; hidden: Game[] };
-let { lists, notSaved }: { lists: Lists; notSaved: boolean } = $props();
+type Alert = { belowCents: number; email: boolean; discord: boolean };
+type Lists = { wishlist: Game[]; ignored: Game[]; owned: Game[]; hidden: Game[]; alerts: Record<string, Alert> };
+let {
+  lists,
+  notSaved,
+  alertsEnabled = false,
+}: { lists: Lists; notSaved: boolean; alertsEnabled?: boolean } = $props();
+const dollars = (cents: number) => (cents / 100).toFixed(2);
 const empty = { wishlist: "Your wishlist is empty.", ignored: "Your ignore list is empty." };
 const sections = $derived([
   { key: "wishlist", title: "Wishlist", games: lists.wishlist },
@@ -28,6 +34,13 @@ const sections = $derived([
   </form>
   {#each sections as section (section.key)}
     <h3 id="account-games-{section.key}">{section.title}</h3>
+    {#if alertsEnabled && section.key === "wishlist"}
+      <p id="account-games-alert-help" class="profile-hint">
+        Price alerts go by Discord DM only. Our bot messages you once when a wishlist game's US Steam
+        price is at or below your price, up to $1000. Stay in the server and allow DMs from server members.
+        Email alerts are not sent yet.
+      </p>
+    {/if}
     {#if section.games.length === 0}
       <p>{empty[section.key]}</p>
     {:else}
@@ -39,6 +52,44 @@ const sections = $derived([
               <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="list" value="none" />
               <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name} from {section.title}">Remove</button>
             </form>
+            {#if alertsEnabled && section.key === "wishlist"}
+              {@const alert = lists.alerts[game.slug]}
+              <div class="alert-row">
+                <p class="alert-status">
+                  {#if alert?.discord}
+                    Discord DM when the US Steam price is ${dollars(alert.belowCents)} or less.
+                  {:else}
+                    No Discord price alert.
+                  {/if}
+                  {#if alert?.email}
+                    Your saved email alert is not sent yet.
+                  {/if}
+                </p>
+                <form method="post" action="/account/games" class="alert-form">
+                  <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="channel" value="discord" />
+                  <label>
+                    <span>Discord DM at or below US$</span>
+                    <input
+                      name="alert"
+                      required
+                      inputmode="decimal"
+                      autocomplete="off"
+                      pattern={"\\d{1,4}(\\.\\d{1,2})?"}
+                      size="8"
+                      value={alert?.discord ? dollars(alert.belowCents) : ""}
+                      aria-describedby="account-games-alert-help"
+                    />
+                  </label>
+                  <button type="submit" class="btn profile-secondary" aria-label="Save Discord price alert for {game.name}">Save alert</button>
+                </form>
+                {#if alert}
+                  <form method="post" action="/account/games" class="remove-form">
+                    <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="alert" value="off" />
+                    <button type="submit" class="btn profile-secondary" aria-label="Turn off price alert for {game.name}">Turn off alert</button>
+                  </form>
+                {/if}
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -78,5 +129,11 @@ const sections = $derived([
   ul { list-style: none; padding: 0; }
   li { display: flex; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-block: 0.5rem; }
   form.remove-form { margin: 0; }
+  .alert-row { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; padding-inline-start: 1rem; border-inline-start: 2px solid var(--line, currentColor); }
+  .alert-status { flex-basis: 100%; margin: 0; }
+  form.alert-form { margin: 0; display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+  .alert-form label { display: flex; flex-direction: column; gap: 0.25rem; }
+  .alert-form input { min-block-size: 3rem; padding-inline: 0.75rem; font: inherit; }
+  .alert-form input:user-invalid { outline: 2px solid var(--danger, currentColor); }
   .games-notice { border-inline-start: 4px solid var(--brand); padding: 0.75rem; }
 </style>
