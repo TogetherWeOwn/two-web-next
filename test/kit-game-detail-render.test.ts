@@ -61,7 +61,10 @@ it("renders the review section with the member's own review and report controls"
       "4.5 out of 5 from 3 member reviews",
       '<p role="status" class="review-notice svelte-',
       "Review saved.</p>",
-      'action="/game-reviews/example-game/form"',
+      '<input type="checkbox" name="consent" value="yes" required=""',
+      ...["save", "delete", "report"].map(
+        (a) => `<input type="hidden" name="action" value="${a}"/>`,
+      ),
       'value="4" required="" checked=""',
       "Mine &lt;b>",
       "Waiting for a moderator",
@@ -71,6 +74,9 @@ it("renders the review section with the member's own review and report controls"
       "Delete permanently",
     ])
       expect(html).toContain(part);
+    // Every form posts to the review form route (save, delete, one report).
+    const posts = html.match(/<form method="post" action="\/game-reviews\/example-game\/form"/g);
+    expect([posts?.length, html.match(/<form/g)?.length]).toEqual([3, 3]);
     const first = page(true, null);
     expect(first).toContain("Publish review");
     expect(first).not.toContain("Delete permanently");
