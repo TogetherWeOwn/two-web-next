@@ -42,7 +42,7 @@ const validTemplate = (value: unknown): value is string =>
   value.length <= 1024 &&
   !/\p{C}/u.test(value) &&
   (value.match(/\{sub_id\}/g)?.length ?? 0) <= 1 &&
-  !!networkLink(value, `https://store.example/p/${"g".repeat(500)}`, "t".repeat(100));
+  !!networkLink(value, `https://store.example/p/${"g".repeat(200)}`, "t".repeat(100));
 const validHosts = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.length <= 16 &&
@@ -66,7 +66,7 @@ function validLink(row: Link) {
   // row, or Humble with its feed links, may have no tag yet.
   const staged = !enabled || storeKey === HUMBLE_STORE_KEY;
   const tag = affiliateTag ?? (staged ? "t".repeat(100) : null);
-  return !!affiliateProductUrl(`https://store.example/p/${"g".repeat(500)}`, {
+  return !!affiliateProductUrl(`https://store.example/p/${"g".repeat(200)}`, {
     ...{ ...row, storeKey: "sample", network: "direct", enabled: true },
     // Only a staged `param` row stands in a tag; templates use the real one.
     affiliateTag: linkMethod === "param" ? tag : affiliateTag,

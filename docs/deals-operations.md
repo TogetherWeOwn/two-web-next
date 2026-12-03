@@ -82,7 +82,8 @@ The PATCH builds a long sample link with the row's tag and UTM values and
 refuses any configuration that would not render one. Any method other than
 `none`, and every Humble offer, is sponsored: `rel="sponsored"`, the counted
 `/deals?out=` redirect and the affiliate disclosure. A Humble feed's own Impact
-link takes precedence over the row's method. Confirm each program's parameters
+link takes precedence over the row's method; Humble offers without one need a
+tag or a template. Confirm each program's parameters
 against its contract before enabling it. Example:
 
 ```json
