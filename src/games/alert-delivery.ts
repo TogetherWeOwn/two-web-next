@@ -93,7 +93,7 @@ export function alertDeliveryStore(db: Db) {
           const fired = await tx.execute<Fired>(sql`
           SELECT l.igdb_id AS "igdbId", g.slug, g.name, l.alert_below_cents AS "belowCents",
             q.cents AS "priceCents" ${matching(quotes, sql`l.member_id = ${memberId}`)}
-          ORDER BY l.igdb_id FOR UPDATE OF l SKIP LOCKED`);
+          ORDER BY l.igdb_id FOR UPDATE OF l SKIP LOCKED FOR SHARE OF g SKIP LOCKED`);
           if (fired.length === 0) return 0;
           // Snapshot the locked IDs: `send` gets copies and cannot widen the clear.
           const locked = fired.map((f) => f.igdbId);
@@ -132,10 +132,11 @@ export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 /** One line of plain text: a catalog title can't add lines, links or Discord formatting. */
 const title = (name: string) =>
-  name
-    .replace(/\s+/g, " ")
+  [...name.replace(/\s+/g, " ")] // code points, so a cut never splits a character
     .slice(0, 80)
-    .replace(/[\\*_~`|[\]()<>#]/g, "\\$&");
+    .join("")
+    .replace(/[\\*_~`|[\]()<>#]/g, "\\$&")
+    .replace(/:\/\//g, ":\u200b//"); // a zero-width space stops Discord autolinking
 
 /** The DM and the games it names, or null if none fit; unnamed games stay active for a later run. */
 export function alertMessage(fired: Fired[], appUrl: string) {

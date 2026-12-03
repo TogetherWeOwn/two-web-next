@@ -570,12 +570,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
             await tx`select 1 from member_game_lists where member_id = ${me} for update`;
             expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(0);
           });
+          // A catalog refresh in progress skips its game.
+          await other.begin(async (tx) => {
+            await tx`select 1 from games where igdb_id = 1 for no key update`;
+            expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
+          });
+          // A database failure after a successful send leaves the alert active.
+          const [backend] = await fixture.client<{ pid: number }[]>`select pg_backend_pid() as pid`;
+          const failed = delivery.deliver(me, [quote(999)], async (fired) => {
+            await other`select pg_terminate_backend(${backend!.pid})`;
+            return fired;
+          });
+          await expect(failed).rejects.toThrow("Price alert store query failed");
+          expect((await lists.read(me)).alerts.alpha).toEqual(discord);
+          // A Discord-only alert is cleared after its send and does not fire again.
+          expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(1);
+          expect((await lists.read(me)).alerts.alpha).toBeUndefined();
+          expect(await delivery.deliver(me, [quote(999)], async (f) => f)).toBe(0);
+          await lists.setAlert(me, "alpha", discord);
           // The lock holds during the send, and only locked alerts the send names
           // are used, even if the send edits what it was given.
           const used = await delivery.deliver(me, quotes, async (fired) => {
             expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
             lockedDuringSend = [
-              ...(await other`select 1 from member_game_lists where member_id = ${me} for update skip locked`),
+              ...(await other`select igdb_id from member_game_lists where member_id = ${me} for update skip locked`),
             ];
             const gamma = { ...fired[1]! };
             fired[1]!.igdbId = 900_002;
@@ -585,7 +603,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         } finally {
           await other.end();
         }
-        expect(lockedDuringSend).toEqual([{ "?column?": 1 }]);
+        expect(lockedDuringSend).toEqual([{ igdb_id: 900_002 }]);
         // Gamma keeps its email channel; alpha and delta are untouched.
         expect((await lists.read(me)).alerts).toEqual({
           alpha: discord,

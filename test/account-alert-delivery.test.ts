@@ -62,7 +62,14 @@ describe("price alert matching", () => {
     expect(many?.shown.length).toBeLessThan(20);
     expect(alertMessage([], APP)).toBeNull();
     const forged = alertMessage([{ ...fired(1), name: "A\n[x](https://evil.example) *b*" }], APP);
-    expect(forged?.content).toContain("- A \\[x\\]\\(https://evil.example\\) \\*b\\* is $19.99");
+    expect(forged?.content).toContain("- A \\[x\\]\\(https:\u200b//evil.example\\) \\*b\\* is $19.99");
+    const linked = alertMessage(
+      [{ ...fired(1), name: `${"x".repeat(79)}😀 https://evil.example` }],
+      APP,
+    );
+    expect(linked?.content).toContain(`- ${"x".repeat(79)}😀 is $19.99`);
+    const bare = alertMessage([{ ...fired(1), name: "see https://evil.example" }], APP)?.content;
+    expect(bare).toContain("see https:\u200b//evil.example is");
     expect(alertMessage([long], `https://${"x".repeat(1800)}.example.com`)).toBeNull();
   });
 });
