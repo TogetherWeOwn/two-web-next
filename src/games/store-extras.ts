@@ -10,7 +10,6 @@ import { z } from "zod";
 type Sql = postgres.Sql;
 type Fetcher = typeof fetch;
 type Defer = (task: Promise<unknown>) => void;
-type Json = Parameters<Sql["json"]>[0];
 export type ExtrasEnv = {
   GAME_EXTRAS_ENABLED?: string;
 };
@@ -220,7 +219,7 @@ export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: 
     const details = await fetchSteamStoreExtras(appId, fetcher);
     await sql`
       update game_steam_store_details
-      set details = ${details === null ? null : sql.json(details as Json)}, fetched_at = now(),
+      set details = ${details === null ? null : JSON.stringify(details)}::text::jsonb, fetched_at = now(),
         refresh_after = now() + make_interval(secs => ${STEAM_TTL_SECONDS})
       where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz`;
   } catch (error) {
