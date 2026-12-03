@@ -139,11 +139,15 @@ describe("installWorkerFacade", () => {
       await expect(worker.scheduled({ cron: RECONCILE_CRON }, catalogEnv, ctx)).rejects.toThrow(
         missingDatabase,
       );
-      expect(background).toHaveLength(2);
-      await expect(Promise.all(background)).resolves.toEqual([undefined, undefined]);
-      expect(warnings.mock.calls.filter(([line]) => line === "Catalog job failed.")).toHaveLength(
-        2,
+      const expectedCatalogJobs = ["deals", "igdb", "steam-popularity"];
+      expect(background).toHaveLength(expectedCatalogJobs.length);
+      await expect(Promise.all(background)).resolves.toEqual(
+        expectedCatalogJobs.map(() => undefined),
       );
+      const warnedJobs = warnings.mock.calls
+        .filter(([line]) => line === "Catalog job failed.")
+        .map(([, details]) => details.job);
+      expect(warnedJobs.sort()).toEqual(expectedCatalogJobs);
       expect(alerts).toHaveBeenCalledTimes(1);
       expect(JSON.parse(alerts.mock.calls[0][0])).toMatchObject({
         event: "scheduled.failing",
