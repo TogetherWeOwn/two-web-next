@@ -34,13 +34,6 @@ function redirect(location: string, cacheControl: string, cookies: string[] = []
   return new Response(null, { status: 302, headers });
 }
 
-// A missing or rejected value expires the cookie instead.
-function journeyCookie(name: string, value: string | null, secret: string) {
-  return value
-    ? signedCookieHeader(name, value, secret, JOURNEY_TTL_SECONDS)
-    : clearedCookieHeader(name);
-}
-
 export async function startDiscordJoin(
   request: Request,
   env: Env,
@@ -92,13 +85,19 @@ export async function startDiscordJoin(
   // shape as the callback's clearing), so the new state can never inherit
   // another journey's return target or attribution. Mirrors
   // loginNextCookie for the auth flow.
+  // Direct signing calls keep each cookie visible to ci/parity/signed-cookies.mjs.
+  const secret = env.SESSION_SECRET;
   return redirect(
     authorizeUrl(env.DISCORD_CLIENT_ID, joinRedirectUri(env), state),
     "no-store, private",
     [
-      await journeyCookie(JOIN_SOURCE_COOKIE, source, env.SESSION_SECRET),
-      await journeyCookie(JOIN_NEXT_COOKIE, next, env.SESSION_SECRET),
-      await signedCookieHeader(JOIN_STATE_COOKIE, state, env.SESSION_SECRET, STATE_TTL_SECONDS),
+      source
+        ? await signedCookieHeader(JOIN_SOURCE_COOKIE, source, secret, JOURNEY_TTL_SECONDS)
+        : clearedCookieHeader(JOIN_SOURCE_COOKIE),
+      next
+        ? await signedCookieHeader(JOIN_NEXT_COOKIE, next, secret, JOURNEY_TTL_SECONDS)
+        : clearedCookieHeader(JOIN_NEXT_COOKIE),
+      await signedCookieHeader(JOIN_STATE_COOKIE, state, secret, STATE_TTL_SECONDS),
     ],
   );
 }
