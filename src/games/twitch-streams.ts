@@ -8,7 +8,6 @@ import {
   type Fetcher,
   fetchJson,
   gameExtrasEnabled,
-  type Json,
   logFailure,
   type Sql,
   UpstreamError,
@@ -154,7 +153,7 @@ export async function refreshTwitchStreams(
     const live = await fetchTwitchStreams(creds, igdbId, claim.twitch_game_id, fetcher);
     await sql`
       update game_twitch_streams
-      set twitch_game_id = ${live.gameId}, streams = ${sql.json(live.streams as Json)}, fetched_at = now(),
+      set twitch_game_id = ${live.gameId}, streams = ${JSON.stringify(live.streams)}::text::jsonb, fetched_at = now(),
         refresh_after = now() + make_interval(secs => ${TWITCH_TTL_SECONDS})
       where igdb_id = ${igdbId} and refresh_after = ${claim.lease}::timestamptz`;
   } catch (error) {
