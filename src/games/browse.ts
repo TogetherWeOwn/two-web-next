@@ -1,11 +1,20 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "../db";
+import {
+  criticScore,
+  GAMES_FILTER_SORTS,
+  type GamesFilters,
+  gamesFilterSql,
+} from "./browse-filters";
+import { liveOffer } from "./catalog";
 import { type CommunityCounts, communityCounts } from "./community-counts";
 import { cachedIgdbCover } from "./igdb-images";
 
 export const GAMES_INDEX_PAGE_SIZE = 24;
 export const GAMES_INDEX_SORTS = ["popular", "release", "name"] as const;
-export type GamesIndexSort = (typeof GAMES_INDEX_SORTS)[number];
+export type GamesIndexSort =
+  | (typeof GAMES_INDEX_SORTS)[number]
+  | (typeof GAMES_FILTER_SORTS)[number];
 
 // Popularity orders by the published, rounded count only, so ranks never
 // reveal a count below the small-count threshold.
@@ -13,12 +22,37 @@ const orderBy = {
   popular: sql`(community->>'owned')::bigint DESC NULLS LAST, game.name, game.slug`,
   release: sql`game.release_date DESC NULLS LAST, game.name, game.slug`,
   name: sql`game.name, game.slug`,
+  critic: sql`${criticScore} DESC NULLS LAST, game.name, game.slug`,
+  // Upcoming releases first, soonest first, then past releases, newest first.
+  soonest: sql`game.release_date <= current_date, abs(game.release_date - current_date), game.name, game.slug`,
+  price: sql`offer.usd_price ASC NULLS LAST, game.name, game.slug`,
 } satisfies Record<GamesIndexSort, unknown>;
 
-export async function listGamesIndex(
-  db: Db,
-  { sort, page, community }: { sort: GamesIndexSort; page: number; community: boolean },
-) {
+type GamesIndexOptions = {
+  sort: GamesIndexSort;
+  page: number;
+  community: boolean;
+  filters?: GamesFilters;
+  deals?: boolean;
+};
+
+export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
+  const { sort, page, community, filters = {}, deals = false } = options;
+  // Prices are live USD offers from enabled stores at any price, not only the hub's discounts.
+  // With low=1 the price is the cheapest offer that is itself at its historical low.
+  const { priceMinCents, priceMaxCents, historicalLow, preorder } = filters;
+  const priced = [priceMinCents, priceMaxCents, historicalLow, preorder].some(
+    (v) => v !== undefined,
+  );
+  const offer =
+    deals && (priced || sort === "price")
+      ? sql`(SELECT min(d.price_minor) FILTER (WHERE d.currency = 'USD'
+          AND (d.is_historical_low OR ${!historicalLow})) AS usd_price,
+        coalesce(bool_or(d.price_minor > 0), false) AS paid
+      FROM game_deals d JOIN store_affiliate_configs s USING (store_key)
+      WHERE d.igdb_id = game.igdb_id AND ${liveOffer})`
+      : sql`(SELECT NULL::int AS usd_price, false AS paid)`;
+  const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gamesFilterSql(filters)];
   const rows = await db.execute<{
     slug: string;
     name: string;
@@ -31,8 +65,9 @@ export async function listGamesIndex(
     SELECT slug, name, cover_url, genres, platforms,
       to_char(release_date, 'YYYY-MM-DD') AS release_date, community
     FROM games game,
-      LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
-    WHERE allowlisted AND fetched_at IS NOT NULL
+      LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts,
+      LATERAL ${offer} offer
+    WHERE ${sql.join(where, sql` AND `)}
     ORDER BY ${orderBy[sort]}
     LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`);
   return {

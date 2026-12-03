@@ -1,0 +1,146 @@
+import { type SQL, sql } from "drizzle-orm";
+
+export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
+
+export type GamesFilters = {
+  priceMinCents?: number;
+  priceMaxCents?: number;
+  historicalLow?: boolean;
+  releasedFrom?: number;
+  releasedTo?: number;
+  when?: "new" | "upcoming";
+  preorder?: boolean;
+  platform?: string[];
+  genre?: string[];
+  tag?: string[];
+  age?: number;
+  critic?: number;
+  ttbHours?: number;
+  // Reserved: Steam Deck status and the Steam review band need the Steam store data slice.
+  deck?: never;
+  reviewBand?: never;
+  // Reserved: subscription membership needs the subscription catalog slice.
+  subscription?: never;
+};
+
+type PresetSort = "popular" | "release" | (typeof GAMES_FILTER_SORTS)[number];
+type Preset = { sort: PresetSort; filters: GamesFilters; deals?: true };
+
+export const GAMES_PRESETS = {
+  popular: { sort: "popular", filters: {} },
+  new: { sort: "release", filters: { when: "new" } },
+  upcoming: { sort: "soonest", filters: { when: "upcoming" } },
+  "under-5": { sort: "price", filters: { priceMaxCents: 499 }, deals: true },
+  "under-10": { sort: "price", filters: { priceMaxCents: 999 }, deals: true },
+  free: { sort: "popular", filters: { priceMaxCents: 0 }, deals: true },
+  acclaimed: { sort: "critic", filters: { critic: 85 } },
+} satisfies Record<string, Preset>;
+export type GamesPreset = keyof typeof GAMES_PRESETS;
+
+const int = (min: number, max: number) => (value: string) => {
+  const n = /^(0|[1-9][0-9]{0,3})$/.test(value) ? Number(value) : Number.NaN;
+  return n >= min && n <= max ? n : undefined;
+};
+const yes = (value: string) => (value === "1" ? true : undefined);
+// Catalog labels are stored verbatim (for example "Xbox Series X|S"); values stay bound parameters.
+const label = (value: string) =>
+  value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value) ? value : undefined;
+const ages = (value: string) => (/^(3|7|12|16|18)$/.test(value) ? Number(value) : undefined);
+const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
+const dollars = (value: string) => ((n) => (n === undefined ? n : n * 100))(int(0, 1000)(value));
+
+// URL name, filter key, parser; list params repeat, deals params need live prices.
+const PARAMS = [
+  ["price_min", "priceMinCents", dollars, false, true],
+  ["price_max", "priceMaxCents", dollars, false, true],
+  ["low", "historicalLow", yes, false, true],
+  ["from", "releasedFrom", int(1970, 2100), false, false],
+  ["to", "releasedTo", int(1970, 2100), false, false],
+  ["when", "when", when, false, false],
+  ["preorder", "preorder", yes, false, true],
+  ["platform", "platform", label, true, false],
+  ["genre", "genre", label, true, false],
+  ["tag", "tag", label, true, false],
+  ["age", "age", ages, false, false],
+  ["critic", "critic", int(1, 100), false, false],
+  ["ttb", "ttbHours", int(1, 500), false, false],
+] as const;
+
+export type GamesQuery = { preset?: GamesPreset; filters: GamesFilters; params: string[][] };
+
+/** Parses preset and filter params; returns null for any value it cannot canonicalise. */
+export function parseGamesQuery(search: URLSearchParams, deals: boolean): GamesQuery | null {
+  const params: string[][] = [];
+  const [preset, ...extra] = search.getAll("preset") as GamesPreset[];
+  if (extra.length || (preset !== undefined && !Object.hasOwn(GAMES_PRESETS, preset))) return null;
+  if (preset && !deals && (GAMES_PRESETS[preset] as Preset).deals) return null;
+  if (preset) params.push(["preset", preset]);
+  const explicit: Record<string, unknown> = {};
+  for (const [name, key, parse, list, needsDeals] of PARAMS) {
+    const raw = search.getAll(name);
+    if (!raw.length) continue;
+    if ((needsDeals && !deals) || (!list && raw.length > 1) || raw.length > 5) return null;
+    const values = [...new Set(raw)].sort();
+    const parsed = values.map((value) => parse(value));
+    if (parsed.includes(undefined)) return null;
+    explicit[key] = list ? parsed : parsed[0];
+    for (const value of values) params.push([name, value]);
+  }
+  const filters: GamesFilters = { ...(preset ? GAMES_PRESETS[preset].filters : {}), ...explicit };
+  const { priceMinCents = 0, priceMaxCents, releasedFrom = 0, releasedTo } = filters;
+  if (
+    (priceMaxCents !== undefined && priceMinCents > priceMaxCents) ||
+    (releasedTo !== undefined && releasedFrom > releasedTo)
+  ) {
+    return null;
+  }
+  return { preset, filters, params };
+}
+
+// Minimum ages for the PEGI and ESRB labels IGDB returns; PEGI may also use bare ages.
+const RATING_AGES = sql.raw(`(VALUES ('PEGI','Three',3),('PEGI','Seven',7),('PEGI','Twelve',12),
+  ('PEGI','Sixteen',16),('PEGI','Eighteen',18),('ESRB','EC',3),('ESRB','E',3),('ESRB','E10',10),
+  ('ESRB','E10+',10),('ESRB','T',13),('ESRB','M',17),('ESRB','AO',18)) AS a(org, rating, age)`);
+
+const textArray = (values: readonly string[]) =>
+  sql`ARRAY[${sql.join(
+    values.map((value) => sql`${value}`),
+    sql`, `,
+  )}]::text[]`;
+
+/** SQL predicates over `game` and the `offer` lateral (usd_price, paid). */
+export function gamesFilterSql(filters: GamesFilters): SQL[] {
+  const where: SQL[] = [];
+  const { priceMinCents, priceMaxCents, releasedFrom, releasedTo } = filters;
+  if (priceMinCents !== undefined) where.push(sql`offer.usd_price >= ${priceMinCents}`);
+  if (priceMaxCents !== undefined) where.push(sql`offer.usd_price <= ${priceMaxCents}`);
+  if (filters.historicalLow) where.push(sql`offer.usd_price IS NOT NULL`);
+  if (releasedFrom !== undefined)
+    where.push(sql`game.release_date >= make_date(${releasedFrom}, 1, 1)`);
+  if (releasedTo !== undefined)
+    where.push(sql`game.release_date < make_date(${releasedTo + 1}, 1, 1)`);
+  if (filters.when === "new") {
+    where.push(sql`game.release_date BETWEEN current_date - 90 AND current_date`);
+  }
+  if (filters.when === "upcoming" || filters.preorder)
+    where.push(sql`game.release_date > current_date`);
+  // A pre-order is an upcoming game with a paid live store listing.
+  if (filters.preorder) where.push(sql`offer.paid`);
+  if (filters.platform) where.push(sql`game.platforms && ${textArray(filters.platform)}`);
+  if (filters.genre) where.push(sql`game.genres && ${textArray(filters.genre)}`);
+  if (filters.tag)
+    where.push(sql`jsonb_exists_any(game.details->'themes', ${textArray(filters.tag)})`);
+  if (filters.age !== undefined) {
+    // Every recognised PEGI or ESRB label must fit; unrated games never match.
+    where.push(sql`(SELECT max(a.age) FROM jsonb_to_recordset(game.details->'ageRatings')
+      AS r(organization text, rating text) JOIN ${RATING_AGES}
+      ON a.org = r.organization AND r.rating IN (a.rating, a.age::text, 'PEGI ' || a.age)) <= ${filters.age}`);
+  }
+  if (filters.critic !== undefined) where.push(sql`${criticScore} >= ${filters.critic}`);
+  if (filters.ttbHours !== undefined) {
+    where.push(sql`(game.details->'timeToBeat'->>'main')::int <= ${filters.ttbHours * 3600}`);
+  }
+  return where;
+}
+
+export const criticScore = sql`(game.details->'critics'->>'score')::numeric`;
