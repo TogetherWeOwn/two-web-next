@@ -11,6 +11,7 @@ export const GDA_READ_TIMEOUT_MS = 800; // A page waits, so shorter than the cli
 export const GDA_READ_DEAL_LIMIT = 5;
 /** GDA serves a priced quote for up to 72 hours after its last check. */
 const GDA_QUOTE_TTL_MS = 72 * 3_600_000;
+const NO_LOW_CLAIM = { historicalLow: null, isHistoricalLow: false };
 
 type Deal = Pick<CatalogDeal, "store" | "href" | "currency" | "amount" | "price" | DealClaim>;
 type DealClaim = "historicalLow" | "isHistoricalLow" | "observedAt" | "validUntil";
@@ -54,23 +55,20 @@ function quote<D extends Deal>(
   const { exponent, initialMinor, finalMinor } = entry.price;
   const format = currencyFormat(deal.currency);
   if (exponent !== format.resolvedOptions().maximumFractionDigits) return ["exponent", deal];
-  // Only a quote at least as new as the catalog's observation replaces it.
+  // Only a quote checked inside the catalog offer's window, and not in the future, replaces it.
   const checked = Date.parse(entry.checkedAt ?? "");
-  if (!(checked >= Date.parse(deal.observedAt))) return ["older", deal];
+  const until = Date.parse(deal.validUntil);
+  const valid = checked >= Date.parse(deal.observedAt) && checked < until && checked <= Date.now();
+  if (!valid) return ["checkedAt", deal];
   if (salesOnly && finalMinor > 0 && finalMinor >= initialMinor) return ["ended", null];
   const amount = finalMinor / 10 ** exponent;
-  // The catalog's low-price claims describe its own amount, so a new amount drops them.
   const same = Math.round(deal.amount * 10 ** exponent) === finalMinor;
-  const expires = Math.min(Date.parse(deal.validUntil), checked + GDA_QUOTE_TTL_MS);
+  // The catalog's low-price claims describe its own amount, so a new amount drops them.
+  const { historicalLow, isHistoricalLow } = same ? deal : NO_LOW_CLAIM;
   const observedAt = new Date(checked).toISOString();
-  const validUntil = new Date(expires).toISOString();
-  const low = same ? deal : { historicalLow: null, isHistoricalLow: false };
-  const { historicalLow, isHistoricalLow } = low;
-  const price = format.format(amount);
-  return [
-    parity,
-    { ...deal, amount, price, historicalLow, isHistoricalLow, observedAt, validUntil },
-  ];
+  const validUntil = new Date(Math.min(until, checked + GDA_QUOTE_TTL_MS)).toISOString();
+  const claims = { historicalLow, isHistoricalLow, observedAt, validUntil };
+  return [parity, { ...deal, amount, price: format.format(amount), ...claims }];
 }
 
 async function readDeals<D extends Deal>(

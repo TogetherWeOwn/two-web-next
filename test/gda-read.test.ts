@@ -89,7 +89,7 @@ describe("GDA read path", () => {
       3: { status: "no_price", price: null },
       4: priced({ currency: "EUR" }),
       5: priced({ exponent: 3 }),
-      6: priced({}, "2026-12-01T00:00:00.000Z"),
+      6: priced({}, "2099-01-01T00:00:00.000Z"),
       7: priced({ initialMinor: 1999, finalMinor: 1999 }),
     };
     const deals = ["2", "3", "4", "5", "6", "7"].map((id) => steam(id, id === "3" ? 0 : 19.99));
@@ -97,7 +97,7 @@ describe("GDA read path", () => {
     const served = await gdaDeals(gda, deals.slice(0, 5));
     expect(served).toEqual(deals.slice(0, 5));
     expect(lastLog()).toMatchObject({
-      deals: { upstream: 1, free_no_price: 1, currency: 1, exponent: 1, older: 1 },
+      deals: { upstream: 1, free_no_price: 1, currency: 1, exponent: 1, checkedAt: 1 },
     });
     expect(await gdaDeals(gda, deals.slice(5))).toEqual([]);
     const game = await gdaGamePage(
