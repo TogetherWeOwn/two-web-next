@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  fetchSteamCurrentPlayers,
   fetchSteamLibrary,
+  fetchSteamReviewSummary,
   parseSteamCallback,
   steamLoginUrl,
   verifySteamAssertion,
@@ -8,6 +10,36 @@ import {
 import { asserted, callback, ns, origin, steamId } from "./helpers/steam-assertion";
 
 describe("Steam provider", () => {
+  it("reads public player counts and aggregate review totals using the documented endpoints", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ response: { result: 1, player_count: 0 } }))
+      .mockResolvedValueOnce(
+        Response.json({ success: 1, query_summary: { total_reviews: 200, total_positive: 180 } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(null, { status: 429, headers: { "Retry-After": "120" } }),
+      );
+    await expect(fetchSteamCurrentPlayers(1091500, fetcher)).resolves.toEqual({
+      kind: "ok",
+      value: 0,
+    });
+    await expect(fetchSteamReviewSummary(1091500, fetcher)).resolves.toEqual({
+      kind: "ok",
+      value: { total: 200, positive: 180 },
+    });
+    await expect(fetchSteamCurrentPlayers(1091500, fetcher)).resolves.toEqual({
+      kind: "rate-limited",
+      retryAfterSeconds: 120,
+    });
+    expect(String(fetcher.mock.calls[0]?.[0])).toContain(
+      "/GetNumberOfCurrentPlayers/v1/?appid=1091500",
+    );
+    const url = new URL(String(fetcher.mock.calls[1]?.[0]));
+    expect(url.searchParams.get("num_per_page")).toBe("0");
+    expect(url.searchParams.get("purchase_type")).toBe("all");
+  });
+
   it("binds the Steam-only provider, the return URL and signed identity fields", () => {
     const now = Date.now();
     const start = new URL(steamLoginUrl(origin, "test-state"));

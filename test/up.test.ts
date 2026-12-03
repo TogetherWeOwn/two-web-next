@@ -103,7 +103,7 @@ describe("web migration journal comparison", () => {
     expect(baseline).toBe(32);
     expect(transition).toBe(36);
     expect(deferred).toBe(36);
-    const laterRequired = applied.length - (index("1046") + 1);
+    const laterRequired = applied.length - (index("1047") + 1);
     const pendingAt = (end: number) => (laterRequired === 0 ? 0 : applied.length - end);
     const newerForeignRow = { created_at: "9999999999999" };
     expect(pendingWebMigrations(applied.slice(0, baseline))).toBe(applied.length - baseline);
@@ -137,7 +137,10 @@ describe("web migration journal comparison", () => {
     expect(pendingWebMigrations(withoutLaunchCatalog, true)).toBe(1);
     const withoutGameDetails = applied.filter((_, i) => i !== index("1046"));
     expect(pendingWebMigrations(withoutGameDetails)).toBe(1);
-    expect(pendingWebMigrations(withoutGameDetails, true)).toBe(laterRequired === 0 ? 0 : 1);
+    expect(pendingWebMigrations(withoutGameDetails, true)).toBe(1);
+    const withoutStoreExtras = applied.filter((_, i) => i !== index("1047"));
+    expect(pendingWebMigrations(withoutStoreExtras)).toBe(1);
+    expect(pendingWebMigrations(withoutStoreExtras, true)).toBe(laterRequired === 0 ? 0 : 1);
     expect(pendingWebMigrations(applied, true)).toBe(0);
     expect(() => pendingWebMigrations([{ created_at: null }], true)).toThrow();
   });

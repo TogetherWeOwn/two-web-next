@@ -265,7 +265,9 @@ export function registerAuthRoutes(app: Hono<{ Bindings: Env }>, hooks: AuthHook
     return authStatus(c, () => hooks.storeFor(c));
   });
 
-  app.get("/auth/discord", (c) => startDiscordLogin(c, () => hooks.storeFor(c)));
+  app.get("/auth/discord", (c) =>
+    startDiscordLogin(c.req.raw, c.env, () => hooks.storeFor(c), c.get("requestId")),
+  );
 
   app.get("/auth/discord/callback", (c) => completeDiscordLogin(c, hooks));
 

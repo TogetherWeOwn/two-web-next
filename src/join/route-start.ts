@@ -3,10 +3,12 @@
 // Throttle, then 302 to Discord with identify+guilds.join. Issues the journey
 // (ten-minute state + optional source/next cookies) before redirecting.
 import type { Hono } from "hono";
-import { deleteCookie, setSignedCookie } from "hono/cookie";
 import { authorizeUrl } from "../discord";
 import type { Env } from "../env";
-import { hashToken } from "../sessions";
+import { publicRateLimitResponse } from "../error-responses";
+import { firstQueryValue } from "../auth/discord-redirect";
+import { clearedCookieHeader, signedCookieHeader } from "../http/signed-cookie";
+import { hashToken, type SessionStore } from "../sessions";
 import { safeNext, sanitizeSource } from "./service";
 import {
   JOIN_NEXT_COOKIE,
@@ -15,14 +17,21 @@ import {
   JOIN_STATE_COOKIE,
   JOURNEY_TTL_SECONDS,
   joinRedirectUri,
+  joinThrottleVerdict,
   STATE_TTL_SECONDS,
-  throttled,
-  type Ctx,
   type JoinSessionHooks,
 } from "./route-shared";
 
 export function registerJoinStartRoutes(app: Hono<{ Bindings: Env }>, hooks: JoinSessionHooks) {
-  app.get("/join/discord", (c) => startDiscordJoin(c, hooks));
+  app.get("/join/discord", (c) =>
+    startDiscordJoin(c.req.raw, c.env, () => hooks.storeFor(c), c.get("requestId")),
+  );
+}
+
+function redirect(location: string, cacheControl: string, cookies: string[] = []): Response {
+  const headers = new Headers({ "cache-control": cacheControl, location });
+  for (const cookie of cookies) headers.append("set-cookie", cookie);
+  return new Response(null, { status: 302, headers });
 }
 
 type JoinStartResult = "started" | "degraded" | "rate_limited" | "unavailable";
@@ -40,32 +49,37 @@ export function joinStartSourceLabel(source: string | null): string | null {
 // Funnel step 2 of view -> OAuth start -> join_attempts outcome. One line per
 // GET carrying the user-activation Fetch Metadata headers; HEAD, prefetches
 // and clients without the headers do not count.
-// Only a fixed attribution label travels: no IDs, cookies or state.
-function countJoinStart(c: Ctx, result: JoinStartResult, source: string | null) {
+function countJoinStart(request: Request, result: JoinStartResult, source: string | null) {
   if (
-    c.req.method !== "GET" ||
-    c.req.header("Sec-Fetch-Mode") !== "navigate" ||
-    c.req.header("Sec-Fetch-User") !== "?1"
+    request.method !== "GET" ||
+    request.headers.get("Sec-Fetch-Mode") !== "navigate" ||
+    request.headers.get("Sec-Fetch-User") !== "?1"
   )
     return;
   console.info({ event: "join_oauth_start", result, source: joinStartSourceLabel(source) });
 }
 
-export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "storeFor">) {
-  const source = sanitizeSource(c.req.query("source"));
-  let limited: Response | null;
+export async function startDiscordJoin(
+  request: Request,
+  env: Env,
+  storeFor: () => Promise<SessionStore>,
+  requestId?: unknown,
+): Promise<Response> {
+  const search = new URL(request.url).search;
+  const source = sanitizeSource(firstQueryValue(search, "source"));
+  let verdict: Awaited<ReturnType<typeof joinThrottleVerdict>>;
   try {
-    limited = await throttled(c);
+    verdict = await joinThrottleVerdict(request, env, requestId);
   } catch (err) {
     // The route's error handler keeps its 503 (outage) or 500 response.
-    countJoinStart(c, "unavailable", source);
+    countJoinStart(request, "unavailable", source);
     throw err;
   }
-  if (limited) {
-    countJoinStart(c, "rate_limited", source);
-    return limited;
+  if (verdict.limited) {
+    countJoinStart(request, "rate_limited", source);
+    return publicRateLimitResponse(request, env.DISCORD_INVITE_URL, requestId, verdict.retryAfter);
   }
-  const next = safeNext(c.req.query("next"));
+  const next = safeNext(firstQueryValue(search, "next"));
   // The fallback target is the only place the retry intent survives: safe
   // next/source values ride back onto /join. The query encoding matches the
   // callback retry href; the path is the journey page, which puts both
@@ -88,11 +102,11 @@ export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "st
       ? `/join?notice=${JOIN_START_FAILED_NOTICE}`
       : `/join?notice=${JOIN_START_FAILED_NOTICE}&${intent}`;
   const state = crypto.randomUUID();
-  let store: Awaited<ReturnType<typeof hooks.storeFor>>;
+  let store: SessionStore;
   try {
-    store = await hooks.storeFor(c);
+    store = await storeFor();
   } catch (err) {
-    countJoinStart(c, "unavailable", source);
+    countJoinStart(request, "unavailable", source);
     throw err;
   }
   // A transient journey-store failure degrades to /join, never a 500 —
@@ -100,60 +114,32 @@ export async function startDiscordJoin(c: Ctx, hooks: Pick<JoinSessionHooks, "st
   try {
     await store.journeys.sweepExpired();
     if (!(await store.journeys.issue(await hashToken(state), "join"))) {
-      countJoinStart(c, "degraded", source);
-      c.header("cache-control", "no-store");
-      return c.redirect(fallback, 302);
+      countJoinStart(request, "degraded", source);
+      return redirect(fallback, "no-store");
     }
   } catch {
-    countJoinStart(c, "degraded", source);
-    c.header("cache-control", "no-store");
-    return c.redirect(fallback, 302);
+    countJoinStart(request, "degraded", source);
+    return redirect(fallback, "no-store");
   }
   // Each admitted journey owns its optional intent: a missing or rejected
   // value expires a stale cookie from an abandoned earlier start (same
   // shape as the callback's clearing), so the new state can never inherit
   // another journey's return target or attribution. Mirrors
-  // rememberLoginNext for the auth flow.
-  if (source) {
-    await setSignedCookie(c, JOIN_SOURCE_COOKIE, source, c.env.SESSION_SECRET, {
-      path: "/",
-      secure: true,
-      httpOnly: true,
-      sameSite: "Lax",
-      maxAge: JOURNEY_TTL_SECONDS,
-    });
-  } else {
-    deleteCookie(c, JOIN_SOURCE_COOKIE, {
-      path: "/",
-      secure: true,
-      httpOnly: true,
-      sameSite: "Lax",
-    });
-  }
-  if (next) {
-    await setSignedCookie(c, JOIN_NEXT_COOKIE, next, c.env.SESSION_SECRET, {
-      path: "/",
-      secure: true,
-      httpOnly: true,
-      sameSite: "Lax",
-      maxAge: JOURNEY_TTL_SECONDS,
-    });
-  } else {
-    deleteCookie(c, JOIN_NEXT_COOKIE, {
-      path: "/",
-      secure: true,
-      httpOnly: true,
-      sameSite: "Lax",
-    });
-  }
-  await setSignedCookie(c, JOIN_STATE_COOKIE, state, c.env.SESSION_SECRET, {
-    path: "/",
-    secure: true,
-    httpOnly: true,
-    sameSite: "Lax",
-    maxAge: STATE_TTL_SECONDS,
-  });
-  countJoinStart(c, "started", source);
-  c.header("cache-control", "no-store, private");
-  return c.redirect(authorizeUrl(c.env.DISCORD_CLIENT_ID, joinRedirectUri(c.env), state), 302);
+  // loginNextCookie for the auth flow.
+  // Direct signing calls keep each cookie visible to ci/parity/signed-cookies.mjs.
+  const secret = env.SESSION_SECRET;
+  countJoinStart(request, "started", source);
+  return redirect(
+    authorizeUrl(env.DISCORD_CLIENT_ID, joinRedirectUri(env), state),
+    "no-store, private",
+    [
+      source
+        ? await signedCookieHeader(JOIN_SOURCE_COOKIE, source, secret, JOURNEY_TTL_SECONDS)
+        : clearedCookieHeader(JOIN_SOURCE_COOKIE),
+      next
+        ? await signedCookieHeader(JOIN_NEXT_COOKIE, next, secret, JOURNEY_TTL_SECONDS)
+        : clearedCookieHeader(JOIN_NEXT_COOKIE),
+      await signedCookieHeader(JOIN_STATE_COOKIE, state, secret, STATE_TTL_SECONDS),
+    ],
+  );
 }

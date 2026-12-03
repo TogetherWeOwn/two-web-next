@@ -74,12 +74,14 @@ differs by call site:
   acquisition or the count/insert and allows — a missed count beats a 500 on
   that path.
 - Direct join allows unclassified store failures, propagates outages:
-  [`throttled`](../src/join/route-shared.ts) awaits the configured store and
+  [`joinThrottleVerdict`](../src/join/route-shared.ts) (shared by the Fetch
+  join start and the callback's `throttled` wrapper) awaits the configured store and
   [`checkJoinThrottle`](../src/join/service.ts) and allows on any throw
   except a classified transport/server outage (see
   [`isDatabaseUnavailable`](../src/db/errors.ts)), which it rethrows so the
   global handler renders the shared 503 envelope (see
-  [`internalErrorHandler`](../src/error-responses.tsx)). The outage matrix pins
+  [`internalErrorHandler`](../src/error-responses.tsx), or
+  [`unhandledEndpointError`](../src/error-responses.tsx) for Kit's join start). The outage matrix pins
   the classified case: `GET /join/discord` and `GET /join/callback` answer 503
   on a refused Postgres socket (see
   [`test/db-outage-matrix.test.ts`](../test/db-outage-matrix.test.ts)). Non-error

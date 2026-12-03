@@ -1,5 +1,4 @@
 // Funnel step 2 (OAuth start) telemetry for GET /join/discord.
-import { Context } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { startDiscordJoin } from "../src/join/route-start";
@@ -25,8 +24,7 @@ function start(
   bindings: EnvWithJoin = env,
 ) {
   const request = new Request(`${env.APP_URL}/join/discord${init.query ?? ""}`, init);
-  const c = new Context<{ Bindings: Env }>(request, { env: bindings, path: "/join/discord" });
-  return startDiscordJoin(c, { storeFor: async () => store });
+  return startDiscordJoin(request, bindings, async () => store);
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -120,14 +118,10 @@ describe("join OAuth start funnel count", () => {
     ).rejects.toBe(outage);
     await expect(
       startDiscordJoin(
-        new Context<{ Bindings: Env }>(
-          new Request(`${env.APP_URL}/join/discord`, { headers: activated }),
-          { env, path: "/join/discord" },
-        ),
-        {
-          storeFor: async () => {
-            throw setupBug;
-          },
+        new Request(`${env.APP_URL}/join/discord`, { headers: activated }),
+        env,
+        async () => {
+          throw setupBug;
         },
       ),
     ).rejects.toBe(setupBug);
