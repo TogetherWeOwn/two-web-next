@@ -3,6 +3,7 @@ import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
 import { steamSyncEnabled } from "../steam/sync";
 import { type GameListKind, isGameListKind } from "./account-lists";
+import { catalogBuildEnabled } from "./routes";
 
 // POST /account/games: a member edits their own game wishlist or ignore list. Flag-off.
 export const ACCOUNT_GAME_LIST_PATH = "/account/games";
@@ -13,7 +14,9 @@ const MAX_BODY_BYTES = 512;
 type Flag = "ACCOUNT_GAME_LISTS_ENABLED" | "IGDB_GAMES_ENABLED" | "STEAM_LINKING_ENABLED";
 type Flags = Pick<Env, Flag>;
 // Lists resolve catalog games and live on Kit /profile, which needs Steam linking.
+// A build that forces the catalog off (1033 compat) keeps the lists off too.
 export const accountGameListsEnabled = (env: Flags) =>
+  catalogBuildEnabled() &&
   env.ACCOUNT_GAME_LISTS_ENABLED === "true" &&
   env.IGDB_GAMES_ENABLED === "true" &&
   steamSyncEnabled(env);
@@ -29,7 +32,9 @@ export type AccountGameListDeps = {
   /** Throttled session member id, or the HTTP status or throttle response to refuse with. */
   principal: () => Promise<string | number | Response>;
   find: (slug: string) => Promise<number | null>;
-  set: (memberId: string, igdbId: number, list: GameListKind | null) => Promise<boolean>;
+  set: (memberId: string, igdbId: number, list: GameListKind) => Promise<boolean>;
+  /** Removal matches the caller's own entries, so a delisted game can still go. */
+  remove: (memberId: string, slug: string) => Promise<void>;
 };
 
 function reply(status: number, location?: string) {
@@ -40,7 +45,8 @@ function reply(status: number, location?: string) {
 
 /** Accept a bare slug, a /games/<slug> path or a same-site game URL. */
 export function gameSlugFrom(value: string, origin: string): string | null {
-  const raw = value.trim().slice(0, 201);
+  const raw = value.trim();
+  if (raw.length > 200) return null;
   const path = raw.startsWith(`${origin}/`) ? raw.slice(origin.length) : raw;
   const slug = /^(?:\/games\/)?([a-z0-9]+(?:-[a-z0-9]+)*)\/?(?:[?#].*)?$/s.exec(path)?.[1];
   return slug && slug.length <= 55 ? slug : null;
@@ -80,6 +86,10 @@ export async function handleAccountGameList(
     const memberId = await deps.principal();
     if (typeof memberId !== "string")
       return typeof memberId === "number" ? reply(memberId) : memberId;
+    if (list === null) {
+      await deps.remove(memberId, slug);
+      return reply(303, SAVED);
+    }
     const igdbId = await deps.find(slug);
     const saved = igdbId !== null && (await deps.set(memberId, igdbId, list));
     return reply(303, saved ? SAVED : NOT_SAVED);

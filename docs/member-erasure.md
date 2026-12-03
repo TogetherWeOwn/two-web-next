@@ -247,8 +247,10 @@ Scope below.
 
 `web_throttle_hits.bucket` embeds a Discord id in these budgets:
 `rsvp-write:<discord id>` (`src/events/rsvp.ts`),
-`profile-write:<discord id>` (`src/profiles/routes-admission.ts`) and
-`steam-sync-member:<discord id>` (`src/steam/sync.ts`). These rows are not
+`profile-write:<discord id>` (`src/profiles/routes-admission.ts`),
+`steam-sync-member:<discord id>` (`src/steam/sync.ts`) and
+`account-games-member:<discord id>` (`web/src/routes/account/games/+server.ts`).
+These rows are not
 deleted by `eraseMember`. Five minutes is an age cutoff, not a physical
 deletion deadline: an expired row survives until a later cleanup deletes it,
 so a quiet site can hold expired rows past the five-minute mark — there is no
@@ -260,7 +262,8 @@ the join admission path (`checkJoinThrottle`
 in `src/join/service.ts`, shared by the profile path) judges and records
 first, then prunes expired rows after every verdict, admitted or refused
 (a throttle-admitted profile write still prunes before the owner check can
-refuse it). Both prunes are bounded by
+refuse it). The Steam sync and account game list buckets go through
+`checkWebThrottle`, which also prunes after every verdict. All prunes are bounded by
 `THROTTLE_COUNTER_RETENTION_MINUTES = 5` in `src/http/throttle.ts`.
 `test/member-erasure-coverage.test.ts`
 pins this: it fails on any new member-keyed column or `*-write:${...}` bucket

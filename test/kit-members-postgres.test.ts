@@ -428,7 +428,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
         expect(await store.set(me, 1, "ignored")).toBe(true);
         expect((await store.read(me)).ignored.map((g) => g.igdbId).sort()).toEqual([1, 2]);
-        expect(await store.set(me, 2, null)).toBe(true);
+        await store.remove(me, "beta");
         expect(await store.read(me)).toEqual({
           wishlist: [],
           ignored: [entry(1, "alpha")],
@@ -513,6 +513,35 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(rows).toBe(MAX_ACCOUNT_GAME_LIST_ROWS);
         expect(await store.set(me, 900_000, "ignored")).toBe(true);
         expect(await store.set(SUBJECT.userId, 2, "wishlist")).toBe(true);
+        // A delisted entry holds no slot: the add purges it in the same write.
+        await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 900_001));
+        expect(await store.set(me, 2, "wishlist")).toBe(true);
+        expect(await fixture.db.$count(memberGameLists, eq(memberGameLists.memberId, me))).toBe(
+          MAX_ACCOUNT_GAME_LIST_ROWS,
+        );
+      });
+
+      it("lets the owner remove delisted entries, by slug or by purge", async () => {
+        const store = accountGameLists(fixture.db);
+        const me = MEMBER.userId;
+        const listed = (id: number, allowlisted: boolean) =>
+          fixture.db.update(games).set({ allowlisted }).where(eq(games.igdbId, id));
+        await store.set(me, 1, "wishlist");
+        await store.set(me, 2, "ignored");
+        await store.set(SUBJECT.userId, 1, "wishlist");
+        await listed(1, false);
+        await store.remove(me, "alpha");
+        await listed(1, true);
+        expect(await store.read(me)).toEqual({
+          wishlist: [],
+          ignored: [entry(2, "beta")],
+          owned: [],
+        });
+        expect((await store.read(SUBJECT.userId)).wishlist).toEqual([entry(1, "alpha")]);
+        await listed(2, false);
+        await store.remove(me);
+        await listed(2, true);
+        expect((await store.read(me)).ignored).toEqual([]);
       });
 
       it("cascades erasure and catalog removal", async () => {

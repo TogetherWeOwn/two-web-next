@@ -35,6 +35,11 @@ export function isIgdbId(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= 2_147_483_647;
 }
 
+const pruneHidden = (memberId: string, slug?: string) => sql`
+  DELETE FROM ${lists} l USING ${games} g
+  WHERE l.member_id = ${memberId} AND g.igdb_id = l.igdb_id
+    AND (NOT (g.allowlisted AND g.fetched_at IS NOT NULL)${slug ? sql` OR g.slug = ${slug}` : sql``})`;
+
 export function accountGameLists(db: Db) {
   return {
     /** Each read projects the owner key so the member-read boundary can audit it. */
@@ -83,13 +88,12 @@ export function accountGameLists(db: Db) {
     },
 
     /**
-     * Put one published catalog game on a list, move it between lists, or
-     * (list = null) remove it. A game sits on at most one list. Returns false
-     * when the game is not published or a new row would pass the per-account cap.
+     * Put one published catalog game on a list or move it between lists. A game
+     * sits on at most one list. Returns false when the game is not published or
+     * a new row would pass the per-account cap; a refused write changes nothing.
      */
-    async set(memberId: string, igdbId: number, list: GameListKind | null): Promise<boolean> {
-      if (!isIgdbId(igdbId)) return false;
-      if (list !== null && !isGameListKind(list)) return false;
+    async set(memberId: string, igdbId: number, list: GameListKind): Promise<boolean> {
+      if (!isIgdbId(igdbId) || !isGameListKind(list)) return false;
       // Serialize writes per account so concurrent adds cannot pass the cap.
       // It waits on other users-row writes (roster refresh, Steam link), not FK checks.
       return db.transaction(async (tx) => {
@@ -99,10 +103,11 @@ export function accountGameLists(db: Db) {
           .where(eq(users.id, memberId))
           .for("no key update");
         if (!owner) return false;
-        if (list === null) {
-          await tx.delete(lists).where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
-        } else {
-          const rows = await tx.execute(sql`
+        // Purge hidden entries first so they never hold a cap slot; a refused
+        // upsert rolls the purge back with it.
+        await tx.execute(sql`SAVEPOINT account_game_list_write`);
+        await tx.execute(pruneHidden(memberId));
+        const rows = await tx.execute(sql`
           INSERT INTO ${lists} (member_id, igdb_id, list)
           SELECT ${memberId}, g.igdb_id, ${list}
           FROM ${games} g
@@ -116,15 +121,19 @@ export function accountGameLists(db: Db) {
             DO UPDATE SET list = excluded.list, added_at = CASE
               WHEN ${lists}.list = excluded.list THEN ${lists}.added_at ELSE now() END
           RETURNING 1`);
-          if (rows.length !== 1) return false;
-        }
-        // Each saved write purges hidden (delisted) entries the owner cannot see or remove.
-        await tx.execute(sql`
-          DELETE FROM ${lists} l USING ${games} g
-          WHERE l.member_id = ${memberId} AND g.igdb_id = l.igdb_id
-            AND NOT (g.allowlisted AND g.fetched_at IS NOT NULL)`);
-        return true;
+        if (rows.length === 1) return true;
+        await tx.execute(sql`ROLLBACK TO SAVEPOINT account_game_list_write`);
+        return false;
       });
+    },
+
+    /**
+     * Remove the owner's entry for a slug, published or not, plus every hidden
+     * (delisted) entry the owner can no longer see. Without a slug it only
+     * purges. Deletes cannot pass the cap, so no account lock is needed.
+     */
+    async remove(memberId: string, slug?: string): Promise<void> {
+      await db.execute(pruneHidden(memberId, slug));
     },
   };
 }
