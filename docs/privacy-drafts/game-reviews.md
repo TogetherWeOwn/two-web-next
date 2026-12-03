@@ -30,7 +30,7 @@ cascade to the code. The other claims rest on the sources in the table at the en
   your text, its moderation status (waiting, published or hidden), and when you
   wrote it and when it last changed. You can have one review per game. As a
   signed-in member of our server you can report another member's published
-  review, once until a moderator decides on it. For a report we store your member ID, the review, one fixed
+  review; you can have one active report per review. For a report we store your member ID, the review, one fixed
   reason (spam, abuse, spoiler or other) and when you made it — never any text
   of your own.
 ```
@@ -60,9 +60,12 @@ Game reviews are published without your name. Every new or changed review
 waits for a moderator before it appears. Once a moderator approves it, anyone,
 signed in or not, can see the newest 20 approved reviews of a game, both on the
 game's page and at that game's public review address on our site
-(`/game-reviews/<game>`), which returns the same reviews and average: for each, its rating, its text, the date you first wrote it and a
-review number the site uses to tell reviews apart — never your name, Discord
-ID or profile. We store and publish your text as you wrote it, without leading
+(`/game-reviews/<game>`), which returns the same reviews and average. For each
+review, the page shows its rating, its text and the date you first wrote it;
+the page's code and the public review address also carry the exact time you
+first wrote it and the review's unique ID, which the site uses to tell reviews
+apart and to receive reports. Neither ever shows your name, Discord ID or
+profile. We store and publish your text as you wrote it, without leading
 or trailing spaces, so anything that identifies you in the text is public. Once
 at least 3 reviews of a game are published, the page also shows their average
 rating and how many there are; only published reviews count. You can see your
@@ -156,8 +159,10 @@ or use them in advertising, and the licence ends when you delete the review.
 ## Required before flag-on
 
 - Section 4 promises to delete one review on request, including for a former
-  member or a delisted game. Today only the member's own page control (current
-  members, listed games) and whole-account erasure can delete a review. A
+  member or a delisted game. Today a current member can delete their own review
+  on the page or through the signed-in `DELETE /game-reviews/<game>` call (which
+  also works for a delisted game whose catalog entry remains); everyone else,
+  including former members, has only whole-account erasure. A
   moderator tool or a written, tested support runbook that deletes one review
   must exist first.
 - The review form's consent box says "publish this rating and review on this
@@ -194,7 +199,7 @@ or use them in advertising, and the licence ends when you delete the review.
 | Average from published reviews, at least 3 | `MIN_REVIEWS_FOR_SCORE` and the `visible` filter in `publicReviews` |
 | Queue omits author and reporters; access log names them | `src/admin/kit-game-reviews.ts`; `moderationQueue` through `keyedMemberRead` |
 | Reports never hide a review by themselves | `gameReviewStore.report` |
-| No automated or AI screening; no sale, sharing or data feed | No classifier call in `src/games/`; no review read outside the review routes |
+| No automated or AI screening; no sale or sharing; the only feed is the public `GET /game-reviews/<game>` address | No classifier call in `src/games/`; no review read outside the review routes |
 | Decision record: moderator, review, status, report count | `setStatus` audit (`admin.game-reviews.decide`) |
 | Hidden reviews, undecided reports and decision rows deleted after 3 years | **Not yet enforced**: see Required before flag-on |
 | Deletion, catalog removal and erasure cascade | `ON DELETE cascade` in `drizzle/1049_game-reviews.sql`; [retention ledger](../retention-ledger.md) |
