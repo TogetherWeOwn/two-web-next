@@ -215,7 +215,7 @@
     },
     {
       "path": "drizzle/1053_repair-undo-1051-seed.sql",
-      "sha256": "9fe160bfac901d06a515b77f2fb3451b25e0b6db0e819e03088da7b2bfb2bdbf"
+      "sha256": "b58768edf8924b0d84174d4dbd415ebf9b6fa83d395431f694ba2bac762d15ff"
     }
   ]
 }
