@@ -83,8 +83,8 @@ export function alertDeliveryStore(db: Db) {
      * only to alerts still set as they were read: one changed or cleared during
      * the send stays as the member left it. A refused send changes nothing. If
      * the transaction rolls back after a send, the alerts stay active and the
-     * next run may send again. Callers check guild membership and open the DM
-     * channel before calling, so `send` is one short request.
+     * next run may send again. Callers open the DM channel before calling, so
+     * `send` is a short guild-membership check and the message.
      */
     async deliver(
       memberId: string,
