@@ -133,7 +133,9 @@ describe("game review API", () => {
     });
     expect(await post({ ...save, body: text(1999) })).toEqual(back("400"));
     const throttled = new Response(null, { status: 429 });
+    const writes = store.save.mock.calls.length;
     expect(await post(save, ORIGIN, throttled as never)).toEqual(back("429"));
+    expect(store.save).toHaveBeenCalledTimes(writes);
     expect(await post({ action: "delete" })).toEqual(back("deleted"));
     expect(store.remove).toHaveBeenCalledWith("member-1", "hades");
     expect(await post({ action: "report", review: REVIEW, reason: "abuse" })).toEqual(

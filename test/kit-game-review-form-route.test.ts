@@ -26,7 +26,7 @@ it("binds the Kit form POST and refuses a foreign Origin before any session read
     ],
   });
   let sessionReads = 0;
-  (globalThis as Record<string, unknown>).__reviewFormEnv = {
+  const fixtureEnv = {
     APP_URL: ORIGIN,
     GAME_REVIEWS_ENABLED: "true",
     IGDB_GAMES_ENABLED: "true",
@@ -35,6 +35,7 @@ it("binds the Kit form POST and refuses a foreign Origin before any session read
       return "fixture-secret";
     },
   };
+  (globalThis as Record<string, unknown>).__reviewFormEnv = fixtureEnv;
   const bundle = Buffer.from(outputFiles[0]!.contents).toString("base64");
   const { POST } = await import(`data:text/javascript;base64,${bundle}`);
   const submit = async (origin: string) => {
@@ -49,5 +50,8 @@ it("binds the Kit form POST and refuses a foreign Origin before any session read
   expect(await submit("https://x.test")).toEqual([303, "/games/hades?review=403#reviews"]);
   expect(sessionReads).toBe(0);
   expect(await submit(ORIGIN)).toEqual([303, "/games/hades?review=401#reviews"]);
+  expect(sessionReads).toBe(1);
+  fixtureEnv.GAME_REVIEWS_ENABLED = "false";
+  expect(await submit(ORIGIN)).toEqual([404, null]);
   expect(sessionReads).toBe(1);
 });
