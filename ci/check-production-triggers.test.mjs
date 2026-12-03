@@ -84,9 +84,16 @@ test("jobs Workers sample at most 10% of traces: Discord alert spans carry membe
     assert.equal(typeof traces?.enabled, "boolean");
     if (!traces.enabled) continue;
     // Cloudflare defaults an unset rate to 1 (every invocation).
-    assert.ok(typeof traces.head_sampling_rate === "number" && traces.head_sampling_rate <= 0.1);
+    const rate = traces.head_sampling_rate;
+    assert.ok(Number.isFinite(rate) && rate >= 0 && rate <= 0.1);
   }
-  assert.equal(jobs.observability.traces.head_sampling_rate, 0.1);
+  // The ruling keeps staging jobs tracing on, sampled.
+  assert.equal(jobs.observability.enabled, true);
+  assert.deepEqual(jobs.observability.traces, {
+    enabled: true,
+    head_sampling_rate: 0.1,
+    persist: true,
+  });
 });
 
 test("inert Kit production vars allow only reviewed public values and disabled route flags", () => {

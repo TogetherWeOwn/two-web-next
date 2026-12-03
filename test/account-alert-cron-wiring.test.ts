@@ -60,6 +60,7 @@ const run = (cron: string, e: JobsEnv, scheduledTime = HOUR) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(syncSteamDaily).mockReset().mockResolvedValue(undefined);
   vi.mocked(alertDeliveryStore).mockReturnValue({
     dueGames,
     dueMembers: vi.fn(),
@@ -97,17 +98,23 @@ describe("price alert pass in the scheduled handler", () => {
   }
 
   it("runs after a failed Steam sync, and the invocation still fails", async () => {
-    let failSync!: (err: Error) => void;
+    let failSync: ((err: Error) => void) | undefined;
     vi.mocked(syncSteamDaily).mockImplementationOnce(
       () => new Promise((_, reject) => (failSync = reject)),
     );
-    const done = run(RECONCILE_CRON, env({ STEAM_WEB_API_KEY: "steam" }));
-    const outcome = expect(done).rejects.toThrow("Scheduled Steam sync failed");
-    await vi.waitFor(() => expect(syncSteamDaily).toHaveBeenCalledTimes(1));
-    // Delivery waits for the sync to settle.
-    expect(alertDeliveryStore).not.toHaveBeenCalled();
-    failSync(new Error("steam down"));
-    await outcome;
+    // Settled either way at once, so an early exit cannot leave a stray rejection.
+    const outcome = run(RECONCILE_CRON, env({ STEAM_WEB_API_KEY: "steam" })).then(
+      () => null,
+      (err: Error) => err.message,
+    );
+    try {
+      await vi.waitFor(() => expect(syncSteamDaily).toHaveBeenCalledTimes(1));
+      // Delivery waits for the sync to settle.
+      expect(alertDeliveryStore).not.toHaveBeenCalled();
+    } finally {
+      failSync?.(new Error("steam down"));
+    }
+    expect(await outcome).toBe("Scheduled Steam sync failed");
     expect(dueGames).toHaveBeenCalledTimes(1);
   });
 });
