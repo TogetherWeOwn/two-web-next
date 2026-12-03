@@ -1110,6 +1110,74 @@ describe("Kit games browse anonymous payloads", () => {
     }
     expect(execute).not.toHaveBeenCalled();
   });
+
+  const on = {
+    IGDB_GAMES_ENABLED: "true",
+    GAMES_INDEX_ENABLED: "true",
+    GAMES_FILTERS_ENABLED: "true",
+  };
+  const filtersEnv = (execute: unknown, deals = true) =>
+    baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
+
+  it("canonicalises presets and filters and keeps them on sort and page links", async () => {
+    const setHeaders = vi.fn();
+    useEnv(filtersEnv(vi.fn().mockResolvedValue(rows)));
+    const data = (await loads.gamesLoad({
+      ...guestArgs(
+        `${origin}/games?genre=RPG&genre=Indie&genre=RPG&preset=under-5&ref=x&ttb=20&age=12&page=2&platform=Xbox+Series+X%7CS`,
+      ),
+      setHeaders,
+    })) as Record<string, unknown>;
+    const query = "preset=under-5&platform=Xbox+Series+X%7CS&genre=Indie&genre=RPG&age=12&ttb=20";
+    expect(data).toMatchObject({
+      sort: "price",
+      preset: "under-5",
+      canonical: `${origin}/games?${query}&page=2`,
+      prevHref: `/games?${query}`,
+      nextHref: `/games?${query}&page=3`,
+      sorts: expect.arrayContaining([
+        { value: "name", label: "A–Z", href: `/games?${query}&sort=name`, current: false },
+      ]),
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    const firstPage = vi.fn();
+    await loads.gamesLoad({ ...guestArgs(`${origin}/games?genre=RPG`), setHeaders: firstPage });
+    expect(firstPage).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+  });
+
+  it("refuses invalid filters, and price filters without deals, before a read", async () => {
+    const execute = vi.fn();
+    const invalid = [
+      "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
+      "from=2024&to=2020|price_min=10&price_max=5|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f",
+    ];
+    const cases = [
+      ...["preset=free", "sort=price", "low=1"].map((query) => [query, false] as const),
+      ...invalid
+        .join("|")
+        .split("|")
+        .map((query) => [query, true] as const),
+    ];
+    for (const [query, deals] of cases) {
+      useEnv(filtersEnv(execute, deals));
+      await expect(loads.gamesLoad(guestArgs(`${origin}/games?${query}`))).rejects.toMatchObject({
+        status: 404,
+      });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("ignores filter parameters while the filters flag is off", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    useEnv(
+      baseEnv({ IGDB_GAMES_ENABLED: "true", GAMES_INDEX_ENABLED: "true", ADMIN_DB: { execute } }),
+    );
+    const data = await loads.gamesLoad(guestArgs(`${origin}/games?preset=free&critic=500`));
+    expect(data).toMatchObject({ sort: "popular", preset: null, canonical: `${origin}/games` });
+    await expect(loads.gamesLoad(guestArgs(`${origin}/games?sort=critic`))).rejects.toMatchObject({
+      status: 404,
+    });
+  });
 });
 
 describe("Kit static-leaf anonymous payloads", () => {
