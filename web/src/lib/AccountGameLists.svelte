@@ -1,7 +1,13 @@
 <script lang="ts">
 type Game = { igdbId: number; slug: string; name: string };
 type Alert = { belowCents: number; email: boolean; discord: boolean };
-type Lists = { wishlist: Game[]; ignored: Game[]; owned: Game[]; hidden: Game[]; alerts: Record<string, Alert> };
+type Lists = {
+  wishlist: Game[];
+  ignored: Game[];
+  owned: Game[];
+  hidden: Game[];
+  alerts: Record<string, Alert>;
+};
 let {
   lists,
   notSaved,
