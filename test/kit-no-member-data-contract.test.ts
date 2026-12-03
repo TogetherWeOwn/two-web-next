@@ -1,3 +1,5 @@
+import { serializeSigned } from "hono/utils/cookie";
+import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 // No-member-data contract on public Kit payloads (acceptance).
@@ -992,6 +994,77 @@ describe("Kit catalog anonymous payloads", () => {
     });
     expect(queries.filter((q) => q.includes("game_reviews")).join()).not.toMatch(/member_id/);
     assertNoMemberBytes(serializePayload(data), game!.path);
+  });
+
+  it("GET /games/:slug with reviews on gives each member only their own unpublished review", async () => {
+    const [game] = catalogPayloads;
+    const store = createMemorySessionStore();
+    const own: Record<string, string> = {
+      "111111111111111111": "A pending",
+      "222222222222222222": "B hidden",
+    };
+    const cookies: Record<string, string> = {};
+    for (const userId of Object.keys(own)) {
+      const token = newSessionToken();
+      const expiresAt = new Date(Date.now() + 3_600_000);
+      await store.create({
+        tokenHash: await hashToken(token),
+        userId,
+        username: "m",
+        avatar: null,
+        member: true,
+        moderator: false,
+        expiresAt,
+      });
+      const secret = String(baseEnv().SESSION_SECRET);
+      cookies[userId] = (
+        await serializeSigned("__Host-two_session", token, secret, { path: "/", secure: true })
+      ).split(";")[0]!;
+    }
+    const db = drizzle(async (query: string, params: unknown[]) => {
+      const owner = params.find((p): p is string => typeof p === "string" && p in own);
+      if (!query.includes("game_reviews")) return { rows: [game!.row] };
+      return {
+        rows: owner ? [["0f8fad5b-d9cb-469f-a165-70867728950e", 2, own[owner], "pending"]] : [],
+      };
+    });
+    const load = async (cookie: string, sessions: unknown = store) => {
+      useEnv(
+        baseEnv({
+          [game!.flag]: "true",
+          GAME_REVIEWS_ENABLED: "true",
+          ADMIN_DB: db,
+          SESSION_STORE: sessions,
+        }),
+      );
+      const url = `https://next.example.test${game!.path}`;
+      const args = guestArgs(url);
+      const request = new Request(url, { headers: { cookie } });
+      const data = await loads.gameLoad({ ...args, request, params: { slug: "example-game" } });
+      return {
+        reviews: (data as { reviews: { writer: boolean; own: { body: string } | null } }).reviews,
+        bytes: serializePayload(data),
+      };
+    };
+    for (const [userId, body] of Object.entries(own)) {
+      const { reviews, bytes } = await load(cookies[userId]!);
+      expect([reviews.writer, reviews.own?.body]).toEqual([true, body]);
+      for (const other of Object.keys(own)) expect(bytes).not.toContain(other);
+      expect(bytes).not.toContain(Object.values(own).find((b) => b !== body));
+    }
+    expect((await load("")).reviews).toMatchObject({ writer: false, own: null });
+    const broken = {
+      statusHash: async () => {
+        throw new Error("timeout");
+      },
+    };
+    const failing = new Proxy(store, {
+      get: (t, k) => (k in broken ? broken[k as "statusHash"] : Reflect.get(t, k)),
+    });
+    expect((await load(cookies["111111111111111111"]!, failing)).reviews).toMatchObject({
+      writer: false,
+      own: null,
+    });
   });
 
   it.each([true, false])("GET /games stats need Steam settings (%s)", async (steamSettings) => {

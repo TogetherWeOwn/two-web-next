@@ -42,7 +42,9 @@ async function reviewStore() {
 /** Reviews for /games/<slug>, or null with the flag off. */
 export async function gameReviewsFor(request: Request, slug: string) {
   if (!gameReviewsEnabled(env)) return null;
-  return reviewSection(await reviewStore(), await reviewMember(request), slug);
+  // A failed session read hides the private review and form but keeps the public page.
+  const member = await reviewMember(request).catch(() => 503 as const);
+  return reviewSection(await reviewStore(), member, slug);
 }
 
 export function gameReviewEndpoint({ request }: Pick<RequestEvent, "request">) {
