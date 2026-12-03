@@ -982,8 +982,9 @@ describe("Kit catalog anonymous payloads", () => {
       return { rows: query.includes("game_reviews") ? [[...review, 3, "4"]] : [game!.row] };
     });
     useEnv(baseEnv({ [game!.flag]: "true", GAME_REVIEWS_ENABLED: "true", ADMIN_DB: db }));
-    const url = `https://next.example.test${game!.path}`;
+    const url = `https://next.example.test${game!.path}?review=saved`;
     const data = await loads.gameLoad({ ...guestArgs(url), params: { slug: "example-game" } });
+    expect((data as { reviewNotice: string }).reviewNotice).toMatch(/^Review saved\./);
     expect((data as { reviews: unknown }).reviews).toEqual({
       score: { average: 4, count: 3 },
       reviews: [
