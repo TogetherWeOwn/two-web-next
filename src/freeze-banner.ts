@@ -55,10 +55,13 @@ export async function withFreezeBanner(
   if (!banner) return response;
   const html = await response.clone().text();
   if (!html.includes("</body>") || !/<main\b[^>]*>/.test(html)) return response;
-  return new Response(html.replace(/(<main\b[^>]*>)/, `$1${banner}`), {
-    status: response.status,
-    headers: response.headers,
-  });
+  return new Response(
+    html.replace(/<main\b[^>]*>/, (main) => main + banner),
+    {
+      status: response.status,
+      headers: response.headers,
+    },
+  );
 }
 
 /** Hono middleware over withFreezeBanner. */

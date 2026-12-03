@@ -17,11 +17,17 @@ it("injects both banners in Hono's order and clears the restored notice", async 
   const restored = (await expiredWriteCookie("restored", "/profile", SECRET)).split(";")[0]!;
   const request = await get(restored);
   const framed = await withFreezeBanner(request, "/join/callback", freeze, page());
-  const res = await withExpiredWriteBanner(request, "/join/callback", SECRET, framed);
-  const html = await res.text();
-  expect(html.indexOf('data-testid="auth-error"')).toBeLessThan(
-    html.indexOf(`data-testid="${FREEZE_BANNER_TESTID}"`),
+  const res = await withExpiredWriteBanner(
+    request,
+    "/join/callback",
+    { SESSION_SECRET: SECRET },
+    framed,
   );
+  const html = await res.text();
+  const restoredAt = html.indexOf('data-testid="auth-error"');
+  const freezeAt = html.indexOf(`data-testid="${FREEZE_BANNER_TESTID}"`);
+  expect(restoredAt).toBeGreaterThan(-1);
+  expect(freezeAt).toBeGreaterThan(restoredAt);
   expect(res.headers.getSetCookie()).toEqual([
     "kept=1; Path=/",
     "__Host-two_expired_write=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax",
@@ -38,7 +44,9 @@ it("returns the same response for HEAD, auth paths and pages without a notice", 
     [await get(), "/join/callback"],
   ] as const) {
     const original = page();
-    expect(await withExpiredWriteBanner(request, path, SECRET, original)).toBe(original);
+    expect(await withExpiredWriteBanner(request, path, { SESSION_SECRET: SECRET }, original)).toBe(
+      original,
+    );
   }
   const original = page();
   expect(await withFreezeBanner(await get(), "/join/callback", {}, original)).toBe(original);

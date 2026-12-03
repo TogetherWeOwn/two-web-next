@@ -21,7 +21,7 @@ export const GET: RequestHandler = async ({ request, locals }) => {
   try {
     c.res = await completeDiscordJoin(c);
     const framed = await withFreezeBanner(request, path, env, c.res);
-    return await withExpiredWriteBanner(request, path, env.SESSION_SECRET, framed);
+    return await withExpiredWriteBanner(request, path, env, framed);
   } catch (err) {
     if (!(err instanceof Error)) throw err;
     c.res = await internalErrorHandler(err, c, path);

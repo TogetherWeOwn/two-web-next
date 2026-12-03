@@ -175,7 +175,7 @@ export function expiredWriteCookie(
 export async function withExpiredWriteBanner(
   request: Request,
   path: string,
-  secret: string,
+  env: { SESSION_SECRET: string },
   response: Response,
 ): Promise<Response> {
   if (
@@ -186,7 +186,7 @@ export async function withExpiredWriteBanner(
     !response.headers.get("content-type")?.includes("text/html")
   )
     return response;
-  const raw = await readSignedCookie(request, EXPIRED_WRITE_COOKIE, secret);
+  const raw = await readSignedCookie(request, EXPIRED_WRITE_COOKIE, env.SESSION_SECRET);
   const destination = raw?.startsWith("restored|") ? safeNext(raw.slice(9)) : null;
   if (!destination) return response;
   const html = await response.clone().text();
@@ -209,7 +209,7 @@ export async function withExpiredWriteBanner(
 /** Hono middleware over withExpiredWriteBanner. */
 export async function expiredWriteBanner(c: Ctx, next: Next): Promise<void> {
   await next();
-  const res = await withExpiredWriteBanner(c.req.raw, c.req.path, c.env.SESSION_SECRET, c.res);
+  const res = await withExpiredWriteBanner(c.req.raw, c.req.path, c.env, c.res);
   if (res === c.res) return;
   // Clear first: assigning over a set response re-merges the old headers.
   c.res = undefined;
