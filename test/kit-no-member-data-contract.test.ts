@@ -1136,7 +1136,7 @@ describe("Kit games browse anonymous payloads", () => {
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
       sorts: expect.arrayContaining([
-        { value: "name", href: `/games?${query}&sort=name`, current: false },
+        { value: "name", label: "A–Z", href: `/games?${query}&sort=name`, current: false },
       ]),
     });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
