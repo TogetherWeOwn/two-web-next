@@ -56,9 +56,10 @@ jobs:
           PRODUCTION_MIGRATION_APPROVED_SHA: ${{ vars.PRODUCTION_MIGRATION_APPROVED_SHA }}
           PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
           PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: ${{ vars.PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS }}
+          PRODUCTION_MIGRATION_APPLY_NOT_AFTER: ${{ vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER }}
         run: |
           set -euo pipefail
-          for name in PRODUCTION_MIGRATION_APPROVED_SHA PRODUCTION_MIGRATION_IDENTITY_SHA256 PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS; do
+          for name in PRODUCTION_MIGRATION_APPROVED_SHA PRODUCTION_MIGRATION_IDENTITY_SHA256 PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS PRODUCTION_MIGRATION_APPLY_NOT_AFTER; do
             if [[ -n "${!name:-}" ]]; then
               printf '%s\n' 'Production migration scope pins must not have repository or organization values.' >&2
               exit 1
@@ -163,6 +164,7 @@ jobs:
           PRODUCTION_MIGRATION_APPROVED_SHA: ${{ inputs.target == 'production' && vars.PRODUCTION_MIGRATION_APPROVED_SHA || '' }}
           PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ inputs.target == 'production' && vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 || '' }}
           PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: ${{ steps.production-scope.outputs.pending_tags }}
+          PRODUCTION_MIGRATION_APPLY_NOT_AFTER: ${{ inputs.target == 'production' && vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER || '' }}
           STAGING_MIGRATION_HOLD: ${{ vars.STAGING_MIGRATION_HOLD }}
           # Provision ONLY as secrets on the matching GitHub Environment.
           # The unselected target is not exposed to the process. No DATABASE_URL fallback.

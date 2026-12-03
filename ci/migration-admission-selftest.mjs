@@ -227,6 +227,11 @@ test("db-migrate admits staging and production through one explicit gate before 
       "PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: ${{ steps.production-scope.outputs.pending_tags }}",
     ),
   );
+  assert.ok(
+    migrationEnv.includes(
+      "PRODUCTION_MIGRATION_APPLY_NOT_AFTER: ${{ inputs.target == 'production' && vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER || '' }}",
+    ),
+  );
   assert.match(dbMigrate, /readback_only:\n[^\n]+\n        type: boolean\n        default: false/);
   for (const mode of ["plan", "apply"]) {
     assert.ok(
@@ -294,6 +299,7 @@ test("production scope rejects broader vars and requires a current protected val
     "PRODUCTION_MIGRATION_APPROVED_SHA",
     "PRODUCTION_MIGRATION_IDENTITY_SHA256",
     "PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS",
+    "PRODUCTION_MIGRATION_APPLY_NOT_AFTER",
   ];
   for (const name of pins) assert.ok(preflight.includes(`${name}: \${{ vars.${name} }}`));
   const clean = fixture(preflight);

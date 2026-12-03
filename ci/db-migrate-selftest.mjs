@@ -52,10 +52,12 @@ const tags = journal.entries.map((entry) => entry.tag);
 const productionEnv = {
   MIGRATION_TARGET: "production",
   PRODUCTION_DEPLOY_ENABLED: "true",
+  GITHUB_RUN_ATTEMPT: "1",
   GITHUB_SHA: "a".repeat(40),
   PRODUCTION_MIGRATION_APPROVED_SHA: "a".repeat(40),
   PRODUCTION_MIGRATION_IDENTITY_SHA256: "b".repeat(64),
   PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: tags.join(","),
+  PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00Z",
 };
 const identityHash = (database, role) =>
   createHash("sha256").update(database).update(Buffer.of(0)).update(role).digest("hex");
@@ -892,9 +894,9 @@ async function approvedScopeEnv(client, scope = approvedTags) {
   };
 }
 
-test("production refuses an invalid scope pin and applies only the approved ordered suffix", async () => {
+test("production checks attempt, deadline and scope before applying the approved suffix", async () => {
   await withJournalPrefix(async (seedPrefix) => {
-    await fixture(async ({ client, run }) => {
+    await fixture(async ({ client, run, output }) => {
       await seedPrefix(client, approvedPrefixLength);
       assert.equal((await run("plan")).length, approvedTags.length);
       const approved = await approvedScopeEnv(client);
@@ -914,13 +916,36 @@ test("production refuses an invalid scope pin and applies only the approved orde
         );
       }
       assert.deepEqual(await migrationState(client), before);
+      const expired = { ...approved, PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2000-01-01T00:00:00Z" };
+      const invalidDeadline = /requires PRODUCTION_MIGRATION_APPLY_NOT_AFTER in UTC/;
+      for (const [overrides, refusal] of [
+        [{ GITHUB_RUN_ATTEMPT: "2" }, /requires run attempt 1/],
+        [{ GITHUB_RUN_ATTEMPT: undefined }, /requires run attempt 1/],
+        [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: undefined }, invalidDeadline],
+        [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00+00:00" }, invalidDeadline],
+        [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00Z\n" }, invalidDeadline],
+        [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-02-29T00:00:00Z" }, invalidDeadline],
+      ]) {
+        output.length = 0;
+        await assert.rejects(run("apply", { ...approved, ...overrides }), refusal);
+        assert.deepEqual(output, []);
+        assert.deepEqual(await migrationState(client), before);
+      }
+      output.length = 0;
+      await assert.rejects(run("apply", expired), /apply deadline has passed/);
+      assert.ok(output.some((line) => line.startsWith("Pending in approved scope:")));
+      assert.ok(!output.some((line) => line.startsWith("Pre-migration PITR timestamp")));
+      assert.deepEqual(await migrationState(client), before);
+
+      const readback = { ...expired, GITHUB_RUN_ATTEMPT: "2" };
       assert.deepEqual(
-        (await run("plan", approved)).map((entry) => entry.tag),
+        (await run("plan", readback)).map((entry) => entry.tag),
         approvedTags,
       );
       await assert.rejects(run("verify", approved), /remain pending/);
       await run("apply", approved);
-      assert.equal((await run("verify-scope", approved)).length, 0);
+      assert.equal((await migrationState(client)).ledger.length, tags.length);
+      assert.equal((await run("verify-scope", readback)).length, 0);
       assert.equal((await run("verify", approved)).length, 0);
       await assert.rejects(run("apply", approved), scopeRefusal);
       await client`update drizzle.__drizzle_migrations set hash = 'edited' where id = 1`;

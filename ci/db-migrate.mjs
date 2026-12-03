@@ -315,6 +315,21 @@ export async function runMigration(mode, env = process.env, options = {}) {
   if (!["plan", "apply", "verify", "verify-scope"].includes(mode))
     refuse("Mode must be plan, apply, verify or verify-scope.");
   const config = migrationConfig(env, options);
+  let applyNotAfter;
+  if (config.target === "production" && mode === "apply") {
+    if (env.GITHUB_RUN_ATTEMPT !== "1")
+      refuse("Production migration apply requires run attempt 1. Dispatch a newly approved run.");
+    applyNotAfter = env.PRODUCTION_MIGRATION_APPLY_NOT_AFTER ?? "";
+    if (
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(applyNotAfter) ||
+      applyNotAfter.startsWith("0000") ||
+      new Date(applyNotAfter).toJSON() !== `${applyNotAfter.slice(0, -1)}.000Z`
+    ) {
+      refuse(
+        "Production migration apply requires PRODUCTION_MIGRATION_APPLY_NOT_AFTER in UTC (YYYY-MM-DDTHH:MM:SSZ).",
+      );
+    }
+  }
   const migrations = journal();
   const scope =
     config.target === "production"
@@ -431,6 +446,11 @@ export async function runMigration(mode, env = process.env, options = {}) {
       if (!lock.acquired)
         refuse("Another web migration holds the database lock; retry only after it finishes.");
       const pending = await plan(transaction);
+      if (applyNotAfter !== undefined) {
+        const [deadline] =
+          await transaction`select clock_timestamp() <= ${applyNotAfter}::timestamptz as ok`;
+        if (!deadline?.ok) refuse("Production migration apply deadline has passed.");
+      }
       // to_char text is immune to the server DateStyle: the driver parses
       // timestamptz via `new Date(text)` (postgres/src/types.js), which swaps
       // month/day on SQL/DMY output and shifts the PITR receipt by months.
