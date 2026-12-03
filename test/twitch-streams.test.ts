@@ -1,5 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { fetchTwitchStreams, liveTwitchStreams } from "../src/games/twitch-streams";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  fetchTwitchStreams,
+  liveTwitchStreams,
+  refreshTwitchStreams,
+} from "../src/games/twitch-streams";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 type Route = [RegExp, () => Response];
@@ -65,6 +69,21 @@ describe("Twitch streams", () => {
       },
     );
   });
+  it("keeps a refresh's own token when another refresh gets a 401", async () => {
+    const env = { ...creds, TWITCH_CLIENT_ID: "race" };
+    await fetchTwitchStreams(env, 7, "555", fakeFetch(twitchRoutes()).fetcher);
+    let streamCalls = 0;
+    const { fetcher } = fakeFetch([
+      [/helix\/streams/, () => (streamCalls++ === 0 ? json({}, 401)() : json({ data: [] })())],
+      ...twitchRoutes(),
+    ]);
+    const [first, second] = await Promise.allSettled([
+      fetchTwitchStreams(env, 7, null, fetcher),
+      fetchTwitchStreams(env, 7, null, fetcher),
+    ]);
+    expect(first).toMatchObject({ status: "rejected", reason: { message: "status 401" } });
+    expect(second).toEqual({ status: "fulfilled", value: { gameId: "555", streams: [] } });
+  });
 });
 
 describe("flag off", () => {
@@ -83,13 +102,13 @@ describe("flag off", () => {
   });
 });
 
-const raw = process.env.DATABASE_URL;
+const raw = process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres";
 
-describe.skipIf(!raw)("Postgres Twitch cache", () => {
+describe("Postgres Twitch cache", () => {
   let fixture: MemberDataFixture;
   const on = { GAME_EXTRAS_ENABLED: "true", ...creds, TWITCH_CLIENT_ID: "pg" };
   beforeAll(async () => {
-    fixture = await createMemberDataFixture(raw!, { max: 2 });
+    fixture = await createMemberDataFixture(raw, { max: 2 });
     await fixture.client`insert into games (igdb_id, slug) values (7, 'seven')`;
   }, 30_000);
   afterAll(() => fixture?.dispose());
@@ -104,5 +123,28 @@ describe.skipIf(!raw)("Postgres Twitch cache", () => {
     expect(streams).toEqual([expect.objectContaining({ login: "caster_1", viewers: 12 })]);
     const [row] = await sql`select twitch_game_id from game_twitch_streams where igdb_id = 7`;
     expect(row?.twitch_game_id).toBe("555");
+  });
+
+  it("drops a late completion after its claim expired", async () => {
+    const sql = fixture.client;
+    const expire = () =>
+      sql`update game_twitch_streams set refresh_after = now() - interval '1 second'`;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { fetcher } = fakeFetch([[/helix\/streams/, json({ data: [] })], ...twitchRoutes()]);
+    await expire();
+    const late = refreshTwitchStreams(sql, on, 7, (async (...args) =>
+      gate.then(() => fetcher(...args))) as typeof fetch);
+    await vi.waitUntil(
+      async () =>
+        (await sql`select 1 from game_twitch_streams where refresh_after > now()`).length === 1,
+    );
+    await expire();
+    expect(await refreshTwitchStreams(sql, on, 7, fakeFetch([]).fetcher)).toBe(true);
+    release();
+    expect(await late).toBe(true);
+    const [row] =
+      await sql`select jsonb_array_length(streams) as n from game_twitch_streams where igdb_id = 7`;
+    expect(row?.n).toBe(1);
   });
 });

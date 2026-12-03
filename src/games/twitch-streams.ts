@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   background,
   CLAIM_SECONDS,
+  clip,
   type Defer,
   type ExtrasEnv,
   type Fetcher,
@@ -87,8 +88,10 @@ export async function fetchTwitchStreams(
       expires: Date.now() + (parsed.data.expires_in - 60) * 1_000,
     };
   }
+  // Each refresh keeps its own bearer, and a 401 clears only that token.
+  const bearer = token.value;
   const helix = async (path: string) => {
-    const headers = { "Client-Id": id, Authorization: `Bearer ${token!.value}` };
+    const headers = { "Client-Id": id, Authorization: `Bearer ${bearer}` };
     try {
       return await fetchJson(
         fetcher,
@@ -97,7 +100,12 @@ export async function fetchTwitchStreams(
         256 << 10,
       );
     } catch (error) {
-      if (error instanceof UpstreamError && error.message === "status 401") token = undefined;
+      if (
+        error instanceof UpstreamError &&
+        error.message === "status 401" &&
+        token?.value === bearer
+      )
+        token = undefined;
       throw error;
     }
   };
@@ -116,8 +124,8 @@ export async function fetchTwitchStreams(
     gameId,
     streams: streams.data.data.map((s) => ({
       login: s.user_login,
-      name: s.user_name.slice(0, 50),
-      title: s.title.slice(0, 140),
+      name: clip(s.user_name, 50),
+      title: clip(s.title, 140),
       viewers: s.viewer_count,
       startedAt: s.started_at,
       language: s.language,
@@ -134,12 +142,12 @@ export async function refreshTwitchStreams(
 ) {
   const { TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET } = env;
   if (!TWITCH_CLIENT_ID || !TWITCH_CLIENT_SECRET) return false;
-  const [claim] = await sql<{ twitch_game_id: string | null }[]>`
+  const [claim] = await sql<{ twitch_game_id: string | null; lease: string }[]>`
     insert into game_twitch_streams (igdb_id, refresh_after)
     values (${igdbId}, now() + make_interval(secs => ${CLAIM_SECONDS}))
     on conflict (igdb_id) do update set refresh_after = excluded.refresh_after
     where game_twitch_streams.refresh_after <= now()
-    returning twitch_game_id`;
+    returning twitch_game_id, refresh_after::text as lease`;
   if (!claim) return false;
   const creds = { TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET };
   try {
@@ -148,13 +156,13 @@ export async function refreshTwitchStreams(
       update game_twitch_streams
       set twitch_game_id = ${live.gameId}, streams = ${sql.json(live.streams as Json)}, fetched_at = now(),
         refresh_after = now() + make_interval(secs => ${TWITCH_TTL_SECONDS})
-      where igdb_id = ${igdbId}`;
+      where igdb_id = ${igdbId} and refresh_after = ${claim.lease}::timestamptz`;
   } catch (error) {
     logFailure("twitch", error);
     await sql`
       update game_twitch_streams
       set refresh_after = now() + make_interval(secs => ${TWITCH_TTL_SECONDS})
-      where igdb_id = ${igdbId}`;
+      where igdb_id = ${igdbId} and refresh_after = ${claim.lease}::timestamptz`;
   }
   return true;
 }
