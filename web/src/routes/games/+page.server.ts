@@ -15,6 +15,11 @@ import {
 } from "../../../../src/games/browse-filters";
 import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
 import { catalogDb } from "../../../../src/games/catalog";
+import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
+import {
+  GAMES_COLLECTION_PAGES,
+  indexedGamesCollections,
+} from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
 import { canonicalUrl } from "../../../../src/seo";
@@ -102,7 +107,20 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   if (!games.length && page > 1) error(404, "Games page not found");
   if (community) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
-  if (!games.length || href !== "/games") setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  const preset = query?.preset;
+  // Only a bare, non-empty collection's first page is a search landing page.
+  const collection =
+    games.length &&
+    preset &&
+    preset !== "popular" &&
+    href === `/games?preset=${preset}` &&
+    indexedGamesCollections(env).includes(preset)
+      ? GAMES_COLLECTION_PAGES[preset]
+      : null;
+  if (!games.length || (href !== "/games" && !collection)) {
+    setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  }
+  const canonical = canonicalUrl(env.APP_URL, href);
   return {
     games,
     sort,
@@ -117,7 +135,11 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     })),
     prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
-    canonical: canonicalUrl(env.APP_URL, href),
+    canonical,
     filters: query ? gamesFilterForm(query, deals, sort) : null,
+    collection: collection && {
+      ...collection,
+      jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),
+    },
   };
 };

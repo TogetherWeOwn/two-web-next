@@ -59,14 +59,14 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
   const priced = [priceMinCents, priceMaxCents, historicalLow, preorder].some(
     (v) => v !== undefined,
   );
-  const offer =
-    deals && (priced || sort === "price")
-      ? sql`(SELECT min(d.price_minor) FILTER (WHERE d.currency = 'USD'
+  const pricedOffer = deals && (priced || sort === "price");
+  const offer = pricedOffer
+    ? sql`(SELECT min(d.price_minor) FILTER (WHERE d.currency = 'USD'
           AND (d.is_historical_low OR ${!historicalLow})) AS usd_price,
         coalesce(bool_or(d.price_minor > 0), false) AS paid
       FROM game_deals d JOIN store_affiliate_configs s USING (store_key)
       WHERE d.igdb_id = game.igdb_id AND ${liveOffer})`
-      : sql`(SELECT NULL::int AS usd_price, false AS paid)`;
+    : sql`(SELECT NULL::int AS usd_price, false AS paid)`;
   const rankSort = Object.hasOwn(GAMES_RANK_SORTS, sort)
     ? GAMES_RANK_SORTS[sort as GamesRankSort]
     : null;
@@ -89,8 +89,9 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
     release_date: string | null;
     community: CommunityCounts | null;
     rank: string | null;
+    usd_price: number | null;
   }>(sql`
-    SELECT slug, name, cover_url, genres, platforms,
+    SELECT slug, name, cover_url, genres, platforms, offer.usd_price,
       to_char(release_date, 'YYYY-MM-DD') AS release_date, community, ranked.rank::text AS rank
     FROM games game,
       LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts,
@@ -108,6 +109,8 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
       platforms: row.platforms,
       releaseDate: row.release_date,
       community: community ? (row.community ?? null) : null,
+      // The cheapest live USD offer, in cents, where the request read prices.
+      ...(pricedOffer && { usdPrice: row.usd_price == null ? null : Number(row.usd_price) }),
       ...(rankSort && {
         rank: rankText(rankSort.scope, row.rank == null ? null : Number(row.rank)),
       }),

@@ -29,6 +29,7 @@ export type Env = AgentEventsEnv & {
   GDA_API_URL?: string;
   GDA_API_KEY?: string;
   GAMES_FILTERS_ENABLED?: string;
+  GAMES_COLLECTIONS_ENABLED?: string;
   TWITCH_CLIENT_ID?: string;
   TWITCH_CLIENT_SECRET?: string;
   STEAM_LINKING_ENABLED?: string;

@@ -1,5 +1,6 @@
 <script lang="ts">
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
+import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
 import GamesFilterForm from "#lib/GamesFilterForm.svelte";
 import Tag from "#lib/Tag.svelte";
@@ -9,13 +10,16 @@ let { data }: PageProps = $props();
 
 const count = new Intl.NumberFormat("en");
 const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+const usd = new Intl.NumberFormat("en", { style: "currency", currency: "USD" });
 </script>
 
-<Shell title={data.page > 1 ? `Games · page ${data.page}` : "Games"} canonical={data.canonical}
+{#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
+<Shell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
   theme="schedule" mainClass="events-page"
-  description="Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one.">
+  description={data.collection?.description ?? "Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one."}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
-  <h1>Games</h1>
+  <h1>{data.collection?.title ?? "Games"}</h1>
+  {#if data.collection}<p>{data.collection.description}</p>{/if}
   <nav class="sorts" aria-label="Sort games">
     {#if data.filters}<span class="label">Sort by</span>{/if}
     {#each data.sorts as item (item.value)}
@@ -57,7 +61,11 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
                 {#if game.community.played_this_month}<Tag variant="ok">{count.format(game.community.played_this_month)}+ played this month</Tag>{/if}
               </p>
             {/if}
-            <p class="price">Store prices coming soon</p>
+            {#if "usdPrice" in game && game.usdPrice != null}
+              <p class="price">{game.usdPrice === 0 ? "Free now" : `From ${usd.format(game.usdPrice / 100)}`}</p>
+            {:else}
+              <p class="price">Store prices coming soon</p>
+            {/if}
           </article>
         </li>
       {/each}

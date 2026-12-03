@@ -1,0 +1,61 @@
+import type { Env } from "../env";
+import { GAMES_PRESETS, type GamesPreset } from "./browse-filters";
+
+type CollectionPreset = Exclude<GamesPreset, "popular">;
+
+/** Search landing copy for each browse preset; `popular` is the plain `/games` page. */
+export const GAMES_COLLECTION_PAGES = {
+  new: {
+    title: "New game releases",
+    description:
+      "Games released in the last 90 days, newest first, with genres, platforms and release dates.",
+  },
+  upcoming: {
+    title: "Upcoming games",
+    description:
+      "Games with a release date still ahead, soonest first, with genres, platforms and release dates.",
+  },
+  "under-5": {
+    title: "Games under $5",
+    description:
+      "Games with a live offer under $5 from a verified store, cheapest first. Prices are in US dollars; check the offer before you buy.",
+  },
+  "under-10": {
+    title: "Games under $10",
+    description:
+      "Games with a live offer under $10 from a verified store, cheapest first. Prices are in US dollars; check the offer before you buy.",
+  },
+  free: {
+    title: "Free games",
+    description:
+      "Games that are free right now from a verified store, most popular first. Check the offer before you buy.",
+  },
+  acclaimed: {
+    title: "Critically acclaimed games",
+    description: "Games with a critic score of 85 or higher, best reviewed first.",
+  },
+} satisfies Record<CollectionPreset, { title: string; description: string }>;
+
+type CollectionFlags = Pick<
+  Env,
+  | "IGDB_GAMES_ENABLED"
+  | "GAMES_INDEX_ENABLED"
+  | "GAMES_FILTERS_ENABLED"
+  | "GAMES_COLLECTIONS_ENABLED"
+  | "DEALS_HUB_ENABLED"
+>;
+
+/** Presets whose first page is indexable, or none while any browse flag is off. */
+export function indexedGamesCollections(env: CollectionFlags): CollectionPreset[] {
+  const on = [
+    env.IGDB_GAMES_ENABLED,
+    env.GAMES_INDEX_ENABLED,
+    env.GAMES_FILTERS_ENABLED,
+    env.GAMES_COLLECTIONS_ENABLED,
+  ].every((flag) => flag === "true");
+  if (!on) return [];
+  const deals = env.DEALS_HUB_ENABLED === "true";
+  return (Object.keys(GAMES_COLLECTION_PAGES) as CollectionPreset[]).filter(
+    (preset) => deals || !("deals" in GAMES_PRESETS[preset]),
+  );
+}

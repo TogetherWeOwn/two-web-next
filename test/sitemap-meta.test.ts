@@ -192,6 +192,42 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(queryGames).toHaveBeenCalledTimes(1);
   });
 
+  it("lists /games and its collection landing pages only behind the collections flag", async () => {
+    const db = Object.assign(
+      drizzle(async () => ({ rows: [] })),
+      { execute: vi.fn(async () => []) },
+    );
+    const flags = {
+      IGDB_GAMES_ENABLED: "true",
+      GAMES_INDEX_ENABLED: "true",
+      GAMES_FILTERS_ENABLED: "true",
+      GAMES_COLLECTIONS_ENABLED: "true",
+    };
+    const xmlFor = async (extra: Record<string, string>) => {
+      const env = { ...harness([]).env, ADMIN_DB: db, ...flags, ...extra };
+      expect(await (await app.request(path, {}, env)).text()).not.toContain("preset=");
+      return (await fetchKitSeo(new Request(`${APP_URL}${path}`), env))?.text();
+    };
+    const all = ["new", "upcoming", "under-5", "under-10", "free", "acclaimed"];
+    const withDeals = await xmlFor({ DEALS_HUB_ENABLED: "true" });
+    expect(withDeals).toContain(`<loc>${APP_URL}/games</loc>`);
+    for (const preset of all) {
+      expect(withDeals).toContain(`<loc>${APP_URL}/games?preset=${preset}</loc>`);
+    }
+    expect(withDeals).not.toContain("preset=popular");
+    const noDeals = await xmlFor({ DEALS_HUB_ENABLED: "false" });
+    expect(noDeals).toContain(`<loc>${APP_URL}/games?preset=acclaimed</loc>`);
+    expect(noDeals).not.toMatch(/preset=(?:free|under-)/);
+    for (const off of [
+      "GAMES_COLLECTIONS_ENABLED",
+      "GAMES_FILTERS_ENABLED",
+      "GAMES_INDEX_ENABLED",
+    ]) {
+      const xml = await xmlFor({ DEALS_HUB_ENABLED: "true", [off]: "false" });
+      expect(xml).not.toMatch(/\/games(?:<|\?preset)/);
+    }
+  });
+
   it("advertises a catalog index that continues beyond the flat sitemap's first page", async () => {
     const execute = vi
       .fn()

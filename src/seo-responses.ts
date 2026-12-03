@@ -9,6 +9,7 @@ import {
   DEAL_STORES,
   listVerifiedGameSlugs,
 } from "./games/catalog";
+import { indexedGamesCollections } from "./games/collection-pages";
 import { catalogNotFound, gameSlugFromPath } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
 import {
@@ -121,6 +122,17 @@ export async function sitemapResponse(
     for (const store of Object.keys(DEAL_STORES)) {
       urls.push({
         loc: canonicalUrl(env.APP_URL, `/deals?store=${store}`),
+        changefreq: "daily",
+        priority: "0.6",
+      });
+    }
+  }
+  const collections = catalogEnabled ? indexedGamesCollections(env) : [];
+  if (collections.length) {
+    urls.push({ loc: canonicalUrl(env.APP_URL, "/games"), changefreq: "daily", priority: "0.7" });
+    for (const preset of collections) {
+      urls.push({
+        loc: canonicalUrl(env.APP_URL, `/games?preset=${preset}`),
         changefreq: "daily",
         priority: "0.6",
       });

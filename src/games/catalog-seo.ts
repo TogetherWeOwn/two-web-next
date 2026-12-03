@@ -182,3 +182,41 @@ export function dealsJsonLd(
     ],
   });
 }
+
+export function gamesCollectionJsonLd(
+  canonical: string,
+  name: string,
+  games: { slug: string; name: string; coverUrl: string | null }[],
+) {
+  return safeJsonLd({
+    "@context": context,
+    "@graph": [
+      breadcrumbs(canonical, [
+        { name: "Games", path: "/games" },
+        { name, path: canonical },
+      ]),
+      {
+        "@type": "CollectionPage",
+        url: canonical,
+        name,
+        mainEntity: {
+          "@type": "ItemList",
+          itemListElement: games.map((game, index) => {
+            const gameUrl = new URL(`/games/${game.slug}`, canonical).href;
+            return {
+              "@type": "ListItem",
+              position: index + 1,
+              item: {
+                "@type": "VideoGame",
+                "@id": `${gameUrl}#game`,
+                url: gameUrl,
+                name: game.name,
+                ...(game.coverUrl ? { image: new URL(game.coverUrl, canonical).href } : {}),
+              },
+            };
+          }),
+        },
+      },
+    ],
+  });
+}
