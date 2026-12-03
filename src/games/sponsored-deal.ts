@@ -11,7 +11,7 @@ export async function sponsoredDealLocation(request: Request, env: Env) {
     repeatSource !== undefined ||
     !id ||
     !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id) ||
-    (source !== "hub" && source !== "game")
+    (source !== "hub" && source !== "game" && source !== "store")
   )
     return null;
 

@@ -3,7 +3,12 @@ import type { Env } from "./env";
 import { publicRateLimitResponse } from "./error-responses";
 import { sitemapEvents } from "./events/reads";
 import { checkPublicReadBudget } from "./events/routes-shared";
-import { CATALOG_SITEMAP_SIZE, countCatalogGames, listVerifiedGameSlugs } from "./games/catalog";
+import {
+  CATALOG_SITEMAP_SIZE,
+  countCatalogGames,
+  DEAL_STORES,
+  listVerifiedGameSlugs,
+} from "./games/catalog";
 import { catalogNotFound, gameSlugFromPath } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
 import {
@@ -113,6 +118,13 @@ export async function sitemapResponse(
   const urls = buildSitemapUrls(env.APP_URL, crawlableEvents(rows));
   if (catalogEnabled && env.DEALS_HUB_ENABLED === "true") {
     urls.push({ loc: canonicalUrl(env.APP_URL, "/deals"), changefreq: "daily", priority: "0.7" });
+    for (const store of Object.keys(DEAL_STORES)) {
+      urls.push({
+        loc: canonicalUrl(env.APP_URL, `/deals?store=${store}`),
+        changefreq: "daily",
+        priority: "0.6",
+      });
+    }
   }
   if (gamesEnabled) {
     // Keep the existing flat sitemap and its first page of game links for

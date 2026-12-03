@@ -353,6 +353,13 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(hubOffers).toContainEqual(
       expect.objectContaining({ href: "https://store.steampowered.com/app/1", sponsored: false }),
     );
+    // A store page is not crowded out by another store's offers.
+    expect(await loadCatalogDeals(fixture!.db, undefined, "humble")).toEqual([
+      expect.objectContaining({ slug: "catalog-deal", sponsored: true }),
+    ]);
+    const steamOffers = await loadCatalogDeals(fixture!.db, undefined, "steam");
+    expect(steamOffers).toHaveLength(100);
+    expect(steamOffers.every((offer) => offer.store === "Steam")).toBe(true);
 
     await sql`update game_deals set is_discounted = false where igdb_id in (9000004, 9000009)`;
     expect(await loadCatalogDeals(fixture!.db)).toEqual([]);
