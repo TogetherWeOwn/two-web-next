@@ -221,7 +221,8 @@ export function accountGameLists(db: Db) {
           .where(
             and(
               eq(lists.memberId, memberId),
-              eq(lists.list, "wishlist"),
+              // A clear also wipes alert fields an older Worker left on a moved row.
+              alert ? eq(lists.list, "wishlist") : undefined,
               sql`${lists.igdbId} = (${target})`,
             ),
           )

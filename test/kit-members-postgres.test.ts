@@ -497,6 +497,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await expect(
           fixture.db.update(memberGameLists).set({ alertEmail: false }).where(alpha),
         ).rejects.toThrow();
+        await fixture.db.update(memberGameLists).set({ list: "ignored" }).where(alpha);
+        expect(await store.setAlert(me, "alpha", null)).toBe(true);
+        const [ignored] = await fixture.db.select().from(memberGameLists).where(alpha);
+        expect(ignored).toMatchObject({ list: "ignored", alertBelowCents: null, alertSetAt: null });
+        await store.set(me, 1, "wishlist");
         // A refused alert save keeps the delisted entry it would have purged.
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 2));
         expect(await store.setAlert(me, "missing", alert)).toBe(false);
