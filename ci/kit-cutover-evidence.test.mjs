@@ -43,7 +43,7 @@ const kit = "22222222-2222-2222-2222-222222222222";
 const identity = { sourceSha, runId: "21", runAttempt: "3", digest };
 const inputs = await sourceInputs();
 // Keep the offline rehearsal usable after the repository adds later migrations.
-const cutoverEnd = inputs.journal.findIndex(({ tag }) => tag === "1046_game-details");
+const cutoverEnd = inputs.journal.findIndex(({ tag }) => tag === "1047_game-store-extras");
 const ledgerJournal = inputs.journal.slice(0, cutoverEnd + 1);
 
 test("isolated Worker settings and deletion readback uses bounded offline streams", async (t) => {
@@ -1146,12 +1146,12 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1037: timestamps.slice(0, 38),
   });
   const catalog = ledgerPrefixes(ledgerJournal, "catalog");
-  assert.deepEqual(catalog, { 1046: timestamps });
+  assert.deepEqual(catalog, { 1047: timestamps });
   const ready = { db: "ok", pending_migrations: 0, migration_ledger: timestamps };
-  assert.equal(verifyReady(200, ready, catalog), "1046");
+  assert.equal(verifyReady(200, ready, catalog), "1047");
   assert.throws(
     () => verifyReady(200, { ...ready, migration_ledger: timestamps.slice(0, -1) }, catalog),
-    /1046/,
+    /1047/,
   );
   for (const [mode, lastTag] of [
     ["reissue", "1038_announcement-send-claims"],
@@ -1163,7 +1163,7 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
   }
   const last = ledgerJournal.at(-1);
   assert.throws(
-    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1047_later", when: last.when + 1 }]),
+    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1048_later", when: last.when + 1 }]),
     /approved cutover window/,
   );
   const unorderedTail = structuredClone(ledgerJournal);
@@ -1799,7 +1799,7 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     configs: { ...auth.configs, auth: auth.configs.admin },
     checks: auth.checks.map((row) => ({
       ...row,
-      state: "1046",
+      state: "1047",
       step: row.step === "admin" ? "auth" : row.step,
     })),
   };

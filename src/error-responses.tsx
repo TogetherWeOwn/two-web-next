@@ -124,14 +124,15 @@ export async function endpointFailure(
   return new Response(await renderErrorDocument(page), { status: outage ? 503 : 500, headers });
 }
 
-/** Fetch twin of the same-origin refusal for Ops routes. */
+/** Fetch twin of the same-origin refusal (crossOriginRefusal in ./same-origin). */
 export async function opsCrossOriginResponse(
   request: Request,
   inviteUrl: string,
   requestId?: string,
 ): Promise<Response> {
   const headers = { "cache-control": "no-store, private", vary: "Accept" };
-  if (!negotiateErrorAccept(request.headers.get("Accept")).prefersHtml) {
+  const { pathname } = new URL(request.url);
+  if (!prefersHtmlRefusal(request.method, pathname, request.headers.get("Accept"))) {
     return Response.json(refusalBody("cross_origin", requestId), { status: 403, headers });
   }
   const page = (
@@ -241,8 +242,11 @@ export async function publicRateLimitResponse(
 // Match the JSON-only event contracts before a handler can run (e.g. session
 // lookup failure). GET /events and admin/profile browser forms still negotiate.
 function jsonOnlyEventRequest(c: Context): boolean {
-  const path = c.req.path;
-  const method = c.req.method.toUpperCase();
+  return jsonOnlyEventPath(c.req.method, c.req.path);
+}
+
+function jsonOnlyEventPath(rawMethod: string, path: string): boolean {
+  const method = rawMethod.toUpperCase();
   if (method === "GET" || method === "HEAD") return path === "/events.json";
   if (method === "POST") {
     return (
@@ -264,10 +268,14 @@ export function outageRepresentation(c: Context): string {
 // opt-in, and an explicit text/html;q=0 exclusion keeps the legacy bytes.
 // Callers merge Vary: Accept even when retaining the legacy representation.
 export function prefersHtmlError(c: Context): boolean {
-  if (jsonOnlyEventRequest(c) || c.req.path.startsWith("/api/") || isFeedErrorPath(c.req.path)) {
+  return prefersHtmlRefusal(c.req.method, c.req.path, c.req.header("Accept"));
+}
+
+function prefersHtmlRefusal(method: string, path: string, accept: string | undefined | null) {
+  if (jsonOnlyEventPath(method, path) || path.startsWith("/api/") || isFeedErrorPath(path)) {
     return false;
   }
-  return negotiateErrorAccept(c.req.header("Accept")).prefersHtml;
+  return negotiateErrorAccept(accept).prefersHtml;
 }
 
 // Static upload-refusal messages, shared by the generic envelopes and the
