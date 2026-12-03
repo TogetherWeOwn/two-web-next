@@ -63,6 +63,12 @@ async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit, cap: 
   }
 }
 
+// Code-point clipping without NULs or lone surrogates, which jsonb rejects.
+export const clip = (text: string, max: number) =>
+  Array.from(text.replace(/[\0\p{Cs}]/gu, ""))
+    .slice(0, max)
+    .join("");
+
 const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
 ENTITY["#39"] = "'";
 
@@ -72,11 +78,11 @@ function htmlLines(html: unknown): string[] {
   if (typeof html !== "string") return [];
   return html
     .slice(0, 20_000)
-    .replace(/<br\s*\/?>|<\/(?:li|p|ul|div)>/gi, "\n")
+    .replace(/<br\s*\/?>|<\/?(?:li|p|ul|div|h[1-6])\b[^>]*>/gi, "\n")
     .replace(/<[^>]*>/g, "")
     .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ENTITY[name]!)
     .split("\n")
-    .map((line) => line.replace(/\s+/g, " ").trim().slice(0, 300))
+    .map((line) => clip(line.replace(/\s+/g, " ").trim(), 300))
     .filter((line) => line && !/^(minimum|recommended):?$/i.test(line))
     .slice(0, MAX_LINES);
 }
@@ -99,7 +105,7 @@ function steamLanguages(html: unknown) {
   const all: string[] = [];
   const audio: string[] = [];
   for (const part of text.split(",").slice(0, MAX_LANGUAGES)) {
-    const name = htmlLines(part).join(" ").replaceAll("*", "").trim().slice(0, 60);
+    const name = clip(htmlLines(part).join(" ").replaceAll("*", "").trim(), 60);
     if (!name || all.includes(name)) continue;
     all.push(name);
     if (part.includes("*")) audio.push(name);
@@ -208,7 +214,7 @@ export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: 
     values (${appId}, now() + make_interval(secs => ${CLAIM_SECONDS}))
     on conflict (app_id) do update set refresh_after = excluded.refresh_after
     where game_steam_store_details.refresh_after <= now()
-    returning app_id`;
+    returning refresh_after::text as lease`;
   if (!claim) return false;
   try {
     const details = await fetchSteamStoreExtras(appId, fetcher);
@@ -216,13 +222,13 @@ export async function refreshSteamStoreExtras(sql: Sql, appId: number, fetcher: 
       update game_steam_store_details
       set details = ${details === null ? null : sql.json(details as Json)}, fetched_at = now(),
         refresh_after = now() + make_interval(secs => ${STEAM_TTL_SECONDS})
-      where app_id = ${appId}`;
+      where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz`;
   } catch (error) {
     logFailure("steam", error);
     await sql`
       update game_steam_store_details
       set refresh_after = now() + make_interval(secs => ${STEAM_RETRY_SECONDS})
-      where app_id = ${appId}`;
+      where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz`;
   }
   return true;
 }

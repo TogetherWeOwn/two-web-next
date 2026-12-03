@@ -27,7 +27,7 @@ const APP = {
   pc_requirements: {
     minimum:
       "<strong>Minimum:</strong><br><ul><li><strong>OS:</strong> Windows&nbsp;10</li><li>Memory: 8 GB</li></ul>",
-    recommended: "<script>x</script><b>GPU:</b> RTX &amp; more",
+    recommended: `<h2>REQUIRED</h2><ul><li><b>GPU:</b> RTX &amp; more</li><li>${"a".repeat(299)}\ud800😀\0</li></ul>`,
   },
   mac_requirements: [],
   supported_languages:
@@ -60,7 +60,7 @@ describe("Steam store extras", () => {
       platforms: { windows: true, mac: true, linux: false },
       pcRequirements: {
         minimum: ["OS: Windows 10", "Memory: 8 GB"],
-        recommended: ["xGPU: RTX & more"],
+        recommended: ["REQUIRED", "GPU: RTX & more", `${"a".repeat(299)}😀`],
       },
       macRequirements: null,
       languages: { interface: ["English", "French", "German"], audio: ["English", "German"] },
@@ -90,13 +90,13 @@ describe("Steam store extras", () => {
   });
 });
 
-const raw = process.env.DATABASE_URL;
+const raw = process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres";
 
-describe.skipIf(!raw)("Postgres extras cache", () => {
+describe("Postgres extras cache", () => {
   let fixture: MemberDataFixture;
   const on = { GAME_EXTRAS_ENABLED: "true" };
   beforeAll(async () => {
-    fixture = await createMemberDataFixture(raw!, { max: 2 });
+    fixture = await createMemberDataFixture(raw, { max: 2 });
   }, 30_000);
   afterAll(() => fixture?.dispose());
 
