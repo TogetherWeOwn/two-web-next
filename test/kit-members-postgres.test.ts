@@ -541,9 +541,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await delivery.dueMembers([quote(1000)], 50)).sort()).toEqual(
           [me, SUBJECT.userId].sort(),
         );
-        const ownSend = vi.fn(async () => null);
+        const ownSend = vi.fn(async (_f: unknown[]) => null);
         expect(await delivery.deliver(me, [quote(1000)], ownSend)).toBeNull();
-        expect(ownSend).toHaveBeenCalledWith([
+        expect(ownSend.mock.calls[0]?.[0]).toEqual([
           expect.objectContaining({ igdbId: 1, belowCents: 1000 }),
         ]);
         // Membership revoked after discovery: the member is skipped without a send.
@@ -612,10 +612,12 @@ describe.skipIf(!process.env.DATABASE_URL)(
           // The member's own writes never wait on a send: an alert changed during
           // it stays active, and only matched alerts the send names are used, even
           // if the send edits what it was given.
-          const used = await delivery.deliver(me, quotes, async (fired) => {
+          const used = await delivery.deliver(me, quotes, async (fired, current) => {
             expect(fired.map((f) => f.igdbId)).toEqual([1, 900_001]);
             await other`update member_game_lists set alert_below_cents = 1500,
               alert_set_at = clock_timestamp() where member_id = ${me} and igdb_id = 1`;
+            // The re-check before posting names only alerts still set as read.
+            expect((await current()).map((f) => f.igdbId)).toEqual([900_001]);
             const gamma = { ...fired[1]! };
             fired[1]!.igdbId = 900_002;
             return [fired[0]!, fired[1]!, gamma];

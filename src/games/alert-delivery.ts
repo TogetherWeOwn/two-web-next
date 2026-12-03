@@ -81,15 +81,17 @@ export function alertDeliveryStore(db: Db) {
      * the game. Delivery locks no users or alert row while `send` runs, so a
      * member's own saves and sign-in never wait on Discord. The clear applies
      * only to alerts still set as they were read: one changed or cleared during
-     * the send stays as the member left it. A refused send changes nothing. If
-     * the transaction rolls back after a send, the alerts stay active and the
-     * next run may send again. Callers open the DM channel before calling, so
-     * `send` is a short guild-membership check and the message.
+     * the send stays as the member left it. `send` calls `current()` right
+     * before posting, to name only alerts still set as read. When `send`
+     * returns null, nothing changes. If the transaction rolls back after a
+     * send, the alerts stay active and the next run may send again. Callers
+     * open the DM channel before calling, so `send` is a short membership check
+     * and the message.
      */
     async deliver(
       memberId: string,
       quotes: Quote[],
-      send: (fired: Fired[]) => Promise<Fired[] | null>,
+      send: (fired: Fired[], current: () => Promise<Fired[]>) => Promise<Fired[] | null>,
     ): Promise<number | null> {
       if (quotes.length === 0) return 0;
       return redacted(() =>
@@ -106,7 +108,21 @@ export function alertDeliveryStore(db: Db) {
           // Snapshot what was read: `send` gets copies and cannot widen the clear.
           const read = new Map(rows.map((r) => [r.igdbId, r.setAt]));
           const fired = rows.map(({ setAt: _, ...f }) => f);
-          const sent = new Set((await send(fired.map((f) => ({ ...f }))))?.map((f) => f.igdbId));
+          const asRead = (pairs: [number, string][]) =>
+            sql`(VALUES ${sql.join(
+              pairs.map(([id, at]) => sql`(${id}::integer, ${at}::timestamptz)`),
+              sql`, `,
+            )}) AS s(igdb_id, set_at)`;
+          const still = sql`l.member_id = ${memberId} AND l.igdb_id = s.igdb_id
+            AND l.alert_set_at = s.set_at AND ${activeDiscord}`;
+          const copies = (list: Fired[]) => list.map((f) => ({ ...f }));
+          const current = async () => {
+            const live = await tx.execute<{ igdbId: number }>(sql`
+            SELECT l.igdb_id AS "igdbId" FROM ${lists} l, ${asRead([...read])} WHERE ${still}`);
+            const ids = new Set(live.map((r) => r.igdbId));
+            return copies(fired.filter((f) => ids.has(f.igdbId)));
+          };
+          const sent = new Set((await send(copies(fired), current))?.map((f) => f.igdbId));
           const used = [...read].filter(([id]) => sent.has(id));
           if (used.length === 0) return null;
           // Only the Discord channel is used up; an alert that also wants email keeps it.
@@ -114,13 +130,7 @@ export function alertDeliveryStore(db: Db) {
           UPDATE ${lists} AS l SET alert_discord = false,
             alert_below_cents = CASE WHEN l.alert_email THEN l.alert_below_cents END,
             alert_set_at = CASE WHEN l.alert_email THEN l.alert_set_at END
-          FROM (VALUES ${sql.join(
-            used.map(([id, at]) => sql`(${id}::integer, ${at}::timestamptz)`),
-            sql`, `,
-          )}) AS s(igdb_id, set_at)
-          WHERE l.member_id = ${memberId} AND l.igdb_id = s.igdb_id
-            AND l.alert_discord AND l.alert_set_at = s.set_at
-          RETURNING l.igdb_id`);
+          FROM ${asRead(used)} WHERE ${still} RETURNING l.igdb_id`);
           return cleared.length;
         }),
       );
