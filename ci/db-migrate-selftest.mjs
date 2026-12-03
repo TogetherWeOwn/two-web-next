@@ -61,6 +61,7 @@ const productionEnv = {
   PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: tags.join(","),
   PRODUCTION_MIGRATION_APPLY_NOT_AFTER: applyNotAfter,
   PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: applyNotAfter,
+  PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: tags.join(","),
 };
 const identityHash = (database, role) =>
   createHash("sha256").update(database).update(Buffer.of(0)).update(role).digest("hex");
@@ -894,6 +895,7 @@ async function approvedScopeEnv(client, scope = approvedTags) {
     ...productionEnv,
     PRODUCTION_MIGRATION_IDENTITY_SHA256: identityHash(db, role),
     PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: scope.join(","),
+    PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: scope.join(","),
   };
 }
 
@@ -935,6 +937,11 @@ test("production checks attempt, deadline and scope before applying the approved
         [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-02-29T00:00:00Z" }, invalidDeadline],
         [{ PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: undefined }, replaced],
         [{ PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: "2000-01-01T00:00:00Z" }, replaced],
+        [{ PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: undefined }, /approved_pending_tags/],
+        [
+          { PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: approvedTags.slice(0, -1).join(",") },
+          /approved_pending_tags/,
+        ],
       ]) {
         output.length = 0;
         await assert.rejects(run("apply", { ...approved, ...overrides }), refusal);

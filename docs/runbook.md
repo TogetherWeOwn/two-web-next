@@ -618,9 +618,12 @@ backup, PITR and rehearsal.
   3. Set `PRODUCTION_MIGRATION_APPLY_NOT_AFTER` to the verified backup's
      `completed_at` plus 3 hours minus a margin. Record the approved deadline
      in UTC as `YYYY-MM-DDTHH:MM:SSZ` and use that exact value for the pin.
-     Dispatch the run with the same value as its `apply_not_after` input;
-     production `apply` refuses unless the two match, so a run still queued
-     when the pin is replaced for a newer dispatch cannot adopt the new value.
+     Dispatch the run with the same value as its `apply_not_after` input and
+     the approved tags as its `approved_pending_tags` input. A production write
+     run refuses before checkout unless both match the pins and the run attempt
+     is 1, and `apply` checks again, so a run still queued when the pins are
+     replaced for a newer dispatch cannot adopt the new scope or deadline.
+     One database clock sample decides the deadline and is the PITR receipt.
      The workflow does not read the backup: the deadline is operator-attested,
      and the approver checks it against the backup evidence. The runner
      refuses a deadline that has passed or is more than 3 hours away, both by

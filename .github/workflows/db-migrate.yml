@@ -17,6 +17,10 @@ on:
         description: Production apply only; must equal the approved PRODUCTION_MIGRATION_APPLY_NOT_AFTER (YYYY-MM-DDTHH:MM:SSZ)
         type: string
         default: ""
+      approved_pending_tags:
+        description: Production apply only; must equal the approved PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS
+        type: string
+        default: ""
       apply_bot_v1:
         description: Install and verify the Steam bot contract on staging
         type: boolean
@@ -113,6 +117,10 @@ jobs:
         env:
           CHECKED_ATTEMPT: ${{ needs.production-scope-preflight.outputs.checked_attempt }}
           APPROVED_TAGS: ${{ vars.PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS }}
+          APPROVED_NOT_AFTER: ${{ vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER }}
+          READBACK_ONLY: ${{ inputs.readback_only }}
+          DISPATCH_TAGS: ${{ inputs.approved_pending_tags }}
+          DISPATCH_NOT_AFTER: ${{ inputs.apply_not_after }}
         run: |
           set -euo pipefail
           # A partial rerun must not reuse the broader-scope check from an older attempt.
@@ -123,6 +131,14 @@ jobs:
           if ! [[ "${APPROVED_TAGS:-}" =~ ^[A-Za-z0-9_-]+(,[A-Za-z0-9_-]+)*$ ]]; then
             printf '%s\n' 'Production migration scope must be a valid production Environment variable.' >&2
             exit 1
+          fi
+          # A write run must carry its own approval, fixed at dispatch, before any
+          # checkout or database access: a queued run cannot adopt replaced pins.
+          if [[ "${READBACK_ONLY:-}" != true ]]; then
+            if [[ "$GITHUB_RUN_ATTEMPT" != 1 || -z "${DISPATCH_NOT_AFTER:-}" || "$DISPATCH_TAGS" != "$APPROVED_TAGS" || "$DISPATCH_NOT_AFTER" != "${APPROVED_NOT_AFTER:-}" ]]; then
+              printf '%s\n' 'Production migration apply needs run attempt 1 and dispatch inputs equal to the approved scope and deadline.' >&2
+              exit 1
+            fi
           fi
           printf 'pending_tags=%s\n' "$APPROVED_TAGS" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,6 +187,7 @@ jobs:
           PRODUCTION_MIGRATION_APPLY_NOT_AFTER: ${{ inputs.target == 'production' && vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER || '' }}
           # Bound to this dispatch, so a queued run cannot adopt a later replacement pin.
           PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: ${{ inputs.target == 'production' && inputs.apply_not_after || '' }}
+          PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: ${{ inputs.target == 'production' && inputs.approved_pending_tags || '' }}
           STAGING_MIGRATION_HOLD: ${{ vars.STAGING_MIGRATION_HOLD }}
           # Provision ONLY as secrets on the matching GitHub Environment.
           # The unselected target is not exposed to the process. No DATABASE_URL fallback.
