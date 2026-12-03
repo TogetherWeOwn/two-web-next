@@ -22,10 +22,7 @@ const sections = $derived([
     </label>
     <label class="profile-field">
       <span>List</span>
-      <select name="list">
-        <option value="wishlist">Wishlist</option>
-        <option value="ignored">Ignored</option>
-      </select>
+      <select name="list"><option value="wishlist">Wishlist</option><option value="ignored">Ignored</option></select>
     </label>
     <button type="submit" class="btn">Add game</button>
   </form>
@@ -39,8 +36,7 @@ const sections = $derived([
           <li>
             <a href="/games/{game.slug}">{game.name}</a>
             <form method="post" action="/account/games" class="remove-form">
-              <input type="hidden" name="game" value={game.slug} />
-              <input type="hidden" name="list" value="none" />
+              <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="list" value="none" />
               <button type="submit" class="btn profile-secondary" aria-label="Remove {game.name} from {section.title}">Remove</button>
             </form>
           </li>

@@ -432,11 +432,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
           owned: [],
         });
         expect(await store.read(SUBJECT.userId)).toEqual({ wishlist: [], ignored: [], owned: [] });
-        // Delisting hides game 1; the owner's next write purges it.
+        // Delisting hides game 1: a refused write keeps it, the next saved write purges it.
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
+        const mine = async () =>
+          (await fixture.db.select().from(memberGameLists)).filter((r) => r.memberId === me);
+        expect(await store.set(me, 5, "wishlist")).toBe(false);
+        expect((await mine()).map((r) => r.igdbId)).toEqual([1]);
         expect(await store.set(me, 2, "wishlist")).toBe(true);
-        const kept = await fixture.db.select().from(memberGameLists);
-        expect(kept.filter((r) => r.memberId === me).map((r) => r.igdbId)).toEqual([2]);
+        expect((await mine()).map((r) => r.igdbId)).toEqual([2]);
       });
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {

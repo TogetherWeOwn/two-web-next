@@ -78,8 +78,7 @@ export function accountGameLists(db: Db) {
       const [row] = await db
         .select({ igdbId: games.igdbId })
         .from(games)
-        .where(and(eq(games.slug, slug), published))
-        .limit(1);
+        .where(and(eq(games.slug, slug), published));
       return row?.igdbId ?? null;
     },
 
@@ -100,17 +99,10 @@ export function accountGameLists(db: Db) {
           .where(eq(users.id, memberId))
           .for("no key update");
         if (!owner) return false;
-        // Hidden (delisted) entries cannot be shown or removed one by one, so
-        // any write by the owner purges them before the cap is counted.
-        await tx.execute(sql`
-          DELETE FROM ${lists} l USING ${games} g
-          WHERE l.member_id = ${memberId} AND g.igdb_id = l.igdb_id
-            AND NOT (g.allowlisted AND g.fetched_at IS NOT NULL)`);
         if (list === null) {
           await tx.delete(lists).where(and(eq(lists.memberId, memberId), eq(lists.igdbId, igdbId)));
-          return true;
-        }
-        const rows = await tx.execute(sql`
+        } else {
+          const rows = await tx.execute(sql`
           INSERT INTO ${lists} (member_id, igdb_id, list)
           SELECT ${memberId}, g.igdb_id, ${list}
           FROM ${games} g
@@ -122,7 +114,14 @@ export function accountGameLists(db: Db) {
           ON CONFLICT (member_id, igdb_id)
             DO UPDATE SET list = excluded.list, added_at = now()
           RETURNING 1`);
-        return rows.length === 1;
+          if (rows.length !== 1) return false;
+        }
+        // Each saved write purges hidden (delisted) entries the owner cannot see or remove.
+        await tx.execute(sql`
+          DELETE FROM ${lists} l USING ${games} g
+          WHERE l.member_id = ${memberId} AND g.igdb_id = l.igdb_id
+            AND NOT (g.allowlisted AND g.fetched_at IS NOT NULL)`);
+        return true;
       });
     },
   };

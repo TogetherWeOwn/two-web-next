@@ -1,6 +1,7 @@
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
+import { steamSyncEnabled } from "../steam/sync";
 import { type GameListKind, isGameListKind } from "./account-lists";
 
 // POST /account/games: a member edits their own game wishlist or ignore list. Flag-off.
@@ -9,11 +10,13 @@ const SAVED = "/profile#account-games";
 const NOT_SAVED = "/profile?games=not-saved#account-games";
 const MAX_BODY_BYTES = 512;
 
-type Flags = Pick<Env, "ACCOUNT_GAME_LISTS_ENABLED" | "IGDB_GAMES_ENABLED">;
-// Lists link to and resolve catalog games, so they stay off while the catalog is off.
-export function accountGameListsEnabled(env: Flags) {
-  return env.ACCOUNT_GAME_LISTS_ENABLED === "true" && env.IGDB_GAMES_ENABLED === "true";
-}
+type Flag = "ACCOUNT_GAME_LISTS_ENABLED" | "IGDB_GAMES_ENABLED" | "STEAM_LINKING_ENABLED";
+type Flags = Pick<Env, Flag>;
+// Lists resolve catalog games and live on Kit /profile, which needs Steam linking.
+export const accountGameListsEnabled = (env: Flags) =>
+  env.ACCOUNT_GAME_LISTS_ENABLED === "true" &&
+  env.IGDB_GAMES_ENABLED === "true" &&
+  steamSyncEnabled(env);
 
 export function kitAccountGameListFamily(env: Flags) {
   return {
@@ -25,7 +28,6 @@ export function kitAccountGameListFamily(env: Flags) {
 export type AccountGameListDeps = {
   /** Throttled session member id, or the HTTP status or throttle response to refuse with. */
   principal: () => Promise<string | number | Response>;
-  /** Resolve a published catalog game by slug. */
   find: (slug: string) => Promise<number | null>;
   set: (memberId: string, igdbId: number, list: GameListKind | null) => Promise<boolean>;
 };
@@ -40,7 +42,7 @@ function reply(status: number, location?: string) {
 export function gameSlugFrom(value: string, origin: string): string | null {
   const raw = value.trim().slice(0, 201);
   const path = raw.startsWith(`${origin}/`) ? raw.slice(origin.length) : raw;
-  const slug = /^(?:\/games\/)?([a-z0-9]+(?:-[a-z0-9]+)*)\/?$/.exec(path)?.[1];
+  const slug = /^(?:\/games\/)?([a-z0-9]+(?:-[a-z0-9]+)*)\/?(?:[?#].*)?$/s.exec(path)?.[1];
   return slug && slug.length <= 55 ? slug : null;
 }
 

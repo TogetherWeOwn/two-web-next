@@ -6,41 +6,36 @@ import {
 } from "../src/games/account-list-route";
 
 const origin = "https://next.example.test";
-const env = {
-  APP_URL: origin,
+const on = {
   ACCOUNT_GAME_LISTS_ENABLED: "true",
   IGDB_GAMES_ENABLED: "true",
-  SESSION_SECRET: "s",
+  STEAM_LINKING_ENABLED: "true",
 };
+const env = { APP_URL: origin, SESSION_SECRET: "s", ...on };
 const notSaved = "/profile?games=not-saved#account-games";
 type Init = { origin?: string; type?: string; path?: string };
-
-function post(body: string, init: Init = {}) {
-  return new Request(`${origin}${init.path ?? "/account/games"}`, {
+const form = "application/x-www-form-urlencoded";
+const post = (body: string, init: Init = {}) =>
+  new Request(`${origin}${init.path ?? "/account/games"}`, {
     method: "POST",
     body,
-    headers: {
-      origin: init.origin ?? origin,
-      "content-type": init.type ?? "application/x-www-form-urlencoded",
-    },
+    headers: { origin: init.origin ?? origin, "content-type": init.type ?? form },
   });
-}
-
 const deps = (overrides: Partial<AccountGameListDeps> = {}) => ({
   principal: vi.fn(async (): Promise<string | number | Response> => "1234567890"),
   find: vi.fn(async (slug: string) => (slug === "alpha" ? 1 : null)),
   set: vi.fn(async () => true),
   ...overrides,
 });
-
 const send = (d: AccountGameListDeps, body = "game=alpha&list=wishlist", init?: Init, e = env) =>
   handleAccountGameList(post(body, init), e, d);
 
 describe("POST /account/games", () => {
-  it("stays off unless the flag and the catalog are exactly true", async () => {
+  it("stays off unless the flag, the catalog and Steam linking are exactly true", async () => {
     const d = deps();
-    for (const off of [{ ACCOUNT_GAME_LISTS_ENABLED: "1" }, { IGDB_GAMES_ENABLED: "false" }]) {
-      expect((await send(d, undefined, undefined, { ...env, ...off })).status).toBe(404);
+    for (const key of Object.keys(on)) {
+      const res = await send(d, undefined, undefined, { ...env, [key]: "1" });
+      expect(res.status).toBe(404);
     }
     expect(d.principal).not.toHaveBeenCalled();
   });
@@ -94,6 +89,7 @@ describe("POST /account/games", () => {
   it("accepts only same-site game addresses as slugs", () => {
     expect(gameSlugFrom("alpha-2", origin)).toBe("alpha-2");
     expect(gameSlugFrom(`${origin}/games/alpha/`, origin)).toBe("alpha");
+    expect(gameSlugFrom("/games/alpha?ref=x#top", origin)).toBe("alpha");
     expect(gameSlugFrom("https://evil.example/games/alpha", origin)).toBeNull();
     expect(gameSlugFrom("/games/alpha/reviews", origin)).toBeNull();
     expect(gameSlugFrom("/games/Alpha", origin)).toBeNull();
