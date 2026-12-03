@@ -275,6 +275,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         from generate_series(1, 30) as n, (values (9200001), (9200003), (9200004)) games(game)
         where (game = 9200001 and (n <= 9 or n = 28)) or (game <> 9200001 and n <= 20)`;
       await steamStore(isolated.db).setCommunitySnapshotsOptOut(`${member}28`, true);
+      // The profile reads the opt-out with or without a Steam link.
+      await client`insert into users (id, username, member) values (${`${member}x`}, 'No Steam', true)`;
+      await steamStore(isolated.db).setCommunitySnapshotsOptOut(`${member}x`, true);
+      expect(await steamStore(isolated.db).communitySnapshotsOptOut(`${member}x`)).toBe(true);
+      expect(await steamStore(isolated.db).communitySnapshotsOptOut(`${member}1`)).toBe(false);
 
       await refreshCommunityRanks(client);
       const ranks = async (game: number) =>

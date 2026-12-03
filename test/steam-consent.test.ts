@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { POLICY_VERSION } from "../src/privacy";
 import { dispatchHookRequest } from "../src/route-ownership";
 import { handleSteamRequest, readSteamNotice } from "../src/steam/handler";
-import { KIT_STEAM_ROUTES, STEAM_LOGIN_PATH, steamLinkingOrigin } from "../src/steam/routes";
+import {
+  KIT_STEAM_ROUTES,
+  STEAM_LOGIN_PATH,
+  steamLinkingOrigin,
+  steamNotices,
+} from "../src/steam/routes";
 import { origin, steamId } from "./helpers/steam-assertion";
 import { env, memberId, post, setup, startRequest } from "./helpers/steam-handler-fixture";
 
@@ -193,7 +198,9 @@ describe("Steam route and consent guardrails", () => {
     const save = (value: string) =>
       handleSteamRequest("consent", post("consent", new URLSearchParams(value)), env, f.deps);
     expect((await save("preference=community-snapshots&sync=1")).status).toBe(400);
-    expect((await save("preference=community-snapshots&opt_out=1")).status).toBe(303);
+    const optedOut = await save("preference=community-snapshots&opt_out=1");
+    expect(optedOut.status).toBe(303);
+    expect(new URL(optedOut.headers.get("location") ?? "", origin).hash).toBe("#community-counts");
     expect((await save("preference=community-snapshots")).status).toBe(303);
     f.isActive.mockResolvedValueOnce(false);
     expect((await save("preference=community-snapshots&opt_out=1")).status).toBe(401);
@@ -202,6 +209,19 @@ describe("Steam route and consent guardrails", () => {
       [memberId, false],
     ]);
     expect(f.store.setConsent).not.toHaveBeenCalled();
+    f.store.setCommunitySnapshotsOptOut.mockRejectedValueOnce(new Error("db down"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = new URL(
+      (await save("preference=community-snapshots&opt_out=1")).headers.get("location") ?? "",
+      origin,
+    );
+    expect(failed.hash).toBe("#community-counts");
+    expect(failed.searchParams.get("steam_notice")).toMatch(/^community_snapshots_unavailable\./);
+    expect(await readSteamNotice(failed, env.SESSION_SECRET, memberId)).toBe(
+      steamNotices.community_snapshots_unavailable,
+    );
+    expect(await readSteamNotice(failed, env.SESSION_SECRET, `${memberId}1`)).toBeNull();
+    warn.mockRestore();
   });
 
   it("clears a private library without committing malformed or revoked-session results", async () => {

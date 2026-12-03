@@ -14,6 +14,9 @@ function signNotice(secret: string, memberId: string, notice: string, expires: s
   return hmacSha256Hex(secret, JSON.stringify(["steam-profile-notice", memberId, notice, expires]));
 }
 
+// key + "." + 13-digit expiry + "." + 64-hex MAC
+const MAX_NOTICE_LENGTH = Math.max(...Object.keys(steamNotices).map((key) => key.length)) + 79;
+
 export async function readSteamNotice(
   url: URL,
   secret: string,
@@ -21,7 +24,7 @@ export async function readSteamNotice(
   now = Date.now(),
 ) {
   const wire = url.searchParams.get("steam_notice");
-  if (!secret || !wire || wire.length > 104) return null;
+  if (!secret || !wire || wire.length > MAX_NOTICE_LENGTH) return null;
   const [notice, expires, mac, extra] = wire.split(".");
   if (!notice || !Object.hasOwn(steamNotices, notice) || !expires || !mac || extra !== undefined)
     return null;
@@ -58,12 +61,20 @@ function reply(status: number) {
   return new Response(null, { status, headers });
 }
 
+// Community preference notices return to their own profile section.
+function noticeSection(notice: SteamNotice) {
+  return notice.startsWith("community_snapshots") ? "community-counts" : "steam";
+}
+
 async function profile(secret: string, memberId: string, notice: SteamNotice) {
   const expires = String(Date.now() + NOTICE_TTL_MS);
   const mac = await signNotice(secret, memberId, notice, expires);
   return new Response(null, {
     status: 303,
-    headers: { ...headers, location: `/profile?steam_notice=${notice}.${expires}.${mac}#steam` },
+    headers: {
+      ...headers,
+      location: `/profile?steam_notice=${notice}.${expires}.${mac}#${noticeSection(notice)}`,
+    },
   });
 }
 
@@ -120,6 +131,7 @@ export async function handleSteamRequest(
   if (request.method === "POST" && request.headers.get("origin") !== origin) return reply(403);
   if (!env.SESSION_SECRET) return reply(503);
   let owner: string | undefined;
+  let failure: SteamNotice = "unavailable";
   try {
     const principal = await deps.principal();
     if (typeof principal === "number") return reply(principal);
@@ -167,6 +179,7 @@ export async function handleSteamRequest(
       const value = await consentValue(request);
       if (value === null) return reply(400);
       if (value.preference === "community-snapshots") {
+        failure = "community_snapshots_unavailable";
         if (!(await principal.isActive())) return reply(401);
         await store.setCommunitySnapshotsOptOut(memberId, value.checked);
         return show(value.checked ? "community_snapshots_off" : "community_snapshots_on");
@@ -186,6 +199,6 @@ export async function handleSteamRequest(
   } catch {
     // Database/HTTP errors can contain identifiers or request headers.
     console.warn("Steam account request failed", { action });
-    return owner ? profile(env.SESSION_SECRET, owner, "unavailable") : reply(503);
+    return owner ? profile(env.SESSION_SECRET, owner, failure) : reply(503);
   }
 }

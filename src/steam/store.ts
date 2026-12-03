@@ -115,6 +115,19 @@ export function steamStore(db: Db) {
           }
         : null;
     },
+    // Members without a Steam link still count through their wishlists.
+    async communitySnapshotsOptOut(memberId: string) {
+      const [row] = await keyedMemberRead(() =>
+        db
+          .select({
+            profileUserId: profiles.userId,
+            optOut: profiles.communityGameSnapshotsOptOut,
+          })
+          .from(profiles)
+          .where(eq(profiles.userId, memberId)),
+      );
+      return row?.optOut ?? false;
+    },
     async setCommunitySnapshotsOptOut(memberId: string, optOut: boolean) {
       const preference = { communityGameSnapshotsOptOut: optOut };
       await db

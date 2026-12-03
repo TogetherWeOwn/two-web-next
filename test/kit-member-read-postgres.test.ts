@@ -138,6 +138,24 @@ describe.skipIf(!process.env.DATABASE_URL)("Kit member-read boundary (real Postg
     expect(await second.json()).toMatchObject({ communitySnapshotsOptOut: true });
   });
 
+  it("releases the Community opt-out of an owner without a Steam link", async () => {
+    const store = steamStore(observeMemberReads(fixture.db));
+    const read = () =>
+      memberReadResponse(
+        meta,
+        declaration(MODERATOR.userId),
+        (entry) => recordAccess(fixture.db, entry),
+        async () => Response.json(await store.communitySnapshotsOptOut(MODERATOR.userId)),
+      );
+    const first = await read();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toBe(false);
+    await steamStore(fixture.db).setCommunitySnapshotsOptOut(MODERATOR.userId, true);
+    const second = await read();
+    expect(second.status).toBe(200);
+    expect(await second.json()).toBe(true);
+  });
+
   it("concurrent real Kit renders keep separate viewers and subject sets", async () => {
     const connection = observeMemberReads(fixture.db);
     const [first, second] = await Promise.all([
