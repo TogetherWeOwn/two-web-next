@@ -23,8 +23,6 @@ function offerNode(offer: CatalogDeal) {
     price: offer.amount,
     priceCurrency: offer.currency,
     priceValidUntil: offer.validUntil.slice(0, 10),
-    // The offer query returns only offers that are valid now.
-    availability: "https://schema.org/InStock",
     validThrough: offer.validUntil,
     url: offer.href,
   };
