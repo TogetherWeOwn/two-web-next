@@ -32,6 +32,17 @@ export function parseReviewInput(value: unknown): ReviewInput | null {
   return { rating: rating as number, body: text };
 }
 
+/** The game page's reviews: the public feed, plus the caller's own review only when they may write. */
+export async function reviewSection(
+  store: Pick<ReturnType<typeof gameReviewStore>, "publicReviews" | "ownReview">,
+  member: string | number,
+  slug: string,
+) {
+  const writer = typeof member === "string";
+  const own = writer ? await store.ownReview(member, slug) : null;
+  return { ...(await store.publicReviews(slug)), writer, own };
+}
+
 export function gameReviewStore(db: Db) {
   return {
     /** Visible reviews and the aggregate score for one published game, from one snapshot. */
@@ -56,6 +67,21 @@ export function gameReviewStore(db: Db) {
           ? { average: Math.round(Number(rows[0]!.average) * 10) / 10, count: total }
           : null;
       return { score, reviews: rows.map(({ total: _t, average: _a, ...review }) => review) };
+    },
+
+    /** The caller's own review of a published game in any status, for their edit form only. */
+    async ownReview(memberId: string, slug: string) {
+      const [row] = await db
+        .select({
+          id: gameReviews.id,
+          rating: gameReviews.rating,
+          body: gameReviews.body,
+          status: gameReviews.status,
+        })
+        .from(gameReviews)
+        .where(and(eq(gameReviews.memberId, memberId), eq(gameReviews.igdbId, gameId(slug))))
+        .limit(1);
+      return row ?? null;
     },
 
     /** Writes or replaces the caller's review. Every write waits for moderation again. */

@@ -15,6 +15,8 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
       jsonLd: "{}",
       details: {
         ...cachedGame.details,
+        screenshots: [{ image_id: "sc1234", width: 1024, height: 768 }],
+        artworks: [{ image_id: "ar1234", width: 1024, height: 768 }],
         timeToBeat: { ...cachedGame.details.timeToBeat, main: 5_400 },
       },
     });
@@ -24,6 +26,10 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
     expect(html).toContain("Fantasy Violence");
     expect(html).toContain("Deluxe Edition");
     expect(html).toContain("https://game.example/");
+    for (const id of ["sc1234", "ar1234"]) {
+      expect(html).toContain(`src="/igdb-images/t_screenshot_med/${id}.jpg"`);
+      expect(html).toContain(`href="/igdb-images/t_1080p/${id}.jpg"`);
+    }
   } finally {
     cleanup();
   }

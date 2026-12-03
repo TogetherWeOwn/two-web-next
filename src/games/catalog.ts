@@ -4,18 +4,12 @@ import type { Db } from "../db";
 import type { Env } from "../env";
 import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./affiliate";
 import { type CommunityCounts, communityCounts } from "./community-counts";
-import type { GameDetails } from "./igdb-details";
+import { type GameDetails, igdbSlug } from "./igdb-details";
+import { cachedIgdbCover } from "./igdb-images";
 import { type SteamPopularity, steamPopularity } from "./worldwide-popularity";
-
-const igdbCover =
-  /^https:\/\/images\.igdb\.com\/igdb\/image\/upload\/t_cover_big\/[a-z0-9]{1,32}\.jpg$/;
 
 export const CATALOG_SITEMAP_SIZE = 1000;
 export const CATALOG_DIRECTORY_SIZE = 100;
-
-export function coverUrl(value: string | null): string | null {
-  return value && igdbCover.test(value) ? value : null;
-}
 
 export async function catalogDb(env: Env): Promise<Db> {
   const db = await dbFor({ env });
@@ -70,11 +64,13 @@ export async function loadCatalogGame(
       ON CONFLICT (igdb_id) DO UPDATE SET views = game_page_views.views + 1`),
     );
   }
+  const { data: providerSlug } = igdbSlug.safeParse(game.details?.igdbSlug);
   return {
     igdbId: game.igdb_id,
     name: game.name,
+    ...(providerSlug ? { igdbUrl: `https://www.igdb.com/games/${providerSlug}` } : {}),
     summary: game.summary,
-    coverUrl: coverUrl(game.cover_url),
+    coverUrl: cachedIgdbCover(game.cover_url),
     platforms: game.platforms,
     genres: game.genres,
     releaseDate: game.release_date,
@@ -155,7 +151,7 @@ function renderOffer(offer: Offer) {
       id: offer.id,
       game: offer.game,
       slug: offer.slug,
-      coverUrl: coverUrl(offer.cover_url),
+      coverUrl: cachedIgdbCover(offer.cover_url),
       store: offer.name,
       ...link,
       price: format.format(amount),

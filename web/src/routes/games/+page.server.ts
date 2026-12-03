@@ -1,4 +1,4 @@
-import { error } from "@sveltejs/kit";
+import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
 import {
   GAMES_INDEX_SORTS,
@@ -13,6 +13,7 @@ import {
   type GamesQuery,
   parseGamesQuery,
 } from "../../../../src/games/browse-filters";
+import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
 import { catalogDb } from "../../../../src/games/catalog";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
@@ -26,9 +27,12 @@ const SORT_LABELS = {
   popular: "Popular",
   release: "Newest",
   name: "A–Z",
+  critic: "Critic score",
+  soonest: "Releasing soonest",
+  price: "Lowest price",
   "most-played": "Most played (Global)",
   "most-wanted": "Most wanted (Community)",
-} satisfies Record<(typeof GAMES_INDEX_SORTS)[number] | GamesRankSort, string>;
+} satisfies Record<GamesIndexSort, string>;
 
 function rankSortSource(sort: GamesRankSort) {
   const { label, scope, metric } = GAMES_RANK_SORTS[sort];
@@ -59,8 +63,10 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   }
   const deals = env.DEALS_HUB_ENABLED === "true";
   // Filters stay unparsed until the browse filters launch.
-  const query =
-    env.GAMES_FILTERS_ENABLED === "true" ? parseGamesQuery(url.searchParams, deals) : undefined;
+  const filtersOn = env.GAMES_FILTERS_ENABLED === "true";
+  const cleaned = filtersOn ? normalizeGamesSearch(url.searchParams) : null;
+  if (cleaned) redirect(303, cleaned);
+  const query = filtersOn ? parseGamesQuery(url.searchParams, deals) : undefined;
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
   const sort = (sortParam ?? defaultSort(query ?? undefined)) as GamesIndexSort;
@@ -103,7 +109,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     page,
     preset: query?.preset ?? null,
     rank: Object.hasOwn(GAMES_RANK_SORTS, sort) ? rankSortSource(sort as GamesRankSort) : null,
-    sorts: listed.map((value) => ({
+    sorts: sorts.map((value) => ({
       value,
       label: SORT_LABELS[value],
       href: gamesIndexHref(value, 1, query),
@@ -112,5 +118,6 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical: canonicalUrl(env.APP_URL, href),
+    filters: query ? gamesFilterForm(query, deals, sort) : null,
   };
 };

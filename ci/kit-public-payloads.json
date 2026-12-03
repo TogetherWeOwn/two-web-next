@@ -267,6 +267,11 @@
       "reads": "member session before recording the caller's report; response has no body"
     },
     {
+      "route": "POST /game-reviews/:slug/form",
+      "binding": "web/src/routes/game-reviews/[slug]/form/+server.ts",
+      "reads": "member session before the caller's own review write or report; redirects with no body"
+    },
+    {
       "route": "POST /auth/steam/unlink",
       "binding": "web/src/routes/auth/steam/unlink/+server.ts",
       "reads": "signed-in owner session before removing the caller's Steam link and imports"
@@ -473,6 +478,11 @@
     }
   ],
   "outOfScope": [
+    {
+      "route": "GET /igdb-images/:size/:filename",
+      "binding": "web/src/routes/igdb-images/[size]/[filename]/+server.ts",
+      "reason": "The endpoint serves public image bytes only. The image route tests cover credential independence and the wire response."
+    },
     {
       "route": "GET /llms.txt",
       "binding": "web/src/routes/llms.txt/+server.ts",

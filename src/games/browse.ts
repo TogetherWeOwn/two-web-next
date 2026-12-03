@@ -6,8 +6,9 @@ import {
   type GamesFilters,
   gamesFilterSql,
 } from "./browse-filters";
-import { coverUrl, liveOffer } from "./catalog";
+import { liveOffer } from "./catalog";
 import { type CommunityCounts, communityCounts } from "./community-counts";
+import { cachedIgdbCover } from "./igdb-images";
 import { COMMUNITY_TIERS, rankText } from "./rank-display";
 
 export const GAMES_INDEX_PAGE_SIZE = 24;
@@ -102,7 +103,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
     games: rows.slice(0, GAMES_INDEX_PAGE_SIZE).map((row) => ({
       slug: row.slug,
       name: row.name,
-      coverUrl: coverUrl(row.cover_url),
+      coverUrl: cachedIgdbCover(row.cover_url),
       genres: row.genres,
       platforms: row.platforms,
       releaseDate: row.release_date,

@@ -1,3 +1,5 @@
+import { cachedGame } from "./igdb";
+
 const bothFlags = { games: "true", deals: "true" };
 
 export const catalogRefusals = [
@@ -29,6 +31,7 @@ export const enabledCatalogDocuments = [
 
 const product = "https://humblebundle.com/store/example-game";
 const cover = "https://images.igdb.com/igdb/image/upload/t_cover_big/co1234.jpg";
+const cachedCover = "/igdb-images/t_cover_big/co1234.jpg";
 const observedAt = "2026-11-29T12:00:00.000Z";
 const validUntil = "2026-11-29T12:30:00.000Z";
 
@@ -59,6 +62,7 @@ export const affiliateRefusals = [
   ],
 ] as const;
 
+const catalogDetails = { ...cachedGame.details, developers: [] };
 export const catalogPayloads = [
   {
     load: "gameLoad",
@@ -73,6 +77,7 @@ export const catalogPayloads = [
       genres: ["Adventure"],
       release_date: "2025-02-01",
       stale: false,
+      details: catalogDetails,
       related: [{ slug: "other-game", name: "Other Game" }],
     },
     expected: {
@@ -82,11 +87,12 @@ export const catalogPayloads = [
       deals: [],
       hasAffiliateLinks: false,
       summary: "A fixture game.",
-      coverUrl: cover,
+      coverUrl: cachedCover,
       platforms: ["PC (Microsoft Windows)"],
       genres: ["Adventure"],
       releaseDate: "2025-02-01",
-      details: null,
+      details: catalogDetails,
+      igdbUrl: "https://www.igdb.com/games/example-game--1",
       community: null,
       steamPopularity: null,
       about:
@@ -130,7 +136,7 @@ export const catalogPayloads = [
           id: "c99c96fe-964e-47d9-946f-bc707eb3e2ba",
           game: "Example Game",
           slug: "example-game",
-          coverUrl: cover,
+          coverUrl: cachedCover,
           store: "Humble Bundle",
           href: `${product}?partner=two-store&utm_source=two`,
           sponsored: true,

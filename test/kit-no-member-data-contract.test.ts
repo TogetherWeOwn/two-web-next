@@ -1264,7 +1264,7 @@ describe("Kit games browse anonymous payloads", () => {
     const execute = vi.fn();
     const invalid = [
       "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
-      "from=2024&to=2020|price_min=10&price_max=5|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f",
+      "price_min=1.5|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
     ];
     const cases = [
       ...["preset=free", "sort=price", "low=1"].map((query) => [query, false] as const),
@@ -1351,6 +1351,52 @@ describe("Kit games browse anonymous payloads", () => {
     await expect(loads.gamesLoad(guestArgs(`${origin}/games?sort=critic`))).rejects.toMatchObject({
       status: 404,
     });
+    expect(data).toMatchObject({ filters: null });
+    const blank = await loads.gamesLoad(guestArgs(`${origin}/games?price_max=&when=`));
+    expect(blank).toMatchObject({ filters: null });
+  });
+
+  it("drops blank form fields and orders ranges with a redirect before a read", async () => {
+    const execute = vi.fn();
+    useEnv(filtersEnv(execute));
+    await expect(
+      loads.gamesLoad(guestArgs(`${origin}/games?price_min=&price_max=10&when=&platform=Mac`)),
+    ).rejects.toMatchObject({ status: 303, location: "/games?price_max=10&platform=Mac" });
+    await expect(loads.gamesLoad(guestArgs(`${origin}/games?when=`))).rejects.toMatchObject({
+      status: 303,
+      location: "/games",
+    });
+    await expect(
+      loads.gamesLoad(guestArgs(`${origin}/games?from=2025&to=2020&price_min=10&price_max=5.0`)),
+    ).rejects.toMatchObject({
+      status: 303,
+      location: "/games?from=2020&to=2025&price_min=5&price_max=10",
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("prefills the filter form and lists presets and filter sorts", async () => {
+    useEnv(filtersEnv(vi.fn().mockResolvedValue(rows)));
+    const data = (await loads.gamesLoad(
+      guestArgs(
+        `${origin}/games?preset=under-10&price_min=2&low=1&from=2020&when=upcoming&platform=Mac&platform=Amiga&genre=RPG&sort=name`,
+      ),
+    )) as { filters: Record<string, unknown>; sorts: { value: string }[] };
+    expect(data.sorts.map((sort) => sort.value)).toEqual([
+      ...["popular", "release", "name", "critic", "soonest", "price"],
+    ]);
+    // The form carries the preset's effective values, never the preset itself.
+    expect(data.filters).toMatchObject({ sort: "name", priceMax: "10", when: "upcoming" });
+    expect(data.filters).not.toHaveProperty("preset");
+    const current = { label: "Under $10", href: "/games?preset=under-10", current: true };
+    expect(data.filters.presets).toContainEqual({ value: "under-10", ...current });
+
+    useEnv(filtersEnv(vi.fn().mockResolvedValue(rows), false));
+    const plain = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as typeof data;
+    const presets = (plain.filters.presets as { value: string }[]).map((p) => p.value);
+    expect(presets).toEqual(["new", "upcoming", "acclaimed"]);
+    expect(plain.filters).toMatchObject({ deals: false, active: false, hidden: [] });
+    expect(plain.sorts.map((sort) => sort.value)).not.toContain("price");
   });
 });
 
