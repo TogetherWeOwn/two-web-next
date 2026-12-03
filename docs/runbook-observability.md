@@ -181,3 +181,29 @@ and `source`. The metric counts user-activated sponsored navigations.
 For hub click-through rate, divide the `source = hub` count by Cloudflare Web
 Analytics page views for `/deals` over the same UTC window. A zero-view window
 has no rate. Verify clicks with a synthetic offer outside production.
+
+## Join funnel
+
+Read three aggregate counts over the same UTC window:
+
+1. **View:** Cloudflare Web Analytics page views for `/join`.
+2. **OAuth start:** in Workers Observability for `two-web-next-production`,
+   filter `event = join_oauth_start`. Group by `result` and `source`. The
+   `started` count is the step. `degraded` (journey store failed, bounced to
+   `/join` with a notice), `rate_limited` (HTTP 429) and `unavailable`
+   (start setup failed: HTTP 503 for a database outage, HTTP 500 otherwise)
+   are the named start failures. Only GET requests carrying
+   `Sec-Fetch-Mode: navigate` and `Sec-Fetch-User: ?1` count; browsers send
+   these on user-activated navigation, but a script can send them too.
+   `source` is a fixed label: `seo_deals`, `seo_game`, `seo_tool_crossplay`,
+   `seo_tool_timezone`, `other` or `null`.
+3. **Outcome:** `join_attempts` rows grouped by `outcome`. `added` and
+   `already_member` are successes. `denied`, `error`, `degraded` and
+   `rate_limited` are the named callback failures.
+
+The counts are not joined per journey. Abandoned journeys, lost or oversized
+callback state, callback 429s and failed audit writes leave no row. Callback
+rows can also come from starts outside the window or starts the header rule
+did not count. Treat successes divided by `started` as an estimate of the
+success rate; it can exceed 100% in a small window. A window with no starts
+has no rate.
