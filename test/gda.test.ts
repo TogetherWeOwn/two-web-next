@@ -75,6 +75,8 @@ describe("Game Data API client", () => {
       noSlug,
       { ...game, external_ids: { igdb: 42 } },
       { ...game, display: { metadata: { genres: "Action" } } },
+      { ...game, display: null },
+      { ...game, external_ids: { igdb: ["42"] } },
     ];
     const priced = prices.prices[0];
     const badPrices = [
@@ -83,16 +85,18 @@ describe("Game Data API client", () => {
       { ...prices, prices: [{ ...priced, region: "gb" }] },
       { ...prices, prices: [{ ...priced, price: null }] },
       { ...prices, prices: [{ ...priced, price: { ...usd, initialMinor: undefined } }] },
+      { ...prices, prices: [] },
+      { ...prices, prices: [priced, priced] },
     ];
     const gameFetch = vi.fn<typeof fetch>();
     for (const body of games) gameFetch.mockResolvedValueOnce(Response.json({ data: body }));
-    expect(await reasons(gdaClient(env, { fetcher: gameFetch }), "game", 3)).toBe(
-      "invalid,invalid,invalid",
+    expect(await reasons(gdaClient(env, { fetcher: gameFetch }), "game", 5)).toBe(
+      "invalid,invalid,invalid,invalid,invalid",
     );
     const priceFetch = vi.fn<typeof fetch>();
     for (const body of badPrices) priceFetch.mockResolvedValueOnce(Response.json(body));
-    expect(await reasons(gdaClient(env, { fetcher: priceFetch }), "price", 5)).toBe(
-      "invalid,invalid,invalid,invalid,invalid",
+    expect(await reasons(gdaClient(env, { fetcher: priceFetch }), "price", 7)).toBe(
+      "invalid,invalid,invalid,invalid,invalid,invalid,invalid",
     );
   });
 

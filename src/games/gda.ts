@@ -51,28 +51,31 @@ const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
 const isMinor = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
 
-// Checks every field the return type promises, so a malformed 200 is `invalid`.
-const isGame = (value: unknown): value is GdaGame => {
-  if (!isObject(value) || typeof value.id !== "string" || typeof value.slug !== "string") {
-    return false;
-  }
-  if (!isObject(value.external_ids) || !Object.values(value.external_ids).every(isStrings)) {
-    return false;
-  }
-  const display = value.display ?? {};
-  if (!isObject(display) || !optional(display.name, (name) => typeof name === "string")) {
-    return false;
-  }
-  const meta = display.metadata ?? {};
-  if (
-    !isObject(meta) ||
-    !optional(meta.genres, isStrings) ||
-    !optional(meta.platforms, isStrings)
-  ) {
-    return false;
-  }
-  return meta.first_release_date == null || Number.isFinite(meta.first_release_date);
-};
+// Checks every field the return type promises, and that the game is the one
+// requested, so a malformed or mismatched 200 is `invalid`.
+const isGameFor =
+  (igdbId: number) =>
+  (value: unknown): value is GdaGame => {
+    if (!isObject(value) || typeof value.id !== "string" || typeof value.slug !== "string") {
+      return false;
+    }
+    const ids = value.external_ids;
+    if (!isObject(ids) || !Object.values(ids).every(isStrings)) return false;
+    if (!(ids.igdb as string[] | undefined)?.includes(String(igdbId))) return false;
+    const display = value.display === undefined ? {} : value.display;
+    if (!isObject(display) || !optional(display.name, (name) => typeof name === "string")) {
+      return false;
+    }
+    const meta = display.metadata ?? {};
+    if (
+      !isObject(meta) ||
+      !optional(meta.genres, isStrings) ||
+      !optional(meta.platforms, isStrings)
+    ) {
+      return false;
+    }
+    return meta.first_release_date == null || Number.isFinite(meta.first_release_date);
+  };
 
 const isAmount = (value: unknown) =>
   isObject(value) &&
@@ -97,6 +100,7 @@ const isSteamPricesFor =
     value.store === "steam" &&
     value.productId === appId &&
     Array.isArray(value.prices) &&
+    value.prices.length === 1 &&
     value.prices.every(isPriceFor(region));
 
 const FAILURES: Record<number, GdaFailure> = {
@@ -189,7 +193,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
   return {
     gameByIgdbId: async (igdbId) =>
       Number.isSafeInteger(igdbId) && igdbId > 0
-        ? get(`/v1/games/external/igdb/${igdbId}?view=display`, isGame, "data")
+        ? get(`/v1/games/external/igdb/${igdbId}?view=display`, isGameFor(igdbId), "data")
         : { ok: false, reason: "invalid" },
     steamPrices: async (appId, region) =>
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
