@@ -58,16 +58,20 @@ access receipt without member subjects or affiliate values. Each changed setting
 is written in the same transaction as its audit entry. The audit records whether
 an affiliate tag or link template was present and omits its value.
 
-Every Game Data API store has a disabled row. To add a store the API starts
-pricing, PATCH its store key (lowercase, hyphenated, at most 32 characters) with
-a `name` and its `product_hosts`; the row starts disabled. A product link must
-be HTTPS on one of the row's hosts, and is rebuilt without its query string.
+Every Game Data API store has a row; only Humble Bundle and Steam start
+enabled. Public offers currently come only from the Humble Bundle, Steam and
+2Game feeds, so settings for other stores prepare their links for Game Data API
+offers. To add a store the API starts pricing, PATCH its store key (lowercase,
+hyphenated, at most 32 characters) with a `name` and its `product_hosts`. The
+row is created disabled, and a create that sets `enabled: true` is refused;
+enable it with a second PATCH. Names are create-only. A product link must be
+HTTPS on one of the row's hosts, and is rebuilt without its query string.
 
 Pick a `link_method`:
 
 - `none`: link the product page with only the UTM values.
 - `param`: set `param_name` (for example `ref`, `tag` or `partner`) to the
-  row's `affiliate_tag`.
+  row's `affiliate_tag`. An enabled `param` row needs a tag.
 - `network_template`: set `link_template` to the network's deep link, starting
   `https://<network host>/`, with exactly one `{url}` or `{url_encoded}` and an
   optional `{sub_id}` (the `affiliate_tag`). The host must be an Impact

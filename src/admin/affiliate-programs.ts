@@ -3,7 +3,7 @@ import type { Context, Next } from "hono";
 import { requestBodyLimit } from "../body-limit";
 import type { Db } from "../db";
 import { affiliateLinkMethods, storeAffiliateConfigs as stores } from "../db/catalog-schema";
-import { networkLink } from "../games/affiliate";
+import { HUMBLE_STORE_KEY, networkLink } from "../games/affiliate";
 import {
   utmParameters,
   validAffiliateTag,
@@ -38,20 +38,29 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const STORE_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+type LinkFields =
+  | "storeKey"
+  | "enabled"
+  | "affiliateTag"
+  | "linkMethod"
+  | "paramName"
+  | "linkTemplate";
 const validHosts = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.length <= 16 &&
   new Set(value).size === value.length &&
   value.every((host) => typeof host === "string" && HOST.test(host));
 
-// A row's method must be complete: a parameter name, or a template that
-// renders onto an affiliate network host listed in code.
-function validLink({
-  linkMethod,
-  paramName,
-  linkTemplate,
-}: Pick<Program, "linkMethod" | "paramName" | "linkTemplate">) {
-  if (linkMethod === "param") return validParamName(paramName);
+// A row's method must be complete: a parameter name (and, once enabled, a tag
+// outside Humble's feed links), or a template that renders onto an affiliate
+// network host listed in code.
+function validLink(row: Pick<Program, LinkFields>) {
+  const { storeKey, enabled, affiliateTag, linkMethod, paramName, linkTemplate } = row;
+  if (linkMethod === "param")
+    return (
+      validParamName(paramName) &&
+      (!enabled || storeKey === HUMBLE_STORE_KEY || validAffiliateTag(affiliateTag))
+    );
   if (linkMethod === "network_template")
     return !!linkTemplate && !!networkLink(linkTemplate, "https://store.example/p/game", "two");
   return linkMethod === "none";
@@ -72,7 +81,8 @@ function parsePatch(input: unknown): Patch | null {
       patch.paramName = value;
     else if (
       key === "link_template" &&
-      (value === null || (typeof value === "string" && value.length <= 1024))
+      (value === null ||
+        (typeof value === "string" && value.length <= 1024 && !value.includes("\0")))
     )
       patch.linkTemplate = value;
     else if (key === "product_hosts" && validHosts(value)) patch.productHosts = value;
@@ -94,21 +104,35 @@ function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
     await boundModeratorWrite(tx);
     let [before] = await tx.select().from(stores).where(eq(stores.storeKey, store)).for("update");
     // A PATCH with a name adds a missing store, then applies the rest.
-    const created = !before && !!patch.name;
-    if (!before && !created) return null;
-    // Names are create-only; the runtime role cannot update them.
-    if (before && patch.name !== undefined && patch.name !== before.name) return "invalid";
-    const { name: _name, ...fields } = patch;
-    const blank = { linkMethod: "none", paramName: null, linkTemplate: null } as const;
-    if (!validLink({ ...blank, ...before, ...patch })) return "invalid";
+    let created = false;
     if (!before) {
+      // A PATCH with a name adds a missing store, disabled until a later PATCH.
+      if (!patch.name) return null;
+      const blank = {
+        storeKey: store,
+        enabled: false,
+        affiliateTag: null,
+        linkMethod: "none",
+        paramName: null,
+        linkTemplate: null,
+      } as const;
+      if (patch.enabled || !validLink({ ...blank, ...patch })) return "invalid";
       [before] = await tx
         .insert(stores)
-        .values({ storeKey: store, name: patch.name!, network: "direct" })
+        .values({ storeKey: store, name: patch.name, network: "direct" })
         .onConflictDoNothing()
         .returning();
-      if (!before) throw new Error("Affiliate program insert lost a concurrent race");
+      created = !!before;
+      // A concurrent create won: apply this PATCH to its row instead.
+      before ??= (
+        await tx.select().from(stores).where(eq(stores.storeKey, store)).for("update")
+      )[0];
+      if (!before) throw new Error("Affiliate program create lost its row");
     }
+    // Names are create-only; the runtime role cannot update them.
+    if (patch.name !== undefined && patch.name !== before.name) return "invalid";
+    if (!validLink({ ...before, ...patch })) return "invalid";
+    const { name: _name, ...fields } = patch;
     const changes = dirty(before, patch);
     if (created) changes.storeKey = { before: null, after: store };
     if (

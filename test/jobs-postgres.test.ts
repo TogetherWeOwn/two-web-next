@@ -522,7 +522,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     };
     expect((await update(patch, { cookie: member })).status).toBe(403);
     expect((await update(patch, { origin: "https://other.example.test" })).status).toBe(403);
-    expect((await update(patch, { store: "unknown" })).status).toBe(404);
+    expect((await update(patch, { store: "Unknown_Store" })).status).toBe(404);
     expect((await update(patch, { contentType: "text/plain" })).status).toBe(415);
     expect((await update({ utm_template: { redirect: "elsewhere" } })).status).toBe(400);
     expect(throttleStore).not.toHaveBeenCalled();
@@ -566,11 +566,15 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       [{ name: "New Store", link_method: "param" }, "new-store"],
       [{ name: "Bad key" }, "Bad_Key"],
       [{ name: "Renamed" }, "gog"],
+      [{ enabled: true, link_method: "param", param_name: "ref" }, "gog"],
+      [{ name: "Live Store", enabled: true }, "live-store"],
+      [{ link_template: "https://two.sjv.io/c/1?u={url_encoded}&x=\u0000" }, "gog"],
+      [{ enabled: true }, "missing-store"],
     ] as const)
       expect((await update(body, { store })).status).toBeGreaterThanOrEqual(400);
-    expect(await sql`select 1 from store_affiliate_configs where store_key = 'new-store'`).toEqual(
-      [],
-    );
+    expect(
+      await sql`select 1 from store_affiliate_configs where store_key in ('new-store', 'live-store')`,
+    ).toEqual([]);
     const created = await update(
       { name: "New Store", product_hosts: ["shop.new-store.com"], affiliate_tag: "two" },
       { store: "new-store" },

@@ -87,7 +87,7 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
   const workers = [kit, fallback, hono];
   const addresses = ["198.51.100.91", "198.51.100.92", "198.51.100.93"];
   const buckets = addresses.map((ip) => `admin-write:${ip}`);
-  const extraStores = Array.from({ length: 20 }, (_, i) => `zz-affiliate-fixture-${actor}-${i}`);
+  const extraStores = Array.from({ length: 100 }, (_, i) => `zz-affiliate-fixture-${actor}-${i}`);
   let original;
 
   async function session(id, isModerator, expired = false) {
@@ -263,7 +263,7 @@ export async function assertKitAdminAffiliatePrograms({ kit, fallback, hono, dat
 
       const read = await send(`${index}?sort=ignored`, 200, { headers: { accept: "text/html" } });
       assert.match(read.headers.get("content-type") ?? "", /^application\/json\b/);
-      assert.equal(before.length, 20, "the fixture has enough stores to exercise the list cap");
+      assert.equal(before.length, 100, "the fixture has enough stores to exercise the list cap");
       assert.ok(
         read.headers.getSetCookie().some((cookie) => cookie.startsWith(`${SESSION_COOKIE}=`)),
       );
