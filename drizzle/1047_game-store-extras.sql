@@ -20,10 +20,20 @@ GRANT SELECT ON TABLE "public"."game_steam_store_details" TO "two_web_app";
 --> statement-breakpoint
 GRANT INSERT ON TABLE "public"."game_steam_store_details" TO "two_web_app";
 --> statement-breakpoint
-GRANT UPDATE ON TABLE "public"."game_steam_store_details" TO "two_web_app";
+GRANT UPDATE (details) ON TABLE "public"."game_steam_store_details" TO "two_web_app";
+--> statement-breakpoint
+GRANT UPDATE (fetched_at) ON TABLE "public"."game_steam_store_details" TO "two_web_app";
+--> statement-breakpoint
+GRANT UPDATE (refresh_after) ON TABLE "public"."game_steam_store_details" TO "two_web_app";
 --> statement-breakpoint
 GRANT SELECT ON TABLE "public"."game_twitch_streams" TO "two_web_app";
 --> statement-breakpoint
 GRANT INSERT ON TABLE "public"."game_twitch_streams" TO "two_web_app";
 --> statement-breakpoint
-GRANT UPDATE ON TABLE "public"."game_twitch_streams" TO "two_web_app";
+GRANT UPDATE (twitch_game_id) ON TABLE "public"."game_twitch_streams" TO "two_web_app";
+--> statement-breakpoint
+GRANT UPDATE (streams) ON TABLE "public"."game_twitch_streams" TO "two_web_app";
+--> statement-breakpoint
+GRANT UPDATE (fetched_at) ON TABLE "public"."game_twitch_streams" TO "two_web_app";
+--> statement-breakpoint
+GRANT UPDATE (refresh_after) ON TABLE "public"."game_twitch_streams" TO "two_web_app";
