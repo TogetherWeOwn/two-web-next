@@ -79,6 +79,22 @@ describe("issueLoginSession", () => {
     expect(await store.get(await hashToken(next.token))).toMatchObject({ userId: "3002" });
   });
 
+  it("honours a quoted first pair, as Hono does", async () => {
+    const store = createMemorySessionStore();
+    const prior = await issue(store, rowFor("3101"));
+    const [name, value] = prior.pair.split("=");
+    await issue(store, rowFor("3102"), `${name}="${value}"`);
+    expect(await store.get(await hashToken(prior.token))).toBeNull();
+  });
+
+  it("uses only the first wire-valid pair, so a forged first pair shields a later valid one", async () => {
+    const store = createMemorySessionStore();
+    const prior = await issue(store, rowFor("3201"));
+    const forged = `${SESSION_COOKIE}=${encodeURIComponent(`${prior.token}.${"A".repeat(43)}=`)}`;
+    await issue(store, rowFor("3202"), `${forged}; ${prior.pair}`);
+    expect(await store.get(await hashToken(prior.token))).toMatchObject({ userId: "3201" });
+  });
+
   it("rotates the same user's older sessions", async () => {
     const store = createMemorySessionStore();
     const first = await issue(store, rowFor("4001"));
@@ -113,5 +129,29 @@ describe("issueSession Hono adapter", () => {
     expect(cookies.map((line) => line.split("=")[0])).toEqual([SESSION_COOKIE, AUTH_STATUS_COOKIE]);
     const token = await readSignedSessionToken(requestWith(cookies[0]?.split(";")[0]), SECRET);
     expect(await store.get(await hashToken(token as string))).toMatchObject({ userId: "6001" });
+  });
+
+  it("keeps the session cookie on the error response when the status lookup throws", async () => {
+    const store: SessionStore = {
+      ...createMemorySessionStore(),
+      statusHash: async () => {
+        throw new Error("status lookup failed");
+      },
+    };
+    const app = new Hono<{ Bindings: Env }>();
+    let enabled: unknown = "unset";
+    app.get("/", async (c) => {
+      try {
+        await issueSession(c, store, rowFor("6101"));
+      } finally {
+        enabled = (c as unknown as { get(key: string): unknown }).get("authStatusEnabled");
+      }
+      return c.body(null, 204);
+    });
+    app.onError((_err, c) => c.body(null, 500));
+    const res = await app.request("/", {}, env);
+    expect(res.status).toBe(500);
+    expect(enabled).toBeUndefined();
+    expect(res.headers.getSetCookie().map((line) => line.split("=")[0])).toEqual([SESSION_COOKIE]);
   });
 });
