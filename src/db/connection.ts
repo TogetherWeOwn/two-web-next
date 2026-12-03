@@ -88,7 +88,6 @@ async function runReservedStatement<T>(
   connection: BoundConnection,
   text: string,
   statement: (connection: BoundConnection) => PromiseLike<T>,
-  release = true,
 ): Promise<T> {
   const pipelined = pipelinableRead(text);
   let open = false;
@@ -118,7 +117,7 @@ async function runReservedStatement<T>(
     }
     throw error;
   } finally {
-    if (release) connection.release();
+    connection.release();
   }
 }
 
@@ -129,16 +128,18 @@ type QueuedRead = {
   reject: (error: unknown) => void;
   fence: number;
   served: boolean;
+  /** Set once this read's own lease request was refused. */
+  refused?: { error: unknown };
 };
 
 // A SELECT can still change its transaction or the database: set_config,
-// locks, sequences, notifications, large objects, dblink. Such a statement
-// never shares a transaction with other reads.
+// locks, sequences, notifications, large objects, dblink. Quotes are dropped
+// before matching, so `pg_catalog."set_config"(...)` is caught too. Such a
+// statement never shares a transaction with other reads.
 const groupableRead = (text: string) =>
   pipelinableRead(text) &&
-  !text.includes(";") &&
-  !/\b(?:set_config|pg_advisory\w*|pg_try_advisory\w*|nextval|setval|pg_notify|lo_\w+|dblink\w*)\s*\(|\bfor\s+(?:update|share|no\s+key\s+update|key\s+share)\b/i.test(
-    text,
+  !/;|u&"|set_config|advisory|nextval|setval|notify|lo_|dblink|\bfor\s+(?:update|share|no\s+key|key\s+share)\b/i.test(
+    text.replaceAll('"', ""),
   );
 
 /**
@@ -150,55 +151,44 @@ const groupableRead = (text: string) =>
  * reads hand theirs straight back, so lease order is unchanged; a read joins
  * only if no write or `begin` was issued between the two (the fence). Each
  * statement keeps its own READ COMMITTED snapshot and timeout bound; grouped
- * reads share now(). If one read fails, it rejects and the others re-run on
- * the same lease. A failure naming no read rejects the whole group.
+ * reads share now(). If the group fails, the read it names (else the first)
+ * rejects, and the others go back to waiting on their own lease requests,
+ * which are still queued behind this lease: they run where they would have
+ * run alone, on whatever connection the pool then grants.
  */
 function boundReadGroups(reserve: () => Promise<BoundConnection>) {
   let waiting: QueuedRead[] = [];
   let fence = 0;
   const runGroup = async (connection: BoundConnection, group: QueuedRead[]) => {
-    let results: unknown[] | undefined;
-    let failure: { error: unknown; index?: number } | undefined;
     let open = false;
     try {
       await connection.unsafe("begin");
       open = true;
-      results = await connection.batch([
+      const results = await connection.batch([
         connection.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL),
         ...group.map(
           (read) => read.statement(connection) as unknown as postgres.PendingQuery<postgres.Row[]>,
         ),
         connection.unsafe("commit"),
       ]);
+      group.forEach((read, i) => read.resolve(results[i + 1]));
     } catch (error) {
-      failure = { error, index: (error as { index?: number }).index };
-      if (open && failure.index !== group.length + 1) {
+      const at = (error as { index?: number }).index;
+      if (open && at !== group.length + 1) {
         try {
           await connection.unsafe("rollback");
         } catch {
           // As in runReservedStatement: the original error is the outcome.
         }
       }
-    }
-    try {
-      if (results) {
-        group.forEach((read, i) => read.resolve(results[i + 1]));
-        return;
+      const culprit = (at !== undefined && group[at - 1]) || group[0];
+      culprit?.reject(error);
+      const rest = group.filter((read) => read !== culprit);
+      for (const read of rest) {
+        if (read.refused) read.reject(read.refused.error);
+        else read.served = false;
       }
-      const at = failure?.index;
-      const culprit = at !== undefined && at >= 1 && at <= group.length ? group[at - 1] : undefined;
-      if (!culprit) {
-        for (const read of group) read.reject(failure?.error);
-        return;
-      }
-      culprit.reject(failure?.error);
-      for (const read of group) {
-        if (read === culprit) continue;
-        await runReservedStatement(connection, read.text, read.statement, false).then(
-          read.resolve,
-          read.reject,
-        );
-      }
+      waiting = [...rest.filter((read) => !read.served), ...waiting];
     } finally {
       connection.release();
     }
@@ -235,6 +225,7 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
             }
           },
           (error: unknown) => {
+            self.refused = { error };
             if (self.served) return;
             self.served = true;
             waiting = waiting.filter((read) => read !== self);

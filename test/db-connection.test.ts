@@ -397,19 +397,19 @@ describe("per-request statement bound adapters (offline)", () => {
       unsafe("SELECT 1").values(),
       unsafe("select set_config('statement_timeout', '0', true)").values(),
       unsafe("SELECT * FROM t FOR UPDATE").values(),
-      unsafe("select nextval ('s')").values(),
+      unsafe(`select pg_catalog."set_config"('statement_timeout', '30s', true)`).values(),
       unsafe("SELECT 2").values(),
     ]);
     expect(batches()).toEqual([
       one("SELECT 1"),
       one("select set_config('statement_timeout', '0', true)"),
       one("SELECT * FROM t FOR UPDATE"),
-      one("select nextval ('s')"),
+      one(`select pg_catalog."set_config"('statement_timeout', '30s', true)`),
       one("SELECT 2"),
     ]);
   });
 
-  it("rejects only the failing read and re-runs the others on the same lease", async () => {
+  it("rejects only the failing read; the others run again on their own leases, in order", async () => {
     const error = new Error("canceling statement due to statement timeout");
     const { unsafe, calls, batches } = leaseDouble({ index: 2, error });
     const settled = await Promise.allSettled([
@@ -428,13 +428,12 @@ describe("per-request statement bound adapters (offline)", () => {
     expect(calls).toContain("unsafe:rollback");
     expect(batches()).toEqual([
       group("SELECT 1", "SELECT 2", "SELECT 3"),
-      one("SELECT 1"),
-      one("SELECT 3"),
+      group("SELECT 1", "SELECT 3"),
       `batch:unsafe:${PER_REQUEST_STATEMENT_TIMEOUT_LOCAL} | unsafe:UPDATE t SET a = 1`,
     ]);
   });
 
-  it("rejects the whole group when its COMMIT fails, without a rollback", async () => {
+  it("charges a failed group COMMIT to the first read, without a rollback", async () => {
     const error = new Error("commit lost");
     const { unsafe, calls, batches } = leaseDouble({ index: 3, error });
     const settled = await Promise.allSettled([
@@ -443,10 +442,10 @@ describe("per-request statement bound adapters (offline)", () => {
     ]);
     expect(settled).toEqual([
       { status: "rejected", reason: error },
-      { status: "rejected", reason: error },
+      { status: "fulfilled", value: [["SELECT 2"]] },
     ]);
     expect(calls).not.toContain("unsafe:rollback");
-    expect(batches()).toEqual([group("SELECT 1", "SELECT 2")]);
+    expect(batches()).toEqual([group("SELECT 1", "SELECT 2"), one("SELECT 2")]);
   });
 
   it("passes .execute() through for postgres.js begin internals", async () => {
