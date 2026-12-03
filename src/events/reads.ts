@@ -213,12 +213,14 @@ export async function listUpcoming(
       .orderBy(asc(events.startsAt), asc(events.id))
       .limit(EVENTS_UPCOMING_PAGE_SIZE + 1)
       .offset((page - 1) * EVENTS_UPCOMING_PAGE_SIZE);
-  // Page one skips nothing, so its rows start beside the count and share its
-  // read group: one fewer sequential round trip on the plain `/events` render.
-  // Observed here so a failed count cannot leave it unhandled.
+  const totalRead = (async () => await db.select({ n: count() }).from(events).where(visible))();
+  // Page one skips nothing, so its rows are issued right behind the count and
+  // share its read group: one fewer sequential round trip on the plain
+  // `/events` render. Issuing the count first keeps the rows' snapshot no
+  // older than the count's. Observed so a failed count leaves nothing unhandled.
   const firstPage = page === 1 ? pageRows() : null;
   firstPage?.catch(() => undefined);
-  const [total] = await db.select({ n: count() }).from(events).where(visible);
+  const [total] = await totalRead;
   const n = Number(total?.n ?? 0);
   const totalPages = Math.ceil(n / EVENTS_UPCOMING_PAGE_SIZE);
   // Like `listPast`: a later page past the end costs only the count, never a skipped scan.

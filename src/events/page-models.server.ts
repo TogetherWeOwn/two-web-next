@@ -124,7 +124,23 @@ export async function loadCalendarPageModel(args: {
 
   // Only the web DB reads depend on the game list. Keep their whole pipeline
   // parallel with Discord, so a pending snapshot never delays the list reads.
+  // The Discord dedupe must not read an older snapshot than the upcoming page
+  // rows: an id persisted between the two reads would render twice. Page one
+  // issues its rows synchronously inside `listUpcoming`, so the lookup may queue
+  // right behind them in the same read group; every other path releases it
+  // only after the canonical reads settle.
+  let releaseDedupe!: () => void;
+  const dedupeReleased = new Promise<void>((resolve) => {
+    releaseDedupe = resolve;
+  });
   const canonicalRead = async () => {
+    try {
+      return await canonicalReads();
+    } finally {
+      releaseDedupe();
+    }
+  };
+  const canonicalReads = async () => {
     // A blank game input resolves to no filter whatever the list holds, so the
     // facet read runs beside the page reads instead of ahead of them: one
     // fewer sequential database round trip on the plain `/events` render.
@@ -144,9 +160,11 @@ export async function loadCalendarPageModel(args: {
     }
 
     // Independent reads start together like the homepage (perf(home) #856).
+    const upcomingRead = listUpcoming(db, now, opts, listPage);
+    if (listPage === 1) releaseDedupe();
     const [games, upcomingPage, localPast] = await Promise.all([
       gamesRead,
-      listUpcoming(db, now, opts, listPage),
+      upcomingRead,
       listCalendarPast(db, now, opts),
     ]);
     return { games, gameFilter, opts, listPage, upcomingPage, localPast };
@@ -155,9 +173,9 @@ export async function loadCalendarPageModel(args: {
     const rows = await (phases
       ? phases.measure("discord_snapshot", () => discord.upcoming(now))
       : discord.upcoming(now));
-    // The persisted-id lookup needs only the snapshot, so it starts here and
-    // joins whichever read group the page reads are still queued for, instead
-    // of opening its own round trip after them.
+    // On page one the lookup joins the read group the page reads are still
+    // queued for, instead of opening its own round trip after them.
+    await dedupeReleased;
     const persisted = async () =>
       persistedDiscordIds(
         db,
