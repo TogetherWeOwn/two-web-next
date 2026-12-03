@@ -234,7 +234,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       // so dropping any filter publishes it. Hidden games never rank.
       await client`insert into member_steam_games (member_id, app_id, playtime_minutes, last_played_at)
         select ${member} || n, app, 60, case
-          when app = 9200001 and n <= 12 then now() - interval '1 day'
+          when app = 9200001 and n between 2 and 13 then now() - interval '1 day'
           when app = 9200002 then now() - interval '2 days'
           when app = 9200001 then now() - interval '20 days' end
         from generate_series(1, 30) as n, (values (9200001), (9200002), (9200004)) apps(app)
@@ -266,12 +266,18 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank_community_trending", 1],
       ]);
       expect(await ranks(9200004)).toEqual([]);
-      // A Steam rank expires with its oldest counted library sync, 1 hour from now here.
-      const [steamRank] = await client`select valid_until < now() + interval '90 minutes' as early
-        from game_member_stats where igdb_id = 9200001 and metric = 'rank_community_owned'`;
-      expect(steamRank).toEqual({ early: true });
+      // A Steam rank expires with the oldest sync it counts. Member 1 (synced 47 hours
+      // ago) owns A but did not play it this week, so only Owned expires early.
+      expect(
+        await client`select metric, valid_until < now() + interval '90 minutes' as early
+          from game_member_stats where igdb_id = 9200001 and value is not null order by metric`,
+      ).toEqual([
+        { metric: "rank_community_owned", early: true },
+        { metric: "rank_community_played_week", early: false },
+      ]);
       // Saving a game to the same list again keeps its date, so it never trends again.
-      await client`update games set fetched_at = now() where igdb_id = 9200003`;
+      await client`update games set name = 'Rank C', fetched_at = now(),
+        stale_at = now() + interval '24 hours' where igdb_id = 9200003`;
       const dated = () => client`select added_at from member_game_lists
         where member_id = ${`${member}15`} and igdb_id = 9200003`;
       const [saved] = await dated();
