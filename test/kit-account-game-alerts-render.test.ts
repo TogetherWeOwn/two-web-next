@@ -28,7 +28,9 @@ function lists(wishlist: string[], alerts: Record<string, Alert> = {}, unpriced:
   };
 }
 const render = (alertsEnabled: boolean, ...args: Parameters<typeof lists>) =>
-  renderer.renderPage({}, { lists: lists(...args), notSaved: false, alertsEnabled });
+  renderer
+    .renderPage({}, { lists: lists(...args), notSaved: false, alertsEnabled })
+    .replace(/\s+/g, " "); // copy wraps across source lines
 const forms = (html: string) => html.match(/<form[\s\S]*?<\/form>/g) ?? [];
 const gameOf = (form: string) => /name="game" value="([^"]*)"/.exec(form)?.[1];
 const posts = (form: string) =>
