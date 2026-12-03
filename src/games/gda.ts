@@ -4,6 +4,8 @@ import type { Env } from "../env";
 // is an ordinary keyed customer: no code imports and no shared database. Types
 // are hand-written from the fields TWO web reads in GDA's published OpenAPI 3.1
 // contract (`GET /v1/openapi.json`); re-check them when its `info.version` moves.
+// No edge cache: GDA marks every response `no-store`, and a cached hit would
+// skip its per-request key revocation check.
 export const GDA_CONTRACT_VERSION = "0.1.0";
 export const GDA_TIMEOUT_MS = 1_500;
 const MAX_BODY_BYTES = 256 * 1024;
@@ -11,6 +13,7 @@ const STEAM_APP_ID = /^[1-9][0-9]{0,9}$/;
 
 export const GDA_REGIONS = ["us", "gb", "de", "jp", "br", "ca"] as const;
 export type GdaRegion = (typeof GDA_REGIONS)[number];
+const STATUSES = ["priced", "no_price", "unavailable", "stale"] as const;
 
 type GdaMetadata = { first_release_date?: number | null; genres?: string[]; platforms?: string[] };
 export type GdaGame = {
@@ -20,18 +23,16 @@ export type GdaGame = {
   display?: { name?: string; metadata?: GdaMetadata | null };
 };
 type GdaAmount = { currency: string; exponent: number; initialMinor: number; finalMinor: number };
-export type GdaPrice = {
-  region: string;
-  status: "priced" | "no_price" | "unavailable" | "stale";
-  price: GdaAmount | null;
-};
-export type GdaSteamPrices = { store: string; productId: string; prices: GdaPrice[] };
+export type GdaPrice =
+  | { region: GdaRegion; status: "priced"; price: GdaAmount }
+  | { region: GdaRegion; status: Exclude<(typeof STATUSES)[number], "priced">; price: null };
+export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPrice[] };
 
 type Transport = "timeout" | "network" | "invalid";
 type Http = "moved" | "not_found" | "unauthorized" | "limited" | "upstream";
 export type GdaFailure = Transport | Http;
 export type GdaResult<T> =
-  | { ok: true; data: T; cached: boolean }
+  | { ok: true; data: T }
   | { ok: false; reason: GdaFailure; status?: number };
 
 export type GdaClient = {
@@ -40,39 +41,63 @@ export type GdaClient = {
 };
 
 type GdaEnv = Pick<Env, "GDA_ENABLED" | "GDA_API_URL" | "GDA_API_KEY">;
-type GdaCache = Pick<Cache, "match" | "put">;
-type Options = { fetcher?: typeof fetch; cache?: GdaCache | null; timeoutMs?: number };
+type Options = { fetcher?: typeof fetch; timeoutMs?: number };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const strings = (value: unknown) =>
-  value === undefined || (Array.isArray(value) && value.every((v) => typeof v === "string"));
+const isStrings = (value: unknown) =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+const optional = (value: unknown, check: (value: unknown) => boolean) =>
+  value === undefined || check(value);
+const isMinor = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
 
-// Checks every field callers read, so a malformed 200 is `invalid`, not a throw.
+// Checks every field the return type promises, so a malformed 200 is `invalid`.
 const isGame = (value: unknown): value is GdaGame => {
-  if (!isObject(value) || typeof value.id !== "string" || !isObject(value.external_ids))
+  if (!isObject(value) || typeof value.id !== "string" || typeof value.slug !== "string") {
     return false;
-  const display = value.display === undefined ? {} : value.display;
-  if (!isObject(display) || !["string", "undefined"].includes(typeof display.name)) return false;
+  }
+  if (!isObject(value.external_ids) || !Object.values(value.external_ids).every(isStrings)) {
+    return false;
+  }
+  const display = value.display ?? {};
+  if (!isObject(display) || !optional(display.name, (name) => typeof name === "string")) {
+    return false;
+  }
   const meta = display.metadata ?? {};
-  if (!isObject(meta) || !strings(meta.genres) || !strings(meta.platforms)) return false;
+  if (
+    !isObject(meta) ||
+    !optional(meta.genres, isStrings) ||
+    !optional(meta.platforms, isStrings)
+  ) {
+    return false;
+  }
   return meta.first_release_date == null || Number.isFinite(meta.first_release_date);
 };
 
-const isSteamPrices = (value: unknown): value is GdaSteamPrices =>
+const isAmount = (value: unknown) =>
   isObject(value) &&
-  Array.isArray(value.prices) &&
-  value.prices.every(
-    (entry) =>
-      isObject(entry) &&
-      typeof entry.region === "string" &&
-      typeof entry.status === "string" &&
-      (entry.price === null ||
-        (isObject(entry.price) &&
-          typeof entry.price.currency === "string" &&
-          Number.isInteger(entry.price.exponent) &&
-          Number.isInteger(entry.price.finalMinor))),
-  );
+  typeof value.currency === "string" &&
+  /^[A-Z]{3}$/.test(value.currency) &&
+  Number.isInteger(value.exponent) &&
+  (value.exponent as number) >= 0 &&
+  (value.exponent as number) <= 4 &&
+  isMinor(value.initialMinor) &&
+  isMinor(value.finalMinor);
+
+const isPriceFor = (region: GdaRegion) => (value: unknown) =>
+  isObject(value) &&
+  value.region === region &&
+  STATUSES.includes(value.status as GdaPrice["status"]) &&
+  (value.status === "priced" ? isAmount(value.price) : value.price === null);
+
+const isSteamPricesFor =
+  (appId: string, region: GdaRegion) =>
+  (value: unknown): value is GdaSteamPrices =>
+    isObject(value) &&
+    value.store === "steam" &&
+    value.productId === appId &&
+    Array.isArray(value.prices) &&
+    value.prices.every(isPriceFor(region));
 
 const FAILURES: Record<number, GdaFailure> = {
   401: "unauthorized",
@@ -83,6 +108,7 @@ const FAILURES: Record<number, GdaFailure> = {
 const failure = (status: number): GdaFailure =>
   status >= 300 && status < 400 ? "moved" : (FAILURES[status] ?? "upstream");
 
+// Counts bytes as they arrive; cancellation is started, never awaited.
 async function readCapped(response: Response): Promise<string | null> {
   const reader = response.body?.getReader();
   if (!reader) return null;
@@ -91,7 +117,7 @@ async function readCapped(response: Response): Promise<string | null> {
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
     size += chunk.value.byteLength;
     if (size > MAX_BODY_BYTES) {
-      await reader.cancel().catch(() => {});
+      reader.cancel().catch(() => {});
       return null;
     }
     chunks.push(chunk.value);
@@ -102,7 +128,7 @@ async function readCapped(response: Response): Promise<string | null> {
 /**
  * Returns null, and so makes no request, unless `GDA_ENABLED` is exactly `true`
  * and both `GDA_API_URL` (https) and the `GDA_API_KEY` secret are set. Results
- * never throw and never carry the key.
+ * never throw, never carry the key, and settle within the timeout.
  */
 export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null {
   if (env.GDA_ENABLED !== "true" || !env.GDA_API_KEY || !env.GDA_API_URL) return null;
@@ -112,62 +138,52 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
   const authorization = `Bearer ${env.GDA_API_KEY}`;
   const fetcher = options.fetcher ?? fetch;
   const timeoutMs = options.timeoutMs ?? GDA_TIMEOUT_MS;
-  // Edge entries live in a named cache per public key id, so a rotated or revoked
-  // key never reads another key's entries, and they never answer zone visitors.
-  const keyId = /^gda_(?:test|live)_([a-z2-7]{16})/.exec(env.GDA_API_KEY)?.[1];
-  const cache =
-    options.cache !== undefined
-      ? Promise.resolve(options.cache)
-      : keyId && typeof caches !== "undefined"
-        ? caches.open(`gda:${keyId}`).catch(() => null)
-        : Promise.resolve(null);
 
-  const parse = (text: string | null, field?: string): unknown => {
-    try {
-      const body: unknown = JSON.parse(text ?? "");
-      return field ? (isObject(body) ? body[field] : null) : body;
-    } catch {
-      return null;
-    }
-  };
-
-  async function get<T>(
-    path: string,
+  async function request<T>(
+    url: string,
+    signal: AbortSignal,
     valid: (value: unknown) => value is T,
     field?: string,
   ): Promise<GdaResult<T>> {
-    const url = new URL(path, origin).toString();
-    const store = await cache;
-    const hit = await store?.match(url).catch(() => undefined);
-    const cached = hit && parse(await hit.text().catch(() => null), field);
-    if (valid(cached)) return { ok: true, data: cached, cached: true };
     let text: string | null;
-    let cacheControl: string;
     try {
       const response = await fetcher(url, {
         headers: { authorization, accept: "application/json" },
         redirect: "manual",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       });
       if (response.status !== 200) {
-        await response.body?.cancel().catch(() => {});
+        response.body?.cancel().catch(() => {});
         return { ok: false, reason: failure(response.status), status: response.status };
       }
-      cacheControl = response.headers.get("cache-control") ?? "";
       text = await readCapped(response);
-    } catch (error) {
+    } catch {
       // Runtime errors can carry request details. Surface only a fixed label.
-      const timedOut = error instanceof Error && error.name === "TimeoutError";
-      return { ok: false, reason: timedOut ? "timeout" : "network" };
+      return { ok: false, reason: "network" };
     }
-    const data = parse(text, field);
-    if (!valid(data)) return { ok: false, reason: "invalid" };
-    // GDA marks responses `no-store` today; cache only what it explicitly allows.
-    if (/max-age=[1-9]/.test(cacheControl) && !/no-store|private/.test(cacheControl)) {
-      const headers = { "content-type": "application/json", "cache-control": cacheControl };
-      await store?.put(url, new Response(text, { headers })).catch(() => {});
+    try {
+      const body: unknown = JSON.parse(text ?? "");
+      const data = field ? (isObject(body) ? body[field] : null) : body;
+      return valid(data) ? { ok: true, data } : { ok: false, reason: "invalid" };
+    } catch {
+      return { ok: false, reason: "invalid" };
     }
-    return { ok: true, data, cached: false };
+  }
+
+  // One deadline bounds the caller's whole wait, even if the transport ignores the signal.
+  function get<T>(path: string, valid: (value: unknown) => value is T, field?: string) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<GdaResult<T>>((resolve) => {
+      timer = setTimeout(() => {
+        resolve({ ok: false, reason: "timeout" });
+        controller.abort();
+      }, timeoutMs);
+    });
+    const url = new URL(path, origin).toString();
+    return Promise.race([request(url, controller.signal, valid, field), deadline]).finally(() =>
+      clearTimeout(timer),
+    );
   }
 
   return {
@@ -177,7 +193,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
         : { ok: false, reason: "invalid" },
     steamPrices: async (appId, region) =>
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
-        ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPrices)
+        ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPricesFor(appId, region))
         : { ok: false, reason: "invalid" },
   };
 }
