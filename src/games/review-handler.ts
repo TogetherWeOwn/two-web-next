@@ -8,7 +8,7 @@ import {
 } from "./reviews";
 import { dealsHubLinked } from "./routes";
 
-/** Exact `true` for both flags; the 1033 compat packet (maybe without migration 1047) stays off. */
+/** Exact `true` for both flags; the 1033 compat packet (maybe without migration 1048) stays off. */
 export const gameReviewsEnabled = (env: Pick<Env, "GAME_REVIEWS_ENABLED" | "IGDB_GAMES_ENABLED">) =>
   dealsHubLinked(env.GAME_REVIEWS_ENABLED) && env.IGDB_GAMES_ENABLED === "true";
 
