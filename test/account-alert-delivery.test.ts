@@ -1,17 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  ALERT_GAMES_PER_RUN,
-  alertDeliveryDue,
-  alertMessage,
-  type Claimed,
-  deliverPriceAlerts,
-  discordDm,
-  type DueGame,
-  type Fired,
-  usSteamCents,
-} from "../src/games/alert-delivery";
+import * as delivery from "../src/games/alert-delivery";
 import type { GdaClient, GdaPrice } from "../src/games/gda";
 
+const { alertDeliveryDue, alertMessage, deliverPriceAlerts, discordDm, usSteamCents } = delivery;
 const NOW = Date.parse("2026-12-03T12:00:00Z");
 const APP = "https://togetherweown.com";
 const env = {
@@ -20,171 +11,132 @@ const env = {
   IGDB_GAMES_ENABLED: "true",
   STEAM_LINKING_ENABLED: "true",
   DISCORD_BOT_TOKEN: "bot",
-  APP_URL: APP,
 };
-const priced = (finalMinor: number, extra: Partial<{ currency: string; checkedAt: string }> = {}) =>
+const priced = (finalMinor: number, currency = "USD", checkedAt = "2026-12-03T11:00:00Z") =>
   ({
     region: "us",
     status: "priced",
-    checkedAt: extra.checkedAt ?? "2026-12-03T11:00:00Z",
-    price: { currency: extra.currency ?? "USD", exponent: 2, initialMinor: 5999, finalMinor },
+    checkedAt,
+    price: { currency, exponent: 2, initialMinor: 5999, finalMinor },
   }) as GdaPrice;
-const gdaWith = (byApp: Record<string, GdaPrice | "fail">): GdaClient => ({
+const gdaWith = (byApp: Record<string, GdaPrice>): GdaClient => ({
   gameByIgdbId: vi.fn(),
   steamPrices: vi.fn(async (appId: string) => {
     const entry = byApp[appId];
-    if (!entry || entry === "fail") return { ok: false as const, reason: "upstream" as const };
+    if (!entry) return { ok: false as const, reason: "upstream" as const };
     return {
       ok: true as const,
       data: { store: "steam" as const, productId: appId, prices: [entry] },
     };
   }),
 });
-const game = (igdbId: number): DueGame => ({
-  igdbId,
-  slug: `game-${igdbId}`,
-  name: `Game ${igdbId}`,
-  steamAppId: String(igdbId * 10),
+const game = (id: number) => ({
+  igdbId: id,
+  slug: `g${id}`,
+  name: `Game ${id}`,
+  steamAppId: `${id}0`,
 });
-const claimed = (memberId: string, belowCents = 2000): Claimed => ({
-  memberId,
-  belowCents,
-  email: false,
-  setAt: "2026-12-01 10:00:00.123456+00",
+const alert = (memberId: string) => ({ memberId, belowCents: 2000, email: false, setAt: "t" });
+const storeWith = (claims: Record<number, delivery.Claimed[]>, due = [1, 2, 3, 4]) => ({
+  dueGames: vi.fn(async () => due.map(game)),
+  claim: vi.fn(async (igdbId: number) => claims[igdbId] ?? []),
+  restore: vi.fn(async (_igdbId: number, _alert: delivery.Claimed) => {}),
 });
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("price alert delivery", () => {
   it("runs only with the alert flag, a bot token and on the first cron of the hour", () => {
-    const at = (iso: string) => Date.parse(iso);
-    expect(alertDeliveryDue(env, at("2026-12-03T12:00:00Z"))).toBe(true);
-    expect(alertDeliveryDue(env, at("2026-12-03T12:10:00Z"))).toBe(false);
-    const off = { ...env, ACCOUNT_PRICE_ALERTS_ENABLED: undefined };
-    expect(alertDeliveryDue(off, at("2026-12-03T12:00:00Z"))).toBe(false);
+    expect(alertDeliveryDue(env, NOW)).toBe(true);
+    expect(alertDeliveryDue(env, NOW + 600_000)).toBe(false);
+    expect(alertDeliveryDue({ ...env, ACCOUNT_PRICE_ALERTS_ENABLED: undefined }, NOW)).toBe(false);
     expect(alertDeliveryDue({ ...env, ACCOUNT_GAME_LISTS_ENABLED: "1" }, NOW)).toBe(false);
     expect(alertDeliveryDue({ ...env, DISCORD_BOT_TOKEN: " " }, NOW)).toBe(false);
   });
 
-  it("uses only a fresh USD Steam quote", async () => {
+  it("uses only a fresh, priced USD Steam quote", async () => {
     const gda = gdaWith({
       "1": priced(1499),
-      "2": priced(1499, { currency: "CAD" }),
-      "3": priced(1499, { checkedAt: "2026-11-29T11:00:00Z" }),
-      "4": priced(1499, { checkedAt: "2026-12-03T13:00:00Z" }),
+      "2": priced(1499, "CAD"),
+      "3": priced(1499, "USD", "2026-11-29T11:00:00Z"),
+      "4": priced(1499, "USD", "2026-12-03T13:00:00Z"),
       "5": { region: "us", status: "no_price", price: null },
-      "6": "fail",
     });
     expect(await usSteamCents(gda, "1", NOW)).toBe(1499);
-    for (const app of ["2", "3", "4", "5", "6", "7"])
+    for (const app of ["2", "3", "4", "5", "6"])
       expect(await usSteamCents(gda, app, NOW)).toBeNull();
     expect(gda.steamPrices).toHaveBeenCalledWith("1", "us");
   });
 
-  it("writes a short DM that links the game and the profile and caps its length", () => {
-    const fired = (n: number): Fired => ({
+  it("writes a DM that links the game and the profile, under Discord's length limit", () => {
+    const fired = (n: number) => ({
       ...game(n),
-      ...claimed("m"),
+      ...alert("m"),
       name: "N".repeat(200),
-      slug: "s".repeat(55),
       priceCents: 1999,
     });
     const one = alertMessage([{ ...fired(1), name: "Hades II" }], APP);
-    expect(one).toContain("- Hades II is $19.99 on Steam (your alert: $20.00)");
-    expect(one).toContain(`${APP}/profile#account-games`);
-    expect(one).toContain("now off");
-    const many = alertMessage(
-      Array.from({ length: 12 }, (_, i) => fired(i)),
-      APP,
+    expect(one).toContain(`- Hades II is $19.99 on Steam (your alert: $20.00) ${APP}/games/g1`);
+    expect(one).toContain(
+      `now off. Set or manage alerts on your profile: ${APP}/profile#account-games`,
     );
+    const many = alertMessage([...Array(12).keys()].map(fired), APP);
     expect(many.length).toBeLessThanOrEqual(2000);
-    expect(many).toContain("and 4 more");
+    expect(many).toContain("- and 4 more");
   });
 
   it("opens a DM channel, sends without mentions and classifies failures", async () => {
-    const calls: [string, RequestInit | undefined][] = [];
-    const reply = (status: number, body: unknown = {}) =>
-      vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-        calls.push([String(url), init]);
-        const ok = String(url).endsWith("/users/@me/channels") ? 200 : status;
-        return new Response(JSON.stringify(ok === 200 ? { id: "123", ...(body as object) } : {}), {
-          status: ok,
-        });
+    const calls: [string, RequestInit][] = [];
+    const discord = (status: number) =>
+      (async (url: string, init: RequestInit) => {
+        calls.push([url, init]);
+        const channel = url.endsWith("/users/@me/channels");
+        return new Response(JSON.stringify({ id: "123" }), { status: channel ? 200 : status });
       }) as unknown as typeof fetch;
-    expect(await discordDm("tok", reply(200))("42", "hi")).toBe("sent");
-    expect(calls[0]?.[0]).toBe("https://discord.com/api/v10/users/@me/channels");
-    expect(JSON.parse(String(calls[0]?.[1]?.body))).toEqual({ recipient_id: "42" });
-    expect(new Headers(calls[0]?.[1]?.headers).get("authorization")).toBe("Bot tok");
-    expect(calls[1]?.[0]).toBe("https://discord.com/api/v10/channels/123/messages");
-    expect(JSON.parse(String(calls[1]?.[1]?.body))).toEqual({
-      content: "hi",
-      allowed_mentions: { parse: [] },
-    });
-    expect(await discordDm("tok", reply(403))("42", "hi")).toBe("refused");
-    expect(await discordDm("tok", reply(429))("42", "hi")).toBe("retry");
-    expect(await discordDm("tok", reply(502))("42", "hi")).toBe("retry");
-    const down = vi.fn(async () => {
-      throw new TypeError("network");
-    }) as unknown as typeof fetch;
+    expect(await discordDm("tok", discord(200))("42", "hi")).toBe("sent");
+    expect(calls.map(([url, init]) => [url, JSON.parse(String(init.body))])).toEqual([
+      ["https://discord.com/api/v10/users/@me/channels", { recipient_id: "42" }],
+      [
+        "https://discord.com/api/v10/channels/123/messages",
+        { content: "hi", allowed_mentions: { parse: [] } },
+      ],
+    ]);
+    expect(new Headers(calls[0]?.[1].headers).get("authorization")).toBe("Bot tok");
+    expect(await discordDm("tok", discord(403))("42", "hi")).toBe("refused");
+    expect(await discordDm("tok", discord(429))("42", "hi")).toBe("retry");
+    expect(await discordDm("tok", discord(502))("42", "hi")).toBe("retry");
+    const down = (async () => Promise.reject(new TypeError("network"))) as unknown as typeof fetch;
     expect(await discordDm("tok", down)("42", "hi")).toBe("retry");
   });
 
-  it("claims matched alerts, sends one DM per member and puts back alerts after a retry", async () => {
+  it("claims matched alerts, sends one DM per member, then puts back the rest after a retry", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
-    const claims: Record<number, Claimed[]> = {
-      1: [claimed("a"), claimed("b")],
-      2: [claimed("a")],
-      3: [claimed("c")],
-    };
-    const store = {
-      dueGames: vi.fn(async () => [game(1), game(2), game(3), game(4)]),
-      claim: vi.fn(async (igdbId: number) => claims[igdbId] ?? []),
-      restore: vi.fn(async () => {}),
-    };
-    const gda = gdaWith({ "10": priced(1500), "20": priced(900), "30": priced(100), "40": "fail" });
-    const outcomes: Record<string, "sent" | "refused" | "retry"> = {
-      a: "sent",
-      b: "refused",
-      c: "retry",
-    };
+    const store = storeWith(
+      { 1: [alert("a"), alert("b")], 2: [alert("a")], 3: [alert("c")], 5: [alert("d")] },
+      [1, 2, 3, 4, 5],
+    );
+    const gda = gdaWith({
+      "10": priced(1500),
+      "20": priced(900),
+      "30": priced(100),
+      "50": priced(100),
+    });
+    const outcomes: Record<string, delivery.DmOutcome> = { a: "sent", b: "refused", c: "retry" };
     const dm = vi.fn(async (member: string, _content: string) => outcomes[member] ?? "sent");
     const tally = await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW });
-    expect(store.dueGames).toHaveBeenCalledWith(ALERT_GAMES_PER_RUN);
-    expect(store.claim.mock.calls).toEqual([
-      [1, 1500],
-      [2, 900],
-      [3, 100],
-    ]);
+    expect(store.dueGames).toHaveBeenCalledWith(delivery.ALERT_GAMES_PER_RUN);
+    expect(store.claim.mock.calls.map(String)).toEqual(["1,1500", "2,900", "3,100", "5,100"]);
+    // a gets one DM for both games; d is never sent after c's retry.
     expect(dm.mock.calls.map(([member]) => member)).toEqual(["a", "b", "c"]);
-    expect(dm.mock.calls[0]?.[1]).toContain("Game 1");
-    expect(dm.mock.calls[0]?.[1]).toContain("Game 2");
-    expect(store.restore).toHaveBeenCalledWith(3, expect.objectContaining({ memberId: "c" }));
-    expect(tally).toEqual({
-      games: 4,
-      priced: 3,
-      fired: 4,
-      sent: 1,
-      refused: 1,
-      restored: 1,
-      failed: 0,
-    });
-    // Logs carry counts only: no member, game or price.
+    expect(dm.mock.calls[0]?.[1]).toMatch(/Game 1 .*\n- Game 2 /);
+    expect(store.restore.mock.calls.map(([id, a]) => `${id}:${a.memberId}`)).toEqual([
+      "3:c",
+      "5:d",
+    ]);
+    const counts = { games: 5, priced: 4, fired: 5, sent: 1, refused: 1, restored: 2, failed: 0 };
+    expect(tally).toEqual(counts);
     const logged = JSON.stringify(info.mock.calls);
-    for (const secret of ['"a"', "Game 1", "1500"]) expect(logged).not.toContain(secret);
-  });
-
-  it("stops sending after a retry and never throws", async () => {
-    vi.spyOn(console, "info").mockImplementation(() => {});
-    const store = {
-      dueGames: vi.fn(async () => [game(1)]),
-      claim: vi.fn(async () => [claimed("a"), claimed("b")]),
-      restore: vi.fn(async () => {}),
-    };
-    const dm = vi.fn(async () => "retry" as const);
-    const gda = gdaWith({ "10": priced(100) });
-    const tally = await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW });
-    expect(dm).toHaveBeenCalledTimes(1);
-    expect(tally.restored).toBe(2);
+    for (const secret of ['"a"', "Game", "1500"]) expect(logged).not.toContain(secret);
     store.dueGames.mockRejectedValueOnce(new Error("db down"));
     expect((await deliverPriceAlerts({ store, gda, dm, appUrl: APP, now: NOW })).failed).toBe(1);
   });

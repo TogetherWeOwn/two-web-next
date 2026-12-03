@@ -13,15 +13,12 @@ import type { GdaClient } from "./gda";
 // Email alerts stay stored and unsent until email delivery exists.
 
 export const ALERT_GAMES_PER_RUN = 40;
-const GDA_CONCURRENCY = 5;
 /** GDA serves a priced quote for up to 72 hours after its last check. */
 const QUOTE_TTL_MS = 72 * 3_600_000;
 const DISCORD_API = "https://discord.com/api/v10";
 
-type DeliveryEnv = Parameters<typeof accountPriceAlertsEnabled>[0] &
-  Pick<Env, "DISCORD_BOT_TOKEN" | "APP_URL">;
-
 /** Off unless the alert flag is on; runs on the first 10-minute cron of each UTC hour. */
+type DeliveryEnv = Parameters<typeof accountPriceAlertsEnabled>[0] & Pick<Env, "DISCORD_BOT_TOKEN">;
 export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
   accountPriceAlertsEnabled(env) &&
   (env.DISCORD_BOT_TOKEN ?? "").trim() !== "" &&
@@ -32,8 +29,8 @@ export type Claimed = { memberId: string; belowCents: number; email: boolean; se
 export type Fired = DueGame & Claimed & { priceCents: number };
 
 const lists = memberGameLists;
-// Active = a current member's Discord alert on a published wishlist entry,
-// set after the row's last list change (the stale-alert rule from #3255).
+// Active = a current member's Discord alert on a wishlist entry, set after the
+// row's last list change (the stale-alert rule from #3255).
 const activeDiscord = sql`l.list = 'wishlist' AND l.alert_discord
   AND l.alert_set_at > l.added_at
   AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
@@ -88,54 +85,43 @@ export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
 }
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
-// Keeps a DM under Discord's 2,000-character limit: 8 lines of at most ~210 characters.
-const DM_GAME_LINES = 8;
-const MAX_NAME = 80;
 
+/** At most 8 game lines of about 210 characters keep a DM under Discord's 2,000-character limit. */
 export function alertMessage(fired: Fired[], appUrl: string) {
   const link = (path: string) => new URL(path, appUrl).href;
-  const name = (n: string) => (n.length > MAX_NAME ? `${n.slice(0, MAX_NAME - 1)}…` : n);
-  const more = fired.length - DM_GAME_LINES;
-  return [
-    "Together We Own price alert:",
-    ...fired
-      .slice(0, DM_GAME_LINES)
-      .map(
-        (f) =>
-          `- ${name(f.name)} is ${usd(f.priceCents)} on Steam (your alert: ${usd(f.belowCents)}) ${link(`/games/${f.slug}`)}`,
-      ),
-    ...(more > 0 ? [`- and ${more} more of your wishlist games`] : []),
-    `These alerts are now off. Set new ones or manage alerts on your profile: ${link("/profile#account-games")}`,
-  ].join("\n");
+  const line = (f: Fired) =>
+    `- ${f.name.slice(0, 80)} is ${usd(f.priceCents)} on Steam (your alert: ${usd(f.belowCents)}) ${link(`/games/${f.slug}`)}`;
+  const more = fired.length > 8 ? [`- and ${fired.length - 8} more of your wishlist games`] : [];
+  const footer = `These alerts are now off. Set or manage alerts on your profile: ${link("/profile#account-games")}`;
+  return ["Together We Own price alert:", ...fired.slice(0, 8).map(line), ...more, footer].join(
+    "\n",
+  );
 }
 
-/** sent; refused (DMs closed or a permanent error: the alert stays used); retry (put it back). */
+/** refused: DMs closed or a permanent error, so the alert stays used; retry: put it back. */
 export type DmOutcome = "sent" | "refused" | "retry";
 
 export function discordDm(botToken: string, transport: typeof fetch = fetch) {
+  const headers = { authorization: `Bot ${botToken}`, "content-type": "application/json" };
   const post = (path: string, body: unknown) =>
     discordFetch(
       `${DISCORD_API}${path}`,
-      {
-        method: "POST",
-        headers: { authorization: `Bot ${botToken}`, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      },
+      { method: "POST", headers, body: JSON.stringify(body) },
       transport,
     );
-  const outcome = (status: number): DmOutcome =>
-    status === 429 || status >= 500 ? "retry" : "refused";
+  const failed = (res: Response): DmOutcome =>
+    res.status === 429 || res.status >= 500 ? "retry" : "refused";
   return async (memberId: string, content: string): Promise<DmOutcome> => {
     try {
       const channel = await post("/users/@me/channels", { recipient_id: memberId });
-      if (!channel.ok) return outcome(channel.status);
+      if (!channel.ok) return failed(channel);
       const { id } = (await channel.json()) as { id?: unknown };
       if (typeof id !== "string" || !/^[0-9]{1,20}$/.test(id)) return "retry";
       const sent = await post(`/channels/${id}/messages`, {
         content,
         allowed_mentions: { parse: [] },
       });
-      return sent.ok ? "sent" : outcome(sent.status);
+      return sent.ok ? "sent" : failed(sent);
     } catch {
       return "retry";
     }
@@ -157,31 +143,26 @@ export async function deliverPriceAlerts({ store, gda, dm, appUrl, now }: Deps) 
     const due = await store.dueGames(ALERT_GAMES_PER_RUN);
     tally.games = due.length;
     const byMember = new Map<string, Fired[]>();
-    for (let i = 0; i < due.length; i += GDA_CONCURRENCY) {
-      const batch = due.slice(i, i + GDA_CONCURRENCY);
-      const prices = await Promise.all(
-        batch.map((g) => usSteamCents(gda, g.steamAppId, now).catch(() => null)),
-      );
-      for (const [j, game] of batch.entries()) {
-        const priceCents = prices[j];
-        if (priceCents == null) continue;
-        tally.priced++;
-        for (const alert of await store.claim(game.igdbId, priceCents)) {
-          tally.fired++;
-          const fired = byMember.get(alert.memberId) ?? [];
-          byMember.set(alert.memberId, [...fired, { ...game, ...alert, priceCents }]);
-        }
+    for (const game of due) {
+      const priceCents = await usSteamCents(gda, game.steamAppId, now).catch(() => null);
+      if (priceCents === null) continue;
+      tally.priced++;
+      for (const alert of await store.claim(game.igdbId, priceCents)) {
+        tally.fired++;
+        const fired = byMember.get(alert.memberId) ?? [];
+        byMember.set(alert.memberId, [...fired, { ...game, ...alert, priceCents }]);
       }
     }
     // One DM per member. After a rate limit or outage, put the rest back for the next run.
     let halted = false;
     for (const [memberId, fired] of byMember) {
       const result = halted ? "retry" : await dm(memberId, alertMessage(fired, appUrl));
-      if (result === "retry") {
+      if (result !== "retry") tally[result]++;
+      else {
         halted = true;
         for (const f of fired) await store.restore(f.igdbId, f);
         tally.restored += fired.length;
-      } else tally[result]++;
+      }
     }
   } catch {
     tally.failed = 1;
