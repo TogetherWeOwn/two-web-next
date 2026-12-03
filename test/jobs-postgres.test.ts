@@ -1,6 +1,7 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
 import { sql as query } from "drizzle-orm";
+import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
 import { refreshGameStats } from "../src/games/game-stats-job";
 import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
@@ -524,6 +525,58 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       { scope: "community", metric: "owned", value: 10 },
       { scope: "community", metric: "played_this_month", value: null },
     ]);
+  });
+
+  it("browses published games by public counts, release and name", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, release_date, steam_app_id)
+      values (9000071, 'browse-a', true, 'Browse Alpha', now(), now() + interval '1 day', '2020-01-01', 51),
+        (9000072, 'browse-b', true, 'Browse Beta', now(), now() + interval '1 day', '2024-06-01', 52),
+        (9000073, 'browse-c', true, 'Browse Gamma', now(), now() + interval '1 day', null, 53),
+        (9000074, 'browse-d', false, 'Browse Delta', now(), now() + interval '1 day', null, 54),
+        (9000075, 'browse-e', true, 'Browse Epsilon', now(), now() + interval '1 day', null, 55),
+        (9000076, 'browse-f', true, 'Browse Zulu', now(), now() + interval '1 day', null, 56)`;
+    await sql`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+      values (9000071, 'community', 'owned', 26, 51, now(), now() + interval '1 day'),
+        (9000071, 'community', 'played_this_month', 9, 51, now(), now() + interval '1 day'),
+        (9000072, 'community', 'owned', 29, 52, now(), now() + interval '1 day'),
+        (9000073, 'community', 'owned', 30, 53, now(), now() + interval '1 day'),
+        (9000074, 'community', 'owned', 500, 54, now(), now() + interval '1 day'),
+        (9000075, 'community', 'owned', 100, 99, now(), now() + interval '1 day'),
+        (9000076, 'community', 'owned', 9, 56, now(), now() + interval '1 day')`;
+    const browse = async (sort: GamesIndexSort, community = true) => {
+      const games = [];
+      for (let page = 1; ; page++) {
+        const result = await listGamesIndex(fixture!.db, { sort, page, community });
+        games.push(...result.games);
+        if (!result.hasNext) break;
+      }
+      return games.filter((game) => game.slug.startsWith("browse-"));
+    };
+    const popular = await browse("popular");
+    // Alpha (26) and Beta (29) share the published bucket of 25, so name breaks the tie.
+    expect(popular.map(({ slug, community }) => [slug, community])).toEqual([
+      ["browse-c", { owned: 30 }],
+      ["browse-a", { owned: 25 }],
+      ["browse-b", { owned: 25 }],
+      ["browse-e", null],
+      ["browse-f", null],
+    ]);
+    expect((await browse("release")).map(({ slug }) => slug)).toEqual([
+      "browse-b",
+      "browse-a",
+      "browse-e",
+      "browse-c",
+      "browse-f",
+    ]);
+    const hidden = await browse("popular", false);
+    expect(hidden.map(({ slug }) => slug)).toEqual([
+      "browse-a",
+      "browse-b",
+      "browse-e",
+      "browse-c",
+      "browse-f",
+    ]);
+    expect(hidden.every(({ community }) => community === null)).toBe(true);
   });
 
   it("links published games that share the most genres, never itself or unpublished games", async () => {

@@ -101,6 +101,11 @@ const CHECK_MATCHERS = [
     testContains: `GET /${route}`,
   })),
   {
+    id: "kit-payload-games-index",
+    describe: "Kit games browse anonymous payloads",
+    testContains: null,
+  },
+  {
     id: "kit-payload-about",
     describe: "Kit static-leaf anonymous payloads",
     testContains: "GET /about",
