@@ -165,6 +165,7 @@ it.each([
   );
   expect(response.status).toBe(status);
   expect(route).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
+  if (status === 200) expect(response.headers.get("referrer-policy")).toBe("strict-origin");
 });
 
 it("leaves __data.json requests to Hono", async () => {

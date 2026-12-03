@@ -44,8 +44,8 @@ policy v12 covers this beacon.
   sign-in, cookies or JavaScript. The token reveals no member ID and can only
   turn alerts off. The page is no-store and is a credential path, so it sends
   `Referrer-Policy: strict-origin`, and its form posts to the clean
-  `/alerts/stop`. The beacon strips the query, and Workers logs redact query
-  strings.
+  `/alerts/stop`. The beacon strips the query, and staging and production Workers
+  logs redact query strings.
 - **Beacon requests carry cookies.** `sendBeacon` sends credentials, so every
   `Path=/` cookie reaches Cloudflare's `/cdn-cgi/rum` endpoint: the session
   cookie and, while a Discord sign-in or join is pending, the signed OAuth
