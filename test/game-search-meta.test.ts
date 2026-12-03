@@ -17,16 +17,20 @@ it("leads a priced game's title and description with the lowest USD offer", () =
   const meta = gameSearchMeta(game, mergeGameOffers(deals as never, [offer("GOG", 19.99)]));
   expect(meta).toEqual({
     title: "Hades price & deals",
-    description: "Hades from $19.99 at GOG. Compare 3 verified store offers for PC, Switch, PS5.",
+    description: "Hades from $19.99 at GOG. Compare 3 verified store offers.",
   });
 });
 
 it("falls back to the largest currency group, then to the summary without offers", () => {
-  const eur = gameSearchMeta({ ...game, platforms: [] }, [offer("Humble", 9, "EUR")]);
-  expect(eur.description).toBe("Hades from €9.00 at Humble. Compare 1 verified store offer.");
+  const cad = gameSearchMeta(game, [offer("Humble", 2.345, "CAD"), offer("GOG", 9, "EUR")]);
+  expect(cad.description).toBe("Hades from CAD 2.345 at Humble. Compare 2 verified store offers.");
   const long = { ...game, summary: "word ".repeat(60) };
   const plain = gameSearchMeta(long, []);
   expect(plain.title).toBe("Hades");
   expect(plain.description.length).toBeLessThanOrEqual(155);
   expect(plain.description).toMatch(/^Hades · word word .* word…$/);
+  const emoji = gameSearchMeta({ ...game, summary: `${"x".repeat(146)}🎮🎮🎮🎮` }, []);
+  expect(emoji.description).toBe(`Hades · ${"x".repeat(146)}…`);
+  const blank = gameSearchMeta({ ...game, summary: "   " }, []).description;
+  expect(blank).toBe("Find verified store offers and game details for Hades on Together We Own.");
 });

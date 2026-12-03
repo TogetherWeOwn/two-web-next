@@ -65,33 +65,36 @@ export function mergeGameOffers(offers: CatalogDeal[], priceOffers: SeoOffer[] =
 const DESCRIPTION_MAX = 155;
 
 function clip(text: string) {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= DESCRIPTION_MAX) return flat;
+  const flat = Array.from(text.replace(/\s+/g, " ").trim()); // code points, never split one
+  if (flat.length <= DESCRIPTION_MAX) return flat.join("");
   const cut = flat.slice(0, DESCRIPTION_MAX - 1);
   const space = cut.lastIndexOf(" ");
-  return `${space > 100 ? cut.slice(0, space) : cut}…`;
+  return `${(space > 100 ? cut.slice(0, space) : cut).join("")}…`;
 }
 
 /** Search-result title and description: lead with the price when one exists. */
 export function gameSearchMeta(game: CatalogGame, offers: SeoOffer[]) {
-  const fallback = `Find verified store offers and game details for ${game.name} on Together We Own.`;
-  const about = game.summary ? `${game.name} · ${game.summary}` : fallback;
+  const summary = game.summary?.trim();
+  const about = summary
+    ? `${game.name} · ${summary}`
+    : `Find verified store offers and game details for ${game.name} on Together We Own.`;
   const byCurrency = groupOffers(offers, "currency");
   const group =
     byCurrency.get("USD") ?? [...byCurrency.values()].sort((a, b) => b.length - a.length)[0];
   if (!group) return { title: game.name, description: clip(about) };
   const best = group.reduce((low, offer) => (offer.amount < low.amount ? offer : low));
+  // "$" only for USD, matching the page's code display elsewhere (CAD 19.99, not $19.99).
   const price = new Intl.NumberFormat("en", {
     style: "currency",
     currency: best.currency,
-    currencyDisplay: "narrowSymbol",
+    currencyDisplay: best.currency === "USD" ? "narrowSymbol" : "code",
+    maximumFractionDigits: 4,
   }).format(best.amount);
   const count =
     offers.length === 1 ? "1 verified store offer" : `${offers.length} verified store offers`;
-  const on = game.platforms.length ? ` for ${game.platforms.slice(0, 3).join(", ")}` : "";
   return {
     title: `${game.name} price & deals`,
-    description: clip(`${game.name} from ${price} at ${best.store}. Compare ${count}${on}.`),
+    description: clip(`${game.name} from ${price} at ${best.store}. Compare ${count}.`),
   };
 }
 

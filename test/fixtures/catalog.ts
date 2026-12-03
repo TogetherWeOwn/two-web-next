@@ -83,6 +83,7 @@ export const catalogPayloads = [
       steamPopularity: null,
       related: [{ slug: "other-game", name: "Other Game" }],
       prices: null,
+      search: { title: "Example Game", description: "Example Game · A fixture game." },
     },
   },
   {
