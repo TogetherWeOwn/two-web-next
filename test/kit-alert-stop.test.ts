@@ -30,7 +30,7 @@ beforeAll(async () => {
   foreign = await sealAlertStop((await alertStopKey(secret + "other deployment"))!, member);
   const { outputFiles } = await build({
     entryPoints: [
-      fileURLToPath(new URL("../web/src/routes/alerts/stop/+page.server.ts", import.meta.url)),
+      fileURLToPath(new URL("../web/src/routes/alerts/stop/+page.server.ts", import.meta.url).href),
     ],
     bundle: true,
     format: "esm",
