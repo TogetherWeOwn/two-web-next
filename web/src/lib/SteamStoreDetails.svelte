@@ -57,10 +57,7 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
         {#if store.metacritic}
           <div>
             <dt>Metacritic</dt>
-            <dd>
-              {store.metacritic.score} out of 100{#if store.metacritic.url}
-                · <a href={store.metacritic.url} rel="noreferrer">Metacritic page</a>{/if}
-            </dd>
+            <dd>{store.metacritic.score} out of 100{#if store.metacritic.url}{" · "}<a href={store.metacritic.url} rel="noreferrer">Metacritic page</a>{/if}</dd>
           </div>
         {/if}
         {#each facts as fact (fact.label)}
@@ -89,9 +86,7 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
       </details>
     {/each}
 
-    <p class="source">
-      Data: <a href={steamUrl} rel="noreferrer">{name} on Steam</a>{#if store.metacritic}. Metacritic score as listed on Steam{/if}
-    </p>
+    <p class="source">Data: <a href={steamUrl} rel="noreferrer">{name} on Steam</a>.{#if store.metacritic}{" Metacritic score as listed on Steam."}{/if}</p>
   </section>
 {/if}
 

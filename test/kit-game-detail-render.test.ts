@@ -157,7 +157,7 @@ it("renders cached Steam store details only when the loader sends them", async (
     for (const part of [
       '<h2 id="game-steam-store">Steam store details</h2>',
       "95 out of 100",
-      '<a href="https://www.metacritic.com/game/pc/portal-2" rel="noreferrer">Metacritic page</a>',
+      ' · <a href="https://www.metacritic.com/game/pc/portal-2" rel="noreferrer">Metacritic page</a>',
       "Windows and macOS",
       "Full controller support",
       "Verified",
@@ -169,7 +169,7 @@ it("renders cached Steam store details only when the loader sends them", async (
       "Windows system requirements",
       "<li>OS: Windows 7</li>",
       '<a href="https://store.steampowered.com/app/620/" rel="noreferrer">Example Game on Steam</a>',
-      "Metacritic score as listed on Steam",
+      "</a>.<!--[0--> Metacritic score as listed on Steam.",
     ])
       expect(html).toContain(part);
     expect(html).not.toMatch(/macOS system requirements|Recommended<\/h4>|Linux and SteamOS/);
