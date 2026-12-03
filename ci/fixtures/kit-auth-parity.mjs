@@ -1008,6 +1008,22 @@ async function assertJoinAdmissionFailures(secret, request, hits) {
       assert.equal(body.request_id, ray);
     }
   }
+  // Both owners call one Fetch start, so a refused GET is byte-identical.
+  const bytes = async (response) => [
+    response.status,
+    ...["content-type", "cache-control", "retry-after", "vary", "set-cookie", "location"].map(
+      (name) => response.headers.get(name),
+    ),
+    await response.text(),
+  ];
+  for (const accept of ["application/json", "text/html"]) {
+    const [kit, hono] = await Promise.all(
+      ["true", "false"].map((flag) => request(joinStart, { flag, headers: { accept } })),
+    );
+    owns(kit, 429, true);
+    owns(hono, 429, false);
+    assert.deepEqual(await bytes(kit), await bytes(hono), accept);
+  }
   console.log("PASS installed Join start caps the shared throttle before issuing cookies");
 
   const restored = cookiePair(await signedCookieHeader(expiredName, "restored|/events", secret));

@@ -170,8 +170,8 @@ export const MUTANTS = [
     id: "J11-start-throttle-ignored",
     file: "src/join/route-start.ts",
     note: "start route ignores its per-client budget: no 429 is returned",
-    find: "if (limited) return limited;\n    const source = sanitizeSource(",
-    replace: "if (limited && false) return limited;\n    const source = sanitizeSource(",
+    find: "if (verdict.limited) {\n    return publicRateLimitResponse(",
+    replace: "if (verdict.limited && false) {\n    return publicRateLimitResponse(",
   },
   {
     id: "J12-callback-throttle-ignored",
