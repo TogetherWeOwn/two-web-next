@@ -51,6 +51,7 @@ import { KIT_PROFILE_WRITE_ROUTES } from "../../src/profiles/kit-write-route";
 import { KIT_STEAM_ROUTES, steamLinkingOrigin } from "../../src/steam/routes";
 import { dispatchKitRecovery } from "../../src/auth/kit-recovery";
 import { kitSteamSyncFamily } from "../../src/steam/sync";
+import { kitAccountGameListFamily } from "../../src/games/account-list-route";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
 import { authOriginRefusal, kitAuthRoutes } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
@@ -108,6 +109,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     apiFamilies: [
       kitPublicToolsFamily(env.APP_URL, env.KIT_ROUTE_STATIC),
       kitSteamSyncFamily(env),
+      kitAccountGameListFamily(env),
       {
         flag: env.KIT_ROUTE_AUTH,
         routes: kitAuthRoutes(env.APP_URL),

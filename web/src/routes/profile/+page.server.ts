@@ -8,6 +8,8 @@ import { dbFor } from "../../../../src/admin/db";
 import { readSteamNotice } from "../../../../src/steam/handler";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import { steamStore } from "../../../../src/steam/store";
+import { accountGameLists } from "../../../../src/games/account-lists";
+import { accountGameListsEnabled } from "../../../../src/games/account-list-route";
 
 // Server-rendered only: the Hono page ships no Svelte hydration bundle (its
 // interactivity is the existing /islands/*.js), so the Kit page carries none
@@ -58,7 +60,17 @@ export const load: PageServerLoad = async ({ locals, url, cookies, setHeaders })
       notice: await readSteamNotice(url, env.SESSION_SECRET, outcome.member.id),
     };
   }
+  let games;
+  if (outcome.isOwner && accountGameListsEnabled(env)) {
+    const db = await dbFor({ env });
+    if (!db) error(503, "Member data is temporarily unavailable.");
+    games = {
+      lists: await accountGameLists(db).read(outcome.member.id),
+      notSaved: url.searchParams.get("games") === "not-saved",
+    };
+  }
   return {
+    games,
     member: outcome.member,
     stats: outcome.stats,
     isOwner: outcome.isOwner,

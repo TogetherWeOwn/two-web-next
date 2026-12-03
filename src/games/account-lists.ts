@@ -73,6 +73,16 @@ export function accountGameLists(db: Db) {
       };
     },
 
+    /** Resolve a published catalog game by slug; catalog rows hold no member data. */
+    async find(slug: string): Promise<number | null> {
+      const [row] = await db
+        .select({ igdbId: games.igdbId })
+        .from(games)
+        .where(and(eq(games.slug, slug), published))
+        .limit(1);
+      return row?.igdbId ?? null;
+    },
+
     /**
      * Put one published catalog game on a list, move it between lists, or
      * (list = null) remove it. A game sits on at most one list. Returns false

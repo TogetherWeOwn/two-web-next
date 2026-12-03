@@ -234,6 +234,11 @@
       "reads": "member session before reading the caller's opted-in Steam link; response has no body"
     },
     {
+      "route": "POST /account/games",
+      "binding": "web/src/routes/account/games/+server.ts",
+      "reads": "signed-in session before changing the caller's own game wishlist or ignore list; redirects with no body"
+    },
+    {
       "route": "POST /auth/steam/unlink",
       "binding": "web/src/routes/auth/steam/unlink/+server.ts",
       "reads": "signed-in owner session before removing the caller's Steam link and imports"
@@ -311,7 +316,7 @@
     {
       "route": "GET /profile",
       "binding": "web/src/routes/profile/+page.server.ts",
-      "reads": "own member record (audited)"
+      "reads": "own member record and, when enabled, own game lists (audited)"
     },
     {
       "route": "GET /members/:user",
