@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { groupedBoundReads } from "./helpers/grouped-bound-reads";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 import { sessionStatementBudget } from "./helpers/session-statement-budget";
 import {
@@ -256,6 +257,7 @@ describe.skipIf(!url)("postgres", () => {
   });
   contract("postgres", () => createPostgresSessionStore(sql));
   sessionStatementBudget(() => sql);
+  groupedBoundReads(url as string);
 
   it("stores only hashes: the bearer token never appears in the table", async () => {
     const store = createPostgresSessionStore(sql);
