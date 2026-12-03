@@ -57,11 +57,10 @@ export async function serveIgdbImage(
   // Build the cache key and origin request without forwarding viewer headers.
   const key = new Request(`${url.origin}${url.pathname}`);
   const cached = await cache.match(key).catch(cacheFailure);
-  if (cached?.status === 200 && cached.headers.get("Content-Type") === image.type) {
-    // The Cache API returns an immutable response. Kit adds per-request headers.
-    if (method === "HEAD" && cached.body) waitUntil(cached.body.cancel());
-    return new Response(method === "HEAD" ? null : cached.body, { headers });
-  }
+  const hit = cached?.status === 200 && cached.headers.get("Content-Type") === image.type;
+  if (cached?.body && (!hit || method === "HEAD")) waitUntil(cached.body.cancel());
+  // The Cache API returns an immutable response. Kit adds per-request headers.
+  if (hit) return new Response(method === "HEAD" ? null : cached.body, { headers });
 
   const upstream = await fetch(upstreamBase + image.suffix, {
     method,
