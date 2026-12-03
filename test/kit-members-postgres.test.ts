@@ -26,6 +26,7 @@ import {
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
+import { alertDeliveryStore } from "../src/games/alert-delivery";
 import { gameReviewStore } from "../src/games/reviews";
 import { steamStore } from "../src/steam/store";
 import { MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
@@ -511,6 +512,41 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await fixture.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, 1));
         expect(await store.setAlert(me, "alpha", null)).toBe(true);
         expect((await store.read(me)).hidden).toEqual([]);
+      });
+
+      it("claims each current member's active Discord alert once and restores it exactly", async () => {
+        const lists = accountGameLists(fixture.db);
+        const delivery = alertDeliveryStore(fixture.db);
+        const discord = { belowCents: 1000, email: true, discord: true };
+        for (const id of [MEMBER.userId, SUBJECT.userId, OUTSIDER.userId])
+          await lists.set(id, 1, "wishlist");
+        await lists.setAlert(MEMBER.userId, "alpha", discord);
+        await lists.setAlert(SUBJECT.userId, "alpha", { ...discord, discord: false });
+        await lists.setAlert(OUTSIDER.userId, "alpha", discord);
+        // Only alpha has a Steam app, an active Discord alert and a current member.
+        expect(await delivery.dueGames(40)).toEqual([
+          { igdbId: 1, slug: "alpha", name: "ALPHA", steamAppId: "440" },
+        ]);
+        expect(await delivery.claim(1, 1001)).toEqual([]);
+        const [claimed, ...rest] = await delivery.claim(1, 1000);
+        expect(rest).toEqual([]);
+        expect(claimed).toMatchObject({ memberId: MEMBER.userId, belowCents: 1000, email: true });
+        expect((await lists.read(MEMBER.userId)).alerts).toEqual({});
+        expect(await delivery.claim(1, 1)).toEqual([]);
+        expect(await delivery.dueGames(40)).toEqual([]);
+        // A restore keeps full timestamp precision, so the alert stays active.
+        await delivery.restore(1, claimed!);
+        expect((await lists.read(MEMBER.userId)).alerts).toEqual({ alpha: discord });
+        // A restore never overwrites an alert the member set or moved since.
+        const again = (await delivery.claim(1, 500))[0]!;
+        await lists.setAlert(MEMBER.userId, "alpha", { ...discord, belowCents: 50 });
+        await delivery.restore(1, again);
+        expect((await lists.read(MEMBER.userId)).alerts.alpha?.belowCents).toBe(50);
+        const third = (await delivery.claim(1, 50))[0]!;
+        await lists.set(MEMBER.userId, 1, "ignored");
+        await lists.set(MEMBER.userId, 1, "wishlist");
+        await delivery.restore(1, third);
+        expect((await lists.read(MEMBER.userId)).alerts).toEqual({});
       });
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {
