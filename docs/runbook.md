@@ -618,6 +618,10 @@ backup, PITR and rehearsal.
   3. Set `PRODUCTION_MIGRATION_APPLY_NOT_AFTER` to the verified backup's
      `completed_at` plus 3 hours minus a margin. Record the approved deadline
      in UTC as `YYYY-MM-DDTHH:MM:SSZ` and use that exact value for the pin.
+     The workflow does not read the backup: the deadline is operator-attested,
+     and the approver checks it against the backup evidence. The runner
+     refuses a deadline that has passed or is more than 3 hours away, both by
+     the database clock inside the locked apply transaction.
   4. Set `PRODUCTION_MIGRATION_APPROVED_SHA` last, to the approved full lowercase
      `main` SHA. The workflow checks the run SHA before checkout. This pin does
      not select a revision. `PRODUCTION_ACCEPTED_SHA` is the separate Worker
@@ -625,7 +629,8 @@ backup, PITR and rehearsal.
 - The preflight runs without an Environment and refuses any non-empty
   repository or organization value for any migration pin. The protected
   job requires a successful preflight on the same run attempt, so a partial
-  rerun cannot reuse it. Production `apply` accepts only run attempt `1`.
+  rerun cannot reuse it. Production `apply` accepts only run attempt `1`, so
+  a local production `apply` without the Actions run attempt also refuses.
   Obtain new approval and dispatch a fresh run for any subsequent apply.
   Missing or malformed tags stop the job before checkout. After checkout the
   runner requires a contiguous segment of the locked release journal before

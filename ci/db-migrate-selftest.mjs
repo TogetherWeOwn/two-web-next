@@ -57,7 +57,10 @@ const productionEnv = {
   PRODUCTION_MIGRATION_APPROVED_SHA: "a".repeat(40),
   PRODUCTION_MIGRATION_IDENTITY_SHA256: "b".repeat(64),
   PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: tags.join(","),
-  PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00Z",
+  // Within the runner's 3-hour cap for the whole selftest run.
+  PRODUCTION_MIGRATION_APPLY_NOT_AFTER: new Date(Date.now() + 2 * 3_600_000)
+    .toISOString()
+    .replace(/\.\d{3}Z$/, "Z"),
 };
 const identityHash = (database, role) =>
   createHash("sha256").update(database).update(Buffer.of(0)).update(role).digest("hex");
@@ -931,11 +934,20 @@ test("production checks attempt, deadline and scope before applying the approved
         assert.deepEqual(output, []);
         assert.deepEqual(await migrationState(client), before);
       }
-      output.length = 0;
-      await assert.rejects(run("apply", expired), /apply deadline has passed/);
-      assert.ok(output.some((line) => line.startsWith("Pending in approved scope:")));
-      assert.ok(!output.some((line) => line.startsWith("Pre-migration PITR timestamp")));
-      assert.deepEqual(await migrationState(client), before);
+      const farFuture = {
+        ...approved,
+        PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00Z",
+      };
+      for (const [deadlineEnv, refusal] of [
+        [expired, /apply deadline has passed/],
+        [farFuture, /more than 3 hours away/],
+      ]) {
+        output.length = 0;
+        await assert.rejects(run("apply", deadlineEnv), refusal);
+        assert.ok(output.some((line) => line.startsWith("Pending in approved scope:")));
+        assert.ok(!output.some((line) => line.startsWith("Pre-migration PITR timestamp")));
+        assert.deepEqual(await migrationState(client), before);
+      }
 
       const readback = { ...expired, GITHUB_RUN_ATTEMPT: "2" };
       assert.deepEqual(

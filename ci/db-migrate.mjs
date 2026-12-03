@@ -447,9 +447,14 @@ export async function runMigration(mode, env = process.env, options = {}) {
         refuse("Another web migration holds the database lock; retry only after it finishes.");
       const pending = await plan(transaction);
       if (applyNotAfter !== undefined) {
-        const [deadline] =
-          await transaction`select clock_timestamp() <= ${applyNotAfter}::timestamptz as ok`;
+        // The cap keeps a mistyped or stale far-future pin from voiding the
+        // 3-hour backup-age bound; the pin itself must come from the backup.
+        const [deadline] = await transaction`select
+          clock_timestamp() <= ${applyNotAfter}::timestamptz as ok,
+          ${applyNotAfter}::timestamptz <= clock_timestamp() + interval '3 hours' as bounded`;
         if (!deadline?.ok) refuse("Production migration apply deadline has passed.");
+        if (!deadline.bounded)
+          refuse("Production migration apply deadline is more than 3 hours away.");
       }
       // to_char text is immune to the server DateStyle: the driver parses
       // timestamptz via `new Date(text)` (postgres/src/types.js), which swaps
