@@ -13,6 +13,7 @@ export const MODERATION_QUEUE_LIMIT = 50;
 export const REVIEW_REPORT_REASONS = ["spam", "abuse", "spoiler", "other"] as const;
 export type ReviewReportReason = (typeof REVIEW_REPORT_REASONS)[number];
 export type ReviewStatus = "pending" | "visible" | "hidden";
+type Decision = Exclude<ReviewStatus, "pending">;
 export type ReviewInput = { rating: number; body: string | null };
 
 const published = and(eq(games.allowlisted, true), isNotNull(games.fetchedAt));
@@ -157,28 +158,16 @@ export function gameReviewStore(db: Db) {
           .orderBy(asc(gameReviews.updatedAt), asc(gameReviews.id))
           .limit(MODERATION_QUEUE_LIMIT),
       );
-      const reports = rows.length
+      const ids = rows.map((row) => row.id);
+      const reports = ids.length
         ? await keyedMemberRead(() =>
-            db
-              .select({
-                reviewId: gameReviewReports.reviewId,
-                reporterId: gameReviewReports.reporterId,
-                reason: gameReviewReports.reason,
-              })
-              .from(gameReviewReports)
-              .where(
-                inArray(
-                  gameReviewReports.reviewId,
-                  rows.map((row) => row.id),
-                ),
-              ),
+            db.select().from(gameReviewReports).where(inArray(gameReviewReports.reviewId, ids)),
           )
         : [];
       return rows.flatMap(({ memberId: _m, updatedAt, slug, name, ...review }) => {
         const counts: Partial<Record<ReviewReportReason, number>> = {};
         for (const { reviewId, reason } of reports)
-          if (reviewId === review.id)
-            counts[reason as ReviewReportReason] = (counts[reason as ReviewReportReason] ?? 0) + 1;
+          if (reviewId === review.id) counts[reason] = (counts[reason] ?? 0) + 1;
         // A decision between the two reads cleared this review's reports: it left the queue.
         if (review.status !== "pending" && !Object.keys(counts).length) return [];
         // The revision a decision must name, to the millisecond.
@@ -190,12 +179,7 @@ export function gameReviewStore(db: Db) {
     // Decides the revision the moderator read (`updatedAt`, to the millisecond); a
     // newer edit or decision makes it a no-op, so a retry cannot clear later reports.
     // Only a landed decision resolves the reports, with one audit row naming the moderator.
-    async setStatus(
-      reviewId: string,
-      seen: Date,
-      status: Exclude<ReviewStatus, "pending">,
-      actorId: string,
-    ) {
+    async setStatus(reviewId: string, seen: Date, status: Decision, actorId: string) {
       return db.transaction(async (tx) => {
         await boundModeratorWrite(tx);
         const [before] = await tx

@@ -22,37 +22,21 @@ it.each([
   const env = { ...baseEnv, ...on, ...test.flags, APP_URL: appUrl, KIT_ROUTE_ADMIN: "true" };
   const bindings = { ...env, SESSION_STORE: sessions, THROTTLE_STORE: vi.fn(async () => null) };
   const url = new URL(path, appUrl);
+  const cookie = await cookieFor(sessions, actor);
   const request = new Request(url, {
     method,
-    headers: {
-      host: url.host,
-      origin: test.origin ?? appUrl,
-      cookie: await cookieFor(sessions, actor),
-      "content-type": "application/json",
-    },
-    body: method === "POST" ? '{"status":"hidden","revision":"2030-01-01T00:00:00.000Z"}' : null,
+    headers: { host: url.host, origin: test.origin ?? appUrl, cookie },
+    body: method === "POST" ? "{}" : null,
   });
-  const resolve = vi.fn(async (event: { request: Request; locals?: object }) =>
-    fetchKitGameReviewQueue(
-      event.request,
-      bindings as never,
-      (event.locals as { requestId: string }).requestId,
-    ),
+  const resolve = vi.fn(async (event: { request: Request; locals?: { requestId?: string } }) =>
+    fetchKitGameReviewQueue(event.request, bindings as never, event.locals!.requestId!),
   );
   const honoFetch = vi.fn(async () => new Response(null, { status: 418 }));
   const response = await dispatchHookRequest(
-    {
-      request,
-      url,
-      route: { id: path === index ? index : `${index}/[id]` },
-      locals: {},
-    },
+    { request, url, route: { id: path === index ? index : `${index}/[id]` }, locals: {} },
     {
       appUrl,
-      admin: {
-        env: env as never,
-        completeForm: () => Promise.reject(new Error("no form")) as never,
-      },
+      admin: { env: env as never, completeForm: () => Promise.reject(new Error()) as never },
       honoFetch,
       resolve: resolve as never,
     },

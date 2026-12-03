@@ -982,68 +982,50 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
       it("serves moderators an audited queue and audits decisions on the read revision", async () => {
         const sessions = createMemorySessionStore();
-        const on = { GAME_REVIEWS_ENABLED: "true", IGDB_GAMES_ENABLED: "true" };
         const THROTTLE_STORE = vi.fn(async () => null);
+        const flags = { GAME_REVIEWS_ENABLED: "true", IGDB_GAMES_ENABLED: "true" };
         const bindings = {
           ...env,
-          ...on,
+          ...flags,
           ADMIN_DB: pool.db,
           SESSION_STORE: sessions,
           THROTTLE_STORE,
         };
-        const moderator = await cookieFor(sessions, MODERATOR);
-        const call = (path = "", init: RequestInit = {}, overrides = {}) =>
+        const cookie = await cookieFor(sessions, MODERATOR);
+        const call = (path = "", init: RequestInit = {}) =>
           fetchKitGameReviewQueue(
             new Request(`${env.APP_URL}/admin/game-reviews${path}`, {
               ...init,
-              headers: { cookie: moderator, origin: env.APP_URL, ...init.headers },
+              headers: { cookie, origin: env.APP_URL, ...init.headers },
             }),
-            { ...bindings, ...overrides } as never,
+            bindings as never,
             "req-1",
           );
         const at = (ms: number) => new Date(Date.UTC(2030, 0, 1, 0, 0, 0, ms));
         const [pending] = await review(MEMBER.userId, { body: "Pending text", updatedAt: at(1) });
-        const [shown] = await review(SUBJECT.userId, {
-          status: "visible",
-          rating: 2,
-          updatedAt: at(2),
-        });
+        const [shown] = await review(SUBJECT.userId, { status: "visible", updatedAt: at(2) });
         await review(OUTSIDER.userId, { status: "hidden" });
         await review(MODERATOR.userId, { status: "visible" }); // visible and unreported: not queued
-        await pool.db.insert(gameReviewReports).values([
-          { reviewId: shown!.id, reporterId: OUTSIDER.userId, reason: "spam" },
-          { reviewId: shown!.id, reporterId: MEMBER.userId, reason: "spam" },
-        ]);
-        expect((await call("", {}, { GAME_REVIEWS_ENABLED: "false" })).status).toBe(404);
-        const asMember = { headers: { cookie: await cookieFor(sessions, MEMBER) } };
-        expect((await call("", asMember)).status).toBe(403);
+        await pool.db.insert(gameReviewReports).values(
+          [OUTSIDER, MEMBER].map(({ userId }) => ({
+            reviewId: shown!.id,
+            reporterId: userId,
+            reason: "spam" as const,
+          })),
+        );
         const read = await call();
-        expect([read.status, read.headers.get("cache-control")]).toEqual([
-          200,
-          "private, no-store",
-        ]);
-        const { reviews } = (await read.json()) as { reviews: Record<string, unknown>[] };
-        const revision = (row: typeof pending) => row!.updatedAt.toISOString();
-        expect(reviews).toEqual([
-          {
-            id: pending!.id,
-            rating: 4,
-            body: "Pending text",
-            status: "pending",
-            game: { slug: "review-alpha", name: "Alpha" },
-            revision: revision(pending),
-            reports: {},
-          },
-          {
-            id: shown!.id,
-            rating: 2,
-            body: null,
-            status: "visible",
-            game: { slug: "review-alpha", name: "Alpha" },
-            revision: revision(shown),
-            reports: { spam: 2 },
-          },
-        ]);
+        expect(read.headers.get("cache-control")).toBe("private, no-store");
+        // Exact rows: no author or reporter identity, only per-reason counts.
+        const game = { slug: "review-alpha", name: "Alpha" };
+        const queued = (
+          { id, rating, body, status, updatedAt }: typeof gameReviews.$inferSelect,
+          reports = {},
+        ) => {
+          return { id, rating, body, status, game, revision: updatedAt.toISOString(), reports };
+        };
+        expect(await read.json()).toEqual({
+          reviews: [queued(pending!), queued(shown!, { spam: 2 })],
+        });
         const [access] = await pool.db.select().from(memberDataAccessLogs);
         expect(access!.viewerDiscordId).toBe(MODERATOR.userId);
         expect(new Set(access!.subjectUserIds)).toEqual(
@@ -1056,31 +1038,33 @@ describe.skipIf(!process.env.DATABASE_URL)(
             headers: { "content-type": type },
             body: typeof body === "string" ? body : JSON.stringify(body),
           });
-        const hide = { status: "hidden", revision: revision(shown) };
+        const hide = { status: "hidden", revision: at(2).toISOString() };
         expect((await decide(hide, "text/plain")).status).toBe(415);
         expect((await decide({ ...hide, status: "pending" })).status).toBe(400);
         expect((await decide({ ...hide, revision: "2030-01-01" })).status).toBe(400);
         expect((await decide(JSON.stringify(hide).padEnd(1_025))).status).toBe(413);
         expect(THROTTLE_STORE).not.toHaveBeenCalled();
-        const stale = { ...hide, revision: "2000-01-01T00:00:00.000Z" };
-        expect((await decide(stale)).status).toBe(409);
+        expect((await decide({ ...hide, revision: at(1).toISOString() })).status).toBe(409);
         expect((await decide(hide)).status).toBe(204);
         // A decision advances the revision, so a retried request cannot land twice.
         expect((await decide(hide)).status).toBe(409);
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
+        const audits = await pool.db
+          .select()
+          .from(activityLog)
+          .where(eq(activityLog.subjectId, shown!.id));
         expect(
-          await pool.db
-            .select({ causerId: activityLog.causerId, properties: activityLog.properties })
-            .from(activityLog)
-            .where(eq(activityLog.description, "admin.game-reviews.decide")),
+          audits.map(({ description, causerId, properties }) => [
+            description,
+            causerId,
+            properties,
+          ]),
         ).toEqual([
-          {
-            causerId: MODERATOR.userId,
-            properties: {
-              status: { before: "visible", after: "hidden" },
-              reports: { before: 2, after: 0 },
-            },
-          },
+          [
+            "admin.game-reviews.decide",
+            MODERATOR.userId,
+            { status: { before: "visible", after: "hidden" }, reports: { before: 2, after: 0 } },
+          ],
         ]);
         const after = (await (await call()).json()) as { reviews: { id: string }[] };
         expect(after.reviews.map(({ id }) => id)).toEqual([pending!.id]);

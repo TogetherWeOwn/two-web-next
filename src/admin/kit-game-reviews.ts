@@ -17,7 +17,6 @@ const decide = "/admin/game-reviews/:id";
 const decidePath =
   /^\/admin\/game-reviews\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 const DECISION_BYTES = 1_024;
-const revision = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 // The moderator queue for member game reviews. Both endpoints own moderator
 // admission and the read-audit boundary, and answer 404 while the flag is off.
@@ -39,7 +38,7 @@ function parseDecision(value: unknown) {
   if (typeof value !== "object" || value === null) return null;
   const { status, revision: seen, ...rest } = value as Record<string, unknown>;
   if (Object.keys(rest).length || (status !== "visible" && status !== "hidden")) return null;
-  if (typeof seen !== "string" || !revision.test(seen)) return null;
+  if (typeof seen !== "string") return null;
   const at = new Date(seen);
   return Number.isNaN(at.getTime()) || at.toISOString() !== seen
     ? null
@@ -47,10 +46,8 @@ function parseDecision(value: unknown) {
 }
 
 async function readDecision(request: Request) {
-  if (
-    request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json"
-  )
-    return "unsupported" as const;
+  const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (type !== "application/json") return "unsupported" as const;
   // A declared or streamed overflow is refused before the throttle, as on the affiliate route.
   const body = await readCappedBody(request, DECISION_BYTES);
   if (body.truncated) return "too_large";
@@ -91,13 +88,8 @@ export async function fetchKitGameReviewQueue(request: Request, env: Env, reques
       const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
       if (limited) return void (c.res = limited);
       if (!db) return void (c.res = c.json({ error: "unavailable" }, 503));
-      const store = gameReviewStore(db);
-      const landed = await store.setStatus(
-        id!,
-        decision.at,
-        decision.status,
-        c.get("adminActor").id,
-      );
+      const actor = c.get("adminActor").id;
+      const landed = await gameReviewStore(db).setStatus(id!, decision.at, decision.status, actor);
       // 409: a newer edit or a removed review. Reload the queue and decide again.
       c.res = new Response(null, { status: landed ? 204 : 409 });
     });
