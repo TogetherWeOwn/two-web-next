@@ -1,3 +1,4 @@
+import { defaultTreeAdapter, parseFragment, serialize } from "parse5";
 import { afterEach, expect, it, vi } from "vitest";
 import { cachedIgdbCover, KIT_IGDB_IMAGE_ROUTE, serveIgdbImage } from "../src/games/igdb-images";
 import { dispatchHookRequest } from "../src/route-ownership";
@@ -184,8 +185,8 @@ it.each([
     const isDetail = path === "games/[slug]";
     expect(footer.match(credit)).toHaveLength(1);
     expect(main.match(credit) ?? []).toHaveLength(isDetail ? 0 : 1);
-    if (!isDetail)
-      expect(main.replaceAll(/<!--.*?-->/g, "").trimEnd()).toMatch(/IGDB\.com<\/a><\/small>$/);
+    const last = parseFragment(main).childNodes.filter(defaultTreeAdapter.isElementNode).at(-1);
+    if (!isDetail) expect(last && serialize(last)).toMatch(credit);
     if (isDetail && "igdbUrl" in data && data.igdbUrl) expect(main).toMatch(gameLink);
     else expect(main).not.toContain("View on IGDB.com");
     if (cover) expect(html).toContain(`src="${cover}"`);
