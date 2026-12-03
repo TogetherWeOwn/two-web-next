@@ -72,7 +72,9 @@ export function gameJsonLd(
         { name: game.name, path: canonical },
       ]),
       {
-        "@type": "VideoGame",
+        // Product makes a priced page eligible for Google product snippets;
+        // without offers it would be an invalid Product, so stay VideoGame.
+        "@type": offers.length ? ["VideoGame", "Product"] : "VideoGame",
         "@id": `${canonical}#game`,
         url: canonical,
         name: game.name,
