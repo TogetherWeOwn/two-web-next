@@ -28,7 +28,7 @@ export const GAMES_COLLECTION_PAGES = {
   free: {
     title: "Free games",
     description:
-      "Games that are free right now from a verified store, most popular first. Check the offer before you buy.",
+      "Games that are free right now from a verified store. Check the offer before you buy.",
   },
   acclaimed: {
     title: "Critically acclaimed games",

@@ -9,6 +9,8 @@ import {
   DEAL_STORES,
   listVerifiedGameSlugs,
 } from "./games/catalog";
+import { listGamesIndex } from "./games/browse";
+import { GAMES_PRESETS } from "./games/browse-filters";
 import { indexedGamesCollections } from "./games/collection-pages";
 import { catalogNotFound, gameSlugFromPath } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
@@ -85,6 +87,46 @@ async function catalogSitemapResponse(request: Request, env: Env, page: "index" 
   return urls.length ? sitemapXml(renderSitemap(urls), robots) : catalogNotFound(request);
 }
 
+// `/games` and its collections, each only while its first page lists a game: an empty
+// page is sent noindexed, and the sitemap must not list it.
+async function gamesCollectionSitemapUrls(env: Env): Promise<SitemapUrl[]> {
+  const collections = indexedGamesCollections(env);
+  if (!collections.length) return [];
+  try {
+    const db = await dbFor({ env });
+    if (!db) return [];
+    const deals = env.DEALS_HUB_ENABLED === "true";
+    const pages = [undefined, ...collections];
+    const listed = await Promise.all(
+      pages.map(async (preset) => {
+        const { sort, filters } = preset ? GAMES_PRESETS[preset] : GAMES_PRESETS.popular;
+        const { games } = await listGamesIndex(db, {
+          sort,
+          page: 1,
+          community: false,
+          filters: preset ? filters : undefined,
+          deals,
+        });
+        return games.length > 0;
+      }),
+    );
+    return pages.flatMap((preset, i) =>
+      listed[i]
+        ? [
+            {
+              loc: canonicalUrl(env.APP_URL, preset ? `/games?preset=${preset}` : "/games"),
+              changefreq: "daily",
+              priority: preset ? "0.6" : "0.7",
+            },
+          ]
+        : [],
+    );
+  } catch {
+    console.warn("Sitemap collections read.", { outcome: "read_failed", exception: "ReadFailure" });
+    return [];
+  }
+}
+
 export async function sitemapResponse(
   request: Request,
   env: Env,
@@ -127,17 +169,7 @@ export async function sitemapResponse(
       });
     }
   }
-  const collections = catalogEnabled ? indexedGamesCollections(env) : [];
-  if (collections.length) {
-    urls.push({ loc: canonicalUrl(env.APP_URL, "/games"), changefreq: "daily", priority: "0.7" });
-    for (const preset of collections) {
-      urls.push({
-        loc: canonicalUrl(env.APP_URL, `/games?preset=${preset}`),
-        changefreq: "daily",
-        priority: "0.6",
-      });
-    }
-  }
+  if (catalogEnabled) urls.push(...(await gamesCollectionSitemapUrls(env)));
   if (gamesEnabled) {
     // Keep the existing flat sitemap and its first page of game links for
     // existing crawlers. The catalog index in robots.txt covers every page.

@@ -108,12 +108,13 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   if (community) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
   const preset = query?.preset;
-  // Only a bare, non-empty collection's first page is a search landing page.
+  // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
+  // query: the canonical href drops tracking parameters, `page=1` and an explicit default sort.
   const collection =
     games.length &&
     preset &&
     preset !== "popular" &&
-    href === `/games?preset=${preset}` &&
+    url.search === `?preset=${preset}` &&
     indexedGamesCollections(env).includes(preset)
       ? GAMES_COLLECTION_PAGES[preset]
       : null;

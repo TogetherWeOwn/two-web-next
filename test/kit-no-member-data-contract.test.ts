@@ -1400,7 +1400,6 @@ describe("Kit games browse anonymous payloads", () => {
   });
 
   describe("collection landing pages", () => {
-    const priced = rows.map((r, i) => ({ ...r, usd_price: i === 0 ? 0 : 499 }));
     const collectionsEnv = (execute: unknown, deals = true, collections = "true") =>
       baseEnv({
         ...on,
@@ -1419,14 +1418,13 @@ describe("Kit games browse anonymous payloads", () => {
     };
 
     it("indexes a bare collection's first page with its own title and JSON-LD", async () => {
-      useEnv(collectionsEnv(vi.fn().mockResolvedValue(priced)));
+      useEnv(collectionsEnv(vi.fn().mockResolvedValue(rows)));
       const { data, noindex } = await load("preset=under-5");
       expect(noindex).toBe(false);
       expect(data).toMatchObject({
         canonical: `${origin}/games?preset=under-5`,
         collection: { title: "Games under $5", description: expect.stringContaining("under $5") },
       });
-      expect(data.games.slice(0, 2).map((game) => game["usdPrice"])).toEqual([0, 499]);
       const jsonLd = JSON.parse((data["collection"] as { jsonLd: string }).jsonLd);
       const [crumbs, page] = jsonLd["@graph"];
       expect(crumbs.itemListElement.map((c: { name: string }) => c.name)).toEqual([
@@ -1447,8 +1445,11 @@ describe("Kit games browse anonymous payloads", () => {
     });
 
     it("keeps filtered, sorted, later and empty collection pages out of the index", async () => {
-      useEnv(collectionsEnv(vi.fn().mockResolvedValue(priced)));
+      useEnv(collectionsEnv(vi.fn().mockResolvedValue(rows)));
       for (const query of [
+        "preset=acclaimed&page=1",
+        "preset=acclaimed&sort=critic",
+        "preset=acclaimed&utm_source=search",
         "preset=acclaimed&sort=name",
         "preset=acclaimed&page=2",
         "preset=acclaimed&genre=RPG",
@@ -1470,7 +1471,6 @@ describe("Kit games browse anonymous payloads", () => {
       useEnv(collectionsEnv(vi.fn().mockResolvedValue(rows), false));
       const acclaimed = await load("preset=acclaimed");
       expect(acclaimed.noindex).toBe(false);
-      expect(acclaimed.data.games[0]).not.toHaveProperty("usdPrice");
       await expect(load("preset=free")).rejects.toMatchObject({ status: 404 });
     });
   });

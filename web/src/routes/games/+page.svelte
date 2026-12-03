@@ -10,7 +10,6 @@ let { data }: PageProps = $props();
 
 const count = new Intl.NumberFormat("en");
 const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
-const usd = new Intl.NumberFormat("en", { style: "currency", currency: "USD" });
 </script>
 
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
@@ -61,11 +60,7 @@ const usd = new Intl.NumberFormat("en", { style: "currency", currency: "USD" });
                 {#if game.community.played_this_month}<Tag variant="ok">{count.format(game.community.played_this_month)}+ played this month</Tag>{/if}
               </p>
             {/if}
-            {#if "usdPrice" in game && game.usdPrice != null}
-              <p class="price">{game.usdPrice === 0 ? "Free now" : `From ${usd.format(game.usdPrice / 100)}`}</p>
-            {:else}
-              <p class="price">Store prices coming soon</p>
-            {/if}
+            <p class="price">Store prices coming soon</p>
           </article>
         </li>
       {/each}

@@ -23,7 +23,8 @@
 // rows go through the real GET /sitemap_index.xml route (dbFor reads the
 // injected ADMIN_DB); the meta rows through the real page routes.
 
-import { getTableColumns } from "drizzle-orm";
+import { getTableColumns, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
@@ -192,10 +193,20 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(queryGames).toHaveBeenCalledTimes(1);
   });
 
-  it("lists /games and its collection landing pages only behind the collections flag", async () => {
+  it("lists /games and its non-empty collection pages only behind the collections flag", async () => {
+    const dialect = new PgDialect();
+    // A live catalog with no free offer: every listing read returns a game except `free`.
+    const gameRow = { name: "Game Night", cover_url: null, genres: [], platforms: [] };
+    let empty = ({ sql, params }: { sql: string; params: unknown[] }) => {
+      const max = /usd_price <= \$(\d+)/.exec(sql)?.[1];
+      return max !== undefined && params[Number(max) - 1] === 0;
+    };
+    const execute = vi.fn(async (q: SQL) =>
+      empty(dialect.sqlToQuery(q)) ? [] : [{ ...gameRow, slug: "game-night" }],
+    );
     const db = Object.assign(
       drizzle(async () => ({ rows: [] })),
-      { execute: vi.fn(async () => []) },
+      { execute },
     );
     const flags = {
       IGDB_GAMES_ENABLED: "true",
@@ -206,15 +217,16 @@ describe("Kit sitemap catalog and read admission", () => {
     const xmlFor = async (extra: Record<string, string>) => {
       const env = { ...harness([]).env, ADMIN_DB: db, ...flags, ...extra };
       expect(await (await app.request(path, {}, env)).text()).not.toContain("preset=");
-      return (await fetchKitSeo(new Request(`${APP_URL}${path}`), env))?.text();
+      const response = await fetchKitSeo(new Request(`${APP_URL}${path}`), env);
+      expect(response?.status).toBe(200);
+      return response?.text();
     };
-    const all = ["new", "upcoming", "under-5", "under-10", "free", "acclaimed"];
     const withDeals = await xmlFor({ DEALS_HUB_ENABLED: "true" });
     expect(withDeals).toContain(`<loc>${APP_URL}/games</loc>`);
-    for (const preset of all) {
+    for (const preset of ["new", "upcoming", "under-5", "under-10", "acclaimed"]) {
       expect(withDeals).toContain(`<loc>${APP_URL}/games?preset=${preset}</loc>`);
     }
-    expect(withDeals).not.toContain("preset=popular");
+    expect(withDeals).not.toMatch(/preset=(?:free|popular)/);
     const noDeals = await xmlFor({ DEALS_HUB_ENABLED: "false" });
     expect(noDeals).toContain(`<loc>${APP_URL}/games?preset=acclaimed</loc>`);
     expect(noDeals).not.toMatch(/preset=(?:free|under-)/);
@@ -226,6 +238,10 @@ describe("Kit sitemap catalog and read admission", () => {
       const xml = await xmlFor({ DEALS_HUB_ENABLED: "true", [off]: "false" });
       expect(xml).not.toMatch(/\/games(?:<|\?preset)/);
     }
+    empty = () => true;
+    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
+    execute.mockRejectedValue(new Error("read failed"));
+    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
   });
 
   it("advertises a catalog index that continues beyond the flat sitemap's first page", async () => {
