@@ -541,13 +541,13 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   });
 
   it("batches verified games with durable pacing and rate-limit backoff", async () => {
-    // Migration 1045 queues the unfetched launch catalog. Verify enrichment
+    // Migrations 1045 and 1051 queue the unfetched catalog seeds. Verify enrichment
     // requeues a cached launch game, then isolate the pacing fixture.
     expect(
       await sql`select count(*)::int as games, count(q.igdb_id)::int as queued
       from games g left join igdb_sync_queue q using (igdb_id)
       where g.allowlisted and g.fetched_at is null and g.igdb_id < 9000000`,
-    ).toEqual([{ games: 27, queued: 27 }]);
+    ).toEqual([{ games: 1027, queued: 1027 }]);
     const [missing] = await sql`delete from igdb_sync_queue
       where igdb_id = (select min(igdb_id) from igdb_sync_queue) returning igdb_id`;
     if (!missing) throw new Error("Expected a queued launch game");

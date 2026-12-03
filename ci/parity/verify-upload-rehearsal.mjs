@@ -33,7 +33,7 @@ export function verifyUploadRehearsal(
     assert.deepEqual(rows, [], "expected clean parity without exceptions");
   }
   const transition = catalog
-    ? { name: "short-1037", status: 503, pending: 13 }
+    ? { name: "short-1037", status: 503, pending: 14 }
     : { name: "transition-1037", status: 200, pending: 0 };
   assert.deepEqual(
     parity.cutoverReadiness,
