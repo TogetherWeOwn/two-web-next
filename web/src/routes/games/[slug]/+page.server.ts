@@ -2,7 +2,6 @@ import { error } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
-import { withPerRequestStatementBound } from "../../../../../src/db/connection";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaClient } from "../../../../../src/games/gda";
@@ -15,21 +14,13 @@ import {
 import { readGameRankDisplay } from "../../../../../src/games/rank-display";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
-import {
-  logFailure,
-  type Sql as ExtrasSql,
-  steamStoreExtras,
-} from "../../../../../src/games/store-extras";
-import type { Sql as TaggedSql } from "../../../../../src/sessions";
+import { logFailure, steamStoreExtras, viaDb } from "../../../../../src/games/store-extras";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
 import { gameReviewsFor } from "#lib/server/game-reviews.ts";
 import type { PageServerLoad } from "./$types";
 
 export const csr = false;
-// The adapter needs only tagged queries, which is all the Steam cache uses.
-const boundSql = (client: unknown) =>
-  withPerRequestStatementBound(client as TaggedSql) as unknown as ExtrasSql;
 const list = new Intl.ListFormat("en");
 
 export const load: PageServerLoad = async ({ params, url, locals, request, setHeaders }) => {
@@ -67,7 +58,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       : null,
     steamAppId && request.method === "GET"
       ? // Bounded like every other request query; a failed cache read only hides the section.
-        steamStoreExtras(boundSql(db.$client), env, steamAppId, waitUntil).then(
+        steamStoreExtras(viaDb(db), env, steamAppId, waitUntil).then(
           (extras) => extras && { appId: steamAppId, ...extras },
           (failure) => {
             logFailure("steam_read", failure);

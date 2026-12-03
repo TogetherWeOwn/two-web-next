@@ -1,5 +1,7 @@
+import { sql as drizzleSql } from "drizzle-orm";
 import type postgres from "postgres";
 import { z } from "zod";
+import type { Db } from "../db";
 
 // Flag-off read-through cache for public game data from store providers,
 // starting with Steam store fields. Readers return whatever is cached and hand a
@@ -8,6 +10,12 @@ import { z } from "zod";
 // call per row. Prices and review summaries are owned elsewhere.
 
 export type Sql = postgres.Sql;
+
+// Request paths pass their Drizzle client: db.execute keeps the per-request
+// statement timeout and read fence that dbFor installs on every query here.
+export const viaDb = (db: Pick<Db, "execute">) =>
+  ((strings: TemplateStringsArray, ...values: unknown[]) =>
+    db.execute(drizzleSql(strings, ...values))) as unknown as Sql;
 export type Fetcher = typeof fetch;
 export type Defer = (task: Promise<unknown>) => void;
 export type ExtrasEnv = {

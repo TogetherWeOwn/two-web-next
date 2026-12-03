@@ -1145,20 +1145,23 @@ describe("Kit catalog anonymous payloads", () => {
     async (flag, fails, method) => {
       const [game] = catalogPayloads;
       const details = { platforms: { windows: true }, metacritic: { score: 90, url: null } };
-      const execute = vi
-        .fn()
-        .mockResolvedValueOnce([{ ...game.row, steam_app_id: "620" }])
-        .mockResolvedValue([]);
-      const $client = fails
-        ? vi.fn().mockRejectedValue(new Error("lock timeout"))
-        : vi.fn().mockResolvedValue([{ details, due: false }]);
+      const steamReads: unknown[] = [];
+      // The Steam cache read must go through db.execute, which carries the request bound.
+      const execute = vi.fn(async (query: { queryChunks: { value?: string[] }[] }) => {
+        const chunks = query.queryChunks;
+        if (!chunks.some((c) => c.value?.join("").includes("game_steam_store_details")))
+          return execute.mock.calls.length === 1 ? [{ ...game.row, steam_app_id: "620" }] : [];
+        steamReads.push(chunks.find((c) => typeof c === "number"));
+        if (fails) throw new Error("lock timeout");
+        return [{ details, due: false }];
+      });
       const read = flag && method === "GET";
       const on = read && !fails;
       const url = "https://next.example.test/games/example-game";
       useEnv(
         baseEnv({
           ...{ IGDB_GAMES_ENABLED: "true", GAME_EXTRAS_ENABLED: String(flag) },
-          ADMIN_DB: { execute, $client },
+          ADMIN_DB: { execute },
         }),
       );
       const data = await loads.gameLoad({
@@ -1169,7 +1172,7 @@ describe("Kit catalog anonymous payloads", () => {
       if (on) expect(data).toMatchObject({ steamStore: { appId: 620, ...details } });
       else expect(data).not.toHaveProperty("steamStore");
       expect(data).not.toHaveProperty("steamAppId");
-      expect($client.mock.calls.map(([, appId]) => appId)).toEqual(read ? [620] : []);
+      expect(steamReads).toEqual(read ? [620] : []);
     },
   );
 

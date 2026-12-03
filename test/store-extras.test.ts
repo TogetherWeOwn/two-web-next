@@ -3,6 +3,7 @@ import {
   fetchSteamStoreExtras,
   refreshSteamStoreExtras,
   steamStoreExtras,
+  viaDb,
 } from "../src/games/store-extras";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -116,6 +117,19 @@ describe("Postgres extras cache", () => {
     const [row] = await sql`select refresh_after > now() + interval '23 hours' as fresh
       from game_steam_store_details where app_id = 10`;
     expect(row?.fresh).toBe(true);
+  });
+
+  it("refreshes and serves the row through the request Drizzle client", async () => {
+    const sql = viaDb(fixture.db);
+    const { fetcher } = fakeFetch([
+      [/appdetails\?appids=12&/, json({ 12: { success: true, data: APP } })],
+    ]);
+    expect(await refreshSteamStoreExtras(sql, 12, fetcher)).toBe(true);
+    const deferred: Promise<unknown>[] = [];
+    expect(await steamStoreExtras(sql, on, 12, (task) => deferred.push(task), fetcher)).toEqual(
+      await fetchSteamStoreExtras(12, fetcher),
+    );
+    expect(deferred).toHaveLength(0);
   });
 
   it("backs off after a failed fetch without storing details", async () => {
