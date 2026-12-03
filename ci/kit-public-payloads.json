@@ -317,6 +317,16 @@
       "reads": "moderator session and locked store row for an audited change"
     },
     {
+      "route": "GET /admin/game-reviews",
+      "binding": "web/src/routes/admin/game-reviews/+server.ts",
+      "reads": "bounded review moderation queue without author identity after moderator admission and access audit"
+    },
+    {
+      "route": "POST /admin/game-reviews/:id",
+      "binding": "web/src/routes/admin/game-reviews/[id]/+server.ts",
+      "reads": "moderator session and locked review revision for an audited decision"
+    },
+    {
       "route": "POST /admin/events/:key/publish",
       "binding": "web/src/routes/admin/events/[key]/publish/+server.ts",
       "reads": "moderator session and locked event row before publishing, with saved editor values on refusal"

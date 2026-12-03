@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { audit, boundModeratorWrite } from "../admin/store-shared";
 import type { Db } from "../db";
 import { games } from "../db/catalog-schema";
 import { gameReviewReports, gameReviews } from "../db/schema";
@@ -7,6 +8,7 @@ import { gameReviewReports, gameReviews } from "../db/schema";
 // aggregate only counts visible reviews once there are enough of them.
 export const MIN_REVIEWS_FOR_SCORE = 3;
 export const PUBLIC_REVIEWS_LIMIT = 20;
+export const MODERATION_QUEUE_LIMIT = 50;
 export const REVIEW_REPORT_REASONS = ["spam", "abuse", "spoiler", "other"] as const;
 export type ReviewReportReason = (typeof REVIEW_REPORT_REASONS)[number];
 export type ReviewStatus = "pending" | "visible" | "hidden";
@@ -125,22 +127,96 @@ export function gameReviewStore(db: Db) {
       return rows.length === 1;
     },
 
+    /**
+     * The moderator queue, oldest revision first: pending reviews and reported visible
+     * ones. Reports come back as counts per reason; neither author nor reporter is shown.
+     */
+    async moderationQueue() {
+      const reported = sql`${gameReviews.id} IN (SELECT review_id FROM ${gameReviewReports})`;
+      // The owner columns stay in both projections so the access log names whose data was read.
+      const rows = await db
+        .select({
+          id: gameReviews.id,
+          memberId: gameReviews.memberId,
+          rating: gameReviews.rating,
+          body: gameReviews.body,
+          status: gameReviews.status,
+          updatedAt: gameReviews.updatedAt,
+          slug: games.slug,
+          name: games.name,
+        })
+        .from(gameReviews)
+        .innerJoin(games, eq(games.igdbId, gameReviews.igdbId))
+        .where(or(eq(gameReviews.status, "pending"), reported))
+        .orderBy(asc(gameReviews.updatedAt), asc(gameReviews.id))
+        .limit(MODERATION_QUEUE_LIMIT);
+      const reports = rows.length
+        ? await db
+            .select({
+              reviewId: gameReviewReports.reviewId,
+              reporterId: gameReviewReports.reporterId,
+              reason: gameReviewReports.reason,
+            })
+            .from(gameReviewReports)
+            .where(
+              inArray(
+                gameReviewReports.reviewId,
+                rows.map((row) => row.id),
+              ),
+            )
+        : [];
+      return rows.map(({ memberId: _m, updatedAt, slug, name, ...review }) => {
+        const counts: Partial<Record<ReviewReportReason, number>> = {};
+        for (const { reviewId, reason } of reports)
+          if (reviewId === review.id)
+            counts[reason as ReviewReportReason] = (counts[reason as ReviewReportReason] ?? 0) + 1;
+        // The revision a decision must name, to the millisecond.
+        return {
+          ...review,
+          game: { slug, name },
+          revision: updatedAt.toISOString(),
+          reports: counts,
+        };
+      });
+    },
+
     // Decides the revision the moderator read (`updatedAt`, to the millisecond); a
-    // newer edit makes it a no-op. Only a landed decision resolves the reports.
-    async setStatus(reviewId: string, seen: Date, status: Exclude<ReviewStatus, "pending">) {
+    // newer edit makes it a no-op. Only a landed decision resolves the reports, and
+    // it writes one audit row naming the moderator.
+    async setStatus(
+      reviewId: string,
+      seen: Date,
+      status: Exclude<ReviewStatus, "pending">,
+      actorId: string,
+    ) {
       return db.transaction(async (tx) => {
-        const rows = await tx
-          .update(gameReviews)
-          .set({ status })
+        await boundModeratorWrite(tx);
+        const [before] = await tx
+          .select({ status: gameReviews.status })
+          .from(gameReviews)
           .where(
             and(
               eq(gameReviews.id, reviewId),
               sql`date_trunc('milliseconds', ${gameReviews.updatedAt}) = ${seen.toISOString()}::timestamptz`,
             ),
           )
-          .returning({ id: gameReviews.id });
-        if (rows.length !== 1) return false;
-        await tx.delete(gameReviewReports).where(eq(gameReviewReports.reviewId, reviewId));
+          .for("no key update");
+        if (!before) return false;
+        await tx.update(gameReviews).set({ status }).where(eq(gameReviews.id, reviewId));
+        const resolved = await tx
+          .delete(gameReviewReports)
+          .where(eq(gameReviewReports.reviewId, reviewId))
+          .returning({ reason: gameReviewReports.reason });
+        await audit(tx, {
+          subjectType: "GameReview",
+          subjectId: reviewId,
+          causerId: actorId,
+          description: "admin.game-reviews.decide",
+          properties: {
+            status: { before: before.status, after: status },
+            reports: { before: resolved.length, after: 0 },
+          },
+        });
         return true;
       });
     },

@@ -74,6 +74,7 @@ import type { RenderEventEditorRefusal } from "./admin/event-editor-refusal";
 import { fetchKitEventForm } from "./admin/event-form";
 import { fetchKitFeaturedAction } from "./admin/featured-actions";
 import { KIT_AFFILIATE_PROGRAM_ROUTES } from "./admin/kit-affiliate-programs";
+import { KIT_GAME_REVIEW_ADMIN_ROUTES } from "./admin/kit-game-reviews";
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
 import { PLANNER_PATH } from "./timezone-planner";
@@ -1258,7 +1259,11 @@ async function dispatchOwnedRequest(
 const KIT_ADMIN_READS = ROUTE_MANIFEST.filter(({ path }) => isInNamespace(path, "/admin")).map(
   (entry) => ({ ...entry, enabled: entry.method === "GET" && typeof entry.reads === "object" }),
 );
-const KIT_ADMIN_ENDPOINTS = [...KIT_ADMIN_OPS_ROUTES, ...KIT_AFFILIATE_PROGRAM_ROUTES];
+const KIT_ADMIN_ENDPOINTS = [
+  ...KIT_ADMIN_OPS_ROUTES,
+  ...KIT_AFFILIATE_PROGRAM_ROUTES,
+  ...KIT_GAME_REVIEW_ADMIN_ROUTES,
+];
 
 async function dispatchKitAdminRequest(
   event: HookEventLike,

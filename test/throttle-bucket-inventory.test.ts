@@ -335,6 +335,7 @@ describe("throttle bucket inventory", () => {
       "src/admin/event-form.tsx",
       "src/admin/featured-actions.ts",
       "src/admin/kit-affiliate-programs.ts",
+      "src/admin/kit-game-reviews.ts",
       "src/admin/kit-queue-redispatch.ts",
       "src/admin/kit-reconciliation-write.ts",
     ]);
@@ -445,6 +446,7 @@ describe("throttle bucket inventory", () => {
     expect(throttlingDoc).toContain("POST /admin/events");
     expect(throttlingDoc).toContain("POST /admin/queue/failed/:id/redispatch");
     expect(throttlingDoc).toContain("PATCH /admin/affiliate-programs/:store");
+    expect(throttlingDoc).toContain("POST /admin/game-reviews/:id");
     expect(throttlingDoc).toContain("POST /admin/reconciliation/:key");
   });
 
