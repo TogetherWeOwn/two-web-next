@@ -69,6 +69,10 @@ describe("securityHeadersFor matches hono secureHeaders", () => {
       "/auth/discord/callback//",
       "/Join/Callback",
       "/join/%63allback",
+      "/alerts/stop",
+      "/alerts/stop/",
+      "/ALERTS/STOP",
+      "/alerts/%73top",
     ])
       expect(policy(path), path).toBe("strict-origin");
     const withQuery = (search: string) =>

@@ -39,6 +39,13 @@ policy v12 covers this beacon.
   and the LCP resource URL as they are, so no route may put a credential in a
   path or in an image URL; a new route that receives one in a URL redirects to
   a clean URL before rendering a page.
+  One named exception: the price alert stop page (`/alerts/stop?t=`) renders
+  with its sealed token in the query, because a DM link must work without
+  sign-in, cookies or JavaScript. The token reveals no member ID and can only
+  turn alerts off. The page is no-store and is a credential path, so it sends
+  `Referrer-Policy: strict-origin`, and its form posts to the clean
+  `/alerts/stop`. The beacon strips the query, and Workers logs redact query
+  strings.
 - **Beacon requests carry cookies.** `sendBeacon` sends credentials, so every
   `Path=/` cookie reaches Cloudflare's `/cdn-cgi/rum` endpoint: the session
   cookie and, while a Discord sign-in or join is pending, the signed OAuth

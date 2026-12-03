@@ -3,6 +3,7 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { build } from "esbuild";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { dispatchHookRequest } from "../src/route-ownership";
 import {
   ALERT_STOP_PATH,
   alertStopKey,
@@ -130,4 +131,36 @@ it("returns 503 when the DB is missing", async () => {
     data: { unavailable: true },
   });
   expect(execute).not.toHaveBeenCalled();
+});
+
+// Through the real hook dispatch: Kit owns the page only with the secret set,
+// and the same-origin gate refuses a POST before the action can run.
+it.each([
+  ["GET", secret, {}, 200],
+  ["GET", undefined, {}, 404],
+  ["POST", secret, { origin: "https://next.example.test" }, 200],
+  ["POST", undefined, { origin: "https://next.example.test" }, 404],
+  ["POST", secret, { origin: "https://evil.example" }, 403],
+  ["POST", secret, {}, 403],
+] as const)("hook %s with secret %s and %o answers %i", async (method, key, headers, status) => {
+  const request = new Request(`${endpoint}?t=x`, { method, headers });
+  const route = vi.fn(async () => new Response("kit"));
+  const honoFetch = vi.fn(async () => new Response("Not found", { status: 404 }));
+  const response = await dispatchHookRequest(
+    {
+      request,
+      url: new URL(request.url),
+      route: { id: ALERT_STOP_PATH },
+      isDataRequest: false,
+      locals: {},
+    },
+    {
+      appUrl: "https://next.example.test",
+      apiFamilies: [kitAlertStopFamily({ ALERT_STOP_SECRET: key })],
+      honoFetch,
+      resolve: route,
+    },
+  );
+  expect(response.status).toBe(status);
+  expect(route).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
 });
