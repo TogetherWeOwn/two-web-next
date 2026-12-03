@@ -98,8 +98,8 @@ function chart(input: GamePriceInput, currency: string, now: number) {
         : [],
     )
     .sort((a, b) => a.at - b.at);
-  if (points.length < 2) return null;
-  const start = points[0].at;
+  const start = points[0]?.at;
+  if (start === undefined || points.length < 2) return null;
   const [lo, hi] = [
     Math.min(...points.map((p) => p.minor)),
     Math.max(...points.map((p) => p.minor)),
@@ -126,8 +126,9 @@ export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
   const priced = listed
     .filter(({ price }) => price.status === "priced" && price.price)
     .sort((a, b) => (a.price.price?.finalMinor ?? 0) - (b.price.price?.finalMinor ?? 0));
-  const currency = priced[0]?.price.price?.currency;
-  if (!currency) return null;
+  const cheapest = priced[0];
+  const currency = cheapest?.price.price?.currency;
+  if (!cheapest || !currency) return null;
   const inCurrency = priced.filter(({ price }) => price.price?.currency === currency);
   const offers = listed.map(({ storeName, price, saleEndsAt }) => {
     const current =
@@ -150,7 +151,7 @@ export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
     };
   });
   return {
-    region: priced[0].price.region,
+    region: cheapest.price.region,
     currency,
     offers,
     lows: {
@@ -158,7 +159,7 @@ export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
       months12: bestLow(inCurrency, "months12", currency),
       months3: bestLow(inCurrency, "months3", currency),
     },
-    chart: chart(priced[0], currency, now),
+    chart: chart(cheapest, currency, now),
     subscriptions: [...new Set(inputs.flatMap((input) => input.subscriptions ?? []))]
       .flatMap((code) => SUBSCRIPTIONS[code] ?? [])
       .sort(),
