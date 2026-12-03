@@ -171,9 +171,18 @@ export async function assertSteamProfile({ steam, off, newCookie, sql, owner }) 
         await consent.check();
         await save.click();
         const limited = await context.request.post(steam + "/auth/steam/sync", {
-          headers: { origin: steam },
+          headers: { origin: steam, accept: "application/json" },
         });
         assert.equal(limited.status(), 429, "changing consent keeps the per-member sync limit");
+        const refusal = limited.headers();
+        assert.equal(refusal["content-type"], "application/json");
+        assert.equal(refusal["cache-control"], "no-store, private");
+        assert.equal(refusal.vary, "Accept");
+        assert.match(refusal["retry-after"], /^[1-9]\d*$/);
+        const envelope = await limited.json();
+        assert.equal(envelope.code, "rate_limited");
+        assert.equal(envelope.retry_after, Number(refusal["retry-after"]));
+        assert.equal("request_id" in envelope, false, "the Steam 429 carries no request ID");
         await limited.dispose();
         await panel.getByRole("button", { name: "Unlink Steam" }).click();
         assert.match(await notice.textContent(), /unlinked/);

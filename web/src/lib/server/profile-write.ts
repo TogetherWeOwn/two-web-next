@@ -62,7 +62,7 @@ export async function resolveProfileWrite(
   // Preserve the HTML draft when Kit negotiates wildcard Accept as JSON.
   const draft = event.locals.profileWriteDraft;
   if (draft && !response.headers.get("content-type")?.startsWith("text/html")) {
-    return renderProfileWriteDraft(event.request, env, draft);
+    return renderProfileWriteDraft(env, draft);
   }
   return response;
 }
