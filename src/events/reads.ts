@@ -747,14 +747,23 @@ export async function getEventForModeratorReview(db: Db, key: string): Promise<P
   return row ? withGoingCount(db, row) : null;
 }
 
-export async function getPublicEvent(db: Db, key: string): Promise<PublicEvent | null> {
+export type PublicEventRow = typeof events.$inferSelect;
+
+/** `getPublicEvent` without its going counts, so a caller can start the counts
+ * beside its other reads (`withGoingCount`) instead of in a group before them. */
+export async function getPublicEventRow(db: Db, key: string): Promise<PublicEventRow | null> {
   const [row] = await nonSensitiveRead("events", () =>
     db.select().from(events).where(eq(events.eventKey, key)),
   );
   // A stored window no Date can represent cannot render (same RangeError as
   // the upcoming path), so the page 404s with suggestions instead of 500ing.
   if (!row || !isRenderableEventWindow(row)) return null;
-  return withGoingCount(db, row);
+  return row;
+}
+
+export async function getPublicEvent(db: Db, key: string): Promise<PublicEvent | null> {
+  const row = await getPublicEventRow(db, key);
+  return row ? withGoingCount(db, row) : null;
 }
 
 export type EventLink = Pick<

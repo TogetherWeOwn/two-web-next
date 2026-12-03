@@ -62,17 +62,20 @@ import {
   getEventNeighbors,
   getEventSeriesContext,
   getPublicEvent,
+  getPublicEventRow,
   getViewerRsvp,
   isRenderableEventWindow,
   listGoingAttendees,
   listRelatedEvents,
   nextAttendeePage,
   parseAttendeePageParam,
+  withGoingCount,
   type EventAttendee,
   type EventLink,
   type EventNeighbors,
   type EventSeriesContext,
   type PublicEvent,
+  type PublicEventRow,
   type ViewerRsvp,
 } from "./reads";
 import type { SuggestedEvent } from "./suggestions";
@@ -88,6 +91,11 @@ export interface KitEventDetailStore {
   getEventFn: (db: Db, key: string) => Promise<PublicEvent | null>;
   /** Selected only after moderator review admission; legacy fakes can reuse their read. */
   getReviewEventFn?: (db: Db, key: string) => Promise<PublicEvent | null>;
+  /** `getEventFn` split in two. When both are set, the public read takes the
+   * row alone and starts its going counts beside the page's other reads, one
+   * database group sooner. Optional so existing fakes keep `getEventFn`. */
+  getEventRowFn?: (db: Db, key: string) => Promise<PublicEventRow | null>;
+  goingFn?: (db: Db, row: PublicEventRow) => Promise<PublicEvent>;
   neighborsFn: (db: Db, event: Pick<PublicEvent, "id">, now?: Date) => Promise<EventNeighbors>;
   relatedFn: (db: Db, event: Pick<PublicEvent, "id" | "game">, now?: Date) => Promise<EventLink[]>;
   /** Series run read. Optional so existing fakes keep compiling: the resolver
@@ -351,6 +359,8 @@ export function kitEventDetailStore(env: Env): KitEventDetailStore {
   return {
     dbForFn: ({ env: bound }) => dbFor({ env: bound }),
     getEventFn: (db, key) => getPublicEvent(db, key),
+    getEventRowFn: (db, key) => getPublicEventRow(db, key),
+    goingFn: (db, row) => withGoingCount(db, row),
     getReviewEventFn: (db, key) => getEventForModeratorReview(db, key),
     neighborsFn: getEventNeighbors,
     relatedFn: listRelatedEvents,
@@ -486,18 +496,38 @@ export async function resolveKitEventDetail(
         ? { kind: "unavailable", status, headers }
         : { kind: "forbidden", status, headers };
     }
-    let event: PublicEvent | null;
-    try {
-      event = wantsReview
-        ? await (store.getReviewEventFn ?? store.getEventFn)(db, key)
-        : await store.getEventFn(db, key);
-    } catch (err) {
+    // The public read takes the row alone when the store can split it: the
+    // going counts then wait for the reads below and share their database
+    // group, instead of costing a group of their own before them.
+    const readRow = wantsReview ? undefined : store.getEventRowFn;
+    const readGoing = store.goingFn;
+    let found: {
+      row: Omit<PublicEvent, "goingCount" | "goingOccupancy">;
+      going: () => Promise<PublicEvent>;
+    } | null;
+    // A failed event or count read answers 503 before any decorative read's
+    // own warning.
+    const unavailable = (err: unknown): KitEventDetailOutcome => {
       reportDetailLoadFailure(err, requestId);
       const headers = { "cache-control": NO_STORE };
       setHeaders(headers);
       return { kind: "unavailable", status: 503, headers };
+    };
+    try {
+      if (readRow && readGoing) {
+        const row = await readRow(db, key);
+        found = row && { row, going: () => readGoing(db, row) };
+      } else {
+        const event = wantsReview
+          ? await (store.getReviewEventFn ?? store.getEventFn)(db, key)
+          : await store.getEventFn(db, key);
+        found = event && { row: event, going: async () => event };
+      }
+    } catch (err) {
+      return unavailable(err);
     }
-    if (event) {
+    if (found) {
+      const { row } = found;
       // Cancelled before any session-gated read: the 410 stays
       // viewer-independent, so a store outage or a rotated cookie can never
       // turn the static cancellation into a 500. The outcome carries the #838
@@ -505,30 +535,36 @@ export async function resolveKitEventDetail(
       // resolveEventState), so the route-level error page renders the branded
       // cancellation instead of the generic shell. A failing alternatives
       // lookup degrades to an empty list, never an outage.
-      if (event.status === "cancelled" && !wantsReview) {
+      if (row.status === "cancelled" && !wantsReview) {
+        // The counts, alternatives and next date are issued together, so they
+        // share one database group.
+        const acceptKey = (key: string) =>
+          eventKeyAllowed(key, appUrl) && (canonicalEventKey(key) ?? key) === key;
+        const readSeries = store.seriesFn ?? getEventSeriesContext;
+        const [counted, relatedRead, seriesRead] = await Promise.allSettled([
+          found.going(),
+          (async () => store.relatedFn(db, row, now))(),
+          (async () => readSeries(db, row, now, acceptKey))(),
+        ]);
+        if (counted.status === "rejected") return unavailable(counted.reason);
+        const event = counted.value;
         let related: EventLink[] = [];
-        try {
-          related = await store.relatedFn(db, event, now);
-        } catch (err) {
+        if (relatedRead.status === "fulfilled") related = relatedRead.value;
+        else {
           // The cancelled page still serves with an empty alternatives list;
           // warn once with the exception class so the degrade is visible.
           // Class only, never the message: it can carry SQL or wire detail.
           console.warn("Event alternatives unavailable; serving the empty list.", {
             request_id: safeRequestId(requestId),
-            exception: exceptionClass(err),
+            exception: exceptionClass(relatedRead.reason),
           });
-          related = [];
         }
         let upcoming: EventLink | null = null;
-        try {
-          const acceptKey = (key: string) =>
-            eventKeyAllowed(key, appUrl) && (canonicalEventKey(key) ?? key) === key;
-          const readSeries = store.seriesFn ?? getEventSeriesContext;
-          upcoming = (await readSeries(db, event, now, acceptKey))?.upcoming ?? null;
-        } catch (err) {
+        if (seriesRead.status === "fulfilled") upcoming = seriesRead.value?.upcoming ?? null;
+        else {
           console.warn("Event next date unavailable; serving cancellation without it.", {
             request_id: safeRequestId(requestId),
-            exception: exceptionClass(err),
+            exception: exceptionClass(seriesRead.reason),
           });
         }
         const headers = { "cache-control": NO_STORE, "x-robots-tag": NOINDEX };
@@ -549,7 +585,7 @@ export async function resolveKitEventDetail(
         return { kind: "unavailable", status: 503, headers };
       }
       const viewer = session.session;
-      if (event.status === "draft" && !viewer?.moderator) {
+      if (row.status === "draft" && !viewer?.moderator) {
         const headers: Record<string, string> = { "cache-control": NO_STORE };
         setHeaders(headers);
         return { kind: "forbidden", status: 403, headers };
@@ -567,32 +603,43 @@ export async function resolveKitEventDetail(
       // rejecting the whole model. Both reads stay nonSensitive
       // published-only, so no audit row is skipped; viewer reads below stay
       // closed and their throws still reject.
-      const neighborsSettled = store.neighborsFn(db, event, now).then(
+      // The counts go first, as when the event read included them; a failure
+      // still answers 503.
+      const countsSettled = found.going().then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      const neighborsSettled = store.neighborsFn(db, row, now).then(
         (neighbors) => neighbors,
         (): EventNeighbors => ({ previous: null, next: null }),
       );
-      const relatedSettled = store.relatedFn(db, event, now).then(
+      const relatedSettled = store.relatedFn(db, row, now).then(
         (related) => related,
         (): EventLink[] => [],
       );
-      const ended =
-        (event.status === "past" || event.status === "published") && event.endsAt <= now;
+      const ended = (row.status === "past" || row.status === "published") && row.endsAt <= now;
       const seriesSettled = (store.seriesFn ?? getEventSeriesContext)(
         db,
-        event,
+        row,
         ended ? now : undefined,
       ).then(
         (series) => series,
         (): EventSeriesContext | null => null,
       );
-      const [neighbors, related, series, attendeeRows, position, answer] = await Promise.all([
+      const reads = Promise.all([
         neighborsSettled,
         relatedSettled,
         seriesSettled,
-        member ? store.attendeesFn(db, event.id, attendeePage) : Promise.resolve([]),
-        viewer ? store.waitlistFn(db, event.id, viewer.userId) : Promise.resolve(null),
-        viewer && member ? store.viewerRsvpFn(db, event.id, viewer.userId) : Promise.resolve(null),
+        member ? store.attendeesFn(db, row.id, attendeePage) : Promise.resolve([]),
+        viewer ? store.waitlistFn(db, row.id, viewer.userId) : Promise.resolve(null),
+        viewer && member ? store.viewerRsvpFn(db, row.id, viewer.userId) : Promise.resolve(null),
       ]);
+      // Observed now: a viewer read can reject while the counts are pending.
+      reads.catch(() => {});
+      const counted = await countsSettled;
+      if (!counted.ok) return unavailable(counted.error);
+      const event = counted.value;
+      const [neighbors, related, series, attendeeRows, position, answer] = await reads;
       // Declare the retrieved attendee owners so the hook boundary audits
       // exactly the disclosed subjects. Non-SQL fakes declare nothing on
       // their own; the SQL reads declare through the observed adapter and
