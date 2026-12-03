@@ -16,10 +16,10 @@ export type GamesFilters = {
   age?: number;
   critic?: number;
   ttbHours?: number;
-  // TODO: Steam Deck status and the Steam review band wait for the Steam store data slice.
+  // Reserved: Steam Deck status and the Steam review band need the Steam store data slice.
   deck?: never;
   reviewBand?: never;
-  // TODO: subscription membership waits for the subscription catalog slice.
+  // Reserved: subscription membership needs the subscription catalog slice.
   subscription?: never;
 };
 
