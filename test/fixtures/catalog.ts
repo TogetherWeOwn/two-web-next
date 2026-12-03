@@ -79,6 +79,7 @@ export const catalogPayloads = [
       genres: ["Adventure"],
       releaseDate: "2025-02-01",
       related: [{ slug: "other-game", name: "Other Game" }],
+      prices: null,
     },
   },
   {
