@@ -103,18 +103,20 @@ export function accountGameLists(db: Db) {
           .where(eq(users.id, memberId))
           .for("no key update");
         if (!owner) return false;
-        // Purge hidden entries first so they never hold a cap slot; a refused
-        // upsert rolls the purge back with it.
+        // Purge hidden entries in the same statement, so the cap counts only
+        // what survives the purge in one snapshot. A data-modifying CTE runs
+        // even when the insert is refused, so the savepoint undoes it then.
         await tx.execute(sql`SAVEPOINT account_game_list_write`);
-        await tx.execute(pruneHidden(memberId));
         const rows = await tx.execute(sql`
+          WITH purged AS (${pruneHidden(memberId)} RETURNING l.igdb_id)
           INSERT INTO ${lists} (member_id, igdb_id, list)
           SELECT ${memberId}, g.igdb_id, ${list}
           FROM ${games} g
           WHERE g.igdb_id = ${igdbId} AND g.allowlisted AND g.fetched_at IS NOT NULL
             AND (
               EXISTS (SELECT 1 FROM ${lists} WHERE member_id = ${memberId} AND igdb_id = ${igdbId})
-              OR (SELECT count(*) FROM ${lists} WHERE member_id = ${memberId}) < ${MAX_ACCOUNT_GAME_LIST_ROWS}
+              OR (SELECT count(*) FROM ${lists} WHERE member_id = ${memberId})
+                - (SELECT count(*) FROM purged) < ${MAX_ACCOUNT_GAME_LIST_ROWS}
             )
           ON CONFLICT (member_id, igdb_id)
             -- Saving the same list again keeps its date, so re-saves never count as new adds.

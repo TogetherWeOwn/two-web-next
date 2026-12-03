@@ -7,7 +7,11 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 const origin = "https://next.example.test";
 const seams = globalThis as unknown as { accountGamesSeams: Record<string, unknown> };
 const stubs: [RegExp, string][] = [
-  [/^cloudflare:workers$/, "export const env = globalThis.accountGamesSeams.env;"],
+  [
+    /^cloudflare:workers$/,
+    `export const env = { APP_URL: "${origin}", SESSION_SECRET: "s",
+       ACCOUNT_GAME_LISTS_ENABLED: "true", IGDB_GAMES_ENABLED: "true", STEAM_LINKING_ENABLED: "true" };`,
+  ],
   [/src\/admin\/db$/, "export const dbFor = (...a) => globalThis.accountGamesSeams.dbFor(...a);"],
   [
     /src\/kit-session$/,
@@ -63,13 +67,6 @@ beforeAll(async () => {
 
 beforeEach(() => {
   seams.accountGamesSeams = {
-    env: {
-      APP_URL: origin,
-      SESSION_SECRET: "s",
-      ACCOUNT_GAME_LISTS_ENABLED: "true",
-      IGDB_GAMES_ENABLED: "true",
-      STEAM_LINKING_ENABLED: "true",
-    },
     dbFor: vi.fn(async () => null),
     session: vi.fn(async () => ({
       status: "authenticated",

@@ -53,6 +53,7 @@ import { KIT_STEAM_ROUTES, steamLinkingOrigin } from "../../src/steam/routes";
 import { dispatchKitRecovery } from "../../src/auth/kit-recovery";
 import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAccountGameListFamily } from "../../src/games/account-list-route";
+import { purgeQueuedHiddenGames } from "../../src/games/owner-games";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
 import { authOriginRefusal, kitAuthRoutes } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
@@ -219,8 +220,10 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
     fixtureAdminAttendance: env.KIT_PARITY_FIXTURE_ADMIN_ATTENDANCE === "true",
     // The member board's anonymous view log, written only after the
     // member-read boundary released a 200 (no-op for every other route).
-    afterMemberRead: (event, response) =>
-      recordQueuedBoardView(event.locals, response.status, recordBoardView),
+    afterMemberRead: async (event, response) => {
+      await recordQueuedBoardView(event.locals, response.status, recordBoardView);
+      await purgeQueuedHiddenGames(event.locals, response.status);
+    },
   }).then((result) =>
     event.isDataRequest && !honoOwned
       ? result

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   type AccountGameListDeps,
@@ -5,6 +6,7 @@ import {
   handleAccountGameList,
   kitAccountGameListFamily,
 } from "../src/games/account-list-route";
+import { purgeQueuedHiddenGames } from "../src/games/owner-games";
 import { dispatchHookRequest } from "../src/route-ownership";
 
 const origin = "https://next.example.test";
@@ -118,8 +120,8 @@ describe("POST /account/games", () => {
     expect(gameSlugFrom("/games/Alpha", origin)).toBeNull();
     expect(gameSlugFrom("", origin)).toBeNull();
     expect(gameSlugFrom(`${origin}.evil.example/games/alpha`, origin)).toBeNull();
-    expect(gameSlugFrom(`/games/alpha?${"x".repeat(193)}`, origin)).toBe("alpha");
-    expect(gameSlugFrom(`/games/alpha?${"x".repeat(250)}`, origin)).toBeNull();
+    expect(gameSlugFrom(`/games/alpha?${"x".repeat(187)}`, origin)).toBe("alpha");
+    expect(gameSlugFrom(`/games/alpha?${"x".repeat(188)}`, origin)).toBeNull();
   });
 });
 
@@ -148,5 +150,32 @@ describe("Kit hook dispatch of /account/games", () => {
     expect(response.status).toBe(owner === "kit" ? 303 : 404);
     expect(route).toHaveBeenCalledTimes(owner === "kit" ? 1 : 0);
     expect(honoFetch).toHaveBeenCalledTimes(owner === "kit" ? 0 : 1);
+  });
+});
+
+describe("production wiring", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  it("registers the family and the post-release purge in the Kit hook", () => {
+    const hook = read("../web/src/hooks.server.ts");
+    expect(hook).toContain("      kitAccountGameListFamily(env),\n");
+    expect(hook).toContain("await purgeQueuedHiddenGames(event.locals, response.status);");
+    expect(read("../web/src/routes/profile/+page.server.ts")).toContain(
+      "await ownerGamesFor(env, outcome.member.id, url, locals)",
+    );
+  });
+
+  it("purges only after a released 200 and consumes the queue either way", async () => {
+    for (const [status, runs] of [
+      [200, 1],
+      [503, 0],
+    ] as const) {
+      const purge = vi.fn(async () => {});
+      const locals = { accountGamesPurge: purge };
+      await purgeQueuedHiddenGames(locals, status);
+      await purgeQueuedHiddenGames(locals, 200);
+      expect(purge).toHaveBeenCalledTimes(runs);
+    }
+    const failing = { accountGamesPurge: vi.fn(async () => Promise.reject(new Error("db"))) };
+    await expect(purgeQueuedHiddenGames(failing, 200)).resolves.toBeUndefined();
   });
 });
