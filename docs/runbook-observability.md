@@ -181,7 +181,9 @@ and `source`. The metric counts user-activated sponsored navigations.
 For `/deals` click-through rate, divide the combined `source = hub` and
 `source = store` count by Cloudflare Web Analytics page views for `/deals` over
 the same UTC window. Web Analytics drops the query string, so its `/deals` views
-include the `?store=` pages. `source` is a label the caller supplies. Use it to
+include the `?store=` pages and the `?view=games` directory, which has no
+sponsored links, so directory traffic lowers the rate without any change in deal
+engagement. `source` is a label the caller supplies. Use it to
 split clicks between hub and store pages, not as proof of where a click
 started. A zero-view window has no rate. Verify clicks with a synthetic offer
 outside production.

@@ -1062,8 +1062,9 @@ describe("Kit catalog anonymous payloads", () => {
     const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?store=humble&ref=example`));
     expect(execute).toHaveBeenCalledTimes(1);
     const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
-    expect(text).toMatch(/s\.store_key = \$\d+ AND \(d\.is_discounted OR d\.price_minor = 0\)/);
-    expect(params).toContain("humble-bundle");
+    const [, slot] =
+      text.match(/s\.store_key = \$(\d+) AND \(d\.is_discounted OR d\.price_minor = 0\)/) ?? [];
+    expect(params[Number(slot) - 1]).toBe("humble-bundle");
     expect(data).toMatchObject({
       store: "Humble Bundle",
       canonical: `${storeOrigin}/deals?store=humble`,
