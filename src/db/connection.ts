@@ -189,7 +189,7 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
         if (read.refused) read.reject(read.refused.error);
         else read.served = false;
       }
-      waiting = [...rest.filter((read) => !read.served), ...waiting];
+      waiting.unshift(...rest.filter((read) => !read.served));
     }
     if (retry) {
       await runReservedStatement(connection, retry.text, retry.statement).then(
