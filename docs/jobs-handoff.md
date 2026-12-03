@@ -89,7 +89,8 @@ turning delivery on, confirm that the active staging jobs version
 (`npx wrangler deployments status --name two-web-jobs`) was deployed from a
 commit that includes that sampling, and that the dashboard shows the same
 trace sampling for the Worker. Production jobs keeps Workers observability
-off.
+off. Sampled spans still hold those IDs; the remaining privacy requirements
+for activation are tracked in #3263.
 
 ### The shared bot token
 
@@ -153,8 +154,10 @@ new key.
 Set `ACCOUNT_PRICE_ALERTS_ENABLED` (or `GDA_ENABLED`) to exactly `"false"` in
 `wrangler.jobs.jsonc` and deploy. Do not just remove the var: `keep_vars`
 retains the deployed value. Confirm the value on the active version in the
-Cloudflare dashboard (the Worker's Settings, Variables and Secrets). For an immediate stop without a deploy, delete
-the jobs copy of the token:
+Cloudflare dashboard (the Worker's Settings, Variables and Secrets). To stop new alert passes without a deploy, delete
+the jobs copy of the token. The new version serves later invocations; a pass
+already running keeps the token it read and may send DMs for up to its
+10-minute budget:
 `npx wrangler secret delete DISCORD_BOT_TOKEN --config wrangler.jobs.jsonc --env=""`.
 
 ## Readiness (jobs has no fetch handler)
