@@ -314,12 +314,7 @@ describe("per-request statement bound adapters (offline)", () => {
         ) => Promise<unknown>;
         await take();
         calls.push("begin");
-        try {
-          return await run({ unsafe: async () => [] });
-        } finally {
-          calls.push("end");
-          give();
-        }
+        return await run({ unsafe: async () => [] }).finally(give);
       },
     };
     const out = installPerRequestStatementBound(client as unknown as postgres.Sql, {

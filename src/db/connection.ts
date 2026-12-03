@@ -145,18 +145,14 @@ const groupableRead = (text: string) =>
   );
 
 /**
- * On a `max: 1` client each bound SELECT waits for the one lease and costs
- * its own two round trips. Here a read that gets the lease also answers the
- * later reads still waiting for theirs: BEGIN alone, then one batch of SET
- * LOCAL, the SELECTs and COMMIT, the shape Hyperdrive already sees for one
- * read. Every read still requests its own lease when issued, and joined
- * reads hand theirs straight back, so lease order is unchanged; a read joins
- * only if no write or `begin` was issued between the two (the fence). Each
- * statement keeps its own READ COMMITTED snapshot and timeout bound; grouped
- * reads share now(). If the group fails, the read it names (else the first)
- * rejects. The first read, whose lease this is, runs again on it; the others
- * go back to waiting on their own lease requests, still queued behind this
- * lease, so they run where they would have run alone.
+ * Reads waiting for a `max: 1` client's lease share one bound transaction
+ * (BEGIN, then one batch: SET LOCAL, the SELECTs, COMMIT): two round trips,
+ * the shape Hyperdrive already sees for one read. Each read still requests
+ * its own lease when issued (joined reads hand theirs back), and joins only
+ * reads with no write or `begin` between them (the fence). Statements keep
+ * their own READ COMMITTED snapshot and bound; they share now(). On failure
+ * the named read (else the first) rejects, the first re-runs on this lease
+ * and the others re-run from their own queued lease requests.
  */
 function boundReadGroups(reserve: () => Promise<BoundConnection>) {
   let waiting: QueuedRead[] = [];
@@ -187,8 +183,6 @@ function boundReadGroups(reserve: () => Promise<BoundConnection>) {
       const [leader] = group;
       const culprit = (at !== undefined && group[at - 1]) || leader;
       culprit?.reject(error);
-      // The leader's own lease request is this lease, so it runs again here,
-      // first, as it would have alone. The others still have theirs queued.
       if (leader !== culprit) retry = leader;
       const rest = group.filter((read) => read !== culprit && read !== leader);
       for (const read of rest) {
