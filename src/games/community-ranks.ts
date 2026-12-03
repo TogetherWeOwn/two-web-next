@@ -48,7 +48,7 @@ export async function refreshCommunityRanks(sql: postgres.Sql) {
           AND metric = 'rank_community_owned' AND observed_at > now() - interval '1 hour'
         LIMIT 1
       ), libraries AS (
-        SELECT library.app_id, count(*) AS owned,
+        SELECT library.app_id, count(*) AS owned, min(link.last_synced_at) AS synced_at,
           count(*) FILTER (WHERE library.last_played_at BETWEEN now() - interval '7 days' AND now()) AS played
         FROM member_steam_games library JOIN member_steam_links link USING (member_id)
         LEFT JOIN profiles ON profiles.user_id = library.member_id
@@ -64,23 +64,24 @@ export async function refreshCommunityRanks(sql: postgres.Sql) {
         WHERE list.list = 'wishlist' AND profiles.community_game_snapshots_opt_out IS NOT TRUE
         GROUP BY list.igdb_id
       ), metrics AS (
-        SELECT game.igdb_id, metric, source_app_id,
+        SELECT game.igdb_id, metric, source_app_id, expires_at,
           CASE WHEN count >= ${MIN_PUBLIC_MEMBERS} THEN count / ${COUNT_INCREMENT} * ${COUNT_INCREMENT} END AS score
         FROM games game
         LEFT JOIN libraries ON libraries.app_id = game.steam_app_id
         LEFT JOIN wishlists ON wishlists.igdb_id = game.igdb_id
         CROSS JOIN LATERAL (VALUES
-          ('rank_community_most_wanted', NULL::bigint, wishlists.wanted),
-          ('rank_community_trending', NULL::bigint, wishlists.trending),
-          ('rank_community_owned', game.steam_app_id, libraries.owned),
-          ('rank_community_played_week', game.steam_app_id, libraries.played)
-        ) ranked(metric, source_app_id, count)
+          ('rank_community_most_wanted', NULL::bigint, wishlists.wanted, NULL::timestamptz),
+          ('rank_community_trending', NULL::bigint, wishlists.trending, NULL::timestamptz),
+          ('rank_community_owned', game.steam_app_id, libraries.owned, libraries.synced_at + interval '48 hours'),
+          ('rank_community_played_week', game.steam_app_id, libraries.played, libraries.synced_at + interval '48 hours')
+        ) ranked(metric, source_app_id, count, expires_at)
         WHERE game.allowlisted AND NOT EXISTS (SELECT 1 FROM fresh)
       )
       INSERT INTO game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
       SELECT igdb_id, 'community', metric, CASE WHEN score IS NOT NULL THEN
           rank() OVER (PARTITION BY metric, score IS NOT NULL ORDER BY score DESC) END,
-        source_app_id, now(), now() + interval '2 hours'
+        -- A Steam rank expires with its oldest counted library sync.
+        source_app_id, now(), least(now() + interval '2 hours', expires_at)
       FROM metrics
       ON CONFLICT (igdb_id, scope, metric) DO UPDATE SET value = excluded.value,
         source_app_id = excluded.source_app_id, observed_at = excluded.observed_at,

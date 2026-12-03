@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { sql as query } from "drizzle-orm";
 import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
+import { accountGameLists } from "../src/games/account-lists";
 import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
 import { refreshGameStats } from "../src/games/game-stats-job";
@@ -224,23 +225,25 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         select ${member} || n, 'Synthetic Member', true from generate_series(1, 30) as n`;
       await client`insert into member_steam_links (member_id, steam_id64, sync_opt_in, profile_public, last_synced_at)
         select ${member} || n, (76561198000002000 + n)::text, true, n <> 29,
-          case when n = 30 then now() - interval '3 days' else now() end
+          case when n = 30 then now() - interval '3 days'
+            when n = 1 then now() - interval '47 hours' else now() end
         from generate_series(1, 30) as n`;
       // Game A: 30 owners (27 count after private, stale and opted-out), 12 played this week.
-      // Game B: 14 owners, all played this week. Hidden games never rank.
+      // Game B: 9 eligible owners plus one opted-out, one private and one stale account,
+      // so dropping any filter publishes it. Hidden games never rank.
       await client`insert into member_steam_games (member_id, app_id, playtime_minutes, last_played_at)
         select ${member} || n, app, 60, case
           when app = 9200001 and n <= 12 then now() - interval '1 day'
           when app = 9200002 then now() - interval '2 days'
           when app = 9200001 then now() - interval '20 days' end
         from generate_series(1, 30) as n, (values (9200001), (9200002), (9200004)) apps(app)
-        where app <> 9200002 or n <= 14`;
-      // Wishlists: 9 for A (below the floor), 20 for C with 11 added this week.
+        where app <> 9200002 or n <= 9 or n >= 28`;
+      // Wishlists: 9 for A plus one opted-out account, 20 for C with 11 added this week.
       await client`insert into member_game_lists (member_id, igdb_id, list, added_at)
         select ${member} || n, game, 'wishlist', case when game = 9200003 and n <= 11
           then now() - interval '1 day' else now() - interval '30 days' end
         from generate_series(1, 30) as n, (values (9200001), (9200003), (9200004)) games(game)
-        where (game = 9200001 and n <= 9) or (game <> 9200001 and n <= 20)`;
+        where (game = 9200001 and (n <= 9 or n = 28)) or (game <> 9200001 and n <= 20)`;
       await steamStore(isolated.db).setCommunitySnapshotsOptOut(`${member}28`, true);
 
       await refreshCommunityRanks(client);
@@ -250,15 +253,25 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank_community_owned", 1],
         ["rank_community_played_week", 1],
       ]);
-      expect(await ranks(9200002)).toEqual([
-        ["rank_community_owned", 2],
-        ["rank_community_played_week", 1],
-      ]);
+      expect(await ranks(9200002)).toEqual([]);
       expect(await ranks(9200003)).toEqual([
         ["rank_community_most_wanted", 1],
         ["rank_community_trending", 1],
       ]);
       expect(await ranks(9200004)).toEqual([]);
+      // A Steam rank expires with its oldest counted library sync, 1 hour from now here.
+      const [steamRank] = await client`select valid_until < now() + interval '90 minutes' as early
+        from game_member_stats where igdb_id = 9200001 and metric = 'rank_community_owned'`;
+      expect(steamRank).toEqual({ early: true });
+      // Saving a game to the same list again keeps its date, so it never trends again.
+      await client`update games set fetched_at = now() where igdb_id = 9200003`;
+      const dated = () => client`select added_at from member_game_lists
+        where member_id = ${`${member}15`} and igdb_id = 9200003`;
+      const [saved] = await dated();
+      expect(await accountGameLists(isolated.db).set(`${member}15`, 9200003, "wishlist")).toBe(
+        true,
+      );
+      expect(await dated()).toEqual([saved]);
       expect((await readCommunityRanks(isolated.db, 9200003))[0]).toMatchObject({
         label: "Most wanted",
         source: "Together We Own wishlists",
