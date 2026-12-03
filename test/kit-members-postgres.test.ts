@@ -561,11 +561,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const quotes = [quote(999), quote(999, 900_001, "570")];
         let lockedDuringSend: readonly unknown[] = [];
         try {
-          // A roster change in progress, or another run holding the rows, skips the member.
-          await other.begin(async (tx) => {
-            await tx`select 1 from users where id = ${me} for no key update`;
-            expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(0);
-          });
+          // Another run holding the rows skips the member.
           await other.begin(async (tx) => {
             await tx`select 1 from member_game_lists where member_id = ${me} for update`;
             expect(await delivery.deliver(me, quotes, async (f) => f)).toBe(0);

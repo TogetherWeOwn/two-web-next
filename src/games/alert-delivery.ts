@@ -73,11 +73,14 @@ export function alertDeliveryStore(db: Db) {
     },
 
     /**
-     * Share-lock the current member's users row, so a roster change waits, and
-     * lock their matched alerts (a concurrent run skips either), then send and
-     * turn off Discord on the locked alerts `send` names. A refused send changes
-     * none. If the transaction rolls back after a send, the alerts stay active
-     * and the next run may send again.
+     * Lock the member's matched alerts and share-lock their catalog rows (a
+     * concurrent run or catalog refresh skips them), then send and turn off
+     * Discord on the locked alerts `send` names. A refused send changes none.
+     * If the transaction rolls back after a send, the alerts stay active and the
+     * next run may send again. Member writes to these rows wait for the send,
+     * so `send` must be one short request: callers check guild membership and
+     * open the DM channel before calling. The users row is not locked, so
+     * sign-in and roster refresh never wait on delivery.
      */
     async deliver(
       memberId: string,
@@ -87,9 +90,6 @@ export function alertDeliveryStore(db: Db) {
       if (quotes.length === 0) return 0;
       return redacted(() =>
         db.transaction(async (tx) => {
-          const [member] = await tx.execute(sql`
-          SELECT 1 FROM ${users} WHERE id = ${memberId} AND member FOR SHARE SKIP LOCKED`);
-          if (!member) return 0;
           const fired = await tx.execute<Fired>(sql`
           SELECT l.igdb_id AS "igdbId", g.slug, g.name, l.alert_below_cents AS "belowCents",
             q.cents AS "priceCents" ${matching(quotes, sql`l.member_id = ${memberId}`)}
