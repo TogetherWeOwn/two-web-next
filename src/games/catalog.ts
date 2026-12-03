@@ -172,8 +172,24 @@ function renderOffer(offer: Offer) {
   ];
 }
 
-export async function loadCatalogDeals(db: Db, slug?: string) {
-  const filter = slug ? sql`g.slug = ${slug}` : sql`(d.is_discounted OR d.price_minor = 0)`;
+/** Store landing pages under /deals?store=<slug>; only stores the launch seed enables. */
+export const DEAL_STORES = {
+  humble: { key: HUMBLE_STORE_KEY, name: "Humble Bundle" },
+  steam: { key: "steam", name: "Steam" },
+} as const;
+export type DealStoreSlug = keyof typeof DEAL_STORES;
+
+export function dealStoreSlug(value: string): DealStoreSlug | undefined {
+  return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
+}
+
+export async function loadCatalogDeals(db: Db, slug?: string, store?: DealStoreSlug) {
+  const deals = sql`(d.is_discounted OR d.price_minor = 0)`;
+  const filter = slug
+    ? sql`g.slug = ${slug}`
+    : store
+      ? sql`s.store_key = ${DEAL_STORES[store].key} AND ${deals}`
+      : deals;
   return (await db.execute<Offer>(offerQuery(filter))).flatMap(renderOffer);
 }
 

@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 // No-member-data contract on public Kit payloads (acceptance).
 //
 // Every Kit GET reachable without a member session must serve load data
@@ -1047,6 +1049,71 @@ describe("Kit catalog anonymous payloads", () => {
       loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=02`)),
     ).rejects.toMatchObject({ status: 404 });
     expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  const storeOrigin = "https://next.example.test";
+  const storeOffer = catalogPayloads[1];
+
+  it("GET /deals?store=humble scopes the hub to one store with its own canonical", async () => {
+    const execute = vi.fn(async (_query: SQL) => [
+      { ...storeOffer.row, poisonedMember: PROBE_USERNAME },
+    ]);
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?store=humble&ref=example`));
+    expect(execute).toHaveBeenCalledTimes(1);
+    const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    const [, slot] =
+      text.match(/s\.store_key = \$(\d+) AND \(d\.is_discounted OR d\.price_minor = 0\)/) ?? [];
+    expect(params[Number(slot) - 1]).toBe("humble-bundle");
+    expect(data).toMatchObject({
+      store: "Humble Bundle",
+      canonical: `${storeOrigin}/deals?store=humble`,
+      deals: storeOffer.expected.deals,
+    });
+    const {
+      "@graph": [breadcrumb, collection],
+    } = JSON.parse((data as { jsonLd: string }).jsonLd);
+    expect(breadcrumb.itemListElement.map(({ name }: { name: string }) => name)).toEqual([
+      "Home",
+      "Game deals",
+      "Humble Bundle game deals",
+    ]);
+    expect(collection).toMatchObject({ name: "Humble Bundle game deals" });
+    assertNoMemberBytes(serializePayload(data), "/deals?store=humble");
+  });
+
+  it.each([
+    "store=unknown",
+    "store=humble&store=steam",
+    "store=2game",
+    "store=constructor",
+    "store=",
+    "store=unknown&view=games",
+    "store=humble&view=games",
+    `out=${storeOffer.row.id}&source=hub&store=humble`,
+    `out=${storeOffer.row.id}&source=hub&store=humble&store=humble`,
+  ])("GET /deals?%s is not found without reading the catalog", async (search) => {
+    const execute = vi.fn(async () => [storeOffer.row]);
+    useEnv(
+      baseEnv({ DEALS_HUB_ENABLED: "true", IGDB_GAMES_ENABLED: "true", ADMIN_DB: { execute } }),
+    );
+    await expect(
+      loads.dealsLoad(guestArgs(`${storeOrigin}/deals?${search}`)),
+    ).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("GET /deals?store=steam with no current deals stays out of the index", async () => {
+    const setHeaders = vi.fn();
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute: async () => [] } }));
+    const data = await loads.dealsLoad({
+      ...guestArgs(`${storeOrigin}/deals?store=steam`),
+      setHeaders,
+    });
+    expect(data).toMatchObject({ store: "Steam", deals: [] });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 });
 

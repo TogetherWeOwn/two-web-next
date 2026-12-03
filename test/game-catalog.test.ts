@@ -177,6 +177,10 @@ describe("catalog route and affiliate boundaries", () => {
       execute.mockResolvedValueOnce([]);
       expect(await sponsoredDealLocation(new Request(url, { headers }), activeEnv)).toBeNull();
       expect(telemetry).toHaveBeenCalledTimes(1);
+
+      const fromStore = url.replace("source=hub", "source=store");
+      await sponsoredDealLocation(new Request(fromStore, { headers }), activeEnv);
+      expect(telemetry).toHaveBeenLastCalledWith(expect.objectContaining({ source: "store" }));
     } finally {
       telemetry.mockRestore();
     }

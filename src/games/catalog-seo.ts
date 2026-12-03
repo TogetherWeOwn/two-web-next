@@ -139,16 +139,25 @@ export function gameJsonLd(
   });
 }
 
-export function dealsJsonLd(canonical: string, deals: CatalogDeal[], gamesEnabled: boolean) {
+export function dealsJsonLd(
+  canonical: string,
+  deals: CatalogDeal[],
+  gamesEnabled: boolean,
+  store?: string,
+) {
   const games = groupOffers(deals, "slug");
+  const name = store ? `${store} game deals` : "Game deals";
   return safeJsonLd({
     "@context": context,
     "@graph": [
-      breadcrumbs(canonical, [{ name: "Game deals", path: canonical }]),
+      breadcrumbs(canonical, [
+        ...(store ? [{ name: "Game deals", path: "/deals" }] : []),
+        { name, path: canonical },
+      ]),
       {
         "@type": "CollectionPage",
         url: canonical,
-        name: "Game deals",
+        name,
         mainEntity: {
           "@type": "ItemList",
           itemListElement: Array.from(games.values(), ([deal, ...otherOffers], index) => {
