@@ -1,39 +1,44 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { games } from "../db/catalog-schema";
 import { memberGameLists, users } from "../db/schema";
-import { discordFetch } from "../discord-http";
-import type { Env } from "../env";
-import { accountPriceAlertsEnabled } from "./account-list-route";
+import { MAX_ALERT_CENTS } from "./account-lists";
 import type { GdaClient } from "./gda";
 
-// Price alert delivery (flag-off): hourly, match current members' active Discord
-// alerts against GDA's US Steam price and send one DM per member. An alert fires
-// once: the claim clears it like a member's own clear, so no send history is kept.
-// Email alerts stay stored and unsent until email delivery exists.
+// Price alert matching for delivery (flag-off; src/games/alert-send.ts sends).
+// Each member's matched Discord alerts are locked, sent and cleared in one
+// transaction, so an alert fires once and no send history is kept. Email alerts
+// stay stored and unsent.
 
-export const ALERT_GAMES_PER_RUN = 40;
 /** GDA serves a priced quote for up to 72 hours after its last check. */
 const QUOTE_TTL_MS = 72 * 3_600_000;
-const DISCORD_API = "https://discord.com/api/v10";
-
-/** Off unless the alert flag is on; runs on the first 10-minute cron of each UTC hour. */
-type DeliveryEnv = Parameters<typeof accountPriceAlertsEnabled>[0] & Pick<Env, "DISCORD_BOT_TOKEN">;
-export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
-  accountPriceAlertsEnabled(env) &&
-  (env.DISCORD_BOT_TOKEN ?? "").trim() !== "" &&
-  new Date(scheduledTime).getUTCMinutes() < 10;
+const MAX_DM_CHARS = 2_000;
 
 export type DueGame = { igdbId: number; slug: string; name: string; steamAppId: string };
-export type Claimed = { memberId: string; belowCents: number; email: boolean; setAt: string };
-export type Fired = DueGame & Claimed & { priceCents: number };
+export type Quote = { igdbId: number; steamAppId: string; cents: number };
+export type Fired = {
+  igdbId: number;
+  slug: string;
+  name: string;
+  belowCents: number;
+  priceCents: number;
+};
 
 const lists = memberGameLists;
+const published = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 // Active = a current member's Discord alert on a wishlist entry, set after the
 // row's last list change (the stale-alert rule from #3255).
 const activeDiscord = sql`l.list = 'wishlist' AND l.alert_discord
   AND l.alert_set_at > l.added_at
   AND EXISTS (SELECT 1 FROM ${users} u WHERE u.id = l.member_id AND u.member)`;
+/** Alerts at or above a quote for the game's current Steam app, on a still-published game. */
+const matching = (quotes: Quote[], where: SQL) => sql`
+  FROM ${lists} l JOIN ${games} g ON g.igdb_id = l.igdb_id
+  JOIN (VALUES ${sql.join(
+    quotes.map((q) => sql`(${q.igdbId}::integer, ${q.steamAppId}::bigint, ${q.cents}::integer)`),
+    sql`, `,
+  )}) AS q(igdb_id, app_id, cents) ON q.igdb_id = l.igdb_id AND g.steam_app_id = q.app_id
+  WHERE ${activeDiscord} AND ${published} AND l.alert_below_cents >= q.cents AND ${where}`;
 
 export function alertDeliveryStore(db: Db) {
   return {
@@ -42,38 +47,49 @@ export function alertDeliveryStore(db: Db) {
       return db.execute<DueGame>(sql`
         SELECT g.igdb_id AS "igdbId", g.slug, g.name, g.steam_app_id::text AS "steamAppId"
         FROM ${games} g
-        WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND g.steam_app_id IS NOT NULL
+        WHERE ${published} AND g.steam_app_id IS NOT NULL
           AND EXISTS (SELECT 1 FROM ${lists} l WHERE l.igdb_id = g.igdb_id AND ${activeDiscord})
         ORDER BY random() LIMIT ${limit}`);
     },
 
-    /** Clear and return the active alerts at or above the price; a concurrent run skips them. */
-    async claim(igdbId: number, priceCents: number): Promise<Claimed[]> {
-      return db.execute<Claimed>(sql`
-        WITH due AS (
-          SELECT l.member_id, l.igdb_id, l.alert_below_cents, l.alert_email, l.alert_set_at
-          FROM ${lists} l
-          WHERE l.igdb_id = ${igdbId} AND ${activeDiscord} AND l.alert_below_cents >= ${priceCents}
-          FOR UPDATE OF l SKIP LOCKED)
-        UPDATE ${lists} l SET alert_below_cents = NULL, alert_email = false,
-          alert_discord = false, alert_set_at = NULL
-        FROM due WHERE l.member_id = due.member_id AND l.igdb_id = due.igdb_id
-        RETURNING due.member_id AS "memberId", due.alert_below_cents AS "belowCents",
-          due.alert_email AS "email", due.alert_set_at::text AS "setAt"`);
+    async dueMembers(quotes: Quote[], limit: number): Promise<string[]> {
+      const rows = await db.execute<{ memberId: string }>(sql`
+        SELECT DISTINCT l.member_id AS "memberId" ${matching(quotes, sql`true`)} LIMIT ${limit}`);
+      return rows.map((r) => r.memberId);
     },
 
-    /** Put back an alert whose DM failed transiently, unless the member changed the row since. */
-    async restore(igdbId: number, alert: Claimed): Promise<void> {
-      await db.execute(sql`
-        UPDATE ${lists} SET alert_below_cents = ${alert.belowCents}, alert_email = ${alert.email},
-          alert_discord = true, alert_set_at = ${alert.setAt}::timestamptz
-        WHERE member_id = ${alert.memberId} AND igdb_id = ${igdbId} AND list = 'wishlist'
-          AND alert_set_at IS NULL AND added_at < ${alert.setAt}::timestamptz`);
+    /**
+     * Lock the member's matched alerts (a concurrent run skips them), send, and
+     * clear them only when `send` reports them used. A refused send rolls back.
+     */
+    async deliver(
+      memberId: string,
+      quotes: Quote[],
+      send: (fired: Fired[]) => Promise<Fired[] | null>,
+    ): Promise<number | null> {
+      return db.transaction(async (tx) => {
+        const fired = await tx.execute<Fired>(sql`
+          SELECT l.igdb_id AS "igdbId", g.slug, g.name, l.alert_below_cents AS "belowCents",
+            q.cents AS "priceCents" ${matching(quotes, sql`l.member_id = ${memberId}`)}
+          ORDER BY l.igdb_id FOR UPDATE OF l SKIP LOCKED`);
+        if (fired.length === 0) return 0;
+        const used = await send([...fired]);
+        if (!used?.length) return null;
+        await tx.execute(sql`
+          UPDATE ${lists} SET alert_below_cents = NULL, alert_email = false,
+            alert_discord = false, alert_set_at = NULL
+          WHERE member_id = ${memberId}
+            AND igdb_id IN (${sql.join(
+              used.map((f) => sql`${f.igdbId}`),
+              sql`, `,
+            )})`);
+        return used.length;
+      });
     },
   };
 }
 
-/** The US Steam price in cents, or null for a failed, unpriced, stale or non-USD quote. */
+/** The US Steam price in cents, or null for a failed, unpriced, stale, non-USD or out-of-range quote. */
 export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
   const result = await gda.steamPrices(appId, "us");
   const entry = result.ok ? result.data.prices[0] : undefined;
@@ -81,92 +97,23 @@ export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
   const { currency, exponent, finalMinor } = entry.price;
   const checked = Date.parse(entry.checkedAt ?? "");
   const fresh = checked <= now && now - checked < QUOTE_TTL_MS;
-  return currency === "USD" && exponent === 2 && fresh ? finalMinor : null;
+  const usable = currency === "USD" && exponent === 2 && finalMinor <= MAX_ALERT_CENTS;
+  return usable && fresh ? finalMinor : null;
 }
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
-/** At most 8 game lines of about 210 characters keep a DM under Discord's 2,000-character limit. */
+/** The DM and the games it names; games that don't fit stay active for a later run. */
 export function alertMessage(fired: Fired[], appUrl: string) {
   const link = (path: string) => new URL(path, appUrl).href;
-  const line = (f: Fired) =>
-    `- ${f.name.slice(0, 80)} is ${usd(f.priceCents)} on Steam (your alert: ${usd(f.belowCents)}) ${link(`/games/${f.slug}`)}`;
-  const more = fired.length > 8 ? [`- and ${fired.length - 8} more of your wishlist games`] : [];
   const footer = `These alerts are now off. Set or manage alerts on your profile: ${link("/profile#account-games")}`;
-  return ["Together We Own price alert:", ...fired.slice(0, 8).map(line), ...more, footer].join(
-    "\n",
-  );
-}
-
-/** refused: DMs closed or a permanent error, so the alert stays used; retry: put it back. */
-export type DmOutcome = "sent" | "refused" | "retry";
-
-export function discordDm(botToken: string, transport: typeof fetch = fetch) {
-  const headers = { authorization: `Bot ${botToken}`, "content-type": "application/json" };
-  const post = (path: string, body: unknown) =>
-    discordFetch(
-      `${DISCORD_API}${path}`,
-      { method: "POST", headers, body: JSON.stringify(body) },
-      transport,
-    );
-  const failed = (res: Response): DmOutcome =>
-    res.status === 429 || res.status >= 500 ? "retry" : "refused";
-  return async (memberId: string, content: string): Promise<DmOutcome> => {
-    try {
-      const channel = await post("/users/@me/channels", { recipient_id: memberId });
-      if (!channel.ok) return failed(channel);
-      const { id } = (await channel.json()) as { id?: unknown };
-      if (typeof id !== "string" || !/^[0-9]{1,20}$/.test(id)) return "retry";
-      const sent = await post(`/channels/${id}/messages`, {
-        content,
-        allowed_mentions: { parse: [] },
-      });
-      return sent.ok ? "sent" : failed(sent);
-    } catch {
-      return "retry";
-    }
-  };
-}
-
-type Deps = {
-  store: ReturnType<typeof alertDeliveryStore>;
-  gda: GdaClient;
-  dm: (memberId: string, content: string) => Promise<DmOutcome>;
-  appUrl: string;
-  now: number;
-};
-
-/** One pass. Never throws; logs counts only, never members, games or prices. */
-export async function deliverPriceAlerts({ store, gda, dm, appUrl, now }: Deps) {
-  const tally = { games: 0, priced: 0, fired: 0, sent: 0, refused: 0, restored: 0, failed: 0 };
-  try {
-    const due = await store.dueGames(ALERT_GAMES_PER_RUN);
-    tally.games = due.length;
-    const byMember = new Map<string, Fired[]>();
-    for (const game of due) {
-      const priceCents = await usSteamCents(gda, game.steamAppId, now).catch(() => null);
-      if (priceCents === null) continue;
-      tally.priced++;
-      for (const alert of await store.claim(game.igdbId, priceCents)) {
-        tally.fired++;
-        const fired = byMember.get(alert.memberId) ?? [];
-        byMember.set(alert.memberId, [...fired, { ...game, ...alert, priceCents }]);
-      }
-    }
-    // One DM per member. After a rate limit or outage, put the rest back for the next run.
-    let halted = false;
-    for (const [memberId, fired] of byMember) {
-      const result = halted ? "retry" : await dm(memberId, alertMessage(fired, appUrl));
-      if (result !== "retry") tally[result]++;
-      else {
-        halted = true;
-        for (const f of fired) await store.restore(f.igdbId, f);
-        tally.restored += fired.length;
-      }
-    }
-  } catch {
-    tally.failed = 1;
+  const lines = ["Together We Own price alert:"];
+  const shown: Fired[] = [];
+  for (const f of fired) {
+    const line = `- ${f.name.slice(0, 80)} is ${usd(f.priceCents)} on Steam (your alert: ${usd(f.belowCents)}) ${link(`/games/${f.slug}`)}`;
+    if ([...lines, line, footer].join("\n").length > MAX_DM_CHARS) break;
+    lines.push(line);
+    shown.push(f);
   }
-  console.info({ event: "price_alerts", ...tally });
-  return tally;
+  return { content: [...lines, footer].join("\n"), shown };
 }

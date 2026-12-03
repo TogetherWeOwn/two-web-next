@@ -514,7 +514,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await store.read(me)).hidden).toEqual([]);
       });
 
-      it("claims each current member's active Discord alert once and restores it exactly", async () => {
+      it("delivers each current member's matched Discord alerts once, under a row lock", async () => {
         const lists = accountGameLists(fixture.db);
         const delivery = alertDeliveryStore(fixture.db);
         const discord = { belowCents: 1000, email: true, discord: true };
@@ -527,26 +527,40 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await delivery.dueGames(40)).toEqual([
           { igdbId: 1, slug: "alpha", name: "ALPHA", steamAppId: "440" },
         ]);
-        expect(await delivery.claim(1, 1001)).toEqual([]);
-        const [claimed, ...rest] = await delivery.claim(1, 1000);
-        expect(rest).toEqual([]);
-        expect(claimed).toMatchObject({ memberId: MEMBER.userId, belowCents: 1000, email: true });
-        expect((await lists.read(MEMBER.userId)).alerts).toEqual({});
-        expect(await delivery.claim(1, 1)).toEqual([]);
-        expect(await delivery.dueGames(40)).toEqual([]);
-        // A restore keeps full timestamp precision, so the alert stays active.
-        await delivery.restore(1, claimed!);
+        const quote = (cents: number, steamAppId = "440") => [{ igdbId: 1, steamAppId, cents }];
+        expect(await delivery.dueMembers(quote(1001), 50)).toEqual([]);
+        expect(await delivery.dueMembers(quote(1000, "570"), 50)).toEqual([]);
+        expect(await delivery.dueMembers(quote(1000), 50)).toEqual([MEMBER.userId]);
+        // A refused send rolls back, so the alert stays active.
+        expect(await delivery.deliver(MEMBER.userId, quote(1000), async () => null)).toBeNull();
         expect((await lists.read(MEMBER.userId)).alerts).toEqual({ alpha: discord });
-        // A restore never overwrites an alert the member set or moved since.
-        const again = (await delivery.claim(1, 500))[0]!;
-        await lists.setAlert(MEMBER.userId, "alpha", { ...discord, belowCents: 50 });
-        await delivery.restore(1, again);
-        expect((await lists.read(MEMBER.userId)).alerts.alpha?.belowCents).toBe(50);
-        const third = (await delivery.claim(1, 50))[0]!;
-        await lists.set(MEMBER.userId, 1, "ignored");
-        await lists.set(MEMBER.userId, 1, "wishlist");
-        await delivery.restore(1, third);
+        // A run that finds the row locked by another run skips it.
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        const holder = postgres(url.href, {
+          max: 1,
+          port: 5432,
+          password: () => url.password,
+          onnotice: () => {},
+          connect_timeout: 5,
+          connection: { search_path: fixture.schemaName, statement_timeout: 5_000 },
+        });
+        try {
+          await holder.begin(async (tx) => {
+            await tx`select 1 from member_game_lists where member_id = ${MEMBER.userId} for update`;
+            expect(await delivery.deliver(MEMBER.userId, quote(1000), async (f) => f)).toBe(0);
+          });
+        } finally {
+          await holder.end();
+        }
+        const sent: unknown[] = [];
+        const send = async (fired: unknown[]) => (sent.push(...fired), fired as never);
+        expect(await delivery.deliver(MEMBER.userId, quote(999), send)).toBe(1);
+        expect(sent).toEqual([
+          { igdbId: 1, slug: "alpha", name: "ALPHA", belowCents: 1000, priceCents: 999 },
+        ]);
         expect((await lists.read(MEMBER.userId)).alerts).toEqual({});
+        expect(await delivery.deliver(MEMBER.userId, quote(1), send)).toBe(0);
+        expect(await delivery.dueGames(40)).toEqual([]);
       });
 
       it("reads owned games only from the opted-in Steam import of catalog games", async () => {

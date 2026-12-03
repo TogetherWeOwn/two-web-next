@@ -6,13 +6,6 @@ import type { Env, JobsEnv } from "../env";
 import { databaseOptions, databaseUrl, installPerRequestStatementBound } from "../db/connection";
 import * as adminSchema from "../db/admin-schema";
 import * as schema from "../db/schema";
-import {
-  alertDeliveryDue,
-  alertDeliveryStore,
-  deliverPriceAlerts,
-  discordDm,
-} from "../games/alert-delivery";
-import { gdaClient } from "../games/gda";
 import { setReleaseMetadata } from "../release-tag";
 import { qaEnabled } from "../qa";
 import { steamStore } from "../steam/store";
@@ -364,19 +357,6 @@ export async function handleScheduled(
       } catch {
         // A throwing alert sink must not fail a committed pass.
       }
-    }
-    const alertsDue =
-      controller.cron === RECONCILE_CRON && alertDeliveryDue(env, controller.scheduledTime);
-    const gda = alertsDue ? gdaClient(env) : null;
-    if (gda) {
-      // Never throws: a failed pass logs a count and the alerts wait for the next hour.
-      await deliverPriceAlerts({
-        store: alertDeliveryStore(drizzle(installPerRequestStatementBound(dispatchClient))),
-        gda,
-        dm: discordDm(env.DISCORD_BOT_TOKEN),
-        appUrl: env.APP_URL,
-        now: Date.now(),
-      });
     }
     if (controller.cron === RECONCILE_CRON && steamSyncEnabled(env) && env.STEAM_WEB_API_KEY) {
       runningSteam = true;
