@@ -74,7 +74,11 @@ const isGameFor =
     ) {
       return false;
     }
-    return meta.first_release_date == null || Number.isFinite(meta.first_release_date);
+    // Unix seconds that a Date can represent, so callers can format them safely.
+    const release = meta.first_release_date;
+    return (
+      release == null || (Number.isSafeInteger(release) && Math.abs(release as number) <= 8.64e12)
+    );
   };
 
 const isAmount = (value: unknown) =>

@@ -46,15 +46,16 @@ export function compareGame(local: LocalGame, remote: GdaGame): string[] {
   return pairs.filter(([, a, b]) => JSON.stringify(a) !== JSON.stringify(b)).map(([f]) => f);
 }
 
-/** Names of the fields that differ, or null when the pair is not comparable. */
+/** Names of the fields that differ. */
 export function compareSteamPrice(
   local: Pick<LocalDeal, "currency" | "amount">,
   remote: GdaSteamPrices,
   region: GdaRegion,
-): string[] | null {
+): string[] {
   const entry = remote.prices.find((price) => price.region === region);
   // TWO web records free Steam games at zero; GDA's batch feed has no price for them.
-  if (local.amount === 0 && entry?.status === "no_price") return null;
+  // A distinct label keeps that known gap countable without hiding a 100%-off offer.
+  if (local.amount === 0 && entry?.status === "no_price") return ["free_no_price"];
   if (entry?.status !== "priced" || !entry.price) return ["status"];
   const { currency, exponent, finalMinor } = entry.price;
   if (currency !== local.currency) return ["currency"];
@@ -67,7 +68,7 @@ async function priceParity(client: GdaClient, deal: LocalDeal | undefined) {
   if (!deal || !appId || !region) return null;
   const result = await client.steamPrices(appId, region);
   return result.ok
-    ? { appId, mismatches: compareSteamPrice(deal, result.data, region) ?? "not_comparable" }
+    ? { appId, mismatches: compareSteamPrice(deal, result.data, region) }
     : { appId, failure: result.reason };
 }
 

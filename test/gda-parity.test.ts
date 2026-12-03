@@ -40,7 +40,9 @@ describe("GDA parity harness", () => {
       ...prices,
       prices: [{ region: "us", status: "no_price", price: null }],
     };
-    expect(compareSteamPrice({ currency: "USD", amount: 0 }, free, "us")).toBeNull();
+    expect(compareSteamPrice({ currency: "USD", amount: 0 }, free, "us")).toEqual([
+      "free_no_price",
+    ]);
   });
 
   it("logs field names once per page without the key", async () => {
@@ -59,5 +61,19 @@ describe("GDA parity harness", () => {
     expect(fetcher).toHaveBeenCalledTimes(3);
     expect(info).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(info.mock.calls)).not.toContain(KEY);
+  });
+
+  it("keeps the Steam result when GDA sends an unrepresentable release date", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const badDate = { ...game, display: { name: "Hades", metadata: { first_release_date: 1e15 } } };
+    const client = gdaClient(env, {
+      fetcher: async (url) =>
+        String(url).includes("/prices/") ? Response.json(prices) : Response.json({ data: badDate }),
+    });
+    if (!client) throw new Error("client expected");
+    await expect(shadowParity(client, deals, localGame)).resolves.toMatchObject({
+      game: "invalid",
+      price: { appId: "1145360", mismatches: [] },
+    });
   });
 });
