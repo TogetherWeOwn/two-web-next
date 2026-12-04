@@ -58,6 +58,7 @@
     // drizzle/1045 (docs/deals-operations.md). src/games/deal-feeds.ts caps each
     // store at 12 products.
     "IGDB_GAMES_ENABLED": "true",
+    "GAME_RANKS_ENABLED": "true",
     "DEALS_HUB_ENABLED": "true",
     "DEALS_PRODUCT_MAP": "{\"steam\":{\"1091500\":1877,\"292030\":1942,\"1174180\":25076,\"413150\":17000,\"105600\":1879,\"892970\":104967,\"548430\":27134,\"632360\":28512,\"294100\":9789,\"1172620\":11137,\"374320\":11133,\"632470\":141540}}",
     // Price alert delivery (src/games/alert-send.ts) runs here, on the 10-minute
@@ -167,6 +168,7 @@
       // secrets, never in this file; QA_AUTH_TOKEN stays unprovisioned on
       // production (staging probe only).
       "vars": {
+        "GAME_RANKS_ENABLED": "true",
         "STEAM_LINKING_ENABLED": "false",
         "APP_URL": "https://togetherweown.com",
         // Price alert delivery: the production guild, as in the web

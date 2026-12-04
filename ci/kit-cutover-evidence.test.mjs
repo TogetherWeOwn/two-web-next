@@ -36,6 +36,7 @@ import {
 import "./fixtures/kit-cutover-cleanup.mjs";
 import { KIT_ROUTE_FLAGS } from "./production-deploy-gate.mjs";
 import { sha256 } from "./worker-bundle-evidence.mjs";
+import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const sourceSha = "a".repeat(40);
 const digest = "b".repeat(64);
@@ -1837,6 +1838,18 @@ test("Ember cutover configuration opts in only the Ember documents", () => {
     ...allOff,
     vars: { ...vars, KIT_ROUTE_ADMIN: "true", KIT_ROUTE_AUTH: "true" },
   });
+});
+
+test("the web and scheduled Workers both receive the game ranks flag", async () => {
+  const catalogInputs = await sourceInputs(undefined, { catalog: true });
+  const productionWeb = productionUploadConfig("kit", catalogInputs, "catalog");
+  const stagingWeb = readWranglerConfig(await readFile("web/wrangler.staging.jsonc", "utf8"));
+  const jobs = readWranglerConfig(await readFile("wrangler.jobs.jsonc", "utf8"));
+
+  assert.equal(stagingWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(jobs.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(productionWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(jobs.env.production.vars.GAME_RANKS_ENABLED, "true");
 });
 
 test("all-off Hono fallback retains session settings and restores Hono route ownership", () => {
