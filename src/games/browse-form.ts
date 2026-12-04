@@ -36,11 +36,18 @@ const RANGES = [
 const NUMBER = /^\d*\.?\d+(e[+-]?\d+)?$/i;
 const isNumber = (values: string[]) => values.length === 1 && NUMBER.test(values[0] as string);
 
-/** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
+/** Cleans title search and blank fields, canonicalises numbers and orders ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const blankable: string[] = [...RANGES.flat(), "when"];
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
+  const [title, repeated] = kept.getAll("q");
+  if (title !== undefined && repeated === undefined) {
+    const trimmed = title.trim();
+    if (!trimmed) kept.delete("q");
+    else if (trimmed !== title) kept.set("q", trimmed);
+    changed ||= !trimmed || trimmed !== title;
+  }
   for (const name of RANGES.flat()) {
     const values = kept.getAll(name);
     const n = Number(values[0]);
@@ -101,6 +108,7 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
       ...[...selectedPlatforms].filter((n) => !LISTED.has(n)).map((n) => [n, n] as const),
     ].map(([name, label]) => ({ name, label, checked: selectedPlatforms.has(name) })),
     hidden: [
+      ...(f.q === undefined ? [] : [["q", f.q]]),
       ...(f.genre ?? []).map((value) => ["genre", value]),
       ...(f.tag ?? []).map((value) => ["tag", value]),
       ...(f.age === undefined ? [] : [["age", String(f.age)]]),

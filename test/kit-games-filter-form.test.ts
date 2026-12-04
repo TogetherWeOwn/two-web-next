@@ -15,6 +15,7 @@ import {
 } from "../src/games/browse-form";
 import { eightUnlistedPlatforms, mixedPlatforms } from "./fixtures/catalog";
 import { attr, disabled, elements, firstForm } from "./helpers/kit-edit-controls";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -71,7 +72,7 @@ function gamesInputs(html: string) {
     if (
       element.tagName !== "input" ||
       !name ||
-      !["hidden", "number", "checkbox", "radio"].includes(type) ||
+      !["hidden", "number", "checkbox", "radio", "search"].includes(type) ||
       disabled(element) ||
       attr(element, "form") !== undefined
     ) {
@@ -203,5 +204,42 @@ describe("Kit games filter form round trip", () => {
       expect(html).not.toContain(`name="${name}"`);
     }
     expect(resubmit(submitted(gamesInputs(html)), false).query).not.toBeNull();
+  });
+
+  it("renders a labeled GET title search and keeps the query on filter submission", async () => {
+    const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+    try {
+      const q = 'Space & "Time"';
+      const params = new URLSearchParams({ q, platform: "Mac" });
+      const filters = load(params.toString());
+      const html = renderPage({
+        games: [],
+        sorts: [],
+        page: 1,
+        filters,
+        titleSearch: {
+          value: q,
+          maxLength: 80,
+          hidden: [["platform", "Mac"]],
+          clearHref: "/games?platform=Mac",
+        },
+      });
+      const search = html.match(/<search\b[^>]*>([\s\S]*?)<\/search>/)?.[1] ?? "";
+      expect(search).toContain('<form method="get" action="/games"');
+      expect(search).toContain('<label for="game-title-search"');
+      expect(search).toMatch(/id="game-title-search"[^>]*type="search"[^>]*maxlength="80"/);
+      expect(submitted(gamesInputs(search))).toEqual([
+        ["platform", "Mac"],
+        ["q", q],
+      ]);
+      expect(search).toContain('href="/games?platform=Mac"');
+      expect(html).toContain("No games match your search.");
+      expect(resubmit(submitted(gamesInputs(renderForm(filters)))).query?.filters).toEqual({
+        q,
+        platform: ["Mac"],
+      });
+    } finally {
+      cleanup();
+    }
   });
 });
