@@ -25,10 +25,14 @@ export type GdaGame = {
   display?: { name?: string; metadata?: GdaMetadata | null };
 };
 type GdaAmount = { currency: string; exponent: number; initialMinor: number; finalMinor: number };
+type GdaLows = {
+  currency: string;
+  allTime: { finalMinor: number; since: string; sinceExact: boolean } | null;
+};
 type GdaChecked = { region: GdaRegion; checkedAt?: string };
 export type GdaPrice = GdaChecked &
   (
-    | { status: "priced"; price: GdaAmount }
+    | { status: "priced"; price: GdaAmount; lows?: unknown }
     | { status: Exclude<(typeof STATUSES)[number], "priced">; price: null }
   );
 export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPrice[] };
@@ -60,6 +64,7 @@ const isStrings = (value: unknown) =>
 const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
 const isMinor = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+const isDate = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
 
 // Checks every field the return type promises, and that the game is the one
 // requested, so a malformed or mismatched 200 is `invalid`.
@@ -101,10 +106,28 @@ const isAmount = (value: unknown) =>
   isMinor(value.initialMinor) &&
   isMinor(value.finalMinor);
 
+function isLows(value: unknown): value is GdaLows | null {
+  if (value === null) return true;
+  if (!isObject(value) || typeof value.currency !== "string") return false;
+  const { allTime } = value;
+  return (
+    allTime === null ||
+    (isObject(allTime) &&
+      isMinor(allTime.finalMinor) &&
+      isDate(allTime.since) &&
+      typeof allTime.sinceExact === "boolean")
+  );
+}
+
+export function gdaRecordedLow(entry: Extract<GdaPrice, { status: "priced" }>) {
+  const { lows } = entry;
+  return isLows(lows) && lows?.currency === entry.price.currency ? lows.allTime : null;
+}
+
 const isPriceFor = (region: GdaRegion) => (value: unknown) =>
   isObject(value) &&
   value.region === region &&
-  optional(value.checkedAt, (at) => typeof at === "string" && !Number.isNaN(Date.parse(at))) &&
+  optional(value.checkedAt, isDate) &&
   STATUSES.includes(value.status as GdaPrice["status"]) &&
   (value.status === "priced" ? isAmount(value.price) : value.price === null);
 

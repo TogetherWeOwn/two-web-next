@@ -1307,6 +1307,24 @@ describe("Kit catalog anonymous payloads", () => {
   const storeOrigin = "https://next.example.test";
   const storeOffer = catalogPayloads[1];
 
+  it("permanently redirects the legacy games directory to the enabled index without reading the catalog", async () => {
+    const execute = vi.fn();
+    useEnv(
+      baseEnv({
+        IGDB_GAMES_ENABLED: "true",
+        GAMES_INDEX_ENABLED: "true",
+        DEALS_HUB_ENABLED: "true",
+        ADMIN_DB: { execute },
+      }),
+    );
+    for (const search of ["?view=games", "?view=games&page=2&ref=example"]) {
+      await expect(
+        loads.dealsLoad(guestArgs(`${storeOrigin}/deals${search}`)),
+      ).rejects.toMatchObject({ status: 301, location: "/games" });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("GET /deals?store=humble scopes the hub to one store with its own canonical", async () => {
     const execute = vi.fn(async (_query: SQL) => [
       { ...storeOffer.row, poisonedMember: PROBE_USERNAME },
@@ -1572,7 +1590,9 @@ describe("Kit games browse anonymous payloads", () => {
       [true, false],
       [false, true],
     ] as const) {
-      const execute = vi.fn().mockResolvedValueOnce(pageRows).mockResolvedValueOnce([offer]);
+      const execute = vi.fn().mockResolvedValueOnce(pageRows);
+      if (filters) execute.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      if (deals) execute.mockResolvedValueOnce([offer]);
       useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
       const data = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as {
         games: { slug: string; priceUsdCents: number | null }[];
@@ -1581,18 +1601,45 @@ describe("Kit games browse anonymous payloads", () => {
         deals ? 0 : null,
         ...Array(23).fill(null),
       ]);
-      expect(execute).toHaveBeenCalledTimes(deals ? 2 : 1);
+      const priceReadIndex = filters ? 3 : 1;
+      expect(execute).toHaveBeenCalledTimes(priceReadIndex + Number(deals));
       if (deals) {
-        const { params } = new PgDialect().sqlToQuery(execute.mock.calls[1]![0]);
+        const { params } = new PgDialect().sqlToQuery(execute.mock.calls[priceReadIndex]![0]);
         expect(params.filter((p) => typeof p === "string" && p.startsWith("game-"))).toEqual(
           data.games.map(({ slug }) => slug),
         );
       }
     }
-    const execute = vi.fn().mockResolvedValueOnce([]);
+    const execute = vi.fn().mockResolvedValue([]);
     useEnv(filtersEnv(execute));
     expect(await loads.gamesLoad(guestArgs(`${origin}/games`))).toMatchObject({ games: [] });
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(3);
+  });
+
+  it("adds release previews only to the base index and omits unverified offers", async () => {
+    const upcoming = { ...row, name: "Upcoming game", release_date: "2027-01-03" };
+    const recent = { ...row, name: "Recent game", release_date: "2026-12-02" };
+    const execute = vi
+      .fn()
+      .mockResolvedValue([])
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce([upcoming])
+      .mockResolvedValueOnce([recent]);
+    useEnv(filtersEnv(execute, false));
+    const data = await loads.gamesLoad(guestArgs(`${origin}/games`));
+    expect(data).toMatchObject({
+      discovery: {
+        featured: null,
+        best: [],
+        lows: [],
+        free: [],
+        upcoming: [{ name: upcoming.name, releaseDate: upcoming.release_date, community: null }],
+        recent: [{ name: recent.name, releaseDate: recent.release_date, community: null }],
+      },
+    });
+    assertNoMemberBytes(serializePayload(data), "/games discovery");
+    const results = await loads.gamesLoad(guestArgs(`${origin}/games?preset=upcoming`));
+    expect(results).toMatchObject({ discovery: null });
   });
 
   it("canonicalises presets and filters and keeps them on sort and page links", async () => {
