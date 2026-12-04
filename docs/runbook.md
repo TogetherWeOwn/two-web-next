@@ -2671,9 +2671,11 @@ Worker and bind `CF_VERSION_METADATA` to Worker version metadata. Use
 
 Run `node ci/fixtures/kit-about-edge-proof.mjs <edge-origin>` against a fresh
 deployment. Upload a fresh edge version before the TTL expires and pass the
-previous `documentHash` and `colo` as the second and third arguments. Expect a
-cold miss followed by a warm hit with the same hash and location. A new edge
-version makes every old key unreachable across all locations.
+previous `documentHash` and `warmColos` as the second and third arguments. Expect
+a cold miss and warm hit with the same hash in a previously warm location. A
+new edge version makes every old key unreachable across all locations.
+Attach the production edge route through the protected release path after Kit
+serves `/about` on the apex.
 During a production incident, detach the exact `/about` edge route through the
 protected release path before rolling back its Worker version. Reattach after a
 fresh version is active. The apex Worker still serves the route while detached.

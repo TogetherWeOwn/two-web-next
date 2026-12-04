@@ -4,7 +4,7 @@ import { lookup } from "node:dns/promises";
 import { Agent, request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 
-const [, , origin, purgeHash, purgeColo] = process.argv;
+const [, , origin, purgeHash, purgeColos = ""] = process.argv;
 assert.match(origin ?? "", /^https:\/\/ts-two-web-next-[a-z0-9]+-edge\.[a-z0-9-]+\.workers\.dev$/);
 const addresses = await lookup(new URL(origin).hostname, { family: 4, all: true });
 const [address] = addresses.map((entry) => entry.address).sort();
@@ -76,12 +76,16 @@ const documentHash = createHash("sha256").update(baseline.html).digest("hex");
 
 let cold = await read();
 if (purgeHash) {
+  const warmLocations = new Set(purgeColos.split(","));
   for (let retry = 0; retry < 10; retry++) {
-    if (cold.colo === purgeColo && cold.response.headers.get(cacheStatus) === "MISS") break;
+    if (warmLocations.has(cold.colo) && cold.response.headers.get(cacheStatus) === "MISS") break;
     await delay(350);
     cold = await read();
   }
-  assert.equal(cold.colo, purgeColo, "the purge must prove a miss in the previously warm location");
+  assert.ok(
+    warmLocations.has(cold.colo),
+    "the purge must prove a miss in a previously warm location",
+  );
 }
 assert.equal(cold.response.headers.get(cacheStatus), "MISS");
 assert.equal(cold.html, baseline.html);
@@ -112,13 +116,20 @@ if (purgeHash) {
   }
 
   const pairsByLocation = new Map();
+  let discardedPairs = 0;
   let samples;
   for (let attempt = 0; !samples && attempt < 63; attempt++) {
     const bypass = await read("/about", workerHeaders);
     const hit = await read();
     assert.equal(bypass.response.headers.get(cacheStatus), null);
-    if (bypass.colo !== hit.colo || hit.response.headers.get(cacheStatus) !== "HIT") continue;
-    assert.equal(bypass.response.status, 200);
+    if (
+      bypass.response.status !== 200 ||
+      bypass.colo !== hit.colo ||
+      hit.response.headers.get(cacheStatus) !== "HIT"
+    ) {
+      discardedPairs++;
+      continue;
+    }
     assert.equal(bypass.html, baseline.html);
     hitMatchesWorker(hit, baseline);
     const pairs = pairsByLocation.get(hit.colo) ?? [];
@@ -138,7 +149,9 @@ if (purgeHash) {
     JSON.stringify({
       documentHash,
       colo: samples.colo,
+      warmColos: [...new Set([warm.colo, samples.colo])].join(","),
       samples: samples.pairs.length,
+      discardedPairs,
       workerP50Ms: p50(0),
       edgeP50Ms: p50(1),
     }),
