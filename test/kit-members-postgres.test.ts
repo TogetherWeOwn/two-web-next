@@ -1029,6 +1029,30 @@ describe.skipIf(!process.env.DATABASE_URL)(
         });
       });
 
+      it("keeps recent reviews, reports and decisions when the worker clock runs ahead", async () => {
+        await review(MEMBER.userId, { status: "hidden" });
+        const [visible] = await review(SUBJECT.userId, { status: "visible" });
+        await pool.db
+          .insert(gameReviewReports)
+          .values({ reviewId: visible!.id, reporterId: MEMBER.userId, reason: "spam" });
+        await pool.db.insert(activityLog).values({ description: "admin.game-reviews.decide" });
+
+        const ahead = new Date();
+        ahead.setUTCFullYear(ahead.getUTCFullYear() + 4);
+        const stores = pgPruneStores(pool.client, true).reviewRetention!;
+        await expect(stores.hiddenReviews.pruneOlderThan(ahead)).resolves.toBe(0);
+        await expect(stores.undecidedReviewReports.pruneOlderThan(ahead)).resolves.toBe(0);
+        const decisionPrune = await pool.client.begin(async (tx) => {
+          await tx`grant usage on schema ${tx(pool.schemaName)} to two_web_app`;
+          await tx`set local role two_web_app`;
+          return await tx`select prune_game_review_decisions(${ahead}::timestamptz) as count`;
+        });
+        expect(decisionPrune).toEqual([{ count: 0 }]);
+        expect(await pool.db.$count(gameReviews)).toBe(2);
+        expect(await pool.db.$count(gameReviewReports)).toBe(1);
+        expect(await pool.db.$count(activityLog)).toBe(1);
+      });
+
       it("saves own reviews of published games as pending under a new revision", async () => {
         const store = gameReviewStore(pool.db);
         const save = (slug: string, rating: number) =>

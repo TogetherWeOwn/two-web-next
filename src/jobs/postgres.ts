@@ -252,20 +252,34 @@ export function pgPruneStores(sql: TxClient | Sql, reviewRetentionEnabled = fals
         hiddenReviews: ageTable(
           async (client, cutoff) =>
             (
-              await client`delete from game_reviews
-            where status = 'hidden' and updated_at < ${cutoff} and id in (
-              select id from game_reviews where status = 'hidden' and updated_at < ${cutoff}
+              await client`with cutoff as (
+              select least(${cutoff}::timestamptz,
+                ((statement_timestamp() at time zone 'UTC') - interval '36 months') at time zone 'UTC'
+              ) as at
+            )
+            delete from game_reviews
+            where status = 'hidden' and updated_at < (select at from cutoff) and id in (
+              select id from game_reviews
+              where status = 'hidden' and updated_at < (select at from cutoff)
               order by updated_at, id limit ${PRUNE_DELETE_BATCH_SIZE}
               for update skip locked
             ) returning 1`
             ).length,
         ),
+        // The reports table grants no UPDATE, which SELECT FOR UPDATE requires.
+        // Contention uses the existing timeout and per-table savepoint.
         undecidedReviewReports: ageTable(
           async (client, cutoff) =>
             (
-              await client`delete from game_review_reports where created_at < ${cutoff}
+              await client`with cutoff as (
+              select least(${cutoff}::timestamptz,
+                ((statement_timestamp() at time zone 'UTC') - interval '36 months') at time zone 'UTC'
+              ) as at
+            )
+            delete from game_review_reports where created_at < (select at from cutoff)
             and (review_id, reporter_id) in (
-              select review_id, reporter_id from game_review_reports where created_at < ${cutoff}
+              select review_id, reporter_id from game_review_reports
+              where created_at < (select at from cutoff)
               order by created_at, review_id, reporter_id limit ${PRUNE_DELETE_BATCH_SIZE}
             ) returning 1`
             ).length,

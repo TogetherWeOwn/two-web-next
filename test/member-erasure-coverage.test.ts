@@ -296,17 +296,20 @@ describe("member-erasure coverage (DB-free migration introspection)", () => {
     }
   });
 
-  it("pins the activity_log retain decision: docs claim it, no prune code exists", () => {
+  it("retains activity_log outside the narrow game-review retention routine", () => {
     const docs = readFileSync(docsPath, "utf8");
     expect(docs).toContain("activity_log");
     expect(docs).toContain("retained indefinitely per CISO decision");
-    expect(docs).toContain("No job prunes it");
-    // No prune deleter may target activity_log: the daily model:prune job
-    // covers other audit tables only.
+    expect(docs).toContain("three-year cutoff for `admin.game-reviews.decide`");
+    // The job can call the bounded routine and has no direct activity_log deleter.
     const postgresJobs = readFileSync(join(root, "src/jobs/postgres.ts"), "utf8");
     expect(postgresJobs).not.toContain("activity_log");
     const migrationsDoc = readFileSync(join(root, "docs/db-migrations.md"), "utf8");
-    expect(migrationsDoc).toMatch(/does\s+not prune `activity_log`/);
+    expect(postgresJobs).toContain("select prune_game_review_decisions");
+    expect(migrationsDoc).toMatch(
+      /prune only\s+`admin\.game-reviews\.decide` rows older than three years/,
+    );
+    expect(migrationsDoc).toMatch(/Other `activity_log` rows remain append-only/);
   });
 
   it("proves each Discord-embedding write bucket is ephemeral with a prune", () => {

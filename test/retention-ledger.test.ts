@@ -1469,7 +1469,7 @@ describe("retention ledger L8b core member tables", () => {
       "for update skip locked",
       "member-erasure.md#what-is-deleted",
       "member-erasure.md#what-is-retained-and-why",
-      "No policy or CISO decision changes in this slice",
+      "retain other entries indefinitely",
     ]) {
       expect(doc, `ledger must pin L8b claim: ${claim}`).toContain(claim);
     }
@@ -1755,12 +1755,24 @@ describe("retention ledger provisional profile rows", () => {
   });
 
   it.each([
-    ["game_reviews", "member deletes it"],
-    ["game_review_reports", "moderator acts on the review"],
-  ])("pins retention and erasure for the dormant %s table", (table, claim) => {
-    const row = `\\| \`${table}\` \\(dormant\\) .*${claim}.*\`users\\.id\` in the same transaction`;
-    const refs = ".*drizzle/1049_game-reviews\\.sql.*member-erasure\\.md#what-is-deleted";
-    expect(read("docs/retention-ledger.md")).toMatch(new RegExp(`^${row}${refs}`, "m"));
+    ["game_reviews", "Hidden reviews expire 3 years", "author deletes", "updated_at"],
+    ["game_review_reports", "3 years after submission", "A decision clears reports", "created_at"],
+  ])("pins retention and erasure for %s", (table, age, removal, timestamp) => {
+    const rows = read("docs/retention-ledger.md")
+      .split("\n")
+      .filter((line) => line.startsWith(`| \`${table}\` |`));
+    expect(rows).toHaveLength(1);
+    for (const claim of [
+      age,
+      removal,
+      timestamp,
+      "GAME_REVIEWS_ENABLED=true",
+      "36 UTC calendar months",
+      "in the same transaction",
+      "drizzle/1049_game-reviews.sql",
+      "member-erasure.md#what-is-deleted",
+    ])
+      expect(rows[0], `${table} row must pin: ${claim}`).toContain(claim);
   });
 
   it("stages profile_reports retention and erasure as Provisional until the moderation change merges", () => {
