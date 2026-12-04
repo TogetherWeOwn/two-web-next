@@ -9,11 +9,11 @@ import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 import { GAMES_PRESETS, type GamesPreset, parseGamesQuery } from "../src/games/browse-filters";
 import {
-  GAMES_FORM_PLATFORMS,
   type GamesFilterFormModel,
   gamesFilterForm,
   normalizeGamesSearch,
 } from "../src/games/browse-form";
+import { eightUnlistedPlatforms, mixedPlatforms } from "./fixtures/catalog";
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -125,14 +125,38 @@ describe("Kit games filter form round trip", () => {
     expect(cleared.query?.filters.when).toBeUndefined();
   });
 
-  it("accepts every platform, inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
+  it.each([
+    { selection: "eight unlisted platforms", platforms: eightUnlistedPlatforms },
+    { selection: "listed and unlisted platforms", platforms: mixedPlatforms },
+  ])("resubmits and can remove each of $selection", ({ platforms }) => {
+    const search = new URLSearchParams({ sort: "name", page: "2" });
+    for (const platform of platforms) search.append("platform", platform);
+    const html = renderForm(load(search.toString()));
+    expect(html).toMatch(/<form\b[^>]*method="get"[^>]*action="\/games"/);
+    const fields = submitted(html);
+    const edited = edit(fields, "from", ["2020"]);
+    expect(resubmit(edited).query?.filters).toEqual({ platform: platforms, releasedFrom: 2020 });
+    expect(edited).toContainEqual(["sort", "name"]);
+    expect(new URLSearchParams(edited).has("page")).toBe(false);
+
+    for (const platform of platforms) {
+      const unchecked = edited.filter(([name, value]) => name !== "platform" || value !== platform);
+      expect(resubmit(unchecked).query?.filters.platform).toEqual(
+        platforms.filter((name) => name !== platform),
+      );
+    }
+
+    const choices = [...html.matchAll(/type="checkbox" name="platform" value="([^"]*)"/g)].map(
+      ([, value = ""]) => unescape(value),
+    );
+    const allChecked = resubmit(edit(fields, "platform", choices));
+    expect(allChecked.query?.filters.platform).toHaveLength(8);
+    expect(allChecked.query?.filters.platform).toEqual(expect.arrayContaining(platforms));
+    expect(resubmit(edit(fields, "platform", [...choices, "Game Boy"])).query).toBeNull();
+  });
+
+  it("accepts inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
     const fields = submitted(renderForm(load("preset=under-10")));
-    // Three unlisted URL platforms: the form keeps two, so checking every box fits the cap.
-    const html = renderForm(load("platform=Amiga&platform=Dreamcast&platform=Wii+U"));
-    const every = [...html.matchAll(/name="platform" value="([^"]*)"/g)].map(([, v = ""]) => v);
-    const all = [...GAMES_FORM_PLATFORMS.map(([name]) => name), "Amiga", "Dreamcast"];
-    const boxes = resubmit(edit(submitted(html), "platform", every.map(unescape)));
-    expect(boxes.query?.filters.platform).toEqual(all.sort());
     // Number inputs accept "2025.0" or "2e3"; the redirect canonicalises, then orders the range.
     const years = resubmit(edit(edit(fields, "from", ["2025.0"]), "to", ["2e3"]));
     expect(years.query?.filters).toMatchObject({ releasedFrom: 2000, releasedTo: 2025 });
