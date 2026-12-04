@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,6 +87,8 @@ async function listen(child, origin, getLog) {
 
 requireDisposableDatabase(databaseUrl);
 const args = process.argv.slice(2);
+const eventBenchmarkOnly = args.length === 1 && args[0] === "--event-read-benchmark";
+if (eventBenchmarkOnly) args.pop();
 // Pull request qualification opts in to the public-voice browser proof.
 const mode = args.length === 2 && args[0] === "--installed-output" ? args[1] : undefined;
 const installedBrowser = mode === "--public-voice-browser";
@@ -307,7 +309,33 @@ function fetch(request, env, context) {
   await verifyPublicFanout(live.origin, "https://kit-live.invalid", databaseUrl, secret);
 }
 
+async function runEventReadBenchmark() {
+  const { benchmarkKitEventRead } = await import("./fixtures/kit-event-read-benchmark.mjs");
+  const receipt = await benchmarkKitEventRead({
+    databaseUrl,
+    startKit: (name, vars) => startWorker(name, worker, assets, undefined, vars),
+    waitForKit: (kit) => listen(kit.child, kit.origin, () => kit.log),
+    stopKit: stopWorker,
+  });
+  const evidence = JSON.stringify(
+    { sourceSha: process.env.GITHUB_SHA ?? null, ...receipt },
+    null,
+    2,
+  );
+  const directory = join(repo, "artifacts");
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, "kit-event-read-benchmark.json"), `${evidence}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await appendFile(
+      process.env.GITHUB_STEP_SUMMARY,
+      `## Native Kit event read benchmark\n\n\`\`\`json\n${evidence}\n\`\`\`\n`,
+    );
+  }
+  console.log(`PASS native Kit event read benchmark\n${evidence}`);
+}
+
 async function runWorkerParity() {
+  if (args.length === 0) await runEventReadBenchmark();
   if (installedBrowser) {
     // Run the cutover proof before the broader parity suite starts its Workers.
     const secret = FIXTURE_SECRETS.SESSION_SECRET;
@@ -1527,11 +1555,13 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
 
 // Buffer Worker output and print it only on failure so both proof modes show
 // the error and close every Worker they started.
-const runProof = liveSocketOnly
-  ? runInstalledLive
-  : installedAdminRsvp
-    ? runAdminRsvpControls
-    : runWorkerParity;
+const runProof = eventBenchmarkOnly
+  ? runEventReadBenchmark
+  : liveSocketOnly
+    ? runInstalledLive
+    : installedAdminRsvp
+      ? runAdminRsvpControls
+      : runWorkerParity;
 await withWorkerCleanup(runProof, async (failed) => {
   // A parallel startup may still be preparing or retrying after its sibling fails.
   startup.abort();

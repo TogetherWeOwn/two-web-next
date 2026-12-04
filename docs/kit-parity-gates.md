@@ -104,7 +104,8 @@ claim of journey parity:
    generated-asset budgets against the measured baselines)
 5. `node ci/kit-worker-e2e.mjs` (built Worker archive route; `/about` and
    `/faq` Kit marker, public cache header, CSP leaf hash and zero-stylesheet
-   contract; API dispatch, cross-origin form refusal and public favicon)
+   contract; API dispatch, cross-origin form refusal, public favicon and the
+   native event-read benchmark below)
 
 Steps 1–5 spend no logins. Step 3 runs in unit mode in CI: no workflow sets
 the preview URLs or `KIT_PARITY_QA_TOKEN`. Preview-mode member-board checks
@@ -121,6 +122,30 @@ asserting the acceptance contract below. CI also covers shared helper
 branches through the canonical `/hotzones` fixture in the step-3 unit contract
 and the hot-zone Vitest suites. Preview fetches are operator-run evidence, not
 CI evidence.
+
+### Native event-read benchmark
+
+The built Worker fixture measures anonymous HTML `GET /e/:key` through the
+native Kit dispatcher using its existing loopback detail flag. It seeds a
+published event in disposable Postgres and requires a Kit-marked 200 with the
+seeded title for every sample. Each trial starts a fresh Worker at each latency
+level. Cold is its first event request after static readiness, and warm is the
+immediate repeat to that Worker. Postgres stays running across trials.
+
+The receipt counts PostgreSQL `CommandComplete` frames per request, including
+transaction control. Separately, it estimates critical-path DB round trips by
+dividing the difference in minimum full-response latency at 0 and 16 ms of
+added TCP round-trip latency by 16 ms. Pipelined and concurrent commands can
+share a round trip. The receipt includes three samples per phase and latency,
+plus the fastest pair used for each estimate. The timing is a diagnostic with
+runner noise and no latency threshold. It represents the loopback Postgres
+fixture and does not qualify a production rollout or establish Hyperdrive RTT.
+
+CI records the JSON receipt in the job summary and logs. With the root and Kit
+dependencies installed, the Kit Worker built, and a migrated disposable
+loopback `KIT_WORKER_TEST_DATABASE_URL` set, run the focused fixture with
+`node ci/kit-worker-e2e.mjs --event-read-benchmark`. A successful run writes
+`artifacts/kit-event-read-benchmark.json`.
 
 ### Voice and games rendered acceptance contract
 
