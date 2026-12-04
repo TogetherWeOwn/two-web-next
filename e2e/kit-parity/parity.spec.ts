@@ -4495,6 +4495,69 @@ test("native Kit crossplay checker shares and restores a party selection without
   }
 });
 
+test("the Kit game picker is keyboard-usable and restores shared picks without JavaScript", async ({
+  browser,
+}) => {
+  const path = "/tools/game-picker";
+  const context = await browser.newContext({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
+  const page = await context.newPage();
+  async function capture(state: string) {
+    for (const { name, size } of PARITY_VIEWPORTS) {
+      await page.setViewportSize(size);
+      const label = `kit-review-game-picker-${state}-${name}`;
+      const screenshot = test.info().outputPath(`${label}.png`);
+      await page.screenshot({ path: screenshot, animations: "disabled", scale: "css", fullPage: true });
+      await test.info().attach(label, { path: screenshot, contentType: "image/png" });
+    }
+  }
+
+  try {
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(200);
+    expect(response?.headers()["x-two-renderer"]).toBe("kit");
+    expect(response?.headers()["set-cookie"]).toBeUndefined();
+    await expect(page.getByRole("heading", { name: "Game Picker" })).toBeVisible();
+    await capture("initial");
+
+    await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Group size")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Pick a game" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { name: "Deep Rock Galactic" })).toBeVisible();
+    await capture("pc");
+    const sharedUrl = page.url();
+    expect(new URL(sharedUrl).searchParams.get("game")).toBe("deep-rock-galactic");
+    const recipient = await context.newPage();
+    await recipient.goto(sharedUrl);
+    await expect(recipient.getByRole("heading", { name: "Deep Rock Galactic" })).toBeVisible();
+    await expect(recipient.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
+    await expect(recipient.getByLabel("Group size")).toHaveValue("4");
+    await recipient.close();
+
+    await page.getByRole("link", { name: "Pick another game" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Fortnite" })).toBeVisible();
+    await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).check();
+    await page.getByRole("button", { name: "Pick a game" }).press("Enter");
+    await expect(page.getByText("Party platforms · PC + PS5 + Xbox Series X|S")).toBeVisible();
+    await capture("crossplay");
+
+    await page.getByLabel("Group size").selectOption("8");
+    await page.getByRole("button", { name: "Pick a game" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "No matching game" })).toBeVisible();
+    await capture("empty");
+    await page.getByRole("link", { name: "Change group" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Your group" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" })).toBeFocused();
+  } finally {
+    await context.close();
+  }
+});
+
 test("crossplay Markdown is available through the Kit origin and Hono serves the same compatibility answer", async ({
   request,
 }) => {

@@ -27,6 +27,7 @@ import {
 import type { AccessSink } from "./access-log";
 import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
+import { GAME_PICKER_PATH } from "./game-picker";
 import {
   isContentLeafPath,
   isKitFallbackDocument,
@@ -1776,7 +1777,7 @@ export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefi
   const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
   return {
     flag: production ? staticFlag : "true",
-    routes: [CROSSPLAY_PATH, PLANNER_PATH].map((path) => ({
+    routes: [CROSSPLAY_PATH, GAME_PICKER_PATH, PLANNER_PATH].map((path) => ({
       method: "GET",
       path,
       enabled: true,
