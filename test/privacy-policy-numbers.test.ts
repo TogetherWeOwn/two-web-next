@@ -202,6 +202,11 @@ const V12_RETENTION = [
 // Retention and timing commitments from the bot, service providers, or privacy law.
 const OUT_OF_SCOPE = [
   {
+    anchor: "TWO has a community account on ListenBrainz",
+    claim: "four minutes",
+    reason: "bot-owned, playback threshold for public history in two-bot-next",
+  },
+  {
     anchor: "Your event RSVPs",
     claim: "15 minutes",
     reason: "bot-owned, Discord reminder scheduler in two-bot-next",
