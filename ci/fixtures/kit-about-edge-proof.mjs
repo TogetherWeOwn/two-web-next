@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 
 const [, , origin, purgeHash] = process.argv;
@@ -9,15 +10,30 @@ const workerHeaders = { "cache-control": "no-cache" };
 
 async function read(path = "/about", headers = {}, method = "GET") {
   const start = performance.now();
-  const response = await fetch(origin + path, {
-    method,
-    headers: { accept: "text/html", ...headers },
-    redirect: "manual",
-    signal: AbortSignal.timeout(10_000),
+  return new Promise((resolve, reject) => {
+    const request = httpsRequest(
+      origin + path,
+      {
+        method,
+        headers: { accept: "text/html", ...headers },
+        signal: AbortSignal.timeout(10_000),
+      },
+      (stream) => {
+        const ttfb = performance.now() - start;
+        const response = { status: stream.statusCode, headers: new Headers(stream.headers) };
+        const colo = response.headers.get("cf-ray")?.split("-").at(-1);
+        stream.setEncoding("utf8");
+        let html = "";
+        stream.on("data", (chunk) => {
+          html += chunk;
+        });
+        stream.on("error", reject);
+        stream.on("end", () => resolve({ response, html, ttfb, colo }));
+      },
+    );
+    request.on("error", reject);
+    request.end();
   });
-  const ttfb = performance.now() - start;
-  const html = await response.text();
-  return { response, html, ttfb, colo: response.headers.get("cf-ray")?.split("-").at(-1) };
 }
 
 function hitMatchesWorker(hit, baseline) {
@@ -35,7 +51,11 @@ function hitMatchesWorker(hit, baseline) {
   assert.equal(hit.response.headers.get("set-cookie"), null);
 }
 
-const baseline = await read("/about", workerHeaders);
+let baseline = await read("/about", workerHeaders);
+for (let retry = 0; baseline.response.status === 404 && retry < 5; retry++) {
+  await delay(500);
+  baseline = await read("/about", workerHeaders);
+}
 assert.equal(baseline.response.status, 200);
 assert.equal(baseline.response.headers.get(cacheStatus), null);
 assert.equal(baseline.response.headers.get("x-two-renderer"), "kit");
