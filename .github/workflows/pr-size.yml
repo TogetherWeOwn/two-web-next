@@ -6,8 +6,8 @@
 # size limit. A label failure only warns, including on forks with read-only
 # tokens. The required context is `pr-size-gate / gate`.
 #
-# The gate fails closed on measurement. Label changes and submitted or
-# dismissed reviews re-evaluate an exception without a manual re-run.
+# The gate fails closed on measurement. Label changes and dismissals
+# re-evaluate an exception without a manual re-run.
 #
 # The weekly tally's schedule lives here, in the caller, because the tally
 # is per-repository. It calls a SEPARATE reusable file so this job can stay
@@ -34,14 +34,29 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pr_number || github.event_name }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   pr-size-gate:
     name: pr-size-gate
-    if: github.event_name == 'pull_request' || github.event_name == 'pull_request_review' || inputs.pr_number != ''
+    # A submission without the exception label cannot change the gate result.
+    # Require a current-head review and a small/medium advisory label before
+    # omitting the repeat work. Labels are hints only: a skipped reusable caller
+    # reports `pr-size-gate`, leaving `pr-size-gate / gate` to measured runs.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'workflow_dispatch' && inputs.pr_number != '') ||
+      (github.event_name == 'pull_request_review' && !(
+        github.event.action == 'submitted' &&
+        contains(fromJSON('["approved","commented","changes_requested"]'), github.event.review.state) &&
+        github.event.pull_request.head.sha &&
+        github.event.review.commit_id == github.event.pull_request.head.sha &&
+        (contains(github.event.pull_request.labels.*.name, 'size/S') ||
+         contains(github.event.pull_request.labels.*.name, 'size/M')) &&
+        !contains(github.event.pull_request.labels.*.name, 'size-exception')
+      ))
+    concurrency:
+      # Skipped callers never enter the queue for a measuring job.
+      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pr_number || github.event_name }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: read
       issues: write # Create advisory size labels and the size-exception label.
@@ -61,6 +76,8 @@ jobs:
   pr-size-weekly:
     name: pr-size-weekly
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name }}
     permissions:
       contents: read
       issues: read # Read size labels for the weekly tally.

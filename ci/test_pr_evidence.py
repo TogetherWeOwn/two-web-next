@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from pr_evidence import BOT, MARKER, pages, publish, route
+from pr_evidence import BOT, MARKER, pages, publish, route, select_runs
 
 FIXTURES = json.loads(Path(__file__).with_name("fixtures").joinpath("pr-evidence-metadata.json").read_text())
 HEAD, NEXT = FIXTURES["pull"]["head"]["sha"], "b" * 40
@@ -92,6 +92,17 @@ class EvidenceTest(unittest.TestCase):
         self.reads, self.move_on_read, self.runs = 0, 2, []
         self.assertIsNone(self.publish())
         self.assertNotIn(NEXT, self.comments[0]["body"])
+
+    def test_skipped_size_review_preserves_the_measured_verdict(self):
+        workflow = {"path": ".github/workflows/pr-size.yml"}
+        skipped = self.run_record(102, **workflow, event="pull_request_review", conclusion="skipped")
+        for verdict in ("success", "failure"):
+            self.runs = [self.run_record(101, **workflow, conclusion=verdict), skipped]
+            self.assertEqual(select_runs(self.api, self.pr)["pr-size"], (101, 1, verdict, None))
+        self.runs = [skipped]
+        self.assertNotIn("pr-size", select_runs(self.api, self.pr))
+        skipped["conclusion"] = "failure"
+        self.assertEqual(select_runs(self.api, self.pr)["pr-size"], (102, 1, "failure", None))
 
     def test_completion_routes_only_to_open_exact_head_prs(self):
         def api(method, path, *, paginate):

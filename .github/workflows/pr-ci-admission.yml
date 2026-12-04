@@ -68,6 +68,10 @@ jobs:
                               or run["head_sha"] != head["sha"] or run["head_branch"] != head["ref"]
                               or (run["head_repository"] or {}).get("id") != head["repo"]["id"]):
                           continue
+                      # An ignored review skips the caller, so it has no size verdict.
+                      if (workflow == "pr-size" and run["event"] == "pull_request_review"
+                              and run["status"] == "completed" and run["conclusion"] == "skipped"):
+                          continue
                       associations = run["pull_requests"]
                       if len(associations) != 1:
                           raise ValueError("Unbound or ambiguous Actions run")

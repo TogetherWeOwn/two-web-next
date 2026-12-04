@@ -64,7 +64,8 @@ def select_runs(api, pr):
     for source in SOURCES:
         matches = [run for run in runs if run["path"] == f".github/workflows/{source}.yml"
                    and (run["event"] == "pull_request" or
-                        (source == "pr-size" and run["event"] == "pull_request_review"))
+                        (source == "pr-size" and run["event"] == "pull_request_review"
+                         and result(run) != "skipped"))
                    and run["head_sha"] == head["sha"] and run["head_branch"] == head["ref"]
                    and (run["head_repository"] or {}).get("id") == head["repo"]["id"]
                    and (not run["pull_requests"] or any(

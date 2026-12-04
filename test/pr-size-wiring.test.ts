@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -109,7 +110,7 @@ describe("pr-size advisory wiring", () => {
   });
 
   it("preserves PR, review, manual and scheduled routing", () => {
-    const { on, concurrency, jobs } = parse(workflowSource);
+    const { on, jobs } = parse(workflowSource);
     expect(on).toEqual({
       pull_request: {
         types: ["opened", "synchronize", "reopened", "ready_for_review", "labeled", "unlabeled"],
@@ -120,23 +121,92 @@ describe("pr-size advisory wiring", () => {
         inputs: { pr_number: expect.objectContaining({ required: false, type: "string" }) },
       },
     });
-    expect(concurrency).toEqual({
+    expect(jobs["pr-size-gate"].concurrency).toEqual({
       group:
         "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pr_number || github.event_name }}",
       "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
     });
     expect(jobs["pr-size-gate"].name).toBe("pr-size-gate");
-    expect(jobs["pr-size-gate"].if).toBe(
-      "github.event_name == 'pull_request' || github.event_name == 'pull_request_review' || inputs.pr_number != ''",
-    );
     expect(jobs["pr-size-gate"].with["pr-number"]).toBe("${{ inputs.pr_number || '' }}");
     expect(jobs["pr-size-weekly"].if).toBe(
       "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')",
     );
   });
 
+  it("replays review and PR events and counts avoided gate runner launches", () => {
+    const { jobs } = parse(workflowSource);
+    const expression: string = jobs["pr-size-gate"].if;
+    // The expression uses JavaScript-compatible operators. Translate the one
+    // Actions object filter and supply its case-insensitive contains function.
+    const condition = expression.replaceAll("github.event.pull_request.labels.*.name", "labels");
+    const head = "a".repeat(40);
+    const cases = [
+      { action: "submitted", state: "approved", labels: ["size/S"], launch: false },
+      { action: "submitted", state: "commented", labels: ["size/M"], launch: false },
+      { action: "submitted", state: "changes_requested", labels: ["size/S"], launch: false },
+      {
+        action: "submitted",
+        state: "approved",
+        labels: ["size/L", "size-exception"],
+        launch: true,
+      },
+      {
+        action: "submitted",
+        state: "approved",
+        labels: ["size/M", "SIZE-EXCEPTION"],
+        launch: true,
+      },
+      {
+        action: "dismissed",
+        state: "dismissed",
+        labels: ["size/L", "size-exception"],
+        launch: true,
+      },
+      { action: "dismissed", state: "dismissed", labels: ["size/S"], launch: true },
+      { action: "submitted", state: "approved", labels: ["size/S"], stale: true, launch: true },
+      { action: "submitted", state: "approved", labels: ["size/S"], noCommit: true, launch: true },
+      { action: "submitted", state: "approved", labels: [], launch: true },
+      { action: "submitted", state: "approved", launch: true },
+      { action: "submitted", labels: ["size/S"], launch: true },
+      { action: "synchronize", labels: ["size/S"], launch: true },
+      { action: "ready_for_review", labels: ["size/M"], launch: true },
+      { action: "labeled", labels: ["size/L", "size-exception"], launch: true },
+      { action: "unlabeled", labels: ["size/L"], launch: true },
+    ];
+    let launched = 0;
+    for (const fixture of cases) {
+      const { action, state, labels, stale, noCommit, launch } = fixture;
+      const event_name = ["submitted", "dismissed"].includes(action)
+        ? "pull_request_review"
+        : "pull_request";
+      const event = {
+        action,
+        review: { state, commit_id: stale ? "b".repeat(40) : head },
+        pull_request: { head: { sha: head }, labels: labels?.map((name) => ({ name })) },
+      };
+      if (noCommit) event.review.commit_id = "";
+      const selected: boolean = runInNewContext(condition, {
+        github: { event_name, event },
+        inputs: { pr_number: "" },
+        labels: event.pull_request.labels?.map(({ name }) => name),
+        fromJSON: JSON.parse,
+        contains: (values: string[] | undefined, value: string) =>
+          values?.some((entry) => entry.toLowerCase() === value?.toLowerCase()) ?? false,
+      });
+      expect(selected, JSON.stringify(fixture)).toBe(launch);
+      launched += Number(selected);
+    }
+    // The old caller launched one size runner on every event in this replay.
+    expect({ before: cases.length, after: launched, avoided: cases.length - launched }).toEqual({
+      before: 16,
+      after: 13,
+      avoided: 3,
+    });
+  });
+
   it("isolates concurrency groups across events for the same PR", () => {
-    const { name, concurrency } = parse(workflowSource);
+    const { name, jobs } = parse(workflowSource);
+    const { concurrency } = jobs["pr-size-gate"];
     const group: string = concurrency.group;
     const events = [
       { name: "pull_request", pullRequestNumber: 42 },
