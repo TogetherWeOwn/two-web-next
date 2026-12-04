@@ -14,8 +14,15 @@ import {
   secretListArgs,
 } from "./check-jobs-secrets.mjs";
 import { JOBS_SCRIPT, WEB_SCRIPT, readExpectedTopology } from "./check-production-triggers.mjs";
+import {
+  candidate,
+  jobsReleaseFixture,
+  previous,
+  previousSha,
+} from "./fixtures/production-jobs-release.mjs";
 import { assertJobsAttachHold } from "./production-deploy-gate.mjs";
 import { assertJobsTopology, assertLiveJobsCandidate } from "./production-jobs-attach.mjs";
+import { changeVersion } from "./production-jobs-release.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const allPresent = JSON.stringify([
@@ -443,4 +450,54 @@ test("only the protected and serialized manual production job can attach Jobs", 
   assert.equal(last.env.PREFLIGHT_ONLY, "${{ inputs.preflight_only }}");
   assert.equal(last.env.CLOUDFLARE_API_TOKEN, "${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}");
   assert.ok(attach.steps.slice(0, -1).every((step) => !step.env?.CLOUDFLARE_API_TOKEN));
+});
+
+test("Jobs release uses the protected production mutation lock", () => {
+  const file = new URL("../.github/workflows/production-jobs-release.yml", import.meta.url);
+  const workflow = parse(readFileSync(file, "utf8"));
+  const { release } = workflow.jobs;
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+  assert.equal(
+    release.if,
+    "github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next'",
+  );
+  assert.equal(release.environment, "production");
+  assert.equal(release.concurrency.group, "production-worker-mutation");
+  assert.equal(release.concurrency["cancel-in-progress"], false);
+  assert.match(release.steps.at(-3).run, /build-leaf-css\.mjs candidate/);
+  assert.ok(release.steps.slice(0, -1).every((step) => !step.env?.CLOUDFLARE_API_TOKEN));
+});
+
+test("Jobs release uploads once and rollback restores the previous allocation", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "jobs-wrangler-receipt-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const { calls, env, receipt, execute, fetchImpl } = jobsReleaseFixture(scratch);
+  const transport = { execute, fetchImpl };
+  const checkAllocation = ["topology", "deployments list"];
+  const finish = ["versions deploy", "deployments list", "topology", "readiness"];
+  await changeVersion(env, { expected: previous, rollback: null }, transport);
+  const uploaded = readFileSync(receipt, "utf8");
+  assert.equal(uploaded.trim().split("\n").length, 2);
+  assert.deepEqual(calls.splice(0), [
+    ...checkAllocation,
+    "versions view",
+    "versions upload",
+    "versions view",
+    ...checkAllocation,
+    ...finish,
+  ]);
+  const rollback = { expected: candidate, rollback: previous };
+  await assert.rejects(
+    changeVersion(
+      env,
+      { ...rollback, rollback: "cccccccc-cccc-4ccc-cccc-cccccccccccc" },
+      transport,
+    ),
+    /is not the previous single 100% version/,
+  );
+  await assert.rejects(changeVersion(env, rollback, transport), /must match the target/);
+  assert.ok(!calls.splice(0).includes("versions deploy"));
+  await changeVersion({ ...env, DEPLOY_SHA: previousSha }, rollback, transport);
+  assert.equal(readFileSync(receipt, "utf8"), uploaded);
+  assert.deepEqual(calls, [...checkAllocation, "versions view", ...checkAllocation, ...finish]);
 });
