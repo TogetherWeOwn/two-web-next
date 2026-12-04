@@ -42,8 +42,7 @@ function assertShell(html: string, inlineContentCss = true) {
     expect(html).toContain(".content-page");
     expect(html).not.toContain('rel="stylesheet"');
   } else if (html.includes("<style>")) {
-    // Only "/" inlines among the homepage-theme shells (recovery/error shells
-    // keep theme="home" without the flag and stay external). The inlined
+    // The homepage inlines its CSS. Recovery shells link the shared sheets. The inlined
     // block reuses the leaf bundle, so the hero rules must be present. The
     // Mona Sans preload remains for an early font fetch; the Arimo-metric
     // fallback reduces delayed-font layout shift.
