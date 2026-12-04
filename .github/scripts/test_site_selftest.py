@@ -8,11 +8,10 @@ target = f"{base}/scripts/{name}"
 if status != 200: raise RuntimeError("Account workers.dev subdomain is unavailable")
 url = f"https://{name}.{subdomain['result']['subdomain']}.workers.dev/"
 boundary = uuid.uuid4().hex
-meta = '{"main_module":"w.mjs","compatibility_date":"2026-10-01"}'
 body = (
     f'--{boundary}\r\nContent-Disposition: form-data; name="metadata"\r\n'
-    f'Content-Type: application/json\r\n\r\n{meta}\r\n--{boundary}\r\n'
-    'Content-Disposition: form-data; name="w.mjs"; filename="w.mjs"\r\n'
+    'Content-Type: application/json\r\n\r\n{"main_module":"w.mjs","compatibility_date":"2026-10-01"}\r\n'
+    f'--{boundary}\r\nContent-Disposition: form-data; name="w.mjs"; filename="w.mjs"\r\n'
     'Content-Type: application/javascript+module\r\n\r\n'
     'export default { fetch() { return new Response("test-site ok") } }\r\n'
     f'--{boundary}--\r\n'

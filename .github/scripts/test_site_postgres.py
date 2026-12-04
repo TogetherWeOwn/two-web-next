@@ -11,7 +11,6 @@ USERNAME = "two_web_ts_owner.4vmu64sp52p4"
 DATABASE = re.compile(r"ts_two_web_([a-z0-9]{1,32})_db")
 MARKER = "two-web-test-site:"
 
-
 class Databases:
     def __init__(self):
         url = urlsplit(os.environ["TEST_SITE_DATABASE_ADMIN_URL"])

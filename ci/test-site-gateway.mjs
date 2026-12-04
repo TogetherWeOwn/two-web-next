@@ -1,5 +1,4 @@
 import worker from "./_worker.js";
-
 export default {
   fetch(request, env, ctx) {
     const headers = new Headers(request.headers);

@@ -9,12 +9,10 @@ CORES = {"tail": ("tail/wrangler.jsonc", "tail/worker.js"),
          "web": ("web/wrangler.staging.jsonc", "web-code/test-site-gateway.js"),
          "jobs": ("wrangler.jobs.jsonc", "jobs/jobs-worker.js")}
 
-
 def command(args, data=None, capture=False):
     print(f"Running {Path(args[0]).name} {' '.join(args[1:3])}", flush=True)
     return subprocess.run(args, input=data, text=True, check=True, stdout=subprocess.PIPE if capture else None,
                           stderr=subprocess.DEVNULL, timeout=600).stdout
-
 
 def config(site, role, origin, drive, queues):
     source, entry = CORES[role]
@@ -36,7 +34,6 @@ def config(site, role, origin, drive, queues):
         config["rules"] = [{"type": "ESModule", "globs": ["_worker.js"]}]
         config["assets"] = {**staging["assets"], "directory": "web", "run_worker_first": True}
     return config
-
 
 def deploy(site, key, sha, directory, cloud, db):
     def api(method, path, body=None):
@@ -72,7 +69,6 @@ def deploy(site, key, sha, directory, cloud, db):
     command(["node", "ci/test-site-check.mjs", "smoke"], json.dumps({"origin": origin, "key": access, "sha": sha}))
     print(f"SMOKE PASS {origin} {sha}")
 
-
 def main():
     key, sha, mode = (os.environ[name] for name in ("SITE_KEY", "SOURCE", "SITE_MODE"))
     if not re.fullmatch(r"[a-z0-9]{1,32}", key) or not re.fullmatch(r"[a-f0-9]{40}", sha):
@@ -80,7 +76,6 @@ def main():
     site = f"ts-{PROJECT}-{key}"
     db = Databases()
     cloud = sweep.Cloudflare(os.environ["CLOUDFLARE_API_TOKEN"], os.environ["CLOUDFLARE_ACCOUNT_ID"])
-
     def run_sweep(*args):
         if sweep.main(["--project", PROJECT, "--only", site, *args], cf=cloud, databases=db):
             raise RuntimeError("Test-site cleanup or isolation check failed")

@@ -5,12 +5,10 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { verifyRevision } from "../bin/revision-check.mjs";
 import { smoke } from "../bin/smoke.mjs";
-
 const [mode, artifact] = process.argv.slice(2);
 const { host, port, user, password, database, origin, key, sha } = JSON.parse(
   readFileSync(0, "utf8"),
 );
-
 if (mode === "migrate") {
   const db = postgres({ host, port, user, password, database, ssl: { rejectUnauthorized: true } });
   try {
