@@ -113,11 +113,13 @@ const canonical = canonicalUrl(`https://${PRODUCTION_APEX}`, GAME_PICKER_PATH);
   }
 
   fieldset {
-    margin-block: 1rem;
+    margin: 1rem 0;
     padding: 0;
     border: 0;
+    background: transparent;
     min-inline-size: 0;
   }
+  legend { padding: 0; }
   legend, .size { font-weight: 650; }
   .platform {
     display: flex;
