@@ -74,20 +74,27 @@ assert.ok(canonical?.includes(`href="${origin}/about"`), "isolated canonical URL
 assert.match(baseline.colo ?? "", /^[A-Z]{3}$/);
 const documentHash = createHash("sha256").update(baseline.html).digest("hex");
 
-const cold = await read();
-assert.equal(cold.colo, baseline.colo);
+let cold = await read();
+if (purgeHash) {
+  for (let retry = 0; retry < 10; retry++) {
+    if (cold.colo === purgeColo && cold.response.headers.get(cacheStatus) === "MISS") break;
+    await delay(350);
+    cold = await read();
+  }
+  assert.equal(cold.colo, purgeColo, "the purge must prove a miss in the previously warm location");
+}
 assert.equal(cold.response.headers.get(cacheStatus), "MISS");
 assert.equal(cold.html, baseline.html);
 let warm = await read();
-for (let retry = 0; warm.response.headers.get(cacheStatus) === "MISS" && retry < 5; retry++) {
+for (let retry = 0; retry < 5; retry++) {
+  if (warm.colo === cold.colo && warm.response.headers.get(cacheStatus) === "HIT") break;
   await delay(250);
   warm = await read();
 }
-assert.equal(warm.colo, baseline.colo);
+assert.equal(warm.colo, cold.colo);
 hitMatchesWorker(warm, baseline);
 if (purgeHash) {
   assert.equal(documentHash, purgeHash);
-  assert.equal(warm.colo, purgeColo, "the purge must prove a miss in the previously warm location");
   console.log(JSON.stringify({ purge: "MISS then HIT", documentHash, colo: warm.colo }));
 } else {
   for (const [path, headers, method] of [
@@ -104,26 +111,36 @@ if (purgeHash) {
     assert.equal((await read(path, headers, method)).response.headers.get(cacheStatus), null, path);
   }
 
-  const edge = [];
-  const worker = [];
-  for (let attempt = 0; edge.length < 21 && attempt < 42; attempt++) {
+  const pairsByLocation = new Map();
+  let samples;
+  for (let attempt = 0; !samples && attempt < 63; attempt++) {
     const bypass = await read("/about", workerHeaders);
     const hit = await read();
-    if (bypass.colo !== baseline.colo || hit.colo !== baseline.colo) continue;
     assert.equal(bypass.response.headers.get(cacheStatus), null);
+    if (bypass.colo !== hit.colo || hit.response.headers.get(cacheStatus) !== "HIT") continue;
+    assert.equal(bypass.response.status, 200);
+    assert.equal(bypass.html, baseline.html);
     hitMatchesWorker(hit, baseline);
-    worker.push(bypass.ttfb);
-    edge.push(hit.ttfb);
+    const pairs = pairsByLocation.get(hit.colo) ?? [];
+    pairs.push([bypass.ttfb, hit.ttfb]);
+    pairsByLocation.set(hit.colo, pairs);
+    if (pairs.length === 21) samples = { colo: hit.colo, pairs };
   }
-  assert.equal(edge.length, 21, "the comparison requires 21 pairs in the same Cloudflare location");
-  const p50 = (samples) => Number(samples.toSorted((a, b) => a - b)[10].toFixed(1));
+  assert.ok(samples, "the comparison requires 21 pairs in the same Cloudflare location");
+  const p50 = (index) =>
+    Number(
+      samples.pairs
+        .map((pair) => pair[index])
+        .toSorted((a, b) => a - b)[10]
+        .toFixed(1),
+    );
   console.log(
     JSON.stringify({
       documentHash,
-      colo: warm.colo,
-      samples: edge.length,
-      workerP50Ms: p50(worker),
-      edgeP50Ms: p50(edge),
+      colo: samples.colo,
+      samples: samples.pairs.length,
+      workerP50Ms: p50(0),
+      edgeP50Ms: p50(1),
     }),
   );
 }
