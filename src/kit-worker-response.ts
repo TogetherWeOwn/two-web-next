@@ -13,7 +13,7 @@ import { requestReference, safeRequestId } from "./request-log";
 
 const CLOUDFLARE_BEACON = "https://static.cloudflareinsights.com/beacon.min.js";
 
-function allowWebAnalytics(response: Response, hostname: string): Response {
+export function allowWebAnalytics(response: Response, hostname: string): Response {
   const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
   if (hostname !== PRODUCTION_APEX || mediaType !== "text/html") return response;
   const csp = response.headers.get("content-security-policy");
