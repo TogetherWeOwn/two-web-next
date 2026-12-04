@@ -510,14 +510,16 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     () => selection({ ...catalogReissue, CUTOVER_MODE: "auth" }),
     /requires Auth refresh or catalog/,
   );
-  // A catalog reissue reads the full 1052 ledger; an Auth refresh reissue keeps its window.
+  // A catalog reissue reads the full committed ledger. An Auth refresh reissue keeps its window.
   const { entries: journal } = JSON.parse(
     readFileSync(new URL("../drizzle/meta/_journal.json", import.meta.url), "utf8"),
   );
-  assert.equal(ledgerMode(selection(catalogReissue)), "catalog");
-  assert.deepEqual(Object.keys(ledgerPrefixes(journal, ledgerMode(selection(catalogReissue)))), [
-    "1052",
-  ]);
+  const catalogMode = ledgerMode(selection(catalogReissue));
+  assert.equal(catalogMode, "catalog");
+  const latestMigrationNumber = journal.at(-1).tag.split("_", 1)[0];
+  assert.deepEqual(ledgerPrefixes(journal, catalogMode), {
+    [latestMigrationNumber]: journal.map(({ when }) => when),
+  });
   const authReissue = { ...env, CUTOVER_UNDO_DIGEST: digest, REISSUE_VERSION: hono };
   assert.equal(ledgerMode(selection(authReissue)), "reissue");
   assert.equal(ledgerMode(pin), "auth-refresh");
