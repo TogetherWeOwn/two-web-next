@@ -457,10 +457,12 @@ export default opsFixtureWorker(inner, ${JSON.stringify(opsProbePath)});\n`,
     outbound: 0,
     queued: 2,
     voice: { throttleReads: 10, sessionReads: 8, outbound: 4 },
+    plannerEdge: true,
   });
   console.log(
     "PASS Kit /up readiness (200 and 503), /version identity and Hono rollback parity, CSP bounds and sampling, alert admission and staging voice probes",
   );
+  console.log("PASS Worker planner edge reuse, bypass, headers and version invalidation");
 
   if (args.length) {
     const agentProbePath = "/__fixture/agent-events-parity";

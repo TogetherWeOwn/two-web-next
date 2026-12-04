@@ -24,6 +24,7 @@ import {
   PLANNER_TITLE,
   planSquad,
 } from "./timezone-planner";
+import { plannerEdgeCache, renderPlannerWithEdgeCache } from "./timezone-planner-edge";
 import { TimezonePlanner } from "./timezone-planner-view";
 
 function legacyRedirect(path: keyof typeof vanityRedirects) {
@@ -46,26 +47,37 @@ export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
 
   app.get(PLANNER_PATH, (c) => {
     c.header("cache-control", PLANNER_CACHE);
-    const plan = planSquad(new URL(c.req.url).searchParams);
-    return c.html(
-      <Layout
-        title={`${PLANNER_TITLE} — Together We Own`}
-        shareDescription={PLANNER_DESCRIPTION}
-        canonical={PLANNER_CANONICAL}
-        markdownAlternate={PLANNER_MARKDOWN}
-        head={<link rel="stylesheet" href={PLANNER_STYLES} />}
-        theme="home"
-      >
-        <SiteHeader account={false} />
-        <main id="main" tabindex={-1}>
-          <TimezonePlanner plan={plan} />
-          <script
-            type="application/ld+json"
-            dangerouslySetInnerHTML={{ __html: plannerJsonLd() }}
-          />
-        </main>
-        <SiteFooter />
-      </Layout>,
+    return renderPlannerWithEdgeCache(
+      {
+        request: c.req.raw,
+        appUrl: c.env.APP_URL,
+        metadata: c.env.CF_VERSION_METADATA,
+        renderer: "hono",
+        edge: plannerEdgeCache((work) => c.executionCtx.waitUntil(work)),
+      },
+      async () => {
+        const plan = planSquad(new URL(c.req.url).searchParams);
+        return c.html(
+          <Layout
+            title={`${PLANNER_TITLE} — Together We Own`}
+            shareDescription={PLANNER_DESCRIPTION}
+            canonical={PLANNER_CANONICAL}
+            markdownAlternate={PLANNER_MARKDOWN}
+            head={<link rel="stylesheet" href={PLANNER_STYLES} />}
+            theme="home"
+          >
+            <SiteHeader account={false} />
+            <main id="main" tabindex={-1}>
+              <TimezonePlanner plan={plan} />
+              <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{ __html: plannerJsonLd() }}
+              />
+            </main>
+            <SiteFooter />
+          </Layout>,
+        );
+      },
     );
   });
 

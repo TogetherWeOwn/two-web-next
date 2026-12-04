@@ -6,7 +6,7 @@ export const PLANNER_DESCRIPTION =
 export const PLANNER_JOIN = "/join?source=seo_tool_timezone";
 export const PLANNER_STYLES = "/timezone-planner.css";
 export const PLANNER_ISLAND = "/islands/timezone-planner.js";
-export const PLANNER_CACHE = "public, max-age=300";
+export const PLANNER_CACHE = "private, no-store";
 
 export const REGIONS = {
   "us-central": { label: "US Central", zone: "America/Chicago" },
@@ -30,6 +30,8 @@ export const MAX_DATE = "2099-12-31";
 const HALF_HOUR = 30 * 60 * 1000;
 const HOUR = 2 * HALF_HOUR;
 const DAY = 24 * HOUR;
+const DEFAULT_HOST = "us-central";
+const defaultHostDates = dateFormatter(REGIONS[DEFAULT_HOST].zone);
 
 export const DISCORD_FORMATS = [
   { style: "F", label: "Full date and time" },
@@ -85,6 +87,10 @@ function nextSaturday(formatter: Intl.DateTimeFormat, now: number) {
   return new Date(today + daysToSaturday * DAY).toISOString().slice(0, 10);
 }
 
+export function defaultPlannerDate(now: number): string {
+  return nextSaturday(defaultHostDates, now);
+}
+
 export function plannerPath({
   regions,
   date,
@@ -101,13 +107,13 @@ export function plannerPath({
 
 export function planSquad(query: URLSearchParams, now = Date.now()) {
   const [
-    first = "us-central",
-    second = first === "us-east" ? "us-central" : "us-east",
+    first = DEFAULT_HOST,
+    second = first === "us-east" ? DEFAULT_HOST : "us-east",
     ...optional
   ] = query.getAll("region").slice(0, PLAYER_LIMIT).filter(isRegion);
   const regions = [first, second, ...optional];
   const zone = REGIONS[first].zone;
-  const dates = dateFormatter(zone);
+  const dates = first === DEFAULT_HOST ? defaultHostDates : dateFormatter(zone);
   const requestedDate = query.get("date");
   const date = validDate(requestedDate) ? requestedDate : nextSaturday(dates, now);
   const midnight = Date.parse(date);

@@ -7,6 +7,14 @@ const origin = "https://next.example.test";
 const params = (query: string) => new URLSearchParams(query);
 
 describe("squad timezone calculations", () => {
+  it.each([
+    ["2027-01-10T05:59:59.999Z", "2027-01-10T06:00:00Z", "2027-01-09", "2027-01-16"],
+    ["2027-07-11T04:59:59.999Z", "2027-07-11T05:00:00Z", "2027-07-10", "2027-07-17"],
+  ])("moves the default plan at Central midnight after %s", (before, after, thisWeek, nextWeek) => {
+    expect(planSquad(params(""), Date.parse(before)).date).toBe(thisWeek);
+    expect(planSquad(params(""), Date.parse(after)).date).toBe(nextWeek);
+  });
+
   it("finds a shared Saturday evening for four US regions", () => {
     const plan = planSquad(
       params("date=2027-01-09&region=us-central&region=us-west&region=us-mountain&region=us-east"),

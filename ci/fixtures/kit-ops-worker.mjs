@@ -16,6 +16,7 @@ import {
   newSessionToken,
   SESSION_ROLE_RECHECK_SECONDS,
 } from "../../src/sessions.ts";
+import { PLANNER_PATH } from "../../src/timezone-planner.ts";
 import { WEB_MIGRATIONS } from "../../src/up.ts";
 import { withThrottleTx } from "../../test/helpers/throttle-tx-double.ts";
 import { healthSql } from "../../test/helpers/up.ts";
@@ -741,11 +742,65 @@ async function verifyVoice({ send, pair, stream, unread, ip }) {
   return { throttleReads, sessionReads, outbound };
 }
 
+async function verifyPlannerEdge(inner, env, ctx) {
+  const origin = "https://togetherweown.com";
+  const id = "741254ea-5f71-4f20-9ee1-2682b847f2ab";
+  const nextId = "49689f28-6db3-42b4-9ed8-f962ea79a571";
+  let ray = 0;
+  const send = async (kit, version, path = PLANNER_PATH, extraHeaders = {}) => {
+    const active = {
+      ...env,
+      APP_URL: origin,
+      CF_VERSION_METADATA: { id: version },
+      KIT_ROUTE_STATIC: String(kit),
+    };
+    const requestId = `${(++ray).toString(16).padStart(16, "0")}-IAD`;
+    const request = new Request(new URL(path, origin), {
+      headers: { accept: "text/html", "cf-ray": requestId, ...extraHeaders },
+    });
+    const response = await withEnv(active, () => inner.fetch(request, active, ctx));
+    const csp = response.headers.get("content-security-policy");
+    const robots = response.headers.get("x-robots-tag");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-two-renderer"), kit ? "kit" : null);
+    assert.equal(response.headers.get("x-request-id"), requestId);
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.match(response.headers.get("cache-control") ?? "", /\bprivate, no-store\b/);
+    assert.match(csp ?? "", /script-src 'self'/);
+    const html = await response.text();
+    assert.ok(html.includes(`rel="canonical" href="${origin}${PLANNER_PATH}"`));
+    assert.ok(html.includes(`<form action="${PLANNER_PATH}" method="get"`));
+    return { html, csp, robots, cache: response.headers.get("x-two-planner-cache") };
+  };
+
+  for (const kit of [false, true]) {
+    const cold = await send(kit, id);
+    assert.equal(cold.cache, "miss");
+    let warm = await send(kit, id);
+    // The Cache API write runs in waitUntil and can complete after the response body.
+    for (let attempt = 0; warm.cache === "miss" && attempt < 4; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      warm = await send(kit, id);
+    }
+    assert.deepEqual(warm, { ...cold, cache: "hit" });
+    for (const headers of [{ cookie: "fixture=value" }, { "sec-gpc": "1" }]) {
+      assert.equal((await send(kit, id, PLANNER_PATH, headers)).cache, "bypass");
+    }
+    const dated = await send(kit, id, `${PLANNER_PATH}?date=2027-07-10&region=uk`);
+    assert.equal(dated.cache, "bypass");
+    assert.ok(dated.html.includes('value="2027-07-10"'));
+    assert.equal((await send(kit, nextId)).cache, "miss");
+  }
+}
+
 export function opsFixtureWorker(inner, probePath) {
   return {
     async fetch(request, env, ctx) {
-      if (new URL(request.url).pathname === probePath)
-        return Response.json(await verifyOps(inner, env, ctx));
+      if (new URL(request.url).pathname === probePath) {
+        const ops = await verifyOps(inner, env, ctx);
+        await verifyPlannerEdge(inner, env, ctx);
+        return Response.json({ ...ops, plannerEdge: true });
+      }
       return inner.fetch(request, env, ctx);
     },
   };
