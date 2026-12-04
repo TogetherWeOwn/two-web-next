@@ -37,20 +37,32 @@ let { form }: { form: GamesFilterFormModel } = $props();
 </form>
 
 <style>
-  .filters { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; accent-color: var(--color-lobby-accent); }
+  .filters { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; accent-color: var(--ember); }
   .filters fieldset {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem 1rem;
     margin: 0;
-    border: 1px solid var(--color-lobby-line);
+    border: 1px solid var(--border);
     border-radius: 0.75rem;
-    background: var(--color-lobby-raised);
+    background: var(--g2);
     color: inherit;
     padding: 0.5rem 0.75rem 0.75rem;
   }
   .filters legend { padding-inline: 0.25rem; font-weight: 700; }
   .filters label { display: inline-flex; align-items: center; gap: 0.375rem; }
-  .filters input[type="number"] { width: 5.5rem; }
+  .filters input[type="number"] {
+    width: 5.5rem;
+    background: var(--g0);
+    color: var(--t1);
+    border: 1px solid var(--t3);
+    border-radius: var(--radius-s);
+  }
+  .filters input:is([type="checkbox"], [type="radio"]):not(:focus-visible) {
+    outline: 1px solid var(--t3);
+    outline-offset: 1px;
+  }
+  .filters input[type="checkbox"] { border-radius: 2px; }
+  .filters input[type="radio"] { border-radius: 50%; }
   .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
 </style>

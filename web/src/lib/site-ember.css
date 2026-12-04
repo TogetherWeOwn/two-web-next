@@ -23,8 +23,10 @@
     background-image: var(--ember-cta);
     @media (hover: hover) {
       &:hover {
-        --ember-cta: linear-gradient(135deg, #ffb85e, var(--accent-hi));
+        --ember-cta: linear-gradient(135deg, var(--accent-hi), var(--accent-hi));
+        text-decoration-line: underline;
       }
     }
+    &:active { text-decoration: underline double; }
   }
 }

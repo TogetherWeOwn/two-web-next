@@ -604,18 +604,24 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   /* A12 treatment of the existing checkbox. Keep native keyboard and form semantics. */
   .profile-theme .profile-privacy .profile-switch input {
     appearance: none; display: grid; align-items: center; width: 44px; height: 24px;
-    padding: 2px; background: var(--g3); border: 1px solid var(--color-border);
+    padding: 2px; background: var(--g3); border: 1px solid var(--t3);
     border-radius: var(--radius-pill); color: var(--t1); cursor: pointer;
   }
   .profile-theme .profile-privacy .profile-switch input::before {
     content: ""; width: 18px; height: 18px; border-radius: var(--radius-pill); background: currentColor;
   }
   .profile-theme .profile-privacy .profile-switch input:checked {
-    justify-items: end; background: var(--ember); color: var(--on-accent);
+    justify-items: end; background: var(--ember); border-color: var(--ember); color: var(--on-accent);
   }
   .profile-theme .profile-privacy .profile-switch input[aria-invalid="true"] { border-color: var(--danger); }
+  @media (hover: hover) and (forced-colors: none) {
+    .profile-theme .profile-privacy .profile-switch input:hover { box-shadow: inset 0 0 0 1px currentColor; }
+  }
+  @media (forced-colors: none) {
+    .profile-theme .profile-privacy .profile-switch input:active { box-shadow: inset 0 0 0 2px currentColor; }
+  }
   @media (forced-colors: active) {
-    .profile-theme .profile-privacy .profile-switch input { appearance: auto; }
+    .profile-theme .profile-privacy .profile-switch input { appearance: auto; outline-color: Highlight; }
     .profile-theme .profile-privacy .profile-switch input::before { content: none; }
   }
   @media (max-width: 48rem) {

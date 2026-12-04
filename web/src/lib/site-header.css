@@ -4,6 +4,12 @@
 [id="menu-sheet"] :is(.menu-brand, .menu-toggle, .menu-close, form.menu-account-actions) {
   display: none;
 }
+.base-theme [id="menu-sheet"] .main-nav a[aria-current] {
+  text-decoration: underline 2px var(--ember, var(--brand));
+}
+.base-theme [id="menu-sheet"] :is(.main-nav a, .menu-toggle):active {
+  text-decoration: underline double;
+}
 @media (max-width: 820px) {
   :root {
     scroll-padding-top: 12rem;
@@ -46,10 +52,21 @@
     place-items: center;
     width: 40px;
     height: 40px;
-    color: var(--t1);
-    border: 1px solid var(--color-hair2, var(--line));
+    color: var(--t1, var(--ink));
+    border: 1px solid var(--t3, var(--muted));
     border-radius: var(--radius-pill);
   }
+  .base-theme [id="menu-sheet"] .menu-toggle[aria-expanded="true"],
+  .base-theme [id="menu-sheet"]:target:not([data-menu-ready]) .menu-toggle {
+    background: var(--ember, var(--brand));
+    color: var(--on-accent);
+    border-color: transparent;
+  }
+  @media (hover: hover) {
+    .base-theme [id="menu-sheet"] .menu-toggle:hover { border-color: currentColor; }
+    .base-theme [id="menu-sheet"] .menu-sheet :is(a, button):hover { text-decoration-line: underline; }
+  }
+  .base-theme [id="menu-sheet"] .menu-toggle:active { border-width: 2px; }
   [id="menu-sheet"] .menu-sheet {
     display: none;
     position: absolute;
@@ -57,7 +74,7 @@
     max-height: calc(100dvh - 60px);
     overflow: auto;
     padding: var(--space-2);
-    background: var(--g1);
+    background: var(--g1, var(--surface));
     border-bottom: 1px solid var(--color-hair2, var(--line));
   }
   .base-theme [id="menu-sheet"]:target:not([data-menu-ready]) {
@@ -106,15 +123,17 @@
   [id="menu-sheet"] .header-account.menu-signed-in > form:not(.menu-account-actions) > button {
     display: none;
   }
-  @media (forced-colors: active) {
-    .base-theme [id="menu-sheet"] .menu-sheet a[aria-current] {
-      text-decoration: underline;
-    }
-  }
   @media (prefers-reduced-motion: no-preference) {
     [id="menu-sheet"] .menu-sheet {
       animation: kit-header-enter var(--motion-duration-slow, 240ms) var(--motion-ease, ease-out);
     }
+  }
+}
+@media (forced-colors: active) and (max-width: 820px) {
+  .base-theme [id="menu-sheet"] .menu-toggle[aria-expanded="true"],
+  .base-theme [id="menu-sheet"]:target:not([data-menu-ready]) .menu-toggle {
+    border-color: Highlight;
+    border-width: 2px;
   }
 }
 @keyframes kit-header-enter {

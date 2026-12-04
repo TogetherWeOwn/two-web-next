@@ -132,10 +132,9 @@ let { model }: { model: EventGoneModel } = $props();
     width: 100%;
     min-height: 44px;
     padding: 0 var(--space-5);
-    border: 0;
+    border: 1px solid var(--t3);
     border-radius: var(--radius-pill);
     background: transparent;
-    box-shadow: inset 0 0 0 1px var(--color-hair2);
     color: var(--t1);
     font-family: var(--font-ui);
     font-size: var(--text-ui);
@@ -146,10 +145,11 @@ let { model }: { model: EventGoneModel } = $props();
   }
   .next-date-link:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   @media (hover: hover) {
-    .next-date-link:hover { background: var(--g2); }
+    .next-date-link:hover { background: var(--g2); text-decoration: underline; }
   }
+  .next-date-link:active { text-decoration: underline double; }
   @media (forced-colors: active) {
-    .next-date-link { border: 1px solid ButtonText; }
+    .next-date-link { border-color: ButtonText; }
   }
   .event-facts { padding: var(--space-2) var(--space-inset-card); }
   .event-facts dl { margin: 0; }
