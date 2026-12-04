@@ -129,7 +129,13 @@ async function getJson({ accountId, token, path, fetchImpl }) {
 // schedules endpoint (not deployed). `consumers[queue]` is the live consumer
 // list, or null when the queue itself is missing. Anything else unreadable
 // throws: an unreadable probe never reports clean.
-export async function fetchLiveState({ accountId, token, expected, fetchImpl = fetch }) {
+export async function fetchLiveState({
+  accountId,
+  token,
+  expected,
+  fetchImpl = fetch,
+  includeDeliveryState = false,
+}) {
   if (!accountId || !token) throw new Error("CF_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required");
   const live = { schedules: {}, consumers: {} };
   for (const script of Object.keys(expected.scripts)) {
@@ -171,10 +177,15 @@ export async function fetchLiveState({ accountId, token, expected, fetchImpl = f
     throw new Error(`queue list truncated: ${queueData.result.length} of ${total} read`);
   }
   const ids = {};
+  if (includeDeliveryState) live.deliveryPaused = {};
   for (const queue of queueData.result) {
     const name = queue?.queue_name ?? queue?.name;
     const id = queue?.queue_id ?? queue?.id;
-    if (typeof name === "string" && typeof id === "string") ids[name] = id;
+    if (typeof name !== "string" || typeof id !== "string" || !Object.hasOwn(expected.queues, name))
+      continue;
+    if (Object.hasOwn(ids, name)) throw new Error(`duplicate live queue ${name}`);
+    ids[name] = id;
+    if (includeDeliveryState) live.deliveryPaused[name] = queue.settings?.delivery_paused;
   }
   for (const name of Object.keys(expected.queues)) {
     const id = ids[name];

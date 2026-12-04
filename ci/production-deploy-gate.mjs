@@ -51,6 +51,20 @@ export function assertProductionRequest(env) {
 export const PRODUCTION_HOLD_MAX_MS = 24 * 60 * 60 * 1000;
 const HOLD_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
 
+export function assertJobsAttachHold(env, nowMs = Date.now()) {
+  const hold = env.PRODUCTION_HOLD_UNTIL;
+  const until = Date.parse(hold);
+  if (
+    hold !== env.HANDOFF_HOLD_UNTIL ||
+    !Number.isFinite(until) ||
+    new Date(until).toISOString().replace(/\.\d{3}Z$/, "Z") !== hold ||
+    until <= nowMs ||
+    until - nowMs > 2 * 60 * 60 * 1000
+  ) {
+    throw new Error("Jobs attach requires the matching active production hold, at most 2h ahead");
+  }
+}
+
 export function assertProductionHold(env, { nowMs = Date.now() } = {}) {
   const raw = (env.PRODUCTION_HOLD_UNTIL ?? "").trim();
   if (!raw) return;
@@ -1471,13 +1485,14 @@ async function readProductionEnvironment(response) {
 export async function checkProductionGate(env, fetchEnvironment = fetch, options = {}) {
   // checkoutSha stays lazy so disabled/unprotected requests refuse before any
   // subprocess or CI lookup. Tests pass it explicitly; the CLI resolves it.
-  let { checkoutSha, fetchCi = fetchEnvironment, rollback = false } = options;
+  let { checkoutSha, fetchCi = fetchEnvironment, rollback = false, jobsAttach = false } = options;
   // Refuse before any API request, and before the protected deploy job can start.
   assertProductionRequest(env);
   // Hold applies to every promotion trigger (manual and automatic) and fails
   // before any API request, so a held production never starts a deploy. A
   // rollback is the way out of a bad release and never waits on a hold.
-  if (!rollback) assertProductionHold(env);
+  if (jobsAttach) assertJobsAttachHold(env);
+  else if (!rollback) assertProductionHold(env);
   // The runner resets step-level GITHUB_* overrides to github.sha (the dispatch
   // tip), so the promoted commit arrives as DEPLOY_SHA.
   if (!/^[0-9a-f]{40}$/.test(env.DEPLOY_SHA ?? "")) {
@@ -1551,7 +1566,7 @@ export async function checkProductionGate(env, fetchEnvironment = fetch, options
   // the checkout only supplies the rollback scripts, and green main CI
   // vouches for them.
   if (rollback) return ci;
-  if (!autoApprove) {
+  if (!autoApprove && !jobsAttach) {
     // Reviewer mode: the approval replaces the automatic resolver, but a
     // staging pass approved early must still reach the 30-minute soak floor.
     await requireStagingSoakIfEvident(
@@ -1564,7 +1579,7 @@ export async function checkProductionGate(env, fetchEnvironment = fetch, options
     { repository: env.GITHUB_REPOSITORY, sha: ci.sha },
     { token: env.GITHUB_TOKEN, fetchImpl: fetchCi, allowManual: explicitSelection(env, ci.sha) },
   );
-  return { ...ci, autoApprove: true, staging };
+  return { ...ci, autoApprove, staging };
 }
 
 // Direct production dispatch runs this from the protected dispatcher checkout

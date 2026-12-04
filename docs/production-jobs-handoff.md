@@ -107,11 +107,11 @@ before/after receipt, and a queued promotion behind the transfer would
 promote into an unverified topology. Freeze the lane for the window:
 
 - Set the hold before the first mutation: `gh variable set
-  PRODUCTION_HOLD_UNTIL --body "<ISO-8601 UTC, at most 2h out>"`. The gate
+  PRODUCTION_HOLD_UNTIL --body "<YYYY-MM-DDTHH:MM:SSZ, at most 2h out>"`. The gate
   (`ci/production-deploy-gate.mjs`) refuses values more than 24h ahead and
   pauses automatic and manual promotion while the hold is in the future; the
   emergency rollback lane takes no hold variable and stays open.
-- Confirm no `deploy-production` run is in flight (waiting, queued, or
+- Confirm no `deploy-production` or `rollback-production` run is in flight (waiting, queued, or
   running) and no `db-migrate` production run is queued or in progress on the
   Actions pages before the first mutation, and re-confirm between mutations.
   A run that appears mid-window aborts the transfer: stop, re-record the
@@ -133,6 +133,7 @@ consumers never exist. Tokens come from the environment, never argv.
 
 ```bash
 # 0. Record the rollback pointers and the backlog (read-only).
+PRODUCTION_HOLD_UNTIL="$(gh variable get PRODUCTION_HOLD_UNTIL)" || exit 1
 npx --no-install wrangler deployments status --name two-web-next-production --json
 npx --no-install wrangler queues consumer list two-web-next-production-sync-event
 npx --no-install wrangler queues consumer list two-web-next-production-internal-action
@@ -163,8 +164,8 @@ for q in two-web-next-production-sync-event two-web-next-production-internal-act
   echo "$q: pre-transfer delivery is $delivery (step-0 record)"
 done
 curl -fsS https://togetherweown.com/up
-# Assert the exact transitional diff: the probe must report ONLY web-owned
-# consumers/crons plus the undeployed jobs script. Any other drift aborts.
+# Assert the transitional diff: only web-owned consumers/crons and Jobs with
+# empty or absent schedules. Compare consumer settings to reviewed config.
 node ci/check-production-triggers.mjs
 
 # 1. Provision the three BOT secrets on the jobs Worker (names only above),
@@ -173,12 +174,12 @@ node ci/check-production-triggers.mjs
 # terminally and the backlog leaves the queue needing manual replay.
 node ci/check-jobs-secrets.mjs --env=production
 
-# Pin the deploy tag before the first mutation: step 4 tags the jobs Worker
-# version with the exact SHA of this verified checkout, so the version stays
-# traceable to the CI run that passed on it. An empty or short value fails
-# here, before any consumer moves, instead of tagging the deploy with junk.
+# Use the CI-verified checkout for the commit serving production /up. Require
+# the protected preflight to pass before step 2 and record its run URL.
 DEPLOY_SHA="$(git rev-parse HEAD)" || exit 1
 printf '%s' "$DEPLOY_SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "DEPLOY_SHA is not an exact commit SHA: $DEPLOY_SHA" >&2; exit 1; }
+gh workflow run production-jobs-handoff.yml --ref main \
+  -f "sha=$DEPLOY_SHA" -f "hold_until=${PRODUCTION_HOLD_UNTIL:?}" -f preflight_only=true
 
 # 2. Pause delivery (reversible; producers keep enqueueing, backlog retained).
 npx --no-install wrangler queues pause-delivery two-web-next-production-sync-event
@@ -211,10 +212,13 @@ npx --no-install wrangler queues consumer list two-web-next-production-sync-even
 npx --no-install wrangler queues consumer list two-web-next-production-internal-action
 # Both lists are empty; messages accumulate, none are lost.
 
-# 4. Attach: deploy the jobs Worker with consumers and both crons. The jobs
-# config carries no routes or custom domains, so this deploy cannot touch
-# the apex. Run from the exact-SHA checkout whose full CI passed.
-npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$DEPLOY_SHA"
+# 4. Attach: dispatch from main with the approved candidate and current hold.
+# The workflow rechecks release evidence, the live web SHA and the transport.
+gh workflow run production-jobs-handoff.yml --ref main \
+  -f "sha=$DEPLOY_SHA" -f "hold_until=${PRODUCTION_HOLD_UNTIL:?}" -f preflight_only=false
+# Find the exact run with gh run list --workflow production-jobs-handoff.yml.
+# Require its post-attach readback to pass. To abort, cancel the attach run and
+# confirm it has stopped before Rollback. Use Rollback on failure or cancellation.
 npx --no-install wrangler queues consumer list two-web-next-production-sync-event
 npx --no-install wrangler queues consumer list two-web-next-production-internal-action
 # Each list shows exactly worker:two-web-jobs-production, once.
@@ -266,6 +270,8 @@ curl -fsS https://togetherweown.com/up
 npx --no-install wrangler queues resume-delivery two-web-next-production-sync-event
 npx --no-install wrangler queues resume-delivery two-web-next-production-internal-action
 curl -fsS https://togetherweown.com/up
+# Re-read delivery state as in step 0. Watch health and Jobs errors for at
+# least 30 minutes and roll back on regression.
 ```
 
 Backlog is reconciled, never purged: queue names are unchanged so transport
