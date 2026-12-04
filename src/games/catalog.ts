@@ -217,6 +217,13 @@ export type CatalogDeal = Awaited<ReturnType<typeof loadCatalogDeals>>[number];
 
 const publishedGames = sql`allowlisted AND fetched_at IS NOT NULL`;
 
+export async function publishedGameTitle(db: Db, slug: string): Promise<string | null> {
+  const [game] = await db.execute<{ name: string }>(
+    sql`SELECT name FROM games WHERE slug = ${slug} AND ${publishedGames}`,
+  );
+  return game?.name ?? null;
+}
+
 export async function countCatalogGames(db: Db) {
   const [result] = await db.execute<{ total: number }>(
     sql`SELECT count(*)::int AS total FROM games WHERE ${publishedGames}`,

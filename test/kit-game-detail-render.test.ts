@@ -14,6 +14,7 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
     const html = renderPage({
       ...game.expected,
       canonical: `https://example.test${game.path}`,
+      catalogTitle: "Published & Catalog Game",
       jsonLd: "{}",
       details: {
         ...cachedGame.details,
@@ -23,6 +24,20 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
       },
     });
     expect(html).toContain("Time to beat");
+    const metadata = elements(parse(html)).filter((element) => element.tagName === "meta");
+    const image = "https://example.test/games/example-game/share.png";
+    for (const [attribute, name, content] of [
+      ["property", "og:image", image],
+      ["name", "twitter:image", image],
+      ["property", "og:image:alt", "Published & Catalog Game on Together We Own"],
+      ["name", "twitter:image:alt", "Published & Catalog Game on Together We Own"],
+    ] as const) {
+      expect(
+        metadata
+          .filter((meta) => attr(meta, attribute) === name)
+          .map((meta) => attr(meta, "content")),
+      ).toEqual([content]);
+    }
     expect(html).toContain("1.5 hours");
     expect(html).toContain("10 IGDB submissions");
     expect(html).toContain("Fantasy Violence");

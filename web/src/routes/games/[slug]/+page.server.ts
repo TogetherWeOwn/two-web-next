@@ -105,6 +105,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       : { href: CROSSPLAY_PATH },
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
+    catalogTitle: local.name,
     prices,
     reviews: await gameReviewsFor(request, slug),
     reviewNotice: reviewNotice(url.searchParams.get("review")),

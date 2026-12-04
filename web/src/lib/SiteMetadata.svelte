@@ -9,6 +9,7 @@ let {
   robots,
   description,
   shareTitle,
+  shareImage,
   exactTitle,
   theme,
   leafCss,
@@ -18,6 +19,7 @@ let {
   robots?: string;
   description?: string | null;
   shareTitle?: string;
+  shareImage?: { url: string; alt: string };
   /** Rendered verbatim with no site-name suffix: pages whose Hono title
     already carries the site name (the homepage). Absent by default, so every
     existing page keeps its derived title byte-for-byte. */
@@ -34,6 +36,8 @@ let {
 
 const fullTitle = $derived(exactTitle ?? `${title} — ${SITE_NAME}`);
 const share = $derived(shareTitle ?? fullTitle);
+const imageUrl = $derived(canonical && (shareImage?.url ?? shareImageUrl(canonical)));
+const imageAlt = $derived(shareImage?.alt ?? "Together We Own community logo");
 const themeStylesheet = $derived(
   theme === "schedule"
     ? "/schedule-theme.css"
@@ -61,10 +65,11 @@ const themeStylesheet = $derived(
     <meta property="og:url" content={canonical} />
     <meta property="og:title" content={share} />
     {#if description}<meta property="og:description" content={description} />{/if}
-    <meta property="og:image" content={shareImageUrl(canonical)} />
-    <meta property="og:image:alt" content="Together We Own community logo" />
+    <meta property="og:image" content={imageUrl} />
+    <meta property="og:image:alt" content={imageAlt} />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:image" content={shareImageUrl(canonical)} />
+    <meta name="twitter:image" content={imageUrl} />
+    {#if shareImage}<meta name="twitter:image:alt" content={imageAlt} />{/if}
     <meta name="twitter:title" content={share} />
     {#if description}<meta name="twitter:description" content={description} />{/if}
   {/if}

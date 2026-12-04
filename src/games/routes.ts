@@ -28,6 +28,13 @@ export function gameSlugFromPath(path: string): string | undefined {
   if (slug.length <= 55 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return slug;
 }
 
+export const GAME_SHARE_IMAGE_SUFFIX = "/share.png";
+
+export function gameShareSlugFromPath(path: string): string | undefined {
+  if (path.endsWith(GAME_SHARE_IMAGE_SUFFIX))
+    return gameSlugFromPath(path.slice(0, -GAME_SHARE_IMAGE_SUFFIX.length));
+}
+
 export function catalogNotFound(request: Request): Response {
   return new Response(request.method === "HEAD" ? null : "Not found", {
     status: 404,
