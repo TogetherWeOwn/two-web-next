@@ -7,9 +7,8 @@ import { verifyRevision } from "../bin/revision-check.mjs";
 import { applySeed, buildSeed } from "../bin/seed-staging.mjs";
 import { smoke } from "../bin/smoke.mjs";
 const [mode, artifact] = process.argv.slice(2);
-const { host, port, user, password, database, origin, key, sha } = JSON.parse(
-  readFileSync(0, "utf8"),
-);
+const payload = readFileSync(0, "utf8");
+const { host, port, user, password, database, origin, key, sha } = JSON.parse(payload);
 if (mode === "migrate") {
   const db = postgres({ host, port, user, password, database, ssl: { rejectUnauthorized: true } });
   try {
@@ -34,7 +33,8 @@ if (mode === "migrate") {
   };
   await verifyRevision(origin, sha, { fetchImpl });
   for (const path of ["/up", "/", "/favicon.ico"]) {
-    const denied = await fetch(origin + path, { redirect: "manual", signal: AbortSignal.timeout(10000) });
+    const signal = AbortSignal.timeout(10000);
+    const denied = await fetch(origin + path, { redirect: "manual", signal });
     if (denied.status !== 404) throw new Error(`Test-site key gate is missing on ${path}`);
   }
   if (!(await smoke(origin, { fetchImpl, failOnReadyWaitCritical: true })))
