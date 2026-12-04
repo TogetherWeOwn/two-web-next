@@ -4,6 +4,7 @@ import {
   type GamesPreset,
   type GamesQuery,
 } from "./browse-filters";
+import { SUBSCRIPTION_SERVICES } from "./subscription-services";
 
 const PRESET_LABELS: Record<GamesPreset, string> = {
   popular: "Popular",
@@ -65,7 +66,12 @@ const dollars = (cents: number | undefined, round: (n: number) => number) =>
   cents === undefined ? "" : String(round(cents / 100));
 
 /** Form state from the effective filters, so the form never submits a contradicting preset. */
-export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string) {
+export function gamesFilterForm(
+  query: GamesQuery,
+  deals: boolean,
+  sort: string,
+  subscriptionsOn: boolean,
+) {
   const f = query.filters;
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
   const selectedPlatforms = new Set(f.platform);
@@ -100,6 +106,13 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
       ),
       ...[...selectedPlatforms].filter((n) => !LISTED.has(n)).map((n) => [n, n] as const),
     ].map(([name, label]) => ({ name, label, checked: selectedPlatforms.has(name) })),
+    subscriptions: subscriptionsOn
+      ? Object.entries(SUBSCRIPTION_SERVICES).map(([name, label]) => ({
+          name,
+          label,
+          checked: f.subscription?.some((selected) => selected === name) ?? false,
+        }))
+      : [],
     hidden: [
       ...(f.genre ?? []).map((value) => ["genre", value]),
       ...(f.tag ?? []).map((value) => ["tag", value]),

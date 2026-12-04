@@ -1725,6 +1725,83 @@ describe("Kit games browse anonymous payloads", () => {
   };
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
+  const gdaEnv = {
+    GDA_ENABLED: "true",
+    GDA_API_URL: "https://gda.example.test",
+    GDA_API_KEY: "fixture",
+  };
+
+  it("filters by the union of selected subscription catalogs before pagination", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    const setHeaders = vi.fn();
+    const fetcher = vi.fn(async (url: string) => {
+      const ea = new URL(url).pathname === "/v1/subscriptions/ea-play/games";
+      const membership = ea
+        ? { service: "ea-play", plan: "ea-play", platform: "pc" }
+        : { service: "ps-plus", plan: "extra", platform: "ps5" };
+      const ids = ea ? ["1", "2"] : ["2", "3"];
+      return Response.json({
+        data: ids.map((igdb_id) => ({ ...membership, igdb_id, region: "US" })),
+        next: null,
+      });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    useEnv({ ...filtersEnv(execute, false), ...gdaEnv });
+    const data = await loads.gamesLoad({
+      ...guestArgs(
+        `${origin}/games?subscription=ps-plus&platform=Linux&subscription=ea-play&subscription=ps-plus&page=2`,
+      ),
+      setHeaders,
+    });
+    const query = "platform=Linux&subscription=ea-play&subscription=ps-plus";
+    expect(data).toMatchObject({
+      canonical: `${origin}/games?${query}&page=2`,
+      prevHref: `/games?${query}`,
+      nextHref: `/games?${query}&page=3`,
+      sorts: expect.arrayContaining([
+        expect.objectContaining({ href: `/games?${query}&sort=name` }),
+      ]),
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const sql = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(sql.sql).toMatch(/AND game\.igdb_id = ANY\(\$2::int\[\]\)[\s\S]*LIMIT/);
+    expect(sql.params).toEqual(["Linux", [1, 2, 3], 25, 24]);
+
+    const off = vi.fn().mockResolvedValue(rows);
+    enable(off, "false");
+    const without = await loads.gamesLoad(guestArgs(`${origin}/games?subscription=ea-play`));
+    expect(without).toMatchObject({ canonical: `${origin}/games`, filters: null });
+    expect(new PgDialect().sqlToQuery(off.mock.calls[0]![0]).sql).not.toContain(
+      "game.igdb_id = ANY",
+    );
+
+    useEnv(filtersEnv(off, false));
+    off.mockClear();
+    await expect(
+      loads.gamesLoad(guestArgs(`${origin}/games?subscription=constructor`)),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(off).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("distinguishes an unavailable service from a verified empty selection", async () => {
+    const execute = vi.fn();
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ data: [], next: null }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal("fetch", fetcher);
+    useEnv({ ...filtersEnv(execute), ...gdaEnv });
+    const load = () => loads.gamesLoad(guestArgs(`${origin}/games?subscription=ea-play`));
+    expect(await load()).toMatchObject({ games: [], subscriptionUnavailable: false });
+    expect(await load()).toMatchObject({ games: [], subscriptionUnavailable: true });
+    useEnv(filtersEnv(execute));
+    expect(await load()).toMatchObject({ games: [], subscriptionUnavailable: true });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(execute).not.toHaveBeenCalled();
+  });
 
   it("reads prices once for the visible cards only, with or without browse filters", async () => {
     const pageRows = rows.map((game, i) => ({ ...game, slug: `game-${i}` }));

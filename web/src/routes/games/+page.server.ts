@@ -18,6 +18,7 @@ import { catalogDb, lowestGamePrices } from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
+import { gdaClient } from "../../../../src/games/gda";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
@@ -94,22 +95,36 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     error(404, "Games page not found");
   }
   const page = Number(pageParam ?? "1");
-  const db = await catalogDb(env);
-  const { games, hasNext } = await listGamesIndex(db, {
-    sort,
-    page,
-    community,
-    filters: query?.filters,
-    deals,
-  });
-  if (!games.length && page > 1) error(404, "Games page not found");
-  const prices = deals
+  const gda = filtersOn ? gdaClient(env, { timeoutMs: 4_000 }) : null;
+  const services = query?.filters.subscription;
+  const memberships =
+    gda && services
+      ? await Promise.all(services.map((service) => gda.subscriptionGameIds(service)))
+      : undefined;
+  const failures = memberships?.flatMap((result) => (result.ok ? [] : [result.reason]));
+  if (failures?.length) console.warn({ event: "gda_subscription_read", failures });
+  const subscriptionUnavailable = !!services && (!memberships || !!failures?.length);
+  const db = subscriptionUnavailable ? null : await catalogDb(env);
+  const { games, hasNext } = db
+    ? await listGamesIndex(db, {
+        sort,
+        page,
+        community,
+        filters: query?.filters,
+        deals,
+        subscriptionIds: memberships && [
+          ...new Set(memberships.flatMap((result) => (result.ok ? result.data : []))),
+        ],
+      })
+    : { games: [], hasNext: false };
+  if (!games.length && page > 1 && !subscriptionUnavailable) error(404, "Games page not found");
+  const prices = deals && db
     ? await lowestGamePrices(
         db,
         games.map(({ slug }) => slug),
       )
     : null;
-  if (community) setHeaders({ "cache-control": "no-store" });
+  if (community || services) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
   // query: the canonical href drops tracking parameters, `page=1` and an explicit default sort.
@@ -130,10 +145,11 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
       href: gamesIndexHref(value, 1, query),
       current: value === sort,
     })),
-    prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
+    prevHref: page > 1 && !subscriptionUnavailable ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
-    filters: query ? gamesFilterForm(query, deals, sort) : null,
+    filters: query ? gamesFilterForm(query, deals, sort, !!gda || !!services) : null,
+    subscriptionUnavailable,
     collection: collection && {
       ...collection,
       jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),

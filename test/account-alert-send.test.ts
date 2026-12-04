@@ -36,6 +36,7 @@ const gdaWith = (byApp: Record<string, GdaPrice>): GdaClient => ({
     };
   }),
   steamPricesBatch: vi.fn(),
+  subscriptionGameIds: vi.fn(),
 });
 const game = (id: number) => ({
   igdbId: id,

@@ -48,13 +48,17 @@ type GamesIndexOptions = {
   page: number;
   community: boolean;
   filters?: GamesFilters;
+  subscriptionIds?: number[];
   deals?: boolean;
 };
 
 export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
-  const { sort, page, community, filters = {}, deals = false } = options;
+  const { sort, page, community, filters = {}, deals = false, subscriptionIds } = options;
+  if (subscriptionIds?.length === 0) return { games: [], hasNext: false };
   const { priceMinCents, priceMaxCents, historicalLow, preorder } = filters;
   const gameFilters = gamesFilterSql(filters);
+  if (subscriptionIds)
+    gameFilters.push(sql`game.igdb_id = ANY(${sql.param(subscriptionIds)}::int[])`);
   const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gameFilters];
   const needsUsdPrice =
     sort === "price" || priceMinCents !== undefined || priceMaxCents !== undefined || historicalLow;

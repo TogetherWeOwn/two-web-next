@@ -115,6 +115,52 @@ describe("Game Data API client", () => {
     }
   });
 
+  const eaPlay = {
+    service: "ea-play",
+    region: "US",
+    platform: "pc",
+    plan: "ea-play",
+    igdb_id: "113112",
+  };
+
+  it("follows US membership cursors and deduplicates base EA Play games across pages", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ data: [eaPlay], next: "page_2" }))
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [eaPlay, { ...eaPlay, plan: "ea-play-pro", igdb_id: "42" }],
+          next: null,
+        }),
+      );
+    const result = await gdaClient(env, { fetcher })?.subscriptionGameIds("ea-play");
+    expect(result).toEqual({ ok: true, data: [113112] });
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      "https://gda.example/v1/subscriptions/ea-play/games?region=US",
+      "https://gda.example/v1/subscriptions/ea-play/games?region=US&cursor=page_2",
+    ]);
+  });
+
+  it.each([
+    [{ ...eaPlay, region: "GB" }, null],
+    [{ ...eaPlay, platform: "ps5" }, null],
+    [{ ...eaPlay, igdb_id: "2147483648" }, null],
+    [eaPlay, "page_2"],
+  ])(
+    "rejects malformed or repeated continuation pages without returning partial IDs",
+    async (row, next) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ data: [eaPlay], next: "page_2" }))
+        .mockResolvedValueOnce(Response.json({ data: [row], next }));
+      expect(await gdaClient(env, { fetcher })?.subscriptionGameIds("ea-play")).toEqual({
+        ok: false,
+        reason: "invalid",
+      });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    },
+  );
+
   describe("Steam batch lookup", () => {
     const untracked = { store: "steam", productId: "620", prices: null, error: "not_tracked" };
     const batch = (items: unknown[], extra: object = {}) =>
