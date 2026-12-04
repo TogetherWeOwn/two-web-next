@@ -13,15 +13,7 @@ let {
   lists,
   notSaved,
   alertsEnabled = false,
-  emailEnabled = false,
-  emailStatus,
-}: {
-  lists: Lists;
-  notSaved: boolean;
-  alertsEnabled?: boolean;
-  emailEnabled?: boolean;
-  emailStatus?: "off" | "pending" | "confirmed";
-} = $props();
+}: { lists: Lists; notSaved: boolean; alertsEnabled?: boolean } = $props();
 const dollars = (cents: number) => (cents / 100).toFixed(2);
 // Own keys only: a slug such as "constructor" must not read Object.prototype.
 const alertFor = (slug: string) =>
@@ -39,7 +31,7 @@ const sections = $derived([
   <h2 id="account-games-heading">Your games</h2>
   <p class="profile-hint">Only you can see these lists.</p>
   {#if notSaved}
-    <p role="status" class="notice games-notice">That change could not be saved. Check what you entered and try again.</p>
+    <p role="status" class="notice games-notice">That change could not be saved. Check the game page address{alertsEnabled ? " or the alert price (up to $1000)" : ""} and try again.</p>
   {/if}
   <form method="post" action="/account/games">
     <label class="profile-field">
@@ -52,31 +44,6 @@ const sections = $derived([
     </label>
     <button type="submit" class="btn">Add game</button>
   </form>
-  {#if emailEnabled || (emailStatus && emailStatus !== "off")}
-    <h3 id="alert-email-heading">Email price alerts</h3>
-    {#if emailStatus === "pending"}
-      <p class="profile-hint">Waiting for email confirmation. The link expires after seven days.</p>
-    {:else if emailStatus === "confirmed"}
-      <p class="profile-hint">Email address confirmed.</p>
-    {/if}
-    {#if emailEnabled && emailStatus !== "confirmed"}
-      <form method="post" action="/account/games" aria-labelledby="alert-email-heading">
-        <label class="profile-field">
-          <span>Email address (required)</span>
-          <input type="email" name="email" autocomplete="email" autocapitalize="none" spellcheck="false"
-            maxlength="254" required aria-describedby="alert-email-help" />
-        </label>
-        <p id="alert-email-help" class="profile-hint">We’ll use this address for price alerts you choose and messages to confirm or manage them.</p>
-        <button type="submit" class="btn">Send confirmation email</button>
-      </form>
-    {/if}
-    {#if emailStatus && emailStatus !== "off"}
-      <form method="post" action="/account/games" aria-labelledby="alert-email-turn-off">
-        <input type="hidden" name="email" value="off" />
-        <button id="alert-email-turn-off" type="submit" class="btn profile-secondary">Turn off email price alerts</button>
-      </form>
-    {/if}
-  {/if}
   {#each sections as section (section.key)}
     <h3 id="account-games-{section.key}">{section.title}</h3>
     {#if alertsEnabled && section.key === "wishlist"}

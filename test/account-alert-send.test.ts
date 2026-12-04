@@ -76,22 +76,26 @@ it.each([
     const secret = env.ALERT_STOP_SECRET;
     const pending = { id: crypto.randomUUID(), expiresAt: new Date(NOW + 60_000) };
     expect(
-      await sendAlertEmailConfirmation(mailer, app, secret, "42", "Member@example.test", pending),
+      await sendAlertEmailConfirmation(
+        mailer,
+        app,
+        secret,
+        "42",
+        "Mem.ber+test@googlemail.com",
+        pending,
+      ),
     ).toBe(accepted);
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toBe("https://price-alert-mailer/confirm");
     expect(init?.redirect).toBe("manual");
     const payload = JSON.parse(String(init?.body));
-    expect(payload.to).toBe("Member@example.test");
+    expect(payload.to).toBe("Mem.ber+test@googlemail.com");
     expect(payload.text).toContain(`${app}/alerts/stop?confirm=${pending.id}.`);
     expect(payload.text).toContain(`${app}/alerts/stop?unsubscribe=${pending.id}.0.`);
     expect(payload.text).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
     expect(payload.confirmation).toEqual({
       memberKey: await hmacSha256Hex(secret, "price-alert-confirm-member:42"),
-      recipientKey: await hmacSha256Hex(
-        secret,
-        "price-alert-confirm-recipient:member@example.test",
-      ),
+      recipientKey: await hmacSha256Hex(secret, "price-alert-confirm-recipient:member@gmail.com"),
       registrationId: pending.id,
     });
   },

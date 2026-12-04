@@ -55,14 +55,15 @@ export const actions = {
     if (!db) return fail(503, { unavailable: true });
     if (email) {
       const store = alertEmailStore(db);
-      if (email.purpose === "unsubscribe") {
-        await store.stop({ id: email.id });
-        return { unsubscribed: true };
-      }
-      return (await store.confirm(email.id)) ? { confirmed: true } : fail(400, { invalid: true });
+      const confirming = email.purpose === "confirm";
+      const changed = confirming
+        ? await store.confirm(email.id)
+        : await store.stop({ id: email.id });
+      if (!changed) return fail(400, { invalid: true });
+      return confirming ? { confirmed: true } : { unsubscribed: true };
     }
     if (!memberId) return fail(400, { invalid: true });
-    await stopPriceAlerts(db, memberId, env.ACCOUNT_GAME_RETENTION_ENABLED === "true");
+    await stopPriceAlerts(db, memberId);
     return { stopped: true };
   },
 } satisfies Actions;

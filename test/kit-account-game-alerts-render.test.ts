@@ -67,19 +67,6 @@ it("caps the browser pattern at the $1000 server limit", () => {
     expect(accepts(bad)).toBe(false);
 });
 
-it("shows email enrollment while pending and keeps a distinct withdrawal form after confirmation", () => {
-  const profile = (emailStatus: "pending" | "confirmed") =>
-    renderer.renderPage({}, { lists: lists([]), emailEnabled: true, emailStatus });
-  const pending = profile("pending");
-  expect(pending).toContain('type="email" name="email"');
-  expect(pending).toContain("Waiting for email confirmation.");
-  const confirmed = profile("confirmed");
-  expect(confirmed).toContain("Email address confirmed.");
-  expect(confirmed).not.toContain('type="email"');
-  expect(confirmed).toContain('aria-labelledby="alert-email-turn-off"');
-  expect(confirmed).toContain('name="email" value="off"');
-});
-
 it("shows saved alerts, labels a stored email channel, and clears per game", () => {
   const html = render(true, ["a", "bb"], {
     a: { belowCents: 1999, email: false, discord: true },

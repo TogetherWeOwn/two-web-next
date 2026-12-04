@@ -112,7 +112,8 @@ export async function handleAccountGameList(
     const email = form?.size === 1 ? form.get("email") : null;
     if (form?.has("email") && !email) return reply(303, NOT_SAVED);
     const registering = email !== null && email !== "off";
-    if (email !== null && (!accountPriceAlertsEnabled(env) || !deps.changeEmail)) return reply(404);
+    if (email !== null && (!deps.changeEmail || (registering && !accountPriceAlertsEnabled(env))))
+      return reply(404);
     const slug = gameSlugFrom(form?.get("game") ?? "", origin) ?? "";
     const isAlert = form?.has("alert") === true;
     if (isAlert && !accountPriceAlertsEnabled(env)) return reply(404);

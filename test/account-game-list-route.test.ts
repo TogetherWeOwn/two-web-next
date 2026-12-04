@@ -53,7 +53,7 @@ describe("POST /account/games", () => {
     expect((await send(d, "email=a@example.test", undefined, alerts)).status).toBe(429);
     expect(changeEmail).not.toHaveBeenCalled();
     await send(d, "email=a@example.test", undefined, alerts);
-    await send(d, "email=off", undefined, alerts);
+    expect((await send(d, "email=off")).headers.get("location")).toBe("/profile#account-games");
     expect(changeEmail.mock.calls).toEqual([
       ["1234567890", "a@example.test"],
       ["1234567890", null],

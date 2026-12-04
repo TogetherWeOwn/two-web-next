@@ -22,6 +22,15 @@ export async function alertEmailUrl(appUrl: string, key: string, id: string, exp
   return url.href;
 }
 
+const quotaMailbox = (address: string) =>
+  address
+    .toLowerCase()
+    .replace(/^([^+@]+)\+[^@]*@/, "$1@")
+    .replace(
+      /^([^@]+)@(?:gmail|googlemail)\.com$/,
+      (_, local: string) => `${local.replaceAll(".", "")}@gmail.com`,
+    );
+
 export async function sendAlertEmailConfirmation(
   mailer: Fetcher,
   appUrl: string,
@@ -34,7 +43,7 @@ export async function sendAlertEmailConfirmation(
     alertEmailUrl(appUrl, secret, pending.id, pending.expiresAt),
     alertEmailUrl(appUrl, secret, pending.id),
     hmacSha256Hex(secret, `price-alert-confirm-member:${memberId}`),
-    hmacSha256Hex(secret, `price-alert-confirm-recipient:${address.toLowerCase()}`),
+    hmacSha256Hex(secret, `price-alert-confirm-recipient:${quotaMailbox(address)}`),
   ]);
   const subject = "Confirm your price alert email";
   const text = `Confirm email price alerts from Together We Own within seven days:\n${confirm}\n\nIf you did not request this, you can ignore this message.\n\nUnsubscribe from email price alerts: ${unsubscribe}\n${postalAddress}`;

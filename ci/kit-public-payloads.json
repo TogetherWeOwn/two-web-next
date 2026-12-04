@@ -249,7 +249,7 @@
     {
       "route": "POST /account/games",
       "binding": "web/src/routes/account/games/+server.ts",
-      "reads": "signed-in session before changing the caller's own game wishlist or ignore list; redirects with no body"
+      "reads": "signed-in session before changing the caller's own game lists or alert email; redirects with no body"
     },
     {
       "route": "PUT /game-reviews/:slug",
@@ -576,7 +576,7 @@
     {
       "route": "GET /alerts/stop",
       "binding": "web/src/routes/alerts/stop/+page.server.ts",
-      "reason": "SSR-only page. The dispatcher excludes Kit data requests. The load returns validity and the sealed token, and the route test pins that shape."
+      "reason": "SSR-only page. The dispatcher excludes Kit data requests. The load returns validity, the token, and the purpose for email links. The route test pins that shape."
     },
     {
       "route": "POST /alerts/stop",

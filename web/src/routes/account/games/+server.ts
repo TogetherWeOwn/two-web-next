@@ -4,7 +4,7 @@ import { dbFor } from "../../../../../src/admin/db";
 import { rateLimitExceeded } from "../../../../../src/errors";
 import { accountGameLists } from "../../../../../src/games/account-lists";
 import { handleAccountGameList } from "../../../../../src/games/account-list-route";
-import { alertEmailStore } from "../../../../../src/games/alert-email";
+import { alertEmailStore, alertEmailTablePresent } from "../../../../../src/games/alert-email";
 import {
   alertEmailEnabled,
   sendAlertEmailConfirmation,
@@ -65,18 +65,15 @@ export const POST: RequestHandler = ({ request }) => {
     changeEmail: async (memberId, address) => {
       const secret = env.ALERT_STOP_SECRET;
       const mailer = env.PRICE_ALERT_MAILER;
-      if (env.ACCOUNT_GAME_RETENTION_ENABLED !== "true") return false;
-      const emails = alertEmailStore(await database());
       if (address === null) {
-        await emails.stop({ memberId });
+        const db = await database();
+        if (await alertEmailTablePresent(db)) await alertEmailStore(db).stop({ memberId });
         return true;
       }
       if (!alertEmailEnabled(env) || !secret || !mailer) return false;
-      const pending = await emails.request(memberId, address);
-      return (
-        !!pending &&
-        sendAlertEmailConfirmation(mailer, env.APP_URL, secret, memberId, address, pending)
-      );
+      const pending = await alertEmailStore(await database()).request(memberId, address);
+      if (!pending) return false;
+      return sendAlertEmailConfirmation(mailer, env.APP_URL, secret, memberId, address, pending);
     },
   });
 };

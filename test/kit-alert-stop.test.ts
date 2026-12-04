@@ -14,7 +14,11 @@ import { dispatchHookRequest } from "../src/route-ownership";
 
 const secret = "local-alert-stop-fixture".repeat(2);
 const execute = vi.fn<(_query: SQL) => Promise<unknown[]>>(async () => []);
-const dbFor = vi.fn(async (): Promise<{ execute: typeof execute } | null> => ({ execute }));
+const db = {
+  execute,
+  transaction: (run: (tx: { execute: typeof execute }) => Promise<unknown>) => run({ execute }),
+};
+const dbFor = vi.fn(async (): Promise<typeof db | null> => db);
 const endpoint = `https://next.example.test${ALERT_STOP_PATH}`;
 const member = "900000000000001398";
 const confirm = vi.fn(async (_id: string) => true);
@@ -22,14 +26,11 @@ const stop = vi.fn(async (_owner: { id: string }) => true);
 const email = { alertEmailStore: () => ({ confirm, stop }), openAlertEmailToken };
 const env = {
   ALERT_STOP_SECRET: secret,
-  ACCOUNT_PRICE_ALERTS_ENABLED: "true",
-  ACCOUNT_GAME_RETENTION_ENABLED: "false",
+  ACCOUNT_PRICE_ALERTS_ENABLED: undefined as string | undefined,
+  ACCOUNT_GAME_RETENTION_ENABLED: undefined as string | undefined,
 };
-const fixtures = globalThis as typeof globalThis & {
-  alertStopFixtureDb?: typeof dbFor;
-  alertStopFixtureEmail?: typeof email;
-  alertStopFixtureEnv?: typeof env;
-};
+const fixture = { dbFor, email, env };
+const globals = globalThis as typeof globalThis & { alertStopFixture?: typeof fixture };
 type RequestEvent = { request: Request; url: URL; setHeaders: typeof setHeaders };
 const setHeaders = vi.fn<(headers: Record<string, string>) => void>();
 let page: {
@@ -68,34 +69,31 @@ beforeAll(async () => {
           plugin.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
             contents:
               {
-                "cloudflare:workers": "export const env = globalThis.alertStopFixtureEnv;",
+                "cloudflare:workers": "export const { env } = globalThis.alertStopFixture;",
                 "@sveltejs/kit": "export const fail = (status, data) => ({ status, data });",
               }[path] ??
               (path.endsWith("/alert-email")
-                ? "export const {alertEmailStore, openAlertEmailToken} = globalThis.alertStopFixtureEmail;"
-                : "export const dbFor = globalThis.alertStopFixtureDb;"),
+                ? "export const {alertEmailStore, openAlertEmailToken} = globalThis.alertStopFixture.email;"
+                : "export const { dbFor } = globalThis.alertStopFixture;"),
           }));
         },
       },
     ],
   });
-  fixtures.alertStopFixtureDb = dbFor;
-  fixtures.alertStopFixtureEmail = email;
-  fixtures.alertStopFixtureEnv = env;
+  globals.alertStopFixture = fixture;
   try {
     page = await import(
       `data:text/javascript;base64,${Buffer.from(outputFiles[0]!.contents).toString("base64")}`
     );
   } finally {
-    delete fixtures.alertStopFixtureDb;
-    delete fixtures.alertStopFixtureEmail;
-    delete fixtures.alertStopFixtureEnv;
+    delete globals.alertStopFixture;
   }
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  env.ACCOUNT_GAME_RETENTION_ENABLED = "false";
+  env.ACCOUNT_GAME_RETENTION_ENABLED = undefined;
+  env.ACCOUNT_PRICE_ALERTS_ENABLED = undefined;
 });
 
 it("owns public GET and POST only when the stop secret is configured", () => {
@@ -125,7 +123,7 @@ const event = (request: Request) => ({ request, url: new URL(request.url), setHe
 const post = (body: URLSearchParams) =>
   page.actions.default(event(new Request(endpoint, { method: "POST", body })));
 
-it("only withdraws consent on POST, even with retention off", async () => {
+it("only withdraws consent on POST, even with both alert flags unset", async () => {
   const id = crypto.randomUUID();
   const token = await alertEmailToken(secret, id);
   const params = new URLSearchParams({ unsubscribe: token });
@@ -137,6 +135,8 @@ it("only withdraws consent on POST, even with retention off", async () => {
   expect(dbFor).not.toHaveBeenCalled();
   expect(await post(params)).toEqual({ unsubscribed: true });
   expect(stop).toHaveBeenCalledWith({ id });
+  stop.mockResolvedValueOnce(false);
+  expect(await post(params)).toEqual({ status: 400, data: { invalid: true } });
 });
 
 it("only confirms on POST with retention enabled and an unexpired, unused token", async () => {
@@ -144,6 +144,7 @@ it("only confirms on POST with retention enabled and an unexpired, unused token"
   const token = await alertEmailToken(secret, id, new Date(Date.now() + 60_000));
   const params = new URLSearchParams({ confirm: token });
   expect(await post(params)).toMatchObject({ status: 400 });
+  env.ACCOUNT_PRICE_ALERTS_ENABLED = "true";
   env.ACCOUNT_GAME_RETENTION_ENABLED = "true";
   const expired = await alertEmailToken(secret, id, new Date(Date.now() - 1));
   expect(await post(new URLSearchParams({ confirm: expired }))).toMatchObject({ status: 400 });
@@ -174,14 +175,24 @@ it("refuses invalid, foreign, missing, duplicate and oversized form tokens befor
   expect(execute).not.toHaveBeenCalled();
 });
 
-it("stops only the member sealed in a valid posted token", async () => {
-  expect(await post(new URLSearchParams({ t: token }))).toEqual({ stopped: true });
-  expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store, private" });
-  expect(execute).toHaveBeenCalledOnce();
-  const update = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
-  expect(update.sql).toContain("WHERE member_id = $1");
-  expect(update.params).toEqual([member]);
-});
+it.each([false, true])(
+  "stops only the member sealed in the token with the email table present: %s",
+  async (present) => {
+    execute.mockResolvedValueOnce([{ present }]);
+    expect(await post(new URLSearchParams({ t: token }))).toEqual({ stopped: true });
+    expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store, private" });
+    const writes = execute.mock.calls.slice(1).map(([query]) => new PgDialect().sqlToQuery(query));
+    expect(writes).toHaveLength(present ? 2 : 1);
+    if (present)
+      expect(writes[0]).toMatchObject({
+        sql: expect.stringContaining('DELETE FROM "member_alert_emails"'),
+        params: [member],
+      });
+    const update = writes.at(-1)!;
+    expect(update.sql).toContain("WHERE member_id = $1");
+    expect(update.params).toEqual([member]);
+  },
+);
 
 it("returns 503 when the DB is missing", async () => {
   dbFor.mockResolvedValueOnce(null);

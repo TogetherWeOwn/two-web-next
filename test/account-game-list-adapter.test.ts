@@ -5,14 +5,22 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 // Drives the production Kit adapter (web/src/routes/account/games/+server.ts)
 // with its session, throttle and database seams replaced by spies.
 const origin = "https://next.example.test";
+const flags = { ACCOUNT_PRICE_ALERTS_ENABLED: "true", ACCOUNT_GAME_RETENTION_ENABLED: "true" };
+const env = { ...flags, PRICE_ALERT_MAILER: undefined as { fetch: typeof fetch } | undefined };
 const seams = globalThis as unknown as { accountGamesSeams: Record<string, unknown> };
 const stubs: [RegExp, string][] = [
   [
     /^cloudflare:workers$/,
-    `export const env = { APP_URL: "${origin}", SESSION_SECRET: "s",
-       ACCOUNT_GAME_LISTS_ENABLED: "true", IGDB_GAMES_ENABLED: "true", STEAM_LINKING_ENABLED: "true" };`,
+    `export const env = new Proxy({ APP_URL: "${origin}", SESSION_SECRET: "s", ALERT_STOP_SECRET: "s".repeat(32),
+       ACCOUNT_GAME_LISTS_ENABLED: "true", IGDB_GAMES_ENABLED: "true", STEAM_LINKING_ENABLED: "true" },
+       { get: (base, key) => globalThis.accountGamesSeams.env[key] ?? base[key] });`,
   ],
   [/src\/admin\/db$/, "export const dbFor = (...a) => globalThis.accountGamesSeams.dbFor(...a);"],
+  [
+    /src\/games\/alert-email$/,
+    `export const alertEmailStore = () => globalThis.accountGamesSeams;
+    export const alertEmailTablePresent = async () => true;`,
+  ],
   [
     /src\/kit-session$/,
     "export const resolveRequestSession = (...a) => globalThis.accountGamesSeams.session(...a);",
@@ -66,7 +74,9 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  Object.assign(env, flags, { PRICE_ALERT_MAILER: undefined });
   seams.accountGamesSeams = {
+    env,
     dbFor: vi.fn(async () => null),
     session: vi.fn(async () => ({
       status: "authenticated",
@@ -74,6 +84,36 @@ beforeEach(() => {
     })),
     ipGuard: vi.fn(async () => undefined),
   };
+});
+
+it("keeps enrollment dormant without a relay or retention and permits withdrawal with alerts off", async () => {
+  const s = seams.accountGamesSeams;
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  s.session = vi.fn(async () => ({
+    status: "authenticated",
+    session: { member: true, userId: "1234567890" },
+  }));
+  s.dbFor = vi.fn(async () => ({}));
+  s.request = vi.fn(async () => null); // a confirmed address cannot be replaced
+  s.stop = vi.fn(async () => true);
+  const submit = (body: string) => POST({ request: post(body) });
+  const address = "email=player%40example.test";
+  for (const settings of [
+    {},
+    { PRICE_ALERT_MAILER: { fetch }, ACCOUNT_GAME_RETENTION_ENABLED: "false" },
+  ]) {
+    Object.assign(env, settings);
+    expect((await submit(address)).headers.get("location")).toContain("games=not-saved");
+    expect(s.dbFor).not.toHaveBeenCalled();
+    expect(s.request).not.toHaveBeenCalled();
+  }
+  env.ACCOUNT_GAME_RETENTION_ENABLED = "true";
+  expect((await submit(address)).headers.get("location")).toContain("games=not-saved");
+  expect(s.request).toHaveBeenCalledWith("1234567890", "player@example.test");
+  expect(fetch).not.toHaveBeenCalled();
+  env.ACCOUNT_PRICE_ALERTS_ENABLED = env.ACCOUNT_GAME_RETENTION_ENABLED = "false";
+  expect((await submit("email=off")).headers.get("location")).toBe("/profile#account-games");
+  expect(s.stop).toHaveBeenCalledWith({ memberId: "1234567890" });
 });
 
 const post = (body: BodyInit) =>
