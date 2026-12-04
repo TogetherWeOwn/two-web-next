@@ -30,7 +30,7 @@ import {
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
-import { alertDeliveryStore } from "../src/games/alert-delivery";
+import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
 import { gameReviewStore } from "../src/games/reviews";
@@ -690,7 +690,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await email.status(memberId)).toBe("pending");
         const price = [{ igdbId: 1, steamAppId: "440", cents: 100 }];
         const mail = alertDeliveryStore(db, "email");
-        const send = vi.fn(async (fired) => fired);
+        const send = vi.fn(async (fired: Fired[]) => fired);
         await lists.setAlert(memberId, "alpha", alerts);
         expect(await mail.dueMembers(price, 5)).toEqual([]);
         expect(await mail.deliver(memberId, price, send)).toBe(0);
