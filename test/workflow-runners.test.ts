@@ -296,6 +296,7 @@ describe("workflow runner labels", () => {
       ["staging-catalog-preflight.yml", ["preflight"]],
       ["staging-census.yml", ["scope", "census"]],
       ["staging-role-bootstrap.yml", ["bootstrap"]],
+      ["staging-soak-receipt.yml", ["receipt"]],
       ["staging-smoke.yml", ["internal-action-smoke"]],
     ] as const) {
       const workflow = workflows.find((entry) => entry.name === name);
