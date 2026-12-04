@@ -969,7 +969,13 @@ async function assertJoinCallbackPartialFailure(request) {
     for (const name of names) assert.equal(cookie(failed, name, 0), `${name}=`);
     cookie(failed, SESSION_COOKIE, 7200);
     assert.equal(failed.headers.getSetCookie().length, 4);
-    assert.match(await failed.text(), /data-testid="error-support-reference"/);
+    const support = recoveryElement(
+      parseRenderedPage(await failed.text()),
+      "code",
+      "error-support-reference",
+    );
+    assert.ok(support);
+    assert.equal(renderedText(support), ray);
   }
 }
 
