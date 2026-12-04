@@ -56,8 +56,8 @@
     "KIT_ROUTE_HOME": "false",
     "KIT_ROUTE_JOIN": "false",
     "KIT_ROUTE_SEO": "true",
-    "IGDB_GAMES_ENABLED": "true",
     "GAME_RANKS_ENABLED": "true",
+    "IGDB_GAMES_ENABLED": "true",
     "DEALS_HUB_ENABLED": "true"
   }
 }

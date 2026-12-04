@@ -1824,31 +1824,6 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   assert.throws(() => verifyStagingProof(auth, catalogPin));
 });
 
-test("Ember cutover configuration opts in only the Ember documents", () => {
-  const allOff = productionUploadConfig("kit", inputs);
-  assert.equal(allOff.vars.KIT_ROUTE_EMBER_PAGES, "false");
-  const vars = {
-    ...allOff.vars,
-    KIT_ROUTE_ADMIN: "false",
-    KIT_ROUTE_EMBER_PAGES: "true",
-    KIT_ROUTE_AUTH: "false",
-    KIT_ROUTE_FEEDS: "false",
-    KIT_ROUTE_SEO: "false",
-    KIT_ROUTE_SECURITY_TXT: "false",
-    DISCORD_LIVE_SOCKET_ENABLED: "false",
-  };
-  assert.deepEqual(productionUploadConfig("kit", inputs, "ember"), { ...allOff, vars });
-  assert.throws(() => productionUploadConfig("hono", inputs, "ember"), /requires the Kit artifact/);
-  assert.deepEqual(productionUploadConfig("kit", inputs, "admin"), {
-    ...allOff,
-    vars: { ...vars, KIT_ROUTE_ADMIN: "true" },
-  });
-  assert.deepEqual(productionUploadConfig("kit", inputs, "auth"), {
-    ...allOff,
-    vars: { ...vars, KIT_ROUTE_ADMIN: "true", KIT_ROUTE_AUTH: "true" },
-  });
-});
-
 test("the web and scheduled Workers both receive the game ranks flag", async () => {
   const catalogInputs = await sourceInputs(".", { catalog: true });
   const productionWeb = productionUploadConfig("kit", catalogInputs, "catalog");
@@ -1888,6 +1863,31 @@ test("the web and scheduled Workers both receive the game ranks flag", async () 
     () => productionUploadConfig("kit", { ...catalogInputs, catalogGameRanks: true }, "catalog"),
     /invalid catalog game ranks flag/,
   );
+});
+
+test("Ember cutover configuration opts in only the Ember documents", () => {
+  const allOff = productionUploadConfig("kit", inputs);
+  assert.equal(allOff.vars.KIT_ROUTE_EMBER_PAGES, "false");
+  const vars = {
+    ...allOff.vars,
+    KIT_ROUTE_ADMIN: "false",
+    KIT_ROUTE_EMBER_PAGES: "true",
+    KIT_ROUTE_AUTH: "false",
+    KIT_ROUTE_FEEDS: "false",
+    KIT_ROUTE_SEO: "false",
+    KIT_ROUTE_SECURITY_TXT: "false",
+    DISCORD_LIVE_SOCKET_ENABLED: "false",
+  };
+  assert.deepEqual(productionUploadConfig("kit", inputs, "ember"), { ...allOff, vars });
+  assert.throws(() => productionUploadConfig("hono", inputs, "ember"), /requires the Kit artifact/);
+  assert.deepEqual(productionUploadConfig("kit", inputs, "admin"), {
+    ...allOff,
+    vars: { ...vars, KIT_ROUTE_ADMIN: "true" },
+  });
+  assert.deepEqual(productionUploadConfig("kit", inputs, "auth"), {
+    ...allOff,
+    vars: { ...vars, KIT_ROUTE_ADMIN: "true", KIT_ROUTE_AUTH: "true" },
+  });
 });
 
 test("all-off Hono fallback retains session settings and restores Hono route ownership", () => {
