@@ -4,6 +4,8 @@ on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
+    inputs:
+      selftest: {description: Verify cleanup with a disposable Worker, type: boolean, default: false}
 
 permissions:
   contents: read
@@ -20,14 +22,18 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    environment: staging
+    environment: {name: staging, deployment: false}
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_SITE_SWEEP_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      TEST_SITE_DATABASE_ADMIN_URL: ${{ secrets.TEST_SITE_DATABASE_ADMIN_URL }}
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Live sweep self-test
+        if: inputs.selftest
+        run: python3 .github/scripts/test_site_selftest.py
       - name: Sweep TWO web test sites
         run: python3 .github/scripts/test_site_sweep.py --project two-web-next --apply

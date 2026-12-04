@@ -25,6 +25,7 @@ Env: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, GITHUB_TOKEN (PR lookups),
 GITHUB_REPOSITORY. Dry run unless --apply.
 """
 import argparse, datetime as dt, json, os, re, sys, urllib.error, urllib.parse, urllib.request
+from test_site_postgres import Databases
 
 CF = "https://api.cloudflare.com/client/v4"
 
@@ -148,7 +149,8 @@ ORDER = {"worker": 0, "queue": 1, "hyperdrive": 2, "kv": 3, "d1": 4, "r2": 5}
 def remove(cf, item):
     k = item["kind"]
     if k == "worker":
-        return cf.delete(f"workers/scripts/{item['id']}")
+        force = "?force=true" if item["name"].endswith("-tail") else ""
+        return cf.delete(f"workers/scripts/{item['id']}{force}")
     if k == "d1":
         return cf.delete(f"d1/database/{item['id']}")
     if k == "queue":
@@ -170,13 +172,14 @@ def remove(cf, item):
         return ok, code, body
     raise ValueError(k)
 
-def main(argv=None, cf=None, now=None, pr_lookup=None):
+def main(argv=None, cf=None, now=None, pr_lookup=None, databases=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--project", required=True)
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--idle-hours", type=float, default=24)
     ap.add_argument("--max-hours", type=float, default=72)
     ap.add_argument("--only", help="limit to one site key or resource name")
+    ap.add_argument("--require-empty", action="store_true")
     a = ap.parse_args(argv)
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", a.project) or not 2 <= len(a.project) <= 32:
         ap.error("project must be a lower-case project slug (2-32 characters)")
@@ -192,7 +195,7 @@ def main(argv=None, cf=None, now=None, pr_lookup=None):
         repo, gh = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", "")
         pr_lookup = (lambda n: pr_state(repo, n, gh)) if repo and gh else (lambda n: None)
     groups = {}
-    for item in inventory(cf, prefix):
+    for item in inventory(cf, prefix) + (databases.inventory(now, a.apply) if databases else []):
         key = site_key(item["name"], prefix)
         if key and (not only or key == only):
             groups.setdefault(key, []).append(item)
@@ -201,6 +204,8 @@ def main(argv=None, cf=None, now=None, pr_lookup=None):
         key = site_key(domain.get("service") or "", prefix)
         if key and (not only or key == only):
             breaches.setdefault(key, []).append(domain)
+    if a.require_empty:
+        return int(bool(groups or breaches))
     doomed = decide(groups, now, a.idle_hours, a.max_hours, pr_lookup)
     for key, domains in breaches.items():
         doomed[key] = "workers.dev-only breach"
@@ -215,11 +220,11 @@ def main(argv=None, cf=None, now=None, pr_lookup=None):
         print(f"{key}: {len(groups[key])} resources, " + (f"DELETE ({doomed[key]})" if key in doomed else "keep"))
     deleted = failed = 0
     for key in doomed:
-        for it in sorted(groups[key], key=lambda i: ORDER[i["kind"]]):
+        for it in sorted(groups[key], key=lambda i: (ORDER.get(i["kind"], len(ORDER)), i["name"].endswith("-tail"))):
             if not a.apply:
                 print(f"  would delete {it['kind']} {it['name']}")
                 continue
-            ok, code, body = remove(cf, it)
+            ok, code, body = databases.remove(it) if it["kind"] == "postgres" else remove(cf, it)
             if ok and it["kind"] == "r2" and code == 409:
                 print(f"  pending r2 {it['name']}: not empty, set to expire in 1 day; next sweep deletes it")
                 continue
@@ -229,4 +234,4 @@ def main(argv=None, cf=None, now=None, pr_lookup=None):
     return 2 if breaches else int(failed > 0)
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(databases=Databases()))
