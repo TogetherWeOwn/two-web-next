@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
 import { audit, boundModeratorWrite } from "../admin/store-shared";
 import type { Db } from "../db";
 import { keyedMemberRead } from "../member-reads";
@@ -22,6 +22,19 @@ const nextRevision = sql`greatest(clock_timestamp(),
   date_trunc('milliseconds', ${gameReviews.updatedAt}) + interval '1 millisecond')`;
 const gameId = (slug: string) =>
   sql`(SELECT ${games.igdbId} FROM ${games} WHERE ${games.slug} = ${slug} AND ${published})`;
+const reviewedGameId = (slug: string) =>
+  sql`(SELECT ${games.igdbId} FROM ${games} WHERE ${games.slug} = ${slug})`;
+const deleteReview = (db: Pick<Db, "delete">, memberId: string, slug: string, requestedAt?: Date) =>
+  db
+    .delete(gameReviews)
+    .where(
+      and(
+        eq(gameReviews.memberId, memberId),
+        eq(gameReviews.igdbId, reviewedGameId(slug)),
+        requestedAt && lte(gameReviews.createdAt, requestedAt),
+      ),
+    )
+    .returning({ id: gameReviews.id, status: gameReviews.status });
 
 /** Parses a member's write. The caller must have sent `consent: true`. */
 export function parseReviewInput(value: unknown): ReviewInput | null {
@@ -102,11 +115,23 @@ export function gameReviewStore(db: Db) {
     },
 
     async remove(memberId: string, slug: string): Promise<boolean> {
-      const rows = await db.execute(sql`
-        DELETE FROM ${gameReviews} WHERE member_id = ${memberId}
-          AND igdb_id = (SELECT igdb_id FROM ${games} WHERE slug = ${slug})
-        RETURNING 1`);
-      return rows.length === 1;
+      return (await deleteReview(db, memberId, slug)).length === 1;
+    },
+
+    /** Fulfils a verified support request, including for a delisted game or former member. */
+    async removeForSupport(memberId: string, slug: string, requestedAt: Date, actorId: string) {
+      await db.transaction(async (tx) => {
+        await boundModeratorWrite(tx);
+        const [deleted] = await deleteReview(tx, memberId, slug, requestedAt);
+        if (!deleted) return;
+        await audit(tx, {
+          subjectType: "GameReview",
+          subjectId: deleted.id,
+          causerId: actorId,
+          description: "admin.game-reviews.decide",
+          properties: { status: { before: deleted.status, after: "deleted" } },
+        });
+      });
     },
 
     /**
