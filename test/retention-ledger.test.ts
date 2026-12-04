@@ -1757,7 +1757,7 @@ describe("retention ledger provisional profile rows", () => {
       "src/games/account-lists.ts",
       "drizzle/1048_account-game-lists.sql",
       "drizzle/1050_account-price-alerts.sql",
-      "No email address or alert send history is stored",
+      "The wishlist row stores no email address or send history",
       "member-erasure.md#what-is-deleted",
     ])
       expect(row[0]).toContain(claim);
