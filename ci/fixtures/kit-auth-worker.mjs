@@ -185,6 +185,7 @@ export function authFixtureWorker(inner) {
             sessionReads++;
             return statusOutage ? unavailable() : store.isActive(hash);
           },
+          statusHash: callbackFault === "status-hash" ? unavailable : store.statusHash,
           revokeUserSessions: request.headers.has("x-fixture-revoke-outage")
             ? unavailable
             : store.revokeUserSessions,

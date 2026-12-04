@@ -312,7 +312,6 @@ describe("missing request-ID context still records null", () => {
       },
       {
         joinPage: (c) => c.text("join page"),
-        recovery: (c, props, status = 200) => c.text(props.title, status),
       },
     );
     const e = {
@@ -343,6 +342,9 @@ describe("missing request-ID context still records null", () => {
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("x-request-id")).toBeNull();
+    const body = await res.text();
+    expect(body).toContain("Join cancelled");
+    expect(body).not.toContain('data-testid="error-support-reference"');
     expect(sessionsIssued).toBe(0);
     expect(fake.attempts).toHaveLength(1);
     expect(fake.attempts[0]).toEqual({

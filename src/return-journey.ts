@@ -127,12 +127,8 @@ export const loginIntendedCookie = (returnTo: string, secret: string) =>
 export type JoinResult = "added" | "already_member";
 
 /** Flash the one-shot join confirmation onto the callback's redirect response. */
-export async function recordJoinResult(c: Ctx, result: JoinResult): Promise<void> {
-  await setSignedCookie(c, JOIN_RESULT_COOKIE, result, c.env.SESSION_SECRET, {
-    ...cookieOpts,
-    maxAge: JOURNEY_TTL_SECONDS,
-  });
-}
+export const joinResultCookie = (result: JoinResult, secret: string) =>
+  signedCookieHeader(JOIN_RESULT_COOKIE, result, secret, JOURNEY_TTL_SECONDS);
 
 /** Read without consuming: HEAD has no visible body, so leaves the flash pending. */
 export async function readJoinResult(c: Ctx): Promise<JoinResult | null> {

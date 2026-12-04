@@ -19,7 +19,7 @@ import {
   LOGIN_INTENDED_COOKIE,
   LOGIN_NEXT_COOKIE,
   readJoinResult,
-  recordJoinResult,
+  joinResultCookie,
   rememberLoginNext,
   takeJoinResult,
 } from "../src/return-journey";
@@ -73,7 +73,7 @@ function journey() {
   fixture.get("/record/:result", async (c) => {
     const result = c.req.param("result");
     if (result !== "added" && result !== "already_member") return c.text("bad result", 400);
-    await recordJoinResult(c, result);
+    c.header("set-cookie", await joinResultCookie(result, c.env.SESSION_SECRET), { append: true });
     return c.text("ok");
   });
   fixture.get("/read", async (c) => c.text((await readJoinResult(c)) ?? "none"));

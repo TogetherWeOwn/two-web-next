@@ -52,10 +52,6 @@ export type Ctx = Context<{ Bindings: Env }>;
 // and attempts degrade to no-ops so the DB-free funnel stays up. No DDL here
 // (TOG-19721): join_attempts/web_throttle_hits come from the migrate workflow
 // (drizzle/1000); the runtime role stays read/write-only.
-export function joinStore(c: Ctx): Promise<Sql | null> {
-  return joinStoreFor(c.env);
-}
-
 export async function joinStoreFor(env: Env): Promise<Sql | null> {
   const deps = (env as EnvWithJoin).JOIN_DEPS;
   if (deps?.store) return deps.store();
@@ -135,22 +131,7 @@ export type JoinPageProps = {
   // page renders plain. Display-only: never echoed into the one-click href.
   notice?: typeof JOIN_START_FAILED_NOTICE | null;
 };
-export type RecoveryProps = {
-  title: string;
-  message: string;
-  retryUrl: string;
-  retryLabel: string;
-  inviteUrl: string;
-  // Validated request ID for the member to quote to support (the same value
-  // as the response's x-request-id). Optional so non-request callers keep
-  // working; the join render boundary always supplies it.
-  supportReference?: string;
-};
-
-// Rendering lives with the app module (it owns the JSX runtime); this module
-// owns the journey flow. Both callbacks receive the request context so they
-// can answer with the right status.
+// The app module owns rendering the join landing page.
 export type JoinRender = {
   joinPage: (c: Ctx, props: JoinPageProps) => Response | Promise<Response>;
-  recovery: (c: Ctx, props: RecoveryProps, status?: 200 | 503) => Response | Promise<Response>;
 };

@@ -8,7 +8,8 @@
 // public names so existing importers keep working untouched.
 import type { Hono } from "hono";
 import type { Env } from "../env";
-import { registerJoinCallbackRoutes } from "./route-callback";
+import { safeRequestId } from "../http/request-log";
+import { createDiscordJoinCallback } from "./route-callback";
 import { registerJoinPageRoutes } from "./route-page";
 import { type JoinRender, type JoinSessionHooks } from "./route-shared";
 import { registerJoinStartRoutes } from "./route-start";
@@ -26,7 +27,6 @@ export type {
   JoinRender,
   JoinRouteDeps,
   JoinSessionHooks,
-  RecoveryProps,
 } from "./route-shared";
 
 export function registerJoinRoutes(
@@ -36,5 +36,17 @@ export function registerJoinRoutes(
 ) {
   registerJoinPageRoutes(app, render);
   registerJoinStartRoutes(app, hooks);
-  registerJoinCallbackRoutes(app, hooks, render.recovery);
+  app.get("/join/callback", async (c) => {
+    const completeDiscordJoin = createDiscordJoinCallback(
+      () => hooks.storeFor(c),
+      (_io, store, row) => hooks.issueSession(c, store, row),
+    );
+    const response = await completeDiscordJoin({
+      request: c.req.raw,
+      env: c.env,
+      requestId: safeRequestId(c.get("requestId")),
+      appendCookie: (line) => c.header("set-cookie", line, { append: true }),
+    });
+    return c.newResponse(response.body, response);
+  });
 }

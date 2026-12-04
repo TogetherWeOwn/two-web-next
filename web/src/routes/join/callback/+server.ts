@@ -1,31 +1,32 @@
 import { env } from "cloudflare:workers";
-import { Context } from "hono";
-import { authHooks } from "../../../../../src/auth/session-hooks";
-import type { Env } from "../../../../../src/env";
-import { internalErrorHandler } from "../../../../../src/error-responses";
+import { unhandledEndpointError } from "../../../../../src/error-responses";
 import { withFreezeBanner } from "../../../../../src/freeze-banner";
 import { safeRequestId } from "../../../../../src/http/request-log";
+import { storeForEnv } from "../../../../../src/http/session";
 import { createDiscordJoinCallback } from "../../../../../src/join/route-callback";
-import { renderJoinRecovery } from "../../../../../src/recovery-hono";
 import { withExpiredWriteBanner } from "../../../../../src/write-recovery";
 import type { RequestHandler } from "./$types";
 
 const path = "/join/callback";
-const completeDiscordJoin = createDiscordJoinCallback(authHooks, renderJoinRecovery);
+const completeDiscordJoin = createDiscordJoinCallback(() => storeForEnv(env));
 
 export const GET: RequestHandler = async ({ request, locals }) => {
-  // Kit has admitted the exact route. Keep the raw method for the banner gates.
-  const c = new Context<{ Bindings: Env }>(request, { env, path });
   const requestId = safeRequestId(locals.requestId);
-  if (requestId !== undefined) c.set("requestId", requestId);
+  // Carry the cookies already written if the callback fails after admission.
+  const headers = new Headers();
   try {
-    c.res = await completeDiscordJoin(c);
-    const framed = await withFreezeBanner(request, path, env, c.res);
+    const response = await completeDiscordJoin({
+      request,
+      env,
+      requestId,
+      appendCookie: (line) => headers.append("set-cookie", line),
+    });
+    for (const cookie of headers.getSetCookie()) response.headers.append("set-cookie", cookie);
+    const framed = await withFreezeBanner(request, path, env, response);
     return await withExpiredWriteBanner(request, path, env, framed);
   } catch (err) {
     if (!(err instanceof Error)) throw err;
-    c.res = await internalErrorHandler(err, c, path);
-    return c.res;
+    return unhandledEndpointError(err, request, path, env.DISCORD_INVITE_URL, requestId, headers);
   }
 };
 
