@@ -481,11 +481,12 @@ artifacts.
 
 Cutover decision state is recorded in `docs/cutover-gates.md` and the release
 contract in `docs/releases.md`; this section describes the deployment contract,
-not the currently serving version. Worker code reaches production only through
+not the currently serving version. Web Worker code reaches production through
 `.github/workflows/deploy-production.yml` (rollbacks through
 `.github/workflows/rollback-production.yml`; production migrations through
 `.github/workflows/db-migrate.yml`), all require `PRODUCTION_DEPLOY_ENABLED` to be
-exactly `true`. The production workflow promotes automatically when
+exactly `true`. See [Jobs releases](docs/production-jobs-handoff.md#steady-state-after-the-transfer).
+The Web workflow promotes automatically when
 `e2e-staging` completes plus a daily 14:17 UTC schedule backstop, and keeps a
 manually authorized dispatch for explicit redeploys; it never deploys on push,
 PR or release. Default selection (both automatic triggers and an empty-SHA
@@ -664,10 +665,9 @@ incomplete rows fail CI. Secret **names**, never values, belong in documentation
 
 ### Privacy Policy v12 retention
 
-`V12_EFFECTIVE_AT` in [`src/jobs/retention.ts`](src/jobs/retention.ts) starts
-unset, so the daily prune keeps the existing 90-day periods. Set it to the
-verified UTC instant when v12 went live on `/privacy`, using an ISO 8601
-timestamp ending in `Z`. Never set it to an earlier instant.
+`V12_EFFECTIVE_AT` in [`src/jobs/retention.ts`](src/jobs/retention.ts) is
+`2026-12-02T10:21:42Z`, when the first smoke test at 100% production traffic
+passed for the [Privacy Policy v12 release](https://github.com/TogetherWeOwn/two-web-next/actions/runs/46858559606/job/143382673695).
 
 Rows recorded before that instant keep the 90-day period. Starting at that
 instant, the periods are 13 months for join attempts, 25 months for anonymous

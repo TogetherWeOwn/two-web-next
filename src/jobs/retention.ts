@@ -1,6 +1,15 @@
-// Set to the verified UTC time Privacy Policy v12 went live on /privacy.
-// Leave unset until then so every prune job uses its existing retention period.
-export const V12_EFFECTIVE_AT: Date | undefined = undefined;
+import { JOIN_ATTEMPT_RETENTION_DAYS } from "./constants";
+
+// First successful full-traffic smoke of the Privacy Policy v12 release.
+// https://github.com/TogetherWeOwn/two-web-next/actions/runs/46858559606/job/143382673695
+export const V12_EFFECTIVE_AT = new Date("2026-12-02T10:21:42Z");
+
+export const JOIN_ATTEMPT_RETENTION_MONTHS = 13;
+
+export function joinAttemptPruneCutoff(now: Date, effectiveAt: Date | undefined): Date {
+  const legacyCutoff = new Date(now.getTime() - JOIN_ATTEMPT_RETENTION_DAYS * 86_400_000);
+  return v12PruneCutoff(now, legacyCutoff, JOIN_ATTEMPT_RETENTION_MONTHS, effectiveAt);
+}
 
 export function subtractUtcMonths(now: Date, months: number): Date {
   const result = new Date(now);

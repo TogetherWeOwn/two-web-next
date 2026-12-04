@@ -96,8 +96,11 @@ test("inert Kit production vars allow only reviewed public values and disabled r
   assert.equal(vars.STEAM_LINKING_ENABLED, "false");
   const publicKeys = [
     "APP_URL",
+    "GAMES_INDEX_ENABLED",
+    "GAMES_FILTERS_ENABLED",
     "STEAM_LINKING_ENABLED",
     "FEATURED_IMAGE_HOSTS",
+    "GAME_EXTRAS_ENABLED",
     "DISCORD_CLIENT_ID",
     "DISCORD_GUILD_ID",
     "DISCORD_MODERATOR_ROLE_IDS",

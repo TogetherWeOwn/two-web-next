@@ -19,6 +19,11 @@ import { events } from "../db/admin-schema";
 import { joinAttempts, profiles } from "../db/schema";
 import type { Db } from "../db/index";
 import { JOIN_ATTEMPT_RETENTION_DAYS } from "../jobs/constants";
+import {
+  JOIN_ATTEMPT_RETENTION_MONTHS,
+  V12_EFFECTIVE_AT,
+  joinAttemptPruneCutoff,
+} from "../jobs/retention";
 import { pgSeasonBound, type SeasonWindow } from "./season";
 import { WEEKDAY_NAMES as WEEKDAY_NAMES_SOURCE } from "./weekday-names";
 
@@ -58,9 +63,8 @@ export const JOINS_GRID_STATEMENT_TIMEOUT_MS = 2000;
 // count as joins; denied/error/degraded attempts never do. Attempts from
 // opted-out members never count: the left join on `profiles` drops rows
 // whose `discord_id` maps to `leaderboard_opt_out = true`, while null
-// discord_ids and absent profile rows still count. Join attempts are
-// pruned after JOIN_ATTEMPT_RETENTION_DAYS, so windows older than retention
-// read 0 by design (see joinsRetentionNote).
+// discord_ids and absent profile rows still count. See joinsRetentionNote
+// for how the daily prune limits the history available in older windows.
 // `db = null` (DB-free render) yields an empty grid, never a 500.
 export async function loadJoinsGrid(
   db: Db | null,
@@ -126,21 +130,25 @@ export async function loadJoinsGrid(
   return { cells, total: gridTotal(cells), eventCount };
 }
 
-// Human retention note for the joins grid. Join attempts delete after
-// JOIN_ATTEMPT_RETENTION_DAYS, so a season window ending before the cutoff
-// reads 0 joins while events (unpruned) still count; a window starting
-// before the cutoff but ending after it undercounts the same way, and `all`
-// silently covers only the retention window. Returns null only when the
-// whole window is inside retention.
+const policyDate = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" });
+
+// Describe the policy cutoff. Daily pruning may leave eligible rows visible
+// until a pass completes, so the note never promises a zero count.
 export function joinsRetentionNote(window: SeasonWindow, now: Date = new Date()): string | null {
-  const cutoff = now.getTime() - JOIN_ATTEMPT_RETENTION_DAYS * 86_400_000;
+  const cutoff = joinAttemptPruneCutoff(now, V12_EFFECTIVE_AT);
+  if (window.kind === "window" && window.start >= cutoff) return null;
+
+  const policy =
+    now < V12_EFFECTIVE_AT
+      ? `Join attempts are kept for ${JOIN_ATTEMPT_RETENTION_DAYS} days.`
+      : `Join attempts from before the ${policyDate.format(V12_EFFECTIVE_AT)} privacy policy update are kept for ${JOIN_ATTEMPT_RETENTION_DAYS} days. Attempts from that update onward are kept for ${JOIN_ATTEMPT_RETENTION_MONTHS} months.`;
   if (window.kind === "all")
-    return `Join data is kept ${JOIN_ATTEMPT_RETENTION_DAYS} days, so the all-time view covers the last ${JOIN_ATTEMPT_RETENTION_DAYS} days.`;
-  if (window.end.getTime() < cutoff)
-    return `Join data is kept ${JOIN_ATTEMPT_RETENTION_DAYS} days, so this season shows 0 joins while scheduled gatherings remain.`;
-  if (window.start.getTime() < cutoff)
-    return `Join data is kept ${JOIN_ATTEMPT_RETENTION_DAYS} days, so this season covers only the last ${JOIN_ATTEMPT_RETENTION_DAYS} days; earlier joins are deleted while scheduled gatherings remain.`;
-  return null;
+    return `${policy} The all-time view shows the recorded joins still available.`;
+  const coverage =
+    window.end <= cutoff
+      ? "Join attempts from this season are past their retention period."
+      : "Some join attempts from this season are past their retention period.";
+  return `${policy} ${coverage} Scheduled gatherings are counted separately.`;
 }
 
 // --- WhatPulse-seeded prior (voice/games, estimates) ---

@@ -27,6 +27,7 @@ import {
   compareEdgeAssets,
   compareGeneratedAssetReads,
   comparePreHookAssets,
+  expectedApexDocumentResponse,
   GENERATED_ASSET_HEADERS,
   productionTargets,
 } from "./production.mjs";
@@ -77,6 +78,40 @@ test("production replay refuses missing/on flags, mismatched origin and wrong ou
   }
 });
 
+test("production replay requires the exact beacon paths on apex HTML", () => {
+  const csp = "content-security-policy";
+  const baseline = {
+    status: 200,
+    body: { sha256: "a" },
+    headers: {
+      "content-type": "text/html; charset=UTF-8",
+      [csp]: "connect-src 'self'; script-src 'self'; frame-ancestors 'none'",
+      "referrer-policy": "strict-origin",
+    },
+  };
+  const expected = expectedApexDocumentResponse(baseline);
+  assert.deepEqual(expected.headers, {
+    ...baseline.headers,
+    [csp]:
+      "connect-src 'self'; script-src 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/; frame-ancestors 'none'",
+  });
+  // Both a missing source and a broader policy still fail the comparison.
+  for (const candidate of [
+    baseline,
+    { ...expected, headers: { ...expected.headers, [csp]: "script-src *" } },
+  ]) {
+    assert.deepEqual(
+      diffResponse(expected, candidate).map(({ field }) => field),
+      [`headers.${csp}`],
+    );
+  }
+  const json = {
+    ...baseline,
+    headers: { ...baseline.headers, "content-type": "application/json" },
+  };
+  assert.equal(expectedApexDocumentResponse(json), json);
+});
+
 test("edge assets need identical reads without the Worker and 405 refusals with headers", () => {
   const path = "/styles.css";
   const name = "content-security-policy";
@@ -96,6 +131,12 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
     },
   });
   const asset = { ...safe, "cache-control": "public, max-age=0, must-revalidate" };
+  const missingAsset = {
+    ...safe,
+    [name]: "script-src 'self'",
+    "content-type": "text/html; charset=UTF-8",
+    "x-request-id": "<masked>",
+  };
   const recording = (vectors) => new Map([[`static/${slug(path)}`, vectors]]);
   const reads = [
     "GET",
@@ -114,12 +155,20 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
       reads.map((id) => [id, row(200, { ...asset, "x-request-id": "<masked>" }, worker)]),
     ),
     POST: row(404, { ...safe, "x-request-id": "<masked>" }, worker),
-    "GET path:trailing-slash": row(404, { ...safe, "x-request-id": "<masked>" }, worker),
+    "GET path:trailing-slash": row(404, missingAsset, worker),
   };
   const good = {
     ...Object.fromEntries(reads.map((id) => [id, row(200, asset)])),
     POST: row(405, safe, { body: { kind: "empty" } }),
-    "GET path:trailing-slash": baseline["GET path:trailing-slash"],
+    "GET path:trailing-slash": row(
+      404,
+      {
+        ...missingAsset,
+        [name]:
+          "script-src 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
+      },
+      worker,
+    ),
   };
   const compare = (vectors) =>
     compareEdgeAssets(
@@ -158,7 +207,8 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
     "POST headers.cache-control",
     "POST headers.x-robots-tag",
   ]);
-  const slash = row(404, safe);
+  const slash = row(404, { ...good["GET path:trailing-slash"].response.headers });
+  delete slash.response.headers["x-request-id"];
   assert.deepEqual(compare({ ...good, "GET path:trailing-slash": slash }), [
     "GET path:trailing-slash route",
     "GET path:trailing-slash tailLabel",

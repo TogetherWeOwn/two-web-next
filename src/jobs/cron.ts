@@ -4,7 +4,6 @@ import {
   BOARD_VIEW_LOG_RETENTION_DAYS,
   EVENT_SEARCH_LOG_RETENTION_DAYS,
   IDEMPOTENCY_KEY_RETENTION_DAYS,
-  JOIN_ATTEMPT_RETENTION_DAYS,
   MEMBER_ACCESS_LOG_RETENTION_DAYS,
   PRUNE_CRON,
   PRUNE_DELETE_BATCH_SIZE,
@@ -16,6 +15,7 @@ import {
 import {
   ACCOUNT_GAME_RETENTION_MONTHS,
   GAME_REVIEW_RETENTION_MONTHS,
+  joinAttemptPruneCutoff,
   subtractUtcMonths,
   v12PruneCutoff,
 } from "./retention";
@@ -298,7 +298,7 @@ export async function pruneModelTables(
   try {
     joinAttempts = await drainPruneTable(
       (c) => stores.joinAttempts.pruneOlderThan(c),
-      v12PruneCutoff(now, cutoff(now, JOIN_ATTEMPT_RETENTION_DAYS), 13, opts?.v12EffectiveAt),
+      joinAttemptPruneCutoff(now, opts?.v12EffectiveAt),
       stores.joinAttempts.isolate,
     );
   } catch (error) {

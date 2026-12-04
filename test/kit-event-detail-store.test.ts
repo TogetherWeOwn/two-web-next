@@ -15,7 +15,6 @@ vi.mock("../src/events/reads", () => ({
   getEventSeriesContext: vi.fn(),
   listRelatedEvents: vi.fn(),
   listGoingAttendees: vi.fn(),
-  nextAttendeePage: vi.fn(),
   getViewerRsvp: vi.fn(),
 }));
 vi.mock("../src/events/waitlist", () => ({ waitlistPosition: vi.fn() }));
@@ -42,7 +41,7 @@ const env = { APP_URL: "https://next.example.test" } as unknown as Env;
 const db = {} as Db;
 
 describe("kit event-detail production store", () => {
-  it("forwards each delegate to the Hono handler's twin read", async () => {
+  it("forwards each delegate to its event detail read", async () => {
     const store = kitEventDetailStore(env);
     const event = { id: 7 } as Parameters<typeof getPublicEvent>[1] extends never
       ? never
@@ -76,11 +75,10 @@ describe("kit event-detail production store", () => {
       store.relatedFn(db, { id: 7, game: null } as { id: number; game: string | null }),
     ).resolves.toBe(related);
 
-    const attendees: Awaited<ReturnType<typeof listGoingAttendees>> = [];
-    vi.mocked(listGoingAttendees).mockResolvedValue(attendees);
-    // The store concatenates the page and its one-row lookahead probe, so the
-    // resolved array is a new reference holding both reads' rows.
-    await expect(store.attendeesFn(db, 7, 1)).resolves.toEqual(attendees);
+    const attendees = Array.from({ length: 101 }, (_, i) => ({ id: String(i), name: "fixture" }));
+    vi.mocked(listGoingAttendees).mockResolvedValueOnce(attendees);
+    await expect(store.attendeesFn(db, 7, 2)).resolves.toEqual(attendees);
+    expect(listGoingAttendees).toHaveBeenCalledExactlyOnceWith(db, 7, 2, "with-lookahead");
 
     const answer: Awaited<ReturnType<typeof getViewerRsvp>> = null;
     vi.mocked(getViewerRsvp).mockResolvedValueOnce(answer);
