@@ -400,6 +400,13 @@
       "when": 1796412794761,
       "tag": "1056_games-published-genres-index",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796414605234,
+      "tag": "1057_game-sitemap-slug-index",
+      "breakpoints": true
     }
   ]
 }
