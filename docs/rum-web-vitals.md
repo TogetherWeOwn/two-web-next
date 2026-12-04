@@ -21,6 +21,10 @@ member and admin pages included, with all of its features on. Disable a
 Cloudflare feature only when it has a cost that no use case justifies. The
 current privacy policy covers this beacon.
 
+- **Script and collector.** The Kit Worker allows Cloudflare's integrity-pinned
+  `static.cloudflareinsights.com/beacon.min.js` and its versioned URLs in
+  `script-src` for apex HTML responses. The collector uses the existing
+  `connect-src 'self'` policy.
 - **Zaraz stays off.** The zone Configuration Rule that disables Zaraz on the
   apex (legacy GA4, Google Ads and Meta tags) remains until an owner-approved
   ad phase. No other third-party tag runs.
@@ -56,21 +60,27 @@ current privacy policy covers this beacon.
   secrets, tokens, invite keys and message content, in the beacon and in every
   log we configure.
 - **Global Privacy Control is honoured.** One zone Configuration Rule disables
-  RUM when the request header `Sec-GPC` equals `1`
-  (`any(http.request.headers["sec-gpc"][*] eq "1")` → `disable_rum`). Apart
-  from that rule there is no host-wide or path-wide `disable_rum` rule.
+  RUM on the apex when the request header `Sec-GPC` equals `1`.
+  The rule expression is
+  `(http.host eq "togetherweown.com" and any(http.request.headers["sec-gpc"][*] eq "1"))`
+  with `disable_rum` set to `true`.
 
 **Enable** (production configuration change, release gate). First, verify
 that the current policy on `/privacy` discloses Cloudflare Web Analytics on
-all pages and explains the Global Privacy Control opt-out. Save the
+all pages and explains the Global Privacy Control opt-out. Verify the live
+apex HTML CSP allows the beacon before changing the zone. Save the
 Configuration Rules entrypoint, add the GPC rule, then delete the rule
 "Temporary production RUM privacy containment"
 (`(http.host eq "togetherweown.com")` → `disable_rum`).
 Leave the apex Zaraz rule and the staging rule (`next.togetherweown.com` →
-RUM and Zaraz off) unchanged. Then, in a real browser on `/`, `/join`, an
-event page and a callback failure, confirm the beacon loads, reports to
-same-origin `/cdn-cgi/rum`, and carries no credential from the URL. Also
-confirm that a request with `Sec-GPC: 1` gets no beacon.
+RUM and Zaraz off) unchanged. In a real browser, verify the integrity-pinned
+script loads and sends a same-origin `/cdn-cgi/rum` POST on `/`, `/join`,
+an event page, a signed-in member page, an admin page, and a callback failure.
+If the eligible HTML lacks the script, check the edge response for
+`Cache-Control: no-transform`, which can prevent injection.
+For the failure, use a synthetic query marker and check the beacon URL,
+`Referer` and body for the marker before recording the result. Confirm that
+a navigation with `Sec-GPC: 1` gets no beacon element or POST.
 
 **Rollback:** recreate the containment rule with the same expression and
 action, then confirm fresh HTML has no beacon. The GPC rule's rollback is to
