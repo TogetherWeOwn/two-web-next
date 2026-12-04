@@ -2612,6 +2612,26 @@ or auto-drop an unexpected schema. Record which stages actually ran, tool
 versions, fixture count `2 → 2` and content comparison. This drill does not prove
 that a real R2 archive restores; only a separately approved recovery receipt can.
 
+## Enable game reviews on the catalog
+
+Publish Privacy Policy Version 14 and Terms Version 2 on the catalog with game
+reviews off. Apply the review decision retention migration through the
+protected database workflow and verify the full ledger. Then qualify the exact
+release SHA with `cutover_profile=catalog` and `game_reviews=true` in
+`xfs-qualification`. The isolated proof checks the binding, the public review
+route and the return to the disabled baseline.
+
+After review of the production operation, dispatch `deploy-production` in
+`catalog` mode with `game_reviews=true`, the qualified attempt and the UUID
+and digest of the serving catalog with reviews off. The protected workflow
+checks the live legal text, the retention epoch and the matching staging
+proof. It probes the review route after promotion and keeps the previous catalog
+UUID for rollback. Keep the 30-minute post-deploy watch.
+
+Use the enabled qualification and dispatch setting for subsequent catalog
+releases. To undo the first enablement, roll back through the protected
+production workflow to the recorded reviews-off catalog UUID.
+
 ## Secret rotation pointer (procedure only)
 
 For Auth-on Kit, follow the [production release gate](../CONTRIBUTING.md#production-release-gate) and dispatch `deploy-production` with the live packet's mode: `auth-refresh`, or `catalog` once the catalog packet is live.

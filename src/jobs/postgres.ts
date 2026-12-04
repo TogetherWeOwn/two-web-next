@@ -59,7 +59,7 @@ export function pgSingleFlight(sql: Sql): SingleFlight {
  * Other scheduled tables retain `FOR UPDATE SKIP LOCKED`, so held rows defer
  * while unlocked rows still delete. Bounds, cutoffs, guards and counts stay intact.
  */
-export function pgPruneStores(sql: TxClient | Sql): PruneStores {
+export function pgPruneStores(sql: TxClient | Sql, reviewRetentionEnabled = false): PruneStores {
   // Table names cannot be parameterized in postgres.js tagged templates, so
   // each age-pruned table gets its own static statement (same MassPrunable
   // shape as legacy: `... where <age column> < ${cutoff}`).
@@ -247,6 +247,36 @@ export function pgPruneStores(sql: TxClient | Sql): PruneStores {
     boardViews,
     sessions,
     jobUniqueLocks,
+    ...(reviewRetentionEnabled && {
+      reviewRetention: {
+        hiddenReviews: ageTable(
+          async (client, cutoff) =>
+            (
+              await client`delete from game_reviews
+            where status = 'hidden' and updated_at < ${cutoff} and id in (
+              select id from game_reviews where status = 'hidden' and updated_at < ${cutoff}
+              order by updated_at, id limit ${PRUNE_DELETE_BATCH_SIZE}
+              for update skip locked
+            ) returning 1`
+            ).length,
+        ),
+        undecidedReviewReports: ageTable(
+          async (client, cutoff) =>
+            (
+              await client`delete from game_review_reports where created_at < ${cutoff}
+            and (review_id, reporter_id) in (
+              select review_id, reporter_id from game_review_reports where created_at < ${cutoff}
+              order by created_at, review_id, reporter_id limit ${PRUNE_DELETE_BATCH_SIZE}
+            ) returning 1`
+            ).length,
+        ),
+        reviewDecisions: ageTable(async (client, cutoff) => {
+          const [result] =
+            await client`select prune_game_review_decisions(${cutoff}::timestamptz) as count`;
+          return Number(result.count);
+        }),
+      },
+    }),
   };
 }
 

@@ -56,6 +56,26 @@ node --import ./bin/ts-hook.mjs bin/erase-member.mjs --discord-id=<snowflake> --
 Exit codes: 0 success, 2 usage/config/refusal (including a malformed id),
 1 driver/transaction failure (changes rolled back if a transaction started).
 
+## Delete a single game review
+
+A current member can delete their own review from the game's page. For a
+private support request, verify the requester's Discord identity from their
+ticket or moderator conversation and confirm which game they mean. Use that
+account's Discord ID and the game's exact catalog slug, including for former
+members and games that are no longer listed. Ask for clarification if the game
+is ambiguous.
+
+From a signed-in moderator session on the site, submit a same-origin JSON
+`POST /admin/game-reviews` with `member` set to the verified Discord ID as a
+string, `game` set to the slug, and `requestedAt` set to the support request's
+UTC timestamp in ISO 8601 format with milliseconds. Reuse that timestamp for
+retries so a later review of the same game stays in place. Keep the values in
+the private support case. The request returns `204` once any review covered
+by the request is absent. Its reports
+cascade in the same transaction. The moderation record contains the review
+ID, status change and moderator ID. Use the private case to tell the requester
+when the request is complete.
+
 ## Machine-readable errors (both member-data CLIs)
 
 `erase-member` and `revoke-sessions` emit exactly one failure JSON line to
@@ -197,11 +217,10 @@ Scope below.
 - `member_data_access_logs` is immutable with a 90-day prune
   (`drizzle/1018_audit-immutability.sql`, W13 `model:prune`). Past access
   records are compliance evidence and cannot be rewritten per request.
-- `activity_log` is append-only and retained indefinitely per CISO decision
-  (retain). No job prunes it; although the database trigger permits deletion
-  after 90 days, nothing does so — that exception stays an unused safety valve.
-  It records cutover and moderation evidence and is never edited per subject.
-  Revisit only through the whole-schema retention ledger.
+- `activity_log` is append-only and retained indefinitely per CISO decision,
+  with a three-year cutoff for `admin.game-reviews.decide` when game reviews
+  are enabled. It records cutover and moderation evidence and is never edited
+  per subject. See the [retention ledger](retention-ledger.md).
 - `agent_event_*` (`agent_event_grants`, `agent_event_idempotency_keys`,
   `agent_event_audits`, `agent_event_hits`) are machine tables, not member
   rows. They are keyed by machine credential grant (`agent_id`, grant id),

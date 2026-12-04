@@ -43,7 +43,9 @@ const kit = "22222222-2222-2222-2222-222222222222";
 const identity = { sourceSha, runId: "21", runAttempt: "3", digest };
 const inputs = await sourceInputs();
 // Keep the offline rehearsal usable after the repository adds later migrations.
-const cutoverEnd = inputs.journal.findIndex(({ tag }) => tag === "1053_affiliate-accounts");
+const cutoverEnd = inputs.journal.findIndex(
+  ({ tag }) => tag === "1054_game-review-decision-retention",
+);
 const ledgerJournal = inputs.journal.slice(0, cutoverEnd + 1);
 
 test("isolated Worker settings and deletion readback uses bounded offline streams", async (t) => {
@@ -1146,12 +1148,12 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1037: timestamps.slice(0, 38),
   });
   const catalog = ledgerPrefixes(ledgerJournal, "catalog");
-  assert.deepEqual(catalog, { 1053: timestamps });
+  assert.deepEqual(catalog, { 1054: timestamps });
   const ready = { db: "ok", pending_migrations: 0, migration_ledger: timestamps };
-  assert.equal(verifyReady(200, ready, catalog), "1053");
+  assert.equal(verifyReady(200, ready, catalog), "1054");
   assert.throws(
     () => verifyReady(200, { ...ready, migration_ledger: timestamps.slice(0, -1) }, catalog),
-    /1053/,
+    /1054/,
   );
   for (const [mode, lastTag] of [
     ["reissue", "1038_announcement-send-claims"],
@@ -1799,12 +1801,21 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     configs: { ...auth.configs, auth: auth.configs.admin },
     checks: auth.checks.map((row) => ({
       ...row,
-      state: "1053",
+      state: "1054",
       step: row.step === "admin" ? "auth" : row.step,
     })),
   };
   const catalogPin = { ...identity, mode: "catalog" };
   verifyStagingProof(catalog, catalogPin);
+  assert.throws(
+    () => verifyStagingProof(catalog, { ...catalogPin, gameReviews: true }),
+    /review flag differs/,
+  );
+  verifyStagingProof({ ...catalog, gameReviews: true }, { ...catalogPin, gameReviews: true });
+  assert.throws(
+    () => verifyStagingProof({ ...catalog, gameReviews: true }, catalogPin),
+    /review flag differs/,
+  );
   assert.throws(() => verifyStagingProof(auth, catalogPin));
 });
 

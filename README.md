@@ -664,10 +664,9 @@ incomplete rows fail CI. Secret **names**, never values, belong in documentation
 
 ### Privacy Policy v12 retention
 
-`V12_EFFECTIVE_AT` in [`src/jobs/retention.ts`](src/jobs/retention.ts) starts
-unset, so the daily prune keeps the existing 90-day periods. Set it to the
-verified UTC instant when v12 went live on `/privacy`, using an ISO 8601
-timestamp ending in `Z`. Never set it to an earlier instant.
+`V12_EFFECTIVE_AT` in [`src/jobs/retention.ts`](src/jobs/retention.ts) is
+2026-12-02 10:23:51 UTC, when public-route verification completed at full
+traffic for [v2026.1202.0](https://github.com/TogetherWeOwn/two-web-next/releases/tag/v2026.1202.0).
 
 Rows recorded before that instant keep the 90-day period. Starting at that
 instant, the periods are 13 months for join attempts, 25 months for anonymous

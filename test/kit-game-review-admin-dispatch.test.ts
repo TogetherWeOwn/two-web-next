@@ -12,10 +12,19 @@ const on = { GAME_REVIEWS_ENABLED: "true", IGDB_GAMES_ENABLED: "true" };
 
 it.each([
   { name: "member decision", path: decision, method: "POST", actor: MEMBER, status: 403 },
+  { name: "member support deletion", path: index, method: "POST", actor: MEMBER, status: 403 },
   { name: "member queue read", path: index, method: "GET", actor: MEMBER, status: 403 },
   { name: "review flag off", path: decision, method: "POST", flags: { GAME_REVIEWS_ENABLED: "" } },
   { name: "games flag off", path: index, method: "GET", flags: { IGDB_GAMES_ENABLED: "false" } },
   { name: "foreign Origin", path: decision, method: "POST", origin: "https://x.test", status: 403 },
+  {
+    name: "foreign Origin support deletion",
+    path: index,
+    method: "POST",
+    origin: "https://x.test",
+    status: 403,
+  },
+  { name: "invalid support deletion", path: index, method: "POST", status: 400 },
   { name: "moderator HEAD, no database", path: index, method: "HEAD", status: 503 },
 ])("routes the review queue: $name", async ({ path, method, actor = MODERATOR, ...test }) => {
   const env = { ...baseEnv, ...on, ...test.flags, APP_URL: appUrl, KIT_ROUTE_ADMIN: "true" };
@@ -24,7 +33,12 @@ it.each([
   const cookie = await cookieFor(sessions, actor);
   const request = new Request(url, {
     method,
-    headers: { host: url.host, origin: test.origin ?? appUrl, cookie },
+    headers: {
+      host: url.host,
+      origin: test.origin ?? appUrl,
+      cookie,
+      "content-type": "application/json",
+    },
     body: method === "POST" ? "{}" : null,
   });
   const resolve = vi.fn(async (event: { request: Request; locals?: { requestId?: string } }) =>

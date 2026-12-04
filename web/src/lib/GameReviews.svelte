@@ -42,7 +42,7 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
         <label for="review-body">Short review (optional)</label>
         <textarea id="review-body" name="body" rows="4" maxlength="2000" aria-describedby="review-body-help">{reviews.own?.body ?? ""}</textarea>
         <p id="review-body-help" class="muted">Up to 2,000 characters. Reviews are published without your name after a moderator approves them.</p>
-        <label><input type="checkbox" name="consent" value="yes" required /> I agree to publish this rating and review on this page.</label>
+        <label class="review-consent"><input type="checkbox" name="consent" value="yes" required /> I agree to publish this rating and review on this game page and at the game's public review address (/game-reviews/{slug}).</label>
         <button type="submit">{reviews.own ? "Update review" : "Publish review"}</button>
       </fieldset>
     </form>
@@ -107,6 +107,10 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
     display: flex;
     flex-wrap: wrap;
     gap: 1rem;
+  }
+
+  .review-consent {
+    overflow-wrap: anywhere;
   }
 
   input[type="radio"], input[type="checkbox"] {

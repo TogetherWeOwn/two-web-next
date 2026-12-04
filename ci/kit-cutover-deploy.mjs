@@ -9,12 +9,14 @@ import { PRODUCTION_ORIGIN, assertRollbackVersionId } from "./production-deploy-
 import {
   CATALOG_CUTOVER_VARS,
   CATALOG_LEDGER_STATE,
+  GAME_REVIEWS_BINDING,
   ledgerPrefixes,
   productionUploadConfig,
   readReady,
   sourceInputs,
   uploadVersion,
   verifyPackage,
+  verifyReviewServing,
   verifyStagingProof,
   wrangler,
 } from "./kit-cutover-evidence.mjs";
@@ -39,6 +41,11 @@ export function selection(env) {
   const undo = env.CUTOVER_UNDO_VERSION || "";
   const undoDigest = env.CUTOVER_UNDO_DIGEST || "";
   const reissue = env.REISSUE_VERSION || "";
+  const gameReviews = env.ENABLE_GAME_REVIEWS === "true";
+  assert.ok(
+    !gameReviews || (mode === "catalog" && !reissue),
+    "game reviews require a staged catalog promotion",
+  );
   assert.ok(env.PROVISION_SECRETS !== "true" || reissue, "Secret updates require version reissue");
   if (reissue) {
     // Reissue the live Auth-on packet unchanged: auth-refresh, or catalog once catalog is live.
@@ -68,7 +75,15 @@ export function selection(env) {
   assert.ok(mode === "hono" ? undo === "" : uuid.test(undo), "invalid expected undo version");
   const [, runId, runAttempt, digest] = parsed;
   if (reissue) assert.equal(undoDigest, digest, "Reissue must use the original release packet");
-  const selected = { mode, sourceSha: env.DEPLOY_SHA, runId, runAttempt, digest, undo };
+  const selected = {
+    mode,
+    sourceSha: env.DEPLOY_SHA,
+    runId,
+    runAttempt,
+    digest,
+    undo,
+    ...(gameReviews && { gameReviews }),
+  };
   if (reissue) return { ...selected, undoDigest, reissue };
   return undoDigest ? { ...selected, undoDigest } : selected;
 }
@@ -148,13 +163,22 @@ export function verifyEmberUndoVersion(version, { undo, undoDigest }, commit) {
   );
 }
 
-export function verifyAuthVersion(version, { id, commit, digest, auth, catalogMap, allowCatalog }) {
+export function verifyAuthVersion(
+  version,
+  { id, commit, digest, auth, catalogMap, allowCatalog, gameReviews },
+) {
   const lookup = kitVersionBindings(version, id, commit, digest);
   assert.equal(lookup("KIT_ROUTE_ADMIN"), "true", "Auth cutover requires Kit Admin");
   assert.equal(lookup("KIT_ROUTE_AUTH"), String(auth), "unexpected Auth rollout flag");
   const active = new Set(["KIT_ROUTE_EMBER_PAGES", "KIT_ROUTE_ADMIN", "KIT_ROUTE_AUTH"]);
   const catalogEnabled =
     catalogMap !== undefined || (allowCatalog && lookup("KIT_ROUTE_SEO") === "true");
+  if (gameReviews !== undefined || !catalogEnabled)
+    assert.equal(
+      lookup(GAME_REVIEWS_BINDING) ?? "false",
+      String(gameReviews ?? false),
+      "unexpected game review binding",
+    );
   if (catalogEnabled) {
     for (const [name, value] of Object.entries(CATALOG_CUTOVER_VARS)) {
       assert.equal(lookup(name), value, `unexpected catalog rollout binding ${name}`);
@@ -188,7 +212,7 @@ export function verifyAuthVersion(version, { id, commit, digest, auth, catalogMa
   }
 }
 
-// Catalog takes precedence: a catalog reissue serves the full 1052 ledger.
+// Catalog takes precedence: a catalog reissue serves the full pinned ledger.
 export const ledgerMode = (pin) =>
   pin.mode === "catalog" ? "catalog" : pin.reissue ? "reissue" : pin.mode;
 
@@ -204,6 +228,7 @@ export function verifyReissuePromotion(candidate, serving, pin) {
     digest: pin.digest,
     auth: true,
     catalogMap,
+    gameReviews: versionBindings(serving).get(GAME_REVIEWS_BINDING)?.text === "true",
   });
 }
 
@@ -316,7 +341,17 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
       verifyEquivalentVersion(previous, version, { addedSecrets: names });
       return version;
     };
-    return await uploadCutover(dir, profile, pin, inputs, env, uploadVersion, view, secretsFile);
+    const gameReviews = versionBindings(previous).get(GAME_REVIEWS_BINDING)?.text === "true";
+    return await uploadCutover(
+      dir,
+      profile,
+      { ...pin, gameReviews },
+      inputs,
+      env,
+      uploadVersion,
+      view,
+      secretsFile,
+    );
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
@@ -369,10 +404,14 @@ async function main() {
   const inputs = await sourceInputs(".", { catalog });
   const prefixes = ledgerPrefixes(inputs.journal, ledgerMode(pin));
   const state = catalog
-    ? CATALOG_LEDGER_STATE
+    ? Object.keys(prefixes)[0]
     : pin.mode === "admin" || authModes.includes(pin.mode)
       ? "1037"
       : undefined;
+  assert.ok(
+    !pin.gameReviews || state === CATALOG_LEDGER_STATE,
+    "review decision retention migration is required",
+  );
   if (command === "live") {
     const version = process.env.PROMOTED_VERSION_ID;
     assertRollbackVersionId(version);
@@ -383,6 +422,8 @@ async function main() {
     );
     await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
     if (state) await verifyOperatorDenial(PRODUCTION_ORIGIN);
+    if (catalog) await verifyReviewServing(PRODUCTION_ORIGIN, pin.gameReviews === true);
+    if (pin.gameReviews) await verifyLiveReviewTerms(PRODUCTION_ORIGIN);
     if (refreshModes.includes(pin.mode)) {
       await verifyVersion(PRODUCTION_ORIGIN, pin.sourceSha, { attempts: 1 });
       await verifyPrivacyPolicy(PRODUCTION_ORIGIN, await sourcePolicyVersion());
@@ -410,12 +451,28 @@ async function main() {
   if (pin.reissue) {
     verifyReissueSource(productionVersion(pin.undo), productionVersion(pin.reissue), pin);
   } else if (profile === "kit") {
-    verifyCutoverUndo(productionVersion(pin.undo), pin, expected.commit);
+    const previous = productionVersion(pin.undo);
+    verifyCutoverUndo(previous, pin, expected.commit);
+    if (catalog) {
+      const alreadyEnabled = versionBindings(previous).get(GAME_REVIEWS_BINDING)?.text === "true";
+      assert.ok(!alreadyEnabled || pin.gameReviews, "catalog promotion would disable game reviews");
+      if (pin.gameReviews) {
+        await verifyLiveReviewTerms(PRODUCTION_ORIGIN);
+        const retention = await readFile("src/jobs/retention.ts", "utf8");
+        assert.match(
+          retention,
+          /^export const V12_EFFECTIVE_AT = new Date\("\d{4}-\d{2}-\d{2}T[^"\n]+Z"\);$/m,
+        );
+      }
+    }
   }
   if (command === "prepare") {
     const stat = await lstat(proofPath);
     assert.ok(stat.isFile() && stat.size <= 16 * 1024, "invalid staging proof");
-    verifyStagingProof(JSON.parse(await readFile(proofPath, "utf8")), pin);
+    verifyStagingProof(JSON.parse(await readFile(proofPath, "utf8")), {
+      ...pin,
+      catalogLedgerState: catalog ? state : undefined,
+    });
     if (refreshModes.includes(pin.mode)) {
       const live = await verifyPrivacyPolicy(PRODUCTION_ORIGIN);
       assert.ok(
@@ -458,7 +515,7 @@ export async function uploadCutover(
         : ["ember", "admin"].includes(pin.mode)
           ? pin.mode
           : "all-off";
-  const config = productionUploadConfig(profile, inputs, mode);
+  const config = productionUploadConfig(profile, inputs, mode, pin.gameReviews);
   const directory = join(dir, profile);
   await writeFile(join(directory, "wrangler.json"), JSON.stringify(config), { flag: "wx" });
   const uploaded = upload(profile, directory, config, `${pin.sourceSha}-${runId}-${attempt}`, {
@@ -473,6 +530,7 @@ export async function uploadCutover(
       digest: pin.digest,
       auth: true,
       catalogMap: mode === "catalog" ? config.vars.DEALS_PRODUCT_MAP : undefined,
+      gameReviews: pin.gameReviews ?? false,
     });
   }
   await appendFile(env.GITHUB_OUTPUT, `version_id=${uploaded}\n`);
@@ -486,32 +544,70 @@ async function sourcePolicyVersion() {
   return Number(version);
 }
 
+export async function verifyLiveReviewTerms(origin, fetchImpl = fetch) {
+  const version = await verifyPrivacyPolicy(origin, undefined, fetchImpl);
+  assert.ok(version >= 14, "Privacy Policy Version 14 must be live before enabling reviews");
+  for (const [path, type, clauses] of [
+    [
+      "/privacy.md",
+      "text/markdown",
+      [
+        "your account is deleted or you ask us to erase your data",
+        "public review address on our site",
+      ],
+    ],
+    [
+      "/terms.md",
+      "text/markdown",
+      [
+        "show your rating and review on TWO's own website",
+        "the licence ends when you delete the review",
+      ],
+    ],
+    [
+      "/terms",
+      "text/html",
+      [
+        "show your rating and review on TWO's own website",
+        "the licence ends when you delete the review",
+      ],
+    ],
+  ]) {
+    const body = (await readLegalPage(origin, path, type, fetchImpl)).replace(/\s+/g, " ");
+    for (const clause of clauses)
+      assert.ok(body.includes(clause), `${path} lacks the approved review disclosure`);
+    if (path.startsWith("/terms"))
+      assert.match(body, /\bVersion (?:[2-9]|[1-9]\d+)\b/, "a served Terms version is required");
+  }
+}
+
+async function readLegalPage(origin, path, type, fetchImpl) {
+  const response = await fetchImpl(new URL(path, origin), {
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, 200, `${path} did not return 200`);
+  assert.equal(response.headers.get("content-type")?.split(";", 1)[0], type, `${path} media type`);
+  assert.ok(response.body, `${path} response has no body`);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let body = "";
+  let bytes = 0;
+  for await (const chunk of response.body) {
+    bytes += chunk.byteLength;
+    assert.ok(bytes <= 256 * 1024, `${path} response exceeds 256 KiB`);
+    body += decoder.decode(chunk, { stream: true });
+  }
+  return body + decoder.decode();
+}
+
 export async function verifyPrivacyPolicy(origin, expected, fetchImpl = fetch) {
   const versions = await Promise.all(
     [
       ["/privacy", "text/html", />Version ([1-9]\d{0,5}), current policy\s*</g],
       ["/privacy.md", "text/markdown", /^Version ([1-9]\d{0,5})\r?$/gm],
     ].map(async ([path, type, pattern]) => {
-      const response = await fetchImpl(new URL(path, origin), {
-        redirect: "manual",
-        signal: AbortSignal.timeout(10_000),
-      });
-      assert.equal(response.status, 200, `${path} did not return 200`);
-      assert.equal(
-        response.headers.get("content-type")?.split(";", 1)[0],
-        type,
-        `${path} media type`,
-      );
-      assert.ok(response.body, `${path} response has no body`);
-      const decoder = new TextDecoder("utf-8", { fatal: true });
-      let body = "";
-      let bytes = 0;
-      for await (const chunk of response.body) {
-        bytes += chunk.byteLength;
-        assert.ok(bytes <= 256 * 1024, `${path} response exceeds 256 KiB`);
-        body += decoder.decode(chunk, { stream: true });
-      }
-      const matches = [...(body + decoder.decode()).matchAll(pattern)];
+      const body = await readLegalPage(origin, path, type, fetchImpl);
+      const matches = [...body.matchAll(pattern)];
       assert.equal(matches.length, 1, `${path} must report one published privacy policy version`);
       return Number(matches[0][1]);
     }),

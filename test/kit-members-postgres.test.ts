@@ -30,6 +30,8 @@ import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
 import { alertDeliveryStore } from "../src/games/alert-delivery";
 import { gameReviewStore } from "../src/games/reviews";
+import { pruneModelTables } from "../src/jobs/cron";
+import { pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
 import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import {
@@ -904,6 +906,118 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await pool.db.delete(games).where(eq(games.igdbId, GAME));
         expect(await pool.db.$count(gameReviews)).toBe(0);
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
+      });
+
+      it("fulfils a verified request for one review by a former member of a delisted game", async () => {
+        await pool.db.update(users).set({ member: false }).where(eq(users.id, MEMBER.userId));
+        await pool.db.update(games).set({ allowlisted: false }).where(eq(games.igdbId, GAME));
+        const [target] = await review(MEMBER.userId, {
+          status: "hidden",
+          createdAt: new Date("2025-01-01T12:00:00Z"),
+        });
+        const [otherGame] = await review(MEMBER.userId, { igdbId: OTHER_GAME });
+        const [otherAuthor] = await review(SUBJECT.userId);
+        await pool.db.insert(gameReviewReports).values([
+          { reviewId: target!.id, reporterId: SUBJECT.userId, reason: "spam" },
+          { reviewId: otherAuthor!.id, reporterId: MEMBER.userId, reason: "spoiler" },
+        ]);
+        const sessions = createMemorySessionStore();
+        const cookie = await cookieFor(sessions, MODERATOR);
+        const remove = () =>
+          fetchKitGameReviewQueue(
+            new Request(`${env.APP_URL}/admin/game-reviews`, {
+              method: "POST",
+              headers: { cookie, origin: env.APP_URL, "content-type": "application/json" },
+              body: JSON.stringify({
+                member: MEMBER.userId,
+                game: "review-alpha",
+                requestedAt: "2025-01-02T12:00:00.000Z",
+              }),
+            }),
+            {
+              ...env,
+              GAME_REVIEWS_ENABLED: "true",
+              IGDB_GAMES_ENABLED: "true",
+              ADMIN_DB: pool.db,
+              SESSION_STORE: sessions,
+              THROTTLE_STORE: vi.fn(async () => null),
+            } as never,
+            "req-review-delete",
+          );
+        expect((await remove()).status).toBe(204);
+        expect((await remove()).status).toBe(204);
+        expect((await pool.db.select().from(gameReviews)).map((row) => row.id).sort()).toEqual(
+          [otherGame!.id, otherAuthor!.id].sort(),
+        );
+        expect(await pool.db.select().from(gameReviewReports)).toMatchObject([
+          { reviewId: otherAuthor!.id, reporterId: MEMBER.userId },
+        ]);
+        expect(await pool.db.select().from(activityLog)).toMatchObject([
+          {
+            description: "admin.game-reviews.decide",
+            subjectId: target!.id,
+            causerId: MODERATOR.userId,
+            properties: { status: { before: "hidden", after: "deleted" } },
+          },
+        ]);
+        expect(await pool.db.$count(users, eq(users.id, MEMBER.userId))).toBe(1);
+        const [replacement] = await review(MEMBER.userId);
+        expect((await remove()).status).toBe(204);
+        expect(await pool.db.$count(gameReviews, eq(gameReviews.id, replacement!.id))).toBe(1);
+        expect(await pool.db.$count(activityLog)).toBe(1);
+      });
+
+      it("only prunes expired hidden reviews, reports and review decisions with the flag on", async () => {
+        const now = new Date("2024-02-29T04:00:00Z");
+        const edge = new Date("2021-02-28T04:00:00Z");
+        const old = new Date(edge.getTime() - 1);
+        const [expired] = await review(MEMBER.userId, { status: "hidden", updatedAt: old });
+        const [atCutoff] = await review(MODERATOR.userId, { status: "hidden", updatedAt: edge });
+        const [visible] = await review(SUBJECT.userId, { status: "visible", updatedAt: old });
+        const [pending] = await review(OUTSIDER.userId, { updatedAt: old });
+        await pool.db.insert(gameReviewReports).values([
+          { reviewId: visible!.id, reporterId: MEMBER.userId, reason: "spam", createdAt: old },
+          { reviewId: visible!.id, reporterId: OUTSIDER.userId, reason: "spam", createdAt: edge },
+          { reviewId: expired!.id, reporterId: SUBJECT.userId, reason: "spam", createdAt: now },
+        ]);
+        await pool.db.insert(activityLog).values([
+          { description: "admin.game-reviews.decide", createdAt: old },
+          { description: "admin.game-reviews.decide", createdAt: edge },
+          { description: "admin.other", createdAt: old },
+        ]);
+        expect(
+          await pool.client`SELECT
+          has_table_privilege('two_web_app', 'activity_log', 'DELETE') AS direct_delete,
+          has_function_privilege(
+            'two_web_app', 'prune_game_review_decisions(timestamptz)', 'EXECUTE'
+          ) AS review_prune`,
+        ).toEqual([{ direct_delete: false, review_prune: true }]);
+        const prune = (enabled?: boolean) =>
+          pruneModelTables(pgPruneStores(pool.client, enabled), now);
+        expect(await prune()).not.toHaveProperty("hiddenReviews");
+        expect(await pool.db.$count(gameReviews)).toBe(4);
+        expect(await pool.db.$count(gameReviewReports)).toBe(3);
+        expect(await pool.db.$count(activityLog)).toBe(3);
+        await expect(prune(true)).resolves.toMatchObject({
+          hiddenReviews: 1,
+          undecidedReviewReports: 1,
+          reviewDecisions: 1,
+        });
+        expect((await pool.db.select().from(gameReviews)).map((row) => row.id).sort()).toEqual(
+          [atCutoff!.id, visible!.id, pending!.id].sort(),
+        );
+        expect(await pool.db.select().from(gameReviewReports)).toMatchObject([
+          { reviewId: visible!.id, reporterId: OUTSIDER.userId, createdAt: edge },
+        ]);
+        expect(await pool.db.select().from(activityLog).orderBy(activityLog.id)).toMatchObject([
+          { description: "admin.game-reviews.decide", createdAt: edge },
+          { description: "admin.other", createdAt: old },
+        ]);
+        await expect(prune(true)).resolves.toMatchObject({
+          hiddenReviews: 0,
+          undecidedReviewReports: 0,
+          reviewDecisions: 0,
+        });
       });
 
       it("publishes visible reviews without authors and scores only from three of them", async () => {

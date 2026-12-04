@@ -1,6 +1,15 @@
-// Set to the verified UTC time Privacy Policy v12 went live on /privacy.
-// Leave unset until then so every prune job uses its existing retention period.
-export const V12_EFFECTIVE_AT: Date | undefined = undefined;
+// Full-traffic public-route verification for v2026.1202.0 completed at this time.
+// https://github.com/TogetherWeOwn/two-web-next/actions/runs/46858559606/job/143382673695
+export const V12_EFFECTIVE_AT = new Date("2026-12-02T10:23:51Z");
+
+export function subtractUtcMonths(now: Date, months: number): Date {
+  const result = new Date(now);
+  result.setUTCMonth(result.getUTCMonth() - months + 1, 0);
+  result.setUTCDate(Math.min(now.getUTCDate(), result.getUTCDate()));
+  return result;
+}
+
+export const GAME_REVIEW_RETENTION_MONTHS = 36;
 
 export function v12PruneCutoff(
   now: Date,
@@ -12,9 +21,7 @@ export function v12PruneCutoff(
 
   // Subtract UTC calendar months. Clamp to the last day of the target month
   // when it is shorter. Day 0 of the following month gives that last day.
-  const newCutoff = new Date(now);
-  newCutoff.setUTCMonth(newCutoff.getUTCMonth() - months + 1, 0);
-  newCutoff.setUTCDate(Math.min(now.getUTCDate(), newCutoff.getUTCDate()));
+  const newCutoff = subtractUtcMonths(now, months);
 
   // Both branches delete rows strictly before their cutoff. Their union is
   // one cutoff, so the existing batched SQL can enforce the whole rule.
