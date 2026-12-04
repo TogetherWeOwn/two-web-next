@@ -35,7 +35,7 @@ export function gameShareSlugFromPath(path: string): string | undefined {
     return gameSlugFromPath(path.slice(0, -GAME_SHARE_IMAGE_SUFFIX.length));
 }
 
-export function gameRouteSlug(path: string): string | undefined {
+export function gameDetailOrShareSlugFromPath(path: string): string | undefined {
   return gameSlugFromPath(path) ?? gameShareSlugFromPath(path);
 }
 
