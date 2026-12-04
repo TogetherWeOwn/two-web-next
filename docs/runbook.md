@@ -65,7 +65,8 @@ Not an incident entry: [Final import and reconcile](#final-import-and-reconcile)
 (no rotation here) and
 [Quarterly moderator access review](#quarterly-moderator-access-review)
 (scheduled quarterly review, not incident response) and
-[security.txt expiry review and renewal](#securitytxt-expiry-review-and-renewal)
+[security.txt expiry review and renewal](#securitytxt-expiry-review-and-renewal) and
+[Enable game reviews on the catalog](#enable-game-reviews-on-the-catalog)
 are not incident entries; read those sections directly when that work is authorized.
 
 ## Safety and escalation
