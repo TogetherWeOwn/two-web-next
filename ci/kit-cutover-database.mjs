@@ -6,6 +6,7 @@ import postgres from "postgres";
 import {
   CATALOG_BROWSE_FLAGS,
   CATALOG_CUTOVER_VARS,
+  GAME_REVIEWS_BINDING,
   productionUploadConfig,
 } from "./kit-cutover-evidence.mjs";
 
@@ -160,8 +161,8 @@ export async function seedCatalogFixture(owner) {
     true, now(), now() + interval '30 minutes' FROM fixture_game`;
 }
 
-export function stagingConfig(profile, inputs, worker, origin, mode) {
-  const config = productionUploadConfig(profile, inputs, mode);
+export function stagingConfig(profile, inputs, worker, origin, mode, gameReviews) {
+  const config = productionUploadConfig(profile, inputs, mode, gameReviews);
   return {
     name: worker,
     main: config.main,
@@ -180,6 +181,7 @@ export function stagingConfig(profile, inputs, worker, origin, mode) {
             name.startsWith("KIT_ROUTE_") ||
             name === "DISCORD_LIVE_SOCKET_ENABLED" ||
             name === "DEALS_PRODUCT_MAP" ||
+            name === GAME_REVIEWS_BINDING ||
             (mode === "catalog" && CATALOG_BROWSE_FLAGS.includes(name)) ||
             Object.hasOwn(CATALOG_CUTOVER_VARS, name),
         ),

@@ -65,7 +65,8 @@ Not an incident entry: [Final import and reconcile](#final-import-and-reconcile)
 (no rotation here) and
 [Quarterly moderator access review](#quarterly-moderator-access-review)
 (scheduled quarterly review, not incident response) and
-[security.txt expiry review and renewal](#securitytxt-expiry-review-and-renewal)
+[security.txt expiry review and renewal](#securitytxt-expiry-review-and-renewal) and
+[Enable game reviews on the catalog](#enable-game-reviews-on-the-catalog)
 are not incident entries; read those sections directly when that work is authorized.
 
 ## Safety and escalation
@@ -2611,6 +2612,26 @@ On any failure, stop and preserve private drill evidence; do not switch targets
 or auto-drop an unexpected schema. Record which stages actually ran, tool
 versions, fixture count `2 → 2` and content comparison. This drill does not prove
 that a real R2 archive restores; only a separately approved recovery receipt can.
+
+## Enable game reviews on the catalog
+
+Verify the full catalog ledger through 1055, including the review retention
+routine from [migration 1054](retention-ledger.md#game-review-retention-operations).
+Serve the approved review disclosure in Privacy Policy Version 14 and the review
+licence in Terms Version 2 with reviews off. Verify both documents in HTML and
+Markdown. Use the same `Version 2 — Effective YYYY-MM-DD` line in both Terms
+formats. Qualify the exact main SHA in `xfs-qualification` with
+`qualify_cutover=true`, `cutover_profile=catalog` and `game_reviews=true`.
+The isolated proof exercises the review route and the disabled baseline.
+
+After the independent release review, dispatch `deploy-production` in
+`catalog` mode with `game_reviews=true`, the qualified attempt and the UUID
+and digest of the reviews-off catalog. The workflow verifies legal text,
+the retention epoch and staging evidence before probing the promoted route.
+
+Watch for 30 minutes. Use the enabled qualification and dispatch settings for
+later catalog releases. To undo the first enablement, roll back through the
+protected workflow to the recorded reviews-off catalog UUID.
 
 ## Secret rotation pointer (procedure only)
 

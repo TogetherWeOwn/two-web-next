@@ -8,6 +8,11 @@ vi.mock(import("../src/games/account-lists"), async (original) => ({
   ...(await original()),
   accountGameLists: () => ({ read: async () => lists([]) }) as never,
 }));
+const emailStatus = vi.hoisted(() => vi.fn(async () => "off"));
+vi.mock(import("../src/games/alert-email"), async (original) => ({
+  ...(await original()),
+  alertEmailStore: () => ({ status: emailStatus }) as never,
+}));
 
 let renderer: Awaited<ReturnType<typeof createKitSsrRenderer>>;
 beforeAll(async () => {
@@ -55,8 +60,35 @@ it("offers a Discord-only alert on each wishlist game, never on ignored games", 
   }
   expect(html).not.toContain("alert for CCC");
   expect(html).toContain("Price alerts go by Discord DM only.");
-  expect(html).toContain("Email alerts are not sent yet");
   expect(html).not.toContain("Turn off alert");
+});
+
+it("offers email enrollment and withdrawal without exposing the address", () => {
+  const profile = (status: "off" | "pending" | "confirmed", enabled = true, notSaved = false) =>
+    renderer.renderPage(
+      {},
+      {
+        lists: lists(["a"], { a: { belowCents: 500, email: true, discord: true } }),
+        alertsEnabled: true,
+        emailEnabled: enabled,
+        emailStatus: status,
+        notSaved,
+      },
+    );
+  expect(profile("off")).toContain('type="email" name="email" autocomplete="email"');
+  expect(profile("off", false)).not.toContain('name="email"');
+  const pending = profile("pending", true, true);
+  expect(pending).toContain("Waiting for email confirmation.");
+  expect(pending).toContain("That change could not be saved.");
+  expect(pending).toContain("Send another confirmation email");
+  expect(pending).not.toContain('name="channel" value="email"');
+  const confirmed = profile("confirmed");
+  expect(confirmed).not.toContain('type="email"');
+  expect(confirmed).toContain('name="channel" value="email" checked');
+  expect(confirmed).toContain("Email when the US Steam price is $5.00 or less.");
+  const paused = profile("confirmed", false);
+  expect(paused).toContain('name="email" value="off"');
+  expect(paused).not.toContain('name="channel" value="email"');
 });
 
 it("caps the browser pattern at the $1000 server limit", () => {
@@ -76,7 +108,7 @@ it("shows saved alerts, labels a stored email channel, and clears per game", () 
   expect(html).toMatch(/name="alert"[^>]*value="19\.99"/);
   expect(html).toContain("No Discord price alert.");
   expect(html).toContain(
-    "Your saved email alert is not sent yet. Saving a Discord alert replaces it.",
+    "Email delivery is paused. Saving a Discord alert replaces the email selection.",
   );
   const off = forms(html).filter((f) => f.includes('name="alert" value="off"'));
   expect(off.map(posts)).toEqual(["a", "bb"]);
@@ -112,5 +144,25 @@ describe("ownerGamesFor", () => {
     expect((await ownerGamesFor(on, "1", url))?.alertsEnabled).toBe(true);
     const listsOff = { ...on, ACCOUNT_GAME_LISTS_ENABLED: "false" } as Env;
     expect(await ownerGamesFor(listsOff, "1", url)).toBeUndefined();
+  });
+
+  it("only offers enrollment with email configured and keeps withdrawal available without it", async () => {
+    const disabled = { ...flags, ACCOUNT_PRICE_ALERTS_ENABLED: "true" } as Env;
+    const enabled = {
+      ...disabled,
+      ACCOUNT_GAME_RETENTION_ENABLED: "true",
+      ALERT_STOP_SECRET: "s".repeat(32),
+      PRICE_ALERT_MAILER: {},
+    } as Env;
+    emailStatus.mockResolvedValueOnce("confirmed").mockResolvedValueOnce("unavailable");
+    expect(await ownerGamesFor(disabled, "1", url)).toMatchObject({
+      emailEnabled: false,
+      emailStatus: "confirmed",
+    });
+    expect(await ownerGamesFor(enabled, "1", url)).toMatchObject({
+      emailEnabled: false,
+      emailStatus: "off",
+    });
+    expect(await ownerGamesFor(enabled, "1", url)).toMatchObject({ emailEnabled: true });
   });
 });

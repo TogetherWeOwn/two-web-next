@@ -67,7 +67,6 @@ import {
   isRenderableEventWindow,
   listGoingAttendees,
   listRelatedEvents,
-  nextAttendeePage,
   parseAttendeePageParam,
   withGoingCount,
   type EventAttendee,
@@ -363,20 +362,7 @@ export function kitEventDetailStore(env: Env): KitEventDetailStore {
     neighborsFn: getEventNeighbors,
     relatedFn: listRelatedEvents,
     seriesFn: getEventSeriesContext,
-    attendeesFn: async (db, eventId, page) => {
-      // Same bounded window as the served handler: the requested page plus
-      // the first row of the next page (lookahead, never rendered) that
-      // powers Next. The probe runs only from a full page — a partial page
-      // cannot have a successor. The resolver declares every retrieved
-      // owner, lookahead included, so the hook boundary audits exactly the
-      // disclosed subjects.
-      const rows = await listGoingAttendees(db, eventId, page);
-      const lookahead =
-        rows.length === ATTENDEE_PAGE_SIZE
-          ? await listGoingAttendees(db, eventId, nextAttendeePage(page), 1)
-          : [];
-      return [...rows, ...lookahead];
-    },
+    attendeesFn: (db, eventId, page) => listGoingAttendees(db, eventId, page, "with-lookahead"),
     viewerRsvpFn: (db, eventId, userId) => getViewerRsvp(db, eventId, userId),
     waitlistFn: (db, eventId, userId) =>
       // The waitlist read keys on the session user; without one there is no

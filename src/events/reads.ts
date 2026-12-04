@@ -1170,21 +1170,21 @@ export function nextAttendeePage(page: number): number {
 
 /** Member-only projection, never part of PublicEvent or the feeds/JSON. One
  * bounded retrieval at SQL (limit/offset, never fetch-all-then-slice): `limit`
- * bounds the page itself (100) as well as the one-row lookahead probe that
- * powers Next. Every retrieved row — lookahead included — is audit-observed
- * before release, so an unbounded read shows up as extra audit subjects even
- * when the render hides them. */
+ * bounds the page itself (100). Kit requests one extra row in the same
+ * statement to power Next. Every retrieved row is audit-observed. */
 export async function listGoingAttendees(
   db: Db,
   eventId: number,
   page = 1,
-  limit = ATTENDEE_PAGE_SIZE,
+  limit: number | "with-lookahead" = ATTENDEE_PAGE_SIZE,
 ): Promise<EventAttendee[]> {
   page = normalizeAttendeePage(page);
   const bounded =
-    Number.isSafeInteger(limit) && limit > 0
-      ? Math.min(limit, ATTENDEE_PAGE_SIZE)
-      : ATTENDEE_PAGE_SIZE;
+    limit === "with-lookahead"
+      ? ATTENDEE_PAGE_SIZE + Number(nextAttendeePage(page) > page)
+      : Number.isSafeInteger(limit) && limit > 0
+        ? Math.min(limit, ATTENDEE_PAGE_SIZE)
+        : ATTENDEE_PAGE_SIZE;
   // Legacy answer-time order, not the admin roster's most-recent-update order.
   // Partial select/join/orderBy: https://orm.drizzle.team/docs/select
   // Exclude nameless rows in SQL: every retrieved identity is attributable.
