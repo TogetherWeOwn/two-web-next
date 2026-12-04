@@ -892,6 +892,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await slugs({ tag: ["Horror", "Sci-fi"] })).toEqual(["filter-c"]);
       expect(await slugs({ age: 12 })).toEqual(["filter-a"]);
       expect(await slugs({ age: 3 })).toEqual(["filter-a"]);
+      expect(await slugs({ age: 16, genre: ["RPG"], platform: ["PC"] })).toEqual([
+        "filter-a",
+        "filter-c",
+      ]);
+      expect(await slugs({ age: 18 })).toEqual(all.slice(0, 3));
       expect(await slugs({ critic: 85 }, "critic")).toEqual(["filter-a"]);
       expect(await slugs({}, "critic")).toEqual(all);
       expect(await slugs({ ttbHours: 10 })).toEqual(["filter-a"]);

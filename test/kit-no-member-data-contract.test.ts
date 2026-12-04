@@ -1392,6 +1392,7 @@ describe("Kit games browse anonymous payloads", () => {
       canonical: `${origin}/games?${query}&page=2`,
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
+      filters: { genre: "Indie", otherGenres: ["RPG"], age: "12", sort: "price" },
       sorts: expect.arrayContaining([
         { value: "name", label: "A–Z", href: `/games?${query}&sort=name`, current: false },
       ]),
@@ -1405,7 +1406,7 @@ describe("Kit games browse anonymous payloads", () => {
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [
-      "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
+      "preset=bogus|preset=new&preset=new|critic=101|age=13|age=&age=12|ttb=05|genre=%20x",
       "price_min=1.5|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
     ];
     const cases = [
@@ -1523,6 +1524,8 @@ describe("Kit games browse anonymous payloads", () => {
         "genre=Role-playing+%28RPG%29&page=1",
         "genre=Shooter&genre=Indie",
         "genre=Shooter&platform=PC",
+        "genre=Shooter&age=12",
+        "age=12",
         "genre=Unlisted",
       ]) {
         const { data, noindex } = await load(query);

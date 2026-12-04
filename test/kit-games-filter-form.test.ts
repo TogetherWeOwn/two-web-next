@@ -65,7 +65,7 @@ const unescape = (value: string) =>
     .replace(/&lt;/g, "<")
     .replace(/&amp;/g, "&");
 
-/** What a browser submits for the rendered form: every field, checked boxes only. */
+/** Values from the rendered inputs and single-select menus. */
 function submitted(html: string): [string, string][] {
   const fields: [string, string][] = [];
   for (const [, attrs = ""] of html.matchAll(/<input\b((?:[^>"]|"[^"]*")*)>/g)) {
@@ -73,6 +73,13 @@ function submitted(html: string): [string, string][] {
     const type = attr("type")?.[1];
     if ((type === "checkbox" || type === "radio") && !attr("checked")) continue;
     fields.push([unescape(attr("name")?.[1] ?? ""), unescape(attr("value")?.[1] ?? "")]);
+  }
+  for (const [, name = "", options = ""] of html.matchAll(
+    /<select\b[^>]*\bname="([^"]*)"[^>]*>([\s\S]*?)<\/select>/g,
+  )) {
+    const option = options.match(/<option\b[^>]*\bselected(?:="")?(?=\s|>)[^>]*>/)?.[0];
+    if (!option) throw new Error(`No selected option for ${name}`);
+    fields.push([name, unescape(option.match(/\bvalue="([^"]*)"/)?.[1] ?? "")]);
   }
   return fields;
 }
@@ -112,17 +119,78 @@ describe("Kit games filter form round trip", () => {
     }
   });
 
-  it("keeps hidden list filters, the sort and the release choice on resubmit", () => {
+  it("restores genre, age, platform, sort and hidden filters from a shared URL", () => {
     const fields = submitted(
-      renderForm(load("preset=upcoming&genre=RPG&tag=Fantasy&age=12&critic=70&ttb=20&sort=name")),
+      renderForm(
+        load(
+          "preset=upcoming&genre=Card+%26+Board+Game&genre=RPG&platform=Linux&tag=Fantasy&age=12&critic=70&ttb=20&sort=name&page=2",
+        ),
+      ),
     );
     const { query } = resubmit(fields);
-    expect(query?.filters).toMatchObject({ when: "upcoming", genre: ["RPG"], tag: ["Fantasy"] });
-    expect(query?.filters).toMatchObject({ age: 12, critic: 70, ttbHours: 20 });
+    expect(query?.filters).toMatchObject({
+      when: "upcoming",
+      genre: ["Card & Board Game", "RPG"],
+      platform: ["Linux"],
+      tag: ["Fantasy"],
+      age: 12,
+      critic: 70,
+      ttbHours: 20,
+    });
     expect(fields).toContainEqual(["sort", "name"]);
+    expect(fields.some(([name]) => name === "page")).toBe(false);
     // Choosing "Any time" clears the collection's release window.
     const cleared = resubmit(edit(fields, "when", [""]));
     expect(cleared.query?.filters.when).toBeUndefined();
+  });
+
+  it("submits native genre and age choices and clears both with Any", () => {
+    const html = renderForm(load("", false));
+    expect(html).toMatch(/<form\b[^>]*\bmethod="get"\s+action="\/games"/);
+    expect(html).toContain('<option value="Role-playing (RPG)">');
+    expect(html).toContain('<option value="12">12 years</option>');
+    const defaults = submitted(html);
+    expect(defaults).toEqual(
+      expect.arrayContaining([
+        ["genre", ""],
+        ["age", ""],
+      ]),
+    );
+    expect(resubmit(defaults, false).query?.filters).toEqual({});
+
+    const chosen = edit(edit(defaults, "genre", ["Role-playing (RPG)"]), "age", ["12"]);
+    expect(resubmit(chosen, false).query?.filters).toEqual({
+      genre: ["Role-playing (RPG)"],
+      age: 12,
+    });
+
+    const restored = submitted(renderForm(load("genre=Unlisted&age=12", false)));
+    expect(restored).toEqual(
+      expect.arrayContaining([
+        ["genre", "Unlisted"],
+        ["age", "12"],
+      ]),
+    );
+    const cleared = edit(edit(restored, "genre", [""]), "age", [""]);
+    expect(resubmit(cleared, false).query?.filters).toEqual({});
+  });
+
+  it("round-trips eight URL genres and can clear the menu while keeping the others", () => {
+    const genres = [
+      "Adventure",
+      "Arcade",
+      "Card & Board Game",
+      "Indie",
+      "MOBA",
+      "RPG",
+      "Shooter",
+      "Strategy",
+    ];
+    const search = new URLSearchParams(genres.map((genre) => ["genre", genre]));
+    const fields = submitted(renderForm(load(search.toString())));
+    expect(resubmit(fields).query?.filters.genre).toEqual(genres);
+    const cleared = resubmit(edit(fields, "genre", ["", ...genres.slice(1)]));
+    expect(cleared.query?.filters.genre).toEqual(genres.slice(1));
   });
 
   it("accepts every platform, inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {

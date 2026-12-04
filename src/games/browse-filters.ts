@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
+export const GAMES_FILTER_AGES = ["3", "7", "12", "16", "18"] as const;
 
 export type GamesFilters = {
   priceMinCents?: number;
@@ -45,7 +46,8 @@ const yes = (value: string) => (value === "1" ? true : undefined);
 // Catalog labels are stored verbatim (for example "Xbox Series X|S"); values stay bound parameters.
 const label = (value: string) =>
   value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value) ? value : undefined;
-const ages = (value: string) => (/^(3|7|12|16|18)$/.test(value) ? Number(value) : undefined);
+const ages = (value: string) =>
+  GAMES_FILTER_AGES.some((age) => age === value) ? Number(value) : undefined;
 const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
 const dollars = (value: string) => ((n) => (n === undefined ? n : n * 100))(int(0, 1000)(value));
 
