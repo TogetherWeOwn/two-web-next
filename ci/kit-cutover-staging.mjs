@@ -20,6 +20,7 @@ import { stagedAuthJourney } from "./fixtures/kit-auth-cutover.mjs";
 import {
   ADMIN_STAGING_CHECKS,
   AUTH_STAGING_CHECKS,
+  CATALOG_BROWSE_FLAGS,
   CATALOG_CUTOVER_VARS,
   GAME_REVIEWS_BINDING,
   CATALOG_LEDGER_STATE,
@@ -200,6 +201,7 @@ export function verifyStagedBindings(version, id, config) {
     ...KIT_ROUTE_FLAGS,
     ...Object.keys(EMBER_CUTOVER_VARS),
     ...Object.keys(CATALOG_CUTOVER_VARS),
+    ...CATALOG_BROWSE_FLAGS,
     "DEALS_PRODUCT_MAP",
     GAME_REVIEWS_BINDING,
     "GAME_EXTRAS_ENABLED",

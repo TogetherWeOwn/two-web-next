@@ -27,6 +27,11 @@ export const CATALOG_CUTOVER_VARS = Object.freeze({
   DEALS_HUB_ENABLED: "true",
   IGDB_GAMES_ENABLED: "true",
 });
+export const CATALOG_BROWSE_FLAGS = Object.freeze([
+  "GAMES_INDEX_ENABLED",
+  "GAMES_FILTERS_ENABLED",
+  "GAMES_COLLECTIONS_ENABLED",
+]);
 export const GAME_REVIEWS_BINDING = "GAME_REVIEWS_ENABLED";
 
 export async function verifyReviewServing(origin, enabled, fetchImpl = fetch) {
