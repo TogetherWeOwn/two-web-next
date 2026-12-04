@@ -80,6 +80,34 @@ describe("protectKitWorkerResponse", () => {
     expect(await response.text()).toBe("<p>fixture</p>");
   });
 
+  it("preserves a document CSP with a different script directive", async () => {
+    const headers = new Headers(securityHeadersFor({ path: "/about", method: "GET" }));
+    headers.set("content-type", "text/html");
+    headers.set("content-security-policy", "script-src-elem 'self'; script-src 'none'");
+    const response = new Response("<p>fixture</p>", { headers });
+    expect(await protectKitWorkerResponse(get(), response, env)).toBe(response);
+    expect(response.headers.get("content-security-policy")).toBe(
+      "script-src-elem 'self'; script-src 'none'",
+    );
+  });
+
+  it("adds the beacon and error reference to a complete HTML error envelope", async () => {
+    const headers = new Headers(securityHeadersFor({ path: "/about", method: "GET" }));
+    headers.set("content-type", "text/html");
+    headers.set("x-request-id", "0123456789abcdef-SJC");
+    const ray = "fedcba9876543210-IAD";
+    const response = await protectKitWorkerResponse(
+      get("/about", { "cf-ray": ray }),
+      new Response("<p>fixture</p>", { headers, status: 500 }),
+      env,
+    );
+    expect(response.status).toBe(500);
+    expect(response.headers.get("x-request-id")).toBe(ray);
+    expect(response.headers.get("content-security-policy")).toContain(
+      "https://static.cloudflareinsights.com/beacon.min.js",
+    );
+  });
+
   it("keeps both cookies and matches the JSON reference to the header", async () => {
     const bare = new Response("{}", {
       status: 500,
