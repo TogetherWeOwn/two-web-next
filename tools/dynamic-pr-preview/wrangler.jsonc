@@ -1,9 +1,0 @@
-{
-  "name": "ts-two-web-preview",
-  "main": "worker.mjs",
-  "compatibility_date": "2026-09-29",
-  "workers_dev": true,
-  "preview_urls": false,
-  "worker_loaders": [{ "binding": "LOADER" }],
-  "r2_buckets": [{ "binding": "BUNDLES", "bucket_name": "ts-two-web-preview" }]
-}

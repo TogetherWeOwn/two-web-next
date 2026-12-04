@@ -1,6 +1,6 @@
 # Dynamic Workers PR preview trial
 
-**Decision: Drop.** A single workers.dev Worker loaded all five exact SvelteKit PR builds, but four of five PR-specific routes failed. The fifth rendered its page shell with client interactions disabled. The measured publishing savings were about five seconds per build for the closest test-site comparison. Full isolated test sites cover the changed behavior and provide release qualification.
+**Decision — Drop.** A single workers.dev Worker loaded all five exact SvelteKit PR builds. Four PR-specific routes failed, and the fifth rendered its page shell with client interactions disabled. Publishing saved a median of 5.03 seconds against the two comparable asset-bearing deployments. Full isolated test sites cover the changed behavior and provide release qualification.
 
 ## Setup
 
@@ -8,9 +8,9 @@
 - The loader executes the bundled JavaScript with networking disabled. It exposes a read-only, SHA-scoped asset service backed by the trial R2 bucket. It supplies no Postgres, Discord, queue or application credentials.
 - Each SHA URL serves GET and HEAD requests. The outer Worker removes incoming credentials, restricts redirects to the preview origin, and uses a document sandbox. R2 serves the built asset bytes through a separate code path.
 
-## Five open PRs
+## Five PRs selected while open
 
-The workflow built the five exact heads on GitHub Actions. Each job took 33–47 seconds after getting a runner. The ARM run finished 118 seconds after creation. Each R2 packet was 4.85–4.86 MB before transfer compression and contained 149–151 site assets. The publisher transferred three objects per SHA and wrote the bundle last. [Exact-head build jobs](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47410843978)
+The first workflow dispatch selected five open PRs at 19:29 UTC. PR #3342 closed at 19:33 UTC while its job was queued. The ARM run built all five exact heads from the original selection. Each ARM job took 33–47 seconds after getting a runner, and the run finished 118 seconds after creation. Each R2 packet was 4.85–4.86 MB before transfer compression and contained 149–151 site assets. The publisher transferred three objects per SHA and wrote the bundle last. [First dispatch](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47408743568) · [ARM build jobs](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47410843978)
 
 | PR | Exact head | First `/about` load | Changed surface |
 | --- | --- | ---: | --- |
@@ -80,4 +80,4 @@ At the 88% reload rate from fresh-connection repeats, the higher-volume scenario
 
 On 2026-12-04 the Cloudflare API returned success for deleting the preview Worker, all 18 R2 objects (five builds and the synthetic probe), and the bucket. Post-delete listings returned zero trial matches in Workers, R2, D1, Queues, KV, Hyperdrive and custom domains. The exact Worker settings and bucket reads returned HTTP 404. The workers.dev URL also returned HTTP 404.
 
-The x64 and ARM packaging runs now each list zero artifacts after deletion of the ten trial packets. The pilot workflow is preserved in the successful run's source commit. The final change retains the Worker source, packer and offline fixture checks for reproducibility. [x64 run](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47408743568) · [ARM run](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47410843978) · [Pilot workflow snapshot](https://github.com/TogetherWeOwn/two-web-next/blob/2a2e8e0090b26e4f1bfb2ac3327906ae1fb7844f/.github/workflows/dynamic-pr-preview-pilot.yml)
+The x64 and ARM packaging runs now each list zero artifacts after deletion of the ten trial packets. The repository retains the archived Worker source and offline fixtures. The historical pilot commit preserves the packer, Wrangler config and one-off workflow used during the trial. [x64 run](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47408743568) · [ARM run](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47410843978) · [Pilot tool snapshot](https://github.com/TogetherWeOwn/two-web-next/tree/2a2e8e0090b26e4f1bfb2ac3327906ae1fb7844f/tools/dynamic-pr-preview) · [Pilot workflow snapshot](https://github.com/TogetherWeOwn/two-web-next/blob/2a2e8e0090b26e4f1bfb2ac3327906ae1fb7844f/.github/workflows/dynamic-pr-preview-pilot.yml)
