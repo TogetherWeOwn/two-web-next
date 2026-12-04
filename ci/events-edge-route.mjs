@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 
-const zone = "togetherweown.com";
-const pattern = `${zone}/events`;
-const edgeWorker = "two-web-events-cache-production";
-const token = process.env.CLOUDFLARE_API_TOKEN;
-const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+const name = "togetherweown.com";
+const pattern = `${name}/events`;
+const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } = process.env;
+const id = /^[a-f0-9]{32}$/;
 
 async function api(path, method = "GET") {
   const response = await fetch(`https://api.cloudflare.com/client/v4/${path}`, {
@@ -14,44 +13,26 @@ async function api(path, method = "GET") {
     signal: AbortSignal.timeout(10_000),
   });
   assert.ok(response.ok, `Cloudflare routes API refused ${method} (HTTP ${response.status})`);
-  const envelope = await response.json();
-  assert.equal(envelope?.success, true, "Cloudflare routes API refused the operation");
-  assert.ok((envelope.result_info?.total_pages ?? 1) <= 1, "Incomplete routes API result");
-  return envelope.result;
+  const { success, result, result_info: info } = await response.json();
+  assert.ok(success === true && (info?.total_pages ?? 1) <= 1, "Invalid routes API result");
+  return result;
 }
 
-if (import.meta.main) {
-  const mode = process.argv[2];
-  assert.ok(["prepare", "detach"].includes(mode));
-  assert.equal(process.env.GITHUB_REF, "refs/heads/main");
-  assert.equal(process.env.GITHUB_REF_PROTECTED, "true");
-  assert.ok(/^[a-f0-9]{32}$/.test(account ?? "") && token, "Missing production credentials");
-  const zones = await api(`zones?name=${zone}&account.id=${account}`);
-  assert.ok(Array.isArray(zones) && zones.length === 1, "Cannot identify one production zone");
-  const [entry] = zones;
-  assert.ok(entry.name === zone && /^[a-f0-9]{32}$/.test(entry.id), "Unexpected production zone");
-  const path = `zones/${entry.id}/workers/routes`;
-  const route = async () => {
-    const records = await api(path);
-    assert.ok(Array.isArray(records), "Invalid routes result");
-    const matches = records.filter(({ pattern: value }) =>
-      [pattern, `https://${pattern}`, `http://${pattern}`].includes(value),
-    );
-    assert.ok(matches.length <= 1, "More than one exact events route exists");
-    if (!matches.length) return undefined;
-    const [target] = matches;
-    assert.ok(
-      target.pattern === pattern &&
-        target.script === edgeWorker &&
-        /^[a-f0-9]{32}$/.test(target.id),
-      "Exact events route targets another configuration",
-    );
-    return target;
-  };
-  const current = await route();
-  if (mode === "detach" && current) {
-    await api(`${path}/${current.id}`, "DELETE");
-    assert.equal(await route(), undefined, "Events edge route still exists after detach");
-  }
-  console.log(`Exact production events route verified (${mode})`);
+assert.ok(
+  process.env.GITHUB_REF === "refs/heads/main" && process.env.GITHUB_REF_PROTECTED === "true",
+);
+assert.ok(id.test(account ?? "") && token, "Missing production credentials");
+const zones = await api(`zones?name=${name}&account.id=${account}`);
+assert.ok(zones.length === 1 && zones[0].name === name && id.test(zones[0].id));
+const path = `zones/${zones[0].id}/workers/routes`;
+const exact = async () => (await api(path)).filter((route) => route.pattern === pattern);
+const routes = await exact();
+if (routes.length) {
+  const [route] = routes;
+  assert.ok(
+    routes.length === 1 && route.script === "two-web-events-cache-production" && id.test(route.id),
+    "Unexpected worker on exact events route",
+  );
+  await api(`${path}/${route.id}`, "DELETE");
+  assert.ok(!(await exact()).length, "The events edge route is still attached");
 }

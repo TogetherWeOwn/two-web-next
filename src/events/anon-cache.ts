@@ -16,14 +16,16 @@
 // serve the entry's remaining TTL, so a browser never extends it past entry
 // expiry. A render already in flight when a retire lands never settles its
 // pre-retire bytes: each render captures the retire generation before its
-// first read and skips the write when the generation moved. The edge Worker
-// for the canonical Kit /events document uses the same absolute expiry. The
-// isolate-local retire cannot enumerate or purge entries at other data centers.
+// first read and skips the write when the generation moved. The Worker Cache
+// API would share entries across isolates, but retire-by-enumeration needs
+// `keys()` and the pinned Miniflare/workerd build neither implements it nor
+// persists synthetic keys deterministically (probed 2026-10-10), so a shared
+// retire is not provable here. Only the anonymous calendar and past-archive
+// entries live here — home never does.
 import { databaseUrl } from "../db/connection";
 import type { Env } from "../env";
-import { EVENTS_EDGE_TTL_MS } from "./edge-cache-policy";
 
-export const ANON_EVENTS_TTL_MS = EVENTS_EDGE_TTL_MS;
+export const ANON_EVENTS_TTL_MS = 60_000;
 export const ANON_PAST_TTL_MS = 300_000;
 
 // Junk query values render distinct `?next=` sign-in targets, so `/events`

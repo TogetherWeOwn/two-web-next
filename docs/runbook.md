@@ -495,38 +495,14 @@ dated owner exception with resource scope, cost, and expiry or review date.
 
 ### Events HTML edge cache
 
-The `two-web-events-cache-production` Worker handles the exact apex `/events`
-route. It has no placement hint and reads the Cloudflare Cache API in the
-visitor's data center. The app Worker remains the origin for the route. A
-cache miss runs the usual Kit route and its public read budget. A warm hit
-skips the origin and uses the original render's absolute 60-second deadline.
-The response sent to browsers remains `private, no-store`.
+Qualify the catalog candidate with the XFS `qualify_events_edge` input.
+Enable via the protected `events_edge=enable` catalog deploy. Its separate
+job attaches the route after the app promotion receipt and live smoke.
+Record the edge status, unsigned p50/p95 and the 30-minute health watch.
 
-Only a cookieless, unauthenticated GET of the canonical full document is
-eligible. Requests with query strings, fragment or prefetch headers,
-credentials, revalidation headers or a range use the origin. The edge stores
-only an explicitly attested Kit HTML 200 without `Set-Cookie`. It partitions
-stored bytes by edge Worker version. Event writes retire the app isolate's
-entries immediately and the edge copies expire within the original freshness
-window.
-
-1. For the selected main candidate, run XFS qualification with the
-   `catalog` profile and `qualify_events_edge` selected. It requires a warm
-   hit, an authenticated viewer bypass, a cookie-setting join result bypass,
-   and an expiry observed in the same data center. Confirm cleanup of the
-   isolated edge Worker, origin and synthetic database.
-2. Record the exact candidate and release approval. Dispatch
-   `deploy-production` in catalog mode with the matching XFS proof and
-   `events_edge=enable`. The app must pass its protected rollout and live
-   smoke before the workflow attaches the exact edge route. The workflow
-   detaches it if the edge smoke fails.
-3. Confirm `X-Two-Events-Cache: HIT` on signed-out navigation, then run the
-   30-request unsigned TTFB probe and record p50/p95 and the hit sample count.
-   Watch origin health, edge Worker errors and the live route for 30 minutes.
-4. On an edge regression, dispatch `deploy-production` from protected main
-   with `events_edge=disable`. It removes only the exact route owned by the
-   edge Worker and verifies the app's direct response. Use the existing
-   [Worker rollback](#worker-rollback) separately if the app also regressed.
+On an edge or `/events` content regression or a failed automatic detach,
+dispatch `events_edge=disable` on protected main to remove the exact route
+before or alongside any app rollback.
 
 ### Shared production window with TWO bot
 

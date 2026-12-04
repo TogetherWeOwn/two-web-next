@@ -1881,16 +1881,8 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   );
   assert.throws(() => verifyStagingProof(auth, catalogPin));
   const edgePin = { ...catalogPin, eventsEdge: true };
-  const eventsEdge = {
-    worker: `ts-two-web-next-edge${identity.runId}-a${identity.runAttempt}`,
-    version: kit,
-    checks: ["hit", "signed-in-bypass", "set-cookie-bypass", "expiry"],
-  };
-  verifyStagingProof({ ...catalog, eventsEdge }, edgePin);
-  assert.throws(() => verifyStagingProof(catalog, edgePin));
-  assert.throws(() =>
-    verifyStagingProof({ ...catalog, eventsEdge: { ...eventsEdge, version: hono } }, edgePin),
-  );
+  verifyStagingProof({ ...catalog, eventsEdge: kit }, edgePin);
+  assert.throws(() => verifyStagingProof(catalog, edgePin), /exact events edge proof/);
 });
 
 test("the web and scheduled Workers both receive the game ranks flag", async () => {

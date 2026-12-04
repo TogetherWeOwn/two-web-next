@@ -41,16 +41,3 @@ export async function expectEdgeHit(origin) {
   }
   throw new Error("Warm signed-out /events did not return an edge hit");
 }
-
-if (import.meta.main) {
-  const origin = "https://togetherweown.com";
-  const mode = process.argv[2] ?? "enabled";
-  assert.ok(["enabled", "disabled"].includes(mode));
-  if (mode === "enabled") await expectEdgeHit(origin);
-  const { headers } = await readEvents(
-    origin,
-    mode === "enabled" ? { cookie: "events_cache_probe=1" } : {},
-  );
-  assert.equal(headers["x-two-events-cache"], undefined);
-  console.log(`/events cache smoke passed (${mode})`);
-}

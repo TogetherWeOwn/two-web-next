@@ -10,7 +10,11 @@ import {
   readAnonCache,
   writeAnonCache,
 } from "./events/anon-cache";
-import { EVENTS_EDGE_EXPIRY, isEventsEdgeRequest, isEventsHtml } from "./events/edge-cache-policy";
+import {
+  EVENTS_EDGE_EXPIRY,
+  EVENTS_EDGE_FILL,
+  isEventsEdgeRequest,
+} from "./events/edge-cache-policy";
 import {
   loadCalendarPageModel,
   resolveCalendarInput,
@@ -107,7 +111,8 @@ export async function dispatchEventsRequest(
   // is not the HTML representation cached by Hono.
   const htmlRequest = url.pathname === "/events";
   const island = request.headers.get("x-two-island") === ISLAND_NAME;
-  const edgeDocument = isEventsEdgeRequest(request, env.APP_URL);
+  const edgeDocument =
+    request.headers.get(EVENTS_EDGE_FILL) === "1" && isEventsEdgeRequest(request, env.APP_URL);
   // Any Cookie header already excludes the shared cache, and a session needs
   // its cookie: skip the store read for cookie-bearing requests so every
   // signed-in view avoids an extra client plus query (the load re-reads).
@@ -190,7 +195,7 @@ export async function dispatchEventsRequest(
         ANON_EVENTS_TTL_MS,
         now,
       );
-      if (edgeDocument && isEventsHtml(cleanResponse))
+      if (edgeDocument)
         cleanResponse.headers.set(EVENTS_EDGE_EXPIRY, String(now + ANON_EVENTS_TTL_MS));
     }
   }

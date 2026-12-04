@@ -2,21 +2,15 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { joinResultCookie } from "../src/return-journey.ts";
-import { expectEdgeHit, readEvents } from "./check-events-edge.mjs";
-import { session } from "./fixtures/kit-admin-serving.mjs";
-import { wrangler } from "./kit-cutover-evidence.mjs";
+import { signedCookieHeader } from "../../src/http/signed-cookie.ts";
+import { expectEdgeHit, readEvents } from "./kit-events-edge-http.mjs";
+import { session } from "./kit-admin-serving.mjs";
+import { wrangler } from "../kit-cutover-evidence.mjs";
 
-export async function proveEventsEdge({
-  worker,
-  origin,
-  edgeName,
-  configPath,
-  tag,
-  api,
-  owner,
-  sessionSecret,
-}) {
+export async function proveEventsEdge({ proof, origin, configPath, api, owner, sessionSecret }) {
+  const { identity, worker } = proof;
+  const tag = `${identity.sourceSha}-${identity.runId}-${identity.runAttempt}`;
+  const edgeName = `ts-two-web-next-edge${identity.runId}-a${identity.runAttempt}`;
   const settings = `scripts/${edgeName}/settings`;
   assert.equal(await api(settings), null, "isolated edge Worker already exists");
   const edgeOrigin = new URL(origin);
@@ -25,19 +19,27 @@ export async function proveEventsEdge({
     name: edgeName,
     main: resolve("ci/fixtures/kit-events-edge-site.ts"),
     compatibility_date: "2026-09-29",
+    compatibility_flags: ["nodejs_compat"],
     workers_dev: true,
     preview_urls: false,
     services: [{ binding: "ORIGIN", service: worker }],
     version_metadata: { binding: "CF_VERSION_METADATA" },
     vars: {
       APP_URL: edgeOrigin.origin,
-      CACHE_ENABLED: "true",
       PROOF_ORIGIN: origin,
     },
   };
   await writeFile(configPath, JSON.stringify(config), { flag: "wx" });
-  wrangler("kit", ["deploy", "--config", configPath, "--tag", tag]);
+  try {
+    wrangler("kit", ["deploy", "--config", configPath, "--tag", tag]);
+    await verifyEdgeServing(edgeOrigin, owner, sessionSecret);
+  } finally {
+    if ((await api(settings)) !== null) await api(`scripts/${edgeName}`, "DELETE");
+    assert.equal(await api(settings), null, "isolated edge Worker cleanup failed");
+  }
+}
 
+async function verifyEdgeServing(edgeOrigin, owner, sessionSecret) {
   const before = await expectEdgeHit(edgeOrigin);
   const colo = before.headers["cf-ray"]?.split("-").at(-1);
   assert.match(colo ?? "", /^[A-Z]{3}$/);
@@ -47,7 +49,10 @@ export async function proveEventsEdge({
   assert.ok(viewer.html.includes("Fixture admin serving"), "signed-in request lost its viewer");
   assert.ok(!before.html.includes("Fixture admin serving"), "cache hit contains viewer chrome");
 
-  const flash = (await joinResultCookie("added", sessionSecret)).split(";", 1)[0];
+  const flash = (await signedCookieHeader("__Host-two_join_result", "added", sessionSecret)).split(
+    ";",
+    1,
+  )[0];
   const journey = await readEvents(edgeOrigin, { cookie: flash });
   assert.equal(journey.headers["x-two-events-cache"], undefined);
   assert.ok(
