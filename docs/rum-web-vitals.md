@@ -89,6 +89,80 @@ keep their beacon until closed.
 
 See the [Mailflare runbook](../integrations/mailflare/README.md) for the webmail sign-in hook.
 
+## Public network status Worker
+
+The status Worker uses a manual Cloudflare Web Analytics installation. The
+[response hook](../src/status-worker/rum.ts) is packaged separately from the
+apex Worker. It is off unless `STATUS_RUM_ENABLED` is exactly `true` and
+`STATUS_RUM_SITE_TOKEN` is the public site token from the dashboard snippet
+for the status hostname. Configure the token as a runtime binding. Leave the
+flag unset or set it to `false` in the default deployment configuration.
+
+In the status Worker's source, import `withStatusRum` and apply it once to the
+final result of the existing status handler. Keep all renderer cache reads,
+writes and revalidation inside that handler. For a JavaScript-only checkout,
+export the module from this repository before bundling that Worker:
+
+```sh
+npm exec --no -- esbuild src/status-worker/rum.ts --format=esm \
+  --outfile="$status_checkout/src/status-rum.js"
+```
+
+For a service-worker entry point such as Flareact, use the original request
+and response at `respondWith`:
+
+```js
+import { withStatusRum } from './src/status-rum.js';
+
+event.respondWith(
+  handleEvent(event, pages, DEBUG).then((response) =>
+    withStatusRum(event.request, response, {
+      STATUS_RUM_ENABLED: globalThis.STATUS_RUM_ENABLED,
+      STATUS_RUM_SITE_TOKEN: globalThis.STATUS_RUM_SITE_TOKEN,
+    }),
+  ),
+);
+```
+
+For a module Worker, pass the `env` argument to `withStatusRum`. Bundle the
+hook with the existing Worker and preserve its bindings, triggers and routes.
+Start with beacon-free source HTML and keep automatic injection and Zaraz off
+for the status hostname. The hook appends the official script to successful
+HTML GETs. When the flag and token are configured, both the ordinary and
+`Sec-GPC: 1` HTML response bypass browser and shared caches. The renderer can
+continue to cache the original page. Remove any downstream cache override
+that forces storage or ignores `no-store` on status HTML.
+
+The script loads from `https://static.cloudflareinsights.com/beacon.min.js`
+and the manual collector is `https://cloudflareinsights.com/cdn-cgi/rum`.
+If the Worker serves a CSP, permit the exact script URL in `script-src` (or
+`script-src-elem` when present) and `https://cloudflareinsights.com` in
+`connect-src`, keeping the existing directives. The mutable manual snippet
+has no supported integrity pin. The hook sends `Referrer-Policy: no-referrer`
+on the instrumented page and sets the same policy on the script itself.
+[Cloudflare manual snippet and CSP](https://developers.cloudflare.com/web-analytics/faq/)
+
+**Protected activation.** Use the serving status Worker's source and release
+path. Verify that the live privacy policy names the network status page and
+discloses its Web Analytics and GPC opt-out. Qualify the exact candidate on an
+isolated Worker using a status test site token for that hostname. Use GET for
+browser smoke. Verify one script and a successful POST to the manual
+collector on a normal visit. Verify zero scripts and collector POSTs with
+`Sec-GPC: 1`, including both visit orders at the same URL. Also check the
+flag-off and non-HTML responses. Inspect the collector request and configured
+logs with synthetic URL and referrer markers. Confirm no request cookies,
+credentials, secrets or message content are collected, and keep sensitive
+values out of status URLs and resources. Capture the previous Worker version
+before enabling the flag through the protected release. Repeat the smoke on
+the live hostname and watch status health and errors for 30 minutes.
+
+**Rollback.** Redeploy with `STATUS_RUM_ENABLED=false` or restore the captured
+Worker deployment version through the protected status release path. Verify
+ordinary and GPC GETs at the same URL return beacon-free HTML. Check the
+status and health endpoints. If a downstream rule cached a response against
+its directives, remove the override and purge the affected HTML URLs. Reload
+tabs opened before rollback to discard the script already loaded in them.
+
 ## Two independent verdicts
 
 The production workflow runs `node ci/rum-check.mjs --require-collection`.
