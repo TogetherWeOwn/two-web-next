@@ -973,6 +973,93 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(hidden.every(({ community }) => community === null)).toBe(true);
   });
 
+  it("reads public Community counts only for displayed name and release cards", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    const execute = vi.spyOn(isolated.db, "execute");
+    type Plan = {
+      "Relation Name"?: string;
+      "Actual Loops": number;
+      Plans?: Plan[];
+    };
+    const statScans = (plan: Plan): number[] => [
+      ...(plan["Relation Name"] === "game_member_stats" ? [plan["Actual Loops"]] : []),
+      ...(plan.Plans ?? []).flatMap(statScans),
+    ];
+    const explainBrowse = async () => {
+      const [statement] = execute.mock.lastCall!;
+      const [row] = await isolated.db.execute<{ "QUERY PLAN": { Plan: Plan }[] }>(query`
+        EXPLAIN (ANALYZE, FORMAT JSON) ${typeof statement === "string" ? query.raw(statement) : statement}
+      `);
+      return statScans(row!["QUERY PLAN"][0]!.Plan);
+    };
+    try {
+      await client`insert into games
+        (igdb_id, slug, name, allowlisted, fetched_at, stale_at, release_date, steam_app_id, genres)
+        select n, 'catalog-' || lpad(n::text, 3, '0'), 'Game ' || lpad((n / 2)::text, 3, '0'),
+          n <> 99, now(), now() + interval '1 day',
+          case n % 3 when 1 then date '2024-06-01' when 2 then date '2024-01-01' end,
+          n, case when n = 98 then '{Racing}'::text[] else '{Puzzle}'::text[] end
+        from generate_series(1, 99) n order by n desc`;
+      await client`insert into game_member_stats
+        (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+        select igdb_id, 'community', metric, value, source_app_id, now(), valid_until
+        from games cross join lateral (values
+          ('owned', 29, steam_app_id, now() + interval '1 day'),
+          ('played_this_month', case when igdb_id % 4 = 0 then 9 else 12 end,
+            case when igdb_id % 4 = 1 then 100 else steam_app_id end,
+            case when igdb_id % 4 = 2 then now() - interval '1 day' else now() + interval '1 day' end)
+        ) stat(metric, value, source_app_id, valid_until)`;
+      await client`analyze games`;
+      await client`analyze game_member_stats`;
+
+      const eligible = Array.from({ length: 97 }, (_, i) => i + 1);
+      const releaseDates = [null, "2024-06-01", "2024-01-01"];
+      const filters = { genre: ["Puzzle"] };
+      for (const sort of ["name", "release"] as const) {
+        const ordered =
+          sort === "name"
+            ? eligible
+            : [1, 2, 0].flatMap((group) => eligible.filter((n) => n % 3 === group));
+        for (const page of [1, 2, 3, 4, 5, 6]) {
+          const expected = ordered.slice((page - 1) * 24, page * 24);
+          const result = await listGamesIndex(isolated.db, { sort, page, community: true, filters });
+          const scans = await explainBrowse();
+          expect(scans.reduce((total, loops) => total + loops, 0), `${sort} page ${page}`).toBe(
+            expected.length,
+          );
+          expect(result.hasNext).toBe(page < 5);
+          const cards = result.games.map(({ slug, releaseDate, community }) => ({
+            slug,
+            releaseDate,
+            community,
+          }));
+          expect(cards).toEqual(
+            expected.map((n) => ({
+              slug: `catalog-${String(n).padStart(3, "0")}`,
+              releaseDate: releaseDates[n % 3],
+              community: n % 4 === 3 ? { owned: 25, played_this_month: 10 } : { owned: 25 },
+            })),
+          );
+        }
+        const hidden = await listGamesIndex(isolated.db, {
+          sort,
+          page: 2,
+          community: false,
+          filters,
+        });
+        expect(await explainBrowse()).toEqual([]);
+        expect(hidden.hasNext).toBe(true);
+        expect(hidden.games.map(({ slug, community }) => [slug, community])).toEqual(
+          ordered.slice(24, 48).map((n) => [`catalog-${String(n).padStart(3, "0")}`, null]),
+        );
+      }
+    } finally {
+      execute.mockRestore();
+      await isolated.dispose();
+    }
+  });
+
   it("filters published games by live USD price, release, labels, ratings, critics and length", async () => {
     const details = (
       pegi: string,
