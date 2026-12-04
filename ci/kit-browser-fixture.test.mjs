@@ -457,10 +457,13 @@ const data = {
       const formUrl = new URL("/game-reviews/example-game/form", fixtureUrl);
       // Capture the browser's real native POST without writing to a review store.
       // The form-route tests cover the server's 303 and status mapping.
-      await page.route(formUrl.href, (route) => route.fulfill({ status: 204 }));
+      await page.route(formUrl.href, (route) =>
+        route.fulfill({ status: 200, contentType: "text/plain", body: "Form received" }),
+      );
       const submit = async (activate, expected) => {
         const [response] = await Promise.all([
           page.waitForResponse(formUrl.href, { timeout: 5000 }),
+          page.waitForURL(formUrl.href, { timeout: 5000 }),
           activate(),
         ]);
         const request = response.request();
@@ -513,6 +516,7 @@ const data = {
       await t.test(
         "desktop keyboard can publish, edit, report and delete with visible focus",
         async () => {
+          const editControls = [radio("4"), body, consent, button("Update review"), deleteSummary];
           await page.setViewportSize({ width: 1280, height: 800 });
           await open("");
           await tab(page.getByRole("link", { name: "Skip to content" }));
@@ -557,7 +561,8 @@ const data = {
             consent: "yes",
           });
 
-          await tab(deleteSummary);
+          await result("saved", "Review saved. It appears here once a moderator approves it.");
+          for (const control of editControls) await tab(control);
           assert.equal(await button("Delete permanently").isVisible(), false);
           await key("Enter");
           await tab(button("Delete permanently"));
@@ -580,8 +585,7 @@ const data = {
           await result("reported", "Thanks. A moderator will look at your report.");
 
           await result("saved", "Review saved. It appears here once a moderator approves it.");
-          for (const control of [radio("4"), body, consent, button("Update review"), deleteSummary])
-            await tab(control);
+          for (const control of editControls) await tab(control);
           await key("Enter");
           await tab(button("Delete permanently"));
           await submit(() => key("Enter"), { action: "delete" });

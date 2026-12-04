@@ -73,10 +73,19 @@ it("renders the review section with the member's own review and report controls"
       "Waiting for a moderator",
       'role="img" aria-label="5 out of 5"',
       'name="review" value="r1"',
-      '<select id="reason-r1" name="reason" required=""><option value="">Choose a reason</option>',
       "Delete permanently",
     ])
       expect(html).toContain(part);
+    const reason = elements(parse(html)).find(
+      (el) => el.tagName === "select" && attr(el, "id") === "reason-r1",
+    );
+    if (!reason) throw new Error("no review report reason rendered");
+    expect(attr(reason, "name")).toBe("reason");
+    expect(attr(reason, "required")).toBeDefined();
+    const firstOption = elements(reason).find((el) => el.tagName === "option");
+    if (!firstOption) throw new Error("no review report reason option rendered");
+    expect(attr(firstOption, "value")).toBe("");
+    expect(textOf(firstOption)).toBe("Choose a reason");
     // Every form posts to the review form route (save, delete, one report).
     const posts = html.match(/<form method="post" action="\/game-reviews\/example-game\/form"/g);
     expect([posts?.length, html.match(/<form/g)?.length]).toEqual([3, 3]);
