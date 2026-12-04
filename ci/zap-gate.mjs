@@ -180,7 +180,12 @@ export function summarize(report, budget) {
             uri &&
             uri.origin === siteUri.origin &&
             entries.some((entry) => {
-              if (entry.getUri) return instance.method === "GET" && instance.uri === entry.getUri;
+              if (entry.getUri)
+                return (
+                  instance.method === "GET" &&
+                  instance.uri === entry.getUri &&
+                  (entry.evidence === undefined || instance.evidence === entry.evidence)
+                );
               if (entry.publicPlannerTimestamps)
                 return (
                   risk === 1 && publicPlannerTimestamp(instance, uri, plannerTimes, observedAt)

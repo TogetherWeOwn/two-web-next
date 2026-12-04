@@ -315,12 +315,37 @@ export async function runMigration(mode, env = process.env, options = {}) {
   if (!["plan", "apply", "verify", "verify-scope"].includes(mode))
     refuse("Mode must be plan, apply, verify or verify-scope.");
   const config = migrationConfig(env, options);
+  let applyNotAfter;
+  if (config.target === "production" && mode === "apply") {
+    if (env.GITHUB_RUN_ATTEMPT !== "1")
+      refuse("Production migration apply requires run attempt 1. Dispatch a newly approved run.");
+    applyNotAfter = env.PRODUCTION_MIGRATION_APPLY_NOT_AFTER ?? "";
+    if (
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(applyNotAfter) ||
+      applyNotAfter.startsWith("0000") ||
+      new Date(applyNotAfter).toJSON() !== `${applyNotAfter.slice(0, -1)}.000Z`
+    ) {
+      refuse(
+        "Production migration apply requires PRODUCTION_MIGRATION_APPLY_NOT_AFTER in UTC (YYYY-MM-DDTHH:MM:SSZ).",
+      );
+    }
+    // The pin is Environment state read when the job starts; the input is fixed
+    // at dispatch. A queued run whose pin was replaced for a newer dispatch refuses.
+    if (env.PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER !== applyNotAfter)
+      refuse("Production migration apply deadline does not match this dispatch's apply_not_after.");
+  }
   const migrations = journal();
   const scope =
     config.target === "production"
       ? approvedRange(migrations, env.PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS)
       : undefined;
   if (mode === "verify-scope" && !scope) refuse("Scoped readback is production-only.");
+  if (
+    applyNotAfter !== undefined &&
+    env.PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS !==
+      env.PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS
+  )
+    refuse("Production migration scope does not match this dispatch's approved_pending_tags.");
   const report = options.report ?? console.log;
   const summary = async (text) => {
     await report(text);
@@ -434,8 +459,20 @@ export async function runMigration(mode, env = process.env, options = {}) {
       // to_char text is immune to the server DateStyle: the driver parses
       // timestamptz via `new Date(text)` (postgres/src/types.js), which swaps
       // month/day on SQL/DMY output and shifts the PITR receipt by months.
-      const [clock] =
-        await transaction`select to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as timestamp`;
+      // One clock sample decides the deadline and is the PITR receipt, so the
+      // receipt can never fall after an approved deadline it passed.
+      // The cap keeps a mistyped or stale far-future pin from voiding the
+      // 3-hour backup-age bound; the pin itself must come from the backup.
+      const [clock] = await transaction`with sample as (select clock_timestamp() as at)
+        select to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as timestamp,
+          at <= ${applyNotAfter ?? null}::timestamptz as ok,
+          ${applyNotAfter ?? null}::timestamptz <= at + interval '3 hours' as bounded
+        from sample`;
+      if (applyNotAfter !== undefined) {
+        if (!clock?.ok) refuse("Production migration apply deadline has passed.");
+        if (!clock.bounded)
+          refuse("Production migration apply deadline is more than 3 hours away.");
+      }
       await summary(`Pre-migration PITR timestamp (UTC): ${clock.timestamp}`);
       await summary(
         `Release: ${/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? "") ? env.GITHUB_SHA : "local selftest"}`,
