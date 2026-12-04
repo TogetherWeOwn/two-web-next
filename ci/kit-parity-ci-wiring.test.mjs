@@ -253,7 +253,7 @@ test("public voice browser Worker lifecycle preserves the original error through
   const runner = readFileSync(new URL("./kit-worker-e2e.mjs", import.meta.url), "utf8");
   assert.match(
     runner,
-    /const runProof = liveSocketOnly\s*\?\s*runInstalledLive\s*:\s*installedAdminRsvp\s*\?\s*runAdminRsvpControls\s*:\s*runWorkerParity;/,
+    /const runProof = eventBenchmarkOnly\s*\?\s*runEventReadBenchmark\s*:\s*liveSocketOnly\s*\?\s*runInstalledLive\s*:\s*installedAdminRsvp\s*\?\s*runAdminRsvpControls\s*:\s*runWorkerParity;/,
   );
   assert.match(runner, /await withWorkerCleanup\(runProof, async \(failed\) => \{/);
 });
