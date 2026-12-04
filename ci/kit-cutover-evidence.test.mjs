@@ -1455,10 +1455,12 @@ test("isolated Ember bindings reject duplicate names without exposing binding co
 });
 
 test("the isolated catalog packet carries the production browse flags", () => {
+  const collectionsEnabled = inputs.kit.vars.GAMES_COLLECTIONS_ENABLED;
+  assert.equal(collectionsEnabled, "true");
   const browseFlags = {
     GAMES_INDEX_ENABLED: "true",
     GAMES_FILTERS_ENABLED: "true",
-    GAMES_COLLECTIONS_ENABLED: "true",
+    GAMES_COLLECTIONS_ENABLED: collectionsEnabled,
   };
   const catalogInputs = {
     ...inputs,
