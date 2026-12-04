@@ -7,8 +7,8 @@ import subprocess
 from urllib.parse import unquote, urlsplit
 
 HOST = "aws-us-east-1-4.pg.psdb.cloud"
-USERNAME = "two_web_test_site_admin.4vmu64sp52p4"
-DATABASE = re.compile(r"ts-two-web-next-[a-z0-9]{1,32}-db")
+USERNAME = "two_web_ts_owner.4vmu64sp52p4"
+DATABASE = re.compile(r"ts_two_web_([a-z0-9]{1,32})_db")
 MARKER = "two-web-test-site:"
 
 
@@ -22,7 +22,7 @@ class Databases:
         self.env = {**os.environ, "PGHOST": HOST, "PGPORT": "5432", "PGUSER": USERNAME,
                     "PGDATABASE": "postgres", "PGPASSWORD": unquote(url.password or ""),
                     "PGSSLMODE": "verify-full", "PGSSLROOTCERT": "system", "PGCONNECT_TIMEOUT": "10"}
-        if self.query("SELECT NOT rolsuper AND rolcreatedb AND rolcreaterole FROM pg_roles WHERE rolname=current_user AND rolname ~ '^two_web_test_site_admin([.][a-z0-9]+)?$'") != "t":
+        if self.query("SELECT NOT rolsuper AND rolcreatedb AND rolcreaterole FROM pg_roles WHERE rolname=current_user AND rolname ~ '^two_web_ts_owner([.][a-z0-9]+)?$'") != "t":
             raise ValueError("Invalid privileges for test-site maintenance")
 
     def query(self, sql, database="postgres"):
@@ -35,10 +35,10 @@ class Databases:
     def inventory(self, now, apply):
         for line in self.query("""
             SELECT json_build_array(oid::bigint, datname, shobj_description(oid, 'pg_database'))
-            FROM pg_database WHERE datdba=current_user::regrole AND datname LIKE 'ts-two-web-next-%-db';
+            FROM pg_database WHERE datdba=current_user::regrole AND datname LIKE 'ts_two_web_%';
         """).splitlines():
             oid, name, comment = json.loads(line)
-            if not DATABASE.fullmatch(name):
+            if not (match := DATABASE.fullmatch(name)):
                 continue
             if comment is None:
                 comment = MARKER + now.isoformat()
@@ -46,7 +46,7 @@ class Databases:
                     self.guarded(oid, name, f'''COMMENT ON DATABASE "{name}" IS '{comment}' ''')
             if not comment.startswith(MARKER):
                 raise ValueError("Test-site database is missing its ownership marker")
-            yield dict(kind="postgres", name=name, id=oid, modified=None,
+            yield dict(kind="postgres", name=f"ts-two-web-next-{match[1]}-db", database=name, id=oid, modified=None,
                        created=dt.datetime.fromisoformat(comment[len(MARKER):]))
 
     def guarded(self, oid, name, command):
@@ -60,24 +60,24 @@ class Databases:
         """)
 
     def remove(self, item):
-        name = item["name"]
+        name = item["database"]
         self.guarded(item["id"], name, f'DROP DATABASE "{name}" WITH (FORCE)')
         if self.query(f"SELECT 1 FROM pg_database WHERE datname='{name}'"):
             return False, "database retained", {}
-        self.query(f'DROP ROLE IF EXISTS "{name[:-3]}-runtime";')
+        self.query(f'DROP ROLE IF EXISTS "{name[:-3]}_runtime";')
         return True, "absent", {}
 
     def create(self, key):
-        db = f"ts-two-web-next-{key}-db"
+        db = f"ts_two_web_{key}_db"
         if not DATABASE.fullmatch(db):
             raise ValueError("Invalid test-site key")
-        runtime = db[:-3] + "-runtime"
+        runtime = db[:-3] + "_runtime"
         password = secrets.token_urlsafe(32)
         self.query(f"""
             SELECT pg_advisory_lock(hashtextextended('{db}', 0));
             CREATE DATABASE "{db}" TEMPLATE template0 ALLOW_CONNECTIONS false;
-            COMMENT ON DATABASE "{db}" IS '{MARKER}{dt.datetime.now(dt.timezone.utc).isoformat()}';
             REVOKE ALL ON DATABASE "{db}" FROM PUBLIC;
+            COMMENT ON DATABASE "{db}" IS '{MARKER}{dt.datetime.now(dt.timezone.utc).isoformat()}';
             CREATE ROLE "{runtime}" LOGIN PASSWORD '{password}' NOINHERIT CONNECTION LIMIT 5;
             GRANT CONNECT, CREATE ON DATABASE "{db}" TO "{runtime}";
             ALTER DATABASE "{db}" ALLOW_CONNECTIONS true;
