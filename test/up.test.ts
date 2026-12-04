@@ -168,6 +168,9 @@ describe("web migration journal comparison", () => {
     const withoutGenresIndex = applied.filter((_, i) => i !== index("1056"));
     expect(pendingWebMigrations(withoutGenresIndex)).toBe(1);
     expect(pendingWebMigrations(withoutGenresIndex, true)).toBe(laterRequired);
+    const withoutSitemapIndex = applied.filter((_, i) => i !== index("1057"));
+    expect(pendingWebMigrations(withoutSitemapIndex)).toBe(1);
+    expect(pendingWebMigrations(withoutSitemapIndex, true)).toBe(laterRequired);
     expect(pendingWebMigrations(applied, true)).toBe(0);
     expect(() => pendingWebMigrations([{ created_at: null }], true)).toThrow();
   });
