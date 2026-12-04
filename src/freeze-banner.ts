@@ -38,21 +38,38 @@ export function freezeBannerHtml(env: {
 }
 
 /** Post-processing injector with the same document gate as the expired-write banner. */
+export async function withFreezeBanner(
+  request: Request,
+  path: string,
+  env: { FREEZE_BANNER_ENABLED?: string; FREEZE_BANNER_DATES?: string },
+  response: Response,
+): Promise<Response> {
+  if (
+    request.method !== "GET" ||
+    path.startsWith("/auth/") ||
+    response.status !== 200 ||
+    !response.headers.get("content-type")?.includes("text/html")
+  )
+    return response;
+  const banner = freezeBannerHtml(env);
+  if (!banner) return response;
+  const html = await response.clone().text();
+  if (!html.includes("</body>") || !/<main\b[^>]*>/.test(html)) return response;
+  return new Response(
+    html.replace(/<main\b[^>]*>/, (main) => main + banner),
+    {
+      status: response.status,
+      headers: response.headers,
+    },
+  );
+}
+
+/** Hono middleware over withFreezeBanner. */
 export async function freezeBanner(c: Ctx, next: Next): Promise<void> {
   await next();
-  if (
-    c.req.method !== "GET" ||
-    c.req.path.startsWith("/auth/") ||
-    c.res.status !== 200 ||
-    !c.res.headers.get("content-type")?.includes("text/html")
-  )
-    return;
-  const banner = freezeBannerHtml(c.env);
-  if (!banner) return;
-  const html = await c.res.clone().text();
-  if (!html.includes("</body>") || !/<main\b[^>]*>/.test(html)) return;
-  c.res = new Response(html.replace(/(<main\b[^>]*>)/, `$1${banner}`), {
-    status: c.res.status,
-    headers: c.res.headers,
-  });
+  const res = await withFreezeBanner(c.req.raw, c.req.path, c.env, c.res);
+  if (res === c.res) return;
+  // Clear first: assigning over a set response re-merges the old headers.
+  c.res = undefined;
+  c.res = res;
 }

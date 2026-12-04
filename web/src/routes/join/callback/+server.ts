@@ -3,11 +3,11 @@ import { Context } from "hono";
 import { authHooks } from "../../../../../src/auth/session-hooks";
 import type { Env } from "../../../../../src/env";
 import { internalErrorHandler } from "../../../../../src/error-responses";
-import { freezeBanner } from "../../../../../src/freeze-banner";
+import { withFreezeBanner } from "../../../../../src/freeze-banner";
 import { safeRequestId } from "../../../../../src/http/request-log";
 import { createDiscordJoinCallback } from "../../../../../src/join/route-callback";
 import { renderJoinRecovery } from "../../../../../src/recovery-hono";
-import { expiredWriteBanner } from "../../../../../src/write-recovery";
+import { withExpiredWriteBanner } from "../../../../../src/write-recovery";
 import type { RequestHandler } from "./$types";
 
 const path = "/join/callback";
@@ -19,16 +19,14 @@ export const GET: RequestHandler = async ({ request, locals }) => {
   const requestId = safeRequestId(locals.requestId);
   if (requestId !== undefined) c.set("requestId", requestId);
   try {
-    await expiredWriteBanner(c, () =>
-      freezeBanner(c, async () => {
-        c.res = await completeDiscordJoin(c);
-      }),
-    );
+    c.res = await completeDiscordJoin(c);
+    const framed = await withFreezeBanner(request, path, env, c.res);
+    return await withExpiredWriteBanner(request, path, env, framed);
   } catch (err) {
     if (!(err instanceof Error)) throw err;
     c.res = await internalErrorHandler(err, c, path);
+    return c.res;
   }
-  return c.res;
 };
 
 export const HEAD: RequestHandler = async (event) => new Response(null, await GET(event));

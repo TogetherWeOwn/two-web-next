@@ -1,6 +1,6 @@
 import { PLANNER_PATH } from "./timezone-planner";
 import type { Context, Next } from "hono";
-import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
+import { setSignedCookie } from "hono/cookie";
 import { canonicalEventKey, eventKeyAllowed } from "./events/keys";
 import { publicReadGuard, type Ctx as ReadContext } from "./events/routes-shared";
 import { exceedsUtf8ByteLimit } from "./http/length-limit";
@@ -172,41 +172,46 @@ export function expiredWriteCookie(
 }
 
 /** Consume only an actual visible document, after all inner access/audit guards. */
-export async function expiredWriteBanner(c: Ctx, next: Next): Promise<void> {
-  await next();
+export async function withExpiredWriteBanner(
+  request: Request,
+  path: string,
+  env: { SESSION_SECRET: string },
+  response: Response,
+): Promise<Response> {
   if (
-    c.req.method !== "GET" ||
-    c.req.path.startsWith("/auth/") ||
-    c.req.path === PLANNER_PATH ||
-    c.res.status !== 200 ||
-    !c.res.headers.get("content-type")?.includes("text/html")
+    request.method !== "GET" ||
+    path.startsWith("/auth/") ||
+    path === PLANNER_PATH ||
+    response.status !== 200 ||
+    !response.headers.get("content-type")?.includes("text/html")
   )
-    return;
-  const raw = await getSignedCookie(c, c.env.SESSION_SECRET, EXPIRED_WRITE_COOKIE);
-  const destination =
-    typeof raw === "string" && raw.startsWith("restored|") ? safeNext(raw.slice(9)) : null;
-  if (!destination) return;
-  // Keep the original stream usable while Hono rebuilds headers for deletion.
-  const html = await c.res.clone().text();
+    return response;
+  const raw = await readSignedCookie(request, EXPIRED_WRITE_COOKIE, env.SESSION_SECRET);
+  const destination = raw?.startsWith("restored|") ? safeNext(raw.slice(9)) : null;
+  if (!destination) return response;
+  const html = await response.clone().text();
+  const { status } = response;
   if (!html.includes("</body>") || !/<main\b[^>]*>/.test(html)) {
-    c.res = new Response(html, { status: c.res.status, headers: c.res.headers });
-    return;
+    return new Response(html, { status, headers: response.headers });
   }
-  deleteCookie(c, EXPIRED_WRITE_COOKIE, {
-    path: "/",
-    secure: true,
-    httpOnly: true,
-    sameSite: "Lax",
-  });
-  c.header("cache-control", "no-store, private");
-  c.header("vary", "Cookie");
+  const headers = new Headers(response.headers);
+  headers.append("set-cookie", clearedCookieHeader(EXPIRED_WRITE_COOKIE));
+  headers.set("cache-control", "no-store, private");
+  headers.set("vary", "Cookie");
   // The member just signed in: the banner keeps its copy with no link, so it
   // can never send them back to the expired-session landing (which would
   // re-arm the intended cookie and a fresh pending notice).
   const banner =
     '<div role="status" tabindex="-1" data-testid="auth-error">You signed in again. Your earlier changes were not saved. Review and submit them again.</div>';
-  c.res = new Response(html.replace(/(<main\b[^>]*>)/, `$1${banner}`), {
-    status: c.res.status,
-    headers: c.res.headers,
-  });
+  return new Response(html.replace(/(<main\b[^>]*>)/, `$1${banner}`), { status, headers });
+}
+
+/** Hono middleware over withExpiredWriteBanner. */
+export async function expiredWriteBanner(c: Ctx, next: Next): Promise<void> {
+  await next();
+  const res = await withExpiredWriteBanner(c.req.raw, c.req.path, c.env, c.res);
+  if (res === c.res) return;
+  // Clear first: assigning over a set response re-merges the old headers.
+  c.res = undefined;
+  c.res = res;
 }
