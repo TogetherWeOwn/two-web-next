@@ -55,7 +55,7 @@ it("offers a Discord-only alert on each wishlist game, never on ignored games", 
   }
   expect(html).not.toContain("alert for CCC");
   expect(html).toContain("Price alerts go by Discord DM only.");
-  expect(html).toContain("Email alerts are not sent yet");
+  expect(html).not.toContain("Email price alerts");
   expect(html).not.toContain("Turn off alert");
 });
 
@@ -67,7 +67,7 @@ it("caps the browser pattern at the $1000 server limit", () => {
     expect(accepts(bad)).toBe(false);
 });
 
-it("shows saved alerts, labels a stored email channel, and clears per game", () => {
+it("shows saved alerts and email choices after confirmation, and clears per game", () => {
   const html = render(true, ["a", "bb"], {
     a: { belowCents: 1999, email: false, discord: true },
     bb: { belowCents: 500, email: true, discord: false },
@@ -75,9 +75,18 @@ it("shows saved alerts, labels a stored email channel, and clears per game", () 
   expect(html).toContain("Discord DM when the US Steam price is $19.99 or less.");
   expect(html).toMatch(/name="alert"[^>]*value="19\.99"/);
   expect(html).toContain("No Discord price alert.");
-  expect(html).toContain(
-    "Your saved email alert is not sent yet. Saving a Discord alert replaces it.",
+  expect(html).not.toContain("Email when the US Steam price");
+  const confirmed = renderer.renderPage(
+    {},
+    {
+      lists: lists(["bb"], { bb: { belowCents: 500, email: true, discord: false } }),
+      alertsEnabled: true,
+      emailEnabled: true,
+      emailStatus: "confirmed",
+    },
   );
+  expect(confirmed).toContain('name="channel" value="email"');
+  expect(confirmed).toContain("Email when the US Steam price is $5.00 or less.");
   const off = forms(html).filter((f) => f.includes('name="alert" value="off"'));
   expect(off.map(posts)).toEqual(["a", "bb"]);
   expect(off[0]).toContain('aria-label="Turn off alert for A"');

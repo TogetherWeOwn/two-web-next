@@ -13,7 +13,14 @@ let {
   lists,
   notSaved,
   alertsEnabled = false,
-}: { lists: Lists; notSaved: boolean; alertsEnabled?: boolean } = $props();
+  emailEnabled = false,
+  emailSent = false,
+  emailStatus,
+}: {
+  lists: Lists; notSaved: boolean; alertsEnabled?: boolean; emailEnabled?: boolean;
+  emailSent?: boolean; emailStatus?: "off" | "pending" | "confirmed";
+} = $props();
+const canSelectEmail = $derived(emailEnabled && emailStatus === "confirmed");
 const dollars = (cents: number) => (cents / 100).toFixed(2);
 // Own keys only: a slug such as "constructor" must not read Object.prototype.
 const alertFor = (slug: string) =>
@@ -31,7 +38,7 @@ const sections = $derived([
   <h2 id="account-games-heading">Your games</h2>
   <p class="profile-hint">Only you can see these lists.</p>
   {#if notSaved}
-    <p role="status" class="notice games-notice">That change could not be saved. Check the game page address{alertsEnabled ? " or the alert price (up to $1000)" : ""} and try again.</p>
+    <p role="status" class="notice games-notice">That change could not be saved. Check what you entered and try again.</p>
   {/if}
   <form method="post" action="/account/games">
     <label class="profile-field">
@@ -44,14 +51,41 @@ const sections = $derived([
     </label>
     <button type="submit" class="btn">Add game</button>
   </form>
+  {#if emailEnabled || (emailStatus && emailStatus !== "off")}
+    <h3 id="alert-email-heading">Email price alerts</h3>
+    {#if emailSent && emailStatus === "pending"}
+      <p role="status" class="notice">Confirmation email sent. Open the link within seven days.</p>
+    {:else if emailStatus === "pending"}
+      <p class="profile-hint">Waiting for email confirmation. The link expires after seven days.</p>
+    {:else if emailStatus === "confirmed"}
+      <p class="profile-hint">Email confirmed. Choose Email on the wishlist price alerts you want to receive.</p>
+    {/if}
+    {#if emailEnabled && emailStatus !== "confirmed"}
+      <form method="post" action="/account/games" aria-labelledby="alert-email-heading">
+        <label class="profile-field">
+          <span>Email address (required)</span>
+          <input type="email" name="email" autocomplete="email" autocapitalize="none" spellcheck="false"
+            maxlength="254" required aria-describedby="alert-email-help" />
+        </label>
+        <p id="alert-email-help" class="profile-hint">We’ll use this address for price alerts you choose and messages to confirm or manage them.</p>
+        <button type="submit" class="btn">Send confirmation email</button>
+      </form>
+    {/if}
+    {#if emailStatus && emailStatus !== "off"}
+      <form method="post" action="/account/games" aria-labelledby="alert-email-heading">
+        <input type="hidden" name="email" value="off" />
+        <button type="submit" class="btn profile-secondary">Turn off email price alerts</button>
+      </form>
+    {/if}
+  {/if}
   {#each sections as section (section.key)}
     <h3 id="account-games-{section.key}">{section.title}</h3>
     {#if alertsEnabled && section.key === "wishlist"}
       <p id="account-games-alert-help" class="profile-hint">
-        Price alerts go by Discord DM only. Each alert is used once: our bot messages you when a wishlist
+        {canSelectEmail ? "Choose Discord DM, email or both." : "Price alerts go by Discord DM only."}
+        Each alert is used once per channel when a wishlist
         game's US Steam price is at or below your price, up to $1000. Stay in the server and allow DMs from
-        server members. Price alerts require a linked Steam listing. Email alerts are not sent
-        yet: saving a Discord alert replaces a saved email alert, and turning an alert off clears it.
+        server members for Discord DMs. Price alerts require a linked Steam listing.
       </p>
     {/if}
     {#if section.games.length === 0}
@@ -77,15 +111,24 @@ const sections = $derived([
                   {:else}
                     No Discord price alert.
                   {/if}
-                  {#if alert?.email}
-                    Your saved email alert is not sent yet. Saving a Discord alert replaces it.
+                  {#if alert?.email && canSelectEmail && priced}
+                    Email when the US Steam price is ${dollars(alert.belowCents)} or less.
                   {/if}
                 </p>
                 {#if priced}
                 <form method="post" action="/account/games" class="alert-form">
-                  <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="channel" value="discord" />
+                  <input type="hidden" name="game" value={game.slug} />
+                  {#if canSelectEmail}
+                    <fieldset>
+                      <legend>Send by</legend>
+                      <label><input type="checkbox" name="channel" value="discord" checked={alert?.discord ?? true} /> Discord DM</label>
+                      <label><input type="checkbox" name="channel" value="email" checked={alert?.email ?? false} /> Email</label>
+                    </fieldset>
+                  {:else}
+                    <input type="hidden" name="channel" value="discord" />
+                  {/if}
                   <label>
-                    <span>Discord DM at or below US$</span>
+                    <span>{canSelectEmail ? "Notify" : "Discord DM"} at or below US$</span>
                     <input
                       name="alert"
                       required
@@ -93,8 +136,8 @@ const sections = $derived([
                       autocomplete="off"
                       pattern={PRICE}
                       size="8"
-                      value={alert?.discord ? dollars(alert.belowCents) : ""}
-                      aria-label="Discord DM at or below US$ for {game.name}"
+                      value={alert && (alert.discord || canSelectEmail) ? dollars(alert.belowCents) : ""}
+                      aria-label="{canSelectEmail ? 'Notify' : 'Discord DM'} at or below US$ for {game.name}"
                       aria-describedby="account-games-alert-help"
                     />
                   </label>
@@ -152,7 +195,9 @@ const sections = $derived([
   .alert-status { flex-basis: 100%; margin: 0; }
   form.alert-form { margin: 0; display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
   .alert-form label { display: flex; flex-direction: column; gap: 0.25rem; }
+  .alert-form fieldset label { flex-direction: row; align-items: center; }
   .alert-form input { min-block-size: 3rem; padding-inline: 0.75rem; font: inherit; }
+  .alert-form input[type="checkbox"] { min-block-size: auto; }
   .alert-form input:user-invalid { outline: 2px solid var(--danger, currentColor); }
   .games-notice { border-inline-start: 4px solid var(--brand); padding: 0.75rem; }
 </style>

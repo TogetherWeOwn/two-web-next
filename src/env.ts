@@ -39,6 +39,7 @@ export type Env = AgentEventsEnv & {
   ACCOUNT_GAME_RETENTION_ENABLED?: string;
   /** Secret, 32+ chars: seals price alert stop links (src/games/alert-stop.ts). */
   ALERT_STOP_SECRET?: string;
+  PRICE_ALERT_MAILER?: Fetcher;
   DISCORD_INVITE_URL: string;
   // Optional: surfaces the "Last updated" stamp on /rules (YYYY-MM-DD). Empty or unparseable
   // hides the stamp instead of 500ing (ports two-web TOG-7323).

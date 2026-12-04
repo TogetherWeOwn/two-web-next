@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as delivery from "../src/games/alert-delivery";
+import { sendAlertEmail } from "../src/games/alert-email-mail";
 import * as send from "../src/games/alert-send";
 import type { GdaClient, GdaPrice } from "../src/games/gda";
 
@@ -63,6 +64,17 @@ const storeWith = (alerts: Record<string, number[]>) => {
 };
 
 afterEach(() => vi.restoreAllMocks());
+
+it("sends the unsubscribe link and postal address in the email body only", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 202 }));
+  const link = "https://togetherweown.com/alerts/stop?unsubscribe=fixture";
+  const mailer = { fetch } as unknown as Fetcher;
+  expect(await sendAlertEmail(mailer, "member@example.test", "Alert", "Game", link)).toBe("sent");
+  const [url, init] = fetch.mock.calls[0]!;
+  expect(url).toBe("https://price-alert-mailer/send");
+  expect(init?.body).toContain(link);
+  expect(init?.body).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
+});
 
 describe("price alert delivery", () => {
   it("runs only with the alert flag, a bot token and on the first cron of the hour", () => {
