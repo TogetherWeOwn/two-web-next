@@ -269,13 +269,12 @@ describe("Kit sitemap catalog and read admission", () => {
   });
 
   it("omits Steam when the public listing drops its ended sale", async () => {
+    const execute = vi.fn(async () => [steamOffer]);
     const env = {
       ...harness([]).env,
       ADMIN_DB: Object.assign(
         drizzle(async () => ({ rows: [] })),
-        {
-          execute: async () => [steamOffer],
-        },
+        { execute },
       ),
       DEALS_HUB_ENABLED: "true",
       GDA_ENABLED: "true",
@@ -299,8 +298,16 @@ describe("Kit sitemap catalog and read admission", () => {
     );
     vi.stubGlobal("fetch", gdaFetch);
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(steamOffer.observed_at));
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
-      const response = await fetchKitSeo(new Request(`${APP_URL}${path}`), env);
+      const url = `${APP_URL}${path}`;
+      const head = await fetchKitSeo(new Request(url, { method: "HEAD" }), env);
+      expect(head?.status).toBe(200);
+      expect(await head?.text()).toBe("");
+      expect(execute).not.toHaveBeenCalled();
+      expect(gdaFetch).not.toHaveBeenCalled();
+
+      const response = await fetchKitSeo(new Request(url), env);
       expect(response?.status).toBe(200);
       const xml = await response?.text();
       expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
@@ -308,7 +315,11 @@ describe("Kit sitemap catalog and read admission", () => {
       expect(gdaFetch.mock.calls).toEqual([
         ["https://gda.example.test/v1/prices/steam/400?region=us", expect.any(Object)],
       ]);
+      expect(info).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "gda_sitemap_read", deals: { ended: 1 } }),
+      );
     } finally {
+      info.mockRestore();
       now.mockRestore();
       vi.stubGlobal("fetch", defaultFetch);
     }

@@ -88,7 +88,7 @@ async function dealsSitemapUrls(env: Env): Promise<SitemapUrl[]> {
     const stores = await loadCatalogStoreDeals(db);
     const gda = gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
     for (const { store, deals } of stores) {
-      if (!deals.length || (gda && !(await gdaDeals(gda, deals)).length)) continue;
+      if (!deals.length || (gda && !(await gdaDeals(gda, deals, "sitemap")).length)) continue;
       urls.push({
         loc: canonicalUrl(env.APP_URL, `/deals?store=${store}`),
         changefreq: "daily",
@@ -209,7 +209,8 @@ export async function sitemapResponse(
   // The published-only events read degrades to static entries on database failure.
   const rows = await readSitemapEvents(env);
   const urls = buildSitemapUrls(env.APP_URL, crawlableEvents(rows));
-  if (catalogEnabled && env.DEALS_HUB_ENABLED === "true") {
+  // HEAD has no sitemap body. Skip the store read and its optional Steam lookups.
+  if (request.method === "GET" && catalogEnabled && env.DEALS_HUB_ENABLED === "true") {
     urls.push(...(await dealsSitemapUrls(env)));
   }
   if (catalogEnabled) urls.push(...(await gamesCollectionSitemapUrls(env)));
