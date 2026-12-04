@@ -63,6 +63,32 @@ isolated fixture. Check one UTC day of ingestion through Cloudflare
 Observability against the site's allocation. Count `health.span` events over
 the same window to distinguish readiness traffic from total Worker ingestion.
 
+## IGDB catalog drain
+
+On the Jobs Worker, filter Workers Logs on `event = catalog.igdb.drain`.
+Use the record's `$workers.requestId` to find its scheduled invocation in the
+same Worker and time window. The enabled IGDB job emits one result after the
+drain settles on the ten-minute cron. Each count covers only that batch.
+
+| Outcome | Meaning |
+| --- | --- |
+| `empty` | No eligible queue rows were due. |
+| `blocked` | Work was due, but pacing, lease contention or unavailable rows prevented a batch. Look for an earlier `rate_limited` result to identify provider backoff. |
+| `hydrated` | The transaction committed one or more game updates. |
+| `no_matches` | The provider returned no usable records for the selected games. |
+| `rate_limited` | Twitch or IGDB returned 429 and the transaction committed provider backoff. |
+| `deferred_failure` | The batch failed and the transaction committed its one-hour retry schedule. Logged at warning level. |
+
+`selected` is the number of games selected for the batch, up to 20.
+`hydrated` is the number of game rows updated and committed. `deferred`
+counts queue rows moved to a later retry by this batch, including games
+missing from the provider response. A 429 delays the drain via its shared
+pacing state, so it leaves `deferred` at zero.
+
+The result carries only the event, outcome and three counts. Errors that
+prevent a drain from settling still use the Jobs Worker's class-only catalog
+warning. An invocation with the IGDB flag off emits no drain result.
+
 ## Staging calendar phase attribution
 
 Anonymous Hono `GET /events` requests with the exact configured staging
