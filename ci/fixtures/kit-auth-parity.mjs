@@ -425,6 +425,7 @@ export async function assertAuthParity(origin, secret, browser) {
   await status(other, true);
   console.log("PASS installed Kit logout admission, revocation and shared throttle");
   await assertJoinParity(origin, secret, request, hits, location);
+  await assertJoinCallbackPartialFailure(request);
   await assertJoinAdmissionFailures(secret, request, hits);
   await assertQaParity(request, post, hits);
   await assertRecoveryParity(secret, request, hits);
@@ -950,6 +951,32 @@ async function assertJoinParity(origin, secret, request, hits, location) {
     assert.equal(renderedAttribute(retry, "href"), `${joinStart}?${joinQuery}`);
   }
   console.log("PASS Kit Join OAuth ownership, signed cookies, cross-owner handoff and replay");
+}
+
+async function assertJoinCallbackPartialFailure(request) {
+  const headers = { "x-fixture-callback-fault": "status-hash" };
+  for (const flag of ["false", "true"]) {
+    const start = await request(`${joinStart}?${joinQuery}`, { flag, headers });
+    const state = new URL(start.headers.get("location")).searchParams.get("state");
+    const names = [joinStateName, joinSourceName, joinNextName];
+    const cookies = names.map((name) => cookie(start, name, 600)).join("; ");
+    const query = new URLSearchParams({ state, code: "fixture-code" });
+    const failed = await request(`${joinCallback}?${query}`, { flag, headers, cookies });
+    owns(failed, 500, flag === "true");
+    assert.equal(failed.headers.get("cache-control"), "no-store, private");
+    assert.equal(failed.headers.get("x-fixture-journey-calls"), "consume:join");
+    assert.equal(failed.headers.has("location"), false);
+    for (const name of names) assert.equal(cookie(failed, name, 0), `${name}=`);
+    cookie(failed, SESSION_COOKIE, 7200);
+    assert.equal(failed.headers.getSetCookie().length, 4);
+    const support = recoveryElement(
+      parseRenderedPage(await failed.text()),
+      "code",
+      "error-support-reference",
+    );
+    assert.ok(support);
+    assert.equal(renderedText(support), ray);
+  }
 }
 
 async function assertJoinAdmissionFailures(secret, request, hits) {

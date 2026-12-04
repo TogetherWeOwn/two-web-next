@@ -14,7 +14,6 @@ import { readContextSession as readSession } from "./session-hono";
 import type { Env, Session } from "./env";
 import { operatorImageHosts } from "./config-warn";
 import { Join, Home, type Notice } from "./pages";
-import { renderJoinRecovery } from "./recovery-hono";
 import { internalErrorHandler, registerErrorHandlers } from "./errors";
 import { registerEventRoutes } from "./events/routes";
 import { registerHotzoneRoutes } from "./hotzones/routes";
@@ -354,7 +353,6 @@ registerJoinRoutes(
         />,
       );
     },
-    recovery: renderJoinRecovery,
   },
 );
 
