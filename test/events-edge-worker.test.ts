@@ -36,9 +36,7 @@ function fixture() {
     fetch,
     visit: (init?: RequestInit) =>
       edge.fetch(new Request(url, init), env, {
-        waitUntil: (work) => {
-          void work;
-        },
+        waitUntil: (work) => void work,
       }),
   };
 }

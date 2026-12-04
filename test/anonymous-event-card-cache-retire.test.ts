@@ -508,12 +508,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
         vary: "Cookie, X-Two-Island",
         body: "<html>unit</html>",
       };
+      const first = { ...res, expiresAt: 1_000 + ANON_EVENTS_TTL_MS };
       writeAnonCache(key, source, res, ANON_EVENTS_TTL_MS, 1_000);
       // Hits carry the entry's remaining TTL: 30 s in, 30 s left; 1 ms
       // before expiry, 1 s left (rounded up, never zero on a hit).
-      expect(readAnonCache(key, source, 31_000)).toEqual({ ...res, maxAgeSeconds: 30 });
+      expect(readAnonCache(key, source, 31_000)).toEqual({ ...first, maxAgeSeconds: 30 });
       expect(readAnonCache(key, source, 1_000 + ANON_EVENTS_TTL_MS - 1)).toEqual({
-        ...res,
+        ...first,
         maxAgeSeconds: 1,
       });
       expect(readAnonCache(key, source, 1_000 + ANON_EVENTS_TTL_MS)).toBeNull();
@@ -522,7 +523,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(
         readAnonCache(key, { ...source, appUrl: "https://other.example.test" }, 2_001),
       ).toBeNull();
-      expect(readAnonCache(key, source, 2_001)).toEqual({ ...res, maxAgeSeconds: 60 });
+      const refilled = { ...res, expiresAt: 2_000 + ANON_EVENTS_TTL_MS };
+      expect(readAnonCache(key, source, 2_001)).toEqual({ ...refilled, maxAgeSeconds: 60 });
     });
 
     it("serves shared bytes only to cookieless anonymous renders", () => {

@@ -13,11 +13,9 @@ type Env = {
 
 const CACHE_STATUS = "x-two-events-cache";
 const VERSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const VARIANTS = new Set(
-  "cookie x-two-island sec-fetch-dest sec-fetch-mode sec-fetch-site purpose sec-purpose x-moz".split(
-    " ",
-  ),
-);
+const allowedVary =
+  "cookie x-two-island sec-fetch-dest sec-fetch-mode sec-fetch-site purpose sec-purpose x-moz";
+const VARIANTS = new Set(allowedVary.split(" "));
 
 function freshSeconds(response: Response, now = Date.now()): number {
   const raw = response.headers.get(EVENTS_EDGE_EXPIRY);
@@ -58,11 +56,7 @@ function edgeResponse(response: Response, status?: "HIT" | "MISS", request?: Req
 }
 
 export default {
-  async fetch(
-    request: Request,
-    env: Env,
-    ctx: Pick<ExecutionContext, "waitUntil">,
-  ): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: Pick<ExecutionContext, "waitUntil">) {
     const version = env.CF_VERSION_METADATA?.id;
     if (!version || !VERSION_ID.test(version) || !isEventsEdgeRequest(request, env.APP_URL))
       return env.ORIGIN.fetch(request);
@@ -80,9 +74,8 @@ export default {
     fill.headers.set(EVENTS_EDGE_FILL, "1");
     const response = await env.ORIGIN.fetch(fill);
     const ttl = freshSeconds(response);
-    if (!cache || !ttl || !canReuse(response)) {
+    if (!cache || !ttl || !canReuse(response))
       return response.headers.has(EVENTS_EDGE_EXPIRY) ? edgeResponse(response) : response;
-    }
     const stored = new Response(response.clone().body, response);
     const { headers } = stored;
     headers.delete("x-request-id");

@@ -9,10 +9,6 @@
   "routes": [{ "pattern": "togetherweown.com/events", "zone_name": "togetherweown.com" }],
   "services": [{ "binding": "ORIGIN", "service": "two-web-next-production" }],
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
-  "observability": {
-    "enabled": true,
-    "redact_query_string": true,
-    "traces": { "enabled": false }
-  },
+  "observability": { "enabled": true, "redact_query_string": true, "traces": { "enabled": false } },
   "vars": { "APP_URL": "https://togetherweown.com" }
 }
