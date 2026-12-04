@@ -34,7 +34,9 @@ import { sql } from "drizzle-orm";
 import { build } from "esbuild";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
+import { recordAccess } from "../src/admin/store";
 import { events, memberDataAccessLogs, rsvps } from "../src/db/admin-schema";
+import { memberReadDb } from "../src/db/member-reads";
 import { users } from "../src/db/schema";
 import { getPublicEvent, listGoingAttendees } from "../src/events/reads";
 import * as reads from "../src/events/reads";
@@ -44,6 +46,7 @@ import {
   type KitEventDetailStore,
 } from "../src/events/kit-detail";
 import type { KitRequestSession } from "../src/kit-session";
+import { memberReadResponse } from "../src/member-reads";
 import { createMemorySessionStore } from "../src/sessions";
 import { cookieFor, env, EVENT_KEY, MEMBER, OUTSIDER, SUBJECT, seed } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -504,6 +507,30 @@ describe.skipIf(!process.env.DATABASE_URL)("Kit attendee paging parity (real sto
       nextHref: `/e/${EVENT_KEY}?attendees=3`,
     });
     expect(model.goingCount).toBe(TOTAL_NAMED);
+  });
+
+  it("Kit audits the lookahead while releasing only the requested page", async () => {
+    const { db } = fixture;
+    const readsDb = memberReadDb(db);
+    const response = await memberReadResponse(
+      { method: "GET", route: "events.page" },
+      { resource: "member", action: "list", route: "events.page", viewer: MEMBER.userId },
+      (entry) => recordAccess(db, entry),
+      async () => {
+        const outcome = await resolveKit("?attendees=2", {
+          ...kitEventDetailStore(env),
+          dbForFn: async () => readsDb,
+        });
+        if (outcome.kind !== "ok") return new Response(null, { status: outcome.status });
+        return Response.json(outcome.model.attendees);
+      },
+    );
+    expect(response.status).toBe(200);
+    const attendees = (await response.json()) as { id: string }[];
+    expect(attendees.map(({ id }) => id)).toEqual(pageIds(2));
+    expect(await db.select().from(memberDataAccessLogs)).toMatchObject([
+      { subjectUserIds: auditedIds(2), subjectCount: PAGE + 1 },
+    ]);
   });
 
   it.each(["?attendees=0", "?attendees=abc", "?attendees=999999999999999999999", ""])(

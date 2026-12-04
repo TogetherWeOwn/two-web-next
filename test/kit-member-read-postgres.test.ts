@@ -1,11 +1,15 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetAlertRateLimitForTests } from "../src/alerts";
 import { recordAccess } from "../src/admin/store";
 import { memberDataAccessLogs } from "../src/db/admin-schema";
+import { adminSchema, schema } from "../src/db/index";
 import { observeMemberReads } from "../src/db/member-reads";
-import { memberSteamLinks, users } from "../src/db/schema";
+import { memberSteamLinks, profiles, users } from "../src/db/schema";
 import { keyedMemberRead, memberReadResponse } from "../src/member-reads";
+import { resolveKitProfile } from "../src/profiles/kit";
+import { createDbProfileStore } from "../src/profiles/store";
 import { steamStore } from "../src/steam/store";
 import { MEMBER, MODERATOR, PERSONAL_STRINGS, seed, SUBJECT } from "./helpers/member-data";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
@@ -66,6 +70,49 @@ describe.skipIf(!process.env.DATABASE_URL)("Kit member-read boundary (real Postg
       },
     ]);
   });
+
+  it.each([true, false])(
+    "loads a member profile and matching games with one observed query (viewer exists: %s)",
+    async (viewerExists) => {
+      const { db, client } = fixture;
+      const shared = PERSONAL_STRINGS[2]!;
+      const privateGame = "fixture viewer-only game";
+      await db.insert(profiles).values({ userId: MEMBER.userId, games: [shared, privateGame] });
+      if (!viewerExists) await db.delete(users).where(eq(users.id, MEMBER.userId));
+      const logQuery = vi.fn();
+      const readDb = drizzle(client, {
+        schema: { ...schema, ...adminSchema },
+        logger: { logQuery },
+      });
+      const response = await memberReadResponse(
+        meta,
+        { viewer: MEMBER.userId, resource: "member", action: "view", route: "members.show" },
+        (entry) => recordAccess(db, entry),
+        async () => {
+          const outcome = await resolveKitProfile(
+            {
+              session: { status: "authenticated", session: { ...MEMBER, avatar: null } },
+              requestedId: SUBJECT.userId,
+              joinResult: null,
+            },
+            { store: createDbProfileStore(readDb) },
+          );
+          return Response.json(outcome);
+        },
+      );
+      expect(response.status).toBe(200);
+      expect(logQuery).toHaveBeenCalledTimes(1);
+      const body = await response.text();
+      expect(JSON.parse(body)).toMatchObject({
+        kind: "ok",
+        member: { id: SUBJECT.userId },
+        sharedGames: viewerExists ? [shared] : [],
+      });
+      expect(body).not.toContain(privateGame);
+      expect(body).not.toContain(MEMBER.userId);
+      expect(await logs()).toMatchObject([{ subjectUserIds: [SUBJECT.userId], subjectCount: 1 }]);
+    },
+  );
 
   it("a REAL failed audit INSERT refuses the Kit render and emits no bindings", async () => {
     const rollback = new Error("rollback failed INSERT fixture");

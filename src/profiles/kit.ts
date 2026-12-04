@@ -148,7 +148,15 @@ export async function resolveKitProfile(
   // The store declares the retrieved owner (or the empty read for a miss);
   // a refusal propagates to the boundary, which replaces the contents, after
   // every started read settles.
-  const member = await afterSettling(() => store.find(requestedId), stats);
+  const joined = viewer.userId !== requestedId ? store.findWithViewerGames : undefined;
+  const record = await afterSettling(
+    async () =>
+      joined
+        ? joined.call(store, requestedId, viewer.userId)
+        : { member: await store.find(requestedId), viewerGames: [] },
+    stats,
+  );
+  const member = record?.member;
   if (!member) {
     await stats;
     // Borrowed non-SQL stores declare retrieved keys, never the requested id.
@@ -157,21 +165,18 @@ export async function resolveKitProfile(
   }
   stats ??= startStats(member.id);
   const isOwner = viewer.userId === member.id;
-  // Another member's page marks the games the viewer also plays: at most one
-  // extra keyed read of the viewer's own stored row, bounded by the stored
-  // list. The hook's member-read boundary filters the viewer out of the audit
-  // subjects, so the access log keeps the viewed member only. Self reads skip
-  // it, as do reads of a member listing no games: findSharedGames([], ...)
-  // is [] for any viewer list, so the read would be pure waste and would
-  // trip the single-keyed-read pins on game-less profiles. It runs while the
-  // stats read is in flight.
+  // The SQL store returns the viewer's games with the member. Stores without
+  // the joined read can still look up the viewer while stats are in flight.
   const needsMatch = !isOwner && member.games.length > 0;
-  const viewerRead = needsMatch ? await settle(() => store.find(viewer.userId)) : undefined;
+  const viewerRead =
+    needsMatch && !joined ? await settle(() => store.find(viewer.userId)) : undefined;
   // Both reads have settled here. A stats failure wins, as when stats ran first.
   const statsRead = await stats;
   if (!statsRead.ok) throw statsRead.error;
   if (viewerRead && !viewerRead.ok) throw viewerRead.error;
-  const viewerGames = viewerRead?.ok ? (viewerRead.value?.games ?? []) : [];
+  const viewerGames = viewerRead?.ok
+    ? (viewerRead.value?.games ?? [])
+    : (record?.viewerGames ?? []);
   const sharedGames = needsMatch ? findSharedGames(member.games, viewerGames) : [];
   return {
     kind: "ok",
