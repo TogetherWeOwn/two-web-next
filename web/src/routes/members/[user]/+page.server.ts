@@ -29,7 +29,7 @@ export const load: PageServerLoad = async ({ locals, params, url, cookies, setHe
       sharedGames: [],
     };
   }
-  const { storeFor, statsFor, sessionSecret } = kitProfileDeps(env);
+  const { storeFor, statsFor, sessionSecret, overlapSelfStats } = kitProfileDeps(env);
   const outcome = await resolveKitProfile(
     {
       session: { status: locals.status ?? "unknown", session: locals.session ?? null },
@@ -37,7 +37,7 @@ export const load: PageServerLoad = async ({ locals, params, url, cookies, setHe
       joinResult: locals.joinResult ?? null,
       url: url.href,
     },
-    { store: await storeFor(), stats: (id) => statsFor(id), sessionSecret },
+    { store: await storeFor(), stats: (id) => statsFor(id), sessionSecret, overlapSelfStats },
   );
   // redirect()/error() never return: after these guards the outcome is ok.
   if (outcome.kind === "redirect") {

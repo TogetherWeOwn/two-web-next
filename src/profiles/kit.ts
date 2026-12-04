@@ -50,6 +50,10 @@ export type KitProfileDeps = {
   /** Absent (or resolving null) hides the stats block; a read failure resolves
    * to an unavailable marker the view renders, never a refusal of the page. */
   stats?: (memberId: string) => Promise<MemberStats | null>;
+  /** True only when the stats source owns its client and closes it on expiry,
+   * so an expired stats read leaves no query on the audited request client.
+   * Only then does a self read start stats beside the record. */
+  overlapSelfStats?: boolean;
 };
 
 export type KitProfileOutcome =
@@ -93,7 +97,10 @@ export function kitProfileDeps(env: Env) {
       });
       return readOwnedMemberStats(drizzle(client), id, signal, undefined, readKitVoiceSeeding);
     }, memberId);
-  return { storeFor, statsFor, sessionSecret: env.SESSION_SECRET };
+  // Injected fixtures share the audited client, so an expired stats query can
+  // outlive the budget there; production stats own a bot-database client.
+  const overlapSelfStats = !(env as EnvWithAdminDb).ADMIN_DB;
+  return { storeFor, statsFor, sessionSecret: env.SESSION_SECRET, overlapSelfStats };
 }
 
 export async function resolveKitProfile(
@@ -136,7 +143,8 @@ export async function resolveKitProfile(
   // only subject is the viewer, whom the boundary drops from the audit, so it
   // starts beside the record. Another member's stats wait for the record, so
   // a missing member still declares only the empty read.
-  let stats = viewer.userId === requestedId ? startStats(requestedId) : undefined;
+  const overlap = deps.overlapSelfStats === true && viewer.userId === requestedId;
+  let stats = overlap ? startStats(requestedId) : undefined;
   // The store declares the retrieved owner (or the empty read for a miss);
   // a refusal propagates to the boundary, which replaces the contents, after
   // every started read settles.
@@ -158,10 +166,13 @@ export async function resolveKitProfile(
   // trip the single-keyed-read pins on game-less profiles. It runs while the
   // stats read is in flight.
   const needsMatch = !isOwner && member.games.length > 0;
-  const viewerRow = needsMatch ? await afterSettling(() => store.find(viewer.userId), stats) : null;
-  const sharedGames = needsMatch ? findSharedGames(member.games, viewerRow?.games ?? []) : [];
+  const viewerRead = needsMatch ? await settle(() => store.find(viewer.userId)) : undefined;
+  // Both reads have settled here. A stats failure wins, as when stats ran first.
   const statsRead = await stats;
   if (!statsRead.ok) throw statsRead.error;
+  if (viewerRead && !viewerRead.ok) throw viewerRead.error;
+  const viewerGames = viewerRead?.ok ? (viewerRead.value?.games ?? []) : [];
+  const sharedGames = needsMatch ? findSharedGames(member.games, viewerGames) : [];
   return {
     kind: "ok",
     member,
@@ -175,9 +186,10 @@ export async function resolveKitProfile(
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
-/** Starts a read and never rejects, so a later await sees its outcome. */
+/** Starts a read now and never rejects, even on a synchronous throw, so a
+ * later await sees its outcome. */
 function settle<T>(read: () => Promise<T>): Promise<Settled<T>> {
-  return read().then(
+  return new Promise<T>((resolve) => resolve(read())).then(
     (value) => ({ ok: true, value }),
     (error: unknown) => ({ ok: false, error }),
   );

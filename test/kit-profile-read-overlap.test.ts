@@ -58,7 +58,7 @@ function harness() {
     statsReads.set(id, d);
     return d.promise;
   };
-  return { log, finds, statsReads, deps: { store, stats } };
+  return { log, finds, statsReads, deps: { store, stats, overlapSelfStats: true } };
 }
 
 const session = (userId: string) =>
@@ -159,6 +159,28 @@ describe("Kit profile reads overlap by source", () => {
     expect(state.settled).toBe(false);
     h.statsReads.get(id)!.resolve(STATS);
     await expect(outcome).rejects.toBe(refusal);
+  });
+
+  it("keeps a self read's stats behind the record when the source shares its client", async () => {
+    const h = harness();
+    const outcome = resolveKitProfile(req(ALICE, ALICE), { ...h.deps, overlapSelfStats: false });
+    await flush();
+    expect(h.log).toEqual([`find:${ALICE}`]);
+    h.finds.get(ALICE)!.resolve(null);
+    expect(await outcome).toEqual({ kind: "notFound" });
+    expect(h.log).toEqual([`find:${ALICE}`]);
+  });
+
+  it("propagates the stats failure when stats and the viewer row both fail", async () => {
+    const h = harness();
+    const outcome = resolveKitProfile(req(BOB, ALICE), h.deps);
+    await flush();
+    h.finds.get(ALICE)!.resolve(rows.get(ALICE)!);
+    await flush();
+    const statsFailure = new Error("stats");
+    h.finds.get(BOB)!.reject(new Error("viewer"));
+    h.statsReads.get(ALICE)!.reject(statsFailure);
+    await expect(outcome).rejects.toBe(statsFailure);
   });
 
   it("still rejects when the stats source rejects", async () => {
