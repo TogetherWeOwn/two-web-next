@@ -381,6 +381,7 @@ type BundleLoads = {
   rulesLoad: AnyLoad;
   privacyLoad: AnyLoad;
   crossplayLoad: AnyLoad;
+  gamePickerLoad: AnyLoad;
   plannerLoad: AnyLoad;
   hotzonesLoad: AnyLoad;
   signalLoad: AnyLoad;
@@ -466,6 +467,7 @@ beforeAll(async () => {
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
         `export { load as privacyLoad } from ${JSON.stringify(route("web/src/routes/privacy/+page.server.ts"))};`,
         `export { load as crossplayLoad } from ${JSON.stringify(route("web/src/routes/tools/crossplay-checker/+page.server.ts"))};`,
+        `export { load as gamePickerLoad } from ${JSON.stringify(route("web/src/routes/tools/game-picker/+page.server.ts"))};`,
         `export { load as plannerLoad } from ${JSON.stringify(route("web/src/routes/tools/timezone-planner/+page.server.ts"))};`,
         `export { load as hotzonesLoad } from ${JSON.stringify(route("web/src/routes/hotzones/+page.server.ts"))};`,
         `export { load as signalLoad } from ${JSON.stringify(route("web/src/routes/hotzones/[signal]/+page.server.ts"))};`,
@@ -2092,6 +2094,20 @@ describe("Kit static-leaf anonymous payloads", () => {
     expect(data).toMatchObject({ filters: { query: "" }, results: [] });
     expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
     assertNoMemberBytes(serializePayload(data), `GET ${path}`);
+  });
+
+  it("GET /tools/game-picker omits identity locals and an unrecognized game slug", async () => {
+    const url = new URL("/tools/game-picker?platforms=crossplay&size=4", "https://next.example.test");
+    url.searchParams.set("game", PROBE_EMAIL);
+    const setHeaders = vi.fn();
+    const data = await loads.gamePickerLoad({
+      url,
+      locals: { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } },
+      setHeaders,
+    });
+    expect(data).toMatchObject({ submitted: true, pick: null });
+    expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
+    assertNoMemberBytes(serializePayload(data), `GET ${url.pathname}`);
   });
 });
 
