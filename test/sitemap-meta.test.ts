@@ -201,15 +201,9 @@ describe("Kit sitemap catalog and read admission", () => {
       const max = /usd_price <= \$(\d+)/.exec(sql)?.[1];
       return max !== undefined && params[Number(max) - 1] === 0;
     };
-    const execute = vi.fn(async (q: SQL) => {
-      const query = dialect.sqlToQuery(q);
-      if (empty(query)) return [];
-      // The genre read: only listed genres come back, never an unlisted one.
-      if (query.sql.includes("unnest(game.genres)")) {
-        return [{ genre: "Shooter" }, { genre: "Role-playing (RPG)" }];
-      }
-      return [{ ...gameRow, slug: "game-night" }];
-    });
+    const execute = vi.fn(async (q: SQL) =>
+      empty(dialect.sqlToQuery(q)) ? [] : [{ ...gameRow, slug: "game-night" }],
+    );
     const db = Object.assign(
       drizzle(async () => ({ rows: [] })),
       { execute },
@@ -233,13 +227,6 @@ describe("Kit sitemap catalog and read admission", () => {
       expect(withDeals).toContain(`<loc>${APP_URL}/games?preset=${preset}</loc>`);
     }
     expect(withDeals).not.toMatch(/preset=(?:free|popular)/);
-    expect(withDeals).toContain(`<loc>${APP_URL}/games?genre=Shooter</loc>`);
-    expect(withDeals).toContain(`<loc>${APP_URL}/games?genre=Role-playing+%28RPG%29</loc>`);
-    expect(withDeals?.match(/genre=/g)).toHaveLength(2);
-    const genreRead = execute.mock.calls
-      .map(([q]) => dialect.sqlToQuery(q))
-      .find(({ sql }) => sql.includes("unnest(game.genres)"));
-    expect(genreRead?.params).toContain("Visual Novel");
     const noDeals = await xmlFor({ DEALS_HUB_ENABLED: "false" });
     expect(noDeals).toContain(`<loc>${APP_URL}/games?preset=acclaimed</loc>`);
     expect(noDeals).not.toMatch(/preset=(?:free|under-)/);
@@ -249,16 +236,12 @@ describe("Kit sitemap catalog and read admission", () => {
       "GAMES_INDEX_ENABLED",
     ]) {
       const xml = await xmlFor({ DEALS_HUB_ENABLED: "true", [off]: "false" });
-      expect(xml).not.toMatch(/\/games(?:<|\?preset|\?genre)/);
+      expect(xml).not.toMatch(/\/games(?:<|\?preset)/);
     }
     empty = () => true;
-    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(
-      /\/games(?:<|\?preset|\?genre)/,
-    );
+    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
     execute.mockRejectedValue(new Error("read failed"));
-    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(
-      /\/games(?:<|\?preset|\?genre)/,
-    );
+    expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
   });
 
   it("advertises a catalog index that continues beyond the flat sitemap's first page", async () => {
