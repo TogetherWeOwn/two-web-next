@@ -82,15 +82,25 @@ staging and the production guild on production, never both.
 
 ### Before flag-on
 
-Staging jobs traces record Discord request paths, which hold member and DM
-channel IDs. #3262 applies the Privacy and Legal ruling of 2026-12-03:
-staging jobs keeps traces, but samples at most 10% of invocations. Before
-turning delivery on, confirm that the active staging jobs version
-(`npx wrangler deployments status --name two-web-jobs`) was deployed from a
-commit that includes that sampling, and that the dashboard shows the same
-trace sampling for the Worker. Production jobs keeps Workers observability
-off. Sampled spans still hold those IDs; the remaining privacy requirements
-for activation are tracked in #3263.
+The cron owner must have Workers Logs enabled and automatic traces disabled.
+Discord request paths can contain member and DM channel IDs. Filter Workers
+Logs for `event = "price_alert_discord"` to see the fixed step, HTTP status
+(null for a transport failure), request duration and Worker release. Filter
+for `event = "price_alerts"` to see the run totals and failed runs. Verify
+both settings on the deployed version before testing with the staging-only
+bot. Use a test member to confirm the DM and stop link, and verify that the
+log entries contain only the documented fields.
+
+The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
+independently of the send flag. Exercise it with synthetic old and recent
+accounts in staging. Production activation requires the published v13 alert
+retention text, Privacy & Legal Officer sign-off for wishlist retention and
+delivery logging, and the [production release gate](../CONTRIBUTING.md#production-release-gate).
+Record the exact candidate, staging results, verified backup and restore
+rehearsal before the first production prune. Use the protected workflow for
+the current production cron owner. The [production handoff](production-jobs-handoff.md)
+records how to verify ownership. Disable the retention flag to stop future
+prunes and use the rehearsed recovery if already-deleted rows need restoring.
 
 ### The shared bot token
 

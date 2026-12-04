@@ -204,6 +204,38 @@ describe("price alert delivery", () => {
     expect((await deliverPriceAlerts(run)).members).toBe(1);
   });
 
+  it("routes Discord step timing and failures to Workers Logs with a fixed set of fields", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const privateText = "member@example.test 123456789012345678";
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ id: "987654321098765432", privateText }))
+      .mockResolvedValueOnce(Response.json({ privateText }))
+      .mockRejectedValueOnce(new Error(privateText))
+      .mockResolvedValueOnce(Response.json({ privateText }, { status: 429 }));
+    const dm = discordDm("bot", "7", transport);
+    const send = await dm("123456789012345678");
+    if (typeof send === "string") throw new Error("expected an open channel");
+    expect(await send(async () => privateText)).toBe("unknown");
+    expect(await dm("123456789012345678")).toBe("retry");
+    const entry = (step: string, status: number | null) => ({
+      event: "price_alert_discord",
+      step,
+      status,
+      duration_ms: expect.any(Number),
+      build_sha: null,
+      release: null,
+    });
+    expect(info.mock.calls).toEqual([
+      [entry("open_channel", 200)],
+      [entry("check_membership", 200)],
+    ]);
+    expect(error.mock.calls).toEqual([[entry("send_message", null)]]);
+    expect(warn.mock.calls).toEqual([[entry("open_channel", 429)]]);
+  });
+
   it("sends nothing, keeps the alert and stops the run when a stop link cannot be made", async () => {
     vi.spyOn(console, "info").mockImplementation(() => {});
     const store = storeWith({ a: [1], b: [1] });

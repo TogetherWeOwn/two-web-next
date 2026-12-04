@@ -59,7 +59,10 @@ export function pgSingleFlight(sql: Sql): SingleFlight {
  * Other scheduled tables retain `FOR UPDATE SKIP LOCKED`, so held rows defer
  * while unlocked rows still delete. Bounds, cutoffs, guards and counts stay intact.
  */
-export function pgPruneStores(sql: TxClient | Sql, reviewRetentionEnabled = false): PruneStores {
+export function pgPruneStores(
+  sql: TxClient | Sql,
+  { reviewRetention = false, accountRetention = false } = {},
+): PruneStores {
   // Table names cannot be parameterized in postgres.js tagged templates, so
   // each age-pruned table gets its own static statement (same MassPrunable
   // shape as legacy: `... where <age column> < ${cutoff}`).
@@ -247,7 +250,42 @@ export function pgPruneStores(sql: TxClient | Sql, reviewRetentionEnabled = fals
     boardViews,
     sessions,
     jobUniqueLocks,
-    ...(reviewRetentionEnabled && {
+    ...(accountRetention && {
+      // The roster refresh records sign-in. Lock the roster and list rows
+      // together so a concurrent refresh or save can defer an expired candidate.
+      memberGameLists: ageTable(async (client, cutoff) => {
+        const [result] = await client`with cutoff as (
+          select least(${cutoff}::timestamptz,
+            ((statement_timestamp() at time zone 'UTC') - interval '12 months') at time zone 'UTC'
+          ) as at
+        ), expired as materialized (
+          select l.member_id, l.igdb_id, l.list
+          from member_game_lists l join users u on u.id = l.member_id cross join cutoff
+          where u.updated_at < cutoff.at and l.added_at < cutoff.at
+            and (l.alert_set_at is null or l.alert_set_at < cutoff.at)
+            and (l.list = 'wishlist' or l.alert_set_at is not null)
+            and not exists (
+              select 1 from web_sessions s where s.user_id = u.id
+                and s.created_at >= cutoff.at
+            )
+          order by l.member_id, l.igdb_id limit ${PRUNE_DELETE_BATCH_SIZE}
+          for no key update of l skip locked for share of u skip locked
+        ), removed as (
+          delete from member_game_lists l using expired e
+          where l.member_id = e.member_id and l.igdb_id = e.igdb_id and e.list = 'wishlist'
+          returning 1
+        ), cleared as (
+          update member_game_lists l set alert_below_cents = null, alert_set_at = null,
+            alert_email = false, alert_discord = false
+          from expired e where l.member_id = e.member_id and l.igdb_id = e.igdb_id
+            and e.list = 'ignored'
+          returning 1
+        )
+        select (select count(*) from removed) + (select count(*) from cleared) as count`;
+        return Number(result.count);
+      }),
+    }),
+    ...(reviewRetention && {
       reviewRetention: {
         hiddenReviews: ageTable(
           async (client, cutoff) =>

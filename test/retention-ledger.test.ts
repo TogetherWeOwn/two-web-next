@@ -366,8 +366,11 @@ describe("retention ledger doc rows", () => {
       ["src/hotzones/board-log.ts", "await tx.insert(boardViewLogs).values({"],
       ["src/hotzones/board-log.ts", "if (!queued || status !== 200) return;"],
       ["src/leaderboards/routes.tsx", "if (!view || c.res.status !== 200) return;"],
-      ["src/jobs/worker.ts", "jobUniqueLocks: pgPruneStores(dispatchClient).jobUniqueLocks"],
-      ["src/jobs/worker.ts", '...pgPruneStores(db, env.GAME_REVIEWS_ENABLED === "true"),'],
+      ["src/jobs/worker.ts", "jobUniqueLocks: dispatchPruneStores.jobUniqueLocks"],
+      [
+        "src/jobs/worker.ts",
+        '...pgPruneStores(db, { reviewRetention: env.GAME_REVIEWS_ENABLED === "true" }),',
+      ],
       ["src/jobs/worker.ts", "v12EffectiveAt: V12_EFFECTIVE_AT,"],
       // The cap page fires only after the flight commits: the scheduled
       // prune reports the cap without paging inside the transaction, and the
@@ -1527,12 +1530,16 @@ describe("retention ledger L8b core member tables", () => {
       "JOIN_ATTEMPT_RETENTION_DAYS",
       "MEMBER_ACCESS_LOG_RETENTION_DAYS",
     ]);
-    // Prune wiring: bare names are unambiguous except "events", which also
-    // matches ordinary prose ("stale events"), so that one is probed by its
-    // exact SQL/store shape.
+    // The wishlist prune only joins the roster to read its sign-in timestamp.
+    // Discard that one read reference before checking for any other use.
+    // Probe "events" by SQL/store shape since it also matches ordinary prose.
     for (const file of ["src/jobs/constants.ts", "src/jobs/cron.ts", "src/jobs/postgres.ts"]) {
+      const source =
+        file === "src/jobs/postgres.ts"
+          ? read(file).replace("join users u on u.id = l.member_id", "")
+          : read(file);
       for (const table of L8B_TABLES.filter((name) => name !== "events")) {
-        expect(read(file), `${file} must not prune ${table}`).not.toContain(table);
+        expect(source, `${file} must not prune ${table}`).not.toContain(table);
       }
       expect(read(file), `${file} must not prune events`).not.toContain("delete from events");
       expect(read(file), `${file} must not prune events`).not.toContain("stores.events");
@@ -1742,6 +1749,8 @@ describe("retention ledger provisional profile rows", () => {
     const row = rows.filter((line) => line.startsWith("| `member_game_lists` (dormant)"));
     expect(row).toHaveLength(1);
     for (const claim of [
+      "12 UTC calendar months after the last recorded sign-in",
+      "ACCOUNT_GAME_RETENTION_ENABLED=true",
       "member removes it",
       "Owned games are not stored",
       "cascade from `games.igdb_id` and `users.id`",

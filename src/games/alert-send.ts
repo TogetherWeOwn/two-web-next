@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { currentReleaseFields } from "../release-tag";
 import { accountPriceAlertsEnabled } from "./account-list-route";
 import type { Db } from "../db";
 import { alertDeliveryStore, alertMessage, type Quote, usSteamCents } from "./alert-delivery";
@@ -36,6 +37,8 @@ const DISCORD_TIMEOUT_MS = 5_000;
 /** Each request inside `deliver`'s transaction (membership, then message) is bounded tighter. */
 const SEND_TIMEOUT_MS = 3_000;
 
+type DiscordStep = "open_channel" | "check_membership" | "send_message";
+
 /** Opens the DM channel before `deliver`; the send asks Discord about membership right before posting. */
 export function discordDm(botToken: string, guildId: string, transport: typeof fetch = fetch) {
   const headers = {
@@ -43,14 +46,34 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
     "content-type": "application/json",
     "user-agent": "DiscordBot (https://github.com/TogetherWeOwn/two-web-next, 1)",
   };
-  const call = (path: string, ms: number, body?: unknown) =>
-    transport(`${DISCORD_API}${path}`, {
-      method: body === undefined ? "GET" : "POST",
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      redirect: "manual",
-      signal: AbortSignal.timeout(ms), // also bounds reading the body
-    });
+  const call = async (step: DiscordStep, path: string, ms: number, body?: unknown) => {
+    const started = performance.now();
+    let response: Response | null = null;
+    try {
+      response = await transport(`${DISCORD_API}${path}`, {
+        method: body === undefined ? "GET" : "POST",
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(ms), // also bounds reading the body
+      });
+    } catch {
+      // Fetch errors can include the full Discord URL.
+      response = null;
+    }
+    const status = response?.status ?? null;
+    const entry = {
+      event: "price_alert_discord",
+      step,
+      status,
+      duration_ms: Math.round(performance.now() - started),
+      ...currentReleaseFields(),
+    };
+    if (status === null || status >= 500) console.error(entry);
+    else if (status === 200) console.info(entry);
+    else console.warn(entry);
+    return response;
+  };
   const json = (res: Response) =>
     res.json().catch(() => null) as Promise<Record<string, unknown> | null>;
   const failed = async (res: Response): Promise<DmOutcome> => {
@@ -60,17 +83,19 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
   };
   return async (memberId: string): Promise<"skip" | "retry" | DmSend> => {
     if (!snowflake.test(memberId)) return "skip";
-    const channel = await call("/users/@me/channels", DISCORD_TIMEOUT_MS, {
+    const channel = await call("open_channel", "/users/@me/channels", DISCORD_TIMEOUT_MS, {
       recipient_id: memberId,
-    }).catch(() => null);
+    });
     if (!channel) return "retry";
     const outcome = channel.status === 200 ? null : await failed(channel);
     if (outcome) return outcome === "retry" ? "retry" : "skip";
     const id = (await json(channel))?.id;
     if (typeof id !== "string" || !snowflake.test(id)) return "retry";
     return async (content) => {
-      const member = await call(`/guilds/${guildId}/members/${memberId}`, SEND_TIMEOUT_MS).catch(
-        () => null,
+      const member = await call(
+        "check_membership",
+        `/guilds/${guildId}/members/${memberId}`,
+        SEND_TIMEOUT_MS,
       );
       if (!member) return "retry";
       if (member.status !== 200)
@@ -81,9 +106,7 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
       // SUPPRESS_EMBEDS (1 << 2): no link previews. A scanner may still fetch
       // the stop link, so its GET stays read-only.
       const message = { content: text, allowed_mentions: { parse: [] }, flags: 4 };
-      const sent = await call(`/channels/${id}/messages`, SEND_TIMEOUT_MS, message).catch(
-        () => null,
-      );
+      const sent = await call("send_message", `/channels/${id}/messages`, SEND_TIMEOUT_MS, message);
       if (!sent || sent.status >= 500) return "unknown";
       return sent.status === 200 ? "sent" : failed(sent);
     };
@@ -155,7 +178,9 @@ export async function deliverPriceAlerts({ store, gda, dm, stopUrl, now, clock =
   } catch {
     tally.failed = 1;
   } finally {
-    console.info({ event: "price_alerts", ...tally });
+    const entry = { event: "price_alerts", ...tally, ...currentReleaseFields() };
+    if (tally.failed || tally.retry || tally.unknown) console.error(entry);
+    else console.info(entry);
   }
   return tally;
 }

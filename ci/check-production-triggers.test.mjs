@@ -57,10 +57,11 @@ test("inert Kit production config mirrors the production web Worker without depl
   assert.equal(kit.name, WEB_SCRIPT);
 });
 
-test("production observability stays within the privacy policy v11 release settings", () => {
+test("production Workers keep redacted logs and leave automatic traces off", () => {
   for (const observability of [
     readConfig("../wrangler.jsonc").env.production.observability,
     readConfig("../web/wrangler.production.jsonc").observability,
+    readConfig("../wrangler.jobs.jsonc").env.production.observability,
   ]) {
     assert.deepEqual(observability, {
       enabled: true,
@@ -69,30 +70,20 @@ test("production observability stays within the privacy policy v11 release setti
       traces: { enabled: false },
     });
   }
-  assert.deepEqual(readConfig("../wrangler.jobs.jsonc").env.production.observability, {
-    enabled: false,
-  });
 });
 
-test("jobs Workers sample at most 10% of traces: Discord alert spans carry member IDs", () => {
+test("jobs Workers never persist Discord URL spans and staging keeps delivery logs", () => {
   const jobs = readConfig("../wrangler.jobs.jsonc");
   const configs = [jobs.observability, ...Object.values(jobs.env).map((env) => env.observability)];
   for (const observability of configs) {
-    if (observability?.enabled === false) continue;
     // Explicit either way: Cloudflare may change the tracing default.
-    const traces = observability.traces;
-    assert.equal(typeof traces?.enabled, "boolean");
-    if (!traces.enabled) continue;
-    // Cloudflare defaults an unset rate to 1 (every invocation).
-    const rate = traces.head_sampling_rate;
-    assert.ok(Number.isFinite(rate) && rate >= 0 && rate <= 0.1);
+    assert.deepEqual(observability.traces, { enabled: false });
   }
-  // The ruling keeps staging jobs tracing on, sampled.
-  assert.equal(jobs.observability.enabled, true);
-  assert.deepEqual(jobs.observability.traces, {
+  assert.deepEqual(jobs.observability, {
     enabled: true,
-    head_sampling_rate: 0.1,
-    persist: true,
+    redact_query_string: true,
+    logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true, persist: true },
+    traces: { enabled: false },
   });
 });
 
