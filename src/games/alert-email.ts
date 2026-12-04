@@ -51,6 +51,12 @@ function clearEmailAlerts(db: Pick<Db, "execute">, memberId: string) {
     WHERE member_id = ${memberId} AND alert_email`);
 }
 
+export async function alertEmailTablePresent(db: Pick<Db, "execute">) {
+  const [row] = await db.execute<{ present: boolean }>(sql`
+    SELECT pg_catalog.to_regclass('member_alert_emails') IS NOT NULL AS present`);
+  return row?.present === true;
+}
+
 export function alertEmailStore(db: Db) {
   return {
     async status(memberId: string) {

@@ -4,6 +4,11 @@ import { dbFor } from "../../../../../src/admin/db";
 import { rateLimitExceeded } from "../../../../../src/errors";
 import { accountGameLists } from "../../../../../src/games/account-lists";
 import { handleAccountGameList } from "../../../../../src/games/account-list-route";
+import { alertEmailStore, alertEmailTablePresent } from "../../../../../src/games/alert-email";
+import {
+  alertEmailEnabled,
+  sendAlertEmailConfirmation,
+} from "../../../../../src/games/alert-email-mail";
 import { checkWebThrottle } from "../../../../../src/http/throttle";
 import { storeForEnv } from "../../../../../src/http/session";
 import { signedCookiePairs, verifySignedCookie } from "../../../../../src/http/signed-cookie";
@@ -20,12 +25,13 @@ import type { RequestHandler } from "./$types";
 
 const sessionCookie = new Set([SESSION_COOKIE]);
 
-async function store() {
+async function database() {
   const db = await dbFor({ env });
   if (!db) throw new Error("Account game lists unavailable");
-  return accountGameLists(db);
+  return db;
 }
 
+const store = async () => accountGameLists(await database());
 // Members only, like /profile where the lists render and the redirect lands.
 export const POST: RequestHandler = ({ request }) => {
   const c = new Context(request, { env });
@@ -56,5 +62,18 @@ export const POST: RequestHandler = ({ request }) => {
     set: async (memberId, igdbId, list) => (await store()).set(memberId, igdbId, list),
     remove: async (memberId, slug) => (await store()).remove(memberId, slug),
     setAlert: async (memberId, slug, alert) => (await store()).setAlert(memberId, slug, alert),
+    changeEmail: async (memberId, address) => {
+      const secret = env.ALERT_STOP_SECRET;
+      const mailer = env.PRICE_ALERT_MAILER;
+      if (address === null) {
+        const db = await database();
+        if (await alertEmailTablePresent(db)) await alertEmailStore(db).stop({ memberId });
+        return true;
+      }
+      if (!alertEmailEnabled(env) || !secret || !mailer) return false;
+      const pending = await alertEmailStore(await database()).request(memberId, address);
+      if (!pending) return false;
+      return sendAlertEmailConfirmation(mailer, env.APP_URL, secret, memberId, address, pending);
+    },
   });
 };

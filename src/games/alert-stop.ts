@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
 import type { Db } from "../db";
-import { memberGameLists } from "../db/schema";
+import { memberAlertEmails, memberGameLists } from "../db/schema";
 import type { Env } from "../env";
+import { alertEmailTablePresent } from "./alert-email";
 
 // One-click stop links for price alert DMs (Privacy and Legal ruling, #3263).
 // A token is the member ID sealed with AES-GCM under a key derived from
@@ -99,11 +100,18 @@ export async function alertStopUrl(key: CryptoKey, appUrl: string, memberId: str
 /** Turns off every price alert the member has, email and Discord; returns how many. */
 export async function stopPriceAlerts(db: Db, memberId: string) {
   try {
-    const rows = await db.execute(sql`
+    const clear = (conn: Pick<Db, "execute">) =>
+      conn.execute(sql`
       UPDATE ${memberGameLists} SET alert_email = false, alert_discord = false,
         alert_below_cents = NULL, alert_set_at = NULL
       WHERE member_id = ${memberId} AND (alert_email OR alert_discord)
       RETURNING igdb_id`);
+    const rows = (await alertEmailTablePresent(db))
+      ? await db.transaction(async (tx) => {
+          await tx.execute(sql`DELETE FROM ${memberAlertEmails} WHERE member_id = ${memberId}`);
+          return clear(tx);
+        })
+      : await clear(db);
     return rows.length;
   } catch {
     // Driver errors carry the bound member ID.

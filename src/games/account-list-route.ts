@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { readCappedBody } from "../csp-report-body";
 import type { Env } from "../env";
 import { fixtureOrigin } from "../fixture-origin";
@@ -44,8 +45,10 @@ export type AccountGameListDeps = {
   /** Removal matches the caller's own entries, so a delisted game can still go. */
   remove: (memberId: string, slug: string) => Promise<void>;
   setAlert: (memberId: string, slug: string, alert: PriceAlert | null) => Promise<boolean>;
+  changeEmail?: (memberId: string, address: string | null) => Promise<boolean>;
 };
 
+const emailAddress = z.email().max(254);
 function reply(status: number, location?: string) {
   const headers = new Headers({ "cache-control": "private, no-store" });
   if (location) headers.set("location", location);
@@ -106,17 +109,31 @@ export async function handleAccountGameList(
   if (request.headers.get("origin") !== origin) return reply(403);
   try {
     const form = await readForm(request);
-    const slug = gameSlugFrom(form?.get("game") ?? "", origin);
+    const email = form?.size === 1 ? form.get("email") : null;
+    if (form?.has("email") && !email) return reply(303, NOT_SAVED);
+    const registering = email !== null && email !== "off";
+    if (email !== null && (!deps.changeEmail || (registering && !accountPriceAlertsEnabled(env))))
+      return reply(404);
+    const slug = gameSlugFrom(form?.get("game") ?? "", origin) ?? "";
     const isAlert = form?.has("alert") === true;
     if (isAlert && !accountPriceAlertsEnabled(env)) return reply(404);
     if (!env.SESSION_SECRET) return reply(503);
     const listValue = form?.get("list");
     const list = listValue === "none" ? null : isGameListKind(listValue) ? listValue : undefined;
     const alert = isAlert && form ? priceAlertFrom(form) : undefined;
-    if ((isAlert ? alert : list) === undefined || !slug) return reply(303, NOT_SAVED);
+    if (
+      email === null
+        ? (isAlert ? alert : list) === undefined || !slug
+        : registering && !emailAddress.safeParse(email).success
+    )
+      return reply(303, NOT_SAVED);
     const memberId = await deps.principal();
     if (typeof memberId !== "string")
       return typeof memberId === "number" ? reply(memberId) : memberId;
+    if (email !== null && deps.changeEmail) {
+      const saved = await deps.changeEmail(memberId, registering ? email : null);
+      return reply(303, saved ? SAVED : NOT_SAVED);
+    }
     if (isAlert) {
       const saved = await deps.setAlert(memberId, slug, alert ?? null);
       return reply(303, saved ? SAVED : NOT_SAVED);

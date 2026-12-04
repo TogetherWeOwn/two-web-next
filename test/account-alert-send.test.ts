@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { hmacSha256Hex } from "../src/bot/signer";
 import type * as delivery from "../src/games/alert-delivery";
+import { sendAlertEmailConfirmation } from "../src/games/alert-email-mail";
 import * as send from "../src/games/alert-send";
 import type { GdaClient, GdaPrice } from "../src/games/gda";
 
@@ -42,10 +44,7 @@ const game = (id: number) => ({
   steamAppId: `${id}0`,
 });
 const fired = (id: number): delivery.Fired => ({ ...game(id), priceCents: 1999 });
-type Send = (
-  f: delivery.Fired[],
-  current: () => Promise<delivery.Fired[]>,
-) => Promise<delivery.Fired[] | null>;
+type Send = Parameters<ReturnType<typeof delivery.alertDeliveryStore>["deliver"]>[2];
 /** A store whose members each have alerts on the given games; records what was cleared. */
 const storeWith = (alerts: Record<string, number[]>) => {
   const cleared: string[] = [];
@@ -63,6 +62,44 @@ const storeWith = (alerts: Record<string, number[]>) => {
 };
 
 afterEach(() => vi.restoreAllMocks());
+
+it.each([
+  [202, true],
+  [429, false],
+  [502, true],
+] as const)(
+  "submits mail through quota admission and leaves confirmation pending on relay %i: %s",
+  async (status, accepted) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status }));
+    const mailer = { fetch } as unknown as Fetcher;
+    const app = "https://togetherweown.com";
+    const secret = env.ALERT_STOP_SECRET;
+    const pending = { id: crypto.randomUUID(), expiresAt: new Date(NOW + 60_000) };
+    expect(
+      await sendAlertEmailConfirmation(
+        mailer,
+        app,
+        secret,
+        "42",
+        "Mem.ber+test@googlemail.com",
+        pending,
+      ),
+    ).toBe(accepted);
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("https://price-alert-mailer/confirm");
+    expect(init?.redirect).toBe("manual");
+    const payload = JSON.parse(String(init?.body));
+    expect(payload.to).toBe("Mem.ber+test@googlemail.com");
+    expect(payload.text).toContain(`${app}/alerts/stop?confirm=${pending.id}.`);
+    expect(payload.text).toContain(`${app}/alerts/stop?unsubscribe=${pending.id}.0.`);
+    expect(payload.text).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
+    expect(payload.confirmation).toEqual({
+      memberKey: await hmacSha256Hex(secret, "price-alert-confirm-member:42"),
+      recipientKey: await hmacSha256Hex(secret, "price-alert-confirm-recipient:member@gmail.com"),
+      registrationId: pending.id,
+    });
+  },
+);
 
 describe("price alert delivery", () => {
   it("runs only with the alert flag, a bot token and on the first cron of the hour", () => {
