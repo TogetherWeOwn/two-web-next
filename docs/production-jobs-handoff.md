@@ -342,6 +342,14 @@ messages. Keep required bindings in place; never delete a queue to roll back.
 
 Later production trigger changes go through [runbook.md](./runbook.md)
 ("Production trigger reconciliation"), which reconciles only the changed
-trigger kind without touching the apex. Steady-state jobs Worker code
-deploys and promotion-lane probe wiring are separate, deliberately sequenced
-follow-ups — never part of this one-time transfer.
+trigger kind without touching the apex.
+
+After the [release gate](../CONTRIBUTING.md#production-release-gate) passes, dispatch
+[production-jobs-release.yml](../.github/workflows/production-jobs-release.yml) from
+protected `main` with the staged `sha` and serving `expected_version` UUID. Record the
+run and both UUIDs. Watch Jobs and Web health for at least 30 minutes.
+
+Before retrying a failed allocation, run `wrangler deployments list --name two-web-jobs-production`.
+For rollback, verify schema and retention compatibility. Pass the previous UUID as
+`rollback_version`, its commit as `sha`, and the serving UUID as `expected_version`.
+Confirm the restored observability and tail settings and repeat the health watch.

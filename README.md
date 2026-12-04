@@ -481,11 +481,12 @@ artifacts.
 
 Cutover decision state is recorded in `docs/cutover-gates.md` and the release
 contract in `docs/releases.md`; this section describes the deployment contract,
-not the currently serving version. Worker code reaches production only through
+not the currently serving version. Web Worker code reaches production through
 `.github/workflows/deploy-production.yml` (rollbacks through
 `.github/workflows/rollback-production.yml`; production migrations through
 `.github/workflows/db-migrate.yml`), all require `PRODUCTION_DEPLOY_ENABLED` to be
-exactly `true`. The production workflow promotes automatically when
+exactly `true`. See [Jobs releases](docs/production-jobs-handoff.md#steady-state-after-the-transfer).
+The Web workflow promotes automatically when
 `e2e-staging` completes plus a daily 14:17 UTC schedule backstop, and keeps a
 manually authorized dispatch for explicit redeploys; it never deploys on push,
 PR or release. Default selection (both automatic triggers and an empty-SHA
