@@ -84,6 +84,9 @@ describe("pqc release check", () => {
       "tools/pure.py": "import json\nfrom urllib.parse import urlencode  # no requests here\n",
       "tools/paren.py": "from urllib import (\n    parse,\n    request,\n)\n",
       "tools/semi.py": "import json, \\\n  requests; x = 1\n",
+      "tools/ws.py": "import websockets\n",
+      "tools/cont.py": "from urllib \\\n  import request\n",
+      "ops/Dockerfile.arg": "ARG BASE_IMAGE=python:3.12-slim\nFROM ${BASE_IMAGE}\n",
       "ops/Dockerfile.split":
         "FROM --platform=$BUILDPLATFORM \\\n  docker.io/library/python:3.12\n",
       "node_modules/a/Cargo.toml": "",
@@ -98,6 +101,9 @@ describe("pqc release check", () => {
       "tools/fetch.py",
       "tools/paren.py",
       "tools/semi.py",
+      "tools/ws.py",
+      "tools/cont.py",
+      "ops/Dockerfile.arg",
       "ops/Dockerfile.split",
     ]);
   });

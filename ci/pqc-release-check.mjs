@@ -34,11 +34,14 @@ export const KNOWN_PY_CLIENTS = new Map([
 // Fails closed: outside `#` comments, any mention of a network module in a .py file counts
 // (strings included), whatever the import syntax; a false positive needs an allowlist entry.
 const PY_NET =
-  /\b(?:ssl|socket|urllib\.request|urllib3|requests|httpx|aiohttp|psycopg2?|asyncpg|boto3|http\.client)\b|\bfrom\s+(?:http\s+import|urllib\s+import\s*\(?[\w\s,\\]*\brequest\b)/;
-const pyCode = (text) => String(text).replace(/#.*$/gm, "");
-// Backslash continuations are joined first so a split `FROM` line still matches.
-const PY_CONTAINER = /^\s*FROM\s+(?:--\S+\s+)*(?:\S+\/)?python(?:[:@\s]|$)/im;
-const joinLines = (text) => String(text).replace(/\\\r?\n/g, " ");
+  /\b(?:ssl|socket|urllib\.request|urllib3|requests|httpx|aiohttp|websockets?|grpc|pycurl|redis|pymongo|psycopg2?|asyncpg|boto3|smtplib|imaplib|ftplib|http\.client)\b|\bfrom\s+(?:http\s+import|urllib\s+import\s*\(?[\w\s,\\]*\brequest\b)/;
+const pyCode = (text) => joinLines(String(text).replace(/#.*$/gm, ""));
+// Backslash continuations are joined first so a split line still matches. A python image
+// named as an ARG default counts too, since `FROM ${ARG}` uses it on a default build.
+const PY_CONTAINER = /^\s*(?:FROM\s+(?:--\S+\s+)*|ARG\s+\w+=["']?)(?:\S+\/)?python(?:[:@\s"']|$)/im;
+function joinLines(text) {
+  return String(text).replace(/\\\r?\n/g, " ");
+}
 
 export function parseTrace(text) {
   const out = {};
