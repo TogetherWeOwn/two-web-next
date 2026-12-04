@@ -4,6 +4,7 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import { canonicalEventKey, eventKeyAllowed } from "./events/keys";
 import { publicReadGuard, type Ctx as ReadContext } from "./events/routes-shared";
 import { exceedsUtf8ByteLimit } from "./http/length-limit";
+import { clearedCookieHeader, readSignedCookie, signedCookieHeader } from "./http/signed-cookie";
 import { MAX_RETURN_DESTINATION_BYTES, safeNext } from "./join/service";
 import { acceptsJson, isJsonMediaType } from "./media-type";
 import { jsonRefusal } from "./json-refusal";
@@ -137,32 +138,37 @@ export async function recoveryLanding(c: Ctx): Promise<Response> {
 
 /** Every terminal callback clears the pending notice, including denial/failure. */
 export async function consumeExpiredWrite(c: Ctx): Promise<string | null> {
-  const raw = await getSignedCookie(c, c.env.SESSION_SECRET, EXPIRED_WRITE_COOKIE);
-  deleteCookie(c, EXPIRED_WRITE_COOKIE, {
-    path: "/",
-    secure: true,
-    httpOnly: true,
-    sameSite: "Lax",
-  });
-  return typeof raw === "string" && raw.startsWith("pending|") ? safeNext(raw.slice(8)) : null;
+  const { next, cookie } = await takeExpiredWrite(c.req.raw, c.env.SESSION_SECRET);
+  c.header("set-cookie", cookie, { append: true });
+  return next;
 }
 
-export async function flashExpiredWrite(c: Ctx, next: string | null): Promise<void> {
-  if (!next) return;
-  await setSignedCookie(c, EXPIRED_WRITE_COOKIE, `restored|${next}`, c.env.SESSION_SECRET, OPTIONS);
+/** Fetch form of consumeExpiredWrite: the pending destination plus its clearing Set-Cookie. */
+export async function takeExpiredWrite(request: Request, secret: string) {
+  const raw = await readSignedCookie(request, EXPIRED_WRITE_COOKIE, secret);
+  const next = raw?.startsWith("pending|") ? safeNext(raw.slice(8)) : null;
+  return { next, cookie: clearedCookieHeader(EXPIRED_WRITE_COOKIE) };
 }
 
 /**
- * Failed auto-join retry: re-set the consumed pending notice as pending (not
- * restored) for the same destination, with the same signed/httpOnly/Lax/TTL
- * attributes. A pending notice is neither rendered nor consumed by the
- * intermediate join_failed page, so the retry-to-success callback can still
- * consume it and flash the restored banner. The input already passed safeNext
- * in consumeExpiredWrite, so no hostile destination can be smuggled here.
+ * The notice Set-Cookie for a consumed destination. `restored` flashes the
+ * resubmit banner after sign-in. `pending` re-arms it after a failed
+ * auto-join: the intermediate join_failed page neither renders nor consumes a
+ * pending notice, so the retry-to-success callback can still flash it. The
+ * input already passed safeNext in takeExpiredWrite, so no hostile
+ * destination can be smuggled here.
  */
-export async function reflashPendingExpiredWrite(c: Ctx, next: string | null): Promise<void> {
-  if (!next) return;
-  await setSignedCookie(c, EXPIRED_WRITE_COOKIE, `pending|${next}`, c.env.SESSION_SECRET, OPTIONS);
+export function expiredWriteCookie(
+  state: "pending" | "restored",
+  next: string,
+  secret: string,
+): Promise<string> {
+  return signedCookieHeader(
+    EXPIRED_WRITE_COOKIE,
+    `${state}|${next}`,
+    secret,
+    WRITE_RECOVERY_TTL_SECONDS,
+  );
 }
 
 /** Consume only an actual visible document, after all inner access/audit guards. */

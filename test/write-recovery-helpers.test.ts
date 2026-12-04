@@ -6,7 +6,7 @@ import {
   EXPIRED_WRITE_COOKIE,
   expiredWriteBanner,
   expiredWriteBounce,
-  flashExpiredWrite,
+  expiredWriteCookie,
   recoveryLanding,
   recoveryUrl,
 } from "../src/write-recovery";
@@ -88,13 +88,7 @@ describe("consumeExpiredWrite", () => {
   });
 });
 
-describe("flashExpiredWrite", () => {
-  const app = new Hono();
-  app.get("/flash", async (c) => {
-    const next = c.req.query("next") ?? null;
-    await flashExpiredWrite(c, next);
-    return c.json({ flashed: next !== null });
-  });
+describe("expiredWriteCookie", () => {
   const banner = new Hono();
   banner.use("*", expiredWriteBanner);
   banner.get(
@@ -105,17 +99,23 @@ describe("flashExpiredWrite", () => {
       }),
   );
 
-  it("sets nothing when there is no destination", async () => {
-    const res = await app.request("/flash", {}, env);
-    expect(res.headers.getSetCookie()).toEqual([]);
-  });
+  it.each(["pending", "restored"] as const)(
+    "matches Hono's signed Set-Cookie for a %s notice",
+    async (state) => {
+      expect(await expiredWriteCookie(state, "/profile?edit=1", SECRET)).toBe(
+        await serializeSigned(EXPIRED_WRITE_COOKIE, `${state}|/profile?edit=1`, SECRET, {
+          path: "/",
+          secure: true,
+          httpOnly: true,
+          sameSite: "Lax",
+          maxAge: 600,
+        }),
+      );
+    },
+  );
 
   it("sets a restored notice that the banner renders exactly once", async () => {
-    const res = await app.request("/flash?next=%2Fprofile%3Fedit%3D1", {}, env);
-    const pair = res.headers
-      .getSetCookie()
-      .find((c) => c.startsWith(EXPIRED_WRITE_COOKIE + "="))!
-      .split(";")[0]!;
+    const pair = (await expiredWriteCookie("restored", "/profile?edit=1", SECRET)).split(";")[0]!;
     const page = await banner.request("/page", { headers: { cookie: pair } }, env);
     expect(await page.text()).toContain('data-testid="auth-error"');
     expect(cleared(page)).toBe(true);

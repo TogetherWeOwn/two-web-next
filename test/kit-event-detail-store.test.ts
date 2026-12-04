@@ -8,6 +8,8 @@ vi.mock("../src/admin/db", () => ({ dbFor: vi.fn() }));
 vi.mock("../src/events/reads", () => ({
   ATTENDEE_PAGE_SIZE: 100,
   getPublicEvent: vi.fn(),
+  getPublicEventRow: vi.fn(),
+  withGoingCount: vi.fn(),
   getEventForModeratorReview: vi.fn(),
   getEventNeighbors: vi.fn(),
   getEventSeriesContext: vi.fn(),
@@ -26,9 +28,11 @@ import {
   getEventForModeratorReview,
   getEventNeighbors,
   getPublicEvent,
+  getPublicEventRow,
   getViewerRsvp,
   listGoingAttendees,
   listRelatedEvents,
+  withGoingCount,
 } from "../src/events/reads";
 import { waitlistPosition } from "../src/events/waitlist";
 import { cachedNotFoundSuggestions } from "../src/not-found-suggestions";
@@ -50,6 +54,15 @@ describe("kit event-detail production store", () => {
     vi.mocked(getPublicEvent).mockResolvedValueOnce(event);
     await expect(store.getEventFn(db, "key")).resolves.toBe(event);
     expect(getPublicEvent).toHaveBeenCalledWith(db, "key");
+
+    // The split twin: the row alone, then its going counts.
+    const row = { id: 7 } as NonNullable<Awaited<ReturnType<typeof getPublicEventRow>>>;
+    vi.mocked(getPublicEventRow).mockResolvedValueOnce(row);
+    await expect(store.getEventRowFn?.(db, "key")).resolves.toBe(row);
+    expect(getPublicEventRow).toHaveBeenCalledWith(db, "key");
+    vi.mocked(withGoingCount).mockResolvedValueOnce(event as NonNullable<typeof event>);
+    await expect(store.goingFn?.(db, row)).resolves.toBe(event);
+    expect(withGoingCount).toHaveBeenCalledWith(db, row);
 
     const neighbors = { previous: null, next: null };
     vi.mocked(getEventNeighbors).mockResolvedValueOnce(

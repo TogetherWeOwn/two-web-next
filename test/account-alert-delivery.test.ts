@@ -22,6 +22,7 @@ const gdaWith = (byApp: Record<string, GdaPrice>): GdaClient => ({
       data: { store: "steam" as const, productId: appId, prices: [entry] },
     };
   }),
+  steamPricesBatch: vi.fn(),
 });
 const game = (id: number) => ({
   igdbId: id,

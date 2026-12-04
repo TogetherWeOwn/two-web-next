@@ -93,7 +93,9 @@ async function withGoing(
 ): Promise<PublicEvent[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const [named, occupied] = await Promise.all([
+  // Both reads settle before a failure is thrown, so no count is still in
+  // flight when the caller answers.
+  const [namedRead, occupiedRead] = await Promise.allSettled([
     nonSensitiveRead("going-counts", () =>
       db
         .select({ eventId: rsvps.eventId, n: count() })
@@ -110,6 +112,10 @@ async function withGoing(
         .groupBy(rsvps.eventId),
     ),
   ]);
+  if (namedRead.status === "rejected") throw namedRead.reason;
+  if (occupiedRead.status === "rejected") throw occupiedRead.reason;
+  const named = namedRead.value;
+  const occupied = occupiedRead.value;
   const byNamed = new Map(named.map((c) => [c.eventId, Number(c.n)]));
   const byOccupied = new Map(occupied.map((c) => [c.eventId, Number(c.n)]));
   return rows.map((r) => ({
@@ -747,14 +753,23 @@ export async function getEventForModeratorReview(db: Db, key: string): Promise<P
   return row ? withGoingCount(db, row) : null;
 }
 
-export async function getPublicEvent(db: Db, key: string): Promise<PublicEvent | null> {
+export type PublicEventRow = typeof events.$inferSelect;
+
+/** `getPublicEvent` without its going counts, so a caller can start the counts
+ * beside its other reads (`withGoingCount`) instead of in a group before them. */
+export async function getPublicEventRow(db: Db, key: string): Promise<PublicEventRow | null> {
   const [row] = await nonSensitiveRead("events", () =>
     db.select().from(events).where(eq(events.eventKey, key)),
   );
   // A stored window no Date can represent cannot render (same RangeError as
   // the upcoming path), so the page 404s with suggestions instead of 500ing.
   if (!row || !isRenderableEventWindow(row)) return null;
-  return withGoingCount(db, row);
+  return row;
+}
+
+export async function getPublicEvent(db: Db, key: string): Promise<PublicEvent | null> {
+  const row = await getPublicEventRow(db, key);
+  return row ? withGoingCount(db, row) : null;
 }
 
 export type EventLink = Pick<

@@ -8,6 +8,8 @@ import type { Env } from "../env";
 // skip its per-request key revocation check.
 export const GDA_CONTRACT_VERSION = "0.1.0";
 export const GDA_TIMEOUT_MS = 1_500;
+// `GET /v1/prices/{store}?ids=` takes at most this many distinct ids per call.
+export const GDA_BATCH_MAX = 100;
 const MAX_BODY_BYTES = 256 * 1024;
 const STEAM_APP_ID = /^[1-9][0-9]{0,9}$/;
 
@@ -30,6 +32,9 @@ export type GdaPrice = GdaChecked &
     | { status: Exclude<(typeof STATUSES)[number], "priced">; price: null }
   );
 export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPrice[] };
+// App id -> its prices, or null when GDA tracks no price for it in the region.
+export type GdaSteamBatch = ReadonlyMap<string, GdaSteamPrices | null>;
+type BatchItem = GdaSteamPrices | { store: "steam"; productId: string; prices: null };
 
 type Transport = "timeout" | "network" | "invalid";
 type Http = "moved" | "not_found" | "unauthorized" | "limited" | "upstream";
@@ -41,6 +46,8 @@ export type GdaResult<T> =
 export type GdaClient = {
   gameByIgdbId(igdbId: number): Promise<GdaResult<GdaGame>>;
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
+  /** One metered call for 1 to GDA_BATCH_MAX distinct app ids; duplicates are dropped. */
+  steamPricesBatch(appIds: readonly string[], region: GdaRegion): Promise<GdaResult<GdaSteamBatch>>;
 };
 
 type GdaEnv = Pick<Env, "GDA_ENABLED" | "GDA_API_URL" | "GDA_API_KEY">;
@@ -110,6 +117,29 @@ const isSteamPricesFor =
     Array.isArray(value.prices) &&
     value.prices.length === 1 &&
     value.prices.every(isPriceFor(region));
+
+// Ids are already distinct and valid, so every item must be the requested id, in
+// order, and an unpriced one may only be `not_tracked`. A priced item carries no
+// `error`, and a listing body (`next`) is not a batch.
+const isSteamBatchFor =
+  (appIds: string[], region: GdaRegion) =>
+  (value: unknown): value is { items: BatchItem[] } => {
+    if (!isObject(value) || value.store !== "steam" || value.region !== region || "next" in value) {
+      return false;
+    }
+    const items = value.items;
+    return (
+      Array.isArray(items) &&
+      items.length === appIds.length &&
+      items.every((item, i) =>
+        isObject(item) && item.prices === null
+          ? item.store === "steam" && item.productId === appIds[i] && item.error === "not_tracked"
+          : isObject(item) &&
+            item.error === undefined &&
+            isSteamPricesFor(appIds[i] as string, region)(item),
+      )
+    );
+  };
 
 const FAILURES: Record<number, GdaFailure> = {
   401: "unauthorized",
@@ -213,5 +243,26 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
         ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPricesFor(appId, region))
         : { ok: false, reason: "invalid" },
+    steamPricesBatch: async (appIds, region) => {
+      const ids = [...new Set(appIds)];
+      if (
+        ids.length === 0 ||
+        ids.length > GDA_BATCH_MAX ||
+        !ids.every((id) => STEAM_APP_ID.test(id)) ||
+        !GDA_REGIONS.includes(region)
+      ) {
+        return { ok: false, reason: "invalid" };
+      }
+      const result = await get(
+        `/v1/prices/steam?ids=${ids.join(",")}&region=${region}`,
+        isSteamBatchFor(ids, region),
+      );
+      if (!result.ok) return result;
+      const batch = new Map<string, GdaSteamPrices | null>();
+      for (const item of result.data.items) {
+        batch.set(item.productId, item.prices === null ? null : item);
+      }
+      return { ok: true, data: batch };
+    },
   };
 }

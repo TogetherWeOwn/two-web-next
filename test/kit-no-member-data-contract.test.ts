@@ -1399,6 +1399,82 @@ describe("Kit games browse anonymous payloads", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
+  describe("collection landing pages", () => {
+    const collectionsEnv = (execute: unknown, deals = true, collections = "true") =>
+      baseEnv({
+        ...on,
+        GAMES_COLLECTIONS_ENABLED: collections,
+        DEALS_HUB_ENABLED: String(deals),
+        ADMIN_DB: { execute },
+      });
+    const load = async (query: string) => {
+      const setHeaders = vi.fn();
+      const data = (await loads.gamesLoad({
+        ...guestArgs(`${origin}/games?${query}`),
+        setHeaders,
+      })) as Record<string, unknown> & { games: Record<string, unknown>[] };
+      const noindex = setHeaders.mock.calls.some(([h]) => "X-Robots-Tag" in h);
+      return { data, noindex };
+    };
+
+    it("indexes a bare collection's first page with its own title and JSON-LD", async () => {
+      useEnv(collectionsEnv(vi.fn().mockResolvedValue(rows)));
+      const { data, noindex } = await load("preset=under-5");
+      expect(noindex).toBe(false);
+      expect(data).toMatchObject({
+        canonical: `${origin}/games?preset=under-5`,
+        collection: { title: "Games under $5", description: expect.stringContaining("under $5") },
+      });
+      const jsonLd = JSON.parse((data["collection"] as { jsonLd: string }).jsonLd);
+      const [crumbs, page] = jsonLd["@graph"];
+      expect(crumbs.itemListElement.map((c: { name: string }) => c.name)).toEqual([
+        "Home",
+        "Games",
+        "Games under $5",
+      ]);
+      expect(page).toMatchObject({
+        "@type": "CollectionPage",
+        url: `${origin}/games?preset=under-5`,
+      });
+      expect(page.mainEntity.itemListElement).toHaveLength(24);
+      expect(page.mainEntity.itemListElement[0]).toMatchObject({
+        position: 1,
+        item: { "@type": "VideoGame", "@id": `${origin}/games/game-0#game`, name: "Game 0" },
+      });
+      assertNoMemberBytes(serializePayload(data), "/games?preset=under-5");
+    });
+
+    it("keeps filtered, sorted, later and empty collection pages out of the index", async () => {
+      useEnv(collectionsEnv(vi.fn().mockResolvedValue(rows)));
+      for (const query of [
+        "preset=acclaimed&page=1",
+        "preset=acclaimed&sort=critic",
+        "preset=acclaimed&utm_source=search",
+        "preset=acclaimed&sort=name",
+        "preset=acclaimed&page=2",
+        "preset=acclaimed&genre=RPG",
+        "preset=popular",
+        "genre=RPG",
+      ]) {
+        const { data, noindex } = await load(query);
+        expect([query, noindex, data["collection"]]).toEqual([query, true, null]);
+      }
+      useEnv(collectionsEnv(vi.fn().mockResolvedValue([])));
+      const empty = await load("preset=new");
+      expect([empty.noindex, empty.data["collection"]]).toEqual([true, null]);
+    });
+
+    it("stays noindexed with the flag off and drops price collections without deals", async () => {
+      useEnv(collectionsEnv(vi.fn().mockResolvedValue(rows), true, "false"));
+      const off = await load("preset=acclaimed");
+      expect([off.noindex, off.data["collection"]]).toEqual([true, null]);
+      useEnv(collectionsEnv(vi.fn().mockResolvedValue(rows), false));
+      const acclaimed = await load("preset=acclaimed");
+      expect(acclaimed.noindex).toBe(false);
+      await expect(load("preset=free")).rejects.toMatchObject({ status: 404 });
+    });
+  });
+
   it("adds rank sorts behind the ranks flag and keeps Community ranks to tiers", async () => {
     const ranked = [
       { ...row, rank: "7" },

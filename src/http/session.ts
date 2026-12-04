@@ -16,7 +16,7 @@ import {
   type Sql,
   sessionReadFacts,
 } from "../sessions";
-import { signedCookiePairs, verifySignedCookie } from "./signed-cookie";
+import { readSignedCookie } from "./signed-cookie";
 
 // Test seam: tests carry a SessionStore on the env object (`{...env, SESSION_STORE: store}`,
 // cast at the call site). Production bindings never set it, so this branch is dead in
@@ -178,14 +178,9 @@ type SessionRead = {
 
 export type SessionReadMode = boolean | { currentMemberId: string; requireFreshRoles?: true };
 
-const SESSION_COOKIE_NAMES: ReadonlySet<string> = new Set([SESSION_COOKIE]);
-
 /** Read the session bearer with Hono's getSignedCookie first-pair and signature semantics. */
 export async function readSignedSessionToken(request: Request, secret: string) {
-  const cookie = request.headers.get("cookie");
-  if (!cookie) return null;
-  const encoded = signedCookiePairs(cookie, SESSION_COOKIE_NAMES);
-  return verifySignedCookie(encoded.get(SESSION_COOKIE), secret, "hono");
+  return readSignedCookie(request, SESSION_COOKIE, secret);
 }
 
 /** Use the existing session cookie's first-pair and signature semantics. */

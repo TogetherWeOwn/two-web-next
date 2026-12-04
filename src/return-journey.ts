@@ -22,7 +22,7 @@
 import type { Context } from "hono";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
 import type { Env } from "./env";
-import { clearedCookieHeader, signedCookieHeader } from "./http/signed-cookie";
+import { clearedCookieHeader, readSignedCookie, signedCookieHeader } from "./http/signed-cookie";
 import { safeNext } from "./join/service";
 import { expiredWriteBounce } from "./write-recovery";
 
@@ -102,17 +102,26 @@ export async function bounceToLogin(c: Ctx): Promise<Response> {
  * intended page, else null for the caller's default landing.
  */
 export async function consumeLoginReturn(c: Ctx): Promise<string | null> {
-  const [rawNext, rawIntended] = await Promise.all([
-    getSignedCookie(c, c.env.SESSION_SECRET, LOGIN_NEXT_COOKIE),
-    getSignedCookie(c, c.env.SESSION_SECRET, LOGIN_INTENDED_COOKIE),
-  ]);
-  deleteCookie(c, LOGIN_NEXT_COOKIE, deleteOpts);
-  deleteCookie(c, LOGIN_INTENDED_COOKIE, deleteOpts);
-  return (
-    safeNext(typeof rawNext === "string" ? rawNext : null) ??
-    safeNext(typeof rawIntended === "string" ? rawIntended : null)
-  );
+  const { returnTo, cookies } = await takeLoginReturn(c.req.raw, c.env.SESSION_SECRET);
+  for (const line of cookies) c.header("set-cookie", line, { append: true });
+  return returnTo;
 }
+
+/** Fetch form of consumeLoginReturn: the destination plus both clearing Set-Cookie lines. */
+export async function takeLoginReturn(request: Request, secret: string) {
+  const [rawNext, rawIntended] = await Promise.all([
+    readSignedCookie(request, LOGIN_NEXT_COOKIE, secret),
+    readSignedCookie(request, LOGIN_INTENDED_COOKIE, secret),
+  ]);
+  return {
+    returnTo: safeNext(rawNext) ?? safeNext(rawIntended),
+    cookies: [clearedCookieHeader(LOGIN_NEXT_COOKIE), clearedCookieHeader(LOGIN_INTENDED_COOKIE)],
+  };
+}
+
+/** Re-record the intended destination for a retry after a failed auto-join. */
+export const loginIntendedCookie = (returnTo: string, secret: string) =>
+  signedCookieHeader(LOGIN_INTENDED_COOKIE, returnTo, secret, JOURNEY_TTL_SECONDS);
 
 /** The join outcomes that carry a confirmation banner (legacy join_result). */
 export type JoinResult = "added" | "already_member";

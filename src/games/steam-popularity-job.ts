@@ -18,6 +18,35 @@ const POLL_LIMIT = { players: 360, reviews: 60 };
 const POLL_INTERVAL_MS = { players: 250, reviews: 2_000 };
 const RUN_WINDOW_MS = 4 * 60_000;
 
+/** Reserves calls from the shared hourly Steam budget. False while Steam is blocked or the hour is spent. */
+export async function takeSteamCalls(sql: postgres.Sql | postgres.TransactionSql, calls: number) {
+  const [permit] = await sql`
+    INSERT INTO steam_api_budget (hour, calls)
+    VALUES (floor(extract(epoch from now()) / 3600)::int, ${calls})
+    ON CONFLICT (id) DO UPDATE SET hour = excluded.hour,
+      calls = CASE WHEN steam_api_budget.hour < excluded.hour
+        THEN excluded.calls ELSE steam_api_budget.calls + excluded.calls END
+    WHERE (steam_api_budget.blocked_until IS NULL OR steam_api_budget.blocked_until <= now())
+      AND (steam_api_budget.hour < excluded.hour OR
+        (steam_api_budget.hour = excluded.hour AND
+         steam_api_budget.calls + excluded.calls <= ${STEAM_CALLS_PER_UTC_HOUR}))
+    RETURNING id`;
+  return permit !== undefined;
+}
+
+/** Seconds left on a shared Steam block, or 0. Budgeted callers check it before every call. */
+export async function steamBlockedSeconds(sql: postgres.Sql) {
+  const [row] = await sql<{ seconds: number }[]>`
+    SELECT ceil(extract(epoch from blocked_until - now()))::int AS seconds
+    FROM steam_api_budget WHERE blocked_until > now()`;
+  return row?.seconds ?? 0;
+}
+
+/** Blocks every budgeted Steam caller until a rate limit's retry time. */
+export const blockSteamCalls = (sql: postgres.Sql, seconds: number) => sql`
+  UPDATE steam_api_budget SET blocked_until =
+    greatest(blocked_until, now() + ${seconds} * interval '1 second') WHERE id`;
+
 async function claimApps(sql: postgres.Sql, poll: Poll) {
   const players = poll === "players";
   return sql.begin(async (tx) => {
@@ -36,19 +65,7 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
       ORDER BY (${players} AND tracked.app_id IS NOT NULL) DESC,
         CASE WHEN ${players} THEN app.next_players_at ELSE app.next_reviews_at END, app.app_id
       LIMIT ${POLL_LIMIT[poll]} FOR UPDATE OF app SKIP LOCKED`;
-    if (!apps.length) return apps;
-    const [permit] = await tx`
-      INSERT INTO steam_api_budget (hour, calls)
-      VALUES (floor(extract(epoch from now()) / 3600)::int, ${apps.length})
-      ON CONFLICT (id) DO UPDATE SET hour = excluded.hour,
-        calls = CASE WHEN steam_api_budget.hour < excluded.hour
-          THEN excluded.calls ELSE steam_api_budget.calls + excluded.calls END
-      WHERE (steam_api_budget.blocked_until IS NULL OR steam_api_budget.blocked_until <= now())
-        AND (steam_api_budget.hour < excluded.hour OR
-          (steam_api_budget.hour = excluded.hour AND
-           steam_api_budget.calls + excluded.calls <= ${STEAM_CALLS_PER_UTC_HOUR}))
-      RETURNING id`;
-    if (!permit) return [];
+    if (!apps.length || !(await takeSteamCalls(tx, apps.length))) return [];
     await tx`
       UPDATE game_steam_apps app SET
         next_players_at = CASE WHEN ${players} THEN now() + CASE WHEN claim.tracked
@@ -72,10 +89,11 @@ async function pollApps<T extends number | { total: number; positive: number }>(
   let processed = 0;
   for (const { app_id } of apps) {
     if (Date.now() - started >= RUN_WINDOW_MS) break;
+    // Stop reserved calls under another job's block; a failed read counts as blocked.
+    if (await steamBlockedSeconds(sql).catch(() => 1)) break;
     const result = await fetchSummary(app_id);
     if (result.kind === "rate-limited") {
-      await sql`UPDATE steam_api_budget SET blocked_until =
-        greatest(blocked_until, now() + ${result.retryAfterSeconds} * interval '1 second') WHERE id`;
+      await blockSteamCalls(sql, result.retryAfterSeconds);
       break;
     }
     if (result.kind === "ok") {
