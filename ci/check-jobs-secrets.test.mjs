@@ -464,6 +464,7 @@ test("Jobs release uses the protected production mutation lock", () => {
   assert.equal(release.environment, "production");
   assert.equal(release.concurrency.group, "production-worker-mutation");
   assert.equal(release.concurrency["cancel-in-progress"], false);
+  assert.match(release.steps.at(-3).run, /build-leaf-css\.mjs candidate/);
   assert.ok(release.steps.slice(0, -1).every((step) => !step.env?.CLOUDFLARE_API_TOKEN));
 });
 
@@ -472,21 +473,18 @@ test("Jobs release uploads once and rollback restores the previous allocation", 
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
   const { calls, env, receipt, execute, fetchImpl } = jobsReleaseFixture(scratch);
   const transport = { execute, fetchImpl };
+  const checkAllocation = ["topology", "deployments list"];
+  const finish = ["versions deploy", "deployments list", "topology", "readiness"];
   await changeVersion(env, { expected: previous, rollback: null }, transport);
   const uploaded = readFileSync(receipt, "utf8");
   assert.equal(uploaded.trim().split("\n").length, 2);
   assert.deepEqual(calls.splice(0), [
-    "topology",
-    "deployments list",
+    ...checkAllocation,
     "versions view",
     "versions upload",
     "versions view",
-    "topology",
-    "deployments list",
-    "versions deploy",
-    "deployments list",
-    "topology",
-    "readiness",
+    ...checkAllocation,
+    ...finish,
   ]);
   const rollback = { expected: candidate, rollback: previous };
   await assert.rejects(
@@ -501,6 +499,5 @@ test("Jobs release uploads once and rollback restores the previous allocation", 
   assert.ok(!calls.splice(0).includes("versions deploy"));
   await changeVersion({ ...env, DEPLOY_SHA: previousSha }, rollback, transport);
   assert.equal(readFileSync(receipt, "utf8"), uploaded);
-  assert.ok(calls.includes("versions deploy"));
-  assert.ok(!calls.includes("versions upload"));
+  assert.deepEqual(calls, [...checkAllocation, "versions view", ...checkAllocation, ...finish]);
 });

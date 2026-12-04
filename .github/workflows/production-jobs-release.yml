@@ -1,7 +1,6 @@
 # guards: release: protected version promotion for the established production Jobs owner
 name: production-jobs-release
 run-name: ${{ inputs.rollback_version == '' && 'Release' || 'Roll back' }} production Jobs ${{ inputs.sha }}
-
 on:
   workflow_dispatch:
     inputs:
@@ -17,7 +16,6 @@ on:
         description: Previous 100% Jobs Worker version UUID for rollback
         required: false
         type: string
-
 permissions:
   contents: read
   actions: read
@@ -70,6 +68,7 @@ jobs:
           [[ -n "$JOBS_ROLLBACK_VERSION" ]] || cmp workflow-tip/package-lock.json candidate/package-lock.json
           npm ci --prefix workflow-tip --include=dev --ignore-scripts --no-audit --no-fund
           ln -sT ../workflow-tip/node_modules candidate/node_modules
+          [[ -n "$JOBS_ROLLBACK_VERSION" ]] || node workflow-tip/ci/build-leaf-css.mjs candidate
       - name: Recheck qualification and production schema under the mutation lock
         working-directory: candidate
         env:
