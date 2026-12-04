@@ -63,7 +63,7 @@ token, and record which source was used without pasting a value.
 The 10-minute cron owner sends price alerts (`hourlyPriceAlerts` in
 `src/games/alert-send.ts`): `two-web-jobs` on staging, and
 `two-web-jobs-production` after the
-[production transfer](./production-jobs-handoff.md). Delivery stays off
+[production transfer](./production-jobs-handoff.md). Discord delivery stays off
 unless every binding below is set on that Worker. Each missing one keeps it
 off silently.
 
@@ -80,13 +80,34 @@ The guild must be the one the bot is in. Delivery asks Discord whether
 each member is still in that guild before it sends. Use the staging guild on
 staging and the production guild on production, never both.
 
+### Email delivery
+
+The hourly email pass uses the same account flags, GDA settings and
+`ALERT_STOP_SECRET` as Discord, plus `ACCOUNT_GAME_RETENTION_ENABLED=true`
+and the `PRICE_ALERT_MAILER` service binding on the cron Worker. Email can
+run without a Discord bot token. It sends at most one message per member
+per pass, to a confirmed address. The email names the matching games, their
+US Steam prices and store links, with an unsubscribe link and postal address.
+Each channel has caps of 40 games and 50 members per pass and shares the
+10-minute deadline from the cron handler's start. A relay 2xx uses the email
+alerts in the message. A timeout, redirect or 5xx may have sent, so the pass
+uses those alerts and stops. A 422 skips the recipient and keeps the alerts.
+Other 4xx responses keep the alerts and stop the pass.
+
+Keep the relay unbound until the profile email controls and the server-side
+consent check for saving email alerts ship. Before binding, verify migration
+1055 and the relay's quota and suppression behavior in
+[configuration](config.md#checked-worker-inventory). Verify a synthetic confirmation,
+delivery and unsubscribe in staging, including a later pass that sends
+nothing after withdrawal.
+
 ### Before flag-on
 
 The cron owner must have Workers Logs enabled and automatic traces disabled.
 Discord request paths can contain member and DM channel IDs. Filter Workers
 Logs for `event = "price_alert_discord"` to see the fixed step, HTTP status
 (null for a transport failure), request duration and Worker release. Filter
-for `event = "price_alerts"` to see the run totals and failed runs. Verify
+for `event = "price_alerts"` and the `channel` field to see run totals and failures. Verify
 both settings on the deployed version before testing with the staging-only
 bot. Use a test member to confirm the DM and stop link, and verify that the
 log entries contain only the documented fields. For error logs, also search
