@@ -4,7 +4,7 @@ First slice of the whole-schema retention ledger ([post-cutover-milestone.md](po
 
 Pinned by `../test/retention-ledger.test.ts`. Do not change a window or mechanism here without changing the code and the test together.
 
-The [Privacy Policy v12 cutover](../README.md#privacy-policy-v12-retention) controls the scheduled cutoff for member-data access logs, join attempts, event searches and leaderboard views. Those four tables use the 90-day period for rows recorded before `V12_EFFECTIVE_AT`.
+The [Privacy Policy v12 cutover](../README.md#privacy-policy-v12-retention) controls the scheduled cutoff for member-data access logs, join attempts, event searches and leaderboard views. Those four tables use the 90-day period for rows recorded before `2026-12-02T10:21:42Z` and the v12 periods below from that instant onward.
 
 The scheduled retention adapters in `src/jobs/postgres.ts` use transaction-local 5-second lock and statement timeouts. A cancelled table in the flight transaction rolls back through its savepoint, contributes zero, and does not prevent healthy siblings from committing. Successful scopes restore the caller's settings; failed scopes restore them by rollback. The separate unique-lock sweep commits each batch in its own short transaction, not at flight end. The scheduled handler reports isolated failures after commit with only the exception class, ahead of cap reporting. Later passes retry retained rows. These execution bounds do not change retention windows, predicates or row/pass limits; `test/prune-execution-budget-acceptance.test.ts` proves relation-lock and slow-statement cancellation, setting restoration, rollback, recovery and pool lifecycle.
 

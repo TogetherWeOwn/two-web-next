@@ -26,14 +26,17 @@ const windowOf = (start: string, end: string): SeasonWindow => ({
 });
 
 describe("joinsRetentionNote covers every window older than retention", () => {
-  it("labels the all-time view as the last 90 days", () => {
+  it("labels historical all-time coverage before the policy change", () => {
     const note = joinsRetentionNote({ kind: "all", label: "all" }, NOW);
-    expect(note).toContain(`last ${JOIN_ATTEMPT_RETENTION_DAYS} days`);
+    expect(note).toContain(`kept for ${JOIN_ATTEMPT_RETENTION_DAYS} days`);
+    expect(note).not.toContain("13 months");
   });
 
-  it("labels a fully-pruned season as showing 0 joins", () => {
+  it("explains a season whose attempts all qualify for pruning", () => {
     const note = windowOf("2026-04-01T00:00:00Z", "2026-07-01T00:00:00Z");
-    expect(joinsRetentionNote(note, NOW)).toContain("shows 0 joins");
+    expect(joinsRetentionNote(note, NOW)).toContain(
+      "Join attempts from this season are past their retention period.",
+    );
   });
 
   it.each([
@@ -43,7 +46,7 @@ describe("joinsRetentionNote covers every window older than retention", () => {
   ])("labels a straddling %s window instead of returning null", (_label, start, end) => {
     const note = joinsRetentionNote(windowOf(start, end), NOW);
     expect(note, `${start}..${end} starts before the cutoff`).not.toBeNull();
-    expect(note).toContain(`last ${JOIN_ATTEMPT_RETENTION_DAYS} days`);
+    expect(note).toContain("Some join attempts from this season are past their retention period.");
   });
 
   it("returns null for a window fully inside retention", () => {
@@ -60,6 +63,40 @@ describe("joinsRetentionNote covers every window older than retention", () => {
         NOW,
       ),
     ).toBeNull();
+  });
+
+  it("explains both cohorts in the all-time view after the cutover", () => {
+    const now = new Date("2026-12-04T00:00:00Z");
+    const note = joinsRetentionNote({ kind: "all", label: "all" }, now);
+    expect(note).toContain("before the December 2, 2026 privacy policy update");
+    expect(note).toContain("kept for 90 days");
+    expect(note).toContain("from that update onward are kept for 13 months");
+    expect(note).toContain("recorded joins still available");
+  });
+
+  it("uses the time of publication when the pre-cutover cohort has expired", () => {
+    const now = new Date("2027-03-03T00:00:00Z");
+    const cutoff = "2026-12-02T10:21:42Z";
+    const older = windowOf("2026-12-01T00:00:00Z", cutoff);
+    const straddles = windowOf("2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z");
+    const retained = windowOf(cutoff, "2026-12-03T00:00:00Z");
+    expect(joinsRetentionNote(older, now)).toContain(
+      "Join attempts from this season are past their retention period.",
+    );
+    expect(joinsRetentionNote(straddles, now)).toContain(
+      "Some join attempts from this season are past their retention period.",
+    );
+    expect(joinsRetentionNote(retained, now)).toBeNull();
+  });
+
+  it("uses the 13-month cutoff after the entire transition", () => {
+    const now = new Date("2028-04-30T12:00:00Z");
+    const older = windowOf("2027-01-01T00:00:00Z", "2027-03-30T12:00:00Z");
+    const retained = windowOf("2027-03-30T12:00:00Z", "2027-04-01T00:00:00Z");
+    expect(joinsRetentionNote(older, now)).toContain(
+      "Join attempts from this season are past their retention period.",
+    );
+    expect(joinsRetentionNote(retained, now)).toBeNull();
   });
 });
 

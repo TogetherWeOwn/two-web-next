@@ -484,12 +484,7 @@ async function main() {
       );
       if (pin.gameReviews) {
         await verifyLiveReviewTerms(PRODUCTION_ORIGIN);
-        const retention = await readFile("src/jobs/retention.ts", "utf8");
-        assert.match(
-          retention,
-          /^export const V12_EFFECTIVE_AT = new Date\("2026-12-02T10:23:51Z"\);$/m,
-          "candidate lacks the verified Version 12 retention epoch",
-        );
+        verifyReviewRetentionEpoch(await readFile("src/jobs/retention.ts", "utf8"));
       }
     }
   }
@@ -569,6 +564,14 @@ async function sourcePolicyVersion() {
   const version = /^export const POLICY_VERSION = ([1-9]\d{0,5});$/m.exec(source)?.[1];
   assert.ok(version, "candidate lacks a published privacy policy version");
   return Number(version);
+}
+
+export function verifyReviewRetentionEpoch(source) {
+  // Keep the approved epoch in the trusted workflow checkout, independent of the candidate.
+  assert.ok(
+    /^export const V12_EFFECTIVE_AT = new Date\("2026-12-02T10:21:42Z"\);$/m.test(source),
+    "candidate lacks the verified Version 12 retention epoch",
+  );
 }
 
 export async function verifyLiveReviewTerms(origin, fetchImpl = fetch) {

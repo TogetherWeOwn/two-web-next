@@ -26,6 +26,7 @@ import {
   verifyCutoverUndo,
   verifyEmberUndoVersion,
   verifyLiveReviewTerms,
+  verifyReviewRetentionEpoch,
   verifyOperatorDenial,
   verifyPrivacyPolicy,
   PRODUCTION_GDA_ORIGIN,
@@ -711,6 +712,20 @@ test("Auth refresh checks both current privacy policy representations", async ()
   await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(8, 8)), /unexpected privacy/);
   await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(10)), /versions disagree/);
   await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(9, 9, 302)), /did not return 200/);
+});
+
+test("review activation accepts the shipped retention epoch and rejects stale candidates", async () => {
+  const source = await readFile(new URL("../src/jobs/retention.ts", import.meta.url), "utf8");
+  verifyReviewRetentionEpoch(source);
+  for (const candidate of [
+    'export const V12_EFFECTIVE_AT = new Date("2026-12-02T10:23:51Z");',
+    "export const V12_EFFECTIVE_AT = undefined;",
+  ]) {
+    assert.throws(
+      () => verifyReviewRetentionEpoch(candidate),
+      /verified Version 12 retention epoch/,
+    );
+  }
 });
 
 test("review activation requires both live legal texts and their versions", async () => {
