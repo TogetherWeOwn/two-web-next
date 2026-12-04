@@ -22,7 +22,8 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // Rechecks the shared block before every Steam call, so another job's 429 also
 // stops calls this run already reserved, including the Deck call after appdetails.
 const unblocked = (sql: postgres.Sql) => async () => {
-  const seconds = await steamBlockedSeconds(sql);
+  // A failed read counts as blocked: stop the batch and let the claim lapse.
+  const seconds = await steamBlockedSeconds(sql).catch(() => 1);
   if (seconds) throw new RateLimitedError(seconds, false);
 };
 
