@@ -175,13 +175,14 @@
         "DISCORD_GUILD_ID": "326474832151838730",
         "GDA_ENABLED": "false"
       },
-      // Discord subrequest URLs contain member and DM channel IDs.
+      // Sample at invocation level so jobs.span and invocation diagnostics
+      // can be read together. Discord URLs contain member and DM channel IDs.
       "observability": {
         "enabled": true,
         "redact_query_string": true,
         "logs": {
           "enabled": true,
-          "head_sampling_rate": 1.0,
+          "head_sampling_rate": 0.5,
           "invocation_logs": true,
           "persist": true
         },

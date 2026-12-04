@@ -35,8 +35,12 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
   it("is the jobs-only entry with no fetch handler", () => {
     expect(jobs.name).toBe("two-web-jobs");
     expect(jobs.main).toBe("src/jobs-worker.ts");
-    expect(jobsEntry).toMatch(/queue:\s*handleQueue/);
-    expect(jobsEntry).toMatch(/return handleScheduled\(controller, env\)/);
+    expect(jobsEntry).toMatch(
+      /observeJobsHandler\("queue", env\.CF_VERSION_METADATA, \(\) => handleQueue\(batch, env, ctx\)\)/,
+    );
+    expect(jobsEntry).toMatch(
+      /observeJobsHandler\("scheduled", env\.CF_VERSION_METADATA, \(\) =>\s+handleScheduled\(controller, env\)/,
+    );
     expect(jobsEntry).toMatch(
       /ctx\.waitUntil\(catalogJob\("igdb", handleIgdbScheduled\(controller, env\)\)\)/,
     );
