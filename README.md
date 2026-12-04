@@ -233,6 +233,9 @@ content, and documented per-event URLs are fetchable or marked templates.
 npx vitest run test/machine-docs-followable-links-acceptance.test.ts test/ai-friendly-md.test.ts
 ```
 
+When the Deals hub is enabled on Kit, `/llms.txt` also links `/deals.md`. The
+Markdown alternate lists the hub's verified offers and links back to `/deals`.
+
 ## Coverage ratchet
 
 For added-line coverage, JSON receipts and the hermetic fixture check, see the

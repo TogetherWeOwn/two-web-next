@@ -14,7 +14,7 @@ import { KIT_HOTZONE_SIGNAL_ROUTE } from "../../src/hotzones/kit-signal-route";
 import { prepareKitHomePanels } from "../../src/kit-home-panels";
 import { KIT_SECURITY_TXT_ROUTE } from "../../src/kit-security-txt-route";
 import { KIT_SEO_ROUTES } from "../../src/kit-seo-routes";
-import { KIT_STATIC_TEXT_ROUTES } from "../../src/static-public";
+import { kitStaticTextFamily } from "../../src/static-public";
 import { kitAccessSink } from "../../src/kit-access-sink";
 import { preserveHonoDataResponse } from "../../src/kit-worker-facade";
 import { cachedNotFoundSuggestions } from "../../src/not-found-suggestions";
@@ -142,7 +142,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
             fetchKitFeed(request, env, { kind: "event-calendar", key }, requestId),
         },
       },
-      { flag: env.KIT_ROUTE_STATIC_TEXT, routes: KIT_STATIC_TEXT_ROUTES },
+      kitStaticTextFamily(env),
       { flag: env.KIT_ROUTE_EVENT_JSON, routes: [KIT_EVENT_JSON_ROUTE] },
       { flag: env.KIT_ROUTE_PUBLIC_API, routes: KIT_PUBLIC_API_ROUTES },
       { flag: env.KIT_ROUTE_HOTZONE_SIGNAL, routes: [KIT_HOTZONE_SIGNAL_ROUTE] },

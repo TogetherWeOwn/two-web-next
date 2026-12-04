@@ -374,6 +374,7 @@ type BundleLoads = {
   gameLoad: AnyLoad;
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
+  dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
   aboutLoad: AnyLoad;
   faqLoad: AnyLoad;
   rulesLoad: AnyLoad;
@@ -455,6 +456,7 @@ beforeAll(async () => {
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
+        `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
@@ -1302,6 +1304,65 @@ describe("Kit catalog anonymous payloads", () => {
     });
     expect(data).toMatchObject({ store: "Steam", deals: [] });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+  });
+});
+
+describe("Kit Deals Markdown anonymous payload", () => {
+  const origin = "https://next.example.test";
+  const { row } = catalogPayloads[1];
+  const markdown = (method: string, search = "") =>
+    loads.dealsMarkdown({ request: new Request(`${origin}/deals.md${search}`, { method }) });
+
+  it("mirrors public hub offers with disclosure, canonical, staging noindex and a bodyless HEAD", async () => {
+    const session = { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME, token: PROBE_SESSION };
+    const offered = { ...row, game: "Example\n[Game]", session };
+    const refused = {
+      ...row,
+      game: "Refused offer",
+      product_url: "https://unverified.example/item",
+    };
+    const execute = vi.fn(async (_query: SQL) => [offered, refused]);
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const setHeaders = vi.fn();
+    const page = await loads.dealsLoad({ ...guestArgs(`${origin}/deals`), setHeaders });
+    const get = await markdown("GET", "?out=ignored&store=steam");
+    const head = await markdown("HEAD");
+    const statements = execute.mock.calls.map(([sql]) => new PgDialect().sqlToQuery(sql));
+    expect(statements).toEqual([statements[0], statements[0], statements[0]]);
+    expect(page.deals).toMatchObject([{ game: offered.game, price: "USD\u00a019.99" }]);
+    expect(page.deals).toHaveLength(1);
+    expect(setHeaders).toHaveBeenCalledWith({
+      link: `<${origin}/deals.md>; rel="alternate"; type="text/markdown"`,
+    });
+    expect(head.status).toBe(get.status);
+    expect(get.status).toBe(200);
+    expect([...head.headers]).toEqual([...get.headers]);
+    expect(get.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(get.headers.get("cache-control")).toBe("no-store");
+    expect(get.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(get.headers.get("link")).toBe(`<${origin}/deals>; rel="canonical"`);
+    expect(await head.text()).toBe("");
+    const body = await get.text();
+    expect(body).toContain(`Canonical page: ${origin}/deals`);
+    const offer = `Example \\[Game\\] · [Humble Bundle](<${origin}/deals?out=${row.id}&source=hub>) (affiliate link) · USD\u00a019.99`;
+    expect(body).toContain(offer);
+    expect(body.indexOf("Disclosure: Together We Own")).toBeGreaterThan(-1);
+    expect(body.indexOf("Disclosure: Together We Own")).toBeLessThan(body.indexOf(offer));
+    expect(body).toContain("[Game data by IGDB.com](https://www.igdb.com)");
+    expect(body).not.toContain(refused.game);
+    expect(body).not.toContain(row.affiliateTag);
+    assertNoMemberBytes(body, "/deals.md");
+  });
+
+  it("refuses a disabled hub before reading and renders an empty enabled hub", async () => {
+    const execute = vi.fn(async () => []);
+    useEnv(baseEnv({ ADMIN_DB: { execute } }));
+    expect((await markdown("GET")).status).toBe(404);
+    expect(execute).not.toHaveBeenCalled();
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const response = await markdown("GET");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("There are no verified deals available right now.");
   });
 });
 
