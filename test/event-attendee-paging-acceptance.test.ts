@@ -521,7 +521,7 @@ describe.skipIf(!process.env.DATABASE_URL)("Kit attendee paging parity (real sto
           ...kitEventDetailStore(env),
           dbForFn: async () => readsDb,
         });
-        if (outcome.kind !== "ok") return new Response(null, { status: outcome.status });
+        if (outcome.kind !== "ok") throw new Error(`Unexpected Kit outcome: ${outcome.kind}`);
         return Response.json(outcome.model.attendees);
       },
     );
