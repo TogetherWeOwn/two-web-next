@@ -49,7 +49,7 @@ describe("POST /account/games", () => {
     expect((await send(d, "email=a@example.test")).status).toBe(404);
     for (const body of ["email=invalid", "email=a@example.test&list=wishlist"])
       expect((await send(d, body, undefined, alerts)).headers.get("location")).toBe(notSaved);
-    d.principal.mockResolvedValueOnce(429);
+    vi.mocked(d.principal).mockResolvedValueOnce(429);
     expect((await send(d, "email=a@example.test", undefined, alerts)).status).toBe(429);
     expect(changeEmail).not.toHaveBeenCalled();
     await send(d, "email=a@example.test", undefined, alerts);
