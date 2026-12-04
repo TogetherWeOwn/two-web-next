@@ -3,8 +3,6 @@ import { env } from "cloudflare:workers";
 import type { RequestHandler } from "./$types";
 import { dbFor } from "../../../../src/admin/db";
 import { discordEventsSource } from "../../../../src/events/discord-transients";
-import { loadCalendarPageModel } from "../../../../src/events/page-models.server";
-import { catalogBuildEnabled } from "../../../../src/games/routes";
 import { loadEventsPage } from "../../../../src/kit-events";
 import { renderEventsHtml } from "../../lib/server/render-events-html";
 import { kitEventsJourneyFor, kitEventsSessionFor } from "../../../../src/kit-session";
@@ -36,11 +34,6 @@ export const GET: RequestHandler = async ({ request, cookies, url, locals, setHe
       dbForFn: dbFor,
       sessionForFn: kitEventsSessionFor(env),
       journeyForFn: kitEventsJourneyFor(env),
-      modelForFn: (args) =>
-        loadCalendarPageModel({
-          ...args,
-          linkCatalogGame: catalogBuildEnabled() && env.IGDB_GAMES_ENABLED === "true",
-        }),
       discordForFn: discordEventsSource,
       // The dispatch's served request id: the 503 page and x-request-id
       // carry this same value, so the alert must name it too
