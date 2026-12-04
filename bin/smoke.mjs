@@ -328,6 +328,7 @@ export async function smoke(
   baseUrl,
   {
     timeoutMs = 5_000,
+    fetchImpl = fetch,
     log = console.log,
     allowIndexable = false,
     versionOverride,
@@ -396,7 +397,7 @@ export async function smoke(
       const response =
         expectedCutoverRenderer !== undefined && emberPages.has(route.path)
           ? await probeNavigation(url, requestHeaders, signal)
-          : await fetch(url, {
+          : await fetchImpl(url, {
               method: route.method ?? "GET",
               redirect: "manual",
               signal,
