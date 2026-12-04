@@ -27,7 +27,7 @@ on:
         description: "For admin, auth, auth-refresh or catalog, manifest SHA-256 of the separately approved live rollback version"
         type: string
       reissue_version:
-        description: "Auth refresh only. Re-upload the original packet for this exact serving version"
+        description: "Auth refresh or catalog only. Re-upload the original packet for this exact serving version"
         type: string
       provision_secrets:
         description: "Apply the production Environment's PRODUCTION_WORKER_SECRET_UPDATES during a version reissue"

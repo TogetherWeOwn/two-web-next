@@ -70,7 +70,7 @@ packet runs the jobs Worker's scheduled handlers. Set the flags and product map
 in Worker config, never only in the dashboard.
 
 1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the cron owner.
-   Use a protected `auth-refresh` reissue for the production web Worker. Verify the IGDB token and query.
+   Use a protected `auth-refresh` or `catalog` reissue, matching the live packet, for the production web Worker. Verify the IGDB token and query.
 2. Apply every web migration to the target database. The Kit packet built with
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet

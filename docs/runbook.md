@@ -2590,7 +2590,7 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 ## Secret rotation pointer (procedure only)
 
-For Auth-on Kit, follow the [production release gate](../CONTRIBUTING.md#production-release-gate) and dispatch `deploy-production` with `auth-refresh`.
+For Auth-on Kit, follow the [production release gate](../CONTRIBUTING.md#production-release-gate) and dispatch `deploy-production` with the live packet's mode: `auth-refresh`, or `catalog` once the catalog packet is live.
 Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
 For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
 Clear the Environment secret after use. Direct secret writes strip the commit tag.

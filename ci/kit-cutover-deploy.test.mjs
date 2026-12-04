@@ -489,6 +489,21 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     selection({ ...env, CUTOVER_UNDO_DIGEST: digest, REISSUE_VERSION: hono }).reissue,
     hono,
   );
+  const catalogReissue = {
+    ...env,
+    CUTOVER_MODE: "catalog",
+    CUTOVER_UNDO_DIGEST: digest,
+    REISSUE_VERSION: hono,
+    PROVISION_SECRETS: "true",
+  };
+  assert.deepEqual(
+    [selection(catalogReissue).mode, selection(catalogReissue).reissue],
+    ["catalog", hono],
+  );
+  assert.throws(
+    () => selection({ ...catalogReissue, CUTOVER_MODE: "auth" }),
+    /requires Auth refresh or catalog/,
+  );
   for (const change of [
     { INPUT_SHA: "" },
     { GITHUB_EVENT_NAME: "schedule" },
@@ -529,6 +544,10 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   }
   const catalog = { id: kit, commit: sourceSha, digest: undoDigest, auth: true, catalogMap };
   verifyAuthVersion(catalogVersion, catalog);
+  // A catalog reissue promotes the serving catalog version without its build map.
+  const { catalogMap: _, ...promote } = catalog;
+  verifyAuthVersion(catalogVersion, { ...promote, allowCatalog: true });
+  assert.throws(() => verifyAuthVersion(catalogVersion, promote), /catalog rollout binding/);
   bindings.pop();
   assert.throws(() => verifyAuthVersion(catalogVersion, catalog), /missing catalog secret/);
   verifyCutoverUndo(version(kit, undoDigest, "true"), pin, sourceSha);

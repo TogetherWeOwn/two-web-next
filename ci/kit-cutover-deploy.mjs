@@ -41,7 +41,8 @@ export function selection(env) {
   const reissue = env.REISSUE_VERSION || "";
   assert.ok(env.PROVISION_SECRETS !== "true" || reissue, "Secret updates require version reissue");
   if (reissue) {
-    assert.equal(mode, "auth-refresh", "Version reissue requires Auth refresh");
+    // Reissue the live Auth-on packet unchanged: auth-refresh, or catalog once catalog is live.
+    assert.ok(refreshModes.includes(mode), "Version reissue requires Auth refresh or catalog");
     assertRollbackVersionId(reissue, "reissue_version");
   }
   if (mode === "admin" || authModes.includes(mode))
@@ -300,6 +301,7 @@ async function main() {
       commit: pin.sourceSha,
       digest: pin.digest,
       auth: true,
+      allowCatalog: pin.mode === "catalog",
     });
     assertStillServing(pin.reissue);
     await appendFile(process.env.GITHUB_OUTPUT, `version_id=${version}\n`);
