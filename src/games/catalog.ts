@@ -230,6 +230,18 @@ export async function listVerifiedGameSlugs(db: Db, page: number) {
     ORDER BY slug LIMIT ${CATALOG_SITEMAP_SIZE} OFFSET ${(page - 1) * CATALOG_SITEMAP_SIZE}`);
 }
 
+export async function listPublishedGameGenres(db: Db, genres: readonly string[]) {
+  if (!genres.length) return [];
+  const allowed = sql.join(
+    genres.map((genre) => sql`${genre}`),
+    sql`, `,
+  );
+  return await db.execute<{ genre: string }>(sql`
+    SELECT DISTINCT tag.genre FROM games
+    CROSS JOIN LATERAL unnest(games.genres) AS tag(genre)
+    WHERE ${publishedGames} AND tag.genre IN (${allowed})`);
+}
+
 export async function listCatalogGames(db: Db, page: number) {
   return await db.execute<{ slug: string; name: string }>(sql`
     SELECT slug, name FROM games WHERE ${publishedGames}

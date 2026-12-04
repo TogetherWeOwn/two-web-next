@@ -31,6 +31,7 @@ import app from "./app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
+import { GAMES_GENRE_PAGES } from "../src/games/collection-pages";
 import { fetchKitSeo } from "../src/kit-seo-fetch";
 import { KIT_SEO_ROUTES } from "../src/kit-seo-routes";
 import { JOIN_INTRO } from "../src/pages";
@@ -242,6 +243,65 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
     execute.mockRejectedValue(new Error("read failed"));
     expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
+  });
+
+  it("lists non-empty genre pages with one published-catalog read when collections are on", async () => {
+    const dialect = new PgDialect();
+    const genreRead = vi.fn(async (_query: { sql: string; params: unknown[] }) => [
+      { genre: "Role-playing (RPG)" },
+      { genre: "Card & Board Game" },
+      { genre: "Role-playing (RPG)" },
+      { genre: "Unlisted" },
+    ]);
+    const execute = async (q: SQL) => {
+      const query = dialect.sqlToQuery(q);
+      return query.sql.includes("unnest(games.genres)")
+        ? await genreRead(query)
+        : [{ slug: "game-night", name: "Game Night", cover_url: null, genres: [], platforms: [] }];
+    };
+    const db = Object.assign(
+      drizzle(async () => ({ rows: [] })),
+      { execute },
+    );
+    const flags = {
+      IGDB_GAMES_ENABLED: "true",
+      GAMES_INDEX_ENABLED: "true",
+      GAMES_FILTERS_ENABLED: "true",
+      GAMES_COLLECTIONS_ENABLED: "true",
+    };
+    const env = { ...harness([]).env, ADMIN_DB: db, ...flags };
+    const request = new Request(`${APP_URL}${path}`);
+
+    expect(await (await app.request(path, {}, env)).text()).not.toContain("?genre=");
+    for (const flag of Object.keys(flags)) {
+      const disabled = await fetchKitSeo(request, { ...env, [flag]: "false" });
+      expect(await disabled?.text()).not.toContain("?genre=");
+    }
+    expect(
+      await (await fetchKitSeo(new Request(`${request.url}?catalog=1`), env))?.text(),
+    ).not.toContain("?genre=");
+    expect(genreRead).not.toHaveBeenCalled();
+
+    const response = await fetchKitSeo(request, env);
+    expect(response?.status).toBe(200);
+    const xml = await response?.text();
+    expect(xml?.match(/<loc>[^<]+\?genre=[^<]+<\/loc>/g)).toEqual([
+      `<loc>${APP_URL}/games?genre=Card+%26+Board+Game</loc>`,
+      `<loc>${APP_URL}/games?genre=Role-playing+%28RPG%29</loc>`,
+    ]);
+    expect(genreRead).toHaveBeenCalledTimes(1);
+    const query = genreRead.mock.calls[0]?.[0];
+    expect(query?.params).toEqual(Object.keys(GAMES_GENRE_PAGES));
+    expect(query?.sql).toContain("WHERE allowlisted AND fetched_at IS NOT NULL AND tag.genre IN (");
+    expect(query?.sql).not.toMatch(/\b(?:LIMIT|OFFSET)\b/i);
+
+    genreRead.mockRejectedValueOnce(new Error("genre read failed"));
+    const degraded = await fetchKitSeo(request, env);
+    expect(degraded?.status).toBe(200);
+    const degradedXml = await degraded?.text();
+    expect(degradedXml).toContain("/games?preset=acclaimed");
+    expect(degradedXml).toContain("/games/game-night");
+    expect(degradedXml).not.toContain("?genre=");
   });
 
   it("advertises a catalog index that continues beyond the flat sitemap's first page", async () => {
