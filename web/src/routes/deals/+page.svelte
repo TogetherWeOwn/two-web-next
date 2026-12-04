@@ -54,7 +54,7 @@ function dealsHref(store: string | null, freeOnly: boolean) {
       ? `Current ${data.store} game deals and free games, with the lowest price Together We Own has recorded for each. Check the offer before you buy.`
       : "Compare game deals from verified stores, see the lowest price Together We Own has recorded, and check the current offer before you buy."}>
     <h1>{data.store ? `${data.store} game deals` : "Game deals"}</h1>
-    {#if data.gamesEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
+    {#if data.gamesBrowseHref}<p><a href={data.gamesBrowseHref}>Browse all games</a></p>{/if}
     <nav aria-label="Deals by store">
       {#if data.store}<a href={dealsHref(null, data.freeOnly)}>All game deals</a>{/if}
       {#each data.stores as store (store.slug)}
