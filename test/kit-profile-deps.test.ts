@@ -4,6 +4,7 @@
 // doubles, no network, no real database.
 import { PgDialect, type PgSession } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { DrizzleQueryError } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { EnvWithAdminDb } from "../src/admin/db";
@@ -107,7 +108,7 @@ describe("kitProfileDeps stats wiring", () => {
   });
 
   it("reads the explicit bot database with a bounded client", async () => {
-    const { db } = fixtureDb([], []);
+    const { db, execute } = fixtureDb([], []);
     const end = vi.fn().mockResolvedValue(undefined);
     makeSql.mockReturnValue({ fakeClient: true });
     makeDb.mockReturnValue({ ...db, $client: { end } });
@@ -115,6 +116,7 @@ describe("kitProfileDeps stats wiring", () => {
     const { statsFor } = kitProfileDeps({ ...baseEnv, BOT_DATABASE_URL: url });
     // No member row: the block hides instead of failing the read.
     await expect(statsFor(MEMBER)).resolves.toBeNull();
+    expect(execute).toHaveBeenCalledOnce();
     expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
     expect(makeSql).toHaveBeenCalledExactlyOnceWith(
       url,
@@ -123,5 +125,29 @@ describe("kitProfileDeps stats wiring", () => {
       }),
     );
     expect(makeDb).toHaveBeenCalledOnce();
+  });
+
+  it("keeps membership and seeding when the optional milestones view is missing", async () => {
+    const { db, execute } = fixtureDb();
+    const missingView = Object.assign(new Error("fixture missing view"), { code: "42P01" });
+    const queryError = new DrizzleQueryError("fixture", [], missingView);
+    execute
+      .mockReset()
+      .mockRejectedValueOnce(queryError)
+      .mockResolvedValueOnce([fullMember])
+      .mockRejectedValueOnce(queryError)
+      .mockResolvedValueOnce([{ member_id: MEMBER, rooms_sparked_season: "4" }]);
+    const end = vi.fn().mockResolvedValue(undefined);
+    makeDb.mockReturnValue({ ...db, $client: { end } });
+    const { statsFor } = kitProfileDeps({ ...baseEnv, BOT_DATABASE_URL: "postgres://bot.test/db" });
+    await expect(statsFor(MEMBER)).resolves.toMatchObject({
+      rankKey: fullMember.rank_key,
+      milestones: [],
+      milestonesUnavailable: true,
+      voiceSeeding: { roomsSparked: 4 },
+    });
+    expect(execute).toHaveBeenCalledTimes(4);
+    expect(console.warn).toHaveBeenCalledTimes(1);
+    expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
   });
 });

@@ -20,13 +20,12 @@ import { safeNext } from "../join/service";
 import type { KitRequestSession } from "../kit-session";
 import { declareMemberResult } from "../member-reads";
 import { JOURNEY_TTL_SECONDS, LOGIN_INTENDED_COOKIE, type JoinResult } from "../return-journey";
-import { readKitVoiceSeeding } from "./kit-voice-stats";
+import { readKitVoiceSeeding, readOwnedKitMemberStats } from "./kit-voice-stats";
 import { SNOWFLAKE } from "./routes-shared";
 import {
   MEMBER_STATS_BUDGET_MS,
   memberStatsWithBudget,
   readMemberStats,
-  readOwnedMemberStats,
   visibleProfileStats,
   type MemberStats,
 } from "./stats";
@@ -95,7 +94,7 @@ export function kitProfileDeps(env: Env) {
         ...databaseOptions,
         connection: { statement_timeout: MEMBER_STATS_BUDGET_MS },
       });
-      return readOwnedMemberStats(drizzle(client), id, signal, undefined, readKitVoiceSeeding);
+      return readOwnedKitMemberStats(drizzle(client), id, signal);
     }, memberId);
   // Injected fixtures share the audited client, so an expired stats query can
   // outlive the budget there; production stats own a bot-database client.

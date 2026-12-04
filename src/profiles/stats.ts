@@ -105,12 +105,22 @@ export async function memberStatsWithBudget(
 
 // Only a dedicated stats client belongs here: force-closing it on expiry
 // cancels in-flight SQL and connection attempts without touching the audit DB.
-export async function readOwnedMemberStats(
+export function readOwnedMemberStats(
   db: Pick<Db, "execute" | "$client">,
   id: string,
   signal: AbortSignal,
   requestId?: unknown,
   readVoiceSeeding?: VoiceSeedingReader,
+): Promise<MemberStats | null> {
+  return withOwnedStatsClient(db, signal, () =>
+    readMemberStats(db, id, signal, requestId, readVoiceSeeding),
+  );
+}
+
+export async function withOwnedStatsClient(
+  db: Pick<Db, "$client">,
+  signal: AbortSignal,
+  read: () => Promise<MemberStats | null>,
 ): Promise<MemberStats | null> {
   let closing: Promise<void> | undefined;
   const close = () => {
@@ -119,7 +129,7 @@ export async function readOwnedMemberStats(
   signal.addEventListener("abort", close, { once: true });
   try {
     signal.throwIfAborted();
-    return await readMemberStats(db, id, signal, requestId, readVoiceSeeding);
+    return await read();
   } finally {
     signal.removeEventListener("abort", close);
     close();
@@ -139,6 +149,35 @@ export const daysOrNull = (value: unknown): number | null => {
   const days = Number(value);
   return Number.isSafeInteger(days) && days >= 0 ? days : null;
 };
+
+export function membershipFacts(member: Record<string, unknown>) {
+  return {
+    joinedAt: dateOrNull(member.joined_at),
+    tenureDays: daysOrNull(member.tenure_days),
+    rankKey: stringOrNull(member.rank_key),
+    isCurrentMember: member.is_current_member !== false,
+  };
+}
+
+export function milestoneFacts(rows: Record<string, unknown>[]) {
+  const truncated = rows.length > MEMBER_MILESTONES_CAP;
+  const capped = truncated ? rows.slice(0, MEMBER_MILESTONES_CAP) : rows;
+  return {
+    milestonesTruncated: truncated,
+    milestones: capped.flatMap((row) => {
+      const occurredAt = dateOrNull(row.occurred_at);
+      return occurredAt
+        ? [
+            {
+              type: stringOrNull(row.milestone) ?? "Milestone",
+              occurredAt,
+              detail: stringOrNull(row.detail),
+            },
+          ]
+        : [];
+    }),
+  };
+}
 
 // Bot-owned views are optional. Never include an exception message in logs:
 // database errors can carry connection strings or member data.
@@ -171,12 +210,7 @@ export async function readMemberStats(
     signal.throwIfAborted();
     const member = members[0];
     if (!member) return null;
-    const membership = {
-      joinedAt: dateOrNull(member.joined_at),
-      tenureDays: daysOrNull(member.tenure_days),
-      rankKey: stringOrNull(member.rank_key),
-      isCurrentMember: member.is_current_member !== false,
-    };
+    const membership = membershipFacts(member);
     signal.throwIfAborted();
     let milestones: Pick<
       MemberStats,
@@ -196,23 +230,7 @@ export async function readMemberStats(
         ),
       );
       signal.throwIfAborted();
-      const truncated = rows.length > MEMBER_MILESTONES_CAP;
-      const capped = truncated ? rows.slice(0, MEMBER_MILESTONES_CAP) : rows;
-      milestones = {
-        milestonesTruncated: truncated,
-        milestones: capped.flatMap((row) => {
-          const occurredAt = dateOrNull(row.occurred_at);
-          return occurredAt
-            ? [
-                {
-                  type: stringOrNull(row.milestone) ?? "Milestone",
-                  occurredAt,
-                  detail: stringOrNull(row.detail),
-                },
-              ]
-            : [];
-        }),
-      };
+      milestones = milestoneFacts(rows);
     } catch (err) {
       // Milestones are optional: a missing view, a failed query, or a budget
       // trip that destroys the owned client keeps the membership facts and

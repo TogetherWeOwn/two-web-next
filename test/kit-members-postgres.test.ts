@@ -29,6 +29,7 @@ import {
 } from "../src/kit-members";
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
+import { readOwnedKitMemberStats } from "../src/profiles/kit-voice-stats";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
@@ -337,6 +338,73 @@ describe.skipIf(!process.env.DATABASE_URL)(
           subjectUserIds: [SUBJECT.userId],
         },
       ]);
+    });
+
+    it("reads Kit Bot stats in one statement and audits the actual member key", async () => {
+      const bot = await createWebV1Fixture(process.env.DATABASE_URL!);
+      try {
+        await bot.sql`
+          create table web_v1.members (
+            member_id text, joined_at timestamptz, tenure_days int, rank_key text,
+            is_current_member boolean
+          )
+        `;
+        await bot.sql`insert into web_v1.members values (${SUBJECT.userId}, now(), 90, 'member', true)`;
+        await bot.sql`
+          create table web_v1.member_milestones (
+            member_id text, milestone text, occurred_at timestamptz, detail text
+          )
+        `;
+        await bot.sql`
+          insert into web_v1.member_milestones
+          select ${SUBJECT.userId}, n::text, '2026-01-01'::timestamptz + n * interval '1 day', null
+          from generate_series(1, 103) n
+          union all select ${MEMBER.userId}, 'other', '2027-01-01'::timestamptz, 'fixture private'
+        `;
+        await bot.sql`
+          create table web_v1.member_voice_seeding (
+            member_id text, season_id text, rooms_sparked_season bigint,
+            current_streak_days int, is_founding_regular boolean
+          )
+        `;
+        await bot.sql`
+          insert into web_v1.member_voice_seeding
+          select ${SUBJECT.userId}, to_char(now() - interval '1 week', 'YYYY-"Q"Q'), 4, 1, true
+          union all select ${SUBJECT.userId}, to_char(now(), 'YYYY-"Q"Q'), 4, 1, true
+          where date_trunc('quarter', now()) <> date_trunc('quarter', now() - interval '1 week')
+        `;
+        const reader = bot.readDb();
+        const prepare = vi.spyOn(reader._.session, "prepareQuery");
+        const end = vi.fn().mockResolvedValue(undefined);
+        const owned = Object.assign(reader, { $client: { end } });
+        const response = await memberReadResponse(
+          { method: "GET", route: "members.show" },
+          { resource: "member", action: "view", route: "members.show", viewer: MEMBER.userId },
+          (entry) => recordAccess(fixture.db, entry),
+          async () =>
+            Response.json(
+              await readOwnedKitMemberStats(owned, SUBJECT.userId, new AbortController().signal),
+            ),
+        );
+        expect(response.status).toBe(200);
+        const stats = (await response.json()) as { milestones: { type: string }[] };
+        expect(stats).toMatchObject({
+          rankKey: "member",
+          tenureDays: 90,
+          milestonesTruncated: true,
+          voiceSeeding: { roomsSparked: 4, streakDays: 1, isFoundingRegular: true },
+        });
+        expect(stats.milestones.map(({ type }) => type)).toEqual(
+          Array.from({ length: 100 }, (_, i) => String(103 - i)),
+        );
+        expect(prepare).toHaveBeenCalledOnce();
+        expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
+        expect(await fixture.db.select().from(memberDataAccessLogs)).toMatchObject([
+          { subjectUserIds: [SUBJECT.userId], subjectCount: 1 },
+        ]);
+      } finally {
+        await bot.dispose();
+      }
     });
 
     it("ranks all-time Sparks after website opt-outs and membership checks without serializing IDs", async () => {

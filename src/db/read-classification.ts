@@ -138,6 +138,10 @@ export function rawMemberOwner(statement: string): string | undefined {
       "member_id",
     ],
     [
+      "select m.member_id, m.joined_at, m.tenure_days, m.rank_key, m.is_current_member, (select json_agg(r order by r.occurred_at desc, r.milestone asc, r.detail asc nulls last) from (select milestone, occurred_at, detail from web_v1.member_milestones where member_id = m.member_id order by occurred_at desc, milestone asc, detail asc nulls last limit 101) r) as milestones, (select row_to_json(s) from ( select rooms_sparked_season, current_streak_days, is_founding_regular from web_v1.member_voice_seeding where member_id = m.member_id and season_id = $1 limit 1 ) s) as seeding from web_v1.members m where m.member_id = $2 limit 1",
+      "member_id",
+    ],
+    [
       "select board.member_id, board.rooms_sparked as count from web_v1.voice_seeding_leaderboard board where board.season_id = 'all' and board.rooms_sparked > 0 order by board.rooms_sparked desc, board.member_id asc limit 1000",
       "member_id",
     ],
