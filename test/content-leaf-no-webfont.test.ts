@@ -183,11 +183,12 @@ describe("content leaves use the optional display face", () => {
     }
   });
 
-  it("ships no new woff2 beyond the Ember set", () => {
+  it("ships only the Ember fonts and the Kit homepage subset", () => {
     const files = readdirSync(new URL("../public/fonts/", import.meta.url))
       .filter((file) => file.endsWith(".woff2"))
       .sort();
     expect(files).toEqual([
+      "ember-home-latin-wght-v1.woff2",
       "fragment-mono-latin-400.woff2",
       "instrument-serif-latin-400-italic.woff2",
       "mona-sans-latin-var.woff2",

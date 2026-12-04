@@ -33,12 +33,13 @@ describe("optional content font registration", () => {
     }
   });
 
-  it("uses only the existing font files", () => {
+  it("ships only the pinned font inventory", () => {
     expect(
       readdirSync("public/fonts")
         .filter((file) => file.endsWith(".woff2"))
         .sort(),
     ).toEqual([
+      "ember-home-latin-wght-v1.woff2",
       "fragment-mono-latin-400.woff2",
       "instrument-serif-latin-400-italic.woff2",
       "mona-sans-latin-var.woff2",

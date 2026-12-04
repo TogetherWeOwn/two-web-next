@@ -263,7 +263,7 @@ test.describe("CX journey timers", () => {
           const sample = document.createElement("span");
           sample.id = "extended-font-sample";
           sample.textContent = "Café";
-          element.append(sample);
+          element.appendChild(sample);
         });
         expect((await fullResponse).status()).toBe(200);
         const fallbackLoaded = await page.evaluate(async () => {

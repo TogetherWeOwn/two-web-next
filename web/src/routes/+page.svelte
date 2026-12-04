@@ -465,3 +465,16 @@ const nextVoiceEvent = $derived.by(() => {
   </main>
   <EmberFooter />
 </div>
+
+<style>
+  @font-face {
+    font-family: "Ember Home Sans";
+    font-weight: 400 700;
+    font-display: swap;
+    src: url("/fonts/ember-home-latin-wght-v1.woff2") format("woff2");
+    /* Match the generated subset so other glyphs go straight to Mona Sans. */
+    unicode-range:
+      U+20-22, U+26-29, U+2B-3A, U+3F, U+41-5A, U+61-7A, U+A0, U+A9, U+B7, U+2013-2014, U+2018-2019,
+      U+201C-201D, U+2022, U+2026;
+  }
+</style>
