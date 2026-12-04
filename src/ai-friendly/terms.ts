@@ -11,17 +11,23 @@ export const TERMS_DESCRIPTION = "Terms for using Together We Own, operated by T
 // Set to the UTC date of the first production release before promoting it.
 export const TERMS_EFFECTIVE_DATE_UTC = "2026-12-02";
 
-const TERMS_MARKDOWN = TERMS_SOURCE.replace("{date the page goes live}", TERMS_EFFECTIVE_DATE_UTC);
+const terms = renderTerms(
+  TERMS_SOURCE.replace("{date the page goes live}", TERMS_EFFECTIVE_DATE_UTC),
+);
+export const TERMS_HTML = terms.html;
 
 export function mdTerms(appUrl: string): string {
   const canonical = canonicalUrl(appUrl, "/terms");
-  return `${TERMS_MARKDOWN.trimEnd()}\n\n> Canonical page: ${canonical} · Markdown alternate: ${canonical}.md\n`;
+  return `${terms.markdown.trimEnd()}\n\n> Canonical page: ${canonical} · Markdown alternate: ${canonical}.md\n`;
 }
 
 // The page shell supplies the title. Promote its sections to h2 and render
 // the single approved relative link without enabling links in the policy parser.
-const sections = TERMS_SOURCE.slice(TERMS_SOURCE.indexOf("\n\n") + 2);
-export const TERMS_HTML = renderPolicyMarkdown(sections.replace(/^### /gm, "## ")).replace(
-  "[Privacy Policy](/privacy)",
-  '<a href="/privacy">Privacy Policy</a>',
-);
+export function renderTerms(markdown: string): { html: string; markdown: string } {
+  const sections = markdown.slice(markdown.indexOf("\n\n") + 2);
+  const html = renderPolicyMarkdown(sections.replace(/^### /gm, "## ")).replace(
+    "[Privacy Policy](/privacy)",
+    '<a href="/privacy">Privacy Policy</a>',
+  );
+  return { html, markdown };
+}
