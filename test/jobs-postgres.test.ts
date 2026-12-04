@@ -881,6 +881,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       // C has only a disabled-store USD offer and a GBP offer; A's $3.99 offer is above its low.
       expect(await slugs({ priceMaxCents: 499 }, "price")).toEqual(["filter-b", "filter-a"]);
       expect(await slugs({ priceMaxCents: 499 }, "price", false)).toEqual([]);
+      expect(await slugs({}, "price")).toEqual(["filter-b", "filter-a", "filter-d", "filter-c"]);
+      // The $12 listing cannot qualify A when its live minimum is $3.99.
+      expect(await slugs({ priceMinCents: 500, priceMaxCents: 1500 }, "price")).toEqual([]);
       expect(await slugs({ priceMinCents: 100, historicalLow: true })).toEqual(["filter-a"]);
       expect(await slugs({ priceMaxCents: 499, historicalLow: true })).toEqual([]);
       expect(await slugs({ when: "new" })).toEqual(["filter-a"]);
@@ -895,6 +898,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await slugs({ critic: 85 }, "critic")).toEqual(["filter-a"]);
       expect(await slugs({}, "critic")).toEqual(all);
       expect(await slugs({ ttbHours: 10 })).toEqual(["filter-a"]);
+
+      // B's paid GBP listing qualifies it for pre-order while its USD listing is free.
+      await sql`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        values (9000082, 'steam', 'f-b', 'GBP', 2000, 'https://store.steampowered.com/app/2', now(), now() + interval '1 day')`;
+      expect(await slugs({ preorder: true, priceMaxCents: 0 }, "price")).toEqual(["filter-b"]);
     } finally {
       await sql`delete from game_deals where igdb_id between 9000081 and 9000084`;
       await sql`delete from games where igdb_id between 9000081 and 9000084`;

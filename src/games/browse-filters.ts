@@ -108,13 +108,10 @@ const textArray = (values: readonly string[]) =>
     sql`, `,
   )}]::text[]`;
 
-/** SQL predicates over `game` and the `offer` lateral (usd_price, paid). */
+/** SQL predicates over catalog metadata. */
 export function gamesFilterSql(filters: GamesFilters): SQL[] {
   const where: SQL[] = [];
-  const { priceMinCents, priceMaxCents, releasedFrom, releasedTo } = filters;
-  if (priceMinCents !== undefined) where.push(sql`offer.usd_price >= ${priceMinCents}`);
-  if (priceMaxCents !== undefined) where.push(sql`offer.usd_price <= ${priceMaxCents}`);
-  if (filters.historicalLow) where.push(sql`offer.usd_price IS NOT NULL`);
+  const { releasedFrom, releasedTo } = filters;
   if (releasedFrom !== undefined)
     where.push(sql`game.release_date >= make_date(${releasedFrom}, 1, 1)`);
   if (releasedTo !== undefined)
@@ -124,8 +121,6 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   }
   if (filters.when === "upcoming" || filters.preorder)
     where.push(sql`game.release_date > current_date`);
-  // A pre-order is an upcoming game with a paid live store listing.
-  if (filters.preorder) where.push(sql`offer.paid`);
   if (filters.platform) where.push(sql`game.platforms && ${textArray(filters.platform)}`);
   if (filters.genre) where.push(sql`game.genres && ${textArray(filters.genre)}`);
   if (filters.tag)
