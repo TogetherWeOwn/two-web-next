@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import edge from "../edge/events-worker";
 import { EVENTS_EDGE_EXPIRY, EVENTS_EDGE_FILL } from "../src/events/edge-cache-policy";
-
 const origin = "https://togetherweown.com";
 const url = `${origin}/events`;
 const now = 1_800_000_000_000;
@@ -40,7 +39,6 @@ function fixture() {
       }),
   };
 }
-
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

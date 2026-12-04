@@ -940,9 +940,9 @@ test("production workflow uses hosted runners and production-only secrets", () =
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  // All seven jobs use hosted runners in either visibility.
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 7);
-  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 7);
+  // All eight jobs use hosted runners in either visibility.
+  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 8);
+  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 8);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(
@@ -964,8 +964,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 9,
-    CLOUDFLARE_ACCOUNT_ID: 10,
+    CLOUDFLARE_API_TOKEN: 10,
+    CLOUDFLARE_ACCOUNT_ID: 11,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,

@@ -4,19 +4,16 @@ import {
   isEventsEdgeRequest,
 } from "../src/events/edge-cache-policy";
 import { selectRequestId } from "../src/http/request-log";
-
 type Env = {
   APP_URL: string;
   ORIGIN: Fetcher;
   CF_VERSION_METADATA?: { id?: string };
 };
-
 const CACHE_STATUS = "x-two-events-cache";
 const VERSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const allowedVary =
   "cookie x-two-island sec-fetch-dest sec-fetch-mode sec-fetch-site purpose sec-purpose x-moz";
 const VARIANTS = new Set(allowedVary.split(" "));
-
 function freshSeconds(response: Response, now = Date.now()): number {
   const raw = response.headers.get(EVENTS_EDGE_EXPIRY);
   if (!raw || !/^\d{13}$/.test(raw)) return 0;
@@ -69,7 +66,6 @@ export default {
     } catch {
       console.warn("events edge cache read unavailable");
     }
-
     const fill = new Request(request);
     fill.headers.set(EVENTS_EDGE_FILL, "1");
     const response = await env.ORIGIN.fetch(fill);

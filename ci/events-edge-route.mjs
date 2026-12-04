@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 const name = "togetherweown.com";
 const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } = process.env;
 const id = /^[a-f0-9]{32}$/;
-
 async function api(path, method = "GET") {
   const response = await fetch(`https://api.cloudflare.com/client/v4/${path}`, {
     method,

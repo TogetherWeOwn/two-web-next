@@ -864,7 +864,6 @@ jobs:
             node ci/events-edge-route.mjs
             exit 1
           fi
-
   post-deploy-watch:
     name: post-deploy-watch
     # For 30 minutes after 100%, probe readiness every minute and judge the
