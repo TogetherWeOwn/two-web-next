@@ -574,12 +574,12 @@ describe("Tail scheduled uptime prober", () => {
       ([, init]) => init?.method === "POST",
     );
 
-  it("records bounded scheduled timings and keeps redirect canaries out of telemetry", async () => {
+  it("records bounded timings and labels production pages", async () => {
     const fx = uptimeFixture([{ origin: "two-web-next" }], {
       "/events": [{ status: 503 }, { status: 503 }],
       "/login": [{ status: 302, location: "/auth/discord?state=redirect-canary" }],
     });
-    await fx.worker.scheduled(fx.event, upEnv);
+    await fx.worker.scheduled(fx.event, { ...upEnv, UPTIME_URL: "https://togetherweown.com/up" });
     const records = fx.spanSink.mock.calls.map(([line]) => JSON.parse(line));
     expect(records.map(({ operation, outcome }) => [operation, outcome])).toEqual([
       ["probe:/up", "ok"],
@@ -600,7 +600,9 @@ describe("Tail scheduled uptime prober", () => {
     expect(JSON.stringify([...records, receipt])).not.toMatch(
       /redirect-canary|test-only-token|discord\.com/,
     );
-    expect(fx.send.mock.calls.at(-1)?.[1]?.body).not.toContain("notification.deliver");
+    const { content } = JSON.parse(String(pagePosts(fx.send)[0]?.[1].body));
+    expect(JSON.parse(content)).toMatchObject({ environment: "production" });
+    expect(content).not.toContain("notification.deliver");
   });
 
   // Three failing one-minute runs: health red for 121 s, past the >2 min gate.

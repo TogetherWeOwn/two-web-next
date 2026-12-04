@@ -1320,6 +1320,12 @@ function webhookUrl(secret: string | undefined): URL | null {
 
 type Sink = (line: string) => void;
 
+function notificationContent(alert: object, uptimeUrl?: string): string {
+  return JSON.stringify(
+    uptimeUrl === "https://togetherweown.com/up" ? { ...alert, environment: "production" } : alert,
+  );
+}
+
 function timing(
   operation: `probe:${SyntheticCheck["path"] | "/up"}` | "notification.deliver",
   started: number,
@@ -1369,7 +1375,7 @@ export function createTailWorker(
     return result;
   }
 
-  async function deliver(url: URL, summary: object) {
+  async function deliver(url: URL, summary: object, uptimeUrl?: string) {
     const started = performance.now();
     let delivered = false;
     try {
@@ -1380,7 +1386,7 @@ export function createTailWorker(
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            content: JSON.stringify(summary),
+            content: notificationContent(summary, uptimeUrl),
             allowed_mentions: { parse: [] },
           }),
           redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
@@ -1802,6 +1808,7 @@ export function createTailWorker(
     url: URL,
     alert: UptimeAlert | SyntheticAlert,
     key: string,
+    uptimeUrl: string,
   ): Promise<void> {
     if (!mute.begin(key)) return;
     const started = performance.now();
@@ -1812,7 +1819,7 @@ export function createTailWorker(
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            content: JSON.stringify(alert),
+            content: notificationContent(alert, uptimeUrl),
             allowed_mentions: { parse: [] },
           }),
           redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
@@ -1878,7 +1885,7 @@ export function createTailWorker(
       // in the payload but must not split the mute, or one flapping check (or
       // a deploy mid-incident) re-pages on every change. One instance probes
       // one host, so no target segment.
-      await deliverScheduled(url, alert, `${alert.event}:${alert.check}`);
+      await deliverScheduled(url, alert, `${alert.event}:${alert.check}`, uptimeUrl);
     }
   }
   return {
@@ -1956,7 +1963,7 @@ export function createTailWorker(
         // both before delivery and receipts so external payloads keep
         // their long-standing shape.
         const { attemptId, source, ...spike } = observed;
-        const { delivered, receipt } = await deliver(url, spike);
+        const { delivered, receipt } = await deliver(url, spike, env.UPTIME_URL);
         await resolveSpike(env, spike.script, delivered, attemptId, source);
         sink(
           JSON.stringify({
@@ -1997,7 +2004,7 @@ export function createTailWorker(
             const nowMs = now();
             const muteAt = log.timestamp - nowMs > MAX_SOURCE_SKEW_MS ? nowMs : log.timestamp;
             if (!mute.begin(key, muteAt)) continue;
-            const { delivered, receipt } = await deliver(url, alert);
+            const { delivered, receipt } = await deliver(url, alert, env.UPTIME_URL);
             mute.finish(key, delivered);
             // Probe correlation is receipt-only: never send it to the webhook or split the mute key.
             sink(
@@ -2047,7 +2054,7 @@ export function createTailWorker(
               ...(upAttribution.version_id ? { version_id: upAttribution.version_id } : {}),
               timestamp: new Date(at).toISOString(),
             };
-            const { delivered, receipt } = await deliver(url, alert);
+            const { delivered, receipt } = await deliver(url, alert, target);
             await resolveHealth(env, delivered, attemptId, source);
             sink(
               JSON.stringify({

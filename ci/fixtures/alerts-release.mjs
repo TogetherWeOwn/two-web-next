@@ -2,6 +2,28 @@ export const prior = "01234567-0123-4567-8123-456789abcdee";
 export const current = "01234567-0123-4567-8123-456789abcdef";
 export const older = "01234567-0123-4567-8123-456789abcded";
 
+export const invalidTargets = (stagingName) => [
+  { routes: ["example.invalid/*"] },
+  { triggers: {} },
+  { migrations: [] },
+  { name: stagingName },
+  { observability: { enabled: true, traces: { enabled: true } } },
+];
+
+export const mutationCases = [
+  [{}, { expected: prior }, /pointer is stale/, []],
+  [{ pager: false }, {}, /pager binding missing/, []],
+  [{ next: current }, {}, /readback did not match/, ["deploy"]],
+  [{ tag: "other" }, {}, /readback did not match/, ["deploy"]],
+  [{}, {}, null, ["deploy"]],
+  [{}, { target: older }, /previous serving version/, []],
+  [{}, { target: current }, /pins must differ/, []],
+  [{ pager: false }, { target: prior }, /pager binding missing/, []],
+  [{ restored: current }, { target: prior }, /rollback readback failed/, ["rollback"]],
+  [{}, { target: prior }, null, ["rollback"]],
+  [{ live: prior }, { target: prior }, null, []],
+];
+
 const deployment = (seconds, version_id) => ({
   created_on: `2026-10-01T00:00:${seconds}Z`,
   versions: [{ version_id, percentage: 100 }],
