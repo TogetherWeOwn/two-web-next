@@ -142,7 +142,7 @@ describe("price alert delivery", () => {
   });
 
   it("sends one DM per member, clears only what it sent and stops at the first retry", async () => {
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const store = storeWith({ a: [1, 2], b: [1], e: [2], c: [3], d: [1] });
     const gda = gdaWith({ "10": priced(1500), "20": priced(900) });
     const outcomes: Record<string, send.DmOutcome> = {
@@ -174,7 +174,11 @@ describe("price alert delivery", () => {
     expect(store.cleared).toEqual(["a:1", "a:2", "b:1"]);
     const counts = { members: 4, fired: 3, sent: 1, refused: 1, skip: 1, retry: 1 };
     expect(tally).toMatchObject(counts);
-    const logged = JSON.stringify(info.mock.calls);
+    expect(error).toHaveBeenCalledWith(
+      "Price alert run interrupted",
+      expect.objectContaining({ event: "price_alerts", ...counts }),
+    );
+    const logged = JSON.stringify(error.mock.calls);
     for (const secret of ['"a"', "Game", "1500"]) expect(logged).not.toContain(secret);
     store.dueGames.mockRejectedValueOnce(new Error("db down"));
     expect((await deliverPriceAlerts({ store, gda, dm, stopUrl, now: NOW, clock })).failed).toBe(1);
@@ -232,7 +236,9 @@ describe("price alert delivery", () => {
       [entry("open_channel", 200)],
       [entry("check_membership", 200)],
     ]);
-    expect(error.mock.calls).toEqual([[entry("send_message", null)]]);
+    expect(error.mock.calls).toEqual([
+      ["Price alert Discord request failed", entry("send_message", null)],
+    ]);
     expect(warn.mock.calls).toEqual([[entry("open_channel", 429)]]);
   });
 

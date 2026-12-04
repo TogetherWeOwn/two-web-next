@@ -89,7 +89,8 @@ Logs for `event = "price_alert_discord"` to see the fixed step, HTTP status
 for `event = "price_alerts"` to see the run totals and failed runs. Verify
 both settings on the deployed version before testing with the staging-only
 bot. Use a test member to confirm the DM and stop link, and verify that the
-log entries contain only the documented fields.
+log entries contain only the documented fields. For error logs, also search
+the [fixed messages in the log runbook](runbook-logs.md#failure-log-lines).
 
 The daily `model:prune` cron uses `ACCOUNT_GAME_RETENTION_ENABLED=true`
 independently of the send flag. Exercise it with synthetic old and recent

@@ -69,7 +69,8 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
       duration_ms: Math.round(performance.now() - started),
       ...currentReleaseFields(),
     };
-    if (status === null || status >= 500) console.error(entry);
+    if (status === null || status >= 500)
+      console.error("Price alert Discord request failed", entry);
     else if (status === 200) console.info(entry);
     else console.warn(entry);
     return response;
@@ -179,7 +180,8 @@ export async function deliverPriceAlerts({ store, gda, dm, stopUrl, now, clock =
     tally.failed = 1;
   } finally {
     const entry = { event: "price_alerts", ...tally, ...currentReleaseFields() };
-    if (tally.failed || tally.retry || tally.unknown) console.error(entry);
+    if (tally.failed || tally.retry || tally.unknown)
+      console.error("Price alert run interrupted", entry);
     else console.info(entry);
   }
   return tally;

@@ -74,16 +74,20 @@ test("production Workers keep redacted logs and leave automatic traces off", () 
 
 test("jobs Workers never persist Discord URL spans and staging keeps delivery logs", () => {
   const jobs = readConfig("../wrangler.jobs.jsonc");
-  const configs = [jobs.observability, ...Object.values(jobs.env).map((env) => env.observability)];
-  for (const observability of configs) {
+  for (const { observability } of Object.values(jobs.env)) {
     // Explicit either way: Cloudflare may change the tracing default.
     assert.deepEqual(observability.traces, { enabled: false });
   }
-  assert.deepEqual(jobs.observability, {
+  assert.equal(jobs.observability.enabled, true);
+  assert.equal(jobs.observability.redact_query_string, true);
+  assert.deepEqual(jobs.observability.logs, {
     enabled: true,
-    redact_query_string: true,
-    logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true, persist: true },
-    traces: { enabled: false },
+    head_sampling_rate: 1,
+    invocation_logs: true,
+    persist: true,
+  });
+  assert.deepEqual(jobs.observability.traces, {
+    enabled: false,
   });
 });
 
