@@ -77,12 +77,13 @@ closed on any echo text usage). Full declared table: the kit's
 `docs/tokens.md` §1.8 at the pinned tag.
 
 The Kit homepage preloads Ember Home Sans, a 17,284-byte variable subset of
-Mona Sans at weights 400–700. Its stack uses the full Mona Sans face for
-glyphs outside the subset. Other themed pages use the full variable face at
-weights 200–900 for display and UI. Both faces use `swap` and share the
-metric-matched local fallback. Instrument Serif Italic and Fragment Mono
-ship as `optional` faces. See `public/fonts/OFL-SOURCES.txt` for provenance
-and reproduction.
+Mona Sans at weights 400–700. Text outside the subset, such as accented event
+titles, can also download the full 39,788-byte Mona Sans face. The 17,500-byte
+browser budget covers the guest fixture with text in the subset. Other themed
+pages use the full variable face at weights 200–900 for display and UI. Both
+faces use `swap` and share the metric-matched local fallback. Instrument Serif
+Italic and Fragment Mono ship as `optional` faces. See
+`public/fonts/OFL-SOURCES.txt` for provenance and reproduction.
 
 Install chrome follows the page ground: the `theme-color` meta and
 `public/site.webmanifest` `background_color`/`theme_color` are ground-0

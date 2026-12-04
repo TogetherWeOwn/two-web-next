@@ -29,7 +29,7 @@ SERIF_URL='https://fonts.gstatic.com/s/instrumentserif/v5/jizHRFtNs2ka5fXjeivQ4L
 MONO_URL='https://fonts.gstatic.com/s/fragmentmono/v6/4iCr6K5wfMRRjxp0DA6-2CLnB4NHhg.woff2'
 # ASCII printable + nbsp + en/em dash + smart quotes + ellipsis + euro + tm.
 SMALL_SUBSET='U+0020-007E,U+00A0,U+2013-2014,U+2018-2019,U+201C-201D,U+2026,U+20AC,U+2122'
-# Keep this range in sync with the @font-face in web/src/routes/home-ember.css.
+# Keep this range in sync with the @font-face in web/src/routes/+page.svelte.
 HOME_SUBSET='U+0020-0022,U+0026-0029,U+002B-003A,U+003F,U+0041-005A,U+0061-007A,U+00A0,U+00A9,U+00B7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026'
 
 curl -fsSL -o "$TMP/mona.woff2" "$MONA_URL"
