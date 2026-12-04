@@ -90,6 +90,8 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
     // staging Kit Worker). GDA stays off until its key is issued. Never the
     // production guild and never secrets in source.
     expect(jobs.vars?.APP_URL).toBe(STAGING_APP_URL);
+    expect(jobs.vars?.GAME_EXTRAS_ENABLED).toBe("true");
+    expect(stagingKit.vars?.GAME_EXTRAS_ENABLED).toBe("true");
     expect(jobs.vars?.DISCORD_GUILD_ID).toBe(stagingKit.vars?.DISCORD_GUILD_ID);
     expect(jobs.vars?.GDA_ENABLED).toBe("false");
     expect(jobs.vars).not.toHaveProperty("DISCORD_MODERATOR_ROLE_IDS");
@@ -192,6 +194,7 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
   it("carries only the production APP_URL, so QA stays off and secrets stay out", () => {
     expect(webProduction?.vars?.APP_URL).toBe(PRODUCTION_APP_URL);
     expect(production?.vars?.APP_URL).toBe(PRODUCTION_APP_URL);
+    expect(production?.vars?.GAME_EXTRAS_ENABLED).toBe("true");
     // qaEnabled() requires the staging APP_URL: it stays false here even
     // with a token, and QA_AUTH_TOKEN stays unprovisioned on production.
     expect(qaEnabled(String(production?.vars?.APP_URL), "any-token")).toBe(false);

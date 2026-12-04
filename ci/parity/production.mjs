@@ -162,6 +162,21 @@ const PINNED_FONT = /^\/fonts\/[^/]+\.woff2$/;
 const PINNED_FONT_CACHE = "public, max-age=31536000, immutable";
 const EDGE_REFUSALS = new Set(METHODS.filter((method) => !["GET", "HEAD"].includes(method)));
 
+// The Kit facade adds exactly these sources to apex HTML. Derive the expected
+// policy from the Hono recording and compare every header against the candidate.
+export function expectedApexDocumentResponse(response) {
+  if (!/^text\/html\s*(?:;|$)/i.test(response.headers["content-type"] ?? "")) return response;
+  const name = "content-security-policy";
+  const policy = response.headers[name];
+  const directive = /(^|; )script-src 'self'(?=;|$)/;
+  assert.match(policy ?? "", directive, "expected the Hono document script policy");
+  const beacon = "https://static.cloudflareinsights.com/beacon.min.js";
+  return {
+    ...response,
+    headers: { ...response.headers, [name]: policy.replace(directive, `$& ${beacon} ${beacon}/`) },
+  };
+}
+
 // Edge-served public/ reads must match Hono's bytes and headers with no Worker
 // evidence (request id, route, Tail label); other methods get the edge's 405.
 // Non-file paths (trailing slash) still reach the Worker: full parity.
@@ -213,7 +228,7 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
         if (after.headers["x-robots-tag"] !== undefined)
           fail("headers.x-robots-tag", undefined, after.headers["x-robots-tag"]);
       } else {
-        for (const diff of diffResponse(before, after))
+        for (const diff of diffResponse(expectedApexDocumentResponse(before), after))
           fail(diff.field, diff.baseline, diff.candidate);
       }
     }
@@ -407,8 +422,20 @@ async function main() {
     const publicPaths = candidate.assets.run_worker_first === false ? publicAssetPaths() : [];
     const assetFiles = new Set([...paths, ...publicPaths].map((path) => `static/${slug(path)}`));
     const shared = (recording) => new Map([...recording].filter(([file]) => !assetFiles.has(file)));
+    const expected = shared(baseline.recording);
+    for (const [file, vectors] of expected) {
+      expected.set(
+        file,
+        Object.fromEntries(
+          Object.entries(vectors).map(([id, vector]) => [
+            id,
+            { ...vector, response: expectedApexDocumentResponse(vector.response) },
+          ]),
+        ),
+      );
+    }
     const exceptions = parseExceptions(readFileSync(join(repo, EXCEPTIONS_DOC), "utf8"));
-    const diff = compareRecordings(shared(baseline.recording), shared(built.recording), exceptions);
+    const diff = compareRecordings(expected, shared(built.recording), exceptions);
     const preHook = comparePreHookAssets(baseline.recording, built.recording, paths, names, csp);
     const digests = {};
     for (const path of paths) digests[path] = hash(await readFile(join(installed.assets, path)));
