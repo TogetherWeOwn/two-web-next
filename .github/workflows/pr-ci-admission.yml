@@ -6,7 +6,7 @@ permissions: { actions: read, contents: read, pull-requests: read }
 jobs:
   evidence:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 26
     # CI and E2E for a PR share a lane. While one job polls, the other queues
     # without a runner, then checks the live evidence itself. Eight shared lanes
     # cap concurrent waits across both workflows.
@@ -117,9 +117,9 @@ jobs:
                   raise ValueError("Pull request head, base, or readiness changed")
 
           def wait_for_evidence(api, pr):
-              # Queued scans and later size checks can take over 14 minutes
-              # to finish. Leave room for final API reads under the job limit.
-              deadline = time.monotonic() + 16 * 60
+              # Runner backlog can delay the sequential lint and scan jobs
+              # for over 18 minutes. Leave room for API reads under the job limit.
+              deadline = time.monotonic() + 24 * 60
               while time.monotonic() < deadline:
                   verify_current(api, pr)
                   proof = evidence(api, pr)

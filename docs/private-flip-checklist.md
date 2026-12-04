@@ -16,7 +16,7 @@ private runner fleet separately.
   scheduled jobs use GitHub-hosted runners. The PR size labeller and weekly
   tally are advisory and use GitHub capacity. The two prerequisite jobs in
   `pr-ci-admission.yml` share a concurrency lane for each PR. One job can
-  poll on a GitHub runner for up to 16 minutes while the other queues.
+  poll on a GitHub runner for up to 24 minutes while the other queues.
   Each job independently verifies the current lint, scan and size evidence.
 - `ci.yml` can select `boat` for `kit-browser-calendar` when `CI_HEAVY_RUNNER`
   is `boat`, the pull request head belongs to this repository, and both the

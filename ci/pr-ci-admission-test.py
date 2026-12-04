@@ -132,6 +132,7 @@ class AdmissionTest(TestCase):
         for number, gates_ready, size_refresh, size_ready, historical_runner_seconds in (
             (3309, 487, None, 55, 949),
             (3320, 534, 430, 883, 950),
+            (3332, 1092, None, 56, None),
         ):
             with self.subTest(pr=number):
                 clock = self.wait_clock()
@@ -170,7 +171,8 @@ class AdmissionTest(TestCase):
                     self.assertGreater(first_elapsed, 420)
                     self.assertEqual(scope["wait_for_evidence"](read, pr), first)
                     self.assertEqual(clock.now, first_elapsed, "The queued caller reads its own proof without polling")
-                    self.assertLess(clock.now, historical_runner_seconds)
+                    if historical_runner_seconds is not None:
+                        self.assertLess(clock.now, historical_runner_seconds)
                     self.assertEqual(first["pr-size-gate / gate"][0], 3 if size_refresh is not None else 2)
 
     def test_wait_refuses_cancelled_or_stale_evidence_and_respects_deadline(self):
@@ -194,7 +196,7 @@ class AdmissionTest(TestCase):
                 expected = "head, base, or readiness changed" if stale else "Timed out waiting"
                 with patch.dict(scope, time=clock), self.assertRaisesRegex(ValueError, expected):
                     scope["wait_for_evidence"](read, pr)
-                self.assertEqual(clock.now, 450 if stale else 960)
+                self.assertEqual(clock.now, 450 if stale else 1440)
 
     def test_evidence_allows_main_to_advance_after_runs(self):
         pr, _, add, api = self.actions_fixture()
