@@ -126,7 +126,7 @@ describe("md builders (pure, DB-free)", () => {
 
   it("privacy serves the policy source with its version, never member data", () => {
     const body = mdPrivacy(APP_URL);
-    expect(body).toContain("\nVersion 13\n");
+    expect(body).toContain("\nVersion 14\n");
     expect(body).toContain('writing to TWO Gaming LLC at the address under "Who we are"');
     expect(body).toContain("We never ask Discord for your email address");
     expect(body).toContain(`${APP_URL}/privacy`);
@@ -357,7 +357,7 @@ describe("static .md routes (DB-free)", () => {
     ["/about.md", ["Voice-first", "18+ · Mostly evenings"]],
     ["/faq.md", ["How do I join?", "Prospect", "A close-knit gaming clan for adults 18+"]],
     ["/rules.md", ["18+ only", "1 September 2026"]],
-    ["/privacy.md", ["Version 13", "email address"]],
+    ["/privacy.md", ["Version 14", "email address", "## Discord bot: music"]],
     ["/join.md", ["Approve once with Discord"]],
     ["/llms.txt", ["about.md", "faq.md", "rules.md", "privacy.md", "join.md", "events.md"]],
   ] as Array<[string, string[]]>)("%s serves markdown with parity copy", async (path, phrases) => {
