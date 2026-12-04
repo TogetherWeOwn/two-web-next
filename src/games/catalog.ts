@@ -380,7 +380,7 @@ export async function readCatalogGameFacts(db: Db, slug: string) {
   if (!game?.name) return null;
   return {
     name: game.name,
-    summary: game.summary,
+    summary: game.summary && breakSqlVerbs(game.summary),
     platforms: game.platforms,
     genres: game.genres,
     releaseDate: game.release_date,
