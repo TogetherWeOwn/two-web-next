@@ -1,3 +1,5 @@
+import { GDA_HISTORY_LIMIT } from "./gda";
+
 // Game price block for /games/<slug>, built from the Game Data API's published price contract
 // (GET /v1/prices/{store}/{productId} and its /history). `saleEndsAt` and `subscriptions` are not
 // in that contract yet (game-data-api#30, #31); they stay optional until it publishes them.
@@ -90,10 +92,7 @@ function chart(input: GamePriceInput, currency: string, exponent: number, now: n
   const points = (input.history ?? [])
     .map((c) => ({
       at: Date.parse(c.observedAt),
-      minor:
-        c.status === "priced" && c.price?.currency === currency && c.price.exponent === exponent
-          ? c.price.finalMinor
-          : null,
+      minor: c.status === "priced" && c.price?.currency === currency ? c.price.finalMinor : null,
     }))
     .sort((a, b) => a.at - b.at)
     .slice(-GDA_HISTORY_LIMIT); // The SVG and its caption use the same observations.
@@ -193,4 +192,3 @@ export function priceBlockOffers(block: GamePriceBlock | null) {
     amount === null || !currency ? [] : [{ store, amount, currency, href, validUntil: endsAt }],
   );
 }
-import { GDA_HISTORY_LIMIT } from "./gda";

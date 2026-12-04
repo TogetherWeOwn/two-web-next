@@ -2,7 +2,7 @@ import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
 import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
-import { type GamePriceBlock, gamePriceBlock } from "./price-block";
+import { type GamePriceBlock, type GamePriceInput, gamePriceBlock } from "./price-block";
 
 // Flag-gated read path: /games/<slug> and /deals serve GDA's game fields and Steam
 // prices, falling back per field and per offer to the catalog. Each page logs one
@@ -146,29 +146,20 @@ async function readGamePriceBlock(
   )
     return null;
 
-  const block = gamePriceBlock(
-    [
-      {
-        storeName: "Steam",
-        price: {
-          region: entry.region,
-          status: entry.status,
-          price: entry.price && {
-            ...entry.price,
-            discountPercent: entry.price.discountPercent ?? 0,
-          },
-          lows: null,
-          provenance: {
-            store: "steam",
-            storeUrl: `https://store.steampowered.com/app/${mapped.appId}/`,
-          },
-        },
-        history: history.data,
+  const input: GamePriceInput = {
+    storeName: "Steam",
+    price: {
+      ...entry,
+      price: entry.price && { ...entry.price, discountPercent: entry.price.discountPercent ?? 0 },
+      lows: null,
+      provenance: {
+        store: "steam",
+        storeUrl: `https://store.steampowered.com/app/${mapped.appId}/`,
       },
-    ],
-    Date.now(),
-  );
-  return block?.chart ? block : null;
+    },
+    history: history.data,
+  };
+  return gamePriceBlock([input], Date.now());
 }
 
 const log = (slug: string | null, game: string[] | string | null, deals: Record<string, number>) =>

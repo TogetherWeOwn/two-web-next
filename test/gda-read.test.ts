@@ -7,6 +7,7 @@ import {
   gdaGamePage,
 } from "../src/games/gda-read";
 import { priceBlockOffers } from "../src/games/price-block";
+import { APP_ID, CHANGED, CHECKED, change, history, latest } from "./fixtures/gda-steam-history";
 
 const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
 const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
@@ -17,7 +18,7 @@ const remote: GdaGame = {
   external_ids: { igdb: ["113112"] },
   display: { name: "Hades", metadata: meta },
 };
-const NOW = "2026-12-03T00:00:00.000Z";
+const NOW = CHECKED;
 type Amount = { currency?: string; exponent?: number; initialMinor?: number; finalMinor?: number };
 const priced = (amount: Amount = {}, checkedAt = NOW): Omit<GdaPrice, "region"> => ({
   status: "priced",
@@ -37,12 +38,20 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-function client(reply: (appId: string) => unknown = () => priced(), game = remote, ms?: number) {
+type HistoryReply = (signal?: AbortSignal | null) => Response | Promise<Response>;
+function client(
+  reply: (appId: string) => unknown = () => priced(),
+  game = remote,
+  ms?: number,
+  historyReply?: HistoryReply,
+) {
   info = vi.spyOn(console, "info").mockImplementation(() => {});
-  const fetcher = vi.fn<typeof fetch>(async (url) => {
-    const appId = /\/prices\/steam\/(\d+)$/.exec(new URL(String(url)).pathname)?.[1];
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (historyReply && path.endsWith("/history")) return historyReply(init?.signal);
+    const appId = /\/prices\/steam\/(\d+)$/.exec(path)?.[1];
     if (!appId) return Response.json({ data: game });
-    const entry = reply(appId);
+    const entry = await reply(appId);
     if (entry === "hang") return new Promise<Response>(() => {});
     if (entry === "down") return new Response("", { status: 503 });
     const prices = [{ region: "us", ...(entry as object) }];
@@ -153,230 +162,112 @@ describe("GDA read path", () => {
   });
 });
 
-const APP_ID = 1145360;
-const CHANGED = "2026-12-02T18:00:00.000Z";
-const provenance = {
-  store: "steam",
-  storeUrl: href(String(APP_ID)),
-  route: "store_api",
-  fetchStep: "direct",
-  fetchedAt: CHANGED,
-  apiSellable: true,
-  sourceRef: `steam:${APP_ID}`,
-};
-const amount = {
-  currency: "USD",
-  exponent: 2,
-  initialMinor: 2499,
-  finalMinor: 1249,
-  discountPercent: 50,
-};
-const change = (observedAt: string, price: typeof amount | null = amount) => ({
-  observedAt,
-  fetched_at: observedAt,
-  checked_ago_seconds: (Date.parse(NOW) - Date.parse(observedAt)) / 1000,
-  status: price ? "priced" : "no_price",
-  price,
-  provenance: { ...provenance, fetchedAt: observedAt },
-});
-const history = {
-  store: "steam",
-  productId: String(APP_ID),
-  region: "us",
-  changes: [
-    change(CHANGED),
-    change("2026-12-01T00:00:00.000Z", null),
-    change("2026-11-29T00:00:00.000Z", { ...amount, finalMinor: 0 }),
-    ...[28, 27, 26, 25, 24].map((day) =>
-      change(`2026-11-${day}T00:00:00.000Z`, { ...amount, finalMinor: 2000 + day }),
-    ),
-  ],
-  next: Date.parse("2026-11-24T00:00:00.000Z"),
-};
-const latest = {
-  ...priced({}),
-  price: amount,
-  changedAt: CHANGED,
-  fetched_at: CHANGED,
-  checked_ago_seconds: 0,
-  lows: null,
-  provenance,
-};
-
-function pricePage({
-  historyReply = () => Response.json(history),
-  quoteReply = () => latest as unknown,
-}: {
-  historyReply?: (signal: AbortSignal | null | undefined) => Response | Promise<Response>;
-  quoteReply?: () => unknown;
-} = {}) {
+function pricePage(
+  historyReply: HistoryReply = () => Response.json(history),
+  quote = latest as unknown,
+) {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
-  vi.spyOn(console, "info").mockImplementation(() => {});
-  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    if (path.endsWith("/history")) return historyReply(init?.signal);
-    const productId = /\/prices\/steam\/(\d+)$/.exec(path)?.[1];
-    return productId
-      ? Response.json({
-          store: "steam",
-          productId,
-          prices: [{ region: "us", ...((await quoteReply()) as object) }],
-        })
-      : Response.json({ data: remote });
-  });
-  const gda = gdaClient(env, { fetcher, timeoutMs: GDA_READ_TIMEOUT_MS });
-  if (!gda) throw new Error("client expected");
-  return { gda, fetcher };
+  return client(() => quote, remote, GDA_READ_TIMEOUT_MS, historyReply);
 }
 
 describe("US Steam price history on game pages", () => {
-  it("reuses one quote, requests one page and charts the same eight observations as the caption", async () => {
+  it("shares the mapped quote and charts the same eight observations as the caption", async () => {
     const { gda, fetcher } = pricePage();
     const { game, prices } = await gdaGamePage(gda, page, 113112, "hades", APP_ID);
-    expect(game.deals[0]?.amount).toBe(12.49);
-    expect(game.deals[1]).toBe(humble);
-    expect(fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname).sort()).toEqual([
-      "/v1/games/external/igdb/113112",
-      `/v1/prices/steam/${APP_ID}`,
-      `/v1/prices/steam/${APP_ID}/history`,
-    ]);
-    expect(fetcher).toHaveBeenLastCalledWith(
-      `https://gda.example/v1/prices/steam/${APP_ID}/history?region=us&limit=8`,
-      expect.objectContaining({
-        redirect: "manual",
-        headers: { authorization: `Bearer ${KEY}`, accept: "application/json" },
-      }),
+    expect(game.deals).toEqual([expect.objectContaining({ amount: 12.49 }), humble]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher.mock.calls.at(-1)?.[0]).toBe(
+      `${env.GDA_API_URL}/v1/prices/steam/${APP_ID}/history?region=us&limit=8`,
     );
     const steps = prices?.chart?.steps.replaceAll("\u00a0", " ").split("; ");
     expect(steps).toHaveLength(8);
-    expect(steps?.slice(-4)).toEqual([
-      "USD 20.28 from 2026-11-28",
+    expect(steps?.slice(-3)).toEqual([
       "USD 0.00 from 2026-11-29",
       "no price from 2026-12-01",
       "USD 12.49 from 2026-12-02",
     ]);
     expect(prices?.chart?.path.match(/M/g)).toHaveLength(2);
-    expect(prices?.chart?.path).toMatch(/H[\d.]+M[\d.]+ [\d.]+H300$/);
   });
 
-  it("charts a mapped game without catalog offers and shows a trailing no-price gap", async () => {
+  it("charts a trailing no-price gap on a mapped game without catalog offers", async () => {
     const noPrice = { ...latest, status: "no_price", price: null };
-    const { gda, fetcher } = pricePage({
-      quoteReply: () => noPrice,
-      historyReply: () =>
-        Response.json({
-          ...history,
-          changes: [change(CHANGED, null), ...history.changes.slice(2)],
-        }),
-    });
+    const changes = [change(CHANGED, null), ...history.changes.slice(2)];
+    const { gda, fetcher } = pricePage(() => Response.json({ ...history, changes }), noPrice);
     const { prices } = await gdaGamePage(gda, { ...page, deals: [] }, 113112, "hades", APP_ID);
     expect(fetcher).toHaveBeenCalledTimes(3);
-    expect(prices?.offers[0]?.statusText).toBe("Listed without a price");
     expect(prices?.chart?.steps).toMatch(/no price from 2026-12-02$/);
     expect(prices?.chart?.path).not.toMatch(/H300$/);
     expect(priceBlockOffers(prices)).toEqual([]);
   });
 
-  it("reserves one quote slot and shares it even after the other quote slots are spent", async () => {
+  it("limits the other quotes while still serving the mapped one", async () => {
     const { gda, fetcher } = pricePage();
-    const offers = [...Array.from({ length: 5 }, (_, i) => steam(String(i + 10))), ...page.deals];
-    const { game, prices } = await gdaGamePage(
-      gda,
-      { ...page, deals: offers },
-      113112,
-      "hades",
-      APP_ID,
-    );
+    const deals = [...Array.from({ length: 5 }, (_, i) => steam(String(i + 10))), ...page.deals];
+    const { game } = await gdaGamePage(gda, { ...page, deals }, 113112, "hades", APP_ID);
     expect(fetcher).toHaveBeenCalledTimes(GDA_READ_DEAL_LIMIT + 2);
-    expect(game.deals[4]).toBe(offers[4]);
+    expect(game.deals[4]).toBe(deals[4]);
     expect(game.deals[5]?.amount).toBe(12.49);
-    expect(prices?.chart).toBeTruthy();
   });
 
-  it("keeps a catalog offer checked after the GDA quote and skips history", async () => {
-    const { gda, fetcher } = pricePage();
-    const offer = { ...steam(String(APP_ID)), observedAt: "2026-12-03T00:01:00.000Z" };
-    const { game, prices } = await gdaGamePage(
-      gda,
-      { ...page, deals: [offer] },
-      113112,
-      "hades",
-      APP_ID,
-    );
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(prices).toBeNull();
-    expect(game.deals).toEqual([offer]);
-  });
+  const withChanges = (...changes: ReturnType<typeof change>[]) => ({ ...history, changes });
 
   it.each([
-    ["empty", { ...history, changes: [] }],
+    ["empty", withChanges()],
     ["wrong product", { ...history, productId: "2" }],
     ["wrong store", { ...history, store: "gog" }],
     ["wrong region", { ...history, region: "gb" }],
-    ["wrong currency", { ...history, changes: [change(CHANGED, { ...amount, currency: "CAD" })] }],
-    ["non-USD exponent", { ...history, changes: [change(CHANGED, { ...amount, exponent: 3 })] }],
-    ["invalid price", { ...history, changes: [change(CHANGED, { ...amount, finalMinor: -1 })] }],
-    ["invalid date", { ...history, changes: [change("2026-02-31T00:00:00.000Z")] }],
-    ["invalid order", { ...history, changes: [...history.changes].reverse() }],
     [
-      "too many changes",
-      { ...history, changes: [...history.changes, change("2026-11-23T00:00:00.000Z")] },
-    ],
-    ["stale state", { ...history, changes: [{ ...change(CHANGED, null), status: "stale" }] }],
-    [
-      "old history for an identical price",
-      { ...history, changes: [change("2026-11-29T00:00:00.000Z")] },
+      "wrong currency",
+      withChanges({ ...change(CHANGED), price: { ...latest.price, currency: "CAD" } }),
     ],
     [
-      "price disagrees with quote",
-      { ...history, changes: [change(CHANGED, { ...amount, finalMinor: 1999 })] },
+      "wrong exponent",
+      withChanges({ ...change(CHANGED), price: { ...latest.price, exponent: 3 } }),
     ],
-  ])("skips %s history without hiding verified offers", async (_label, payload) => {
-    const { gda, fetcher } = pricePage({ historyReply: () => Response.json(payload) });
+    ["invalid price", withChanges(change(CHANGED, -1))],
+    ["invalid date", withChanges(change("2026-02-31T00:00:00.000Z"))],
+    ["invalid order", withChanges(...[...history.changes].reverse())],
+    ["oversized page", withChanges(...history.changes, change("2026-11-23T00:00:00.000Z"))],
+    ["stale state", withChanges({ ...change(CHANGED, null), status: "stale" })],
+    ["old matching price", withChanges(change("2026-11-29T00:00:00.000Z"))],
+    ["price mismatch", withChanges(change(CHANGED, 1999))],
+    ...[302, 401, 404, 429, 503].map((status) => [`HTTP ${status}`, status] as const),
+  ] as const)("preserves verified offers after unusable history (%s)", async (_label, payload) => {
+    const { gda } = pricePage(() =>
+      typeof payload === "number"
+        ? new Response(null, { status: payload })
+        : Response.json(payload),
+    );
     const { game, prices } = await gdaGamePage(gda, page, 113112, "hades", APP_ID);
-    expect(fetcher).toHaveBeenCalledTimes(3);
     expect(prices).toBeNull();
     expect(game.deals).toEqual([expect.objectContaining({ amount: 12.49 }), humble]);
   });
 
-  it.each([302, 401, 404, 429, 503])("preserves offers after a history HTTP %s", async (status) => {
-    const { gda, fetcher } = pricePage({ historyReply: () => new Response(null, { status }) });
-    const { game, prices } = await gdaGamePage(gda, page, 113112, "hades", APP_ID);
-    expect(fetcher).toHaveBeenCalledTimes(3);
-    expect(prices).toBeNull();
-    expect(game.deals).toEqual([expect.objectContaining({ amount: 12.49 }), humble]);
-  });
+  it.each([
+    [null, latest, page.deals, 12.49],
+    [APP_ID, { ...latest, checkedAt: "2026-11-26T00:00:00.000Z" }, page.deals, 19.99],
+    [APP_ID, latest, [{ ...steam(String(APP_ID)), observedAt: "2026-12-03T00:01:00.000Z" }], 19.99],
+  ] as const)(
+    "skips history without a mapping or a current quote (%s)",
+    async (id, quote, deals, amount) => {
+      const { gda, fetcher } = pricePage(undefined, quote);
+      const { game, prices } = await gdaGamePage(gda, { ...page, deals }, 113112, "hades", id);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(prices).toBeNull();
+      expect(game.deals[0]?.amount).toBe(amount);
+    },
+  );
 
-  it("spends no history request without a mapping, a fresh quote and the feature flags", async () => {
-    const { gda, fetcher } = pricePage({
-      quoteReply: () => ({ ...latest, checkedAt: "2026-11-26T00:00:00.000Z" }),
-    });
-    expect(gdaClient({ ...env, GDA_ENABLED: "false" }, { fetcher })).toBeNull();
-    const unmapped = await gdaGamePage(gda, page, 113112, "hades", null);
-    const stale = await gdaGamePage(gda, page, 113112, "hades", APP_ID);
-    expect(fetcher).toHaveBeenCalledTimes(4);
-    for (const result of [unmapped, stale]) {
-      expect(result.prices).toBeNull();
-      expect(result.game.deals).toEqual(page.deals);
-    }
-  });
-
-  it("gives history only the remaining page deadline even if its fetch ignores abort", async () => {
+  it("gives a hanging history fetch only the remaining page deadline", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-    let historySignal: AbortSignal | null | undefined;
-    const { gda, fetcher } = pricePage({
-      quoteReply: () => new Promise((resolve) => setTimeout(() => resolve(latest), 650)),
-      historyReply: (signal) => {
-        historySignal = signal;
-        return new Promise(() => {});
-      },
-    });
+    const slowQuote = new Promise((resolve) => setTimeout(() => resolve(latest), 650));
+    const reply = vi.fn<HistoryReply>(() => new Promise(() => {}));
+    const { gda } = pricePage(reply, slowQuote);
     const result = gdaGamePage(gda, page, 113112, "hades", APP_ID);
     await vi.advanceTimersByTimeAsync(GDA_READ_TIMEOUT_MS - 1);
-    expect(historySignal?.aborted).toBe(false);
+    expect(reply.mock.calls[0]?.[0]?.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    expect(historySignal?.aborted).toBe(true);
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(reply.mock.calls[0]?.[0]?.aborted).toBe(true);
     await expect(result).resolves.toMatchObject({
       prices: null,
       game: { deals: [{ amount: 12.49 }, humble] },

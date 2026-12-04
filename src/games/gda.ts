@@ -40,10 +40,7 @@ export type GdaPrice = GdaChecked &
     | { status: Exclude<(typeof STATUSES)[number], "priced">; price: null }
   );
 export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPrice[] };
-export type GdaHistoryChange = { observedAt: string } & (
-  | { status: "priced"; price: Pick<GdaAmount, "currency" | "exponent" | "finalMinor"> }
-  | { status: "no_price" | "unavailable"; price: null }
-);
+type GdaHistoryChange = z.infer<typeof historyChange>;
 // App id -> its prices, or null when GDA tracks no price for it in the region.
 export type GdaSteamBatch = ReadonlyMap<string, GdaSteamPrices | null>;
 type BatchItem = GdaSteamPrices | { store: "steam"; productId: string; prices: null };
@@ -139,47 +136,38 @@ const isSteamPricesFor =
     value.prices.length === 1 &&
     value.prices.every(isPriceFor(region));
 
+const usPrice = z.object({
+  currency: z.literal("USD"),
+  exponent: z.literal(2),
+  finalMinor: z.int().nonnegative(),
+});
+const historyChange = z
+  .object({ observedAt: timestamp, provenance: z.object({ store: z.literal("steam") }) })
+  .and(
+    z.discriminatedUnion("status", [
+      z.object({ status: z.literal("priced"), price: usPrice }),
+      z.object({ status: z.enum(["no_price", "unavailable"]), price: z.null() }),
+    ]),
+  );
+const historyPage = z.object({
+  store: z.literal("steam"),
+  productId: z.string(),
+  region: z.literal("us"),
+  next: z.int().nonnegative().nullable(),
+  changes: z.array(historyChange).max(GDA_HISTORY_LIMIT),
+});
+
 const isUsHistoryFor =
   (appId: string) =>
   (value: unknown): value is { changes: GdaHistoryChange[] } => {
-    if (
-      !isObject(value) ||
-      value.store !== "steam" ||
-      value.productId !== appId ||
-      value.region !== "us" ||
-      !Array.isArray(value.changes) ||
-      value.changes.length > GDA_HISTORY_LIMIT ||
-      !(value.next === null || isMinor(value.next))
-    )
-      return false;
-
-    // The contract is newest-first. Stale states are not verified price gaps.
+    const result = historyPage.safeParse(value);
+    if (!result.success || result.data.productId !== appId) return false;
+    // The contract is newest-first, with an exclusive timestamp cursor.
     let before = Infinity;
-    for (const change of value.changes) {
-      if (
-        !isObject(change) ||
-        typeof change.observedAt !== "string" ||
-        !timestamp.safeParse(change.observedAt).success ||
-        !isObject(change.provenance) ||
-        change.provenance.store !== "steam"
-      )
-        return false;
-      const observedAt = Date.parse(change.observedAt);
-      if (!(observedAt < before)) return false;
-      before = observedAt;
-      const { status, price } = change;
-      if (status === "priced") {
-        if (
-          !isObject(price) ||
-          price.currency !== "USD" ||
-          price.exponent !== 2 ||
-          !isMinor(price.finalMinor)
-        ) {
-          return false;
-        }
-      } else if ((status !== "no_price" && status !== "unavailable") || price !== null) {
-        return false;
-      }
+    for (const { observedAt } of result.data.changes) {
+      const at = Date.parse(observedAt);
+      if (!(at < before)) return false;
+      before = at;
     }
     return true;
   };
