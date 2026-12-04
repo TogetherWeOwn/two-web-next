@@ -13,12 +13,13 @@ import {
   RECONCILE_REDISPATCH_PAGE_SIZE,
   SYNC_EVENT,
 } from "./constants";
-import { v12PruneCutoff } from "./retention";
+import { GAME_REVIEW_RETENTION_MONTHS, subtractUtcMonths, v12PruneCutoff } from "./retention";
 import { dispatchSyncEvent } from "./sync-event";
 import type {
   EventStore,
   PruneIsolation,
   PruneStores,
+  ReviewPruneTable,
   StaleEventKeysPage,
   TxClient,
   UniqueLock,
@@ -145,7 +146,7 @@ export async function reconcileEvents(deps: {
   return { closed, materialized, resynced, absorbed, failed, deferred };
 }
 
-export type PruneCounts = {
+export type PruneCounts = Partial<Record<ReviewPruneTable, number>> & {
   agentEventAudits: number;
   accessLog: number;
   joinAttempts: number;
@@ -339,6 +340,26 @@ export async function pruneModelTables(
   } catch (error) {
     failures.push({ table: "jobUniqueLocks", error });
   }
+  const reviewCounts: Partial<Record<ReviewPruneTable, number>> = {};
+  let reviewPruneCapped = false;
+  if (stores.reviewRetention) {
+    const reviewCutoff = subtractUtcMonths(now, GAME_REVIEW_RETENTION_MONTHS);
+    for (const table of ["hiddenReviews", "undecidedReviewReports", "reviewDecisions"] as const) {
+      const store = stores.reviewRetention[table];
+      reviewCounts[table] = 0;
+      try {
+        const { total, capped } = await drainPruneTable(
+          (at) => store.pruneOlderThan(at),
+          reviewCutoff,
+          store.isolate,
+        );
+        reviewCounts[table] = total;
+        reviewPruneCapped ||= capped;
+      } catch (error) {
+        failures.push({ table, error });
+      }
+    }
+  }
   const counts = {
     agentEventAudits: agentEventAudits.total,
     accessLog: accessLog.total,
@@ -348,6 +369,7 @@ export async function pruneModelTables(
     boardViews: boardViews.total,
     sessions: sessions.total,
     jobUniqueLocks: jobUniqueLocks.total,
+    ...reviewCounts,
   };
   const cappedTables = (
     [
@@ -363,7 +385,7 @@ export async function pruneModelTables(
   )
     .filter(([, capped]) => capped)
     .map(([name]) => name);
-  const capped = cappedTables.length > 0;
+  const capped = cappedTables.length > 0 || reviewPruneCapped;
   if (jobUniqueLocks.capped) {
     // Lock-table cap observability: the lock sweep is a new table the
     // paging contract predates, and its acceptance pins a warn with the
