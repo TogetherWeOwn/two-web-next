@@ -107,7 +107,8 @@ const checkedTime = new Intl.DateTimeFormat("en", {
   }
   h2, p, dl, figure, table { margin: 0 0 0.75rem; }
   p:last-child, dl:last-child, figure:last-child { margin-block-end: 0; }
-  table { width: 100%; border-collapse: collapse; }
+  .price-block table { width: 100%; min-width: 0; border-collapse: collapse; }
+  .price-block table td { height: auto; }
   th, td { padding: 0.55rem 0.4rem; border-block-end: 1px solid var(--color-lobby-line); text-align: start; vertical-align: top; }
   td .muted { display: block; }
   dl div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
