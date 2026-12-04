@@ -2650,3 +2650,29 @@ Changing `SESSION_SECRET` invalidates signed sessions/state; changing Discord
 credentials affects OAuth and guild operations. Never revive a compromised old
 secret merely to make a code rollback succeed, and never set QA credentials on
 production. Credential refusal is a blocker, not a reason to hunt for another.
+
+## About edge cache
+
+The About edge Worker uses default placement and forwards cache misses to the
+Kit Worker through `ORIGIN`. Its Cache API entries are local to each Cloudflare
+location and expire after 60 seconds. The Worker serves the original Kit HTML,
+CSP and robots policy with a fresh request ID and `Cache-Control: private, no-store`.
+It bypasses cookies, authorization, GPC, conditional and range requests,
+prefetches, and URLs or representations outside the exact HTML GET.
+
+For acceptance, dispatch `xfs-qualification.yml` on the candidate branch with
+`about_edge_build=true`. Deploy the artifact's `cloudflare/_worker.js` with
+`cloudflare/` as `ASSETS` in an isolated `ts-two-web-next-<key>-kit` Worker.
+Set IAD placement and `APP_URL` to the isolated edge Worker's origin. Omit
+route-family flags and data bindings. Deploy `edge/about-worker.ts` as
+`ts-two-web-next-<key>-edge`, set the same `APP_URL`, bind `ORIGIN` to the Kit
+Worker and bind `CF_VERSION_METADATA` to Worker version metadata. Use
+`workers.dev` only and delete both Workers after recording the proof.
+
+Run `node ci/fixtures/kit-about-edge-proof.mjs <edge-origin>` against a fresh
+deployment. Upload a fresh edge version and pass the previous `documentHash`
+as the second argument. Expect a cold miss followed by a warm hit with the same
+hash. A new edge version makes every old key unreachable across all locations.
+During a production incident, detach the exact `/about` edge route through the
+protected release path before rolling back its Worker version. Reattach after a
+fresh version is active. The apex Worker still serves the route while detached.

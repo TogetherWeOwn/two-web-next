@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+const [, , origin, purgeHash] = process.argv;
+assert.match(origin ?? "", /^https:\/\/ts-two-web-next-[a-z0-9]+-edge\.[a-z0-9-]+\.workers\.dev$/);
+const cacheStatus = "x-two-about-cache";
+const workerHeaders = { "cache-control": "no-cache" };
+
+async function read(path = "/about", headers = {}, method = "GET") {
+  const start = performance.now();
+  const response = await fetch(origin + path, {
+    method,
+    headers: { accept: "text/html", ...headers },
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
+  });
+  const ttfb = performance.now() - start;
+  const html = await response.text();
+  return { response, html, ttfb, colo: response.headers.get("cf-ray")?.split("-").at(-1) };
+}
+
+function hitMatchesWorker(hit, baseline) {
+  assert.equal(hit.response.status, 200);
+  assert.equal(hit.response.headers.get(cacheStatus), "HIT");
+  assert.equal(hit.html, baseline.html);
+  for (const name of [
+    "content-security-policy",
+    "x-robots-tag",
+    "content-type",
+    "x-two-renderer",
+  ]) {
+    assert.equal(hit.response.headers.get(name), baseline.response.headers.get(name), name);
+  }
+  assert.equal(hit.response.headers.get("set-cookie"), null);
+}
+
+const baseline = await read("/about", workerHeaders);
+assert.equal(baseline.response.status, 200);
+assert.equal(baseline.response.headers.get(cacheStatus), null);
+assert.equal(baseline.response.headers.get("x-two-renderer"), "kit");
+assert.equal(baseline.response.headers.get("x-robots-tag"), "noindex, nofollow");
+assert.match(baseline.response.headers.get("content-security-policy") ?? "", /script-src 'self'/);
+const canonical = baseline.html.match(/<link[^>]+rel="canonical"[^>]+>/)?.[0];
+assert.ok(canonical?.includes(`href="${origin}/about"`), "isolated canonical URL");
+assert.match(baseline.colo ?? "", /^[A-Z]{3}$/);
+const documentHash = createHash("sha256").update(baseline.html).digest("hex");
+
+const cold = await read();
+assert.equal(cold.colo, baseline.colo);
+assert.equal(cold.response.headers.get(cacheStatus), "MISS");
+assert.equal(cold.html, baseline.html);
+let warm = await read();
+for (let retry = 0; warm.response.headers.get(cacheStatus) === "MISS" && retry < 5; retry++) {
+  await delay(250);
+  warm = await read();
+}
+assert.equal(warm.colo, baseline.colo);
+hitMatchesWorker(warm, baseline);
+if (purgeHash) {
+  assert.equal(documentHash, purgeHash);
+  console.log(JSON.stringify({ purge: "MISS then HIT", documentHash, colo: warm.colo }));
+} else {
+  for (const [path, headers, method] of [
+    ["/about", { cookie: "__Host-two_session=synthetic" }],
+    ["/about", { "sec-gpc": "1" }],
+    ["/about", { "sec-purpose": "prefetch" }],
+    ["/about", { "if-none-match": '"fixture"' }],
+    ["/about", { accept: "application/json" }],
+    ["/about", {}, "HEAD"],
+    ["/about?campaign=fixture"],
+    ["/about/"],
+    ["/about/__data.json"],
+  ]) {
+    assert.equal((await read(path, headers, method)).response.headers.get(cacheStatus), null, path);
+  }
+
+  const edge = [];
+  const worker = [];
+  for (let i = 0; i < 21; i++) {
+    const bypass = await read("/about", workerHeaders);
+    const hit = await read();
+    assert.equal(bypass.colo, baseline.colo);
+    assert.equal(hit.colo, baseline.colo);
+    assert.equal(bypass.response.headers.get(cacheStatus), null);
+    hitMatchesWorker(hit, baseline);
+    worker.push(bypass.ttfb);
+    edge.push(hit.ttfb);
+  }
+  const p50 = (samples) => Number(samples.toSorted((a, b) => a - b)[10].toFixed(1));
+  console.log(
+    JSON.stringify({
+      documentHash,
+      colo: warm.colo,
+      samples: edge.length,
+      workerP50Ms: p50(worker),
+      edgeP50Ms: p50(edge),
+    }),
+  );
+}
