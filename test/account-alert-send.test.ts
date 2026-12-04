@@ -107,6 +107,8 @@ it.each([
 describe("price alert delivery", () => {
   it.each([
     [202, "sent", 2, ["a:1", "b:1"]],
+    [302, "unknown", 1, ["a:1"]],
+    [400, "retry", 1, []],
     [422, "skip", 2, []],
     [429, "retry", 1, []],
     [503, "unknown", 1, ["a:1"]],
@@ -141,8 +143,14 @@ describe("price alert delivery", () => {
     },
   );
 
-  it("keeps matched email alerts when the store has no confirmed recipient", async () => {
-    const store = storeWith({ a: [1] });
+  it.each(["recipient withdrawn", "matches cleared"])("skips email when %s", async (reason) => {
+    const recipient = { id: "registration", address: "member@example.test" };
+    const store = storeWith({ a: [1] }, reason === "recipient withdrawn" ? undefined : recipient);
+    if (reason === "matches cleared")
+      store.deliver.mockImplementationOnce(async (_m, _q, sendTo) => {
+        await sendTo([fired(1)], async () => [], recipient);
+        return null;
+      });
     const email = vi.fn(async () => "sent" as const);
     await deliverPriceAlerts({
       store,
@@ -154,6 +162,18 @@ describe("price alert delivery", () => {
     expect(store.deliver).toHaveBeenCalledOnce();
     expect(email).not.toHaveBeenCalled();
     expect(store.cleared).toEqual([]);
+  });
+
+  it("skips the email store query when the shared budget is exhausted", async () => {
+    const store = storeWith({});
+    await deliverPriceAlerts({
+      store,
+      gda: gdaWith({}),
+      now: NOW,
+      clock: () => NOW + send.ALERT_RUN_BUDGET_MS + 1,
+      email: async () => "sent",
+    });
+    expect(store.dueGames).not.toHaveBeenCalled();
   });
 
   it("runs only with the alert flag, a bot token and on the first cron of the hour", () => {

@@ -84,22 +84,17 @@ staging and the production guild on production, never both.
 
 The hourly email pass uses the same account flags, GDA settings and
 `ALERT_STOP_SECRET` as Discord, plus `ACCOUNT_GAME_RETENTION_ENABLED=true`
-and the `PRICE_ALERT_MAILER` service binding on the cron Worker. Email can
-run without a Discord bot token. It sends at most one message per member
-per pass, to a confirmed address. The email names the matching games, their
-US Steam prices and store links, with an unsubscribe link and postal address.
-Each channel has caps of 40 games and 50 members per pass and shares the
-10-minute deadline from the cron handler's start. A relay 2xx uses the email
-alerts in the message. A timeout, redirect or 5xx may have sent, so the pass
-uses those alerts and stops. A 422 skips the recipient and keeps the alerts.
+and `PRICE_ALERT_MAILER` on the cron Worker. No Discord bot token is required.
+It sends one message per confirmed recipient per pass, up to 40 games and 50
+members per channel, within 10 minutes of the cron handler's start. A relay
+2xx uses the alerts in the message. A timeout, redirect or 5xx uses those
+alerts and stops the pass. A 422 keeps the alerts and skips the recipient.
 Other 4xx responses keep the alerts and stop the pass.
 
-Keep the relay unbound until the profile email controls and the server-side
-consent check for saving email alerts ship. Before binding, verify migration
-1055 and the relay's quota and suppression behavior in
-[configuration](config.md#checked-worker-inventory). Verify a synthetic confirmation,
-delivery and unsubscribe in staging, including a later pass that sends
-nothing after withdrawal.
+Keep the relay unbound until the profile controls and consent check ship.
+Verify migration 1055 and the relay's [quotas and suppression](config.md#checked-worker-inventory)
+before binding. Test confirmation, delivery, unsubscribe and a later pass
+without a send after withdrawal using a synthetic account in staging.
 
 ### Before flag-on
 

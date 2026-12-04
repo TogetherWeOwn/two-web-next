@@ -79,6 +79,16 @@ describe("price alert pass in the scheduled handler", () => {
     expect(dueGames).toHaveBeenCalledTimes(1);
   });
 
+  it("runs both channel passes when both transports are configured", async () => {
+    await run(RECONCILE_CRON, {
+      ...env({ ACCOUNT_GAME_RETENTION_ENABLED: on }),
+      PRICE_ALERT_MAILER: { fetch: vi.fn() } as unknown as Fetcher,
+    });
+    expect(alertDeliveryStore).toHaveBeenNthCalledWith(1, expect.anything());
+    expect(alertDeliveryStore).toHaveBeenNthCalledWith(2, expect.anything(), "email");
+    expect(dueGames).toHaveBeenCalledTimes(2);
+  });
+
   it("never runs on the daily prune cron", async () => {
     await run(PRUNE_CRON, env());
     expect(dueGames).not.toHaveBeenCalled();
@@ -112,7 +122,7 @@ describe("price alert pass in the scheduled handler", () => {
   });
 
   it("sends a scheduled email with live matches and a signed unsubscribe link without a bot", async () => {
-    const game = { igdbId: 1, slug: "g", name: "Game", steamAppId: "440" };
+    const game = { igdbId: 1, slug: "g", name: "Game (VR)", steamAppId: "440" };
     const member = "123456789012345678";
     const recipient = { id: crypto.randomUUID(), address: "member@example.test" };
     const fired = { ...game, priceCents: 999 };
@@ -176,7 +186,7 @@ describe("price alert pass in the scheduled handler", () => {
       to: recipient.address,
       subject: "Together We Own price alerts",
       text: expect.stringContaining(
-        "Game: $9.99 on Steam\nhttps://store.steampowered.com/app/440/",
+        "Game (VR): $9.99 on Steam\nhttps://store.steampowered.com/app/440/",
       ),
     });
     expect(message.text).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
