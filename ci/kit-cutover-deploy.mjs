@@ -236,10 +236,13 @@ function assertStillServing(expected) {
   assert.equal(current, expected, "Production allocation changed");
 }
 
-// A reissue may rotate an existing secret, but may add only these names, so a
-// secret can never switch on an unrelated flag-gated feature. The Twitch pair
-// is first provisioned this way for the IGDB catalog jobs.
-export const REISSUE_NEW_SECRETS = Object.freeze([
+// The only secrets a reissue may set, new or rotated: credentials, plus the GDA
+// trio. A secret can never switch on another flag-gated feature this way.
+export const REISSUE_SECRETS = Object.freeze([
+  "DISCORD_BOT_TOKEN",
+  "DISCORD_CLIENT_SECRET",
+  "SESSION_SECRET",
+  "STEAM_WEB_API_KEY",
   "TWITCH_CLIENT_ID",
   "TWITCH_CLIENT_SECRET",
   "GDA_API_URL",
@@ -251,20 +254,33 @@ export const PRODUCTION_GDA_ORIGIN = "https://game-data-api-production.5150.work
 
 // Errors name the secret, never its value.
 export function verifySecretUpdates(secrets, currentBindings) {
-  for (const [name, value] of Object.entries(secrets)) {
-    const binding = currentBindings.get(name);
-    assert.ok(
-      binding ? binding.type === "secret_text" : REISSUE_NEW_SECRETS.includes(name),
-      `Secret ${name} is not an existing secret or an approved new one`,
-    );
-    if (name === "GDA_ENABLED") {
-      assert.ok(["true", "false"].includes(value), "GDA_ENABLED must be true or false");
-    }
-    if (name === "GDA_API_URL") {
-      assert.ok(value === PRODUCTION_GDA_ORIGIN, "GDA_API_URL is not the production GDA origin");
-    }
+  for (const name of Object.keys(secrets)) {
+    assert.ok(REISSUE_SECRETS.includes(name), `Secret ${name} is not approved for a reissue`);
+    const type = currentBindings.get(name)?.type ?? "secret_text";
+    assert.ok(type === "secret_text", `Secret ${name} would replace a non-secret binding`);
+  }
+  const { GDA_API_URL: url, GDA_API_KEY: key, GDA_ENABLED: enabled } = secrets;
+  if (enabled !== undefined) {
+    assert.ok(["true", "false"].includes(enabled), "GDA_ENABLED must be true or false");
+  }
+  // Re-pin the origin whenever the key could be sent: never trust an inherited URL.
+  if (url !== undefined || key !== undefined || enabled === "true") {
+    assert.ok(url === PRODUCTION_GDA_ORIGIN, "GDA_API_URL must be the production GDA origin");
   }
 }
+
+// Promote by allocation under the production environment, so Wrangler's settings
+// sync uses production's own tail consumer and observability, never the root's.
+export const reissueDeployArgs = (version) => [
+  "versions",
+  "deploy",
+  `${version}@100%`,
+  "--env",
+  "production",
+  "--name",
+  productionWorker,
+  "--yes",
+];
 
 async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates) {
   const env = process.env;
@@ -346,8 +362,7 @@ async function main() {
     verifyReissuePromotion(candidate, productionVersion(pin.reissue), pin);
     assertStillServing(pin.reissue);
     await appendFile(process.env.GITHUB_OUTPUT, `version_id=${version}\n`);
-    const allocation = `${version}@100%`;
-    wrangler("hono", ["versions", "deploy", allocation, "--name", productionWorker, "--yes"]);
+    wrangler("hono", reissueDeployArgs(version));
     return;
   }
   const catalog = pin.mode === "catalog";

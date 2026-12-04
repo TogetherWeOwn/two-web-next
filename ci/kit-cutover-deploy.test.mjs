@@ -27,6 +27,7 @@ import {
   verifyOperatorDenial,
   verifyPrivacyPolicy,
   PRODUCTION_GDA_ORIGIN,
+  reissueDeployArgs,
   verifyProducer,
   verifyReissuePromotion,
   verifySecretUpdates,
@@ -576,32 +577,54 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   assert.throws(() =>
     verifyReissuePromotion(catalogVersion, catalogVersion, { ...reissuePin, mode: "auth-refresh" }),
   );
-  // Secret updates: rotate existing secrets, add only the GDA names, pin the GDA origin.
+  // Secret updates: only listed credentials and the GDA trio, with the GDA origin re-pinned.
   const current = new Map(bindings.map((binding) => [binding.name, binding]));
   const gda = { GDA_API_URL: PRODUCTION_GDA_ORIGIN, GDA_API_KEY: "k", GDA_ENABLED: "true" };
   verifySecretUpdates({ ...gda, TWITCH_CLIENT_SECRET: "rotated" }, current);
+  verifySecretUpdates({ GDA_ENABLED: "false" }, current);
   // First-time Twitch provisioning on an Auth-only Worker.
   const authOnlyBindings = new Map(
     version(kit, undoDigest, "true").resources.bindings.map((b) => [b.name, b]),
   );
   verifySecretUpdates({ TWITCH_CLIENT_ID: "id", TWITCH_CLIENT_SECRET: "s" }, authOnlyBindings);
-  assert.throws(
-    () => verifySecretUpdates({ APP_URL: "https://x.example" }, authOnlyBindings),
-    /not an existing secret/,
-  );
-  for (const [bad, message] of [
-    [{ GAME_REVIEWS_ENABLED: "true" }, /not an existing secret/],
-    [{ KIT_ROUTE_SEO: "false" }, /not an existing secret/],
+  // An existing secret-backed flag is not rotatable, even when already a secret.
+  const flagSecret = new Map([
+    ...current,
+    ["GAME_REVIEWS_ENABLED", { name: "GAME_REVIEWS_ENABLED", type: "secret_text" }],
+  ]);
+  for (const [bad, message, bindingsFor = current] of [
+    [{ GAME_REVIEWS_ENABLED: "true" }, /not approved/, flagSecret],
+    [{ GAME_REVIEWS_ENABLED: "true" }, /not approved/],
+    [{ APP_URL: "https://attacker.example" }, /not approved/, authOnlyBindings],
+    [{ KIT_ROUTE_SEO: "false" }, /not approved/],
     [{ ...gda, GDA_API_URL: "https://attacker.example" }, /production GDA origin/],
     [{ ...gda, GDA_API_URL: `${PRODUCTION_GDA_ORIGIN}.attacker.example` }, /production GDA origin/],
+    [{ GDA_API_KEY: "k" }, /production GDA origin/],
+    [{ GDA_ENABLED: "true" }, /production GDA origin/],
     [{ GDA_ENABLED: "yes" }, /true or false/],
   ]) {
-    assert.throws(() => verifySecretUpdates(bad, current), message);
+    assert.throws(() => verifySecretUpdates(bad, bindingsFor), message);
     assert.throws(
-      () => verifySecretUpdates(bad, current),
+      () => verifySecretUpdates(bad, bindingsFor),
       (error) => !error.message.includes("attacker"),
     );
   }
+  const plainGda = new Map([
+    ...current,
+    ["GDA_API_URL", { name: "GDA_API_URL", type: "plain_text" }],
+  ]);
+  assert.throws(() => verifySecretUpdates(gda, plainGda), /non-secret binding/);
+  // Promotion allocates under the production environment only.
+  assert.deepEqual(reissueDeployArgs(kit), [
+    "versions",
+    "deploy",
+    `${kit}@100%`,
+    "--env",
+    "production",
+    "--name",
+    "two-web-next-production",
+    "--yes",
+  ]);
   bindings.pop();
   assert.throws(() => verifyAuthVersion(catalogVersion, catalog), /missing catalog secret/);
   verifyCutoverUndo(version(kit, undoDigest, "true"), pin, sourceSha);
