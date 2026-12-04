@@ -53,7 +53,6 @@ import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
-import subscriptionCatalog from "../src/games/subscription-catalog.json";
 import type { Db } from "../src/db/index";
 import { priorGrid } from "../src/hotzones/aggregates";
 import { loadEventsPage } from "../src/kit-events";
@@ -1376,52 +1375,6 @@ describe("Kit games browse anonymous payloads", () => {
   };
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
-
-  it("filters by the union of selected subscription catalogs before pagination", async () => {
-    const execute = vi.fn().mockResolvedValue(rows);
-    const setHeaders = vi.fn();
-    useEnv(filtersEnv(execute, false));
-    const data = await loads.gamesLoad({
-      ...guestArgs(
-        `${origin}/games?subscription=ps-plus&platform=Linux&subscription=ea-play&subscription=ps-plus&page=2`,
-      ),
-      setHeaders,
-    });
-    const query = "platform=Linux&subscription=ea-play&subscription=ps-plus";
-    expect(data).toMatchObject({
-      canonical: `${origin}/games?${query}&page=2`,
-      prevHref: `/games?${query}`,
-      nextHref: `/games?${query}&page=3`,
-      sorts: expect.arrayContaining([
-        expect.objectContaining({ href: `/games?${query}&sort=name` }),
-      ]),
-    });
-    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
-    const sql = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
-    expect(sql.sql).toMatch(/AND game\.slug = ANY\(ARRAY\[.*\]::text\[\]\)[\s\S]*LIMIT/);
-    expect(sql.params).toEqual([
-      "Linux",
-      ...new Set([
-        ...subscriptionCatalog.games["ea-play"],
-        ...subscriptionCatalog.games["ps-plus"],
-      ]),
-      25,
-      24,
-    ]);
-
-    const off = vi.fn().mockResolvedValue(rows);
-    enable(off, "false");
-    const without = await loads.gamesLoad(guestArgs(`${origin}/games?subscription=ea-play`));
-    expect(without).toMatchObject({ canonical: `${origin}/games`, filters: null });
-    expect(new PgDialect().sqlToQuery(off.mock.calls[0]![0]).sql).not.toContain("game.slug = ANY");
-
-    useEnv(filtersEnv(off, false));
-    off.mockClear();
-    await expect(
-      loads.gamesLoad(guestArgs(`${origin}/games?subscription=constructor`)),
-    ).rejects.toMatchObject({ status: 404 });
-    expect(off).not.toHaveBeenCalled();
-  });
 
   it("canonicalises presets and filters and keeps them on sort and page links", async () => {
     const setHeaders = vi.fn();

@@ -1,6 +1,4 @@
 import { type SQL, sql } from "drizzle-orm";
-import subscriptionCatalog from "./subscription-catalog.json";
-import { type SubscriptionService, subscriptionService } from "./subscription-services";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
 
@@ -18,10 +16,11 @@ export type GamesFilters = {
   age?: number;
   critic?: number;
   ttbHours?: number;
-  subscription?: SubscriptionService[];
   // Reserved: Steam Deck status and the Steam review band need the Steam store data slice.
   deck?: never;
   reviewBand?: never;
+  // Reserved: subscription membership needs the subscription catalog slice.
+  subscription?: never;
 };
 
 type PresetSort = "popular" | "release" | (typeof GAMES_FILTER_SORTS)[number];
@@ -65,7 +64,6 @@ const PARAMS = [
   ["age", "age", ages, false, false],
   ["critic", "critic", int(1, 100), false, false],
   ["ttb", "ttbHours", int(1, 500), false, false],
-  ["subscription", "subscription", subscriptionService, true, false],
 ] as const;
 
 export type GamesQuery = { preset?: GamesPreset; filters: GamesFilters; params: string[][] };
@@ -141,12 +139,6 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   if (filters.critic !== undefined) where.push(sql`${criticScore} >= ${filters.critic}`);
   if (filters.ttbHours !== undefined) {
     where.push(sql`(game.details->'timeToBeat'->>'main')::int <= ${filters.ttbHours * 3600}`);
-  }
-  if (filters.subscription?.length) {
-    const slugs = [
-      ...new Set(filters.subscription.flatMap((service) => subscriptionCatalog.games[service])),
-    ];
-    where.push(sql`game.slug = ANY(${textArray(slugs)})`);
   }
   return where;
 }

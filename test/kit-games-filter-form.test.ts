@@ -149,23 +149,4 @@ describe("Kit games filter form round trip", () => {
     }
     expect(resubmit(submitted(html), false).query).not.toBeNull();
   });
-
-  it("round-trips subscription selections with the existing filters and no deals flag", () => {
-    const form = renderForm(
-      load("platform=Linux&subscription=game-pass&subscription=ps-plus", false),
-    );
-    expect(form).toMatch(/<legend\b[^>]*>Subscription<\/legend>/);
-    expect(form).toContain("U.S. catalogs checked");
-    const fields = submitted(form);
-    expect(fields.filter(([name]) => name === "subscription")).toEqual([
-      ["subscription", "game-pass"],
-      ["subscription", "ps-plus"],
-    ]);
-    expect(resubmit(fields, false).query?.filters).toEqual({
-      platform: ["Linux"],
-      subscription: ["game-pass", "ps-plus"],
-    });
-    const cleared = resubmit(edit(fields, "subscription", []), false);
-    expect(cleared.query?.filters).toEqual({ platform: ["Linux"] });
-  });
 });

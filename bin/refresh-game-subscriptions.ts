@@ -306,6 +306,7 @@ export function matchSubscriptionTitles(
 
 async function refresh() {
   const now = new Date();
+  // Add new catalog seed migrations here when they introduce matchable slugs.
   const seed = await Promise.all(
     ["1045_launch-game-catalog", "1051_popular-game-catalog"].map((name) =>
       readFile(join(root, `drizzle/${name}.sql`), "utf8"),
