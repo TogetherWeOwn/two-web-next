@@ -188,6 +188,7 @@ describe("content leaves use the optional display face", () => {
       .filter((file) => file.endsWith(".woff2"))
       .sort();
     expect(files).toEqual([
+      "ember-home-sans-v1.woff2",
       "fragment-mono-latin-400.woff2",
       "instrument-serif-latin-400-italic.woff2",
       "mona-sans-latin-var.woff2",
