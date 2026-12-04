@@ -4,7 +4,7 @@ import os
 import re
 import secrets
 import subprocess
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 HOST = "aws-us-east-1-4.pg.psdb.cloud"
 USERNAME = "two_web_ts_owner.4vmu64sp52p4"
@@ -15,9 +15,9 @@ MARKER = "two-web-test-site:"
 class Databases:
     def __init__(self):
         url = urlsplit(os.environ["TEST_SITE_DATABASE_ADMIN_URL"])
-        if (url.scheme not in ("postgres", "postgresql") or url.hostname != HOST
-                or url.port not in (None, 5432) or url.username != USERNAME
-                or url.path != "/postgres" or url.query != "sslmode=verify-full" or url.fragment):
+        if (url.scheme not in ("postgres", "postgresql") or url.hostname != HOST or url.fragment
+                or url.port not in (None, 5432) or url.username != USERNAME or url.path != "/postgres"
+                or parse_qs(url.query, strict_parsing=True) != {"sslmode": ["verify-full"], "sslrootcert": ["system"]}):
             raise ValueError("Invalid test-site maintenance connection")
         self.env = {**os.environ, "PGHOST": HOST, "PGPORT": "5432", "PGUSER": USERNAME,
                     "PGDATABASE": "postgres", "PGPASSWORD": unquote(url.password or ""),
