@@ -7,6 +7,7 @@ import type { GamesFilters } from "../src/games/browse-filters";
 import {
   loadCatalogDeals,
   loadCatalogGame,
+  loadSponsoredDeal,
   lowestGamePrices,
   relatedGames,
 } from "../src/games/catalog";
@@ -458,6 +459,25 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     const link = new URL(tracked!.href);
     expect(link.origin).toBe("https://humblebundle.sjv.io");
     expect(link.searchParams.get("u")).toBe("https://www.humblebundle.com/store/catalog-deal");
+
+    const indieGala = "https://www.indiegala.com/store/game/example-game/123";
+    const [indie] = await sql<{ id: string }[]>`insert into game_deals
+      (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
+      values (9000004, 'indiegala', '123', 'USD', 999, ${indieGala}, now(), now() + interval '30 minutes', true)
+      returning id`;
+    expect(await loadSponsoredDeal(fixture!.db, indie!.id)).toBeNull();
+    await sql`update store_affiliate_configs set enabled = true, link_method = 'param',
+      param_name = 'ref', affiliate_tag = 'fixture' where store_key = 'indiegala'`;
+    expect(await loadCatalogDeals(fixture!.db)).toContainEqual(
+      expect.objectContaining({ href: `${indieGala}?ref=fixture`, sponsored: true }),
+    );
+    expect(await loadSponsoredDeal(fixture!.db, indie!.id)).toEqual({
+      href: `${indieGala}?ref=fixture`,
+      slug: "catalog-deal",
+      store: "indiegala",
+    });
+    await sql`update store_affiliate_configs set enabled = false where store_key = 'indiegala'`;
+    expect(await loadSponsoredDeal(fixture!.db, indie!.id)).toBeNull();
   });
 
   it("filters verified zero-price offers before the hub and store limits", async () => {

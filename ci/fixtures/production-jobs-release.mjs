@@ -38,6 +38,7 @@ export function jobsReleaseFixture(directory) {
   // even when a command only reads metadata, matching Wrangler's behavior.
   const execute = (_profile, [group, action, id], subprocessEnv) => {
     if (subprocessEnv.GITHUB_TOKEN) throw new Error("GitHub credential reached the fixture CLI");
+    if (subprocessEnv.JOBS_GDA_CONFIG) throw new Error("GDA configuration reached the fixture CLI");
     calls.push(`${group} ${action}`);
     const output = subprocessEnv.WRANGLER_OUTPUT_FILE_PATH;
     if (output) appendFileSync(output, '{"type":"wrangler-session"}\n');
@@ -49,7 +50,10 @@ export function jobsReleaseFixture(directory) {
           id,
           annotations: { "workers/tag": id === candidate ? candidateSha : previousSha },
           resources: {
-            bindings: REQUIRED_JOBS_SECRETS.map((name) => ({ name, type: "secret_text" })),
+            bindings: [
+              ...REQUIRED_JOBS_SECRETS,
+              ...(id === candidate ? ["GDA_API_URL", "GDA_API_KEY"] : []),
+            ].map((name) => ({ name, type: "secret_text" })),
           },
         });
       case "versions upload":

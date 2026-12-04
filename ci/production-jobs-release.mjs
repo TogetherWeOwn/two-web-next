@@ -1,4 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { missingRequiredSecrets } from "./check-jobs-secrets.mjs";
 import { parseVersionSecretNames } from "./check-production-secrets.mjs";
@@ -10,6 +12,7 @@ import {
   WEB_SCRIPT,
 } from "./check-production-triggers.mjs";
 import { wrangler } from "./kit-cutover-evidence.mjs";
+import { PRODUCTION_GDA_ORIGIN } from "./kit-cutover-deploy.mjs";
 import {
   assertProductionCredentials,
   assertProductionHold,
@@ -31,6 +34,7 @@ import { readWranglerConfig } from "./wrangler-config.mjs";
 const SHA = /^[0-9a-f]{40}$/;
 const CONFIG = "wrangler.jobs.jsonc";
 const PRODUCTION_CONFIG = ["--config", CONFIG, "--env", "production"];
+const GDA_BINDINGS = ["GDA_API_URL", "GDA_API_KEY"];
 
 function jobsReleaseRequest(env) {
   if (
@@ -105,18 +109,51 @@ function readMetadata(raw) {
   }
 }
 
-function jobsVersionCommit(run, versionId) {
+function jobsVersion(run, versionId, requiredSecrets = []) {
   const raw = run(["versions", "view", versionId, "--name", JOBS_SCRIPT, "--json"]);
   const version = readMetadata(raw);
   const sha = version?.annotations?.["workers/tag"];
   if (version?.id !== versionId || typeof sha !== "string" || !SHA.test(sha)) {
     throw new Error("Requested Jobs version must report its ID and exact commit tag");
   }
-  const missing = missingRequiredSecrets(parseVersionSecretNames(raw));
-  if (missing.length) {
-    throw new Error(`Jobs version is missing required secret(s): ${missing.join(", ")}`);
+  const secrets = parseVersionSecretNames(raw);
+  const missing = new Set(missingRequiredSecrets(secrets));
+  for (const name of requiredSecrets) if (!secrets.has(name)) missing.add(name);
+  if (missing.size) {
+    throw new Error(`Jobs version is missing required secret(s): ${[...missing].join(", ")}`);
   }
-  return sha;
+  return { sha, secrets };
+}
+
+function jobsGdaBindings(raw) {
+  let config;
+  try {
+    config = JSON.parse(raw);
+  } catch {
+    throw new Error("Invalid production Game Data API configuration");
+  }
+  if (
+    config?.GDA_API_URL !== PRODUCTION_GDA_ORIGIN ||
+    typeof config.GDA_API_KEY !== "string" ||
+    !config.GDA_API_KEY.trim()
+  ) {
+    throw new Error("Jobs requires the pinned Game Data API origin and a key");
+  }
+  return { GDA_API_URL: config.GDA_API_URL, GDA_API_KEY: config.GDA_API_KEY };
+}
+
+function uploadJobs(run, uploadEnv, rawGdaConfig) {
+  const args = ["versions", "upload", ...PRODUCTION_CONFIG, "--tag", uploadEnv.DEPLOY_SHA];
+  if (rawGdaConfig === undefined) return run(args, uploadEnv);
+  const secrets = jobsGdaBindings(rawGdaConfig);
+  const scratch = mkdtempSync(join(tmpdir(), "jobs-gda-"));
+  try {
+    const file = join(scratch, "secrets.json");
+    writeFileSync(file, JSON.stringify(secrets), { mode: 0o600, flag: "wx" });
+    return run([...args, "--secrets-file", file], uploadEnv);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 async function qualify(env, { rollback }) {
@@ -138,14 +175,28 @@ async function qualify(env, { rollback }) {
 export async function changeVersion(env, request, { execute = wrangler, fetchImpl = fetch } = {}) {
   if (!request.rollback) assertProductionHold(env);
   assertProductionCredentials(env);
-  const { WRANGLER_OUTPUT_FILE_PATH: output, GITHUB_TOKEN: token, ...wranglerEnv } = env;
+  const {
+    WRANGLER_OUTPUT_FILE_PATH: output,
+    GITHUB_TOKEN: token,
+    JOBS_PROVISION_GDA: provisionGda,
+    JOBS_GDA_CONFIG: rawGdaConfig,
+    ...wranglerEnv
+  } = env;
+  const jobsConfig = readWranglerConfig(readFileSync(CONFIG, "utf8"));
+  const vars = jobsConfig.env.production.vars;
+  const requiresGda =
+    vars.DEALS_HUB_ENABLED === "true" &&
+    Boolean(JSON.parse(vars.DEALS_PRODUCT_MAP ?? "{}").indiegala);
+  if (provisionGda === "true" && (request.rollback || !requiresGda)) {
+    throw new Error("Only a Jobs version configured for IndieGala can add Game Data API bindings");
+  }
   // Only upload gets the receipt path. Wrangler writes a session record even for reads.
   const run = (args, uploadEnv = wranglerEnv) => execute("hono", args, uploadEnv);
   const deployments = () =>
     readMetadata(run(["deployments", "list", "--name", JOBS_SCRIPT, "--json"]));
   const expected = jobsReleaseTopology(
     readWranglerConfig(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")),
-    readWranglerConfig(readFileSync(CONFIG, "utf8")),
+    jobsConfig,
   );
   const topology = async () => {
     const live = await fetchLiveState({
@@ -160,8 +211,10 @@ export async function changeVersion(env, request, { execute = wrangler, fetchImp
   await topology();
   assertJobsReleaseVersion(deployments(), request);
   let version = request.rollback;
+  const requiredSecrets = !version && requiresGda ? [...GDA_BINDINGS] : [];
   if (!version) {
-    const currentSha = jobsVersionCommit(run, request.expected);
+    const { sha: currentSha, secrets } = jobsVersion(run, request.expected);
+    requiredSecrets.push(...secrets);
     await checkPromotionAncestry(
       { ...env, INPUT_SHA: "", LIVE_SHA: currentSha },
       { fetchImpl, refusal: "Jobs candidate must include the serving commit" },
@@ -177,16 +230,20 @@ export async function changeVersion(env, request, { execute = wrangler, fetchImp
       throw new Error(`Jobs rollback version is incompatible with ${unsafe.join(", ")}`);
     }
     if (!output || existsSync(output)) throw new Error("Jobs upload receipt path must be unused");
-    run(["versions", "upload", ...PRODUCTION_CONFIG, "--tag", env.DEPLOY_SHA], {
-      ...wranglerEnv,
-      WRANGLER_OUTPUT_FILE_PATH: output,
-    });
+    uploadJobs(
+      run,
+      { ...wranglerEnv, WRANGLER_OUTPUT_FILE_PATH: output },
+      provisionGda === "true" ? (rawGdaConfig ?? "") : undefined,
+    );
     version = uploadedWorkerVersion(readWranglerOutput(output), {
       target: JOBS_SCRIPT,
       environment: "production",
     });
   }
-  if (version === request.expected || jobsVersionCommit(run, version) !== env.DEPLOY_SHA) {
+  if (
+    version === request.expected ||
+    jobsVersion(run, version, requiredSecrets).sha !== env.DEPLOY_SHA
+  ) {
     throw new Error("Jobs candidate SHA must match the target version's commit tag");
   }
   // Recheck the live pointer and transport immediately before touching allocation.
