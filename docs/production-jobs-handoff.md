@@ -107,11 +107,11 @@ before/after receipt, and a queued promotion behind the transfer would
 promote into an unverified topology. Freeze the lane for the window:
 
 - Set the hold before the first mutation: `gh variable set
-  PRODUCTION_HOLD_UNTIL --body "<ISO-8601 UTC, at most 2h out>"`. The gate
+  PRODUCTION_HOLD_UNTIL --body "<YYYY-MM-DDTHH:MM:SSZ, at most 2h out>"`. The gate
   (`ci/production-deploy-gate.mjs`) refuses values more than 24h ahead and
   pauses automatic and manual promotion while the hold is in the future; the
   emergency rollback lane takes no hold variable and stays open.
-- Confirm no `deploy-production` run is in flight (waiting, queued, or
+- Confirm no `deploy-production` or `rollback-production` run is in flight (waiting, queued, or
   running) and no `db-migrate` production run is queued or in progress on the
   Actions pages before the first mutation, and re-confirm between mutations.
   A run that appears mid-window aborts the transfer: stop, re-record the
@@ -128,14 +128,12 @@ promote into an unverified topology. Freeze the lane for the window:
 ## Transfer sequence (authorized Operator, serialized)
 
 Run under the coordinated hold above with no deploy in flight. Re-verify
-exact-SHA CI before each Cloudflare mutation. Keep the approved full deploy SHA
-and the exact hold expiry from the hold record handy. Step 4 uses the manual
-`production-jobs-handoff` Actions workflow under the `production` Environment
-and the shared production Worker mutation lock. Detach before attach so two
+exact-SHA CI before each Cloudflare mutation. Detach before attach so two
 consumers never exist. Tokens come from the environment, never argv.
 
 ```bash
 # 0. Record the rollback pointers and the backlog (read-only).
+PRODUCTION_HOLD_UNTIL="$(gh variable get PRODUCTION_HOLD_UNTIL)" || exit 1
 npx --no-install wrangler deployments status --name two-web-next-production --json
 npx --no-install wrangler queues consumer list two-web-next-production-sync-event
 npx --no-install wrangler queues consumer list two-web-next-production-internal-action
@@ -166,11 +164,8 @@ for q in two-web-next-production-sync-event two-web-next-production-internal-act
   echo "$q: pre-transfer delivery is $delivery (step-0 record)"
 done
 curl -fsS https://togetherweown.com/up
-# Assert the exact transitional diff: both consumers and both crons belong to
-# web, and jobs has no schedules. A jobs stub with an empty schedule list or
-# an absent schedules endpoint is expected. Check both consumer setting sets
-# against the reviewed config even when the probe reports only the wrong owner.
-# Any unrelated drift aborts.
+# Assert the transitional diff: only web-owned consumers/crons and Jobs with
+# empty or absent schedules. Compare consumer settings to reviewed config.
 node ci/check-production-triggers.mjs
 
 # 1. Provision the three BOT secrets on the jobs Worker (names only above),
@@ -179,12 +174,12 @@ node ci/check-production-triggers.mjs
 # terminally and the backlog leaves the queue needing manual replay.
 node ci/check-jobs-secrets.mjs --env=production
 
-# Pin the deploy tag before the first mutation: step 4 tags the jobs Worker
-# version with the exact SHA of this verified checkout, so the version stays
-# traceable to the CI run that passed on it. An empty or short value fails
-# here, before any consumer moves, instead of tagging the deploy with junk.
+# Use the CI-verified checkout for the commit serving production /up. Require
+# the protected preflight to pass before step 2 and record its run URL.
 DEPLOY_SHA="$(git rev-parse HEAD)" || exit 1
 printf '%s' "$DEPLOY_SHA" | grep -Eq '^[0-9a-f]{40}$' || { echo "DEPLOY_SHA is not an exact commit SHA: $DEPLOY_SHA" >&2; exit 1; }
+gh workflow run production-jobs-handoff.yml --ref main \
+  -f "sha=$DEPLOY_SHA" -f "hold_until=${PRODUCTION_HOLD_UNTIL:?}" -f preflight_only=true
 
 # 2. Pause delivery (reversible; producers keep enqueueing, backlog retained).
 npx --no-install wrangler queues pause-delivery two-web-next-production-sync-event
@@ -218,13 +213,12 @@ npx --no-install wrangler queues consumer list two-web-next-production-internal-
 # Both lists are empty; messages accumulate, none are lost.
 
 # 4. Attach: dispatch from main with the approved candidate and current hold.
-# The workflow rechecks exact-SHA CI, staging evidence, the hold and competing
-# runs, then verifies secrets by name and reads both queues as paused and empty
-# of consumers. It deploys the route-free Jobs config with the exact SHA tag.
+# The workflow rechecks release evidence, the live web SHA and the transport.
 gh workflow run production-jobs-handoff.yml --ref main \
-  -f "sha=$DEPLOY_SHA" -f "hold_until=${PRODUCTION_HOLD_UNTIL:?}"
-# Record the matching Actions run URL. Wait for its attach job to succeed
-# before continuing. On a failed or cancelled run, use Rollback below.
+  -f "sha=$DEPLOY_SHA" -f "hold_until=${PRODUCTION_HOLD_UNTIL:?}" -f preflight_only=false
+# Find the exact run with gh run list --workflow production-jobs-handoff.yml.
+# Require its post-attach readback to pass. To abort, cancel the attach run and
+# confirm it has stopped before Rollback. Use Rollback on failure or cancellation.
 npx --no-install wrangler queues consumer list two-web-next-production-sync-event
 npx --no-install wrangler queues consumer list two-web-next-production-internal-action
 # Each list shows exactly worker:two-web-jobs-production, once.
@@ -276,9 +270,8 @@ curl -fsS https://togetherweown.com/up
 npx --no-install wrangler queues resume-delivery two-web-next-production-sync-event
 npx --no-install wrangler queues resume-delivery two-web-next-production-internal-action
 curl -fsS https://togetherweown.com/up
-# Re-read settings.delivery_paused as in step 0. Both queues must match their
-# original delivery state. Watch health, queue counts and Jobs errors for at
-# least 30 minutes. Use the rollback below on regression.
+# Re-read delivery state as in step 0. Watch health and Jobs errors for at
+# least 30 minutes and roll back on regression.
 ```
 
 Backlog is reconciled, never purged: queue names are unchanged so transport
@@ -330,9 +323,9 @@ detach it instead.
    `[{"cron": "*/10 * * * *"}, {"cron": "0 0 * * *"}]`, then `PUT
    .../workers/scripts/two-web-jobs-production/schedules` with `[]`, then
    read both back until they match.
-5. Verify: the probe reports only the transitional ownership diff again
-   (web owns everything, jobs holds nothing, with an empty schedules endpoint
-   if the Jobs Worker has since deployed). Re-read both consumer lists (exactly
+5. Verify: the probe reports exactly the step-0 transitional diff again
+   (web owns everything, jobs holds nothing) — that output proves the
+   restore. Re-read both consumer lists (exactly
    `worker:two-web-next-production`, once per queue) and confirm
    `https://togetherweown.com/up` is healthy or degraded.
 6. Resume delivery per the step-0 pre-transfer record, after re-confirming

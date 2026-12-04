@@ -176,28 +176,27 @@ export async function fetchLiveState({
   if (Number.isInteger(total) && queueData.result.length < total) {
     throw new Error(`queue list truncated: ${queueData.result.length} of ${total} read`);
   }
-  const queues = new Map();
+  const ids = {};
+  if (includeDeliveryState) live.deliveryPaused = {};
   for (const queue of queueData.result) {
     const name = queue?.queue_name ?? queue?.name;
     const id = queue?.queue_id ?? queue?.id;
-    if (typeof name !== "string" || typeof id !== "string") continue;
-    if (queues.has(name) && Object.hasOwn(expected.queues, name)) {
-      throw new Error(`duplicate live queue ${name}`);
-    }
-    queues.set(name, { id, paused: queue.settings?.delivery_paused });
+    if (typeof name !== "string" || typeof id !== "string" || !Object.hasOwn(expected.queues, name))
+      continue;
+    if (Object.hasOwn(ids, name)) throw new Error(`duplicate live queue ${name}`);
+    ids[name] = id;
+    if (includeDeliveryState) live.deliveryPaused[name] = queue.settings?.delivery_paused;
   }
-  if (includeDeliveryState) live.deliveryPaused = {};
   for (const name of Object.keys(expected.queues)) {
-    const queue = queues.get(name);
-    if (!queue) {
+    const id = ids[name];
+    if (!id) {
       live.consumers[name] = null;
       continue;
     }
-    if (includeDeliveryState) live.deliveryPaused[name] = queue.paused;
     const { data } = await getJson({
       accountId,
       token,
-      path: `/queues/${queue.id}/consumers`,
+      path: `/queues/${id}/consumers`,
       fetchImpl,
     });
     if (data?.success !== true || !Array.isArray(data.result)) {
