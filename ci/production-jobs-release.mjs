@@ -170,9 +170,9 @@ async function changeVersion(env, request) {
   };
   await topology();
   assertJobsReleaseVersion(deployments(), request);
-  const currentSha = jobsVersionCommit(request.expected);
   let version = request.rollback;
   if (!version) {
+    const currentSha = jobsVersionCommit(request.expected);
     await checkPromotionAncestry(
       { ...env, INPUT_SHA: "", LIVE_SHA: currentSha },
       {
@@ -216,7 +216,7 @@ async function changeVersion(env, request) {
   await topology();
   assertJobsReleaseVersion(deployments(), request);
   if (!request.rollback) assertProductionHold(env);
-  console.log(`Jobs allocation target ${version}; current ${request.expected} (${currentSha})`);
+  console.log(`Jobs allocation target ${version}; current ${request.expected}`);
   wrangler(
     "versions",
     "deploy",
