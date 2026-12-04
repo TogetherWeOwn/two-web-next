@@ -10,8 +10,8 @@ export const SECURITY_HEADERS: Record<string, string> = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 };
 
-// OAuth and OpenID callbacks carry one-time credentials (code, state,
-// openid.*) in the query. Every response to those paths (any trailing-slash,
+// OAuth and OpenID callbacks and the price alert stop link carry credentials
+// in the query. Every response to those paths (any trailing-slash,
 // case or percent-encoded variant) or to any URL carrying those parameters or
 // a signed Steam notice sends only the origin as Referer: neither onward
 // navigation nor the edge Web Analytics beacon may carry the URL
@@ -21,6 +21,7 @@ export const CREDENTIAL_URL_PATHS: ReadonlySet<string> = new Set([
   STEAM_CALLBACK_PATH,
   "/auth/discord/callback",
   "/join/callback",
+  "/alerts/stop",
 ]);
 
 // Signed values that ride a URL onto an HTML page (the Steam link notice).

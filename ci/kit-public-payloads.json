@@ -574,6 +574,16 @@
       "reason": "Transient SSR-only page: Hono admits the landing and supplies a display model; the dispatcher does not serve a Kit data response."
     },
     {
+      "route": "GET /alerts/stop",
+      "binding": "web/src/routes/alerts/stop/+page.server.ts",
+      "reason": "SSR-only page. The dispatcher excludes Kit data requests. The load returns validity and the sealed token, and the route test pins that shape."
+    },
+    {
+      "route": "POST /alerts/stop",
+      "binding": "web/src/routes/alerts/stop/+page.server.ts",
+      "reason": "Native form submission returns only an outcome flag. The route test checks invalid and valid submissions without a member data payload."
+    },
+    {
       "route": "GET /auth/discord",
       "binding": "web/src/routes/auth/discord/+server.ts",
       "reason": "OAuth authorization redirect issues signed journey cookies. The installed Worker auth fixture covers this endpoint without a Kit data response."
