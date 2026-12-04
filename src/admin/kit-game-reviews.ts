@@ -17,7 +17,7 @@ const decide = "/admin/game-reviews/:id";
 const decidePath =
   /^\/admin\/game-reviews\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
 
-// Both endpoints own moderator admission and the read-audit boundary; 404 while the flag is off.
+// The endpoints own moderator admission and the read-audit boundary; 404 while the flag is off.
 export const KIT_GAME_REVIEW_ADMIN_ROUTES = [
   { method: "GET", path: index, enabled: true, reads: "public" },
   { method: "POST", path: index, enabled: true, reads: "public" },

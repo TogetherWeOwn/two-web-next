@@ -2614,9 +2614,10 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 ## Enable game reviews on the catalog
 
+Apply the review decision retention migration through the protected database
+workflow and verify the full ledger before promoting this catalog build.
 Publish Privacy Policy Version 14 and Terms Version 2 on the catalog with game
-reviews off. Apply the review decision retention migration through the
-protected database workflow and verify the full ledger. Then qualify the exact
+reviews off. Then qualify the exact
 release SHA with `cutover_profile=catalog` and `game_reviews=true` in
 `xfs-qualification`. The isolated proof checks the binding, the public review
 route and the return to the disabled baseline.
@@ -2631,6 +2632,12 @@ UUID for rollback. Keep the 30-minute post-deploy watch.
 Use the enabled qualification and dispatch setting for subsequent catalog
 releases. To undo the first enablement, roll back through the protected
 production workflow to the recorded reviews-off catalog UUID.
+
+Before handing the daily cron to the jobs Worker, carry over the enabled
+`GAME_REVIEWS_ENABLED` binding and verify the review prunes under that Worker's
+database role. Rolling back to a reviews-off version pauses all three review
+prunes. Restore a qualified review-capable version before any records reach
+their cutoff.
 
 ## Secret rotation pointer (procedure only)
 

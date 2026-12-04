@@ -216,6 +216,11 @@ export function verifyAuthVersion(
 export const ledgerMode = (pin) =>
   pin.mode === "catalog" ? "catalog" : pin.reissue ? "reissue" : pin.mode;
 
+export function expectedGameReviews(pin, versionById = productionVersion) {
+  if (!pin.reissue) return pin.gameReviews === true;
+  return versionBindings(versionById(pin.reissue)).get(GAME_REVIEWS_BINDING)?.text === "true";
+}
+
 // The reissued version must keep the serving version's exact Auth and, for a
 // catalog reissue, catalog profile, including its product map.
 export function verifyReissuePromotion(candidate, serving, pin) {
@@ -341,7 +346,7 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
       verifyEquivalentVersion(previous, version, { addedSecrets: names });
       return version;
     };
-    const gameReviews = versionBindings(previous).get(GAME_REVIEWS_BINDING)?.text === "true";
+    const gameReviews = expectedGameReviews(pin, () => previous);
     return await uploadCutover(
       dir,
       profile,
@@ -422,8 +427,11 @@ async function main() {
     );
     await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
     if (state) await verifyOperatorDenial(PRODUCTION_ORIGIN);
-    if (catalog) await verifyReviewServing(PRODUCTION_ORIGIN, pin.gameReviews === true);
-    if (pin.gameReviews) await verifyLiveReviewTerms(PRODUCTION_ORIGIN);
+    if (catalog) {
+      const reviews = expectedGameReviews(pin);
+      await verifyReviewServing(PRODUCTION_ORIGIN, reviews);
+      if (reviews) await verifyLiveReviewTerms(PRODUCTION_ORIGIN);
+    }
     if (refreshModes.includes(pin.mode)) {
       await verifyVersion(PRODUCTION_ORIGIN, pin.sourceSha, { attempts: 1 });
       await verifyPrivacyPolicy(PRODUCTION_ORIGIN, await sourcePolicyVersion());

@@ -17,6 +17,7 @@ import {
   verifyStagingProof,
 } from "./kit-cutover-evidence.mjs";
 import {
+  expectedGameReviews,
   ledgerMode,
   selection,
   undoMessage,
@@ -728,6 +729,20 @@ test("review activation requires both live legal texts and their versions", asyn
     verify({ ...contents, "/terms": "<p>Version 2</p>" }),
     /approved review disclosure/,
   );
+});
+
+test("a catalog reissue verifies the review route in the serving version's state", () => {
+  const bindings = [];
+  const serving = { resources: { bindings } };
+  const versionById = (id) => {
+    assert.equal(id, kit);
+    return serving;
+  };
+  assert.equal(expectedGameReviews({ reissue: kit }, versionById), false);
+  bindings.push({ name: "GAME_REVIEWS_ENABLED", type: "plain_text", text: "true" });
+  assert.equal(expectedGameReviews({ reissue: kit }, versionById), true);
+  assert.equal(expectedGameReviews({ gameReviews: true }), true);
+  assert.equal(expectedGameReviews({}), false);
 });
 
 test("protected workflow sends Auth refresh and catalog through Auth smoke, watch and forward ancestry", () => {
