@@ -7,6 +7,7 @@ import {
   CROSSPLAY_PATH,
   CROSSPLAY_STYLESHEET,
   CROSSPLAY_TITLE,
+  GAME_PICKER_PATH,
 } from "../../../../../src/crossplay";
 import { PAGE_DESCRIPTIONS } from "../../../../../src/seo";
 import type { PageProps } from "./$types";
@@ -24,6 +25,7 @@ let { data }: PageProps = $props();
   <div class="crossplay">
     <h1>{CROSSPLAY_TITLE}</h1>
     <p class="crossplay-lede">Can your squad play together? Check which platforms can share a party and how many friends can join.</p>
+    <p><a href={GAME_PICKER_PATH}>Pick a game for your group</a></p>
 
     <form class="crossplay-form" aria-label="Find compatible games" method="get" action={`${CROSSPLAY_PATH}#crossplay-results`}>
       <label for="crossplay-game">Game title</label>

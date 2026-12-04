@@ -379,6 +379,7 @@ type BundleLoads = {
   rulesLoad: AnyLoad;
   privacyLoad: AnyLoad;
   crossplayLoad: AnyLoad;
+  gamePickerLoad: AnyLoad;
   plannerLoad: AnyLoad;
   hotzonesLoad: AnyLoad;
   signalLoad: AnyLoad;
@@ -460,6 +461,7 @@ beforeAll(async () => {
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
         `export { load as privacyLoad } from ${JSON.stringify(route("web/src/routes/privacy/+page.server.ts"))};`,
         `export { load as crossplayLoad } from ${JSON.stringify(route("web/src/routes/tools/crossplay-checker/+page.server.ts"))};`,
+        `export { load as gamePickerLoad } from ${JSON.stringify(route("web/src/routes/tools/game-picker/+page.server.ts"))};`,
         `export { load as plannerLoad } from ${JSON.stringify(route("web/src/routes/tools/timezone-planner/+page.server.ts"))};`,
         `export { load as hotzonesLoad } from ${JSON.stringify(route("web/src/routes/hotzones/+page.server.ts"))};`,
         `export { load as signalLoad } from ${JSON.stringify(route("web/src/routes/hotzones/[signal]/+page.server.ts"))};`,
@@ -1711,6 +1713,21 @@ describe("Kit static-leaf anonymous payloads", () => {
     expect(data).toMatchObject({ filters: { query: "" }, results: [] });
     expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
     assertNoMemberBytes(serializePayload(data), `GET ${path}`);
+  });
+
+  it("GET /tools/game-picker omits identity locals and unrecognized URL values", async () => {
+    const url = new URL("/tools/game-picker", "https://next.example.test");
+    url.searchParams.set("game", PROBE_EMAIL);
+    url.searchParams.set("platforms", PROBE_SNOWFLAKE);
+    const setHeaders = vi.fn();
+    const data = await loads.gamePickerLoad({
+      url,
+      locals: { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } },
+      setHeaders,
+    });
+    expect(data).toMatchObject({ platforms: "pc", isGameLink: true, selected: null, games: [] });
+    expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "private, no-store" });
+    assertNoMemberBytes(serializePayload(data), `GET ${url.pathname}`);
   });
 });
 

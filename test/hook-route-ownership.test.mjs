@@ -49,6 +49,12 @@ it("keeps the public tools Hono-owned on the all-off apex and rehearsal origins"
     enabled: true,
     reads: "public",
   });
+  expect(kitPublicToolsFamily(apex, "true").routes).toContainEqual({
+    method: "GET",
+    path: "/tools/game-picker",
+    enabled: true,
+    reads: "public",
+  });
 });
 // Explicit Kit-owned view of the archive page for tests: the shipped manifest
 // now assigns it to Kit, but these cases pass an override so they pin the

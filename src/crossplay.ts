@@ -1,4 +1,5 @@
 export const CROSSPLAY_PATH = "/tools/crossplay-checker";
+export const GAME_PICKER_PATH = "/tools/game-picker";
 export const CROSSPLAY_MARKDOWN = `${CROSSPLAY_PATH}.md` as const;
 export const CROSSPLAY_STYLESHEET = "/crossplay-checker.css";
 export const CROSSPLAY_TITLE = "PS5, Xbox & PC Crossplay Checker";
@@ -21,6 +22,10 @@ const PLATFORM_OPTIONS = [
   { value: "xbox-pc", label: "Xbox Series X|S + PC", platforms: ["xbox", "pc"] },
   { value: "all", label: "Crossplay (PS5 · Xbox · PC)", platforms: ALL_PLATFORMS },
 ] as const;
+
+export const GAME_PICKER_CHOICES = PLATFORM_OPTIONS.filter(
+  ({ value }) => value === "pc" || value === "all",
+).map(({ value, label }) => ({ value, label }));
 
 const SQUAD_SIZES = [2, 3, 4] as const;
 export const CROSSPLAY_FILTERS = [
