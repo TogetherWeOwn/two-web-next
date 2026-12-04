@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import postgres from "postgres";
-import { CATALOG_CUTOVER_VARS, productionUploadConfig } from "./kit-cutover-evidence.mjs";
+import {
+  CATALOG_BROWSE_FLAGS,
+  CATALOG_CUTOVER_VARS,
+  productionUploadConfig,
+} from "./kit-cutover-evidence.mjs";
 
 export function fixtureDatabase(value, host) {
   assert.match(host ?? "", /^ep-[a-z0-9-]+\.[a-z0-9.-]+\.neon\.tech$/);
@@ -176,6 +180,7 @@ export function stagingConfig(profile, inputs, worker, origin, mode) {
             name.startsWith("KIT_ROUTE_") ||
             name === "DISCORD_LIVE_SOCKET_ENABLED" ||
             name === "DEALS_PRODUCT_MAP" ||
+            (mode === "catalog" && CATALOG_BROWSE_FLAGS.includes(name)) ||
             Object.hasOwn(CATALOG_CUTOVER_VARS, name),
         ),
       ),

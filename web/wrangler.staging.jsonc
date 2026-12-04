@@ -45,6 +45,7 @@
   ],
   "vars": {
     "APP_URL": "https://next.togetherweown.com",
+    "GAMES_COLLECTIONS_ENABLED": "true",
     "FEATURED_IMAGE_HOSTS": "",
     "DISCORD_CLIENT_ID": "1539711683898118154",
     "DISCORD_GUILD_ID": "1545644954272137297",
