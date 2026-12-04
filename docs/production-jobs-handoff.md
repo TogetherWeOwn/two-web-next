@@ -342,6 +342,21 @@ messages. Keep required bindings in place; never delete a queue to roll back.
 
 Later production trigger changes go through [runbook.md](./runbook.md)
 ("Production trigger reconciliation"), which reconciles only the changed
-trigger kind without touching the apex. Steady-state jobs Worker code
-deploys and promotion-lane probe wiring are separate, deliberately sequenced
-follow-ups — never part of this one-time transfer.
+trigger kind without touching the apex.
+
+Release Jobs code through [production-jobs-release.yml](../.github/workflows/production-jobs-release.yml)
+after the [production release gate](../CONTRIBUTING.md#production-release-gate) passes.
+Record the exact staging SHA, serving Jobs version UUID, and rollback compatibility.
+Wait for the handoff's production hold to clear. Dispatch from protected `main`
+with `sha` and `expected_version`. The workflow requires Jobs to own the current
+crons and consumers with delivery active, uploads a tagged Jobs version, and
+promotes that version to 100%. It verifies the allocation, trigger ownership and
+production database readiness. Retain the run link and both version UUIDs.
+Watch Jobs errors, scheduled invocations, queue delivery and Web readiness for
+at least 30 minutes.
+
+On regression, dispatch the same workflow with a green `main` scripts `sha`, the
+failing version as `expected_version` and the recorded previous full version as
+`rollback_version`. Check that the previous version can serve the current schema
+and retention policy before dispatch. The workflow reuses its version allocation
+and verifies the same topology. Confirm the rollback and repeat the health watch.

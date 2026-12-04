@@ -16,6 +16,12 @@ import {
 import { JOBS_SCRIPT, WEB_SCRIPT, readExpectedTopology } from "./check-production-triggers.mjs";
 import { assertJobsAttachHold } from "./production-deploy-gate.mjs";
 import { assertJobsTopology, assertLiveJobsCandidate } from "./production-jobs-attach.mjs";
+import {
+  assertJobsDelivery,
+  assertJobsReleaseVersion,
+  jobsReleaseRequest,
+  jobsReleaseTopology,
+} from "./production-jobs-release.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const allPresent = JSON.stringify([
@@ -443,4 +449,107 @@ test("only the protected and serialized manual production job can attach Jobs", 
   assert.equal(last.env.PREFLIGHT_ONLY, "${{ inputs.preflight_only }}");
   assert.equal(last.env.CLOUDFLARE_API_TOKEN, "${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}");
   assert.ok(attach.steps.slice(0, -1).every((step) => !step.env?.CLOUDFLARE_API_TOKEN));
+});
+
+const currentJobsVersion = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+const previousJobsVersion = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
+
+test("Jobs version release requires a protected dispatch and exact version pins", () => {
+  const env = {
+    GITHUB_REPOSITORY: "TogetherWeOwn/two-web-next",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_REF_PROTECTED: "true",
+    DEPLOY_SHA: "c".repeat(40),
+    EXPECTED_JOBS_VERSION: currentJobsVersion,
+  };
+  assert.deepEqual(jobsReleaseRequest(env), { expected: currentJobsVersion, rollback: null });
+  assert.deepEqual(jobsReleaseRequest({ ...env, JOBS_ROLLBACK_VERSION: previousJobsVersion }), {
+    expected: currentJobsVersion,
+    rollback: previousJobsVersion,
+  });
+  assert.throws(
+    () => jobsReleaseRequest({ ...env, GITHUB_REF_PROTECTED: "false" }),
+    /protected main/,
+  );
+  assert.throws(
+    () => jobsReleaseRequest({ ...env, EXPECTED_JOBS_VERSION: "latest" }),
+    /lowercase UUID/,
+  );
+  assert.throws(
+    () => jobsReleaseRequest({ ...env, JOBS_ROLLBACK_VERSION: currentJobsVersion }),
+    /must differ/,
+  );
+});
+
+test("Jobs release preserves the dedicated active queue and cron owner", () => {
+  const config = (path) => readWranglerConfig(readFileSync(new URL(path, import.meta.url), "utf8"));
+  const web = config("../wrangler.jsonc");
+  const jobs = config("../wrangler.jobs.jsonc");
+  const expected = jobsReleaseTopology(web, jobs);
+  const live = {
+    schedules: { [WEB_SCRIPT]: [], [JOBS_SCRIPT]: expected.scripts[JOBS_SCRIPT].crons },
+    consumers: {},
+    deliveryPaused: {},
+  };
+  for (const [queue, { settings }] of Object.entries(expected.queues)) {
+    live.consumers[queue] = [{ script: JOBS_SCRIPT, settings }];
+    live.deliveryPaused[queue] = false;
+  }
+  assert.doesNotThrow(() => assertJobsDelivery(expected, live));
+
+  const overlap = structuredClone(live);
+  overlap.schedules[WEB_SCRIPT] = ["0 0 * * *"];
+  assert.throws(() => assertJobsDelivery(expected, overlap), /crons/);
+  const queue = Object.keys(expected.queues)[0];
+  live.deliveryPaused[queue] = true;
+  assert.throws(() => assertJobsDelivery(expected, live), /delivery is not active/);
+  jobs.env.production.route = "example.test/*";
+  assert.throws(() => jobsReleaseTopology(web, jobs), /route-free/);
+});
+
+test("Jobs version release rejects a moved pointer and rollback to an unrelated version", () => {
+  const deployments = [
+    {
+      created_on: "2026-12-04T16:00:00Z",
+      versions: [{ version_id: currentJobsVersion, percentage: 100 }],
+    },
+    {
+      created_on: "2026-12-04T15:00:00Z",
+      versions: [{ version_id: previousJobsVersion, percentage: 100 }],
+    },
+  ];
+  const request = { expected: currentJobsVersion, rollback: previousJobsVersion };
+  assert.doesNotThrow(() => assertJobsReleaseVersion(deployments, request));
+  assert.throws(
+    () => assertJobsReleaseVersion(deployments, { expected: previousJobsVersion }),
+    /Current 100% Jobs version changed/,
+  );
+  assert.throws(
+    () => assertJobsReleaseVersion(deployments, { ...request, rollback: "unrelated" }),
+    /previous 100% version/,
+  );
+  deployments[0].versions[0].percentage = 50;
+  assert.throws(() => assertJobsReleaseVersion(deployments, request), /single-version 100%/);
+});
+
+test("Jobs release and rollback share the protected production mutation lock", () => {
+  const workflow = parse(
+    readFileSync(
+      new URL("../.github/workflows/production-jobs-release.yml", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+  const { release } = workflow.jobs;
+  assert.match(release.if, /refs\/heads\/main.*github\.ref_protected/);
+  assert.equal(release.environment, "production");
+  assert.deepEqual(release.concurrency, {
+    group: "production-worker-mutation",
+    queue: "max",
+    "cancel-in-progress": false,
+  });
+  assert.match(release.steps.at(-2).run, /production-jobs-release\.mjs qualify/);
+  assert.match(release.steps.at(-1).run, /production-jobs-release\.mjs change-version/);
+  assert.ok(release.steps.slice(0, -1).every((step) => !step.env?.CLOUDFLARE_API_TOKEN));
 });
