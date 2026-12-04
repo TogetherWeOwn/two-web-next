@@ -106,33 +106,11 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
   .rating {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  .rating label, button, select, summary {
-    min-block-size: 2.75rem;
-    min-inline-size: 2.75rem;
-  }
-
-  .rating label {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.25rem;
+    gap: 1rem;
   }
 
   .review-consent {
-    min-block-size: 2.75rem;
     overflow-wrap: anywhere;
-  }
-
-  button, select {
-    font: inherit;
-  }
-
-  summary {
-    inline-size: fit-content;
-    padding-block: 0.625rem;
   }
 
   input[type="radio"], input[type="checkbox"] {

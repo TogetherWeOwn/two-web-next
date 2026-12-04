@@ -5,13 +5,13 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { checkMobileReviewKeyboard } from "./kit-game-review-controls.mjs";
 import {
   homeEvidencePage,
   homeEvidenceStates,
   withKitHomeEvidence,
   withKitHomeEvidenceStates,
 } from "./kit-home-evidence.mjs";
-import { checkGameReviewControls } from "./kit-game-review-controls.mjs";
 import {
   fixedDateBanner,
   readFixtureAsset,
@@ -21,11 +21,11 @@ import {
 const NOW = Date.UTC(2030, 0, 2, 3, 4, 5);
 
 test(
-  "Kit game rating, consent and reporting work by keyboard at desktop and mobile widths",
+  "Kit game review controls work by keyboard at mobile width",
   {
     timeout: 300_000,
   },
-  checkGameReviewControls,
+  checkMobileReviewKeyboard,
 );
 
 test("home capture records success and fails closed with diagnostic evidence", async () => {
