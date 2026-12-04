@@ -1,3 +1,4 @@
+import { hmacSha256Hex } from "../bot/signer";
 import type { Env } from "../env";
 import { accountPriceAlertsEnabled } from "./account-list-route";
 import { alertEmailToken } from "./alert-email";
@@ -21,29 +22,35 @@ export async function alertEmailUrl(appUrl: string, key: string, id: string, exp
   return url.href;
 }
 
-export async function sendAlertEmail(
+export async function sendAlertEmailConfirmation(
   mailer: Fetcher,
-  to: string,
-  subject: string,
-  body: string,
-  unsubscribe: string,
-  confirmation?: { memberKey: string; recipientKey: string; registrationId: string },
+  appUrl: string,
+  secret: string,
+  memberId: string,
+  address: string,
+  pending: { id: string; expiresAt: Date },
 ) {
-  const text = `${body}\n\nUnsubscribe from email price alerts: ${unsubscribe}\n${postalAddress}`;
+  const [confirm, unsubscribe, memberKey, recipientKey] = await Promise.all([
+    alertEmailUrl(appUrl, secret, pending.id, pending.expiresAt),
+    alertEmailUrl(appUrl, secret, pending.id),
+    hmacSha256Hex(secret, `price-alert-confirm-member:${memberId}`),
+    hmacSha256Hex(secret, `price-alert-confirm-recipient:${address.toLowerCase()}`),
+  ]);
+  const subject = "Confirm your price alert email";
+  const text = `Confirm email price alerts from Together We Own within seven days:\n${confirm}\n\nIf you did not request this, you can ignore this message.\n\nUnsubscribe from email price alerts: ${unsubscribe}\n${postalAddress}`;
+  const confirmation = { memberKey, recipientKey, registrationId: pending.id };
   try {
-    const path = confirmation ? "confirm" : "send";
-    const response = await mailer.fetch(`https://price-alert-mailer/${path}`, {
+    const response = await mailer.fetch("https://price-alert-mailer/confirm", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to, subject, text, confirmation }),
+      body: JSON.stringify({ to: address, subject, text, confirmation }),
       redirect: "manual",
       signal: AbortSignal.timeout(3000),
     });
-    if (response.ok) return "sent";
-    if (response.status === 422) return "skip";
-    return response.status >= 400 && response.status < 500 ? "retry" : "unknown";
+    // Keep the pending state when a relay response may have followed a send.
+    return response.status < 400 || response.status >= 500;
   } catch {
     // Transport errors may contain the recipient; ignore the error details.
-    return "unknown";
+    return true;
   }
 }

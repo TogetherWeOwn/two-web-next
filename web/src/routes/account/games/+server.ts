@@ -1,15 +1,13 @@
 import { env } from "cloudflare:workers";
 import { Context } from "hono";
 import { dbFor } from "../../../../../src/admin/db";
-import { hmacSha256Hex } from "../../../../../src/bot/signer";
 import { rateLimitExceeded } from "../../../../../src/errors";
 import { accountGameLists } from "../../../../../src/games/account-lists";
 import { handleAccountGameList } from "../../../../../src/games/account-list-route";
 import { alertEmailStore } from "../../../../../src/games/alert-email";
 import {
   alertEmailEnabled,
-  alertEmailUrl,
-  sendAlertEmail,
+  sendAlertEmailConfirmation,
 } from "../../../../../src/games/alert-email-mail";
 import { checkWebThrottle } from "../../../../../src/http/throttle";
 import { storeForEnv } from "../../../../../src/http/session";
@@ -63,9 +61,7 @@ export const POST: RequestHandler = ({ request }) => {
     find: async (slug) => (await store()).find(slug),
     set: async (memberId, igdbId, list) => (await store()).set(memberId, igdbId, list),
     remove: async (memberId, slug) => (await store()).remove(memberId, slug),
-    setAlert: async (memberId, slug, alert) =>
-      (!alert?.email || alertEmailEnabled(env)) &&
-      (await store()).setAlert(memberId, slug, alert, true),
+    setAlert: async (memberId, slug, alert) => (await store()).setAlert(memberId, slug, alert),
     changeEmail: async (memberId, address) => {
       const secret = env.ALERT_STOP_SECRET;
       const mailer = env.PRICE_ALERT_MAILER;
@@ -77,21 +73,10 @@ export const POST: RequestHandler = ({ request }) => {
       }
       if (!alertEmailEnabled(env) || !secret || !mailer) return false;
       const pending = await emails.request(memberId, address);
-      if (!pending) return false;
-      const confirm = await alertEmailUrl(env.APP_URL, secret, pending.id, pending.expiresAt);
-      const [memberKey, recipientKey] = await Promise.all([
-        hmacSha256Hex(secret, `price-alert-confirm-member:${memberId}`),
-        hmacSha256Hex(secret, `price-alert-confirm-recipient:${address.toLowerCase()}`),
-      ]);
-      const status = await sendAlertEmail(
-        mailer,
-        address,
-        "Confirm your price alert email",
-        `Confirm email price alerts from Together We Own within seven days:\n${confirm}\n\nIf you did not request this, you can ignore this message.`,
-        await alertEmailUrl(env.APP_URL, secret, pending.id),
-        { memberKey, recipientKey, registrationId: pending.id },
+      return (
+        !!pending &&
+        sendAlertEmailConfirmation(mailer, env.APP_URL, secret, memberId, address, pending)
       );
-      return status === "sent" || status === "unknown";
     },
   });
 };

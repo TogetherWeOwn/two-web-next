@@ -22,7 +22,6 @@ let {
   emailEnabled?: boolean;
   emailStatus?: "off" | "pending" | "confirmed";
 } = $props();
-const canSelectEmail = $derived(emailEnabled && emailStatus === "confirmed");
 const dollars = (cents: number) => (cents / 100).toFixed(2);
 // Own keys only: a slug such as "constructor" must not read Object.prototype.
 const alertFor = (slug: string) =>
@@ -58,7 +57,7 @@ const sections = $derived([
     {#if emailStatus === "pending"}
       <p class="profile-hint">Waiting for email confirmation. The link expires after seven days.</p>
     {:else if emailStatus === "confirmed"}
-      <p class="profile-hint">Email confirmed. Choose Email on the wishlist price alerts you want to receive.</p>
+      <p class="profile-hint">Email address confirmed.</p>
     {/if}
     {#if emailEnabled && emailStatus !== "confirmed"}
       <form method="post" action="/account/games" aria-labelledby="alert-email-heading">
@@ -82,10 +81,10 @@ const sections = $derived([
     <h3 id="account-games-{section.key}">{section.title}</h3>
     {#if alertsEnabled && section.key === "wishlist"}
       <p id="account-games-alert-help" class="profile-hint">
-        {canSelectEmail ? "Choose Discord DM, email or both." : "Price alerts go by Discord DM only."}
-        Each alert is used once per channel when a wishlist
+        Price alerts go by Discord DM only. Each alert is used once: our bot messages you when a wishlist
         game's US Steam price is at or below your price, up to $1000. Stay in the server and allow DMs from
-        server members for Discord DMs. Price alerts require a linked Steam listing.
+        server members. Price alerts require a linked Steam listing. Email alerts are not sent
+        yet: saving a Discord alert replaces a saved email alert, and turning an alert off clears it.
       </p>
     {/if}
     {#if section.games.length === 0}
@@ -111,26 +110,15 @@ const sections = $derived([
                   {:else}
                     No Discord price alert.
                   {/if}
-                  {#if alert?.email && canSelectEmail && priced}
-                    Email when the US Steam price is ${dollars(alert.belowCents)} or less.
-                  {:else if alert?.email}
-                    Email delivery is paused. Saving a Discord alert replaces it.
+                  {#if alert?.email}
+                    Your saved email alert is not sent yet. Saving a Discord alert replaces it.
                   {/if}
                 </p>
                 {#if priced}
                 <form method="post" action="/account/games" class="alert-form">
-                  <input type="hidden" name="game" value={game.slug} />
-                  {#if canSelectEmail}
-                    <fieldset>
-                      <legend>Send by</legend>
-                      <label><input type="checkbox" name="channel" value="discord" checked={alert?.discord ?? true} /> Discord DM</label>
-                      <label><input type="checkbox" name="channel" value="email" checked={alert?.email ?? false} /> Email</label>
-                    </fieldset>
-                  {:else}
-                    <input type="hidden" name="channel" value="discord" />
-                  {/if}
+                  <input type="hidden" name="game" value={game.slug} /><input type="hidden" name="channel" value="discord" />
                   <label>
-                    <span>{canSelectEmail ? "Notify" : "Discord DM"} at or below US$</span>
+                    <span>Discord DM at or below US$</span>
                     <input
                       name="alert"
                       required
@@ -138,8 +126,8 @@ const sections = $derived([
                       autocomplete="off"
                       pattern={PRICE}
                       size="8"
-                      value={alert && (alert.discord || canSelectEmail) ? dollars(alert.belowCents) : ""}
-                      aria-label="{canSelectEmail ? 'Notify' : 'Discord DM'} at or below US$ for {game.name}"
+                      value={alert?.discord ? dollars(alert.belowCents) : ""}
+                      aria-label="Discord DM at or below US$ for {game.name}"
                       aria-describedby="account-games-alert-help"
                     />
                   </label>
@@ -197,9 +185,7 @@ const sections = $derived([
   .alert-status { flex-basis: 100%; margin: 0; }
   form.alert-form { margin: 0; display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
   .alert-form label { display: flex; flex-direction: column; gap: 0.25rem; }
-  .alert-form fieldset label { flex-direction: row; align-items: center; }
   .alert-form input { min-block-size: 3rem; padding-inline: 0.75rem; font: inherit; }
-  .alert-form input[type="checkbox"] { min-block-size: auto; }
   .alert-form input:user-invalid { outline: 2px solid var(--danger, currentColor); }
   .games-notice { border-inline-start: 4px solid var(--brand); padding: 0.75rem; }
 </style>

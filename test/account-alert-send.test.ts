@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { hmacSha256Hex } from "../src/bot/signer";
 import type * as delivery from "../src/games/alert-delivery";
-import { sendAlertEmail } from "../src/games/alert-email-mail";
+import { sendAlertEmailConfirmation } from "../src/games/alert-email-mail";
 import * as send from "../src/games/alert-send";
 import type { GdaClient, GdaPrice } from "../src/games/gda";
 
@@ -53,10 +54,7 @@ const storeWith = (alerts: Record<string, number[]>) => {
     dueMembers: vi.fn(async (_q: delivery.Quote[], _limit: number) => Object.keys(alerts)),
     deliver: vi.fn(async (member: string, _q: delivery.Quote[], sendTo: Send) => {
       const list = (alerts[member] ?? []).map(fired);
-      const used = await sendTo(list, async () => list, {
-        id: member,
-        address: "member@example.test",
-      });
+      const used = await sendTo(list, async () => list);
       for (const f of used ?? []) cleared.push(`${member}:${f.igdbId}`);
       return used ? used.length : null;
     }),
@@ -65,47 +63,41 @@ const storeWith = (alerts: Record<string, number[]>) => {
 
 afterEach(() => vi.restoreAllMocks());
 
-it.each(["send", "confirm"])(
-  "sends the unsubscribe link and address in the %s body",
-  async (path) => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 202 }));
-    const link = "https://togetherweown.com/alerts/stop?unsubscribe=fixture";
+it.each([
+  [202, true],
+  [429, false],
+  [502, true],
+] as const)(
+  "submits mail through quota admission and leaves confirmation pending on relay %i: %s",
+  async (status, accepted) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status }));
     const mailer = { fetch } as unknown as Fetcher;
-    const keys = { memberKey: "member-hmac", recipientKey: "recipient-hmac", registrationId: "id" };
-    const proof = path === "confirm" ? keys : undefined;
-    expect(await sendAlertEmail(mailer, "member@example.test", "Alert", "Game", link, proof)).toBe(
-      "sent",
-    );
+    const app = "https://togetherweown.com";
+    const secret = env.ALERT_STOP_SECRET;
+    const pending = { id: crypto.randomUUID(), expiresAt: new Date(NOW + 60_000) };
+    expect(
+      await sendAlertEmailConfirmation(mailer, app, secret, "42", "Member@example.test", pending),
+    ).toBe(accepted);
     const [url, init] = fetch.mock.calls[0]!;
-    expect(url).toBe(`https://price-alert-mailer/${path}`);
+    expect(url).toBe("https://price-alert-mailer/confirm");
     expect(init?.redirect).toBe("manual");
-    expect(init?.body).toContain(link);
-    expect(init?.body).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
-    expect(JSON.parse(String(init?.body)).confirmation).toEqual(proof);
+    const payload = JSON.parse(String(init?.body));
+    expect(payload.to).toBe("Member@example.test");
+    expect(payload.text).toContain(`${app}/alerts/stop?confirm=${pending.id}.`);
+    expect(payload.text).toContain(`${app}/alerts/stop?unsubscribe=${pending.id}.0.`);
+    expect(payload.text).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
+    expect(payload.confirmation).toEqual({
+      memberKey: await hmacSha256Hex(secret, "price-alert-confirm-member:42"),
+      recipientKey: await hmacSha256Hex(
+        secret,
+        "price-alert-confirm-recipient:member@example.test",
+      ),
+      registrationId: pending.id,
+    });
   },
 );
 
 describe("price alert delivery", () => {
-  it.each([
-    ["sent", 2, 2],
-    ["skip", 2, 0],
-    ["retry", 1, 0],
-    ["unknown", 1, 1],
-  ] as const)(
-    "handles email %s with %i members visited and %i alerts cleared",
-    async (outcome, members, cleared) => {
-      const store = storeWith({ a: [1], b: [1] });
-      const tally = await deliverPriceAlerts({
-        store,
-        gda: gdaWith({ "10": priced(1500) }),
-        now: NOW,
-        clock: () => NOW,
-        email: async () => outcome,
-      });
-      expect(tally).toMatchObject({ members, fired: cleared, [outcome]: members });
-    },
-  );
-
   it("runs only with the alert flag, a bot token and on the first cron of the hour", () => {
     expect(alertDeliveryDue(env, NOW)).toBe(true);
     expect(alertDeliveryDue(env, NOW + 600_000)).toBe(false);

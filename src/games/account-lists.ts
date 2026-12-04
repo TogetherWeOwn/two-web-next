@@ -201,12 +201,7 @@ export function accountGameLists(db: Db) {
      * saves, it first purges the owner's delisted entries, alerts included,
      * and a refused write changes nothing. Clearing always succeeds.
      */
-    async setAlert(
-      memberId: string,
-      slug: string,
-      alert: PriceAlert | null,
-      requireEmailConsent = false,
-    ): Promise<boolean> {
+    async setAlert(memberId: string, slug: string, alert: PriceAlert | null): Promise<boolean> {
       if (alert && !isPriceAlert(alert)) return false;
       return db.transaction(async (tx) => {
         await tx
@@ -214,12 +209,6 @@ export function accountGameLists(db: Db) {
           .from(users)
           .where(eq(users.id, memberId))
           .for("no key update");
-        if (alert?.email && requireEmailConsent) {
-          const confirmed = await tx.execute(sql`
-            SELECT 1 FROM member_alert_emails
-            WHERE member_id = ${memberId} AND confirmed_at IS NOT NULL FOR SHARE`);
-          if (!confirmed.length) return false;
-        }
         await tx.execute(sql`SAVEPOINT account_game_alert_write`);
         await tx.execute(pruneHidden(memberId));
         const target = tx

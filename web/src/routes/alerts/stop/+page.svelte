@@ -11,7 +11,7 @@ let { data, form }: PageProps = $props();
   <section class="hero recovery-hero" aria-labelledby="alert-stop-heading">
     {#if form?.confirmed}
       <h1 id="alert-stop-heading">Email confirmed</h1>
-      <p class="lead">Choose Email on wishlist price alerts in <a href="/profile#account-games">your profile</a>.</p>
+      <p class="lead">Manage your confirmed address in <a href="/profile#account-games">your profile</a>.</p>
     {:else if form?.unsubscribed}
       <h1 id="alert-stop-heading">You’re unsubscribed</h1>
       <p class="lead">Your price alert email address has been removed.</p>
