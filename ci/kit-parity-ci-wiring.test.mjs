@@ -9,6 +9,7 @@ import {
   KIT_VIEWER_ROW_NAME,
   normalizeKitViewerRow,
 } from "../e2e/kit-parity/member-board-viewer-row.mjs";
+import { countBackendFrames } from "./fixtures/kit-event-read-benchmark.mjs";
 import {
   stopCompletedWorkers,
   withPublicVoiceBrowserWorkers,
@@ -21,6 +22,32 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const job = workflow.split("\n  check:\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
 const e2eWorkflow = readFileSync(new URL("../.github/workflows/e2e.yml", import.meta.url), "utf8");
+
+test("event benchmark counts only complete PostgreSQL command and error frames", () => {
+  function frame(type, body) {
+    const header = Buffer.alloc(5);
+    header.write(type);
+    header.writeUInt32BE(4 + Buffer.byteLength(body), 1);
+    return Buffer.concat([header, Buffer.from(body)]);
+  }
+  const complete = Buffer.concat([
+    frame("D", "C in a row is data"),
+    frame("C", "SELECT 1\0"),
+    frame("C", "COMMIT\0"),
+    frame("Z", "I"),
+    frame("E", "synthetic failure\0"),
+  ]);
+  for (let split = 1; split < complete.length; split += 1) {
+    const totals = { statements: 0, errors: 0 };
+    const count = countBackendFrames(totals);
+    count(complete.subarray(0, split));
+    assert.equal(totals.errors, 0, "a partial error frame does not count");
+    count(complete.subarray(split));
+    assert.deepEqual(totals, { statements: 2, errors: 1 });
+  }
+  const count = countBackendFrames({ statements: 0, errors: 0 });
+  assert.throws(() => count(Buffer.from([67, 0, 0, 0, 3])), /invalid fixture PostgreSQL frame/);
+});
 
 test("fixture boundaries await closure of completed Workers and retain shared Workers", async () => {
   const signals = [];

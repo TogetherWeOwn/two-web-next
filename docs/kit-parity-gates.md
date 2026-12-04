@@ -137,8 +137,9 @@ transaction control. Separately, it estimates critical-path DB round trips by
 dividing the difference in minimum full-response latency at 0 and 16 ms of
 added TCP round-trip latency by 16 ms. Pipelined and concurrent commands can
 share a round trip. The receipt includes three samples per phase and latency,
-plus the fastest pair used for each estimate. The timing is a diagnostic with
-runner noise and no latency threshold. It represents the loopback Postgres
+the fastest pair used for each estimate, and elapsed time to response headers
+and full body. Cold reads must show a latency signal. The timing is a diagnostic
+with runner noise. It represents the loopback Postgres
 fixture and does not qualify a production rollout or establish Hyperdrive RTT.
 
 CI records the JSON receipt in the job summary and logs. With the root and Kit

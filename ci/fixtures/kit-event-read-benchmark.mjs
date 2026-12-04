@@ -12,22 +12,33 @@ const clientIp = "192.0.2.166";
 const injectedRttsMs = [0, 16];
 const trials = 3;
 
-// Count completed SQL commands from PostgreSQL, including transaction control.
-// PG v3 frames can span TCP chunks or share a chunk. Retain at most the
-// incomplete frame and discard payloads without decoding or logging them.
-function countCommands(totals, chunk, pending) {
-  const data = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-  let offset = 0;
-  while (data.length - offset >= 5) {
-    const length = data.readUInt32BE(offset + 1);
-    assert.ok(length >= 4 && length <= 1024 * 1024, "invalid fixture PostgreSQL frame");
-    const end = offset + 1 + length;
-    if (end > data.length) break;
-    if (data[offset] === 0x43) totals.statements += 1; // CommandComplete
-    if (data[offset] === 0x45) totals.errors += 1; // ErrorResponse
-    offset = end;
-  }
-  return data.subarray(offset);
+// Count completed PG v3 frames across TCP chunk boundaries. Keep only the
+// header and byte count so no SQL result or error payload survives a chunk.
+export function countBackendFrames(totals) {
+  const header = Buffer.alloc(5);
+  let headerBytes = 0;
+  let remaining = 0;
+  return (chunk) => {
+    let offset = 0;
+    while (offset < chunk.length) {
+      if (headerBytes < header.length) {
+        const read = chunk.copy(header, headerBytes, offset, offset + header.length - headerBytes);
+        headerBytes += read;
+        offset += read;
+        if (headerBytes < header.length) break;
+        remaining = header.readUInt32BE(1) - 4;
+        assert.ok(remaining >= 0 && remaining <= 1024 * 1024, "invalid fixture PostgreSQL frame");
+      }
+      const read = Math.min(remaining, chunk.length - offset);
+      remaining -= read;
+      offset += read;
+      if (remaining === 0) {
+        if (header[0] === 0x43) totals.statements += 1; // CommandComplete
+        if (header[0] === 0x45) totals.errors += 1; // ErrorResponse
+        headerBytes = 0;
+      }
+    }
+  };
 }
 
 function forward(source, destination, delayMs) {
@@ -49,7 +60,7 @@ function forward(source, destination, delayMs) {
 }
 
 async function openPostgresMeter(database, injectedRttMs) {
-  const totals = { statements: 0, errors: 0, connections: 0 };
+  const totals = { statements: 0, errors: 0, transportErrors: 0, connections: 0 };
   const sockets = new Set();
   const server = createServer({ allowHalfOpen: true }, (client) => {
     totals.connections += 1;
@@ -58,10 +69,10 @@ async function openPostgresMeter(database, injectedRttMs) {
       port: Number(database.port),
       allowHalfOpen: true,
     });
-    let pending = Buffer.alloc(0);
+    const count = countBackendFrames(totals);
     upstream.on("data", (chunk) => {
       try {
-        pending = countCommands(totals, chunk, pending);
+        count(chunk);
       } catch (error) {
         upstream.destroy(error);
       }
@@ -74,7 +85,10 @@ async function openPostgresMeter(database, injectedRttMs) {
     ]) {
       sockets.add(source);
       source.once("close", () => sockets.delete(source));
-      source.on("error", () => destination.destroy());
+      source.on("error", () => {
+        totals.transportErrors += 1;
+        destination.destroy();
+      });
       if (injectedRttMs) forward(source, destination, injectedRttMs / 2);
       else source.pipe(destination);
     }
@@ -101,7 +115,12 @@ async function verifyMeter(meter) {
   try {
     // Two statements in a single simple-query exchange must count twice.
     await sql.unsafe("select 1; select 2").simple();
-    assert.deepEqual(meter.totals, { statements: 2, errors: 0, connections: 1 });
+    assert.deepEqual(meter.totals, {
+      statements: 2,
+      errors: 0,
+      transportErrors: 0,
+      connections: 1,
+    });
   } finally {
     await sql.end({ timeout: 1 });
   }
@@ -115,6 +134,7 @@ async function sample(origin, meter, trial, phase, injectedRttMs) {
     signal: AbortSignal.timeout(10_000),
     headers: { accept: "text/html", "cf-connecting-ip": clientIp, "x-forwarded-for": clientIp },
   });
+  const responseHeadersMs = performance.now() - start;
   const body = await response.text();
   const elapsedMs = performance.now() - start;
   assert.equal(response.status, 200, phase);
@@ -122,12 +142,18 @@ async function sample(origin, meter, trial, phase, injectedRttMs) {
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/, phase);
   assert.ok(body.includes(eventTitle), `${phase}: missing seeded event`);
   assert.equal(meter.totals.errors - before.errors, 0, `${phase}: PostgreSQL errors`);
+  assert.equal(
+    meter.totals.transportErrors - before.transportErrors,
+    0,
+    `${phase}: PostgreSQL transport errors`,
+  );
   const sqlStatements = meter.totals.statements - before.statements;
   if (phase === "cold") assert.ok(sqlStatements > 0, "cold Kit read must execute SQL");
   return {
     trial,
     phase,
     injectedRttMs,
+    responseHeadersMs,
     elapsedMs,
     sqlStatements,
     dbConnections: meter.totals.connections - before.connections,
@@ -146,6 +172,8 @@ function summarize(samples, phase) {
   assert.equal(lowMin.dbConnections, highMin.dbConnections, `${phase}: incomparable connections`);
   const estimatedDbRoundTrips =
     (highMin.elapsedMs - lowMin.elapsedMs) / (highMin.injectedRttMs - lowMin.injectedRttMs);
+  if (phase === "cold")
+    assert.ok(estimatedDbRoundTrips > 0, "added DB latency must register on cold reads");
   return { sqlStatements: lowMin.sqlStatements, estimatedDbRoundTrips, lowMin, highMin };
 }
 

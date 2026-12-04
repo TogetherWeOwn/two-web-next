@@ -2,7 +2,7 @@
 // Exercise the adapter-generated Kit Worker on loopback with the disposable CI
 // database. This must never inherit the preview config's Hyperdrive binding.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -311,17 +311,17 @@ function fetch(request, env, context) {
 
 async function runEventReadBenchmark() {
   const { benchmarkKitEventRead } = await import("./fixtures/kit-event-read-benchmark.mjs");
+  const sourceSha = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: repo,
+    encoding: "utf8",
+  }).trim();
   const receipt = await benchmarkKitEventRead({
     databaseUrl,
     startKit: (name, vars) => startWorker(name, worker, assets, undefined, vars),
     waitForKit: (kit) => listen(kit.child, kit.origin, () => kit.log),
     stopKit: stopWorker,
   });
-  const evidence = JSON.stringify(
-    { sourceSha: process.env.GITHUB_SHA ?? null, ...receipt },
-    null,
-    2,
-  );
+  const evidence = JSON.stringify({ sourceSha, ...receipt }, null, 2);
   const directory = join(repo, "artifacts");
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "kit-event-read-benchmark.json"), `${evidence}\n`);

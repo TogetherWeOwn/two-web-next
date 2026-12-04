@@ -17,3 +17,6 @@ AI and makes no network calls beyond the loopback fixture. Ceilings live in
 Results go to the job log, the step summary and
 `test-results/journey-timers-<name>.json`. Field numbers live in
 [rum-web-vitals.md](rum-web-vitals.md). Lower a ceiling in the PR that earns it.
+
+For native event detail SQL counts and DB round-trip estimates, see the
+[Kit event-read benchmark](kit-parity-gates.md#native-event-read-benchmark).
