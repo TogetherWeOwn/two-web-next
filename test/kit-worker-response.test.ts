@@ -23,7 +23,10 @@ describe("protectKitWorkerResponse", () => {
     const headers = new Headers(securityHeadersFor({ path: "/about", method: "GET" }));
     headers.set("content-type", "text/html; charset=UTF-8");
     const originalCsp = headers.get("content-security-policy")!;
-    const apex = await protectKitWorkerResponse(get(), new Response("<p>x</p>", { headers }), env);
+    const complete = new Response("<p>x</p>", { headers, status: 202, statusText: "Accepted" });
+    complete.headers.append("set-cookie", "a=1");
+    complete.headers.append("set-cookie", "b=2");
+    const apex = await protectKitWorkerResponse(get(), complete, env);
     expect(originalCsp).toContain("script-src 'self';");
     expect(apex.headers.get("content-security-policy")).toBe(
       originalCsp.replace(
@@ -31,6 +34,9 @@ describe("protectKitWorkerResponse", () => {
         "script-src 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/;",
       ),
     );
+    expect(apex.status).toBe(202);
+    expect(apex.statusText).toBe("Accepted");
+    expect(apex.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
     expect(await apex.text()).toBe("<p>x</p>");
 
     const staging = new Response("<p>x</p>", { headers });

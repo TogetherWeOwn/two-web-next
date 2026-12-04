@@ -75,6 +75,8 @@ Leave the apex Zaraz rule and the staging rule (`next.togetherweown.com` →
 RUM and Zaraz off) unchanged. In a real browser, verify the integrity-pinned
 script loads and sends a same-origin `/cdn-cgi/rum` POST on `/`, `/join`,
 an event page, a signed-in member page, an admin page, and a callback failure.
+If the eligible HTML lacks the script, check the edge response for
+`Cache-Control: no-transform`, which can prevent injection.
 For the failure, use a synthetic query marker and check the beacon URL,
 `Referer` and body for the marker before recording the result. Confirm that
 a navigation with `Sec-GPC: 1` gets no beacon element or POST.
