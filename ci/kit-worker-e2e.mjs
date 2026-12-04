@@ -31,6 +31,7 @@ import {
 import { assertEventReadsParity } from "./fixtures/kit-event-reads-parity.mjs";
 import { assertEventCreateFormParity } from "./fixtures/kit-event-create-form-parity.mjs";
 import { assertFeaturedDeleteParity } from "./fixtures/kit-featured-delete-parity.mjs";
+import { assertOfferRecovery } from "./fixtures/kit-offer-recovery.mjs";
 import { assertResponseContracts } from "./fixtures/kit-response-contracts.mjs";
 import { assertStaticFeedParity } from "./fixtures/kit-static-feed-parity.mjs";
 import {
@@ -398,6 +399,17 @@ export default {
     listen(kit.child, kit.origin, () => kit.log),
     listen(hono.child, hono.origin, () => hono.log),
   ]);
+
+  const catalog = await startWorker("kit-offer-recovery", worker, assets, undefined, {
+    DEALS_HUB_ENABLED: "true",
+    IGDB_GAMES_ENABLED: "true",
+  });
+  try {
+    await listen(catalog.child, catalog.origin, () => catalog.log);
+    await assertOfferRecovery({ origin: catalog.origin, databaseUrl });
+  } finally {
+    await stopWorker(catalog);
+  }
 
   if (args.length) {
     const { assertMemberBoardRollback } = await import("./fixtures/kit-member-board-rollback.mjs");

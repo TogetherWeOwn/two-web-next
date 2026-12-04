@@ -9,7 +9,7 @@ import {
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
 import { readDealsHub } from "../../../../src/games/deals-hub";
-import { sponsoredDealLocation } from "../../../../src/games/sponsored-deal";
+import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
 
@@ -30,10 +30,13 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     error(404, "Store deals not found");
   }
   if (url.searchParams.has("out")) {
-    const location = await sponsoredDealLocation(request, env);
-    if (!location) error(404, "Offer not found");
+    const offer = await resolveSponsoredOffer(request, env);
+    if (!offer) error(404, "Offer not found");
+    if (!offer.location) {
+      error(404, { message: "Offer unavailable", offerUnavailable: true });
+    }
     setHeaders({ "X-Robots-Tag": "noindex, nofollow" });
-    redirect(302, location, { external: [new URL(location).origin] });
+    redirect(302, offer.location, { external: [new URL(offer.location).origin] });
   }
   const gamesEnabled = env.IGDB_GAMES_ENABLED === "true";
   if (url.searchParams.get("view") === "games") {
