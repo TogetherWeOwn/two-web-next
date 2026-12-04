@@ -938,10 +938,10 @@ test("production workflow uses hosted runners and production-only secrets", () =
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  // preflight, staging-soak, regression, deploy-production,
+  // alerts, preflight, staging-soak, regression, deploy-production,
   // post-deploy-watch and notify use hosted runners in either visibility.
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 6);
-  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 6);
+  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 7);
+  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 7);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(
@@ -1542,23 +1542,22 @@ test("production promotion and rollback mutations share one static non-cancellin
     ["deploy-staging"],
     "the staging rollback lock must match deploy.yml's job-level lock",
   );
-  for (const [label, workflow] of [
-    ["deploy-production.yml", deploy],
-    ["rollback-production.yml (production)", production],
+  for (const [label, workflow, mutators] of [
+    ["deploy-production.yml", deploy, ["alerts", "deploy-production"]],
+    ["rollback-production.yml (production)", production, ["rollback-production"]],
   ]) {
     const blocks = jobConcurrencyBlocks(workflow);
-    // Exactly one job-level mutation lock per workflow: deleting it fails here.
-    assert.equal(blocks.length, 1, `${label} must hold exactly one job-level mutation lock`);
-    assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
-    // A cancelling lock would let a queued run kill the active Worker mutation.
-    assert.equal(blocks[0].cancel, "false", `${label} mutation lock must not cancel`);
-    // The lock is independent of run/ref: no expression and no run-specific suffix.
-    assert.ok(!blocks[0].group.includes("${{"), `${label} mutation lock must be static`);
-    for (const suffix of ["github.", "run_id", "run_number", "run_attempt", "ref", "sha"]) {
-      assert.ok(
-        !blocks[0].group.toLowerCase().includes(suffix),
-        `${label} mutation lock must not carry a run-specific suffix (${suffix})`,
-      );
+    assert.equal(blocks.length, mutators.length, `${label} job-level mutation lock count`);
+    const jobs = parse(workflow).jobs;
+    for (const id of mutators) {
+      const { group, "cancel-in-progress": cancel } = jobs[id].concurrency ?? {};
+      assert.equal(group, sharedMutationGroup, `${id} mutation lock diverged`);
+      // A cancelling lock would let a queued run kill the active Worker mutation.
+      assert.equal(cancel, false, `${id} mutation lock must not cancel`);
+      assert.ok(!group.includes("${{"), `${id} mutation lock must be static`);
+      for (const suffix of ["github.", "run_id", "run_number", "run_attempt", "ref", "sha"]) {
+        assert.ok(!group.toLowerCase().includes(suffix), `${id} has a run-specific lock suffix`);
+      }
     }
   }
   const deployGroup = jobConcurrencyBlocks(deploy)[0].group;
