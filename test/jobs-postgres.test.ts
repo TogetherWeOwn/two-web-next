@@ -996,10 +996,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     try {
       await client`insert into games
         (igdb_id, slug, name, allowlisted, fetched_at, stale_at, release_date, steam_app_id, genres)
-        select n, 'catalog-' || lpad(n::text, 3, '0'), 'Game ' || lpad((n / 2)::text, 3, '0'),
+        select 9900000 + n, 'browse-plan-' || lpad(n::text, 3, '0'),
+          'Game ' || lpad((n / 2)::text, 3, '0'),
           n <> 99, now(), now() + interval '1 day',
           case n % 3 when 1 then date '2024-06-01' when 2 then date '2024-01-01' end,
-          n, case when n = 98 then '{Racing}'::text[] else '{Puzzle}'::text[] end
+          9900000 + n, case when n = 98 then '{Racing}'::text[] else '{Browse fixture}'::text[] end
         from generate_series(1, 99) n order by n desc`;
       await client`insert into game_member_stats
         (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
@@ -1007,15 +1008,16 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         from games cross join lateral (values
           ('owned', 29, steam_app_id, now() + interval '1 day'),
           ('played_this_month', case when igdb_id % 4 = 0 then 9 else 12 end,
-            case when igdb_id % 4 = 1 then 100 else steam_app_id end,
+            case when igdb_id % 4 = 1 then 9900100 else steam_app_id end,
             case when igdb_id % 4 = 2 then now() - interval '1 day' else now() + interval '1 day' end)
-        ) stat(metric, value, source_app_id, valid_until)`;
+        ) stat(metric, value, source_app_id, valid_until)
+        where igdb_id between 9900001 and 9900099`;
       await client`analyze games`;
       await client`analyze game_member_stats`;
 
       const eligible = Array.from({ length: 97 }, (_, i) => i + 1);
       const releaseDates = [null, "2024-06-01", "2024-01-01"];
-      const filters = { genre: ["Puzzle"] };
+      const filters = { genre: ["Browse fixture"] };
       for (const sort of ["name", "release"] as const) {
         const ordered =
           sort === "name"
@@ -1042,7 +1044,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           }));
           expect(cards).toEqual(
             expected.map((n) => ({
-              slug: `catalog-${String(n).padStart(3, "0")}`,
+              slug: `browse-plan-${String(n).padStart(3, "0")}`,
               releaseDate: releaseDates[n % 3],
               community: n % 4 === 3 ? { owned: 25, played_this_month: 10 } : { owned: 25 },
             })),
@@ -1057,7 +1059,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         expect(await explainBrowse()).toEqual([]);
         expect(hidden.hasNext).toBe(true);
         expect(hidden.games.map(({ slug, community }) => [slug, community])).toEqual(
-          ordered.slice(24, 48).map((n) => [`catalog-${String(n).padStart(3, "0")}`, null]),
+          ordered.slice(24, 48).map((n) => [`browse-plan-${String(n).padStart(3, "0")}`, null]),
         );
       }
     } finally {
