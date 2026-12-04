@@ -376,6 +376,8 @@ type BundleLoads = {
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
+  observeHttpRequest: typeof import("../src/http/request-observation").observeHttpRequest;
+  dispatchHookRequest: typeof import("../src/route-ownership").dispatchHookRequest;
   aboutLoad: AnyLoad;
   faqLoad: AnyLoad;
   rulesLoad: AnyLoad;
@@ -461,6 +463,8 @@ beforeAll(async () => {
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
+        `export { observeHttpRequest } from ${JSON.stringify(route("src/http/request-observation.ts"))};`,
+        `export { dispatchHookRequest } from ${JSON.stringify(route("src/route-ownership.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
@@ -1398,6 +1402,153 @@ describe("Kit catalog anonymous payloads", () => {
 
   const storeOrigin = "https://next.example.test";
   const storeOffer = catalogPayloads[1];
+
+  it.each([
+    ["GET", "off", "local_only", 0, 19.99, 12.5],
+    ["GET", "ineligible", "local_only", 0, 19.99, 12.5],
+    ["HEAD", "priced", "local_only", 0, 19.99, 12.5],
+    ["GET", "priced", "upstream_success", 1, 12.49, 12.5],
+    ["GET", "down", "upstream_fallback", 1, 19.99, 12.5],
+    ["GET", "mixed", "upstream_fallback", 2, 12.49, 12.5],
+    ["GET", "off", "local_only", 0, 19.99, 80_000],
+    ["GET", "off", "local_only", 0, 19.99, -10],
+  ] as const)(
+    "correlates %s /deals with the %s read path (%s, %i lookups, %f amount, %f local ms)",
+    async (method, upstream, outcome, lookups, amount, localMs) => {
+      const requestId = "0123456789abcdef-LHR";
+      const auth = "fixture-header-authorization";
+      const cookie = "fixture-header-cookie";
+      const apiKey = "fixture-upstream-credential";
+      const gdaUrl = "https://deals-lookup.example.test";
+      const queryValue = "fixture-query-value";
+      const queryKey = "fixture-query-key";
+      const offer = {
+        ...storeOffer.row,
+        storeKey: "steam",
+        network: "steam",
+        name: "Steam",
+        linkMethod: "none",
+        productHosts: ["store.steampowered.com"],
+        product_url: "https://store.steampowered.com/app/481516/",
+        game: "Fixture Offer Name",
+        slug: "fixture-offer-slug",
+      };
+      const second = { ...offer, product_url: "https://store.steampowered.com/app/234234/" };
+      const url = new URL(`${storeOrigin}/deals?${queryKey}=${queryValue}`);
+      const request = new Request(url, {
+        method,
+        headers: {
+          "cf-ray": requestId,
+          "x-request-id": "fixture-untrusted-request-id",
+          authorization: `Bearer ${auth}`,
+          cookie: `fixture=${cookie}`,
+        },
+      });
+      let now = 100;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:15:00Z"));
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+      const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+        now = 100 + localMs + 76.25;
+        const appId = new URL(url).pathname.split("/").at(-1);
+        expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${apiKey}`);
+        if (upstream === "down" || appId === "234234") {
+          return new Response(`failure at ${gdaUrl} for ${apiKey}`, { status: 503 });
+        }
+        return Response.json({
+          store: "steam",
+          productId: appId,
+          prices: [
+            {
+              region: "us",
+              status: "priced",
+              checkedAt: "2026-11-29T12:10:00Z",
+              price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
+            },
+          ],
+        });
+      });
+      vi.stubGlobal("fetch", fetcher);
+      const execute = vi.fn(async () => {
+        now += localMs;
+        if (upstream === "ineligible") return [storeOffer.row];
+        return upstream === "mixed" ? [offer, second] : [offer];
+      });
+      useEnv(
+        baseEnv({
+          DEALS_HUB_ENABLED: "true",
+          ADMIN_DB: { execute },
+          GDA_ENABLED: upstream === "off" ? "false" : "true",
+          GDA_API_URL: gdaUrl,
+          GDA_API_KEY: apiKey,
+        }),
+      );
+      const event = { ...guestArgs(url.href), url, request, route: { id: "/deals" } };
+      const response = await loads.observeHttpRequest(
+        request,
+        undefined,
+        () =>
+          loads.dispatchHookRequest(event, {
+            appUrl: storeOrigin,
+            catalog: { deals: "true" },
+            honoFetch: async () => {
+              throw new Error("expected the Kit Deals loader");
+            },
+            resolve: async () => Response.json(await loads.dealsLoad(event)),
+          }),
+        event.route.id,
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-request-id")).toBe(requestId);
+      expect(response.headers.has("deals_read")).toBe(false);
+      const payload = await response.text();
+      expect(payload).toContain(upstream === "ineligible" ? storeOffer.row.game : offer.game);
+      expect(JSON.parse(payload)).toMatchObject({
+        deals: upstream === "mixed" ? [{ amount }, { amount: 19.99 }] : [{ amount }],
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(fetcher).toHaveBeenCalledTimes(lookups);
+      expect(log).toHaveBeenCalledTimes(1);
+      const line = log.mock.calls[0]?.[0];
+      expect(JSON.parse(line)).toEqual({
+        event: "http.request",
+        request_id: response.headers.get("x-request-id"),
+        route: "/deals",
+        method,
+        status: 200,
+        duration_ms: Math.max(0, localMs + (lookups ? 76.25 : 0)),
+        error_class: null,
+        build_sha: null,
+        release: null,
+        colo: null,
+        deals_read: {
+          outcome,
+          ...(localMs >= 0 ? { local_ms: Math.min(localMs, 60_000) } : {}),
+          ...(lookups ? { upstream_ms: 76.25 } : {}),
+        },
+      });
+      for (const needle of [
+        "https://",
+        queryKey,
+        queryValue,
+        "authorization",
+        auth,
+        "cookie",
+        cookie,
+        apiKey,
+        "fixture-untrusted-request-id",
+        offer.id,
+        offer.game,
+        offer.slug,
+        offer.product_url,
+        storeOffer.row.game,
+        storeOffer.row.product_url,
+      ]) {
+        expect(line).not.toContain(needle);
+      }
+    },
+  );
 
   it("GET /deals?store=humble scopes the hub to one store with its own canonical", async () => {
     const execute = vi.fn(async (_query: SQL) => [
