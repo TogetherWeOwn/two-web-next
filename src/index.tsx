@@ -20,7 +20,13 @@ import { registerHotzoneRoutes } from "./hotzones/routes";
 import { discordEventsSource } from "./events/discord-transients";
 import { dbFor } from "./admin/db";
 import { cachedFeatured, cachedHomeUpcoming } from "./home-cache";
-import { callbackNoReferrer, leafInlineStyleCsp, robotsTag, SECURITY_HEADERS } from "./headers";
+import {
+  callbackNoReferrer,
+  leafInlineStyleCsp,
+  robotsTag,
+  SECURITY_HEADERS,
+  webAnalyticsCsp,
+} from "./headers";
 import { registerJoinRoutes } from "./join/route";
 import { registerAiFriendlyRoutes } from "./ai-friendly/routes";
 import { registerSeoLeaves } from "./seo-leaves";
@@ -117,9 +123,7 @@ const staticSecurityHeaders = secureHeaders({
           ? "https://discord.com/widget"
           : "'none'",
     ],
-    // The static policy stays 'self'-only on every route. Inline styles on /
-    // and content leaves are allowlisted per-route by leafInlineStyleCsp
-    // below; other routes keep the self-only style policy.
+    // Inline styles on / and the content leaves receive an exact hash below.
     styleSrc: ["'self'"],
     scriptSrc: ["'self'"],
     fontSrc: ["'self'"],
@@ -144,6 +148,7 @@ app.use("*", (c, next) =>
       await staticSecurityHeaders(c, next);
       await robotsTag(c, async () => {});
       leafInlineStyleCsp(c);
+      webAnalyticsCsp(c);
     } catch (err) {
       // Handler errors already became responses; one thrown by this
       // post-processing would skip requestLog, so settle the final 500 here.

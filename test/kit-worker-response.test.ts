@@ -64,6 +64,9 @@ describe("protectKitWorkerResponse", () => {
       env,
     );
     expect(hit.headers.get("content-security-policy")).toContain(KIT_FALLBACK_STYLE_SHA256);
+    expect(hit.headers.get("content-security-policy")).toContain(
+      "script-src 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/;",
+    );
     expect(hit.headers.get("content-type")).toBe("text/html; charset=UTF-8");
     const miss = await protectKitWorkerResponse(
       get(),

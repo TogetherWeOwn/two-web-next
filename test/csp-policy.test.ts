@@ -25,6 +25,19 @@ function directives(res: Response): Record<string, string> {
 }
 
 describe("route CSP (local fixtures, no DB)", () => {
+  it("allows only the Cloudflare beacon paths on apex HTML", async () => {
+    const apex = "https://togetherweown.com";
+    const apexEnv = { ...env, APP_URL: apex };
+    const page = await app.request(`${apex}/about`, {}, apexEnv);
+    expect(page.status).toBe(200);
+    expect(directives(page)["script-src"]).toBe(
+      "'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
+    );
+    expect(directives(page)["connect-src"]).toBe("'self'");
+    const api = await app.request(`${apex}/up`, {}, apexEnv);
+    expect(directives(api)["script-src"]).toBe("'self'");
+  });
+
   it.each(["GET", "HEAD"])("%s join permits only the Discord widget path", async (method) => {
     for (const path of ["/join", "/join?next=/events"]) {
       const res = await app.request(path, { method }, env);

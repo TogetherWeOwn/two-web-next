@@ -23,6 +23,7 @@ export async function protectKitWorkerResponse(
   const security = securityHeadersFor(
     { path: url.pathname, method: request.method, search: url.search },
     env.FEATURED_IMAGE_HOSTS,
+    { hostname: url.hostname, contentType: response.headers.get("content-type") },
   );
   const id = response.status >= 400 ? requestReference(request) : undefined;
   if (security.every(([name]) => response.headers.get(name))) {
