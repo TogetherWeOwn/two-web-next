@@ -34,6 +34,7 @@ const IMMUTABLE = "public, max-age=31536000, immutable";
 const FONT_PINS = {
   "mona-sans-latin-var.woff2": "5ea3740633e5ac7af56c13d7e8ec32bcae12e7723e53d34284469a8947ccb2f3",
   "mona-sans-latin-wght.woff2": "a59061e38c5e7e6a00aaa6b6645a220c7d9c530991167f058cc0f8575f5d5844",
+  "ember-home-sans-v1.woff2": "0cf78eae67fe4dc569f428a70f64320cb8453343a51faf4f36ca2b7fc125a60c",
   "instrument-serif-latin-400-italic.woff2":
     "2ea8887dec935b5a45ba939c463d9733fc3f6c465c30ae6881b8c331a9a1dece",
   "fragment-mono-latin-400.woff2":

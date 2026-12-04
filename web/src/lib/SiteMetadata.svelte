@@ -11,6 +11,7 @@ let {
   shareTitle,
   exactTitle,
   theme,
+  homeFont = false,
   leafCss,
 }: {
   title: string;
@@ -23,6 +24,8 @@ let {
     existing page keeps its derived title byte-for-byte. */
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
+  /** The Kit homepage imports the matching face in home-ember.css. */
+  homeFont?: boolean;
   /** Inlined leaf CSS for theme "content" (LEAF_CRITICAL_CSS from
     src/leaf-critical-css.ts), supplied by each leaf's server load through
     Shell. Load data is the channel on purpose: the bytes reach both the
@@ -73,7 +76,7 @@ const themeStylesheet = $derived(
     {@html leafCss ? `<style>${leafCss}</style>` : ""}
   {:else}
     <link rel="stylesheet" href="/styles.css" />
-    <link rel="preload" href="/fonts/mona-sans-latin-wght.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+    <link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />
     <!-- Kit's generated @theme supplies utilities and foundation aliases;
       styles.css and theme.css supply aliases consumed by shared author rules.
       theme-tokens.css stays Hono-only outside the inlined leaf block. -->

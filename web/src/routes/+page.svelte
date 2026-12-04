@@ -432,6 +432,7 @@ const nextVoiceEvent = $derived.by(() => {
   {canonical}
   description="We spent most of our life private. Now you can just turn up."
   theme="home"
+  homeFont
 />
 <div class="base-theme homepage-theme ember-home" data-theme="home">
   <a class="skip-link" href="#main">Skip to content</a>
