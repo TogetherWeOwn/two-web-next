@@ -2593,6 +2593,7 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 For Auth-on Kit, follow the [production release gate](../CONTRIBUTING.md#production-release-gate) and dispatch `deploy-production` with the live packet's mode: `auth-refresh`, or `catalog` once the catalog packet is live.
 Pin the original packet and tagged undo, and set `reissue_version` to the serving UUID.
 For secret updates, set `PRODUCTION_WORKER_SECRET_UPDATES` in the production Environment to a JSON object and select `provision_secrets`.
+A reissue may rotate an existing secret and may add only `GDA_API_URL`, `GDA_API_KEY` and `GDA_ENABLED`; `GDA_API_URL` must be the production Game Data API origin, and `GDA_ENABLED` must be `true` or `false`.
 Clear the Environment secret after use. Direct secret writes strip the commit tag.
 
 Route a suspected compromise to the Director/CISO immediately; CEO obtains the

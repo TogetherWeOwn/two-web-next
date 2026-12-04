@@ -26,8 +26,10 @@ import {
   verifyEmberUndoVersion,
   verifyOperatorDenial,
   verifyPrivacyPolicy,
+  PRODUCTION_GDA_ORIGIN,
   verifyProducer,
   verifyReissuePromotion,
+  verifySecretUpdates,
   verifyUndoVersion,
 } from "./kit-cutover-deploy.mjs";
 import { packageCutover } from "./kit-cutover-package.mjs";
@@ -571,6 +573,23 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   assert.throws(() =>
     verifyReissuePromotion(catalogVersion, catalogVersion, { ...reissuePin, mode: "auth-refresh" }),
   );
+  // Secret updates: rotate existing secrets, add only the GDA names, pin the GDA origin.
+  const current = new Map(bindings.map((binding) => [binding.name, binding]));
+  const gda = { GDA_API_URL: PRODUCTION_GDA_ORIGIN, GDA_API_KEY: "k", GDA_ENABLED: "true" };
+  verifySecretUpdates({ ...gda, TWITCH_CLIENT_SECRET: "rotated" }, current);
+  for (const [bad, message] of [
+    [{ GAME_REVIEWS_ENABLED: "true" }, /not an existing secret/],
+    [{ KIT_ROUTE_SEO: "false" }, /not an existing secret/],
+    [{ ...gda, GDA_API_URL: "https://attacker.example" }, /production GDA origin/],
+    [{ ...gda, GDA_API_URL: `${PRODUCTION_GDA_ORIGIN}.attacker.example` }, /production GDA origin/],
+    [{ GDA_ENABLED: "yes" }, /true or false/],
+  ]) {
+    assert.throws(() => verifySecretUpdates(bad, current), message);
+    assert.throws(
+      () => verifySecretUpdates(bad, current),
+      (error) => !error.message.includes("attacker"),
+    );
+  }
   bindings.pop();
   assert.throws(() => verifyAuthVersion(catalogVersion, catalog), /missing catalog secret/);
   verifyCutoverUndo(version(kit, undoDigest, "true"), pin, sourceSha);

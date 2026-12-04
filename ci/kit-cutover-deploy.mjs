@@ -236,6 +236,29 @@ function assertStillServing(expected) {
   assert.equal(current, expected, "Production allocation changed");
 }
 
+// A reissue may rotate an existing secret, but may add only these names, so a
+// secret can never switch on an unrelated flag-gated feature.
+export const REISSUE_NEW_SECRETS = Object.freeze(["GDA_API_URL", "GDA_API_KEY", "GDA_ENABLED"]);
+// The GDA key is sent as a bearer token to GDA_API_URL, so only this origin may receive it.
+export const PRODUCTION_GDA_ORIGIN = "https://game-data-api-production.5150.workers.dev";
+
+// Errors name the secret, never its value.
+export function verifySecretUpdates(secrets, currentBindings) {
+  for (const [name, value] of Object.entries(secrets)) {
+    const binding = currentBindings.get(name);
+    assert.ok(
+      binding ? binding.type === "secret_text" : REISSUE_NEW_SECRETS.includes(name),
+      `Secret ${name} is not an existing secret or an approved new one`,
+    );
+    if (name === "GDA_ENABLED") {
+      assert.ok(["true", "false"].includes(value), "GDA_ENABLED must be true or false");
+    }
+    if (name === "GDA_API_URL") {
+      assert.ok(value === PRODUCTION_GDA_ORIGIN, "GDA_API_URL is not the production GDA origin");
+    }
+  }
+}
+
 async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates) {
   const env = process.env;
   const previous = productionVersion(pin.reissue);
@@ -256,11 +279,7 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
   );
   const names = Object.keys(secrets);
   if (env.PROVISION_SECRETS === "true") assert.ok(names.length, "Missing secret updates");
-  const currentBindings = versionBindings(previous);
-  assert.ok(
-    names.every((name) => (currentBindings.get(name)?.type ?? "secret_text") === "secret_text"),
-    "Secret would replace a non-secret binding",
-  );
+  verifySecretUpdates(secrets, versionBindings(previous));
   const scratch = await mkdtemp(join(tmpdir(), "worker-reissue-"));
   try {
     const secretsFile = names.length ? join(scratch, "secrets.json") : undefined;
