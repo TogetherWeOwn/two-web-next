@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 
 type Theme = "home" | "event" | "content" | "join" | "profile" | "schedule";
+type MetaProps = { title: string; theme: Theme; leafCss?: string; homeFontSubset?: boolean };
 
 // svelte lives in the web workspace only; the root workspace never sees its
 // types, so the compiler is typed structurally (same shape as
@@ -30,7 +31,7 @@ const { compile } = webRequire("svelte/compiler") as {
 // The real SiteMetadata component, SSR-compiled with the web workspace's own
 // svelte/compiler and bundled by esbuild.
 async function buildSiteMetadataBundle(): Promise<{
-  renderMeta: (props: { title: string; theme: Theme; leafCss?: string }) => string;
+  renderMeta: (props: MetaProps) => string;
 }> {
   const worktree = fileURLToPath(new URL("../", import.meta.url));
   const scratch = mkdtempSync(join(tmpdir(), "kit-sitemetadata-"));
@@ -75,7 +76,7 @@ export function renderMeta(props) {
       ],
     });
     const { renderMeta } = (await import(pathToFileURL(outfile).href)) as {
-      renderMeta: (props: { title: string; theme: Theme; leafCss?: string }) => string;
+      renderMeta: (props: MetaProps) => string;
     };
     return { renderMeta };
   } finally {
@@ -86,7 +87,7 @@ export function renderMeta(props) {
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("Kit content shell preloads no Mona Sans webfont", () => {
-  let renderMeta: (props: { title: string; theme: Theme; leafCss?: string }) => string;
+  let renderMeta: (props: MetaProps) => string;
 
   beforeAll(async () => {
     ({ renderMeta } = await buildSiteMetadataBundle());
@@ -103,6 +104,14 @@ describe("Kit content shell preloads no Mona Sans webfont", () => {
       expect(html).toContain('href="/fonts/mona-sans-latin-wght.woff2" as="font"');
       expect(html).toContain('crossorigin="anonymous"');
     }
+  });
+
+  it("preloads only the critical subset when the homepage opts in", () => {
+    const html = renderMeta({ title: "Fixture", theme: "home", homeFontSubset: true });
+    expect(html).toContain(
+      'href="/fonts/ember-home-latin-wght-v1.woff2" as="font" type="font/woff2" crossorigin="anonymous"',
+    );
+    expect(html.match(/as="font"/g)).toHaveLength(1);
   });
 
   it("inlines the leaf CSS for the content theme instead of stylesheet links", () => {

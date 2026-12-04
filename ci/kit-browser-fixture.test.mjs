@@ -42,6 +42,7 @@ export async function assertHomeEvidence() {
   if (process.env.CAPTURE_CASE === "incomplete" && source.endsWith("after")) return;
   let focused = false;
   let scrollY;
+  const family = source.endsWith("after") ? "Ember Home Sans" : "Mona Sans";
   const page = {
     setViewportSize: async () => { scrollY = 1; },
     locator: () => ({
@@ -53,18 +54,18 @@ export async function assertHomeEvidence() {
       if (!options.path && (focused || scrollY !== 0)) throw new Error("ordinary capture retained focus or scroll");
       return Buffer.from("fixture image");
     },
-    evaluate: async (fn) => {
+    evaluate: async (fn, arg) => {
       if (fn.toString().includes("scrollWidth")) return {
         width: 390, scrollWidth: 390,
-        font: process.env.CAPTURE_CASE === "fallback-first" ? "serif, Mona Sans" : '"Mona Sans", sans-serif',
+        font: process.env.CAPTURE_CASE === "fallback-first" ? "serif, " + family : '"' + family + '", sans-serif',
         fontAvailable: true,
       };
       globalThis.document = { fonts: {
         ready: Promise.resolve(),
         load: async (spec) => process.env.CAPTURE_CASE === "missing-font" && spec.startsWith("700")
-          ? [] : [{ family: "Mona Sans", status: "loaded" }],
+          ? [] : [{ family, status: "loaded" }],
       } };
-      try { return await fn(); } finally { delete globalThis.document; }
+      try { return await fn(arg); } finally { delete globalThis.document; }
     },
   };
   globalThis.window = { scrollTo: ({ top }) => { scrollY = top; } };

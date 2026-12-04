@@ -32,6 +32,8 @@ const IMMUTABLE = "public, max-age=31536000, immutable";
 // Provenance, subset ranges and reproduction live in
 // public/fonts/OFL-SOURCES.txt; full license texts in public/fonts/LICENSE.txt.
 const FONT_PINS = {
+  "ember-home-latin-wght-v1.woff2":
+    "a687ddcfe0da1b46b7df827a665b91286d638aa28591490b1b53225882bf80f2",
   "mona-sans-latin-var.woff2": "5ea3740633e5ac7af56c13d7e8ec32bcae12e7723e53d34284469a8947ccb2f3",
   "mona-sans-latin-wght.woff2": "a59061e38c5e7e6a00aaa6b6645a220c7d9c530991167f058cc0f8575f5d5844",
   "instrument-serif-latin-400-italic.woff2":

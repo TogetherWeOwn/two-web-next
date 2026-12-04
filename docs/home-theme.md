@@ -66,7 +66,7 @@ Kit (`web/src/ember-theme.css` generated `@theme`, utility names unchanged):
 | `--color-lobby-on-accent` | `#14200a` | `#1d0b00` |
 | `--color-lobby-line` | `#4b5b5d` | `#85766b` |
 | `--color-lobby-focus` | `#ffffff` | `#ff9c36` |
-| `--font-display` | Rajdhani `Display` stack | `Mona Sans, "Mona Sans Fallback", system-ui, sans-serif` |
+| `--font-display` | Rajdhani `Display` stack | `Ember Home Sans, Mona Sans, "Mona Sans Fallback", system-ui, sans-serif` on the Kit homepage |
 
 Focus is the 2 px ember ring with 3 px offset (forced-colors: `Highlight`);
 `color-scheme: dark` is declared. Contrast: every served text pair clears
@@ -76,12 +76,13 @@ violet never appears as text (it fails 4.5:1 on overlay, so the test fails
 closed on any echo text usage). Full declared table: the kit's
 `docs/tokens.md` §1.8 at the pinned tag.
 
-Fonts: variable Mona Sans (preloaded once, `swap`, metric-matched local
-fallback) for display and UI; Instrument Serif Italic and Fragment Mono ship
-as `optional`, never-preloaded faces. Provenance, subsets and reproduction
-in `public/fonts/OFL-SOURCES.txt`. The variable face covers wght 200-900
-from the single fetch, which is what lets the homepage LCP ratchets re-base
-down instead of up.
+The Kit homepage preloads Ember Home Sans, a 17,284-byte variable subset of
+Mona Sans at weights 400–700. Its stack uses the full Mona Sans face for
+glyphs outside the subset. Other themed pages use the full variable face at
+weights 200–900 for display and UI. Both faces use `swap` and share the
+metric-matched local fallback. Instrument Serif Italic and Fragment Mono
+ship as `optional` faces. See `public/fonts/OFL-SOURCES.txt` for provenance
+and reproduction.
 
 Install chrome follows the page ground: the `theme-color` meta and
 `public/site.webmanifest` `background_color`/`theme_color` are ground-0

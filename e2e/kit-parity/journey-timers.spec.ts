@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { constants, brotliCompressSync } from "node:zlib";
-import { type Browser, type BrowserContext, expect, test } from "@playwright/test";
+import { type Browser, type BrowserContext, type Page, expect, test } from "@playwright/test";
 import budget from "../../ci/journey-budget.json" with { type: "json" };
 import { KIT_ORIGIN } from "../kit-parity";
 
@@ -10,6 +10,8 @@ import { KIT_ORIGIN } from "../kit-parity";
 const EVENT_PATH = "/e/01J00000000000000000000001";
 const EVENT_TITLE = "E2E Community Night";
 const MEMBER_NAME = "E2E Discord Member";
+const HOME_FONT = "/fonts/ember-home-latin-wght-v1.woff2";
+const FULL_FONT = "/fonts/mona-sans-latin-wght.woff2";
 const EVENT_SAMPLES = 7;
 const SIGN_IN_SAMPLES = 5;
 let nextAddress = 40;
@@ -65,6 +67,18 @@ function record(name: string, journey: string, samplesMs: number[], budgetMs: nu
     `**${journey}** (Kit Worker, loopback fixture): p75 ${p75Ms} ms, budget ${budgetMs} ms, samples ${samplesMs.join(", ")} ms`,
   ]);
   expect(p75Ms, `${journey} p75`).toBeLessThanOrEqual(budgetMs);
+}
+
+async function homeLayout(page: Page) {
+  return page
+    .locator(".ember-home-top, .kit-home.hero, #home-heading, #main, footer")
+    .evaluateAll(async (elements) => {
+      await document.fonts.ready;
+      return elements.flatMap((element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return [x, y, width, height];
+      });
+    });
 }
 
 test.describe("CX journey timers", () => {
@@ -176,17 +190,24 @@ test.describe("CX journey timers", () => {
       );
       const sum = (rows: typeof resources) => rows.reduce((total, row) => total + row.brotli, 0);
       const critical = resources.filter((row) => ["document", "stylesheet"].includes(row.type));
+      const mona = resources.filter((row) => [HOME_FONT, FULL_FONT].includes(row.path));
       const weight = {
         page: "/",
         totalBrotliEstimateBytes: sum(resources),
         criticalBrotliEstimateBytes: sum(critical),
         fontBytes: sum(resources.filter((row) => row.type === "font")),
+        monaSansBytes: sum(mona),
         requests: resources.length,
         resources: resources.sort((a, b) => b.brotli - a.brotli),
       };
       publish("home-weight", weight, [
-        `**First visit to /**: ${weight.totalBrotliEstimateBytes} estimated brotli bytes (budget ${budget.homeFirstVisitBrotliEstimateBytes}), critical ${weight.criticalBrotliEstimateBytes} (budget ${budget.homeCriticalBrotliEstimateBytes}), fonts ${weight.fontBytes}, ${weight.requests} requests`,
+        `**First visit to /**: ${weight.totalBrotliEstimateBytes} estimated brotli bytes (budget ${budget.homeFirstVisitBrotliEstimateBytes}), critical ${weight.criticalBrotliEstimateBytes} (budget ${budget.homeCriticalBrotliEstimateBytes}), fonts ${weight.fontBytes} (${weight.monaSansBytes} Mona Sans, budget ${budget.homeMonaSansBytes}), ${weight.requests} requests`,
       ]);
+      expect(mona, "one Mona Sans response on the cold visit").toEqual([
+        expect.objectContaining({ path: HOME_FONT, type: "font", raw: expect.any(Number) }),
+      ]);
+      expect(weight.monaSansBytes).toBeGreaterThan(0);
+      expect(weight.monaSansBytes).toBeLessThanOrEqual(budget.homeMonaSansBytes);
       expect(
         weight.totalBrotliEstimateBytes,
         "first-visit estimated brotli bytes for /",
@@ -197,6 +218,85 @@ test.describe("CX journey timers", () => {
       ).toBeLessThanOrEqual(budget.homeCriticalBrotliEstimateBytes);
     } finally {
       await context.close();
+    }
+  });
+
+  test("homepage subset preserves desktop and mobile layout and loads extended glyphs", async ({
+    browser,
+  }, testInfo) => {
+    const viewports = [
+      { name: "desktop", width: 1280, height: 800 },
+      { name: "mobile", width: 390, height: 844 },
+    ];
+    for (const { name, ...viewport } of viewports) {
+      const context = await guestContext(browser);
+      try {
+        const page = await context.newPage();
+        await page.setViewportSize(viewport);
+        const home = await page.goto("/", { waitUntil: "load" });
+        expect(home?.status()).toBe(200);
+        expect(home?.headers()["x-two-renderer"]).toBe("kit");
+        const heading = page.locator("#home-heading");
+        await expect(heading).toBeVisible();
+        await expect(page.locator('link[rel="preload"][as="font"]')).toHaveAttribute(
+          "href",
+          HOME_FONT,
+        );
+        const subset = await homeLayout(page);
+        const fontState = await heading.evaluate((element) => ({
+          stack: getComputedStyle(element).fontFamily,
+          loaded: [...document.fonts].some(
+            (face) => face.family === "Ember Home Sans" && face.status === "loaded",
+          ),
+        }));
+        expect(fontState.stack).toMatch(/^"?Ember Home Sans"?,/);
+        expect(fontState.loaded).toBe(true);
+        expect(subset).toHaveLength(20);
+        await testInfo.attach(`kit-review-home-font-${name}-subset`, {
+          body: await page.screenshot({ animations: "disabled" }),
+          contentType: "image/png",
+        });
+
+        const wrapper = page.locator(".ember-home");
+        const fullResponse = page.waitForResponse(KIT_ORIGIN + FULL_FONT);
+        await wrapper.evaluate((element) => {
+          const sample = document.createElement("span");
+          sample.id = "extended-font-sample";
+          sample.textContent = "Café";
+          element.append(sample);
+        });
+        expect((await fullResponse).status()).toBe(200);
+        const fallbackLoaded = await page.evaluate(async () => {
+          await document.fonts.ready;
+          return [...document.fonts].some(
+            (face) => face.family === "Mona Sans" && face.status === "loaded",
+          );
+        });
+        expect(fallbackLoaded).toBe(true);
+        await page.locator("#extended-font-sample").evaluate((element) => element.remove());
+
+        // Render the same fixture with the previous full-font stack as the reference.
+        await wrapper.evaluate((element) => {
+          element.style.setProperty(
+            "--font-display",
+            '"Mona Sans", "Mona Sans Fallback", system-ui, sans-serif',
+          );
+        });
+        const full = await homeLayout(page);
+        await testInfo.attach(`kit-review-home-font-${name}-full`, {
+          body: await page.screenshot({ animations: "disabled" }),
+          contentType: "image/png",
+        });
+        expect(full).toHaveLength(subset.length);
+        for (const [index, original] of full.entries()) {
+          expect(
+            Math.abs(subset[index]! - original),
+            `${name} layout coordinate ${index}`,
+          ).toBeLessThanOrEqual(1);
+        }
+      } finally {
+        await context.close();
+      }
     }
   });
 });

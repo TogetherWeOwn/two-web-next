@@ -59,16 +59,17 @@ for (const tree of ["before", "after"]) {
         }
         for (const viewport of viewports) {
           await page.setViewportSize({ width: viewport.width, height: viewport.height });
-          const fontLoaded = await page.evaluate(async () => {
-            const regular = await document.fonts.load('400 16px "Mona Sans"');
-            const bold = await document.fonts.load('700 48px "Mona Sans"');
+          const family = tree === "after" ? "Ember Home Sans" : "Mona Sans";
+          const fontLoaded = await page.evaluate(async (family) => {
+            const regular = await document.fonts.load(`400 16px "${family}"`);
+            const bold = await document.fonts.load(`700 48px "${family}"`);
             await document.fonts.ready;
             return [regular, bold].every(
               (faces) =>
                 faces.length > 0 &&
-                faces.every((face) => face.status === "loaded" && face.family === "Mona Sans"),
+                faces.every((face) => face.status === "loaded" && face.family === family),
             );
-          });
+          }, family);
           if (eventState) await page.locator(".event-band").scrollIntoViewIfNeeded();
           else await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
           const name = `${tree}-${state}-${viewport.name}.png`;
@@ -78,12 +79,15 @@ for (const tree of ["before", "after"]) {
             fullPage: true,
           });
           await writeFile(join(output, name), bytes);
-          const metrics = await page.evaluate(() => ({
-            width: document.documentElement.clientWidth,
-            scrollWidth: document.documentElement.scrollWidth,
-            font: getComputedStyle(document.querySelector("#home-heading")).fontFamily,
-            fontAvailable: document.fonts.check('700 48px "Mona Sans"'),
-          }));
+          const metrics = await page.evaluate(
+            (family) => ({
+              width: document.documentElement.clientWidth,
+              scrollWidth: document.documentElement.scrollWidth,
+              font: getComputedStyle(document.querySelector("#home-heading")).fontFamily,
+              fontAvailable: document.fonts.check(`700 48px "${family}"`),
+            }),
+            family,
+          );
           manifest.captures.push({
             tree,
             sha,
@@ -96,7 +100,7 @@ for (const tree of ["before", "after"]) {
             if (eventState) await eventEvidence.assertEventEvidence(page, state, viewport.name);
             else await assertHomeEvidence(page, state);
             assert.ok(metrics.scrollWidth <= metrics.width, `${state}: horizontal overflow`);
-            assert.equal(metrics.font.split(",")[0].replaceAll('"', "").trim(), "Mona Sans");
+            assert.equal(metrics.font.split(",")[0].replaceAll('"', "").trim(), family);
             assert.ok(fontLoaded && metrics.fontAvailable, `${state}: heading font did not load`);
             if (state.endsWith("Agenda")) {
               const row = page.getByTestId("home-event-discord");

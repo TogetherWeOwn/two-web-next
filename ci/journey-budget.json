@@ -3,5 +3,6 @@
   "eventLinkP75Ms": 1000,
   "signInToProfileP75Ms": 3000,
   "homeFirstVisitBrotliEstimateBytes": 82000,
-  "homeCriticalBrotliEstimateBytes": 18500
+  "homeCriticalBrotliEstimateBytes": 18500,
+  "homeMonaSansBytes": 17500
 }

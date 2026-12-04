@@ -25,6 +25,15 @@ Reproduce: bash bin/fetch-ember-fonts.sh (needs fonttools 4.68.0 + brotli 1.2.1)
    wght 400 / wdth 100 against Arimo (Arial-metric-compatible), then
    scaling hhea ascent/descent by the same factor. See bin/fetch-ember-fonts.sh.
 
+   Ember Home Sans is the Kit homepage subset derived from that exact file.
+   File: ember-home-latin-wght-v1.woff2 (17284 B)
+   sha256: a687ddcfe0da1b46b7df827a665b91286d638aa28591490b1b53225882bf80f2
+   The build keeps the homepage's wght 400-700 range, Latin letters, digits
+   and common punctuation, with kerning, ligatures and tabular digits.
+   The derived face has a separate name because "Mona" is reserved. The
+   same copyright and SIL OFL-1.1 terms apply. Glyphs outside the subset
+   use the full Mona Sans face where it has coverage.
+
 2. Instrument Serif Italic 400 (font.accent: one accent phrase per heading)
    Upstream: Google Fonts css2 family "Instrument Serif" italic
    (instrumentserif v5), latin subset re-subset with pyftsubset.
