@@ -14,9 +14,15 @@ import {
   secretListArgs,
 } from "./check-jobs-secrets.mjs";
 import { JOBS_SCRIPT, WEB_SCRIPT, readExpectedTopology } from "./check-production-triggers.mjs";
+import {
+  candidate,
+  jobsReleaseFixture,
+  previous,
+  previousSha,
+} from "./fixtures/production-jobs-release.mjs";
 import { assertJobsAttachHold } from "./production-deploy-gate.mjs";
 import { assertJobsTopology, assertLiveJobsCandidate } from "./production-jobs-attach.mjs";
-import { wrangler } from "./production-jobs-release.mjs";
+import { changeVersion } from "./production-jobs-release.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const allPresent = JSON.stringify([
@@ -458,24 +464,32 @@ test("Jobs release uses the protected production mutation lock", () => {
   assert.ok(release.steps.slice(0, -1).every((step) => !step.env?.CLOUDFLARE_API_TOKEN));
 });
 
-test("only the Jobs upload writes to the Wrangler receipt", (t) => {
+test("Jobs release uploads once and rollback restores the previous allocation", async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), "jobs-wrangler-receipt-"));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
-  writeFileSync(
-    join(scratch, "npx"),
-    `#!${process.execPath}
-import { appendFileSync } from "node:fs";
-const path = process.env.WRANGLER_OUTPUT_FILE_PATH;
-if (path) appendFileSync(path, process.argv.slice(4, 6).join(" ") + "\\n");
-`,
-    { mode: 0o700 },
-  );
-  const receipt = join(scratch, "upload.jsonl");
-  const env = { PATH: `${scratch}:${process.env.PATH}`, WRANGLER_OUTPUT_FILE_PATH: receipt };
-  wrangler(["deployments", "list"], env);
-  wrangler(["versions", "view"], env);
-  assert.throws(() => readFileSync(receipt), { code: "ENOENT" });
-  wrangler(["versions", "upload"], env);
-  wrangler(["versions", "deploy"], env);
-  assert.equal(readFileSync(receipt, "utf8"), "versions upload\n");
+  const { calls, env, receipt, execute, fetchImpl } = jobsReleaseFixture(scratch);
+  const transport = { execute, fetchImpl };
+  await changeVersion(env, { expected: previous, rollback: null }, transport);
+  const uploaded = readFileSync(receipt, "utf8");
+  assert.equal(uploaded.trim().split("\n").length, 2);
+  assert.deepEqual(calls.splice(0), [
+    "topology",
+    "deployments list",
+    "versions view",
+    "versions upload",
+    "versions view",
+    "topology",
+    "deployments list",
+    "versions deploy",
+    "deployments list",
+    "topology",
+    "readiness",
+  ]);
+  const rollback = { expected: candidate, rollback: previous };
+  await assert.rejects(changeVersion(env, rollback, transport), /must match the target/);
+  assert.ok(!calls.splice(0).includes("versions deploy"));
+  await changeVersion({ ...env, DEPLOY_SHA: previousSha }, rollback, transport);
+  assert.equal(readFileSync(receipt, "utf8"), uploaded);
+  assert.ok(calls.includes("versions deploy"));
+  assert.ok(!calls.includes("versions upload"));
 });

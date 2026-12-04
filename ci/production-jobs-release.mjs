@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { missingRequiredSecrets } from "./check-jobs-secrets.mjs";
@@ -10,6 +9,7 @@ import {
   readExpectedTopology,
   WEB_SCRIPT,
 } from "./check-production-triggers.mjs";
+import { wrangler } from "./kit-cutover-evidence.mjs";
 import {
   assertProductionCredentials,
   assertProductionHold,
@@ -93,30 +93,6 @@ function assertJobsReleaseVersion(deployments, { expected, rollback }) {
   }
 }
 
-export function wrangler(args, parentEnv = process.env) {
-  const env = { ...parentEnv };
-  // Wrangler writes a session record even for metadata reads.
-  if (args[0] !== "versions" || args[1] !== "upload") {
-    delete env.WRANGLER_OUTPUT_FILE_PATH;
-  }
-  try {
-    return execFileSync("npx", ["--no-install", "wrangler", ...args], {
-      env,
-      encoding: "utf8",
-      timeout: 120_000,
-      maxBuffer: 2 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-  } catch (error) {
-    const status = Number.isSafeInteger(error.status) ? ` (exit ${error.status})` : "";
-    throw new Error(`Jobs Wrangler ${args.slice(0, 2).join(" ")} failed${status}`);
-  }
-}
-
-function deployments() {
-  return readMetadata(wrangler(["deployments", "list", "--name", JOBS_SCRIPT, "--json"]));
-}
-
 function readMetadata(raw) {
   try {
     return JSON.parse(raw);
@@ -125,8 +101,8 @@ function readMetadata(raw) {
   }
 }
 
-function jobsVersionCommit(versionId) {
-  const raw = wrangler(["versions", "view", versionId, "--name", JOBS_SCRIPT, "--json"]);
+function jobsVersionCommit(run, versionId) {
+  const raw = run(["versions", "view", versionId, "--name", JOBS_SCRIPT, "--json"]);
   const version = readMetadata(raw);
   if (version?.id !== versionId) {
     throw new Error("Jobs version metadata did not match the requested ID");
@@ -158,9 +134,14 @@ async function qualify(env, { rollback }) {
   console.log(`Jobs candidate ${ci.sha} passed release qualification (CI ${ci.runId})`);
 }
 
-async function changeVersion(env, request) {
+export async function changeVersion(env, request, { execute = wrangler, fetchImpl = fetch } = {}) {
   if (!request.rollback) assertProductionHold(env);
   assertProductionCredentials(env);
+  const { WRANGLER_OUTPUT_FILE_PATH: output, ...wranglerEnv } = env;
+  // Only upload gets the receipt path. Wrangler writes a session record even for reads.
+  const run = (args, uploadEnv = wranglerEnv) => execute("hono", args, uploadEnv);
+  const deployments = () =>
+    readMetadata(run(["deployments", "list", "--name", JOBS_SCRIPT, "--json"]));
   const expected = jobsReleaseTopology(
     readWranglerConfig(readFileSync("wrangler.jsonc", "utf8")),
     readWranglerConfig(readFileSync(CONFIG, "utf8")),
@@ -171,6 +152,7 @@ async function changeVersion(env, request) {
       token: env.CLOUDFLARE_API_TOKEN,
       expected,
       includeDeliveryState: true,
+      fetchImpl,
     });
     assertJobsDelivery(expected, live);
   };
@@ -178,34 +160,34 @@ async function changeVersion(env, request) {
   assertJobsReleaseVersion(deployments(), request);
   let version = request.rollback;
   if (!version) {
-    const currentSha = jobsVersionCommit(request.expected);
+    const currentSha = jobsVersionCommit(run, request.expected);
     await checkPromotionAncestry(
       { ...env, INPUT_SHA: "", LIVE_SHA: currentSha },
-      {
-        refusal:
-          "Jobs release must advance the serving commit; use a pinned rollback to restore it",
-      },
+      { fetchImpl, refusal: "Jobs candidate must include the serving commit" },
     );
     const { unsafe } = await rollbackCompatibility({
       repository: env.GITHUB_REPOSITORY,
       targetSha: env.DEPLOY_SHA,
       previousSha: currentSha,
       token: env.GITHUB_TOKEN,
+      fetchImpl,
     });
     if (unsafe.length) {
       throw new Error(`Jobs rollback version is incompatible with ${unsafe.join(", ")}`);
     }
-    const output = env.WRANGLER_OUTPUT_FILE_PATH;
     if (!output || existsSync(output)) throw new Error("Jobs upload receipt path must be unused");
-    wrangler(["versions", "upload", ...PRODUCTION_CONFIG, "--tag", env.DEPLOY_SHA]);
+    run(["versions", "upload", ...PRODUCTION_CONFIG, "--tag", env.DEPLOY_SHA], {
+      ...wranglerEnv,
+      WRANGLER_OUTPUT_FILE_PATH: output,
+    });
     version = uploadedWorkerVersion(readWranglerOutput(output), {
       target: JOBS_SCRIPT,
       environment: "production",
     });
-    if (jobsVersionCommit(version) !== env.DEPLOY_SHA || version === request.expected) {
+    if (jobsVersionCommit(run, version) !== env.DEPLOY_SHA || version === request.expected) {
       throw new Error("Uploaded Jobs version did not match the exact candidate");
     }
-  } else if (jobsVersionCommit(version) !== env.DEPLOY_SHA) {
+  } else if (jobsVersionCommit(run, version) !== env.DEPLOY_SHA) {
     throw new Error("Jobs rollback SHA must match the target version's commit tag");
   }
 
@@ -214,10 +196,10 @@ async function changeVersion(env, request) {
   assertJobsReleaseVersion(deployments(), request);
   if (!request.rollback) assertProductionHold(env);
   console.log(`Jobs allocation target ${version}; current ${request.expected}`);
-  wrangler(["versions", "deploy", `${version}@100%`, ...PRODUCTION_CONFIG, "--yes"]);
+  run(["versions", "deploy", `${version}@100%`, ...PRODUCTION_CONFIG, "--yes"]);
   assertJobsReleaseVersion(deployments(), { expected: version });
   await topology();
-  await readLiveProductionLedger();
+  await readLiveProductionLedger({ fetchImpl });
   console.log(`Jobs version ${version} serves 100%; both queues and crons remain attached to Jobs`);
 }
 
