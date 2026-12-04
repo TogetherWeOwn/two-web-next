@@ -921,14 +921,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ]);
         const sessions = createMemorySessionStore();
         const cookie = await cookieFor(sessions, MODERATOR);
-        const remove = () =>
+        const remove = (game = "review-alpha") =>
           fetchKitGameReviewQueue(
             new Request(`${env.APP_URL}/admin/game-reviews`, {
               method: "POST",
               headers: { cookie, origin: env.APP_URL, "content-type": "application/json" },
               body: JSON.stringify({
                 member: MEMBER.userId,
-                game: "review-alpha",
+                game,
                 requestedAt: "2025-01-02T12:00:00.000Z",
               }),
             }),
@@ -942,8 +942,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
             } as never,
             "req-review-delete",
           );
-        expect((await remove()).status).toBe(204);
-        expect((await remove()).status).toBe(204);
+        const unmatched = await remove("review-missing");
+        expect(unmatched.status).toBe(200);
+        expect(await unmatched.json()).toEqual({ deleted: false });
+        expect(await pool.db.$count(gameReviews, eq(gameReviews.id, target!.id))).toBe(1);
+        const deleted = await remove();
+        expect(deleted.status).toBe(200);
+        expect(await deleted.json()).toEqual({ deleted: true });
+        expect(await (await remove()).json()).toEqual({ deleted: false });
         expect((await pool.db.select().from(gameReviews)).map((row) => row.id).sort()).toEqual(
           [otherGame!.id, otherAuthor!.id].sort(),
         );
@@ -960,7 +966,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         ]);
         expect(await pool.db.$count(users, eq(users.id, MEMBER.userId))).toBe(1);
         const [replacement] = await review(MEMBER.userId);
-        expect((await remove()).status).toBe(204);
+        expect(await (await remove()).json()).toEqual({ deleted: false });
         expect(await pool.db.$count(gameReviews, eq(gameReviews.id, replacement!.id))).toBe(1);
         expect(await pool.db.$count(activityLog)).toBe(1);
       });

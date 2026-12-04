@@ -25,6 +25,20 @@ it.each([
     status: 403,
   },
   { name: "invalid support deletion", path: index, method: "POST", status: 400 },
+  {
+    name: "support deletion with a malformed member ID",
+    path: index,
+    method: "POST",
+    body: { member: "123abc", game: "review-alpha", requestedAt: "2025-01-02T12:00:00.000Z" },
+    status: 400,
+  },
+  {
+    name: "support deletion with a future timestamp",
+    path: index,
+    method: "POST",
+    body: { member: MEMBER.userId, game: "review-alpha", requestedAt: "2999-01-02T12:00:00.000Z" },
+    status: 400,
+  },
   { name: "moderator HEAD, no database", path: index, method: "HEAD", status: 503 },
 ])("routes the review queue: $name", async ({ path, method, actor = MODERATOR, ...test }) => {
   const env = { ...baseEnv, ...on, ...test.flags, APP_URL: appUrl, KIT_ROUTE_ADMIN: "true" };
@@ -39,7 +53,7 @@ it.each([
       cookie,
       "content-type": "application/json",
     },
-    body: method === "POST" ? "{}" : null,
+    body: method === "POST" ? JSON.stringify(test.body ?? {}) : null,
   });
   const resolve = vi.fn(async (event: { request: Request; locals?: { requestId?: string } }) =>
     fetchKitGameReviewQueue(event.request, bindings as never, event.locals!.requestId!),

@@ -112,8 +112,8 @@ export async function fetchKitGameReviewQueue(request: Request, env: Env, reques
       const actor = c.get("adminActor").id;
       const store = gameReviewStore(db);
       if ("member" in input) {
-        await store.removeForSupport(input.member, input.game, input.at, actor);
-        c.res = new Response(null, { status: 204 });
+        const deleted = await store.removeForSupport(input.member, input.game, input.at, actor);
+        c.res = c.json({ deleted });
         return;
       }
       const landed = await store.setStatus(id!, input.at, input.status, actor);

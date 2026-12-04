@@ -120,17 +120,19 @@ export function gameReviewStore(db: Db) {
 
     /** Fulfils a verified support request, including for a delisted game or former member. */
     async removeForSupport(memberId: string, slug: string, requestedAt: Date, actorId: string) {
-      await db.transaction(async (tx) => {
+      return db.transaction(async (tx) => {
         await boundModeratorWrite(tx);
         const [deleted] = await deleteReview(tx, memberId, slug, requestedAt);
-        if (!deleted) return;
+        if (!deleted) return false;
         await audit(tx, {
           subjectType: "GameReview",
           subjectId: deleted.id,
           causerId: actorId,
+          // Support deletions follow the same retention window as moderation decisions.
           description: "admin.game-reviews.decide",
           properties: { status: { before: deleted.status, after: "deleted" } },
         });
+        return true;
       });
     },
 

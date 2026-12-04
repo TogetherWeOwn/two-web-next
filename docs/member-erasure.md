@@ -70,11 +70,12 @@ From a signed-in moderator session on the site, submit a same-origin JSON
 string, `game` set to the slug, and `requestedAt` set to the support request's
 UTC timestamp in ISO 8601 format with milliseconds. Reuse that timestamp for
 retries so a later review of the same game stays in place. Keep the values in
-the private support case. The request returns `204` once any review covered
-by the request is absent. Its reports
-cascade in the same transaction. The moderation record contains the review
-ID, status change and moderator ID. Use the private case to tell the requester
-when the request is complete.
+the private support case. A `200` with `{"deleted":true}` confirms that the
+review and its reports were deleted in the same transaction. Record this
+result in the case. A `200` with `{"deleted":false}` means this request matched
+no eligible review. Check the ID, slug, timestamp and any prior successful
+response before telling the requester the review was deleted. The moderation
+record contains the review ID, status change and moderator ID.
 
 ## Machine-readable errors (both member-data CLIs)
 
