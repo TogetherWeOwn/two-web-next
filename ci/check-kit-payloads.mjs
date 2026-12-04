@@ -106,6 +106,11 @@ const CHECK_MATCHERS = [
     testContains: `GET /${route}`,
   })),
   {
+    id: "kit-payload-deals-markdown",
+    describe: "Kit deals Markdown anonymous payload",
+    testContains: "GET /deals.md",
+  },
+  {
     id: "kit-payload-games-index",
     describe: "Kit games browse anonymous payloads",
     testContains: null,

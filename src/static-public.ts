@@ -12,6 +12,7 @@ import { AlertRateLimit, alertRequestError } from "./alerts";
 import { discordRedirectLocationFor } from "./auth/discord-redirect";
 import type { Env } from "./env";
 import { unhandledEndpointError } from "./error-responses";
+import { dealsHubLinked } from "./games/routes";
 import { safeRequestId } from "./http/request-log";
 import { InviteConfigError, inviteDestination, isInviteConfigUsable } from "./invite";
 import { rulesLastUpdated } from "./rules-last-updated";
@@ -20,8 +21,9 @@ function staticMarkdownOk(request: Request, env: Env, body: string): Promise<Res
   return markdownOk(request, env.APP_URL, body, STATIC_MD_CACHE);
 }
 
+const llmsPath = "/llms.txt";
 export const staticMarkdown = {
-  "/llms.txt": (request: Request, env: Env) => staticMarkdownOk(request, env, llmsTxt(env.APP_URL)),
+  [llmsPath]: (request: Request, env: Env) => staticMarkdownOk(request, env, llmsTxt(env.APP_URL)),
   "/about.md": (request: Request, env: Env) => staticMarkdownOk(request, env, mdAbout(env.APP_URL)),
   "/faq.md": (request: Request, env: Env) => staticMarkdownOk(request, env, mdFaq(env.APP_URL)),
   "/rules.md": (request: Request, env: Env) =>
@@ -66,6 +68,12 @@ const handlers = new Map(Object.entries({ ...staticMarkdown, ...vanityRedirects 
 export const KIT_STATIC_TEXT_ROUTES = [...handlers.keys()].map(
   (path) => ({ method: "GET", path, enabled: true, reads: "public" }) as const,
 );
+const llmsRoutes = KIT_STATIC_TEXT_ROUTES.filter(({ path }) => path === llmsPath);
+
+export function kitStaticTextFamily(env: Pick<Env, "KIT_ROUTE_STATIC_TEXT" | "DEALS_HUB_ENABLED">) {
+  if (env.KIT_ROUTE_STATIC_TEXT === "true") return { flag: "true", routes: KIT_STATIC_TEXT_ROUTES };
+  return { flag: dealsHubLinked(env.DEALS_HUB_ENABLED) ? "true" : undefined, routes: llmsRoutes };
+}
 
 // The public endpoint selector owns ingress and the global response headers.
 export async function fetchKitStaticText(
@@ -80,7 +88,10 @@ export async function fetchKitStaticText(
   const id = safeRequestId(requestId);
   let response: Response;
   try {
-    response = await handler(request, env, id);
+    response =
+      pathname === llmsPath && dealsHubLinked(env.DEALS_HUB_ENABLED)
+        ? await staticMarkdownOk(request, env, llmsTxt(env.APP_URL, true))
+        : await handler(request, env, id);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     response = await unhandledEndpointError(error, request, pathname, env.DISCORD_INVITE_URL, id);

@@ -16,6 +16,11 @@ machine surface only.
   `/api/public/community`, `/api/public/join`. Same DTOs as the MCP
   tools, byte for byte.
 - `GET /llms.txt` — page index plus the links above.
+- `GET /deals.md` and `HEAD /deals.md` — Markdown alternate linked from
+  `/llms.txt` when the Deals hub is enabled. It lists the same eligible store
+  offers as `/deals`, names that page as canonical, credits IGDB and discloses
+  affiliate links before listing them. The response is uncacheable and
+  supports ETag revalidation.
 
 ## Limits
 

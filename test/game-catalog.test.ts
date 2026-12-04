@@ -9,6 +9,7 @@ import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { securityHeadersFor } from "../src/http/secure-headers";
 import { buildSitemapUrls } from "../src/seo";
+import { fetchKitStaticText, kitStaticTextFamily } from "../src/static-public";
 import * as catalogFixtures from "./fixtures/catalog";
 import { env } from "./helpers/member-data";
 
@@ -62,10 +63,10 @@ describe("catalog route and affiliate boundaries", () => {
   it("admits HEAD for game and deal documents and allows IGDB covers on catalog pages", async () => {
     resolve.mockClear().mockImplementation(() => new Response(null));
     const flags = { games: "true", deals: "true", index: "true" };
-    for (const path of ["/games/known-game", "/deals"]) {
+    for (const path of ["/games/known-game", "/deals", "/deals.md"]) {
       expect((await request(path, flags, "HEAD")).status).toBe(200);
     }
-    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(resolve).toHaveBeenCalledTimes(3);
     const csp = (path: string) =>
       new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy");
     for (const path of ["/games", "/games/known-game", "/deals"]) {
@@ -77,6 +78,40 @@ describe("catalog route and affiliate boundaries", () => {
   it("keeps the catalog off discovery documents", () => {
     const docs = [llmsTxt(appUrl), ...buildSitemapUrls(appUrl, []).map(({ loc }) => loc)].join();
     expect(docs).not.toMatch(/https:\/\/togetherweown\.com\/(games|deals)/);
+  });
+
+  it("advertises only the live Deals alternate, with either static-text flag", async () => {
+    const url = new URL("/llms.txt", appUrl);
+    for (const deals of [undefined, "TRUE", "true"]) {
+      for (const staticText of [undefined, "true"]) {
+        const bindings = {
+          ...env,
+          APP_URL: appUrl,
+          DEALS_HUB_ENABLED: deals,
+          KIT_ROUTE_STATIC_TEXT: staticText,
+        };
+        const request = new Request(url);
+        const response = await dispatchHookRequest(
+          { request, url, route: { id: url.pathname }, locals: {} },
+          {
+            appUrl,
+            apiFamilies: [kitStaticTextFamily(bindings)],
+            resolve: async () => (await fetchKitStaticText(request, bindings))!,
+            honoFetch: (request) => Promise.resolve(app.fetch(request, bindings)),
+          },
+        );
+        expect(response.status).toBe(200);
+        const body = await response.text();
+        expect(body.includes(`${appUrl}/deals.md`)).toBe(deals === "true");
+        expect(body).not.toContain(`${appUrl}/games`);
+      }
+    }
+    const legacy = await app.fetch(new Request(url), {
+      ...env,
+      APP_URL: appUrl,
+      DEALS_HUB_ENABLED: "true",
+    });
+    expect(await legacy.text()).not.toContain("/deals.md");
   });
 
   it("rebuilds the approved product link with only configured affiliate and UTM parameters", () => {

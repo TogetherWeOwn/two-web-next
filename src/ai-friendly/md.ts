@@ -16,6 +16,7 @@ import {
 import { CROSSPLAY_ORIGIN, PAGE_DESCRIPTIONS, canonicalUrl } from "../seo";
 import { effectiveZone, formatEventWhen as mdDetailInstant } from "../events/date-format";
 import { fmt } from "../events/pages-shared";
+import { DEALS_MARKDOWN_PATH } from "../games/routes";
 import { POLICY_VERSION } from "../privacy";
 import { POLICY_MARKDOWN } from "../privacy-content";
 import { PREVIOUS_PUBLISHED_POLICIES } from "../privacy-history";
@@ -109,7 +110,7 @@ export function mdText(value: string): string {
     .join("\n");
 }
 
-const mdInlineText = (value: string): string => mdText(value.replace(/\r\n|\r|\n/g, " "));
+export const mdInlineText = (value: string): string => mdText(value.replace(/\r\n|\r|\n/g, " "));
 
 /** Blank = null, missing, empty, or whitespace-only: those render no line. */
 const nonBlank = (value: string | null | undefined): string | null => {
@@ -422,7 +423,7 @@ const MD_PAGES: Array<{ path: string; md: string; label: string; blurb: string }
   },
 ];
 
-export function llmsTxt(appUrl: string): string {
+export function llmsTxt(appUrl: string, dealsEnabled = false): string {
   const out = [
     "# Together We Own",
     "",
@@ -435,6 +436,14 @@ export function llmsTxt(appUrl: string): string {
     out.push(
       `- [${p.label}](${canonicalUrl(appUrl, p.path)}): ${p.blurb} Markdown: ${canonicalUrl(appUrl, p.md)}`,
     );
+  if (dealsEnabled) {
+    out.push(
+      "",
+      "## Deals",
+      "",
+      `- [Game deals](${canonicalUrl(appUrl, "/deals")}): Current offers from verified stores, with IGDB attribution and affiliate disclosure where applicable. Markdown: ${canonicalUrl(appUrl, DEALS_MARKDOWN_PATH)}`,
+    );
+  }
   out.push(
     "",
     "## Events",

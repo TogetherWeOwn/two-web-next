@@ -13,6 +13,11 @@ export const catalogRefusals = [
   ["/deals", { deals: "TRUE" }, "GET"],
   ["/deals", bothFlags, "POST"],
   ["/deals.md", undefined, "GET"],
+  ["/deals.md", { deals: "false" }, "HEAD"],
+  ["/deals.md", bothFlags, "POST"],
+  ["/deals.md/", bothFlags, "GET"],
+  ["/deals%2Emd", bothFlags, "GET"],
+  ["/deals.md/__data.json", bothFlags, "GET"],
   ["/games/known.md", bothFlags, "HEAD"],
   ["/games", bothFlags, "GET"],
   ["/games", { index: "true" }, "GET"],
@@ -26,6 +31,7 @@ export const catalogRefusals = [
 export const enabledCatalogDocuments = [
   ["/games/known-game", { games: "true" }],
   ["/deals", { deals: "true" }],
+  ["/deals.md", { deals: "true" }],
   ["/games", { games: "true", index: "true" }],
 ] as const;
 

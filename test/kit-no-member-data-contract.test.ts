@@ -374,6 +374,8 @@ type BundleLoads = {
   gameLoad: AnyLoad;
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
+  dealsMarkdown: (args: { request: Request }) => Promise<Response>;
+  dealsMarkdownHead: (args: { request: Request }) => Promise<Response>;
   aboutLoad: AnyLoad;
   faqLoad: AnyLoad;
   rulesLoad: AnyLoad;
@@ -455,6 +457,7 @@ beforeAll(async () => {
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
+        `export { GET as dealsMarkdown, HEAD as dealsMarkdownHead } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
@@ -1302,6 +1305,138 @@ describe("Kit catalog anonymous payloads", () => {
     });
     expect(data).toMatchObject({ store: "Steam", deals: [] });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+  });
+});
+
+describe("Kit deals Markdown anonymous payload", () => {
+  it("GET /deals.md exposes the hub offers, with disclosure before sponsored links", async () => {
+    const fixture = catalogPayloads[1];
+    const game = "Example Game\r\n![External](https://external.test) <img> `code`";
+    const row = {
+      ...fixture.row,
+      game,
+      session: { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME, token: PROBE_SESSION },
+      email: PROBE_EMAIL,
+    };
+    const canonical = "https://next.example.test/deals";
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute: async () => [row] } }));
+    const hub = await loads.dealsLoad(guestArgs(canonical));
+    const [offer] = hub.deals as [(typeof fixture.expected.deals)[number]];
+    const url = `${canonical}.md?out=ignore`;
+    const get = await loads.dealsMarkdown({ request: new Request(url) });
+    expect(get.status).toBe(200);
+    expect(get.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(get.headers.get("cache-control")).toBe("no-store");
+    expect(get.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(get.headers.get("link")).toBe(`<${canonical}>; rel="canonical"`);
+    const body = await get.text();
+    expect(offer.game).toBe(game);
+    expect(body).toContain(offer.price);
+    expect(body).toContain(offer.observedAt);
+    expect(body).toContain(offer.historicalLow);
+    expect(body).toContain(offer.store);
+    expect(body).toContain(
+      "Example Game !\\[External\\](https://external.test) \\<img> \\`code\\`",
+    );
+    expect(body).toMatch(
+      /Some links on this page are affiliate links[\s\S]+\?out=.*&source=hub>\) \(affiliate link\)/,
+    );
+    expect(body).toContain(`<${canonical}?out=${fixture.row.id}&source=hub>`);
+    expect(body).not.toContain(fixture.expected.deals[0].href);
+    expect(body).toContain("[Game data by IGDB.com](https://www.igdb.com)");
+    assertNoMemberBytes(body, "GET /deals.md");
+
+    const head = await loads.dealsMarkdownHead({ request: new Request(url, { method: "HEAD" }) });
+    expect(head.status).toBe(get.status);
+    expect([...head.headers]).toEqual([...get.headers]);
+    expect(await head.text()).toBe("");
+    const headers = { "if-none-match": get.headers.get("etag")! };
+    for (const [method, handler] of [
+      ["GET", loads.dealsMarkdown],
+      ["HEAD", loads.dealsMarkdownHead],
+    ] as const) {
+      const unchanged = await handler({ request: new Request(url, { method, headers }) });
+      expect(unchanged.status).toBe(304);
+      expect(unchanged.headers.get("link")).toBe(get.headers.get("link"));
+      expect(unchanged.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+      expect(await unchanged.text()).toBe("");
+    }
+  });
+
+  it("keeps the empty hub readable and bypasses catalog reads when disabled", async () => {
+    const url = "https://togetherweown.com/deals.md";
+    const execute = vi.fn(async () => []);
+    const app = { APP_URL: new URL(url).origin, ADMIN_DB: { execute } };
+    useEnv(baseEnv(app));
+    expect((await loads.dealsMarkdown({ request: new Request(url) })).status).toBe(404);
+    expect(execute).not.toHaveBeenCalled();
+    useEnv(baseEnv({ ...app, DEALS_HUB_ENABLED: "true" }));
+    const response = await loads.dealsMarkdown({ request: new Request(url) });
+    expect(response.status).toBe(200);
+    expect(response.headers.has("x-robots-tag")).toBe(false);
+    const body = await response.text();
+    expect(body).toContain("There are no verified deals available right now.");
+    expect(body).toContain("Game data by IGDB.com");
+    expect(body).not.toContain("affiliate links");
+  });
+
+  it("uses the hub's refreshed Steam price and drops ended sales from Markdown", async () => {
+    const app = "https://next.example.test";
+    const steam = (id: string, game: string) => ({
+      ...catalogPayloads[1].row,
+      game,
+      name: "Steam",
+      storeKey: "steam",
+      network: "steam",
+      linkMethod: "none",
+      product_url: `https://store.steampowered.com/app/${id}/`,
+      productHosts: ["store.steampowered.com"],
+    });
+    const checkedAt = "2026-11-29T12:15:00.000Z";
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:16:00.000Z"));
+    vi.stubGlobal("fetch", async (url: string) => {
+      const productId = new URL(url).pathname.split("/").at(-1);
+      return Response.json({
+        store: "steam",
+        productId,
+        prices: [
+          {
+            region: "us",
+            status: "priced",
+            checkedAt,
+            price: {
+              currency: "USD",
+              exponent: 2,
+              initialMinor: 2499,
+              finalMinor: productId === "1" ? 1249 : 2499,
+            },
+          },
+        ],
+      });
+    });
+    useEnv(
+      baseEnv({
+        DEALS_HUB_ENABLED: "true",
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://gda.example.test",
+        GDA_API_KEY: "fixture",
+        ADMIN_DB: {
+          execute: async () => [steam("1", "Discounted Game"), steam("2", "Ended Sale")],
+        },
+      }),
+    );
+    const hub = await loads.dealsLoad(guestArgs(`${app}/deals`));
+    expect(hub.deals).toEqual([
+      expect.objectContaining({ game: "Discounted Game", price: "USD 12.49" }),
+    ]);
+    const url = `${app}/deals.md`;
+    const get = await loads.dealsMarkdown({ request: new Request(url) });
+    const body = await get.text();
+    expect(body).toContain("Discounted Game · Steam · USD 12.49");
+    expect(body).toContain(checkedAt);
+    expect(body).not.toContain("Ended Sale");
+    const head = await loads.dealsMarkdownHead({ request: new Request(url, { method: "HEAD" }) });
+    expect(head.headers.get("etag")).toBe(get.headers.get("etag"));
   });
 });
 
