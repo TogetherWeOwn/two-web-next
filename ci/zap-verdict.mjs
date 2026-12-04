@@ -112,6 +112,20 @@ export function validateBudget(budget, fail) {
         continue;
       }
     }
+    // Optional exact evidence: only with getUri, so one known false positive cannot hide other hits on the page.
+    if (
+      entry.evidence !== undefined &&
+      (entry.getUri === undefined ||
+        typeof entry.evidence !== "string" ||
+        entry.evidence.trim() === "" ||
+        entry.evidence.length > 256)
+    ) {
+      fail(
+        "invalid_budget",
+        `invalid budget: ignore entry ${i} evidence needs getUri and 1-256 chars`,
+      );
+      continue;
+    }
     if (
       entry.publicPlannerTimestamps !== undefined &&
       (entry.publicPlannerTimestamps !== true ||
