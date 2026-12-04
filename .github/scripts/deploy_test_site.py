@@ -11,6 +11,7 @@ CORES = {"tail": ("tail/wrangler.jsonc", "tail/worker.js"),
 
 
 def command(args, data=None, capture=False):
+    print(f"Running {Path(args[0]).name} {' '.join(args[1:3])}", flush=True)
     return subprocess.run(args, input=data, text=True, check=True, stdout=subprocess.PIPE if capture else None,
                           stderr=subprocess.DEVNULL, timeout=600).stdout
 
@@ -27,8 +28,7 @@ def config(site, role, origin, drive, queues):
     config.update(name=f"{site}-{role}", main=entry, workers_dev=role == "web",
                   preview_urls=False, routes=[], find_additional_modules=True)
     if role == "tail":
-        return {**config, "durable_objects": staging["durable_objects"], "migrations": staging["migrations"],
-                "triggers": {"crons": []}}
+        return {**config, "durable_objects": staging["durable_objects"], "migrations": staging["migrations"]}
     config.update(placement=staging["placement"], triggers=staging["triggers"],
                   version_metadata=staging["version_metadata"], vars={**staging["vars"], "APP_URL": origin},
                   hyperdrive=[{"binding": "DB", "id": drive}], tail_consumers=[{"service": f"{site}-tail"}],
@@ -43,7 +43,7 @@ def deploy(site, key, sha, directory, cloud, db):
     def api(method, path, body=None):
         status, response = cloud.http(method, f"{sweep.CF}/accounts/{cloud.a}/{path}", cloud.t, body)
         if status not in (200, 201, 204) or response.get("success") is False:
-            raise RuntimeError(f"Cloudflare operation failed (HTTP {status})")
+            raise RuntimeError(f"Cloudflare {method} {path} failed (HTTP {status})")
         return response["result"]
 
     subdomain = api("GET", "workers/subdomain")["subdomain"]
@@ -63,8 +63,7 @@ def deploy(site, key, sha, directory, cloud, db):
         api("POST", "queues", {"queue_name": queue})
     with TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temporary:
         secret_file = Path(temporary) / "web.json"
-        fixture_names = ("SESSION_SECRET", "DISCORD_CLIENT_SECRET", "DISCORD_BOT_TOKEN")
-        secret_file.write_text(json.dumps({"TEST_SITE_KEY": access, **{name: secrets.token_urlsafe(32) for name in fixture_names}}))
+        secret_file.write_text(json.dumps({"TEST_SITE_KEY": access, "SESSION_SECRET": secrets.token_urlsafe(32)}))
         for role in CORES:
             config_file = directory / f"wrangler-{role}.json"
             config_file.write_text(json.dumps(config(site, role, origin, drive, queues)))
@@ -96,9 +95,9 @@ def main():
             run_sweep("--apply", "--max-hours", "-1")
             raise
 
-
 if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        sys.exit(f"Test-site operation failed ({type(error).__name__}); provider details withheld")
+        detail = str(error) if isinstance(error, RuntimeError) else type(error).__name__
+        sys.exit(f"Test-site operation failed: {detail}")

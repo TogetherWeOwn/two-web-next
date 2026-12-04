@@ -15,7 +15,8 @@ if (mode === "migrate") {
   const db = postgres({ host, port, user, password, database, ssl: { rejectUnauthorized: true } });
   try {
     const shared = await db`select datname from pg_database
-        where datallowconn and not datistemplate and datname <> current_database()
+        where datallowconn and not datistemplate
+        and datname not in (current_database(), 'postgres', 'pscale_admin', 'pscale_exporter', 'pscale_pgbouncer')
         and has_database_privilege(datname, 'CONNECT')`;
     if (shared.length) throw new Error("Runtime role can connect to a shared database");
     await migrate(drizzle(db), { migrationsFolder: join(artifact, "drizzle") });

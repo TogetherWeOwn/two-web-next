@@ -24,12 +24,13 @@ try:
         raise RuntimeError("Self-test workers.dev activation failed")
     request = urllib.request.Request(url, headers={"User-Agent": "two-web-test-site-selftest/1.0"})
     for _ in range(48):
+        time.sleep(5)
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
                 if response.read(64) == b"test-site ok":
                     break
         except urllib.error.URLError:
-            time.sleep(5)
+            continue
     else:
         raise RuntimeError("Self-test Worker did not answer")
     if sweep.main(["--project", "two-web-next", "--apply", "--only", name, "--max-hours", "-1"]):

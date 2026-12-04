@@ -21,7 +21,7 @@ class Databases:
             raise ValueError("Invalid test-site maintenance connection")
         self.env = {**os.environ, "PGHOST": HOST, "PGPORT": "5432", "PGUSER": USERNAME,
                     "PGDATABASE": "postgres", "PGPASSWORD": unquote(url.password or ""),
-                    "PGSSLMODE": "verify-full", "PGSSLROOTCERT": "system", "PGCONNECT_TIMEOUT": "10"}
+                    "PGSSLMODE": "verify-full", "PGSSLROOTCERT": "/etc/ssl/certs/ca-certificates.crt", "PGCONNECT_TIMEOUT": "10"}
         if self.query("SELECT NOT rolsuper AND rolcreatedb AND rolcreaterole FROM pg_roles WHERE rolname=current_user AND rolname ~ '^two_web_ts_owner([.][a-z0-9]+)?$'") != "t":
             raise ValueError("Invalid privileges for test-site maintenance")
 
@@ -61,11 +61,14 @@ class Databases:
 
     def remove(self, item):
         name = item["database"]
-        self.guarded(item["id"], name, f'DROP DATABASE "{name}" WITH (FORCE)')
-        if self.query(f"SELECT 1 FROM pg_database WHERE datname='{name}'"):
-            return False, "database retained", {}
-        self.query(f'DROP ROLE IF EXISTS "{name[:-3]}_runtime";')
-        return True, "absent", {}
+        try:
+            self.guarded(item["id"], name, f'DROP DATABASE "{name}" WITH (FORCE)')
+            if not self.query(f"SELECT 1 FROM pg_database WHERE datname='{name}'"):
+                self.query(f'DROP ROLE IF EXISTS "{name[:-3]}_runtime";')
+                return True, "absent", {}
+        except (RuntimeError, subprocess.TimeoutExpired):
+            return False, "Postgres cleanup failed", {}
+        return False, "database retained", {}
 
     def create(self, key):
         db = f"ts_two_web_{key}_db"
@@ -79,6 +82,7 @@ class Databases:
             REVOKE ALL ON DATABASE "{db}" FROM PUBLIC;
             COMMENT ON DATABASE "{db}" IS '{MARKER}{dt.datetime.now(dt.timezone.utc).isoformat()}';
             CREATE ROLE "{runtime}" LOGIN PASSWORD '{password}' NOINHERIT CONNECTION LIMIT 5;
+            GRANT "{runtime}" TO CURRENT_USER WITH INHERIT TRUE;
             GRANT CONNECT, CREATE ON DATABASE "{db}" TO "{runtime}";
             ALTER DATABASE "{db}" ALLOW_CONNECTIONS true;
         """)

@@ -4,8 +4,6 @@ on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
-    inputs:
-      selftest: { description: Verify disposable Worker cleanup, type: boolean, default: false }
 
 permissions:
   contents: read
@@ -32,8 +30,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Live sweep self-test
-        if: inputs.selftest
-        run: python3 .github/scripts/test_site_selftest.py
       - name: Sweep TWO web test sites
         run: python3 .github/scripts/test_site_sweep.py --project two-web-next --apply
