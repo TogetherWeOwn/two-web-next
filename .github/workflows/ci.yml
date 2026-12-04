@@ -1342,7 +1342,7 @@ jobs:
 
       - name: Production deploy gate selftest (fixtures, no secrets or network)
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
-        run: node --test ci/production-deploy-gate.test.mjs
+        run: node --test ci/production-deploy-gate.test.mjs ci/production-alerts-release.test.mjs
       - name: Protected Kit cutover admission selftest (fixtures, no credentials or network)
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
         run: node --test ci/kit-cutover-evidence.test.mjs ci/kit-cutover-deploy.test.mjs ci/kit-cutover-database.test.mjs

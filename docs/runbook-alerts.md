@@ -351,6 +351,55 @@ host; no extra configuration exists beyond `UPTIME_URL`. The checks prove
 the sign-in entry redirects onward correctly, not that the Discord
 authorize hop or a full OAuth round trip completes.
 
+## Trace Alerts probes and notification delivery
+
+In Workers Logs, select `two-web-next-alerts-production` for production or
+`two-web-next-alerts` for staging. Filter for the message `"event":"alerts.span"`.
+Open the scheduled invocation to see the `probe.up` attempt and, on five-minute
+slots, `probe.home`, `probe.events`, `probe.join` and `probe.login`. Retried
+checks produce a second span in the same invocation. Each span has an
+`outcome` of `ok` or `failed` and an integer `duration_ms` from 0 to 60,000.
+The duration covers the operation through its verdict. Probe retry delays
+between attempts are outside these spans.
+
+An admitted notification POST produces a `notification.deliver` span with a
+generated `delivery_id`. Search for that ID to find the corresponding
+`ops.alert.delivered` or `ops.alert.delivery_failed` receipt and its
+alert details. The ID is only present in Workers Logs. A failed delivery
+leaves the existing retry and suppression rules in effect. Older receipts
+predating this deployment have no delivery ID.
+
+Retain invocation logs at full sampling. A healthy schedule generates about
+2,600 probe spans per day. Keep automatic tracing disabled in both environments
+because the Discord webhook credential is in the request path. Use fixture
+failures in an isolated test site when qualifying the release. Check retained
+records for the exact failure span and receipt pair and search the same
+worker and time window for the fixture's webhook and redirect canaries.
+Record counts and safe identifiers only.
+
+## Release Alerts independently
+
+Use the protected [production-alerts-release workflow](https://github.com/TogetherWeOwn/two-web-next/actions/workflows/production-alerts-release.yml)
+on main for a Tail-only deployment. Qualify the exact candidate through main
+CI, the exact-SHA staging deploy, smoke and soak. Confirm that the staged
+Alerts version is tagged with the candidate SHA and that real cron
+invocations emit spans in Workers Logs. Record the independent release review
+and the current single 100% serving version of `two-web-next-alerts-production`.
+Use that version as `expected_version` and the qualified SHA as `sha` in the
+`deploy` dispatch. The workflow rechecks qualification under the production
+mutation lock and records the new version and rollback pointer.
+
+For at least 30 minutes after deployment, watch the Alerts Worker's scheduled
+invocations, probe outcomes and delivery receipts. Verify retained records for
+the new version, including at least one five-minute slot. Use naturally
+occurring production runs and the isolated fixture evidence for simulated
+delivery failures. Record the version, observed span and failed-delivery
+counts, and the watch window. If the deployment regresses, dispatch
+`rollback` through the same workflow with the verified main scripts SHA,
+the new version as `expected_version` and the recorded previous version as
+`rollback_version`. Confirm that the previous version serves at 100% and
+that scheduled invocations are healthy again.
+
 ## Configure/deploy (staging first)
 
 The Tail Worker has no public route, Workers.dev endpoint, database binding or

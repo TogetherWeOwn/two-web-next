@@ -3,6 +3,7 @@
 import { validProbeId } from "../src/alert-probe-error";
 import { safeRequestId } from "../src/http/request-log";
 import { releaseFields } from "../src/release-tag";
+import { observeAlert, type ProbeOperation } from "./observation";
 
 export type TailEnv = {
   OPS_ALERT_WEBHOOK_URL?: string;
@@ -331,16 +332,17 @@ export type TraceBatch = {
 // logged, so nothing from its query can reach a page or log line.
 export type SyntheticCheck = {
   path: "/" | "/events" | "/join" | "/login";
+  operation: Exclude<ProbeOperation, "probe.up">;
   status: number;
   contentType?: string;
   locationPath?: string;
 };
 
 export const SYNTHETIC_CHECKS: readonly SyntheticCheck[] = [
-  { path: "/", status: 200, contentType: "text/html" },
-  { path: "/events", status: 200, contentType: "text/html" },
-  { path: "/join", status: 200, contentType: "text/html" },
-  { path: "/login", status: 302, locationPath: "/auth/discord" },
+  { path: "/", operation: "probe.home", status: 200, contentType: "text/html" },
+  { path: "/events", operation: "probe.events", status: 200, contentType: "text/html" },
+  { path: "/join", operation: "probe.join", status: 200, contentType: "text/html" },
+  { path: "/login", operation: "probe.login", status: 302, locationPath: "/auth/discord" },
 ];
 
 export type SyntheticAlert = {
@@ -1325,6 +1327,7 @@ export function createTailWorker(
     fetch?: typeof fetch;
     mute?: DeliveryMute;
     sink?: Sink;
+    spanSink?: Sink;
     sleep?: (ms: number) => Promise<void>;
     tracker?: AggregateTracker;
     health?: HealthTracker;
@@ -1335,11 +1338,12 @@ export function createTailWorker(
   const mute = opts.mute ?? new DeliveryMute(now);
   const send = opts.fetch ?? fetch;
   const sink = opts.sink ?? ((line: string) => console.log(line));
+  const spanSink = opts.spanSink ?? ((line: string) => console.info(line));
   const sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const tracker = opts.tracker ?? new AggregateTracker(now);
   const health = opts.health ?? new HealthTracker(now);
 
-  async function deliver(url: URL, summary: object): Promise<boolean> {
+  async function postNotification(url: URL, summary: object): Promise<{ ok: boolean }> {
     try {
       // wait=true confirms message persistence; disable all mentions.
       // https://docs.discord.com/developers/resources/webhook#execute-webhook
@@ -1352,16 +1356,33 @@ export function createTailWorker(
             allowed_mentions: { parse: [] },
           }),
           redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
-          signal: AbortSignal.timeout(5000),
+          signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
         }),
       );
       const ok = response.ok;
       cleanupResponse(response); // Never read/log the message or credential-bearing error response.
-      return ok;
+      return { ok };
     } catch {
       /* Transport/timeout: do not log the URL or exception. */
-      return false;
+      return { ok: false };
     }
+  }
+
+  async function deliver(url: URL, summary: object) {
+    const delivery_id = newAttemptId();
+    const { ok: delivered } = await observeAlert(
+      spanSink,
+      "notification.deliver",
+      () => postNotification(url, summary),
+      delivery_id,
+    );
+    return {
+      delivered,
+      receipt: {
+        delivery_id,
+        delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+      },
+    };
   }
 
   function aggregator(env: TailEnv): DurableObjectStub | null {
@@ -1767,33 +1788,9 @@ export function createTailWorker(
     key: string,
   ): Promise<void> {
     if (!mute.begin(key)) return;
-    let delivered = false;
-    try {
-      const response = await withDeliveryDeadline(
-        send(url.toString(), {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            content: JSON.stringify(alert),
-            allowed_mentions: { parse: [] },
-          }),
-          redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
-          signal: AbortSignal.timeout(5000),
-        }),
-      );
-      delivered = response.ok;
-      cleanupResponse(response);
-    } catch {
-      /* Transport/timeout: do not log the URL or exception. */
-    } finally {
-      mute.finish(key, delivered);
-    }
-    sink(
-      JSON.stringify({
-        ...alert,
-        delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
-      }),
-    );
+    const { delivered, receipt } = await deliver(url, alert);
+    mute.finish(key, delivered);
+    sink(JSON.stringify({ ...alert, ...receipt }));
   }
 
   /**
@@ -1814,15 +1811,17 @@ export function createTailWorker(
       return; // Misconfigured target: no synthetic probing work at all.
     }
     if (base.protocol !== "https:") return;
+    const runCheck = (check: SyntheticCheck) =>
+      observeAlert(spanSink, check.operation, () => probeCheck(base, check));
     const failures: SyntheticCheck[] = [];
     for (const check of SYNTHETIC_CHECKS) {
-      const result = await probeCheck(base, check);
+      const result = await runCheck(check);
       if (!result.ok) failures.push(check);
     }
     if (failures.length === 0) return;
     await sleep(UPTIME_RETRY_DELAY_MS);
     for (const check of failures) {
-      const second = await probeCheck(base, check);
+      const second = await runCheck(check);
       if (second.ok) continue;
       const alert: SyntheticAlert = {
         event: "synthetic.down",
@@ -1915,12 +1914,12 @@ export function createTailWorker(
         // both before delivery and receipts so external payloads keep
         // their long-standing shape.
         const { attemptId, source, ...spike } = observed;
-        const delivered = await deliver(url, spike);
+        const { delivered, receipt } = await deliver(url, spike);
         await resolveSpike(env, spike.script, delivered, attemptId, source);
         sink(
           JSON.stringify({
             ...spike,
-            delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+            ...receipt,
           }),
         );
       }
@@ -1956,14 +1955,14 @@ export function createTailWorker(
             const nowMs = now();
             const muteAt = log.timestamp - nowMs > MAX_SOURCE_SKEW_MS ? nowMs : log.timestamp;
             if (!mute.begin(key, muteAt)) continue;
-            const delivered = await deliver(url, alert);
+            const { delivered, receipt } = await deliver(url, alert);
             mute.finish(key, delivered);
             // Probe correlation is receipt-only: never send it to the webhook or split the mute key.
             sink(
               JSON.stringify({
                 ...alert,
                 ...receiptCorrelation(argument, alert),
-                delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+                ...receipt,
               }),
             );
           }
@@ -1981,13 +1980,15 @@ export function createTailWorker(
       // unreadable paging-run body pages unattributed instead of blaming the
       // previous build.
       let upAttribution: UpAttribution = {};
-      const first = await probeOnce(env.UPTIME_URL);
+      const target = env.UPTIME_URL;
+      const runUp = () => observeAlert(spanSink, "probe.up", () => probeOnce(target));
+      const first = await runUp();
       if (first.ok) {
         upAttribution = first.attribution;
         await observeHealth(env, true, at);
       } else {
         await sleep(UPTIME_RETRY_DELAY_MS);
-        const second = await probeOnce(env.UPTIME_URL);
+        const second = await runUp();
         upAttribution = second.attribution;
         if (second.ok) {
           await observeHealth(env, true, at);
@@ -2004,12 +2005,12 @@ export function createTailWorker(
               ...(upAttribution.version_id ? { version_id: upAttribution.version_id } : {}),
               timestamp: new Date(at).toISOString(),
             };
-            const delivered = await deliver(url, alert);
+            const { delivered, receipt } = await deliver(url, alert);
             await resolveHealth(env, delivered, attemptId, source);
             sink(
               JSON.stringify({
                 ...alert,
-                delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+                ...receipt,
               }),
             );
           }

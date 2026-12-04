@@ -358,7 +358,9 @@ describe("acceptance: well-formed aggregator responses are unchanged (controls)"
     expect(paths).toEqual(["/observe", "/spike-result"]);
     expect(contents()).toHaveLength(1);
     expect(contents()[0]).toEqual(wellFormedSpike);
-    expect(receipts()).toEqual([{ ...wellFormedSpike, delivery: "ops.alert.delivered" }]);
+    expect(receipts()).toEqual([
+      { ...wellFormedSpike, delivery: "ops.alert.delivered", delivery_id: expect.any(String) },
+    ]);
     expect(tracker.snapshot()).toEqual({});
   });
 
@@ -588,7 +590,9 @@ describe("acceptance: finite aggregator numbers at the parsed seam are unchanged
     expect(paths).toEqual(["/observe", "/spike-result"]);
     expect(contents()).toHaveLength(1);
     expect(contents()[0]).toEqual(finiteSpike);
-    expect(receipts()).toEqual([{ ...finiteSpike, delivery: "ops.alert.delivered" }]);
+    expect(receipts()).toEqual([
+      { ...finiteSpike, delivery: "ops.alert.delivered", delivery_id: expect.any(String) },
+    ]);
     expect(tracker.snapshot()).toEqual({});
   });
 

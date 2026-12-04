@@ -49,15 +49,18 @@ function fixture(status = 200) {
   let now = timestamp;
   const send = vi.fn(async () => new Response(null, { status }));
   const sink = vi.fn();
+  const spanSink = vi.fn();
   const worker = createTailWorker({
     fetch: send as unknown as typeof fetch,
     sink,
+    spanSink,
     mute: new DeliveryMute(() => now),
   });
   return {
     worker,
     send,
     sink,
+    spanSink,
     advance: (ms: number) => {
       now += ms;
     },
@@ -345,13 +348,27 @@ describe("Tail delivery", () => {
   });
 
   it("does not mute a failed HTTP delivery, and never records it as delivered", async () => {
-    const { worker, send, sink } = fixture(429);
+    const { worker, send, sink, spanSink } = fixture(429);
     await worker.tail([trace([requestAlert])], env);
     await worker.tail([trace([requestAlert])], env);
     expect(send).toHaveBeenCalledTimes(2);
     expect(
       sink.mock.calls.every(([line]) => JSON.parse(line).delivery === "ops.alert.delivery_failed"),
     ).toBe(true);
+    const receipts = sink.mock.calls.map(([line]) => JSON.parse(line));
+    const spans = spanSink.mock.calls.map(([line]) => JSON.parse(line));
+    expect(new Set(receipts.map((receipt) => receipt.delivery_id)).size).toBe(2);
+    expect(spans).toEqual(
+      receipts.map((receipt) => ({
+        event: "alerts.span",
+        operation: "notification.deliver",
+        outcome: "failed",
+        duration_ms: expect.any(Number),
+        delivery_id: receipt.delivery_id,
+      })),
+    );
+    const calls = send.mock.calls as unknown as [string, RequestInit][];
+    expect(JSON.stringify(calls.map(([, request]) => request.body))).not.toContain("delivery_id");
   });
 
   it("keeps probe correlation receipt-only and never splits the fixed mute fingerprint", async () => {
@@ -412,13 +429,26 @@ describe("Tail delivery", () => {
 
   it("swallows transport exceptions without leaking webhook credentials", async () => {
     const sink = vi.fn();
+    const spanSink = vi.fn();
     const send = vi.fn(async () => {
       throw new Error(`failed fetching ${secret}`);
     });
-    const worker = createTailWorker({ fetch: send as unknown as typeof fetch, sink });
+    const worker = createTailWorker({ fetch: send as unknown as typeof fetch, sink, spanSink });
     await expect(worker.tail([trace([queueAlert])], env)).resolves.toBeUndefined();
     expect(sink.mock.calls[0]![0]).not.toMatch(/test-only-token|never-send/);
     expect(JSON.parse(sink.mock.calls[0]![0]).delivery).toBe("ops.alert.delivery_failed");
+    const receipt = JSON.parse(sink.mock.calls[0]![0]);
+    expect(JSON.parse(spanSink.mock.calls[0]![0])).toEqual({
+      event: "alerts.span",
+      operation: "notification.deliver",
+      outcome: "failed",
+      duration_ms: expect.any(Number),
+      delivery_id: receipt.delivery_id,
+    });
+    expect(receipt.delivery_id).toMatch(/^[a-f0-9-]{36}$/);
+    expect(JSON.stringify([...spanSink.mock.calls, ...sink.mock.calls])).not.toMatch(
+      /test-only-token|discord\.com|never-send|failed fetching/,
+    );
   });
 
   it.each([
@@ -532,9 +562,11 @@ describe("Tail scheduled uptime prober", () => {
       });
     });
     const sink = vi.fn();
+    const spanSink = vi.fn();
     const worker = createTailWorker({
       fetch: send as unknown as typeof fetch,
       sink,
+      spanSink,
       mute: new DeliveryMute(() => now),
       now: () => now,
       sleep: async (ms: number) => {
@@ -546,6 +578,7 @@ describe("Tail scheduled uptime prober", () => {
       worker,
       send,
       sink,
+      spanSink,
       sleeps,
       event,
       advance: (ms: number) => {
@@ -565,6 +598,47 @@ describe("Tail scheduled uptime prober", () => {
     (send.mock.calls as unknown as [string, RequestInit][]).filter(
       ([, init]) => init?.method === "POST",
     );
+
+  it("records scheduled attempts and delivery in bounded, allowlisted spans", async () => {
+    const fx = uptimeFixture([{ origin: "two-web-next" }], {
+      "/events": [{ status: 503 }, { status: 503 }],
+      "/login": [{ status: 302, location: "/auth/discord?state=redirect-canary" }],
+    });
+    await fx.worker.scheduled(fx.event, upEnv);
+    const records = fx.spanSink.mock.calls.map(([line]) => JSON.parse(line));
+    const receipt = JSON.parse(fx.sink.mock.calls[0]![0]);
+    expect(records).toEqual([
+      ...[
+        ["probe.up", "ok"],
+        ["probe.home", "ok"],
+        ["probe.events", "failed"],
+        ["probe.join", "ok"],
+        ["probe.login", "ok"],
+        ["probe.events", "failed"],
+      ].map(([operation, outcome]) => ({
+        event: "alerts.span",
+        operation,
+        outcome,
+        duration_ms: expect.any(Number),
+      })),
+      {
+        event: "alerts.span",
+        operation: "notification.deliver",
+        outcome: "ok",
+        duration_ms: expect.any(Number),
+        delivery_id: receipt.delivery_id,
+      },
+    ]);
+    expect(receipt.delivery_id).toMatch(/^[a-f0-9-]{36}$/);
+    for (const { duration_ms } of records) {
+      expect(duration_ms).toBeGreaterThanOrEqual(0);
+      expect(duration_ms).toBeLessThanOrEqual(60_000);
+    }
+    expect(JSON.stringify([...records, receipt])).not.toMatch(
+      /redirect-canary|test-only-token|discord\.com/,
+    );
+    expect(JSON.stringify(fx.send.mock.calls.at(-1)?.[1]?.body)).not.toContain("delivery_id");
+  });
 
   // Three failing one-minute runs: health red for 121 s, past the >2 min gate.
   async function runDownPastGate(fx: ReturnType<typeof uptimeFixture>) {
@@ -948,6 +1022,17 @@ describe("Production Tail pager wiring", () => {
     expect(production?.name).toBe("two-web-next-alerts-production");
     expect(production?.tail_consumers).toBeUndefined();
     expect(production?.workers_dev).toBe(false);
+  });
+
+  it("retains Alerts logs at invocation-level full sampling with automatic tracing disabled", () => {
+    const config = readWranglerConfig(readFileSync("tail/wrangler.jsonc", "utf8"));
+    for (const target of [config, config.env.production]) {
+      expect(target.observability).toEqual({
+        enabled: true,
+        logs: { enabled: true, invocation_logs: true, persist: true, head_sampling_rate: 1 },
+        traces: { enabled: false },
+      });
+    }
   });
 
   it("the production prober targets the apex /up, never the staging URL", () => {
