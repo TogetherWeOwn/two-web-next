@@ -2,7 +2,7 @@
 // Exercise the adapter-generated Kit Worker on loopback with the disposable CI
 // database. This must never inherit the preview config's Hyperdrive binding.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -311,17 +311,21 @@ function fetch(request, env, context) {
 
 async function runEventReadBenchmark() {
   const { benchmarkKitEventRead } = await import("./fixtures/kit-event-read-benchmark.mjs");
-  const sourceSha = execFileSync("git", ["rev-parse", "HEAD"], {
+  const revision = spawnSync("git", ["rev-parse", "--verify", "HEAD"], {
     cwd: repo,
     encoding: "utf8",
-  }).trim();
+  });
+  const sourceSha = revision.status === 0 ? revision.stdout.trim() : null;
+  const eventFile = process.env.GITHUB_EVENT_PATH;
+  const event = eventFile ? JSON.parse(await readFile(eventFile, "utf8")) : null;
+  const pullRequestHeadSha = event?.pull_request?.head?.sha ?? null;
   const receipt = await benchmarkKitEventRead({
     databaseUrl,
     startKit: (name, vars) => startWorker(name, worker, assets, undefined, vars),
     waitForKit: (kit) => listen(kit.child, kit.origin, () => kit.log),
     stopKit: stopWorker,
   });
-  const evidence = JSON.stringify({ sourceSha, ...receipt }, null, 2);
+  const evidence = JSON.stringify({ sourceSha, pullRequestHeadSha, ...receipt }, null, 2);
   const directory = join(repo, "artifacts");
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, "kit-event-read-benchmark.json"), `${evidence}\n`);
@@ -1553,7 +1557,7 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
   }
 }
 
-// Buffer Worker output and print it only on failure so both proof modes show
+// Buffer Worker output and print it only on failure so all proof modes show
 // the error and close every Worker they started.
 const runProof = eventBenchmarkOnly
   ? runEventReadBenchmark

@@ -208,15 +208,18 @@ export async function benchmarkKitEventRead({ databaseUrl, startKit, waitForKit,
               DISCORD_GUILD_ID: "",
               KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
             });
-            try {
-              await waitForKit(kit);
-              for (const phase of ["cold", "warm"]) {
-                samples.push(await sample(kit.origin, meter, trial, phase, rttMs));
-              }
-            } finally {
-              await stopKit(kit);
-              assert.ok(kit.stopped, "benchmark Worker did not stop");
-            }
+            await withWorkerCleanup(
+              async () => {
+                await waitForKit(kit);
+                for (const phase of ["cold", "warm"]) {
+                  samples.push(await sample(kit.origin, meter, trial, phase, rttMs));
+                }
+              },
+              async () => {
+                await stopKit(kit);
+                assert.ok(kit.stopped, "benchmark Worker did not stop");
+              },
+            );
           },
           () => meter.close(),
         );

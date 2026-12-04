@@ -142,7 +142,9 @@ and full body. Cold reads must show a latency signal. The timing is a diagnostic
 with runner noise. It represents the loopback Postgres
 fixture and does not qualify a production rollout or establish Hyperdrive RTT.
 
-CI records the JSON receipt in the job summary and logs. With the root and Kit
+CI records the JSON receipt in the job summary and logs. `sourceSha` identifies
+the Git checkout, and `pullRequestHeadSha` identifies the head on PR runs. A
+revision field is `null` when its source is unavailable. With the root and Kit
 dependencies installed, the Kit Worker built, and a migrated disposable
 loopback `KIT_WORKER_TEST_DATABASE_URL` set, run the focused fixture with
 `node ci/kit-worker-e2e.mjs --event-read-benchmark`. A successful run writes
