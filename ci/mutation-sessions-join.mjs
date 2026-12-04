@@ -156,8 +156,8 @@ export const MUTANTS = [
     id: "J9-state-cookie-binding-dropped",
     file: "src/join/route-callback.ts",
     note: "callback state must match the journey cookie: the binding is dropped",
-    find: "state && expected && state === expected ? await hooks.storeFor(c)",
-    replace: "state && expected ? await hooks.storeFor(c)",
+    find: "state && expected && state === expected ? await storeFor()",
+    replace: "state && expected ? await storeFor()",
   },
   {
     id: "J10-journey-replay-admitted",
@@ -177,8 +177,9 @@ export const MUTANTS = [
     id: "J12-callback-throttle-ignored",
     file: "src/join/route-callback.ts",
     note: "callback ignores its per-client budget: token exchanges are unthrottled",
-    find: "if (limited) return limited;\n    const sql = await joinStore(c);",
-    replace: "if (limited && false) return limited;\n    const sql = await joinStore(c);",
+    find: "const verdict = await joinThrottleVerdict(request, env, requestId);\n      if (verdict.limited) {",
+    replace:
+      "const verdict = await joinThrottleVerdict(request, env, requestId);\n      if (verdict.limited && false) {",
   },
   {
     id: "R1-member-guard-bypassed",
