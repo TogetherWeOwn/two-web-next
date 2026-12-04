@@ -63,7 +63,12 @@ test("namespaces redirects and denies same-origin privileges to loaded code", as
               assert.deepEqual(Object.keys(code.env).sort(), [
                 "APP_URL",
                 "ASSETS",
+                "DEALS_HUB_ENABLED",
+                "GAME_REVIEWS_ENABLED",
+                "IGDB_GAMES_ENABLED",
+                "KIT_ROUTE_EVENTS",
                 "KIT_ROUTE_HOME",
+                "KIT_ROUTE_SEO",
                 "KIT_ROUTE_STATIC",
               ]);
               assert.equal(code.env.ASSETS, assetBinding);
