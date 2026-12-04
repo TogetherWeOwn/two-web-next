@@ -60,9 +60,10 @@ current privacy policy covers this beacon.
   secrets, tokens, invite keys and message content, in the beacon and in every
   log we configure.
 - **Global Privacy Control is honoured.** One zone Configuration Rule disables
-  RUM when the request header `Sec-GPC` equals `1`
-  (`any(http.request.headers["sec-gpc"][*] eq "1")` → `disable_rum`). Apart
-  from that rule there is no host-wide or path-wide `disable_rum` rule.
+  RUM on the apex when the request header `Sec-GPC` equals `1`.
+  The rule expression is
+  `(http.host eq "togetherweown.com" and any(http.request.headers["sec-gpc"][*] eq "1"))`
+  with `disable_rum` set to `true`.
 
 **Enable** (production configuration change, release gate). First, verify
 that the current policy on `/privacy` discloses Cloudflare Web Analytics on

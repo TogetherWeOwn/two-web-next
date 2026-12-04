@@ -54,6 +54,32 @@ describe("protectKitWorkerResponse", () => {
     expect(api.headers.get("content-security-policy")).toBe(originalCsp);
   });
 
+  it.each([
+    ["guest homepage", "/"],
+    ["event detail", "/e/rum-fixture"],
+    ["member profile", "/profile"],
+    ["admin events", "/admin/events"],
+    ["OAuth failure", "/join/callback?error=access_denied&state=rum-fixture"],
+  ])("allows the beacon on %s HTML with the original referrer policy", async (_page, path) => {
+    const request = get(path);
+    const { pathname, search } = new URL(request.url);
+    const security = securityHeadersFor({ path: pathname, method: "GET", search });
+    const headers = new Headers(security);
+    headers.set("content-type", "text/html");
+    const response = await protectKitWorkerResponse(
+      request,
+      new Response("<p>fixture</p>", { headers }),
+      env,
+    );
+    expect(response.headers.get("content-security-policy")).toContain(
+      "script-src 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/;",
+    );
+    expect(response.headers.get("referrer-policy")).toBe(
+      search ? "strict-origin" : "strict-origin-when-cross-origin",
+    );
+    expect(await response.text()).toBe("<p>fixture</p>");
+  });
+
   it("keeps both cookies and matches the JSON reference to the header", async () => {
     const bare = new Response("{}", {
       status: 500,
