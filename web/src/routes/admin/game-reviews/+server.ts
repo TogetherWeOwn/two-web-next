@@ -6,3 +6,5 @@ export const trailingSlash = "ignore";
 
 export const GET: RequestHandler = ({ request, locals }) =>
   fetchKitGameReviewQueue(request, env, locals.requestId!);
+
+export const POST = GET;

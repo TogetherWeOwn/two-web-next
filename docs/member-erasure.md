@@ -56,6 +56,27 @@ node --import ./bin/ts-hook.mjs bin/erase-member.mjs --discord-id=<snowflake> --
 Exit codes: 0 success, 2 usage/config/refusal (including a malformed id),
 1 driver/transaction failure (changes rolled back if a transaction started).
 
+## Delete a single game review
+
+A current member can delete their own review from the game's page. For a
+private support request, verify the requester's Discord identity from their
+ticket or moderator conversation and confirm which game they mean. Use that
+account's Discord ID and the game's exact catalog slug, including for former
+members and games that are no longer listed. Ask for clarification if the game
+is ambiguous.
+
+From a signed-in moderator session on the site, submit a same-origin JSON
+`POST /admin/game-reviews` with `member` set to the verified Discord ID as a
+string, `game` set to the slug, and `requestedAt` set to the support request's
+UTC timestamp in ISO 8601 format with milliseconds. Reuse that timestamp for
+retries so a later review of the same game stays in place. Keep the values in
+the private support case. A `200` with `{"deleted":true}` confirms that the
+review and its reports were deleted in the same transaction. Record this
+result in the case. A `200` with `{"deleted":false}` means this request matched
+no eligible review. Check the ID, slug, timestamp and any prior successful
+response before telling the requester the review was deleted. The moderation
+record contains the review ID, status change and moderator ID.
+
 ## Machine-readable errors (both member-data CLIs)
 
 `erase-member` and `revoke-sessions` emit exactly one failure JSON line to

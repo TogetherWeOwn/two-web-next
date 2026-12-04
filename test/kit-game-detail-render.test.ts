@@ -64,6 +64,7 @@ it("renders the review section with the member's own review and report controls"
       '<p role="status" class="review-notice svelte-',
       "Review saved.</p>",
       '<input type="checkbox" name="consent" value="yes" required=""',
+      "on this game page and at the game's public review address (/game-reviews/example-game).",
       ...["save", "delete", "report"].map(
         (a) => `<input type="hidden" name="action" value="${a}"/>`,
       ),
