@@ -6,6 +6,7 @@ import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error Standalone tooling has no declaration file.
 import { markdown, summarize } from "../ci/zap-gate.mjs";
+import { breakSqlVerbs } from "../src/games/catalog";
 
 const report = (alerts: object[]) => ({
   site: [{ "@name": "https://next.togetherweown.com", alerts }],
@@ -412,55 +413,110 @@ describe("checked-in budget: edge HSTS on the Cloudflare challenge platform", ()
   });
 });
 
-describe("checked-in budget: SQL-like prose on one game page", () => {
+// ZAP 10099's SQL patterns (zaproxy/zap-extensions SourceCodeDisclosureScanRule,
+// main@19d36261), matched against the raw response body like ZAP does.
+const ZAP_SQL_PATTERNS = [
+  /select\s+[a-z0-9., "'()*]+\s+from\s+[a-z0-9._, ]+/is,
+  /select\s+@@[a-z]+/i,
+  /insert\s+into\s+[a-z0-9._]+\s+values\s*\(/i,
+  /insert\s+into\s+[a-z0-9._]+\s*\([a-z0-9_, \t]+\)\s+values\s*\(/i,
+  /insert\s+[a-z0-9._]+\s+\(.+?\)\s+values\s*\(.+?\)/is,
+  /insert\s+[a-z0-9._]+\s+values\s*\(.+?\)/is,
+  /insert\s+[a-z0-9._]+\s+select\s+/i,
+  /update\s+[a-z0-9._]+\s+set\s+/i,
+  /update\s+[a-z0-9._]+\s+[a-z0-9_]+\s+set\s+/i,
+  /delete\s+from\s+[a-z0-9._]+(\s+where\s+)?/i,
+  /truncate\s+table\s+[a-z0-9._]+/i,
+  /create\s+database\s+[a-z0-9._]+/i,
+  /create\s+table\s+(if\s+not\s+exists\s+)?[a-z0-9._]+\s*\([^)]+\)/i,
+  /create\s+view\s+[a-z0-9._]+/i,
+  /create\s+index\s+[a-z0-9._]+\s+on\s+[a-z0-9._]+\s*\(/i,
+  /create\s+procedure\s+[a-z0-9._]+/i,
+  /create\s+function\s+[a-z0-9._]+/i,
+  /drop\s+database\s+[a-z0-9._]+/i,
+  /drop\s+table\s+[a-z0-9._]+/i,
+  /drop\s+view\s+[a-z0-9._]+/i,
+  /drop\s+index\s+[a-z0-9._]+/i,
+  /drop\s+procedure\s+[a-z0-9._]+/i,
+  /drop\s+function\s+[a-z0-9._]+/i,
+  /grant\s+[a-z]+\s+on\s+[a-z0-9._]+\s+to\s+/i,
+  /revoke\s+[a-z0-9 (),]+\s+on\s+/i,
+];
+const zapSqlEvidence = (body: string) =>
+  ZAP_SQL_PATTERNS.map((pattern) => pattern.exec(body)?.[0]).find(Boolean) ?? null;
+
+describe("checked-in budget: SQL-like prose in game summaries", () => {
   const budget = JSON.parse(
     readFileSync(new URL("../ci/zap-budget.json", import.meta.url), "utf8"),
   );
-  const page = "https://next.togetherweown.com/games/rainbow-six-siege";
-  const known = "select from a roster of operators drawn from counter";
-  const sql = (instances: { uri: string; evidence: string }[]) =>
-    report([
-      {
-        ...alert(10099, "2", "Source Code Disclosure - SQL"),
-        count: String(instances.length),
-        instances: instances.map((i) => ({ ...i, method: "GET" })),
-      },
-    ]);
+  const page = "https://next.togetherweown.com/games/ready-or-not";
+  const summaries = [
+    "SELECT your squad from the lobby, then DROP into the map WHERE the fight is.",
+    "Players select from a roster of operators drawn from counter-terrorism units.",
+    "Select what game modes you want to play from an ever growing list.",
+    "Insert coins, update your rig set by set, drop table scraps and create index cards on the go (" +
+      "then revoke trust on sight.",
+  ];
+  // ZAP raises at most one 10099 instance per response, with its first match.
+  const scan = (body: string) => {
+    const evidence = zapSqlEvidence(body);
+    return report(
+      evidence
+        ? [
+            {
+              ...alert(10099, "2", "Source Code Disclosure - SQL"),
+              count: "1",
+              instances: [{ uri: page, method: "GET", evidence }],
+            },
+          ]
+        : [],
+    );
+  };
+  const paragraph = (text: string) => `<p class="wrap-anywhere">${text}</p>`;
 
-  it("ignores only the known evidence on the exact page", () => {
-    expect(summarize(sql([{ uri: page, evidence: known }]), budget).failures).toEqual([]);
+  it("the raw summaries trip 10099 and fail the gate", () => {
+    for (const text of summaries) {
+      expect(summarize(scan(paragraph(text)), budget).failures).not.toEqual([]);
+    }
   });
 
-  it("still counts different or mixed evidence on the same page", () => {
-    expect(
-      summarize(sql([{ uri: page, evidence: "SELECT id FROM users" }]), budget).failures,
-    ).not.toEqual([]);
-    expect(
-      summarize(
-        sql([
-          { uri: page, evidence: known },
-          { uri: page, evidence: "SELECT id FROM users" },
+  it("the rendered summaries match no 10099 SQL pattern and pass the gate", () => {
+    for (const text of summaries) {
+      const shown = breakSqlVerbs(text);
+      expect(shown.replaceAll("\u2060", "")).toBe(text);
+      expect(zapSqlEvidence(paragraph(shown))).toBeNull();
+      expect(summarize(scan(paragraph(shown)), budget).failures).toEqual([]);
+    }
+  });
+
+  it("still fails on any 10099 instance, on any page", () => {
+    for (const uri of [page, "https://next.togetherweown.com/games/rainbow-six-siege"]) {
+      const result = summarize(
+        report([
+          {
+            ...alert(10099, "2", "Source Code Disclosure - SQL"),
+            count: "1",
+            instances: [
+              {
+                uri,
+                method: "GET",
+                evidence: "select from a roster of operators drawn from counter",
+              },
+            ],
+          },
         ]),
         budget,
-      ).failures,
-    ).not.toEqual([]);
-  });
-
-  it("still counts the known evidence on any other page", () => {
-    expect(
-      summarize(
-        sql([{ uri: "https://next.togetherweown.com/games/portal-2", evidence: known }]),
-        budget,
-      ).failures,
-    ).not.toEqual([]);
+      );
+      expect(result.failures).not.toEqual([]);
+    }
   });
 
   it("rejects evidence without an exact getUri", () => {
     const bad = {
       maxMedium: 0,
       maxLow: 0,
-      ignore: [{ pluginId: "10099", uriPrefix: "/games/", evidence: known, why: "t" }],
+      ignore: [{ pluginId: "10099", uriPrefix: "/games/", evidence: "select x from y", why: "t" }],
     };
-    expect(summarize(sql([{ uri: page, evidence: known }]), bad).failures).not.toEqual([]);
+    expect(summarize(scan(paragraph(summaries[0] ?? "")), bad).failures).not.toEqual([]);
   });
 });

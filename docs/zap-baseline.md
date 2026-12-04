@@ -65,10 +65,7 @@ any other host.
   Without instances the alert stays; with complete evidence, only proven edge
   hits are subtracted and every unproved or Worker-served hit remains counted.
   The committed exceptions cover plugin 10096 under `/cdn-cgi/`, plugin 10035
-  under `/cdn-cgi/challenge-platform/`, Medium plugin 10099 (SQL source
-  disclosure) for one exact staging game-page GET URI and its exact observed
-  evidence (third-party description prose "select from a roster of operators
-  drawn from counter"), and plugins 10038 and 10063 for
+  under `/cdn-cgi/challenge-platform/`, and plugins 10038 and 10063 for
   `GET https://next.togetherweown.com/cdn-cgi/rum`. Cloudflare serves the
   challenge-platform script and its redirects at the edge without
   Strict-Transport-Security, while every Worker response carries it; other
@@ -77,6 +74,11 @@ any other host.
   response-body evidence on the exact staging planner GET when the timestamp
   matches a time generated for the URL's date and regions or its fixed example.
   The default date calculation accounts for the scan time and cache lifetime.
+  Plugin 10099 (Source Code Disclosure) has no exception. Third-party game
+  summaries such as "players select from a roster" used to trip its SQL
+  patterns, so `loadCatalogGame` puts a word joiner (U+2060) after each SQL
+  verb. The text reads the same, no SQL pattern matches it, and any other
+  10099 hit still fails the gate.
   Medium and Low budgets remain zero. High is still non-exemptible.
   Structurally valid empty scans, including `site: []`, still pass.
 

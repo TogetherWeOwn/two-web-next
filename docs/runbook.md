@@ -602,8 +602,9 @@ backup, PITR and rehearsal.
    production branch.
 4. Obtain and record explicit approval from an independent release reviewer
    for the exact SHA, migrator identity, ordered scope, staging and recovery
-   evidence, and execution plan. For an agent-led release, use a separate
-   reviewer from a different model family than the agent that prepared the plan.
+   evidence, the apply deadline and the execution plan. For an agent-led
+   release, use a separate reviewer from a different model family than the
+   agent that prepared the plan.
    Follow the [production release gate](https://github.com/TogetherWeOwn/two-web-next/blob/main/CONTRIBUTING.md#production-release-gate).
    Only then may the authorized operator set the migration pins and dispatch
    the protected workflow. If the `main` tip, approved plan or qualifying
@@ -623,7 +624,7 @@ backup, PITR and rehearsal.
   `true`. The migration workflow does not inspect that variable, query the
   Environment's protection settings, or validate the release evidence above.
 - Set these pins only on the protected `production` Environment, with the
-  approved SHA unset while preparing the identity and scope:
+  approved SHA unset while preparing the identity, scope and deadline:
   1. `PRODUCTION_MIGRATION_IDENTITY_SHA256` is the lowercase SHA-256 hex digest
      of the exact approved database name in UTF-8, one NUL byte, then the
      exact existing Postgres migrator role name in UTF-8 with no trailing
@@ -634,23 +635,39 @@ backup, PITR and rehearsal.
      without spaces. Copy the tags from the approved plan. Use ledger evidence
      to verify the starting prefix. The approved segment can end below the
      journal tip.
-  3. Set `PRODUCTION_MIGRATION_APPROVED_SHA` last, to the approved full lowercase
+  3. Set `PRODUCTION_MIGRATION_APPLY_NOT_AFTER` to the verified backup's
+     `completed_at` plus 3 hours minus a margin. Record the approved deadline
+     in UTC as `YYYY-MM-DDTHH:MM:SSZ` and use that exact value for the pin.
+     Dispatch the run with the same value as its `apply_not_after` input and
+     the approved tags as its `approved_pending_tags` input. A production write
+     run refuses before checkout unless both match the pins and the run attempt
+     is 1, and `apply` checks again, so a run still queued when the pins are
+     replaced for a newer dispatch cannot adopt the new scope or deadline.
+     One database clock sample decides the deadline and is the PITR receipt.
+     The workflow does not read the backup: the deadline is operator-attested,
+     and the approver checks it against the backup evidence. The runner
+     refuses a deadline that has passed or is more than 3 hours away, both by
+     the database clock inside the locked apply transaction.
+  4. Set `PRODUCTION_MIGRATION_APPROVED_SHA` last, to the approved full lowercase
      `main` SHA. The workflow checks the run SHA before checkout. This pin does
      not select a revision. `PRODUCTION_ACCEPTED_SHA` is the separate Worker
      promotion control.
 - The preflight runs without an Environment and refuses any non-empty
-  repository or organization value for any of the three pins. The protected
+  repository or organization value for any migration pin. The protected
   job requires a successful preflight on the same run attempt, so a partial
-  rerun cannot reuse it. A full rerun still uses the original run SHA. Use a
-  fresh, approved dispatch for any subsequent apply. Missing or malformed tags
-  stop the job before checkout. After checkout the runner requires a
-  contiguous segment of the locked release journal before connecting to
-  PostgreSQL. No production migration pins are needed in staging.
-- Clear the approved SHA first, then the pending tags, when the operation
-  finishes or is abandoned. The identity pin records the approved database and
-  migrator across operations. If commit is uncertain, retain the original pins
-  only while pursuing the separately approved readback below, then follow the
-  same cleanup order. Clearing pins does not revoke a run that already started.
+  rerun cannot reuse it. Production `apply` accepts only run attempt `1`, so
+  a local production `apply` without the Actions run attempt also refuses.
+  Obtain new approval and dispatch a fresh run for any subsequent apply.
+  Missing or malformed tags stop the job before checkout. After checkout the
+  runner requires a contiguous segment of the locked release journal before
+  connecting to PostgreSQL. Production `apply` also requires a valid deadline
+  before connecting. No production migration pins are needed in staging.
+- Clear the approved SHA first, then the pending tags and deadline, when the
+  operation finishes or is abandoned. The identity pin records the approved
+  database and migrator across operations. If commit is uncertain, retain the
+  original pins only while pursuing the separately approved readback below,
+  then follow the same cleanup order. Clearing pins does not revoke a run that
+  already started.
 - The shell gate and runner require `main`, a valid target and
   `PRODUCTION_DEPLOY_ENABLED` exactly `true` for production. Leave the enable
   flag unset or false until approved.
@@ -708,8 +725,9 @@ snapshot chain, then:
    Production lists only the approved segment and requires its first tag to
    be the first pending tag after the exact live ledger prefix.
 2. `apply` starts one connection-bound transaction, acquires the web transaction
-   advisory lock, rechecks the full ledger and (on production) the approved start,
-   and records the database clock's UTC **pre-migration PITR timestamp** and
+   advisory lock and rechecks the full ledger. On production it checks the
+   approved start and refuses if the database clock is past the apply deadline.
+   It then records the database clock's UTC **pre-migration PITR timestamp** and
    release SHA in the job summary **before DDL**. Production `apply` uses
    `READ COMMITTED` so the locked history check sees commits made after the
    identity check. It executes only the approved canonical SQL and ledger

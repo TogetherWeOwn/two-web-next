@@ -227,6 +227,33 @@ test("db-migrate admits staging and production through one explicit gate before 
       "PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: ${{ steps.production-scope.outputs.pending_tags }}",
     ),
   );
+  assert.ok(
+    migrationEnv.includes(
+      "PRODUCTION_MIGRATION_APPLY_NOT_AFTER: ${{ inputs.target == 'production' && vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER || '' }}",
+    ),
+  );
+  assert.ok(
+    migrationEnv.includes(
+      "PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: ${{ inputs.target == 'production' && inputs.apply_not_after || '' }}",
+    ),
+  );
+  const dispatchInputs = dbMigrate.slice(
+    dbMigrate.indexOf("  workflow_dispatch:\n"),
+    dbMigrate.indexOf("  workflow_call:\n"),
+  );
+  for (const input of ["apply_not_after", "approved_pending_tags"]) {
+    assert.match(
+      dispatchInputs,
+      new RegExp(`\\n      ${input}:\\n[^\\n]+\\n        type: string\\n        default: ""`),
+    );
+  }
+  assert.ok(
+    migrationEnv.includes(
+      "PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: ${{ inputs.target == 'production' && inputs.approved_pending_tags || '' }}",
+    ),
+  );
+  assert.ok(dbMigrate.includes("DISPATCH_TAGS: ${{ inputs.approved_pending_tags }}"));
+  assert.ok(dbMigrate.includes("DISPATCH_NOT_AFTER: ${{ inputs.apply_not_after }}"));
   assert.match(dbMigrate, /readback_only:\n[^\n]+\n        type: boolean\n        default: false/);
   for (const mode of ["plan", "apply"]) {
     assert.ok(
@@ -294,6 +321,7 @@ test("production scope rejects broader vars and requires a current protected val
     "PRODUCTION_MIGRATION_APPROVED_SHA",
     "PRODUCTION_MIGRATION_IDENTITY_SHA256",
     "PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS",
+    "PRODUCTION_MIGRATION_APPLY_NOT_AFTER",
   ];
   for (const name of pins) assert.ok(preflight.includes(`${name}: \${{ vars.${name} }}`));
   const clean = fixture(preflight);
@@ -315,9 +343,36 @@ test("production scope rejects broader vars and requires a current protected val
     assert.match(refusal.stderr, /Production migration scope/);
     assert.doesNotMatch(refusal.stderr, /1034_broader_scope|1034_exact/);
   }
-  const accepted = fixture(step, { CHECKED_ATTEMPT: "2", APPROVED_TAGS: valid });
-  assert.equal(accepted.status, 0, accepted.stderr);
-  assert.equal(accepted.output, `pending_tags=${valid}\n`);
+  const deadline = "2026-01-01T03:00:00Z";
+  const write = {
+    CHECKED_ATTEMPT: "1",
+    GITHUB_RUN_ATTEMPT: "1",
+    APPROVED_TAGS: valid,
+    APPROVED_NOT_AFTER: deadline,
+    DISPATCH_TAGS: valid,
+    DISPATCH_NOT_AFTER: deadline,
+  };
+  for (const accepted of [
+    fixture(step, { CHECKED_ATTEMPT: "2", APPROVED_TAGS: valid, READBACK_ONLY: "true" }),
+    fixture(step, write),
+  ]) {
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.equal(accepted.output, `pending_tags=${valid}\n`);
+  }
+  for (const overrides of [
+    { CHECKED_ATTEMPT: "2", GITHUB_RUN_ATTEMPT: "2" },
+    { READBACK_ONLY: "false", DISPATCH_TAGS: "1034_exact" },
+    { DISPATCH_TAGS: "" },
+    { DISPATCH_NOT_AFTER: "" },
+    { DISPATCH_NOT_AFTER: "", APPROVED_NOT_AFTER: "" },
+    { DISPATCH_NOT_AFTER: "2026-01-01T03:00:01Z" },
+  ]) {
+    const refusal = fixture(step, { ...write, ...overrides });
+    assert.equal(refusal.status, 1);
+    assert.equal(refusal.output, "");
+    assert.match(refusal.stderr, /needs run attempt 1 and dispatch inputs equal/);
+    assert.doesNotMatch(refusal.stderr, /1034_exact|2026-01-01/);
+  }
 });
 
 test("deploy holds the direct staging migration path before dependencies or mutations", () => {
