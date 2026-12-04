@@ -128,7 +128,7 @@ html body {
   }
 
   & .featured-status-scheduled {
-    color: var(--color-echo);
+    color: var(--color-lobby-accent);
   }
 
   & :focus-visible {

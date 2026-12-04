@@ -49,7 +49,7 @@ test("games and member profile consume the shared Ember palette", async ({}, tes
         <Games data={catalog} />
       {/if}`,
     },
-    async ({ page, open }) => {
+    async ({ page, open }: { page: Page; open: (search: string) => Promise<string> }) => {
       for (const route of ["games", "member"]) {
         await open(`?${route}`);
         const shell = page.locator(".base-theme");
