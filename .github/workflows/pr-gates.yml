@@ -89,6 +89,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Test sweep policy against offline fixtures
+        env:
+          PYTHONPATH: .github/scripts
+        run: python3 -m unittest discover -s .github/scripts/tests -p test_test_site_sweep.py
+
       - name: Unit-test the lint
         run: |
           python3 -m unittest discover -s .github/scripts -p 'test_pr_standards.py'
