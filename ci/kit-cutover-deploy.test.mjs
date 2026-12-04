@@ -580,7 +580,18 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   // Promotion requires the serving catalog profile and map, not just Auth.
   const reissuePin = { mode: "catalog", sourceSha, digest: undoDigest, reissue: kit };
   const authOnly = version(kit, undoDigest, "true");
-  verifyReissuePromotion(catalogVersion, catalogVersion, reissuePin);
+  assert.equal(verifyReissuePromotion(catalogVersion, catalogVersion, reissuePin), false);
+  const reviewsOn = structuredClone(catalogVersion);
+  reviewsOn.resources.bindings.push({
+    name: "GAME_REVIEWS_ENABLED",
+    type: "plain_text",
+    text: "true",
+  });
+  assert.equal(verifyReissuePromotion(reviewsOn, reviewsOn, reissuePin), true);
+  assert.throws(
+    () => verifyReissuePromotion(catalogVersion, reviewsOn, reissuePin),
+    /unexpected game review binding/,
+  );
   assert.throws(() => verifyReissuePromotion(authOnly, catalogVersion, reissuePin));
   assert.throws(
     () => verifyReissuePromotion(catalogVersion, authOnly, reissuePin),
@@ -732,15 +743,15 @@ test("review activation requires both live legal texts and their versions", asyn
 });
 
 test("a catalog reissue verifies the review route in the serving version's state", () => {
-  const bindings = [];
-  const serving = { resources: { bindings } };
-  const versionById = (id) => {
-    assert.equal(id, kit);
-    return serving;
-  };
-  assert.equal(expectedGameReviews({ reissue: kit }, versionById), false);
-  bindings.push({ name: "GAME_REVIEWS_ENABLED", type: "plain_text", text: "true" });
-  assert.equal(expectedGameReviews({ reissue: kit }, versionById), true);
+  const pin = { reissue: kit };
+  assert.equal(expectedGameReviews(pin, "false"), false);
+  assert.equal(expectedGameReviews(pin, "true"), true);
+  for (const invalid of [undefined, "", "TRUE", "0", true]) {
+    assert.throws(
+      () => expectedGameReviews(pin, invalid),
+      /Missing or invalid verified reissue game review state/,
+    );
+  }
   assert.equal(expectedGameReviews({ gameReviews: true }), true);
   assert.equal(expectedGameReviews({}), false);
 });
@@ -753,6 +764,12 @@ test("protected workflow sends Auth refresh and catalog through Auth smoke, watc
   assert.ok(workflow.on.workflow_dispatch.inputs.cutover_mode.options.includes("auth-refresh"));
   assert.ok(workflow.on.workflow_dispatch.inputs.cutover_mode.options.includes("catalog"));
   const deploy = jobs["deploy-production"];
+  const { env: verifyEnv } = deploy.steps.find(({ id }) => id === "verify");
+  assert.equal(verifyEnv.REISSUE_GAME_REVIEWS, "${{ steps.reissue.outputs.game_reviews }}");
+  for (const env of [deploy.env, verifyEnv]) {
+    assert.equal(env.CLOUDFLARE_API_TOKEN, undefined);
+    assert.equal(env.CLOUDFLARE_ACCOUNT_ID, undefined);
+  }
   const watch = jobs["post-deploy-watch"].steps.find((step) => step.env?.WATCH_REQUIRE_ZERO_ERRORS);
   const ancestry = jobs.preflight.steps.find(
     (step) => step.env?.LIVE_SHA === "${{ steps.rollback-target.outputs.commit }}",

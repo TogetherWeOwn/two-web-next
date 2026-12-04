@@ -216,9 +216,16 @@ export function verifyAuthVersion(
 export const ledgerMode = (pin) =>
   pin.mode === "catalog" ? "catalog" : pin.reissue ? "reissue" : pin.mode;
 
-export function expectedGameReviews(pin, versionById = productionVersion) {
+const gameReviewsEnabled = (version) =>
+  versionBindings(version).get(GAME_REVIEWS_BINDING)?.text === "true";
+
+export function expectedGameReviews(pin, reissueGameReviews) {
   if (!pin.reissue) return pin.gameReviews === true;
-  return versionBindings(versionById(pin.reissue)).get(GAME_REVIEWS_BINDING)?.text === "true";
+  assert.ok(
+    reissueGameReviews === "true" || reissueGameReviews === "false",
+    "Missing or invalid verified reissue game review state",
+  );
+  return reissueGameReviews === "true";
 }
 
 // The reissued version must keep the serving version's exact Auth and, for a
@@ -227,14 +234,16 @@ export function verifyReissuePromotion(candidate, serving, pin) {
   const catalogMap =
     pin.mode === "catalog" ? versionBindings(serving).get("DEALS_PRODUCT_MAP")?.text : undefined;
   assert.ok(pin.mode !== "catalog" || catalogMap, "serving catalog version has no product map");
+  const gameReviews = gameReviewsEnabled(serving);
   verifyAuthVersion(candidate, {
     id: candidate?.id,
     commit: pin.sourceSha,
     digest: pin.digest,
     auth: true,
     catalogMap,
-    gameReviews: versionBindings(serving).get(GAME_REVIEWS_BINDING)?.text === "true",
+    gameReviews,
   });
+  return gameReviews;
 }
 
 export function verifyCutoverUndo(version, pin, commit) {
@@ -346,7 +355,7 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
       verifyEquivalentVersion(previous, version, { addedSecrets: names });
       return version;
     };
-    const gameReviews = expectedGameReviews(pin, () => previous);
+    const gameReviews = gameReviewsEnabled(previous);
     return await uploadCutover(
       dir,
       profile,
@@ -399,9 +408,9 @@ async function main() {
     assertRollbackVersionId(version);
     const candidate = productionVersion(version);
     assert.equal(candidate?.id, version, "Unexpected reissued Worker version");
-    verifyReissuePromotion(candidate, productionVersion(pin.reissue), pin);
+    const gameReviews = verifyReissuePromotion(candidate, productionVersion(pin.reissue), pin);
     assertStillServing(pin.reissue);
-    await appendFile(process.env.GITHUB_OUTPUT, `version_id=${version}\n`);
+    await appendFile(process.env.GITHUB_OUTPUT, `version_id=${version}\ngame_reviews=${gameReviews}\n`);
     wrangler("hono", reissueDeployArgs(version));
     return;
   }
@@ -428,7 +437,7 @@ async function main() {
     await readReady(PRODUCTION_ORIGIN, prefixes, { version, commit: pin.sourceSha, state });
     if (state) await verifyOperatorDenial(PRODUCTION_ORIGIN);
     if (catalog) {
-      const reviews = expectedGameReviews(pin);
+      const reviews = expectedGameReviews(pin, process.env.REISSUE_GAME_REVIEWS);
       await verifyReviewServing(PRODUCTION_ORIGIN, reviews);
       if (reviews) await verifyLiveReviewTerms(PRODUCTION_ORIGIN);
     }
