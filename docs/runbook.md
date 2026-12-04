@@ -513,6 +513,12 @@ its own 30-minute health and error watch, and records one log line in the web
 release log and one in the bot release log. A release that also applies a
 migration holds the shared window for the migration step only.
 
+### Timezone planner edge cache
+
+For isolated acceptance, dispatch `xfs-qualification.yml` with `planner_edge_build=true`.
+Deploy the packet with IAD placement, version metadata and the gateway's workers.dev origin for both Workers. Prove misses, hits, bypass, version invalidation and rollback, then delete the test site.
+With the approved app SHA serving, use `deploy-production.yml` with that SHA and `planner_edge=attach`. The workflow removes the gateway if attach or smoke fails. Use `planner_edge=detach` to restore direct routing. Watch health for 30 minutes.
+
 ### Diagnose a queued shared staging deploy
 
 Open the existing `deploy` run titled `deploy <candidate SHA>`. For an
@@ -2650,13 +2656,3 @@ Changing `SESSION_SECRET` invalidates signed sessions/state; changing Discord
 credentials affects OAuth and guild operations. Never revive a compromised old
 secret merely to make a code rollback succeed, and never set QA credentials on
 production. Credential refusal is a blocker, not a reason to hunt for another.
-
-## Timezone planner edge cache
-
-For isolated acceptance, dispatch `xfs-qualification.yml` with `planner_edge_build=true`.
-Deploy the packet with IAD placement and version metadata. Use the gateway's workers.dev
-origin for both Workers. Prove misses, hits, bypass, version invalidation and rollback, then delete the test site.
-
-Once the approved app SHA is live, use `deploy-production.yml` with that SHA and
-`planner_edge=attach`. The workflow removes the gateway if attach or smoke fails.
-Use `planner_edge=detach` to restore direct routing. Watch health for 30 minutes.

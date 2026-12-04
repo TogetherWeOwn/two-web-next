@@ -20,6 +20,7 @@ import {
 } from "../web/scripts/install-worker-facade.mjs";
 
 vi.mock("cloudflare:sockets", () => ({ connect: () => expect.unreachable("Unexpected socket") }));
+vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class WorkerEntrypoint {} }));
 
 // Exercise the real lock state machine with fixture admission, not XFS admission.
 // Filesystem admission is independently qualified on real XFS in CI.

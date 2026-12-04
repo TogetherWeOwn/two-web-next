@@ -1689,6 +1689,7 @@ describe("Kit static-leaf anonymous payloads", () => {
     url.searchParams.set("region", PROBE_EMAIL);
     const payload = serializePayload(
       await loads.plannerLoad({
+        request: new Request(url),
         url,
         locals: { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } },
         setHeaders: vi.fn(),

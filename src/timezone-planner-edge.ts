@@ -15,6 +15,10 @@ const BYPASS_HEADERS = new Set(
   ),
 );
 const RESPONSE_METADATA = ["age", "cf-cache-status", "date", "expires", "x-request-id"];
+const PRIVATE_RESPONSE_HEADERS =
+  "cdn-cache-control clear-site-data cloudflare-cdn-cache-control content-encoding content-range location set-cookie".split(
+    " ",
+  );
 
 export function isCleanPlannerDocument(request: Request, appUrl: string): boolean {
   const { headers, url } = request;
@@ -23,12 +27,8 @@ export function isCleanPlannerDocument(request: Request, appUrl: string): boolea
   const mode = headers.get("sec-fetch-mode");
   const dest = headers.get("sec-fetch-dest");
   if ((mode && mode !== "navigate") || (dest && dest !== "document")) return false;
-  const accept = headers
-    .get("accept")
-    ?.toLowerCase()
-    .split(",")
-    .map((part) => part.trim());
-  if (accept && !accept.includes("text/html") && !(accept.length === 1 && accept[0] === "*/*"))
+  const accept = headers.get("accept");
+  if (accept !== null && accept.trim() !== "*/*" && !/(^|,)\s*text\/html\s*(,|$)/i.test(accept))
     return false;
   for (const [name] of headers) {
     if (BYPASS_HEADERS.has(name) || /^(if-|x-sveltekit-|cf-access-)/.test(name)) return false;
@@ -44,15 +44,7 @@ function shareable(response: Response): boolean {
     response.body !== null &&
     /^text\/html(?:;|$)/i.test(headers.get("content-type") ?? "") &&
     Boolean(csp?.includes("script-src 'self'") && !csp.includes("'nonce-")) &&
-    ![
-      "cdn-cache-control",
-      "clear-site-data",
-      "cloudflare-cdn-cache-control",
-      "content-encoding",
-      "content-range",
-      "location",
-      "set-cookie",
-    ].some((name) => headers.has(name))
+    !PRIVATE_RESPONSE_HEADERS.some((name) => headers.has(name))
   );
 }
 

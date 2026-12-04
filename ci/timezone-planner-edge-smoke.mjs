@@ -12,6 +12,7 @@ if (mode === "serving-sha") {
   assert.equal(response.status, 200);
   assert.equal((await response.json()).revision?.commit, sha);
 } else {
+  const dom = await import("./rendered-page.mjs");
   assert.ok(["attached", "detached"].includes(mode));
   for (let attempt = 0; attempt < 6; attempt++) {
     const start = performance.now();
@@ -19,14 +20,19 @@ if (mode === "serving-sha") {
       get(`${origin}${path}`, { signal: AbortSignal.timeout(10_000) }, resolve).on("error", reject);
     });
     const cache = response.headers["x-two-planner-cache"];
-    console.log(
-      `Planner ${cache} ${response.headers["cf-ray"]} ${Math.round(performance.now() - start)} ms`,
-    );
-    const html = Buffer.concat(await Array.fromAsync(response)).toString();
+    const ttfb = Math.round(performance.now() - start);
+    console.log("Planner", cache, response.headers["cf-ray"], `${ttfb} ms`);
+    const page = dom.parseRenderedPage(Buffer.concat(await Array.fromAsync(response)).toString());
     if (response.statusCode === 200 && cache === (mode === "attached" ? "hit" : undefined)) {
       assert.match(response.headers["content-security-policy"] ?? "", /script-src 'self'/);
-      assert.ok(html.includes(`rel="canonical" href="${origin}${path}"`));
-      assert.ok(html.includes(`<form action="${path}" method="get"`));
+      const hasElement = (tag, attrs) =>
+        [...dom.renderedElements(page, { tag })].some((element) =>
+          Object.entries(attrs).every(
+            ([name, value]) => dom.renderedAttribute(element, name) === value,
+          ),
+        );
+      assert.ok(hasElement("link", { rel: "canonical", href: origin + path }));
+      assert.ok(hasElement("form", { action: path, method: "get" }));
       process.exit(0);
     }
     await setTimeout(1000);

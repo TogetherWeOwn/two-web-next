@@ -3,14 +3,11 @@ import { PLANNER_PATH, PLANNER_VARY } from "../src/timezone-planner";
 import { renderPlannerWithEdgeCache } from "../src/timezone-planner-edge";
 
 it("shares only the active build and default Central Saturday", async () => {
-  const origin = "https://togetherweown.com";
-  const request = new Request(`${origin}${PLANNER_PATH}`);
+  const request = new Request(`https://togetherweown.com${PLANNER_PATH}`);
   const entries = new Map<string, Response>();
   const cache = {
     match: async (key: Request) => entries.get(key.url)?.clone(),
-    put: async (key: Request, response: Response) => {
-      entries.set(key.url, response);
-    },
+    put: async (key: Request, response: Response) => void entries.set(key.url, response),
   };
   let now = Date.parse("2027-07-11T04:59:58Z");
   const send = async (version: number) =>
