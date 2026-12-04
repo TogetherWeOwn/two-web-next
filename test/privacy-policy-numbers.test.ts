@@ -544,6 +544,21 @@ it("states exactly what Version 12 collects about voice-channel activity", () =>
   );
 });
 
+it("states Version 13's price alert and alert email commitments", () => {
+  const v13 = read("content/privacy-policy-v13.md");
+  const item = (start: string) =>
+    policyParagraphs(v13).find(({ text }) => text.startsWith(start))?.text;
+  expect(item("- **Price alerts (optional)**")).toContain(
+    "All of your alerts are deleted after 12 months with no sign-in.",
+  );
+  expect(item("- **Alert email address (optional)**")).toContain(
+    "An address you have not confirmed is deleted after 7 days.",
+  );
+  expect(item("Ask anytime to be removed")).toContain("price alerts, your alert email address");
+  expect(v13).toContain("We never ask Discord for your email address");
+  expect(v13).toContain("Discord OAuth is the only way in.");
+});
+
 describe(`privacy policy v${POLICY_VERSION} numbers are pinned to code`, () => {
   it.each(CLAIMS)('$label states "$phrase" (pinned: $pin)', ({ label, anchor, phrase, pin }) => {
     const paragraph = paragraphNaming(anchor);
