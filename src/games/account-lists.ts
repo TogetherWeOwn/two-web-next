@@ -1,7 +1,13 @@
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import { games } from "../db/catalog-schema";
-import { memberGameLists, memberSteamGames, memberSteamLinks, users } from "../db/schema";
+import {
+  memberAlertEmails,
+  memberGameLists,
+  memberSteamGames,
+  memberSteamLinks,
+  users,
+} from "../db/schema";
 import { keyedMemberRead } from "../member-reads";
 
 // A signed-in account's own game lists. This is private account data: it never
@@ -209,6 +215,21 @@ export function accountGameLists(db: Db) {
           .from(users)
           .where(eq(users.id, memberId))
           .for("no key update");
+        if (alert?.email) {
+          // Withdrawal deletes this row before it clears email alerts. Hold it
+          // through the save so withdrawal either clears the save or wins first.
+          const [confirmed] = await tx
+            .select({ memberId: memberAlertEmails.memberId })
+            .from(memberAlertEmails)
+            .where(
+              and(
+                eq(memberAlertEmails.memberId, memberId),
+                isNotNull(memberAlertEmails.confirmedAt),
+              ),
+            )
+            .for("share");
+          if (!confirmed) return false;
+        }
         await tx.execute(sql`SAVEPOINT account_game_alert_write`);
         await tx.execute(pruneHidden(memberId));
         const target = tx

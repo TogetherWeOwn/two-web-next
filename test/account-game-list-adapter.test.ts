@@ -17,6 +17,10 @@ const stubs: [RegExp, string][] = [
   ],
   [/src\/admin\/db$/, "export const dbFor = (...a) => globalThis.accountGamesSeams.dbFor(...a);"],
   [
+    /src\/games\/account-lists$/,
+    "export const accountGameLists = () => globalThis.accountGamesSeams;",
+  ],
+  [
     /src\/games\/alert-email$/,
     `export const alertEmailStore = () => globalThis.accountGamesSeams;
     export const alertEmailTablePresent = async () => true;`,
@@ -123,6 +127,32 @@ const post = (body: BodyInit) =>
     headers: { origin, "content-type": "application/x-www-form-urlencoded" },
     duplex: "half",
   } as RequestInit);
+
+it("rejects an email channel without relay admission and delegates confirmed-consent enforcement", async () => {
+  const s = seams.accountGamesSeams;
+  s.session = vi.fn(async () => ({
+    status: "authenticated",
+    session: { member: true, userId: "1234567890" },
+  }));
+  s.dbFor = vi.fn(async () => ({}));
+  s.setAlert = vi.fn(async () => false);
+  const both = "game=alpha&alert=5&channel=email&channel=discord";
+  const submit = (body: string) => POST({ request: post(body) });
+  expect((await submit(both)).headers.get("location")).toContain("games=not-saved");
+  expect(s.dbFor).not.toHaveBeenCalled();
+  env.PRICE_ALERT_MAILER = { fetch: vi.fn() };
+  expect((await submit(both)).headers.get("location")).toContain("games=not-saved");
+  expect(s.setAlert).toHaveBeenCalledWith("1234567890", "alpha", {
+    belowCents: 500,
+    email: true,
+    discord: true,
+  });
+  env.PRICE_ALERT_MAILER = undefined;
+  s.setAlert = vi.fn(async () => true);
+  expect((await submit("game=alpha&alert=5&channel=discord")).headers.get("location")).toBe(
+    "/profile#account-games",
+  );
+});
 
 it("refuses a throttled request before resolving the session", async () => {
   const s = seams.accountGamesSeams;

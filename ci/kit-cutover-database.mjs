@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import postgres from "postgres";
-import { CATALOG_CUTOVER_VARS, productionUploadConfig } from "./kit-cutover-evidence.mjs";
+import {
+  CATALOG_CUTOVER_VARS,
+  GAME_REVIEWS_BINDING,
+  productionUploadConfig,
+} from "./kit-cutover-evidence.mjs";
 
 export function fixtureDatabase(value, host) {
   assert.match(host ?? "", /^ep-[a-z0-9-]+\.[a-z0-9.-]+\.neon\.tech$/);
@@ -156,8 +160,8 @@ export async function seedCatalogFixture(owner) {
     true, now(), now() + interval '30 minutes' FROM fixture_game`;
 }
 
-export function stagingConfig(profile, inputs, worker, origin, mode) {
-  const config = productionUploadConfig(profile, inputs, mode);
+export function stagingConfig(profile, inputs, worker, origin, mode, gameReviews) {
+  const config = productionUploadConfig(profile, inputs, mode, gameReviews);
   return {
     name: worker,
     main: config.main,
@@ -177,6 +181,7 @@ export function stagingConfig(profile, inputs, worker, origin, mode) {
             name === "DISCORD_LIVE_SOCKET_ENABLED" ||
             name === "DEALS_PRODUCT_MAP" ||
             name === "GAME_RANKS_ENABLED" ||
+            name === GAME_REVIEWS_BINDING ||
             Object.hasOwn(CATALOG_CUTOVER_VARS, name),
         ),
       ),

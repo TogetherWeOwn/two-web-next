@@ -21,6 +21,7 @@ import {
   ADMIN_STAGING_CHECKS,
   AUTH_STAGING_CHECKS,
   CATALOG_CUTOVER_VARS,
+  GAME_REVIEWS_BINDING,
   CATALOG_LEDGER_STATE,
   EMBER_CUTOVER_VARS,
   LEDGER_STATES,
@@ -32,6 +33,7 @@ import {
   uploadVersion,
   verifyPackage,
   verifyStagingProof,
+  verifyReviewServing,
   wrangler,
 } from "./kit-cutover-evidence.mjs";
 import { KIT_ROUTE_FLAGS } from "./production-deploy-gate.mjs";
@@ -200,6 +202,7 @@ export function verifyStagedBindings(version, id, config) {
     ...Object.keys(CATALOG_CUTOVER_VARS),
     "DEALS_PRODUCT_MAP",
     "GAME_RANKS_ENABLED",
+    GAME_REVIEWS_BINDING,
   ])) {
     const expected = config.vars[flag];
     assert.equal(bindings.get(flag)?.text, expected, "staged rollout flag differs");
@@ -302,7 +305,14 @@ async function deployPacket(dir, scratch, proof, origin, inputs, api, credential
     const artifact = profile === "hono" ? "hono" : "kit";
     const directory = join(dir, artifact);
     const mode = profile === "kit" ? cutoverProfile : profile === "hono" ? "all-off" : profile;
-    const config = stagingConfig(artifact, inputs, worker, origin, mode);
+    const config = stagingConfig(
+      artifact,
+      inputs,
+      worker,
+      origin,
+      mode,
+      profile === "kit" && proof.gameReviews,
+    );
     const configPath = join(directory, configFor(profile));
     const credentialsPath = config.vars.KIT_ROUTE_ADMIN === "true" ? operatorSecrets : secretsFile;
     const configText = JSON.stringify(config);
@@ -403,7 +413,10 @@ export async function exercise(
     else if (auth) renderer = step === "kit" ? "auth" : "auth-undo";
     else if (admin && step === "kit") renderer = "admin";
     const routes = await serve(origin, prefixes, identity, version, state, renderer);
-    if (catalog) await verifyCatalogServing(origin, step === "kit");
+    if (catalog) {
+      await verifyCatalogServing(origin, step === "kit");
+      await verifyReviewServing(origin, step === "kit" && proof.gameReviews === true);
+    }
     proof.routeCount ??= routes;
     assert.equal(routes, proof.routeCount, "staged smoke route coverage changed");
     checks.push({ state, step, version, status: 200, pending: 0, smoke: "passed" });
@@ -471,6 +484,7 @@ async function qualify(dir, proofPath, ctx) {
       origin,
       runnerTemp: process.env.RUNNER_TEMP,
       profile: cutoverProfile,
+      gameReviews: process.env.ENABLE_GAME_REVIEWS === "true",
     },
     { allocate: createFixture, advance: advanceFixture, deploy: deployPacket, runChecks: exercise },
   );
@@ -480,10 +494,11 @@ export async function rehearseIsolatedCutover(
   dir,
   proofPath,
   { identity, worker, names, claim },
-  { inputs, prefixes, database, api, origin, runnerTemp, profile },
+  { inputs, prefixes, database, api, origin, runnerTemp, profile, gameReviews = false },
   { allocate, advance, deploy, runChecks },
 ) {
   const catalog = profile === "catalog";
+  assert.ok(!gameReviews || catalog, "game reviews require isolated catalog qualification");
   const admin = profile === "admin" || profile === "auth" || catalog;
   const baseline = baselineFor(profile);
   const scratch = await mkdtemp(join(runnerTemp, "kit-cutover-staging-"));
@@ -495,6 +510,7 @@ export async function rehearseIsolatedCutover(
     checks: [],
     kitReadinessSamples: 0,
     bindingCheck: `isolated-and-${profile}`,
+    ...(gameReviews && { gameReviews }),
   };
   let owner;
   let publishProof;
@@ -521,7 +537,11 @@ export async function rehearseIsolatedCutover(
     phase = "exact readiness, route smoke and guarded undo";
     await runChecks(proof, prefixes, owner, names, origin, dir, secrets, { profile });
     publishProof = async () => {
-      verifyStagingProof(proof, { ...identity, mode: profile === "all-off" ? "kit" : profile });
+      verifyStagingProof(proof, {
+        ...identity,
+        mode: profile === "all-off" ? "kit" : profile,
+        gameReviews,
+      });
       await writeFile(proofPath, JSON.stringify(proof), { flag: "wx" });
     };
   } catch (error) {

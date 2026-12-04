@@ -91,10 +91,13 @@ members per channel, within 10 minutes of the cron handler's start. A relay
 alerts and stops the pass. A 422 keeps the alerts and skips the recipient.
 Other 4xx responses keep the alerts and stop the pass.
 
-Keep the relay unbound until the profile controls and consent check ship.
 Verify migration 1055 and the relay's [quotas and suppression](config.md#checked-worker-inventory)
-before binding. Test confirmation, delivery, unsubscribe and a later pass
-without a send after withdrawal using a synthetic account in staging.
+before binding. With a synthetic staging account, request confirmation from
+`/profile#account-games`, verify that no email alert can be saved before
+confirmation, then save an alert for both channels. Test delivery, withdrawal
+from the profile and from the unsubscribe link, and a later pass without a
+send after withdrawal. The profile must still allow withdrawal if the relay is
+unbound while the game lists are on.
 
 ### Before flag-on
 

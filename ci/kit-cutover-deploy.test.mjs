@@ -17,6 +17,7 @@ import {
   verifyStagingProof,
 } from "./kit-cutover-evidence.mjs";
 import {
+  expectedGameReviews,
   ledgerMode,
   selection,
   undoMessage,
@@ -24,6 +25,7 @@ import {
   verifyAuthVersion,
   verifyCutoverUndo,
   verifyEmberUndoVersion,
+  verifyLiveReviewTerms,
   verifyOperatorDenial,
   verifyPrivacyPolicy,
   PRODUCTION_GDA_ORIGIN,
@@ -520,6 +522,18 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   assert.deepEqual(ledgerPrefixes(journal, catalogMode), {
     [latestMigrationNumber]: journal.map(({ when }) => when),
   });
+  assert.throws(
+    () => selection({ ...env, ENABLE_GAME_REVIEWS: "true" }),
+    /staged catalog promotion/,
+  );
+  assert.throws(
+    () => selection({ ...catalogReissue, ENABLE_GAME_REVIEWS: "true" }),
+    /staged catalog promotion/,
+  );
+  assert.equal(
+    selection({ ...env, CUTOVER_MODE: "catalog", ENABLE_GAME_REVIEWS: "true" }).gameReviews,
+    true,
+  );
   const authReissue = { ...env, CUTOVER_UNDO_DIGEST: digest, REISSUE_VERSION: hono };
   assert.equal(ledgerMode(selection(authReissue)), "reissue");
   assert.equal(ledgerMode(pin), "auth-refresh");
@@ -566,7 +580,24 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   // Promotion requires the serving catalog profile and map, not just Auth.
   const reissuePin = { mode: "catalog", sourceSha, digest: undoDigest, reissue: kit };
   const authOnly = version(kit, undoDigest, "true");
-  verifyReissuePromotion(catalogVersion, catalogVersion, reissuePin);
+  const activation = { mode: "catalog", undo: kit, undoDigest, gameReviews: true };
+  verifyCutoverUndo(catalogVersion, activation, sourceSha);
+  assert.throws(
+    () => verifyCutoverUndo(authOnly, activation, sourceSha),
+    /requires a serving catalog rollback version/,
+  );
+  assert.equal(verifyReissuePromotion(catalogVersion, catalogVersion, reissuePin), false);
+  const reviewsOn = structuredClone(catalogVersion);
+  reviewsOn.resources.bindings.push({
+    name: "GAME_REVIEWS_ENABLED",
+    type: "plain_text",
+    text: "true",
+  });
+  assert.equal(verifyReissuePromotion(reviewsOn, reviewsOn, reissuePin), true);
+  assert.throws(
+    () => verifyReissuePromotion(catalogVersion, reviewsOn, reissuePin),
+    /unexpected game review binding/,
+  );
   assert.throws(() => verifyReissuePromotion(authOnly, catalogVersion, reissuePin));
   assert.throws(
     () => verifyReissuePromotion(catalogVersion, authOnly, reissuePin),
@@ -682,6 +713,65 @@ test("Auth refresh checks both current privacy policy representations", async ()
   await assert.rejects(verifyPrivacyPolicy(origin, 9, fixture(9, 9, 302)), /did not return 200/);
 });
 
+test("review activation requires both live legal texts and their versions", async () => {
+  const origin = "https://togetherweown.com";
+  const consent = "your account is deleted or you ask us to erase your data";
+  const disclosure = `We remove the review when ${consent}. We delete your report when ${consent}. This is the game's public review address on our site.`;
+  const privacy = `Version 14\n${disclosure}`;
+  const terms =
+    "TWO may show your rating and review on TWO's own website and the licence ends when you delete the review.";
+  const termsVersion = "Version 2 — Effective 2026-12-18";
+  const contents = {
+    "/privacy": `<p>Version 14, current policy</p><p>${disclosure}</p>`,
+    "/privacy.md": privacy,
+    "/terms": `<p>${termsVersion}</p><p>${terms}</p>`,
+    "/terms.md": `${termsVersion}\n\n${terms}`,
+  };
+  const verify = (content) =>
+    verifyLiveReviewTerms(
+      origin,
+      async (url) =>
+        new Response(content[url.pathname], {
+          headers: { "content-type": url.pathname.endsWith(".md") ? "text/markdown" : "text/html" },
+        }),
+    );
+  await verify(contents);
+  await assert.rejects(
+    verify({ ...contents, "/privacy": "<p>Version 14, current policy</p>" }),
+    /approved review disclosure/,
+  );
+  await assert.rejects(
+    verify({ ...contents, "/terms.md": `${terms}\n\nPrivacy Policy Version 14` }),
+    /served Terms version/,
+  );
+  await assert.rejects(
+    verify({ ...contents, "/terms.md": contents["/terms.md"].replace("Version 2", "Version 3") }),
+    /Terms versions disagree/,
+  );
+  await assert.rejects(
+    verify({ ...contents, "/privacy.md": privacy.replace(consent, "your rows are deleted") }),
+    /approved review disclosure/,
+  );
+  await assert.rejects(
+    verify({ ...contents, "/terms": "<p>Version 2</p>" }),
+    /approved review disclosure/,
+  );
+});
+
+test("a catalog reissue verifies the review route in the serving version's state", () => {
+  const pin = { reissue: kit };
+  assert.equal(expectedGameReviews(pin, "false"), false);
+  assert.equal(expectedGameReviews(pin, "true"), true);
+  for (const invalid of [undefined, "", "TRUE", "0", true]) {
+    assert.throws(
+      () => expectedGameReviews(pin, invalid),
+      /Missing or invalid verified reissue game review state/,
+    );
+  }
+  assert.equal(expectedGameReviews({ gameReviews: true }), true);
+  assert.equal(expectedGameReviews({}), false);
+});
+
 test("protected workflow sends Auth refresh and catalog through Auth smoke, watch and forward ancestry", () => {
   const workflow = parse(
     readFileSync(new URL("../.github/workflows/deploy-production.yml", import.meta.url), "utf8"),
@@ -690,6 +780,12 @@ test("protected workflow sends Auth refresh and catalog through Auth smoke, watc
   assert.ok(workflow.on.workflow_dispatch.inputs.cutover_mode.options.includes("auth-refresh"));
   assert.ok(workflow.on.workflow_dispatch.inputs.cutover_mode.options.includes("catalog"));
   const deploy = jobs["deploy-production"];
+  const { env: verifyEnv } = deploy.steps.find(({ id }) => id === "verify");
+  assert.equal(verifyEnv.REISSUE_GAME_REVIEWS, "${{ steps.reissue.outputs.game_reviews }}");
+  for (const env of [deploy.env, verifyEnv]) {
+    assert.equal(env.CLOUDFLARE_API_TOKEN, undefined);
+    assert.equal(env.CLOUDFLARE_ACCOUNT_ID, undefined);
+  }
   const watch = jobs["post-deploy-watch"].steps.find((step) => step.env?.WATCH_REQUIRE_ZERO_ERRORS);
   const ancestry = jobs.preflight.steps.find(
     (step) => step.env?.LIVE_SHA === "${{ steps.rollback-target.outputs.commit }}",
