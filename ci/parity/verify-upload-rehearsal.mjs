@@ -1,5 +1,6 @@
 import { CATALOG_LEDGER_STATE } from "../kit-cutover-evidence.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sha256 } from "../worker-bundle-evidence.mjs";
@@ -13,6 +14,15 @@ import {
   rehearsalSchema,
   wranglerVersion,
 } from "./upload-rehearsal.mjs";
+
+function catalogPendingAfter1037() {
+  const journal = new URL("../../drizzle/meta/_journal.json", import.meta.url);
+  const { entries } = JSON.parse(readFileSync(journal, "utf8"));
+  const baseline = entries.findIndex(({ tag }) => tag.startsWith("1037_"));
+  const target = entries.findIndex(({ tag }) => tag.startsWith(`${CATALOG_LEDGER_STATE}_`));
+  assert.ok(baseline >= 0 && target > baseline, "missing or unordered catalog journal boundaries");
+  return target - baseline;
+}
 
 export function verifyUploadRehearsal(
   receipt,
@@ -33,7 +43,7 @@ export function verifyUploadRehearsal(
     assert.deepEqual(rows, [], "expected clean parity without exceptions");
   }
   const transition = catalog
-    ? { name: "short-1037", status: 503, pending: 16 }
+    ? { name: "short-1037", status: 503, pending: catalogPendingAfter1037() }
     : { name: "transition-1037", status: 200, pending: 0 };
   assert.deepEqual(
     parity.cutoverReadiness,
