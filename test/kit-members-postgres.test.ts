@@ -688,6 +688,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
         expect(await email.request(memberId, "first@example.test")).toEqual(first);
         expect(await email.status(memberId)).toBe("pending");
+        const price = [{ igdbId: 1, steamAppId: "440", cents: 100 }];
+        const mail = alertDeliveryStore(db, "email");
+        const send = vi.fn(async (fired) => fired);
+        await lists.setAlert(memberId, "alpha", alerts);
+        expect(await mail.dueMembers(price, 5)).toEqual([]);
+        expect(await mail.deliver(memberId, price, send)).toBe(0);
+        expect(send).not.toHaveBeenCalled();
         const current = (await email.request(memberId, "new@example.test"))!;
         expect(await email.confirm(first.id)).toBe(false);
         expect(await email.stop({ id: first.id })).toBe(false);
@@ -695,6 +702,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await email.confirm(current.id)).toBe(false);
         expect(await email.status(memberId)).toBe("confirmed");
         expect(await email.request(memberId, "different@example.test")).toBeNull();
+        await lists.setAlert(memberId, "alpha", alerts);
+        expect(await mail.deliver(memberId, price, send)).toBe(1);
+        expect(send).toHaveBeenCalledWith(expect.any(Array), expect.any(Function), {
+          id: current.id,
+          address: "new@example.test",
+        });
+        expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
         await lists.setAlert(memberId, "alpha", alerts);
         expect(await email.stop({ id: current.id })).toBe(true);
         expect(await email.status(memberId)).toBe("off");
