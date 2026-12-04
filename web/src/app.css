@@ -10,8 +10,7 @@
 /* Shared brand roles also exist in the leaf adapter. Keep the Kit semantic
  * hooks in the unlayered stylesheet below. */
 @import "../../public/theme-tokens.css" layer(theme);
-/* Generated @theme and unlayered operator hooks from the pinned kit CSS.
- * Keep the surface/raised Kit mapping; Hono's canvas is a different role. */
+/* Generated @theme roles and unlayered operator hooks from the pinned kit CSS. */
 @import "./ember-theme.css";
 
 /* Utility classes live in Kit components, not prose in server helpers.
