@@ -11,6 +11,7 @@ import {
   withKitHomeEvidence,
   withKitHomeEvidenceStates,
 } from "./kit-home-evidence.mjs";
+import { checkGameReviewControls } from "./kit-game-review-controls.mjs";
 import {
   fixedDateBanner,
   readFixtureAsset,
@@ -18,6 +19,14 @@ import {
 } from "./kit-offline-browser.mjs";
 
 const NOW = Date.UTC(2030, 0, 2, 3, 4, 5);
+
+test(
+  "Kit game rating, consent and reporting work by keyboard at desktop and mobile widths",
+  {
+    timeout: 300_000,
+  },
+  checkGameReviewControls,
+);
 
 test("home capture records success and fails closed with diagnostic evidence", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kit-capture-test-"));
