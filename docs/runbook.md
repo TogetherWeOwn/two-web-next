@@ -2661,10 +2661,10 @@ It bypasses cookies, authorization, GPC, conditional and range requests,
 prefetches, and URLs or representations outside the exact HTML GET.
 
 For acceptance, dispatch `xfs-qualification.yml` on the candidate branch with
-`about_edge_build=true`. Deploy the artifact's `cloudflare/_worker.js` with
-`cloudflare/` as `ASSETS` in an isolated `ts-two-web-next-<key>-kit` Worker.
+`about_edge_build=true`. Deploy the artifact's `kit/_worker.js` with
+`assets/` as `ASSETS` in an isolated `ts-two-web-next-<key>-kit` Worker.
 Set IAD placement and `APP_URL` to the isolated edge Worker's origin. Omit
-route-family flags and data bindings. Deploy `edge/about-worker.ts` as
+route-family flags and data bindings. Deploy the bundled edge entry as
 `ts-two-web-next-<key>-edge`, set the same `APP_URL`, bind `ORIGIN` to the Kit
 Worker and bind `CF_VERSION_METADATA` to Worker version metadata. Use
 `workers.dev` only and delete both Workers after recording the proof.

@@ -124,13 +124,16 @@ jobs:
       - run: |
           npm ci --include=dev --ignore-scripts --no-audit --no-fund
           npm ci --prefix web --include=dev --ignore-scripts --no-audit --no-fund
+          npm run test:unit -- test/about-edge-worker.test.ts
           npm run build --prefix web
+          mkdir "$RUNNER_TEMP/kit-about"
+          npx --no-install wrangler deploy --dry-run --config web/wrangler.production.jsonc --outdir "$RUNNER_TEMP/kit-about/kit"
+          npx --no-install wrangler deploy --dry-run --config edge/wrangler.about.jsonc --outdir "$RUNNER_TEMP/kit-about/edge"
+          cp -a web/.svelte-kit/cloudflare "$RUNNER_TEMP/kit-about/assets"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kit-about-${{ github.sha }}-${{ github.run_attempt }}
-          path: |
-            web/.svelte-kit/cloudflare/
-            web/.svelte-kit/cloudflare-tmp/
+          path: ${{ runner.temp }}/kit-about/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
