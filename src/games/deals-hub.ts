@@ -1,4 +1,3 @@
-import { mdInlineText } from "../ai-friendly/md";
 import type { Env } from "../env";
 import { canonicalUrl } from "../seo";
 import { type CatalogDeal, catalogDb, type DealStoreSlug, loadCatalogDeals } from "./catalog";
@@ -11,7 +10,8 @@ export async function readDealsHub(env: Env, store?: DealStoreSlug, withGda = tr
   return gda ? gdaDeals(gda, local) : local;
 }
 
-const offerLabel = (label: string) => mdInlineText(label).replace(/[`*_~&]/g, "\\$&");
+const offerLabel = (label: string) =>
+  label.replace(/\r\n?|\n/g, " ").replace(/[\\[\]<>`*_~&!#=+().|-]/g, "\\$&");
 
 export function dealsMarkdown(appUrl: string, deals: readonly CatalogDeal[]): string {
   const canonical = canonicalUrl(appUrl, "/deals");

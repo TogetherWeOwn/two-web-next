@@ -110,7 +110,7 @@ export function mdText(value: string): string {
     .join("\n");
 }
 
-export const mdInlineText = (value: string): string => mdText(value.replace(/\r\n|\r|\n/g, " "));
+const mdInlineText = (value: string): string => mdText(value.replace(/\r\n|\r|\n/g, " "));
 
 /** Blank = null, missing, empty, or whitespace-only: those render no line. */
 const nonBlank = (value: string | null | undefined): string | null => {

@@ -1317,7 +1317,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
 
   it("mirrors public hub offers with disclosure, canonical, staging noindex and a bodyless HEAD", async () => {
     const session = { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME, token: PROBE_SESSION };
-    const offered = { ...row, game: "Example\n[Game] `edition`", session };
+    const offered = { ...row, game: "Example\n\\[Game] `edition`", session };
     const refused = {
       ...row,
       game: "Refused offer",
@@ -1342,7 +1342,8 @@ describe("Kit Deals Markdown anonymous payload", () => {
     expect(await head.text()).toBe("");
     const body = await get.text();
     expect(body).toContain(`Canonical page: ${origin}/deals`);
-    const offer = `Example \\[Game\\] \\\`edition\\\` · [Humble Bundle](<${origin}/deals?out=${row.id}&source=hub>) (affiliate link) · USD\u00a019.99`;
+    const escapedTitle = String.raw`Example \\\[Game\]` + " \\`edition\\`";
+    const offer = `${escapedTitle} · [Humble Bundle](<${origin}/deals?out=${row.id}&source=hub>) (affiliate link) · USD\u00a019.99`;
     expect(body).toContain(offer);
     expect(body.indexOf("Disclosure: Together We Own")).toBeGreaterThan(-1);
     expect(body.indexOf("Disclosure: Together We Own")).toBeLessThan(body.indexOf(offer));
