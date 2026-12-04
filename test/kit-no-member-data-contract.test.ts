@@ -51,6 +51,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
+import { parse } from "parse5";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
@@ -62,6 +63,8 @@ import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
+import { attr, elements, textOf } from "./helpers/kit-edit-controls";
+import type { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -1093,6 +1096,100 @@ describe("Kit catalog anonymous payloads", () => {
       }
     },
   );
+
+  describe("GET /games/:slug Game Data metadata", () => {
+    const [game] = catalogPayloads;
+    const { name: localName, genres: localGenres, platforms: localPlatforms } = game.row;
+    let renderer: Awaited<ReturnType<typeof createKitSsrRenderer>>;
+
+    beforeAll(async () => {
+      const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+      renderer = await createKitSsrRenderer("web/src/routes/games/[slug]/+page.svelte");
+    }, 120_000);
+
+    afterAll(() => renderer?.cleanup());
+
+    it.each([
+      {
+        scenario: "replaces blank metadata with catalog fields",
+        name: " \t\n",
+        genres: ["", "\u00A0"],
+        platforms: [" \n"],
+        expected: { name: localName, genre: localGenres, gamePlatform: localPlatforms },
+      },
+      {
+        scenario: "keeps usable labels in mixed lists alongside a catalog title",
+        name: "\u00A0",
+        genres: ["", " Strategy ", "  ", "Simulator"],
+        platforms: ["\t", "Linux", "macOS ", ""],
+        expected: {
+          name: localName,
+          genre: ["Strategy", "Simulator"],
+          gamePlatform: ["Linux", "macOS"],
+        },
+      },
+      {
+        scenario: "falls back on just the list with no usable labels",
+        name: " Upstream Game ",
+        genres: ["\t"],
+        platforms: ["", "Linux", "\n"],
+        expected: { name: "Upstream Game", genre: localGenres, gamePlatform: ["Linux"] },
+      },
+      {
+        scenario: "serves valid upstream metadata",
+        name: "Upstream Game",
+        genres: ["Strategy"],
+        platforms: ["Linux"],
+        expected: { name: "Upstream Game", genre: ["Strategy"], gamePlatform: ["Linux"] },
+      },
+    ])("$scenario in the page and JSON-LD", async ({ name, genres, platforms, expected }) => {
+      const fetcher = vi.fn(async () =>
+        Response.json({
+          data: {
+            id: "gda-game",
+            slug: "gda-game",
+            external_ids: { igdb: [String(game.row.igdb_id)] },
+            display: { name, metadata: { genres, platforms, first_release_date: 1735689600 } },
+          },
+        }),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      useEnv(
+        baseEnv({
+          [game.flag]: "true",
+          ADMIN_DB: { execute: async () => [game.row] },
+          GDA_ENABLED: "true",
+          GDA_API_URL: "https://gda.example.test",
+          GDA_API_KEY: "fixture",
+        }),
+      );
+      const url = `https://next.example.test${game.path}`;
+      const data = await loads.gameLoad({ ...guestArgs(url), params: { slug: "example-game" } });
+      expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+        `https://gda.example.test/v1/games/external/igdb/${game.row.igdb_id}?view=display`,
+        expect.any(Object),
+      );
+
+      const page = elements(parse(renderer.renderPage(data)));
+      const heading = page.find((el) => el.tagName === "h1");
+      const fact = (label: string) => {
+        const term = page.find((el) => el.tagName === "dt" && textOf(el) === label);
+        const description = term?.parentNode?.childNodes.find(
+          (node) => "tagName" in node && node.tagName === "dd",
+        );
+        return description && textOf(description);
+      };
+      expect(heading && textOf(heading)).toBe(expected.name);
+      expect(fact("Genres")).toBe(expected.genre.join(", "));
+      expect(fact("Platforms")).toBe(expected.gamePlatform.join(", "));
+      const script = page.find((el) => attr(el, "data-testid") === "catalog-jsonld");
+      expect(JSON.parse(script ? textOf(script) : "")["@graph"][1]).toMatchObject({
+        "@type": "VideoGame",
+        ...expected,
+        datePublished: "2025-01-01",
+      });
+    });
+  });
 
   it("GET /games/:slug with reviews on gives a guest published reviews only", async () => {
     const [game] = catalogPayloads;
