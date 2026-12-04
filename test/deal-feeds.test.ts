@@ -4,17 +4,21 @@ import { fetchStorePrices } from "../src/games/deal-feeds";
 const now = new Date("2026-10-01T12:00:00Z");
 const humble = "https://www.humblebundle.com/store/sample";
 const twoGame = "https://2game.com/en-us/sample";
+const indieGala = "https://www.indiegala.com/store/game/example-game/123";
 const config = {
   DEALS_PRODUCT_MAP: JSON.stringify({
     steam: { "123": 45 },
     "humble-bundle": { product_10_sample: { igdbId: 45, productUrl: humble } },
     "2game": { sample: { igdbId: 45, productUrl: twoGame } },
+    indiegala: { "123": { igdbId: 45, productUrl: indieGala } },
   }),
   IMPACT_ACCOUNT_SID: "test",
   IMPACT_AUTH_TOKEN: "fixture",
   IMPACT_HUMBLE_CATALOG_ID: "10",
   IMPACT_HUMBLE_CAMPAIGN_ID: "20",
   TWO_GAME_FEED_URL: "https://2game.com/feed",
+  GDA_API_URL: "https://gda.example.test",
+  GDA_API_KEY: "fixture",
 };
 
 describe("direct store feeds", () => {
@@ -77,5 +81,45 @@ describe("direct store feeds", () => {
       fetchStorePrices("2game", { ...config, TWO_GAME_FEED_URL: humble }, now, fetcher),
     ).rejects.toThrow("2Game feed configuration");
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("imports only mapped, discounted US IndieGala offers from Game Data API", async () => {
+    const item = {
+      store: "indiegala",
+      region: "us",
+      productId: "123",
+      status: "priced",
+      storeUrl: `${indieGala}?ref=untrusted`,
+      price: { currency: "USD", exponent: 2, initialMinor: 1200, finalMinor: 600 },
+    };
+    const items = [
+      item,
+      { ...item, productId: "456" },
+      { ...item, store: "another-store" },
+      { ...item, region: "gb" },
+      { ...item, status: "stale" },
+      { ...item, storeUrl: "https://different.example.test/product/123" },
+      { ...item, price: { ...item.price, finalMinor: 1200 } },
+      { ...item, price: { ...item.price, finalMinor: 10, currency: "EUR" } },
+      { ...item, price: { ...item.price, finalMinor: 10, exponent: 3 } },
+    ];
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ items }));
+    expect(await fetchStorePrices("indiegala", config, now, fetcher)).toEqual([
+      {
+        offerKey: "123",
+        igdbId: 45,
+        priceMinor: 600,
+        discounted: true,
+        productUrl: indieGala,
+        validUntil: new Date("2026-10-01T12:30:00Z"),
+      },
+    ]);
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
+      "https://gda.example.test/v1/deals?store=indiegala&region=us&currency=USD&limit=100",
+    );
+    expect(fetcher.mock.calls[0]?.[1]).toMatchObject({
+      headers: { authorization: "Bearer fixture" },
+      redirect: "manual",
+    });
   });
 });

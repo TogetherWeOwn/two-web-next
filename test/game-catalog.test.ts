@@ -238,6 +238,24 @@ describe("catalog route and affiliate boundaries", () => {
     ).toBe("https://www.humblebundle.com/store/example-game?partner=two-store&utm_source=two");
   });
 
+  it("serves IndieGala product links only with the approved ref method", () => {
+    const url = "https://www.indiegala.com/store/game/example-game/123";
+    const config = {
+      ...catalogFixtures.humbleAffiliateConfig,
+      storeKey: "indiegala",
+      network: "direct",
+      productHosts: ["www.indiegala.com"],
+      paramName: "ref",
+    };
+    expect(affiliateProductUrl(`${url}?ref=old`, config)).toBe(
+      `${url}?ref=two-store&utm_source=two`,
+    );
+    expect(affiliateProductUrl(url, { ...config, linkMethod: "none" })).toBeNull();
+    expect(affiliateProductUrl(url, { ...config, paramName: "partner" })).toBeNull();
+    expect(affiliateProductUrl(url, { ...config, affiliateTag: null })).toBeNull();
+    expect(affiliateProductUrl("https://www.indiegala.com/store/product/123", config)).toBeNull();
+  });
+
   it("fails closed for merchant lookalikes, redirect paths, network mismatches and parked stores", () => {
     for (const [url, config] of catalogFixtures.affiliateRefusals) {
       expect(affiliateProductUrl(url, config)).toBeNull();
