@@ -21,7 +21,7 @@ on:
         description: "Successful isolated staging run:attempt:manifest SHA-256 from its proof"
         type: string
       cutover_undo_version:
-        description: "Exact serving rollback UUID. Hono for kit or ember, Ember for admin, Ember and Admin for auth, Auth-on Kit for auth-refresh or catalog"
+        description: "Exact serving rollback UUID. Hono for kit or ember, Ember for admin, Ember and Admin for auth, Auth-on Kit for auth-refresh or catalog, current Alerts version for alerts"
         type: string
       cutover_undo_digest:
         description: "For admin, auth, auth-refresh or catalog, manifest SHA-256 of the separately approved live rollback version"
@@ -41,9 +41,6 @@ on:
         description: "Enable game reviews on an already published policy and prepared catalog candidate"
         type: boolean
         default: false
-      alerts_expected_version:
-        description: Current single 100% serving Alerts Worker version for Alerts mode
-        type: string
       alerts_rollback_version:
         description: Previous Alerts Worker version to restore in Alerts mode
         type: string
@@ -74,7 +71,7 @@ jobs:
       cancel-in-progress: false
     env:
       DEPLOY_SHA: ${{ inputs.sha }}
-      EXPECTED_VERSION: ${{ inputs.alerts_expected_version }}
+      EXPECTED_VERSION: ${{ inputs.cutover_undo_version }}
       ROLLBACK_VERSION: ${{ inputs.alerts_rollback_version }}
       PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
       PRODUCTION_AUTO_APPROVE: ${{ vars.PRODUCTION_AUTO_APPROVE }}

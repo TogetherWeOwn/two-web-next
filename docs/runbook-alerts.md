@@ -382,7 +382,7 @@ configuration silently drops outbound work; it is not a successful probe.
 
 Confirm the staging Alerts SHA tag, retained cron spans and isolated failure receipts with zero canary hits.
 With production approval, dispatch [deploy-production](https://github.com/TogetherWeOwn/two-web-next/actions/workflows/deploy-production.yml)
-in `alerts` mode with the qualified main SHA and live `alerts_expected_version`. Check for a canceled dispatch and retry if needed.
+in `alerts` mode with the qualified main SHA and the serving Alerts version as `cutover_undo_version`. Check for a canceled dispatch and retry if needed.
 In Workers Logs, watch `alerts.span` and the `span` on delivery receipts for 30 minutes.
 Keep automatic tracing disabled to keep the webhook path out of logs.
 
@@ -517,7 +517,7 @@ source traces or receipt streams; they may contain the invocation envelope.
 Record the previous app **and Tail Worker** version IDs before deployment.
 For a code rollback use `npx wrangler rollback <previous-id>` for the app and
 the protected `alerts` dispatch for the Tail Worker. Use the same green main SHA, the new version as
-`alerts_expected_version` and the prior as `alerts_rollback_version`. Verify 100% allocation and cron health. On the first Tail deployment
+`cutover_undo_version` and the prior as `alerts_rollback_version`. Verify 100% allocation and cron health. On the first Tail deployment
 there is no previous Tail version: roll the app back to its recorded pre-Tail
 version to detach it; leave the route-less Tail Worker inert. Do not delete or
 rotate the webhook credential as rollback.
