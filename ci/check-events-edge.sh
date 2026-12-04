@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
 events_headers() {
   curl -qfsS --max-time 10 --max-filesize 2097152 -D - -o /dev/null "$@" https://togetherweown.com/events | tr -d '\r'
 }
-
 if [[ "${1:-}" != disabled ]]; then
   for _ in {1..8}; do
     headers="$(events_headers)"

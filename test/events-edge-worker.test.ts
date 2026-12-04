@@ -5,7 +5,6 @@ import { EVENTS_EDGE_EXPIRY, EVENTS_EDGE_FILL } from "../src/events/edge-cache-p
 const origin = "https://togetherweown.com";
 const url = `${origin}/events`;
 const now = 1_800_000_000_000;
-
 function fixture() {
   vi.spyOn(Date, "now").mockReturnValue(now);
   let stored: Response | undefined;

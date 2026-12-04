@@ -66,7 +66,6 @@ export default {
     const version = env.CF_VERSION_METADATA?.id;
     if (!version || !VERSION_ID.test(version) || !isEventsEdgeRequest(request, env.APP_URL))
       return env.ORIGIN.fetch(request);
-
     const key = new Request(`${env.APP_URL}/events?__two_edge=${version}`);
     let cache: Cache | undefined;
     try {
@@ -84,7 +83,6 @@ export default {
     if (!cache || !ttl || !canReuse(response)) {
       return response.headers.has(EVENTS_EDGE_EXPIRY) ? edgeResponse(response) : response;
     }
-
     const stored = new Response(response.clone().body, response);
     const { headers } = stored;
     headers.delete("x-request-id");

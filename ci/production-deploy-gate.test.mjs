@@ -1571,8 +1571,8 @@ test("production promotion and rollback mutations share one static non-cancellin
     ["rollback-production.yml (production)", production],
   ]) {
     const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 1 : 0);
-    // Exactly one job-level mutation lock per workflow after the Alerts lock.
-    assert.equal(blocks.length, 1, `${label} must hold exactly one job-level mutation lock`);
+    // Promotion and edge attachment share the deploy workflow; rollback has one job.
+    assert.equal(blocks.length, workflow === deploy ? 2 : 1, `${label} mutation lock count`);
     assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
     // A cancelling lock would let a queued run kill the active Worker mutation.
     assert.equal(blocks[0].cancel, "false", `${label} mutation lock must not cancel`);

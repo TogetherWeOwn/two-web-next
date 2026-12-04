@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-
 const name = "togetherweown.com";
 const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } = process.env;
 const id = /^[a-f0-9]{32}$/;
@@ -16,7 +15,6 @@ async function api(path, method = "GET") {
   assert.ok(success === true && (info?.total_pages ?? 1) <= 1, "Invalid routes API result");
   return result;
 }
-
 assert.ok(
   process.env.GITHUB_REF === "refs/heads/main" && process.env.GITHUB_REF_PROTECTED === "true",
 );
