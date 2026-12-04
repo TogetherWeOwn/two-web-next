@@ -34,7 +34,6 @@ export function adminReadRetryHref(
 
 <script lang="ts">
 import { getContext, type Snippet } from "svelte";
-import adminEmberCss from "./admin-ember.css?url&no-inline";
 
 // Moderator chrome: the Kit twin of the Hono admin Shell
 // (src/admin/pages/shell.tsx). Same brand, same labelled nav, same skip
@@ -59,7 +58,6 @@ const routeId = getContext<string | null | undefined>(adminRouteIdContext);
   <meta name="robots" content="noindex, nofollow" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/admin-rsvp-review.css" />
-  <link rel="stylesheet" href={adminEmberCss} />
   {#if watchAuth}<script src="/islands/auth-status.js" defer data-testid="auth-tab-sync"></script>{/if}
 </svelte:head>
 
@@ -85,3 +83,83 @@ const routeId = getContext<string | null | undefined>(adminRouteIdContext);
   <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
 </footer>
 </div>
+
+<style>
+  /* The moderator shell loads the old document stylesheet for layout. Map
+   * its chrome, form surfaces and status colors onto the same Kit roles. */
+  .kit-admin {
+    --ink: var(--color-lobby-ink);
+    --paper: var(--color-g0);
+    --brand: var(--color-lobby-accent);
+    --muted: var(--color-lobby-muted);
+    color: var(--ink);
+    accent-color: var(--brand);
+
+    :global {
+      a {
+        color: var(--brand);
+      }
+
+      .brand {
+        color: var(--ink);
+      }
+
+      .skip-link {
+        background: var(--color-lobby-raised);
+        color: var(--ink);
+      }
+
+      .btn {
+        background: var(--brand) linear-gradient(135deg, var(--color-accent-hi), var(--brand));
+        color: var(--color-on-accent);
+      }
+
+      .btn:hover {
+        background: var(--color-accent-hi);
+      }
+
+      :is(.card, fieldset, .rsvp-review[open]) {
+        background: var(--color-lobby-raised);
+        border-color: var(--color-lobby-line);
+      }
+
+      .notice {
+        background: var(--color-lobby-raised);
+        color: var(--ink);
+      }
+
+      :is(.bar, section, th, td) {
+        border-color: var(--color-lobby-line);
+      }
+
+      :is(.field .hint, .hint) {
+        color: var(--muted);
+      }
+
+      .field :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+        background: var(--paper);
+        color: var(--ink);
+        border: 1px solid var(--color-lobby-line);
+      }
+
+      .field .error {
+        color: var(--color-danger);
+      }
+
+      .featured-status-live {
+        color: var(--color-ok);
+      }
+
+      .featured-status-scheduled {
+        color: var(--color-lobby-accent);
+      }
+
+      :focus-visible {
+        outline-color: var(--color-lobby-focus);
+        @media (forced-colors: active) {
+          outline-color: Highlight;
+        }
+      }
+    }
+  }
+</style>

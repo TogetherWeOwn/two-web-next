@@ -211,8 +211,14 @@ for (const target of targets) {
               await expect(cta).toHaveCSS("background-image", "none");
             } else {
               await expect(shell).toHaveCSS("background-color", charcoal);
-              await expect(shell).toHaveCSS("background-image", /^radial-gradient\(/);
-              await expect(cta).toHaveCSS("background-image", amber);
+              if (target.name === "kit-about") {
+                await expect(shell).toHaveCSS("color", "rgb(246, 241, 234)");
+                await expect(cta).toHaveCSS("background-color", "rgb(255, 156, 54)");
+                await expect(cta).toHaveCSS("color", "rgb(29, 11, 0)");
+              } else {
+                await expect(shell).toHaveCSS("background-image", /^radial-gradient\(/);
+                await expect(cta).toHaveCSS("background-image", amber);
+              }
             }
           }
           if (target.name === "kit-home" && viewport.name === "mobile" && state === "default") {
