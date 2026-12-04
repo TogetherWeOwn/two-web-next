@@ -41,6 +41,11 @@ on:
         description: "Enable game reviews on an already published policy and prepared catalog candidate"
         type: boolean
         default: false
+      privacy_edge:
+        description: "Attach the exact /privacy edge route to the already serving sha, or detach it for rollback"
+        type: choice
+        options: [unchanged, attach, detach]
+        default: unchanged
   workflow_run:
     workflows: [e2e-staging]
     types: [completed]
@@ -58,6 +63,62 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  privacy-edge:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && contains(fromJSON('["attach","detach"]'), inputs.privacy_edge)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: production-worker-mutation
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify the already serving candidate
+        if: inputs.privacy_edge == 'attach'
+        run: |
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$DEPLOY_SHA" "$GITHUB_SHA"
+          node --input-type=module -e 'import { checkProductionGate } from "./ci/production-deploy-gate.mjs"; await checkProductionGate(process.env, fetch, { checkoutSha: process.env.DEPLOY_SHA });'
+          node ci/privacy-edge-smoke.mjs serving-sha
+        env:
+          DEPLOY_SHA: ${{ inputs.sha }}
+          INPUT_SHA: ${{ inputs.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+          PRODUCTION_AUTO_APPROVE: ${{ vars.PRODUCTION_AUTO_APPROVE }}
+          PRODUCTION_HOLD_UNTIL: ${{ vars.PRODUCTION_HOLD_UNTIL }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.privacy_edge == 'attach'
+        with:
+          ref: ${{ inputs.sha }}
+          persist-credentials: false
+      - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+      - name: Attach, verify, or detach only the privacy route
+        run: |
+          node ci/production-deploy-gate.mjs --credentials
+          if [[ "$PRIVACY_EDGE" == attach ]]; then
+            node ci/privacy-edge-smoke.mjs serving-sha
+            if npx --no-install wrangler deploy --config edge/wrangler.privacy.jsonc &&
+               node ci/privacy-edge-smoke.mjs attached; then
+              exit 0
+            fi
+          fi
+          npx --no-install wrangler delete two-web-privacy-edge-production --config edge/wrangler.privacy.jsonc
+          node ci/privacy-edge-smoke.mjs detached
+          test "$PRIVACY_EDGE" = detach
+        env:
+          PRIVACY_EDGE: ${{ inputs.privacy_edge }}
+          DEPLOY_SHA: ${{ inputs.sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+
   preflight:
     name: production-preflight
     # Automatic runs (workflow_run, schedule) only promote a soaked first-attempt
@@ -65,7 +126,7 @@ jobs:
     # (ci/resolve-promotion-sha.mjs). A workflow_run
     # from a failed or non-main staging run resolves nothing and skips cleanly.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' && inputs.privacy_edge == 'unchanged') ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
