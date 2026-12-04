@@ -188,6 +188,25 @@ export function verifyAuthVersion(version, { id, commit, digest, auth, catalogMa
   }
 }
 
+// Catalog takes precedence: a catalog reissue serves the full 1052 ledger.
+export const ledgerMode = (pin) =>
+  pin.mode === "catalog" ? "catalog" : pin.reissue ? "reissue" : pin.mode;
+
+// The reissued version must keep the serving version's exact Auth and, for a
+// catalog reissue, catalog profile, including its product map.
+export function verifyReissuePromotion(candidate, serving, pin) {
+  const catalogMap =
+    pin.mode === "catalog" ? versionBindings(serving).get("DEALS_PRODUCT_MAP")?.text : undefined;
+  assert.ok(pin.mode !== "catalog" || catalogMap, "serving catalog version has no product map");
+  verifyAuthVersion(candidate, {
+    id: candidate?.id,
+    commit: pin.sourceSha,
+    digest: pin.digest,
+    auth: true,
+    catalogMap,
+  });
+}
+
 export function verifyCutoverUndo(version, pin, commit) {
   if (authModes.includes(pin.mode)) {
     verifyAuthVersion(version, {
@@ -296,13 +315,9 @@ async function main() {
     assert.ok(pin.reissue, "Missing reissue selection");
     const version = process.env.CUTOVER_UPLOADED_VERSION;
     assertRollbackVersionId(version);
-    verifyAuthVersion(productionVersion(version), {
-      id: version,
-      commit: pin.sourceSha,
-      digest: pin.digest,
-      auth: true,
-      allowCatalog: pin.mode === "catalog",
-    });
+    const candidate = productionVersion(version);
+    assert.equal(candidate?.id, version, "Unexpected reissued Worker version");
+    verifyReissuePromotion(candidate, productionVersion(pin.reissue), pin);
     assertStillServing(pin.reissue);
     await appendFile(process.env.GITHUB_OUTPUT, `version_id=${version}\n`);
     const allocation = `${version}@100%`;
@@ -311,7 +326,7 @@ async function main() {
   }
   const catalog = pin.mode === "catalog";
   const inputs = await sourceInputs(".", { catalog });
-  const prefixes = ledgerPrefixes(inputs.journal, pin.reissue ? "reissue" : pin.mode);
+  const prefixes = ledgerPrefixes(inputs.journal, ledgerMode(pin));
   const state = catalog
     ? CATALOG_LEDGER_STATE
     : pin.mode === "admin" || authModes.includes(pin.mode)

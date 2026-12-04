@@ -11,11 +11,13 @@ import { first, preRollback, soakEnv, trustedReads } from "../test/fixtures/stag
 import { verifyOrdinaryLedger } from "./check-production-secrets.mjs";
 import {
   inventory,
+  ledgerPrefixes,
   productionUploadConfig,
   verifyReady,
   verifyStagingProof,
 } from "./kit-cutover-evidence.mjs";
 import {
+  ledgerMode,
   selection,
   undoMessage,
   uploadCutover,
@@ -25,6 +27,7 @@ import {
   verifyOperatorDenial,
   verifyPrivacyPolicy,
   verifyProducer,
+  verifyReissuePromotion,
   verifyUndoVersion,
 } from "./kit-cutover-deploy.mjs";
 import { packageCutover } from "./kit-cutover-package.mjs";
@@ -504,6 +507,17 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     () => selection({ ...catalogReissue, CUTOVER_MODE: "auth" }),
     /requires Auth refresh or catalog/,
   );
+  // A catalog reissue reads the full 1052 ledger; an Auth refresh reissue keeps its window.
+  const { entries: journal } = JSON.parse(
+    readFileSync(new URL("../drizzle/meta/_journal.json", import.meta.url), "utf8"),
+  );
+  assert.equal(ledgerMode(selection(catalogReissue)), "catalog");
+  assert.deepEqual(Object.keys(ledgerPrefixes(journal, ledgerMode(selection(catalogReissue)))), [
+    "1052",
+  ]);
+  const authReissue = { ...env, CUTOVER_UNDO_DIGEST: digest, REISSUE_VERSION: hono };
+  assert.equal(ledgerMode(selection(authReissue)), "reissue");
+  assert.equal(ledgerMode(pin), "auth-refresh");
   for (const change of [
     { INPUT_SHA: "" },
     { GITHUB_EVENT_NAME: "schedule" },
@@ -544,10 +558,19 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   }
   const catalog = { id: kit, commit: sourceSha, digest: undoDigest, auth: true, catalogMap };
   verifyAuthVersion(catalogVersion, catalog);
-  // A catalog reissue promotes the serving catalog version without its build map.
-  const { catalogMap: _, ...promote } = catalog;
-  verifyAuthVersion(catalogVersion, { ...promote, allowCatalog: true });
-  assert.throws(() => verifyAuthVersion(catalogVersion, promote), /catalog rollout binding/);
+  // Promotion requires the serving catalog profile and map, not just Auth.
+  const reissuePin = { mode: "catalog", sourceSha, digest: undoDigest, reissue: kit };
+  const authOnly = version(kit, undoDigest, "true");
+  verifyReissuePromotion(catalogVersion, catalogVersion, reissuePin);
+  assert.throws(() => verifyReissuePromotion(authOnly, catalogVersion, reissuePin));
+  assert.throws(
+    () => verifyReissuePromotion(catalogVersion, authOnly, reissuePin),
+    /no product map/,
+  );
+  verifyReissuePromotion(authOnly, authOnly, { ...reissuePin, mode: "auth-refresh" });
+  assert.throws(() =>
+    verifyReissuePromotion(catalogVersion, catalogVersion, { ...reissuePin, mode: "auth-refresh" }),
+  );
   bindings.pop();
   assert.throws(() => verifyAuthVersion(catalogVersion, catalog), /missing catalog secret/);
   verifyCutoverUndo(version(kit, undoDigest, "true"), pin, sourceSha);
