@@ -2,6 +2,7 @@ import type { Env } from "../env";
 import { accountPriceAlertsEnabled } from "./account-list-route";
 import type { Db } from "../db";
 import { alertDeliveryStore, alertMessage, type Quote, usSteamCents } from "./alert-delivery";
+import { alertStopConfigured, alertStopKey, alertStopUrl } from "./alert-stop";
 import { type GdaClient, gdaClient } from "./gda";
 
 // Price alert delivery (flag-off): hourly, DM each current member once about
@@ -14,13 +15,14 @@ export const ALERT_RUN_BUDGET_MS = 10 * 60_000;
 const DISCORD_API = "https://discord.com/api/v10";
 const snowflake = /^[0-9]{1,20}$/;
 
-/** Off unless the alert flag is on; runs on the first 10-minute cron of each UTC hour. */
+/** Off unless the alert flag is on and stop links can be made; runs on the first 10-minute cron of each UTC hour. */
 type DeliveryEnv = Parameters<typeof accountPriceAlertsEnabled>[0] &
-  Pick<Env, "DISCORD_BOT_TOKEN" | "DISCORD_GUILD_ID">;
+  Pick<Env, "DISCORD_BOT_TOKEN" | "DISCORD_GUILD_ID" | "ALERT_STOP_SECRET">;
 export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
   accountPriceAlertsEnabled(env) &&
   (env.DISCORD_BOT_TOKEN ?? "").trim() !== "" &&
   snowflake.test(env.DISCORD_GUILD_ID ?? "") &&
+  alertStopConfigured(env.ALERT_STOP_SECRET) &&
   new Date(scheduledTime).getUTCMinutes() < 10;
 
 /**
@@ -76,7 +78,9 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
         return member.status === 404 && (await json(member))?.code === 10007 ? "skip" : "retry";
       const text = await content();
       if (text === null) return "skip";
-      const message = { content: text, allowed_mentions: { parse: [] } };
+      // SUPPRESS_EMBEDS (1 << 2): no link previews. A scanner may still fetch
+      // the stop link, so its GET stays read-only.
+      const message = { content: text, allowed_mentions: { parse: [] }, flags: 4 };
       const sent = await call(`/channels/${id}/messages`, SEND_TIMEOUT_MS, message).catch(
         () => null,
       );
@@ -90,13 +94,14 @@ type Deps = {
   store: ReturnType<typeof alertDeliveryStore>;
   gda: GdaClient;
   dm: (memberId: string) => Promise<"skip" | "retry" | DmSend>;
-  appUrl: string;
+  /** The member's stop link; made before their alerts are locked. */
+  stopUrl: (memberId: string) => Promise<string>;
   now: number;
   clock?: () => number;
 };
 
 /** One pass. Never throws; logs counts only, never members, games or prices. */
-export async function deliverPriceAlerts({ store, gda, dm, appUrl, now, clock = Date.now }: Deps) {
+export async function deliverPriceAlerts({ store, gda, dm, stopUrl, now, clock = Date.now }: Deps) {
   const tally = {
     games: 0,
     priced: 0,
@@ -131,12 +136,13 @@ export async function deliverPriceAlerts({ store, gda, dm, appUrl, now, clock = 
         if (send === "retry") break;
         continue;
       }
+      const stop = await stopUrl(memberId);
       let outcome: DmOutcome | null = null;
       const fired = await store.deliver(memberId, quotes, async (_, current) => {
         // Built after the membership check, from the alerts still set as read.
         let message = null as ReturnType<typeof alertMessage>;
         outcome = await send(
-          async () => (message = alertMessage(await current(), appUrl))?.content ?? null,
+          async () => (message = alertMessage(await current(), stop))?.content ?? null,
         );
         tally[outcome]++; // counted now, so a failed commit still shows what Discord did
         return outcome === "retry" || outcome === "skip" ? null : (message?.shown ?? null);
@@ -162,8 +168,10 @@ export async function hourlyPriceAlerts(
   now: number,
 ) {
   const gda = alertDeliveryDue(env, scheduledTime) ? gdaClient(env) : null;
-  if (!gda) return;
+  const key = gda ? await alertStopKey(env.ALERT_STOP_SECRET) : null;
+  if (!gda || !key) return;
   const store = alertDeliveryStore(typeof db === "function" ? db() : db);
   const dm = discordDm(env.DISCORD_BOT_TOKEN, env.DISCORD_GUILD_ID);
-  await deliverPriceAlerts({ store, gda, dm, appUrl: env.APP_URL, now });
+  const stopUrl = (memberId: string) => alertStopUrl(key, env.APP_URL, memberId);
+  await deliverPriceAlerts({ store, gda, dm, stopUrl, now });
 }

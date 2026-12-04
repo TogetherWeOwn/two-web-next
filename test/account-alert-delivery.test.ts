@@ -4,7 +4,7 @@ import type { GdaClient, GdaPrice } from "../src/games/gda";
 
 const { alertMessage, usSteamCents } = delivery;
 const NOW = Date.parse("2026-12-03T12:00:00Z");
-const APP = "https://togetherweown.com";
+const STOP = "https://togetherweown.com/alerts/stop?t=abc";
 const priced = (finalMinor: number, currency = "USD", checkedAt = "2026-12-03T11:00:00Z") =>
   ({
     region: "us",
@@ -30,7 +30,7 @@ const game = (id: number) => ({
   name: `Game ${id}`,
   steamAppId: `${id}0`,
 });
-const fired = (id: number): delivery.Fired => ({ ...game(id), belowCents: 2000, priceCents: 1999 });
+const fired = (id: number): delivery.Fired => ({ ...game(id), priceCents: 1999 });
 
 describe("price alert matching", () => {
   it("uses only a fresh, priced, in-range USD Steam quote", async () => {
@@ -49,32 +49,42 @@ describe("price alert matching", () => {
     expect(gda.steamPrices).toHaveBeenCalledWith("1", "us");
   });
 
-  it("names only the games that fit a DM under Discord's limit, whatever the site URL", () => {
-    const one = alertMessage([{ ...fired(1), name: "Hades II" }], APP)?.content;
-    expect(one).toContain(`- Hades II is $19.99 on Steam (your alert: $20.00) ${APP}/games/g1`);
-    expect(one).toContain(
-      `sends once. Set a new one or manage alerts on your profile: ${APP}/profile#account-games`,
+  it("names only each game, its price, its store link and the stop link, within Discord's limit", () => {
+    const one = alertMessage([{ ...fired(1), name: "Hades II" }], STOP)?.content;
+    expect(one).toBe(
+      `- Hades II: $19.99 on Steam <https://store.steampowered.com/app/10/>\nStop price alerts: <${STOP}>`,
     );
-    const long = { ...fired(1), name: "N".repeat(200), slug: "s".repeat(55) };
-    const many = alertMessage(Array(20).fill(long), `https://${"x".repeat(50)}.example.com/a?b`);
+    const long = { ...fired(1), name: "N".repeat(200), steamAppId: "9".repeat(19) };
+    const many = alertMessage(Array(30).fill(long), STOP);
     expect(many?.content.length).toBeLessThanOrEqual(2000);
-    expect(many?.content).not.toContain("/a?b");
+    expect(many?.content.endsWith(`Stop price alerts: <${STOP}>`)).toBe(true);
     expect(many?.shown.length).toBeGreaterThan(0);
-    expect(many?.shown.length).toBeLessThan(20);
-    expect(alertMessage([], APP)).toBeNull();
-    const forged = alertMessage([{ ...fired(1), name: "A\n[x](https://evil.example) *b*" }], APP);
+    expect(many?.shown.length).toBeLessThan(30);
+    expect(alertMessage([], STOP)).toBeNull();
+    const forged = alertMessage([{ ...fired(1), name: "A\n[x](https://evil.example) *b*" }], STOP);
     expect(forged?.content).toContain(
-      "- A \\[x\\]\\(https:\u200b//evil.example\\) \\*b\\* is $19.99",
+      "- A \\[x\\]\\(https:\u200b//evil.example\\) \\*b\\*: $19.99",
     );
     const linked = alertMessage(
       [{ ...fired(1), name: `${"x".repeat(79)}😀 https://evil.example` }],
-      APP,
+      STOP,
     );
-    expect(linked?.content).toContain(`- ${"x".repeat(79)}😀 is $19.99`);
-    const bare = alertMessage([{ ...fired(1), name: "see https://evil.example" }], APP)?.content;
-    expect(bare).toContain("see https:\u200b//evil.example is");
-    const flipped = alertMessage([{ ...fired(1), name: "Evil \u202eGame\u2066" }], APP)?.content;
-    expect(flipped).toContain("- Evil Game is $19.99");
-    expect(alertMessage([long], `https://${"x".repeat(1800)}.example.com`)).toBeNull();
+    expect(linked?.content).toContain(`- ${"x".repeat(79)}😀: $19.99`);
+    const bare = alertMessage([{ ...fired(1), name: "see https://evil.example" }], STOP)?.content;
+    expect(bare).toContain("see https:\u200b//evil.example:");
+    const flipped = alertMessage([{ ...fired(1), name: "Evil \u202eGame\u2066" }], STOP)?.content;
+    expect(flipped).toContain("- Evil Game: $19.99");
+    expect(alertMessage([long], `https://${"x".repeat(1900)}.example.com`)).toBeNull();
+    // Exactly at Discord's limit the game is named; one character over, it waits.
+    const one1 = [fired(1)];
+    const over = (n: number) => `${STOP}${"a".repeat(n)}`;
+    const room = 2000 - alertMessage(one1, STOP)!.content.length;
+    expect(alertMessage(one1, over(room))?.content).toHaveLength(2000);
+    expect(alertMessage(one1, over(room))?.shown).toEqual(one1);
+    expect(alertMessage(one1, over(room + 1))).toBeNull();
+    const two = [fired(1), fired(2)];
+    const fits = 2000 - alertMessage(two, STOP)!.content.length;
+    expect(alertMessage(two, over(fits))?.shown).toEqual(two);
+    expect(alertMessage(two, over(fits + 1))?.shown).toEqual([fired(1)]);
   });
 });

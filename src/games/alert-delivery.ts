@@ -20,7 +20,7 @@ export type Fired = {
   igdbId: number;
   slug: string;
   name: string;
-  belowCents: number;
+  steamAppId: string;
   priceCents: number;
 };
 
@@ -100,7 +100,7 @@ export function alertDeliveryStore(db: Db) {
           SELECT pg_try_advisory_xact_lock(hashtextextended(${`price-alert:${memberId}`}, 0)) AS got`);
           if (!claim?.got) return 0;
           const rows = await tx.execute<Fired & { setAt: string }>(sql`
-          SELECT l.igdb_id AS "igdbId", g.slug, g.name, l.alert_below_cents AS "belowCents",
+          SELECT l.igdb_id AS "igdbId", g.slug, g.name, q.app_id::text AS "steamAppId",
             q.cents AS "priceCents", l.alert_set_at::text AS "setAt"
             ${matching(quotes, sql`l.member_id = ${memberId}`)}
           ORDER BY l.igdb_id FOR SHARE OF g SKIP LOCKED`);
@@ -161,15 +161,20 @@ const title = (name: string) =>
     .replace(/[\\*_~`|[\]()<>#]/g, "\\$&")
     .replace(/:\/\//g, ":\u200b//"); // a zero-width space stops Discord autolinking
 
-/** The DM and the games it names, or null if none fit; unnamed games stay active for a later run. */
-export function alertMessage(fired: Fired[], appUrl: string) {
-  const origin = new URL(appUrl).origin;
-  const link = (path: string) => new URL(path, origin).href;
-  const footer = `Each Discord alert sends once. Set a new one or manage alerts on your profile: ${link("/profile#account-games")}`;
-  const lines = ["Together We Own price alert:"];
+/**
+ * The DM and the games it names, or null if none fit; unnamed games stay active
+ * for a later run. The ruling limits a DM to each game, its price, a store link
+ * and the stop link. Steam store links earn no commission, so none carries an
+ * affiliate label; a commission-earning link must add one. Angle brackets ask
+ * Discord not to preview a link.
+ */
+export function alertMessage(fired: Fired[], stopUrl: string) {
+  const footer = `Stop price alerts: <${stopUrl}>`;
+  const lines: string[] = [];
   const shown: Fired[] = [];
   for (const f of fired) {
-    const line = `- ${title(f.name)} is ${usd(f.priceCents)} on Steam (your alert: ${usd(f.belowCents)}) ${link(`/games/${f.slug}`)}`;
+    const store = `https://store.steampowered.com/app/${f.steamAppId}/`;
+    const line = `- ${title(f.name)}: ${usd(f.priceCents)} on Steam <${store}>`;
     if ([...lines, line, footer].join("\n").length > MAX_DM_CHARS) break;
     lines.push(line);
     shown.push(f);

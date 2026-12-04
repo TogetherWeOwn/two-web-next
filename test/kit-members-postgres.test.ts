@@ -557,9 +557,14 @@ describe.skipIf(!process.env.DATABASE_URL)(
         );
         const ownSend = vi.fn(async (_f: unknown[]) => null);
         expect(await delivery.deliver(me, [quote(1000)], ownSend)).toBeNull();
-        expect(ownSend.mock.calls[0]?.[0]).toEqual([
-          expect.objectContaining({ igdbId: 1, belowCents: 1000 }),
-        ]);
+        expect(ownSend.mock.calls[0]?.[0]).toHaveLength(1);
+        expect(ownSend.mock.calls[0]?.[0]?.[0]).toEqual({
+          igdbId: 1,
+          slug: "alpha",
+          name: "ALPHA",
+          steamAppId: "440",
+          priceCents: 1000,
+        });
         // Membership revoked after discovery: the member is skipped without a send.
         const revoke = (member: boolean) =>
           fixture.db.update(users).set({ member }).where(eq(users.id, SUBJECT.userId));

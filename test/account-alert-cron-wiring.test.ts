@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobsEnv } from "../src/env";
 import { alertDeliveryStore } from "../src/games/alert-delivery";
+import { alertStopKey, openAlertStop } from "../src/games/alert-stop";
 import { PRUNE_CRON, RECONCILE_CRON } from "../src/jobs/constants";
 import { handleScheduled } from "../src/jobs/worker";
 import { syncSteamDaily } from "../src/steam/sync";
 
 // Wiring only: no pool connects, and the alert store reports no due games, so
-// a pass that starts never reaches GDA or Discord.
+// a pass that starts never reaches GDA or Discord, except in the one test that
+// stubs both to follow a DM's stop link.
 vi.mock("postgres", () => ({
   default: vi.fn(() =>
     Object.assign(
@@ -48,6 +50,7 @@ const env = (extra: Record<string, string> = {}) =>
     STEAM_LINKING_ENABLED: on,
     DISCORD_BOT_TOKEN: "bot",
     DISCORD_GUILD_ID: "7",
+    ALERT_STOP_SECRET: "s".repeat(32),
     GDA_ENABLED: on,
     GDA_API_URL: "https://gda.invalid/",
     GDA_API_KEY: "gda",
@@ -116,5 +119,60 @@ describe("price alert pass in the scheduled handler", () => {
     }
     expect(await outcome).toBe("Scheduled Steam sync failed");
     expect(dueGames).toHaveBeenCalledTimes(1);
+  });
+
+  it("DMs a stop link that opens only to its recipient and never names them", async () => {
+    const member = "123456789012345678";
+    const game = { igdbId: 1, slug: "g", name: "Game", steamAppId: "440" };
+    const fired = [{ ...game, priceCents: 999 }];
+    vi.mocked(alertDeliveryStore).mockReturnValue({
+      dueGames: vi.fn(async () => [game]),
+      dueMembers: vi.fn(async () => [member]),
+      deliver: vi.fn(
+        async (_m, _q, send) => (await send(fired, async () => fired))?.length ?? null,
+      ),
+    } as unknown as ReturnType<typeof alertDeliveryStore>);
+    const calls: [string, string, unknown][] = [];
+    const checkedAt = new Date(Date.now() - 60_000).toISOString();
+    const price = { currency: "USD", exponent: 2, initialMinor: 1999, finalMinor: 999 };
+    const discord = "https://discord.com/api/v10";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        calls.push([init?.method ?? "GET", url, body]);
+        if (url === "https://gda.invalid/v1/prices/steam/440?region=us")
+          return Response.json({
+            store: "steam",
+            productId: "440",
+            prices: [{ region: "us", status: "priced", checkedAt, price }],
+          });
+        if (url === `${discord}/users/@me/channels`) return Response.json({ id: "123" });
+        if (url === `${discord}/guilds/7/members/${member}`) return Response.json({});
+        if (url === `${discord}/channels/123/messages`) return Response.json({ id: "9" });
+        return new Response(null, { status: 599 });
+      }),
+    );
+    try {
+      await run(RECONCILE_CRON, env({ APP_URL: "https://next.togetherweown.com" }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(calls.map(([method, url]) => `${method} ${url}`)).toEqual([
+      "GET https://gda.invalid/v1/prices/steam/440?region=us",
+      `POST ${discord}/users/@me/channels`,
+      `GET ${discord}/guilds/7/members/${member}`,
+      `POST ${discord}/channels/123/messages`,
+    ]);
+    expect(calls[1]?.[2]).toEqual({ recipient_id: member });
+    const content = (calls[3]?.[2] as { content: string }).content;
+    expect(content).not.toContain(member);
+    const stop = new URL(content.match(/^Stop price alerts: <(.+)>$/m)?.[1] ?? "");
+    expect(`${stop.origin}${stop.pathname}`).toBe("https://next.togetherweown.com/alerts/stop");
+    const token = stop.searchParams.get("t") ?? "";
+    // The posted token names its recipient, and only under the configured secret.
+    expect(await openAlertStop((await alertStopKey("s".repeat(32)))!, token)).toBe(member);
+    expect(await openAlertStop((await alertStopKey("t".repeat(32)))!, token)).toBeNull();
   });
 });
