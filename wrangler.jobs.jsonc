@@ -175,8 +175,18 @@
         "DISCORD_GUILD_ID": "326474832151838730",
         "GDA_ENABLED": "false"
       },
-      // Production jobs had no Workers Logs or Traces under privacy policy v11.
-      "observability": { "enabled": false }
+      // Discord subrequest URLs contain member and DM channel IDs.
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1.0,
+          "invocation_logs": true,
+          "persist": true
+        },
+        "traces": { "enabled": false }
+      }
     }
   },
   "observability": {
@@ -188,9 +198,8 @@
       "invocation_logs": true,
       "persist": true
     },
-    // At most 10% of invocations keep traces: this Worker runs the price
-    // alert cron, and its automatic Discord fetch spans record URL paths that
-    // hold member and DM channel IDs (Privacy and Legal ruling, 2026-12-03).
-    "traces": { "enabled": true, "head_sampling_rate": 0.1, "persist": true }
+    // Delivery diagnostics are written to Workers Logs with fixed step names.
+    // Automatic fetch spans would record member and DM channel IDs in URLs.
+    "traces": { "enabled": false }
   }
 }

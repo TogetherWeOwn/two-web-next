@@ -304,9 +304,12 @@ export async function handleScheduled(
         // Sequential drains settle every table (including the per-statement
         // lock sweep on the dispatch pool) before the flight commits, so pool
         // cleanup in finally never closes a client under an in-flight sweep.
+        const dispatchPruneStores = pgPruneStores(dispatchClient, {
+          accountRetention: env.ACCOUNT_GAME_RETENTION_ENABLED === "true",
+        });
         await pruneModelTables(
           {
-            ...pgPruneStores(db, env.GAME_REVIEWS_ENABLED === "true"),
+            ...pgPruneStores(db, { reviewRetention: env.GAME_REVIEWS_ENABLED === "true" }),
             // The lock sweep deletes the exact rows acquire targets, so it
             // must not sit inside the flight transaction: an uncommitted sweep
             // DELETE holds row locks until the whole eight-table pass commits,
@@ -316,7 +319,9 @@ export async function handleScheduled(
             // gets a short transaction for local timeouts, never a transaction
             // spanning the whole drain. The flight still holds the advisory
             // lock while each batch commits and releases its row locks.
-            jobUniqueLocks: pgPruneStores(dispatchClient).jobUniqueLocks,
+            jobUniqueLocks: dispatchPruneStores.jobUniqueLocks,
+            // Release the roster locks after each batch so sign-in can refresh it.
+            memberGameLists: dispatchPruneStores.memberGameLists,
           },
           undefined,
           {

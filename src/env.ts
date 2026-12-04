@@ -36,6 +36,7 @@ export type Env = AgentEventsEnv & {
   STEAM_WEB_API_KEY?: string;
   ACCOUNT_GAME_LISTS_ENABLED?: string;
   ACCOUNT_PRICE_ALERTS_ENABLED?: string;
+  ACCOUNT_GAME_RETENTION_ENABLED?: string;
   /** Secret, 32+ chars: seals price alert stop links (src/games/alert-stop.ts). */
   ALERT_STOP_SECRET?: string;
   DISCORD_INVITE_URL: string;

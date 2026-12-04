@@ -142,7 +142,7 @@ describe("price alert delivery", () => {
   });
 
   it("sends one DM per member, clears only what it sent and stops at the first retry", async () => {
-    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const store = storeWith({ a: [1, 2], b: [1], e: [2], c: [3], d: [1] });
     const gda = gdaWith({ "10": priced(1500), "20": priced(900) });
     const outcomes: Record<string, send.DmOutcome> = {
@@ -174,7 +174,11 @@ describe("price alert delivery", () => {
     expect(store.cleared).toEqual(["a:1", "a:2", "b:1"]);
     const counts = { members: 4, fired: 3, sent: 1, refused: 1, skip: 1, retry: 1 };
     expect(tally).toMatchObject(counts);
-    const logged = JSON.stringify(info.mock.calls);
+    expect(error).toHaveBeenCalledWith(
+      "Price alert run interrupted",
+      expect.objectContaining({ event: "price_alerts", ...counts }),
+    );
+    const logged = JSON.stringify(error.mock.calls);
     for (const secret of ['"a"', "Game", "1500"]) expect(logged).not.toContain(secret);
     store.dueGames.mockRejectedValueOnce(new Error("db down"));
     expect((await deliverPriceAlerts({ store, gda, dm, stopUrl, now: NOW, clock })).failed).toBe(1);
@@ -202,6 +206,40 @@ describe("price alert delivery", () => {
     });
     const run = { store: late, gda, dm: slow, stopUrl, now: NOW, clock: () => t };
     expect((await deliverPriceAlerts(run)).members).toBe(1);
+  });
+
+  it("routes Discord step timing and failures to Workers Logs with a fixed set of fields", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const privateText = "member@example.test 123456789012345678";
+    const transport = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ id: "987654321098765432", privateText }))
+      .mockResolvedValueOnce(Response.json({ privateText }))
+      .mockRejectedValueOnce(new Error(privateText))
+      .mockResolvedValueOnce(Response.json({ privateText }, { status: 429 }));
+    const dm = discordDm("bot", "7", transport);
+    const send = await dm("123456789012345678");
+    if (typeof send === "string") throw new Error("expected an open channel");
+    expect(await send(async () => privateText)).toBe("unknown");
+    expect(await dm("123456789012345678")).toBe("retry");
+    const entry = (step: string, status: number | null) => ({
+      event: "price_alert_discord",
+      step,
+      status,
+      duration_ms: expect.any(Number),
+      build_sha: null,
+      release: null,
+    });
+    expect(info.mock.calls).toEqual([
+      [entry("open_channel", 200)],
+      [entry("check_membership", 200)],
+    ]);
+    expect(error.mock.calls).toEqual([
+      ["Price alert Discord request failed", entry("send_message", null)],
+    ]);
+    expect(warn.mock.calls).toEqual([[entry("open_channel", 429)]]);
   });
 
   it("sends nothing, keeps the alert and stops the run when a stop link cannot be made", async () => {

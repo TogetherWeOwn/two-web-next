@@ -13,7 +13,12 @@ import {
   RECONCILE_REDISPATCH_PAGE_SIZE,
   SYNC_EVENT,
 } from "./constants";
-import { GAME_REVIEW_RETENTION_MONTHS, subtractUtcMonths, v12PruneCutoff } from "./retention";
+import {
+  ACCOUNT_GAME_RETENTION_MONTHS,
+  GAME_REVIEW_RETENTION_MONTHS,
+  subtractUtcMonths,
+  v12PruneCutoff,
+} from "./retention";
 import { dispatchSyncEvent } from "./sync-event";
 import type {
   EventStore,
@@ -146,7 +151,7 @@ export async function reconcileEvents(deps: {
   return { closed, materialized, resynced, absorbed, failed, deferred };
 }
 
-export type PruneCounts = Partial<Record<ReviewPruneTable, number>> & {
+export type PruneCounts = Partial<Record<ReviewPruneTable | "memberGameLists", number>> & {
   agentEventAudits: number;
   accessLog: number;
   joinAttempts: number;
@@ -340,24 +345,30 @@ export async function pruneModelTables(
   } catch (error) {
     failures.push({ table: "jobUniqueLocks", error });
   }
-  const reviewCounts: Partial<Record<ReviewPruneTable, number>> = {};
-  let reviewPruneCapped = false;
-  if (stores.reviewRetention) {
-    const reviewCutoff = subtractUtcMonths(now, GAME_REVIEW_RETENTION_MONTHS);
-    for (const table of ["hiddenReviews", "undecidedReviewReports", "reviewDecisions"] as const) {
-      const store = stores.reviewRetention[table];
-      reviewCounts[table] = 0;
-      try {
-        const { total, capped } = await drainPruneTable(
-          (at) => store.pruneOlderThan(at),
-          reviewCutoff,
-          store.isolate,
-        );
-        reviewCounts[table] = total;
-        reviewPruneCapped ||= capped;
-      } catch (error) {
-        failures.push({ table, error });
-      }
+  const optionalCounts: Partial<Record<ReviewPruneTable | "memberGameLists", number>> = {};
+  let optionalPruneCapped = false;
+  for (const [table, store, months] of [
+    ["hiddenReviews", stores.reviewRetention?.hiddenReviews, GAME_REVIEW_RETENTION_MONTHS],
+    [
+      "undecidedReviewReports",
+      stores.reviewRetention?.undecidedReviewReports,
+      GAME_REVIEW_RETENTION_MONTHS,
+    ],
+    ["reviewDecisions", stores.reviewRetention?.reviewDecisions, GAME_REVIEW_RETENTION_MONTHS],
+    ["memberGameLists", stores.memberGameLists, ACCOUNT_GAME_RETENTION_MONTHS],
+  ] as const) {
+    if (!store) continue;
+    optionalCounts[table] = 0;
+    try {
+      const { total, capped } = await drainPruneTable(
+        (at) => store.pruneOlderThan(at),
+        subtractUtcMonths(now, months),
+        store.isolate,
+      );
+      optionalCounts[table] = total;
+      optionalPruneCapped ||= capped;
+    } catch (error) {
+      failures.push({ table, error });
     }
   }
   const counts = {
@@ -369,7 +380,7 @@ export async function pruneModelTables(
     boardViews: boardViews.total,
     sessions: sessions.total,
     jobUniqueLocks: jobUniqueLocks.total,
-    ...reviewCounts,
+    ...optionalCounts,
   };
   const cappedTables = (
     [
@@ -385,7 +396,7 @@ export async function pruneModelTables(
   )
     .filter(([, capped]) => capped)
     .map(([name]) => name);
-  const capped = cappedTables.length > 0 || reviewPruneCapped;
+  const capped = cappedTables.length > 0 || optionalPruneCapped;
   if (jobUniqueLocks.capped) {
     // Lock-table cap observability: the lock sweep is a new table the
     // paging contract predates, and its acceptance pins a warn with the

@@ -10,6 +10,7 @@ export function subtractUtcMonths(now: Date, months: number): Date {
 }
 
 export const GAME_REVIEW_RETENTION_MONTHS = 36;
+export const ACCOUNT_GAME_RETENTION_MONTHS = 12;
 
 export function v12PruneCutoff(
   now: Date,

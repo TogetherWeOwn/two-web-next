@@ -1129,6 +1129,67 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
       });
 
+      it("prunes inactive wishlists and stale alerts after twelve UTC calendar months", async () => {
+        const now = new Date("2024-02-29T04:00:00Z");
+        const edge = new Date("2023-02-28T04:00:00Z");
+        const old = new Date(edge.getTime() - 1);
+        const alert = {
+          alertBelowCents: 1500,
+          alertEmail: true,
+          alertDiscord: true,
+          alertSetAt: old,
+        };
+        const row = { igdbId: GAME, addedAt: new Date(0), list: "wishlist" as const };
+        await pool.db.update(users).set({ updatedAt: old });
+        await pool.db.update(users).set({ updatedAt: edge }).where(eq(users.id, MODERATOR.userId));
+        await pool.db.update(users).set({ updatedAt: now }).where(eq(users.id, SUBJECT.userId));
+        const staleRoster = "100000000000000105";
+        await pool.db
+          .insert(users)
+          .values({ id: staleRoster, username: "stale-roster", updatedAt: old });
+        await pruneClient`insert into web_sessions (token_hash, user_id, username, member, created_at, expires_at)
+          values ('retention-fixture', ${staleRoster}, 'stale-roster', true, ${now},
+            ${new Date(now.getTime() + 60_000)})`;
+        await pool.db.insert(memberGameLists).values([
+          { ...row, ...alert, memberId: MEMBER.userId },
+          { ...row, ...alert, memberId: MODERATOR.userId },
+          { ...row, ...alert, memberId: SUBJECT.userId },
+          { ...row, ...alert, list: "ignored", memberId: OUTSIDER.userId },
+          { ...row, ...alert, memberId: staleRoster },
+        ]);
+        expect(await pruneModelTables(pgPruneStores(pruneClient), now)).not.toHaveProperty(
+          "memberGameLists",
+        );
+        expect(await pool.db.$count(memberGameLists)).toBe(5);
+        const stores = pgPruneStores(pruneClient, { accountRetention: true });
+        await expect(pruneModelTables(stores, now)).resolves.toMatchObject({ memberGameLists: 2 });
+        const kept = await pool.db.select().from(memberGameLists).orderBy(memberGameLists.memberId);
+        expect(kept).toHaveLength(4);
+        expect(kept).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ memberId: MODERATOR.userId, ...alert }),
+            expect.objectContaining({ memberId: SUBJECT.userId, ...alert }),
+            expect.objectContaining({ memberId: staleRoster, ...alert }),
+            expect.objectContaining({
+              memberId: OUTSIDER.userId,
+              list: "ignored",
+              alertBelowCents: null,
+              alertSetAt: null,
+              alertEmail: false,
+              alertDiscord: false,
+            }),
+          ]),
+        );
+        await expect(pruneModelTables(stores, now)).resolves.toMatchObject({ memberGameLists: 0 });
+
+        // A fast Worker clock cannot prune a recently recorded sign-in.
+        await pool.db.update(users).set({ updatedAt: new Date() });
+        await expect(stores.memberGameLists!.pruneOlderThan(new Date("2100-01-01"))).resolves.toBe(
+          0,
+        );
+        await pruneClient`delete from web_sessions where token_hash = 'retention-fixture'`;
+      });
+
       it("only prunes expired hidden reviews, reports and review decisions with the flag on", async () => {
         const now = new Date("2024-02-29T04:00:00Z");
         const edge = new Date("2021-02-28T04:00:00Z");
@@ -1155,7 +1216,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           ) AS review_prune`,
         ).toEqual([{ direct_delete: false, review_prune: true }]);
         const prune = (enabled?: boolean) =>
-          pruneModelTables(pgPruneStores(pruneClient, enabled), now);
+          pruneModelTables(pgPruneStores(pruneClient, { reviewRetention: enabled }), now);
         expect(await prune()).not.toHaveProperty("hiddenReviews");
         expect(await pool.db.$count(gameReviews)).toBe(4);
         expect(await pool.db.$count(gameReviewReports)).toBe(3);
@@ -1192,7 +1253,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
         const ahead = new Date();
         ahead.setUTCFullYear(ahead.getUTCFullYear() + 4);
-        const stores = pgPruneStores(pruneClient, true).reviewRetention!;
+        const stores = pgPruneStores(pruneClient, { reviewRetention: true }).reviewRetention!;
         await expect(stores.hiddenReviews.pruneOlderThan(ahead)).resolves.toBe(0);
         await expect(stores.undecidedReviewReports.pruneOlderThan(ahead)).resolves.toBe(0);
         const decisionPrune = await pruneClient.begin(async (tx) => {
