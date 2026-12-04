@@ -8,11 +8,7 @@ import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaClient } from "../../../../../src/games/gda";
 import { GDA_READ_TIMEOUT_MS, gdaGamePage } from "../../../../../src/games/gda-read";
-import {
-  gamePriceBlock,
-  loadGamePriceInputs,
-  priceBlockOffers,
-} from "../../../../../src/games/price-block";
+import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { gameExtrasEnabled } from "../../../../../src/games/store-extras";
@@ -60,15 +56,18 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   );
   if (!found) error(404, "Game not found");
   // The IGDB id joins the Game Data API only; it stays out of the page data.
-  const { igdbId, steamAppId: _steamAppId, ranks, steamStore, ...local } = found;
+  const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const [game, prices] = await Promise.all([
-    gda ? gdaGamePage(gda, local, igdbId, slug) : local,
-    env.GAME_PRICES_ENABLED === "true"
-      ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
-      : null,
-  ]);
+  const { game, prices } = gda
+    ? await gdaGamePage(
+        gda,
+        local,
+        igdbId,
+        slug,
+        env.GAME_PRICES_ENABLED === "true" ? steamAppId : null,
+      )
+    : { game: local, prices: null };
   const { deals, genres, details, name, platforms } = game;
   const about = [
     genres.length && `IGDB lists ${name} under ${list.format(genres)}.`,

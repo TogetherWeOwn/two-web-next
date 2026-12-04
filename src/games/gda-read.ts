@@ -2,13 +2,14 @@ import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
 import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
+import { type GamePriceBlock, gamePriceBlock } from "./price-block";
 
 // Flag-gated read path: /games/<slug> and /deals serve GDA's game fields and Steam
 // prices, falling back per field and per offer to the catalog. Each page logs one
 // `gda_read` record of labels only. Community counts and other stores stay TWO web's.
 
 export const GDA_READ_TIMEOUT_MS = 800; // A page waits, so shorter than the client default.
-// No batch price lookup yet; five plus the game lookup fit a Worker's six open connections.
+// Five quotes plus the game lookup fit a Worker's six open connections.
 export const GDA_READ_DEAL_LIMIT = 5;
 /** GDA serves a priced quote for up to 72 hours after its last check. */
 const GDA_QUOTE_TTL_MS = 72 * 3_600_000;
@@ -18,6 +19,7 @@ type Deal = Pick<CatalogDeal, "store" | "href" | "currency" | "amount" | "price"
 type DealClaim = "historicalLow" | "isHistoricalLow" | "observedAt" | "validUntil";
 type Game = { name: string; genres: string[]; platforms: string[]; releaseDate: string | null };
 type Served<T, Base> = Omit<T, keyof Base> & Base;
+type MappedQuote = { appId: string; result: ReturnType<GdaClient["steamPrices"]> };
 
 const currencyFormat = (currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "code" });
@@ -72,21 +74,29 @@ function quote<D extends Deal>(
   return [parity, { ...deal, amount, price: format.format(amount), ...claims }];
 }
 
+function dealSteamId(deal: Deal) {
+  // A network link wraps the verified Steam page; price the page it carries.
+  return deal.store.toLowerCase() === "steam"
+    ? steamAppId(networkDestination(deal.href) ?? deal.href)
+    : null;
+}
+
 async function readDeals<D extends Deal>(
   client: GdaClient,
   deals: readonly D[],
   salesOnly = false,
+  mapped?: MappedQuote,
 ) {
   const tally: Record<string, number> = {};
-  let budget = GDA_READ_DEAL_LIMIT;
+  let budget = GDA_READ_DEAL_LIMIT - (mapped ? 1 : 0);
   const served = await Promise.all(
     deals.map(async (deal): Promise<Served<D, Deal> | null> => {
-      // A network link wraps the verified Steam page; price the page it carries.
-      const page = networkDestination(deal.href) ?? deal.href;
-      const appId = deal.store.toLowerCase() === "steam" ? steamAppId(page) : null;
+      const appId = dealSteamId(deal);
       const region = REGION_BY_CURRENCY[deal.currency];
-      if (!appId || !region || budget-- <= 0) return deal;
-      const result = await client.steamPrices(appId, region);
+      if (!appId || !region) return deal;
+      const shared = region === "us" && mapped?.appId === appId ? mapped.result : undefined;
+      if (!shared && budget-- <= 0) return deal;
+      const result = await (shared ?? client.steamPrices(appId, region));
       const [label, offer] = result.ok
         ? quote(deal, result.data, region, salesOnly)
         : [result.reason, deal];
@@ -95,6 +105,70 @@ async function readDeals<D extends Deal>(
     }),
   );
   return [served.filter((deal) => deal !== null), tally] as const;
+}
+
+async function readGamePriceBlock(
+  client: GdaClient,
+  mapped: MappedQuote,
+  deals: readonly Deal[],
+  deadline: number,
+): Promise<GamePriceBlock | null> {
+  const quote = await mapped.result;
+  const entry = quote.ok ? quote.data.prices[0] : undefined;
+  if (
+    (entry?.status !== "priced" && entry?.status !== "no_price") ||
+    (entry.price && (entry.price.currency !== "USD" || entry.price.exponent !== 2))
+  ) {
+    return null;
+  }
+  const changedAt = Date.parse(entry.changedAt ?? "");
+  const checkedAt = Date.parse(entry.checkedAt ?? "");
+  const age = Date.now() - checkedAt;
+  if (!(changedAt <= checkedAt && age >= 0 && age <= GDA_QUOTE_TTL_MS)) return null;
+  if (
+    deals.some(
+      (deal) =>
+        deal.currency === "USD" &&
+        Date.parse(deal.observedAt) > checkedAt &&
+        dealSteamId(deal) === mapped.appId,
+    )
+  )
+    return null;
+
+  const history = await client.steamUsHistory(mapped.appId, deadline - performance.now());
+  if (!history.ok || performance.now() >= deadline) return null;
+  const newest = history.data[0];
+  // The step chart reaches the current quote only if both reads agree on its latest change.
+  if (
+    newest?.status !== entry.status ||
+    Date.parse(newest.observedAt) !== changedAt ||
+    newest.price?.finalMinor !== entry.price?.finalMinor
+  )
+    return null;
+
+  const block = gamePriceBlock(
+    [
+      {
+        storeName: "Steam",
+        price: {
+          region: entry.region,
+          status: entry.status,
+          price: entry.price && {
+            ...entry.price,
+            discountPercent: entry.price.discountPercent ?? 0,
+          },
+          lows: null,
+          provenance: {
+            store: "steam",
+            storeUrl: `https://store.steampowered.com/app/${mapped.appId}/`,
+          },
+        },
+        history: history.data,
+      },
+    ],
+    Date.now(),
+  );
+  return block?.chart ? block : null;
 }
 
 const log = (slug: string | null, game: string[] | string | null, deals: Record<string, number>) =>
@@ -117,15 +191,22 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   local: G,
   igdbId: number,
   slug: string,
-): Promise<Served<G, Game>> {
+  priceBlockAppId: number | null = null,
+): Promise<{ game: Served<G, Game>; prices: GamePriceBlock | null }> {
   try {
-    const [remote, [deals, tally]] = await Promise.all([
+    const deadline = performance.now() + GDA_READ_TIMEOUT_MS;
+    const appId = String(priceBlockAppId);
+    const mapped = /^[1-9][0-9]{0,9}$/.test(appId)
+      ? { appId, result: client.steamPrices(appId, "us") }
+      : undefined;
+    const [remote, [deals, tally], prices] = await Promise.all([
       client.gameByIgdbId(igdbId),
-      readDeals(client, local.deals),
+      readDeals(client, local.deals, false, mapped),
+      mapped ? readGamePriceBlock(client, mapped, local.deals, deadline) : null,
     ]);
     log(slug, remote.ok ? compareGame(local, remote.data) : remote.reason, tally);
-    return { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals };
+    return { game: { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals }, prices };
   } catch {
-    return local;
+    return { game: local, prices: null };
   }
 }

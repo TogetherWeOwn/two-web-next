@@ -90,13 +90,16 @@ function chart(input: GamePriceInput, currency: string, exponent: number, now: n
   const points = (input.history ?? [])
     .map((c) => ({
       at: Date.parse(c.observedAt),
-      minor: c.status === "priced" && c.price?.currency === currency ? c.price.finalMinor : null,
+      minor:
+        c.status === "priced" && c.price?.currency === currency && c.price.exponent === exponent
+          ? c.price.finalMinor
+          : null,
     }))
     .sort((a, b) => a.at - b.at)
-    .slice(-8); // The SVG and its caption show the same 8 newest changes.
+    .slice(-GDA_HISTORY_LIMIT); // The SVG and its caption use the same observations.
   const minors = points.flatMap((p) => (p.minor === null ? [] : [p.minor]));
   const start = points[0]?.at;
-  if (start === undefined || points.length < 2 || !minors.length) return null;
+  if (start === undefined || !minors.length) return null;
   const [lo, hi] = [Math.min(...minors), Math.max(...minors)];
   const x = (at: number) =>
     (((Math.min(at, now) - start) / Math.max(now - start, 1)) * 300).toFixed(1);
@@ -156,26 +159,32 @@ export function gamePriceBlock(inputs: GamePriceInput[], now: number) {
     .map((offer, i) => ({ offer, input: listed[i] }))
     .filter(({ offer }) => offer.currency === currency)
     .sort((a, b) => (a.offer.minor ?? 0) - (b.offer.minor ?? 0))[0];
-  if (!currency || !main?.input) return null;
-  const { exponent } = main.offer;
+  // A fresh no-price listing can still chart its earlier recorded prices.
+  const source =
+    main?.input ??
+    listed.find(({ price, history }) => price.status === "no_price" && history?.length);
+  if (!source) return null;
+  const chartMoney =
+    source.price.price ?? source.history?.find(({ price }) => price !== null)?.price;
+  const historyChart = chartMoney
+    ? chart(source, chartMoney.currency, chartMoney.exponent, now)
+    : null;
+  if (!currency && !historyChart) return null;
+  const low = (window: LowWindow) =>
+    currency && main ? bestLow(listed, window, currency, main.offer.exponent) : null;
   return {
-    region: main.input.price.region,
+    region: source.price.region,
     offers,
     lows: {
-      allTime: bestLow(listed, "allTime", currency, exponent),
-      months12: bestLow(listed, "months12", currency, exponent),
-      months3: bestLow(listed, "months3", currency, exponent),
+      allTime: low("allTime"),
+      months12: low("months12"),
+      months3: low("months3"),
     },
-    chart: chart(main.input, currency, exponent, now),
+    chart: historyChart,
     subscriptions: [...new Set(inputs.flatMap((input) => input.subscriptions ?? []))]
       .flatMap((code) => SUBSCRIPTIONS[code] ?? [])
       .sort(),
   };
-}
-
-/** Store offers for a catalog game. GDA-CONSUME reads the Game Data API here; none until then. */
-export async function loadGamePriceInputs(_slug: string): Promise<GamePriceInput[]> {
-  return [];
 }
 
 /** Priced offers for the page's schema.org VideoGame. */
@@ -184,3 +193,4 @@ export function priceBlockOffers(block: GamePriceBlock | null) {
     amount === null || !currency ? [] : [{ store, amount, currency, href, validUntil: endsAt }],
   );
 }
+import { GDA_HISTORY_LIMIT } from "./gda";

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Env } from "../env";
 
 // Read-only client for the Game Data API (TogetherWeOwn/game-data-api). TWO web
@@ -10,6 +11,7 @@ export const GDA_CONTRACT_VERSION = "0.1.0";
 export const GDA_TIMEOUT_MS = 1_500;
 // `GET /v1/prices/{store}?ids=` takes at most this many distinct ids per call.
 export const GDA_BATCH_MAX = 100;
+export const GDA_HISTORY_LIMIT = 8;
 const MAX_BODY_BYTES = 256 * 1024;
 const STEAM_APP_ID = /^[1-9][0-9]{0,9}$/;
 
@@ -24,14 +26,24 @@ export type GdaGame = {
   external_ids: Partial<Record<string, string[]>>;
   display?: { name?: string; metadata?: GdaMetadata | null };
 };
-type GdaAmount = { currency: string; exponent: number; initialMinor: number; finalMinor: number };
-type GdaChecked = { region: GdaRegion; checkedAt?: string };
+type GdaAmount = {
+  currency: string;
+  exponent: number;
+  initialMinor: number;
+  finalMinor: number;
+  discountPercent?: number | null;
+};
+type GdaChecked = { region: GdaRegion; checkedAt?: string; changedAt?: string };
 export type GdaPrice = GdaChecked &
   (
     | { status: "priced"; price: GdaAmount }
     | { status: Exclude<(typeof STATUSES)[number], "priced">; price: null }
   );
 export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPrice[] };
+export type GdaHistoryChange = { observedAt: string } & (
+  | { status: "priced"; price: Pick<GdaAmount, "currency" | "exponent" | "finalMinor"> }
+  | { status: "no_price" | "unavailable"; price: null }
+);
 // App id -> its prices, or null when GDA tracks no price for it in the region.
 export type GdaSteamBatch = ReadonlyMap<string, GdaSteamPrices | null>;
 type BatchItem = GdaSteamPrices | { store: "steam"; productId: string; prices: null };
@@ -46,6 +58,7 @@ export type GdaResult<T> =
 export type GdaClient = {
   gameByIgdbId(igdbId: number): Promise<GdaResult<GdaGame>>;
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
+  steamUsHistory(appId: string, remainingMs: number): Promise<GdaResult<GdaHistoryChange[]>>;
   /** One metered call for 1 to GDA_BATCH_MAX distinct app ids; duplicates are dropped. */
   steamPricesBatch(appIds: readonly string[], region: GdaRegion): Promise<GdaResult<GdaSteamBatch>>;
 };
@@ -61,6 +74,7 @@ const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
 const isMinor = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const timestamp = z.iso.datetime({ offset: true });
 
 // Checks every field the return type promises, and that the game is the one
 // requested, so a malformed or mismatched 200 is `invalid`.
@@ -101,12 +115,17 @@ const isAmount = (value: unknown) =>
   (value.exponent as number) <= 4 &&
   isMinor(value.initialMinor) &&
   isMinor(value.finalMinor) &&
-  value.finalMinor <= value.initialMinor;
+  value.finalMinor <= value.initialMinor &&
+  optional(
+    value.discountPercent,
+    (percent) => percent === null || (isMinor(percent) && percent <= 100),
+  );
 
 const isPriceFor = (region: GdaRegion) => (value: unknown) =>
   isObject(value) &&
   value.region === region &&
   optional(value.checkedAt, (at) => typeof at === "string" && !Number.isNaN(Date.parse(at))) &&
+  optional(value.changedAt, (at) => timestamp.safeParse(at).success) &&
   STATUSES.includes(value.status as GdaPrice["status"]) &&
   (value.status === "priced" ? isAmount(value.price) : value.price === null);
 
@@ -119,6 +138,51 @@ const isSteamPricesFor =
     Array.isArray(value.prices) &&
     value.prices.length === 1 &&
     value.prices.every(isPriceFor(region));
+
+const isUsHistoryFor =
+  (appId: string) =>
+  (value: unknown): value is { changes: GdaHistoryChange[] } => {
+    if (
+      !isObject(value) ||
+      value.store !== "steam" ||
+      value.productId !== appId ||
+      value.region !== "us" ||
+      !Array.isArray(value.changes) ||
+      value.changes.length > GDA_HISTORY_LIMIT ||
+      !(value.next === null || isMinor(value.next))
+    )
+      return false;
+
+    // The contract is newest-first. Stale states are not verified price gaps.
+    let before = Infinity;
+    for (const change of value.changes) {
+      if (
+        !isObject(change) ||
+        typeof change.observedAt !== "string" ||
+        !timestamp.safeParse(change.observedAt).success ||
+        !isObject(change.provenance) ||
+        change.provenance.store !== "steam"
+      )
+        return false;
+      const observedAt = Date.parse(change.observedAt);
+      if (!(observedAt < before)) return false;
+      before = observedAt;
+      const { status, price } = change;
+      if (status === "priced") {
+        if (
+          !isObject(price) ||
+          price.currency !== "USD" ||
+          price.exponent !== 2 ||
+          !isMinor(price.finalMinor)
+        ) {
+          return false;
+        }
+      } else if ((status !== "no_price" && status !== "unavailable") || price !== null) {
+        return false;
+      }
+    }
+    return true;
+  };
 
 // Ids are already distinct and valid, so every item must be the requested id, in
 // order, and an unpriced one may only be `not_tracked`. A priced item carries no
@@ -221,14 +285,19 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
   }
 
   // One deadline bounds the caller's whole wait, even if the transport ignores the signal.
-  function get<T>(path: string, valid: (value: unknown) => value is T, field?: string) {
+  function get<T>(
+    path: string,
+    valid: (value: unknown) => value is T,
+    field?: string,
+    requestTimeoutMs = timeoutMs,
+  ) {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<GdaResult<T>>((resolve) => {
       timer = setTimeout(() => {
         resolve({ ok: false, reason: "timeout" });
         controller.abort();
-      }, timeoutMs);
+      }, requestTimeoutMs);
     });
     const url = new URL(path, origin).toString();
     return Promise.race([request(url, controller.signal, valid, field), deadline]).finally(() =>
@@ -245,6 +314,17 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
         ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPricesFor(appId, region))
         : { ok: false, reason: "invalid" },
+    steamUsHistory: async (appId, remainingMs) => {
+      if (!STEAM_APP_ID.test(appId)) return { ok: false, reason: "invalid" };
+      if (!(remainingMs >= 1)) return { ok: false, reason: "timeout" };
+      const result = await get(
+        `/v1/prices/steam/${appId}/history?region=us&limit=${GDA_HISTORY_LIMIT}`,
+        isUsHistoryFor(appId),
+        undefined,
+        Math.min(timeoutMs, remainingMs),
+      );
+      return result.ok ? { ok: true, data: result.data.changes } : result;
+    },
     steamPricesBatch: async (appIds, region) => {
       const ids = [...new Set(appIds)];
       if (
