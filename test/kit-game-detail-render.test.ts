@@ -186,3 +186,34 @@ it("renders cached Steam store details only when the loader sends them", async (
     cleanup();
   }
 });
+
+it("links genres that have a landing page and leaves the rest as text", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game] = catalogPayloads;
+    const page = (genreLinks: unknown) =>
+      (
+        renderPage({
+          ...game.expected,
+          canonical: `https://example.test${game.path}`,
+          jsonLd: "{}",
+          genres: ["Role-playing (RPG)", "Unlisted"],
+          genreLinks,
+        }) as string
+      ).replace(/<!--.*?-->/g, "");
+    const html = page([
+      { genre: "Role-playing (RPG)", href: "/games?genre=Role-playing+%28RPG%29" },
+      { genre: "Unlisted", href: null },
+    ]);
+    expect(html).toMatch(
+      /<dd[^>]*><a href="\/games\?genre=Role-playing\+%28RPG%29">Role-playing \(RPG\)<\/a>, Unlisted<\/dd>/,
+    );
+    const plain = page(null);
+    expect(plain).toMatch(/<dd[^>]*>Role-playing \(RPG\), Unlisted<\/dd>/);
+    expect(plain).not.toContain("?genre=");
+  } finally {
+    cleanup();
+  }
+});

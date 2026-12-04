@@ -102,7 +102,7 @@ const RATING_AGES = sql.raw(`(VALUES ('PEGI','Three',3),('PEGI','Seven',7),('PEG
   ('PEGI','Sixteen',16),('PEGI','Eighteen',18),('ESRB','EC',3),('ESRB','E',3),('ESRB','E10',10),
   ('ESRB','E10+',10),('ESRB','T',13),('ESRB','M',17),('ESRB','AO',18)) AS a(org, rating, age)`);
 
-const textArray = (values: readonly string[]) =>
+export const textArray = (values: readonly string[]) =>
   sql`ARRAY[${sql.join(
     values.map((value) => sql`${value}`),
     sql`, `,

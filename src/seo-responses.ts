@@ -9,9 +9,13 @@ import {
   DEAL_STORES,
   listVerifiedGameSlugs,
 } from "./games/catalog";
-import { listGamesIndex } from "./games/browse";
+import { listedGenres, listGamesIndex } from "./games/browse";
 import { GAMES_PRESETS } from "./games/browse-filters";
-import { indexedGamesCollections } from "./games/collection-pages";
+import {
+  GAMES_GENRE_PAGES,
+  gamesGenreHref,
+  indexedGamesCollections,
+} from "./games/collection-pages";
 import { catalogNotFound, gameSlugFromPath } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
 import {
@@ -88,7 +92,8 @@ async function catalogSitemapResponse(request: Request, env: Env, page: "index" 
 }
 
 // `/games` and its collections, each only while its first page lists a game: an empty
-// page is sent noindexed, and the sitemap must not list it.
+// page is sent noindexed, and the sitemap must not list it. Collections stay unlisted
+// while any browse flag is off.
 async function gamesCollectionSitemapUrls(env: Env): Promise<SitemapUrl[]> {
   const collections = indexedGamesCollections(env);
   if (!collections.length) return [];
@@ -97,30 +102,37 @@ async function gamesCollectionSitemapUrls(env: Env): Promise<SitemapUrl[]> {
     if (!db) return [];
     const deals = env.DEALS_HUB_ENABLED === "true";
     const pages = [undefined, ...collections];
-    const listed = await Promise.all(
-      pages.map(async (preset) => {
-        const { sort, filters } = preset ? GAMES_PRESETS[preset] : GAMES_PRESETS.popular;
-        const { games } = await listGamesIndex(db, {
-          sort,
-          page: 1,
-          community: false,
-          filters: preset ? filters : undefined,
-          deals,
-        });
-        return games.length > 0;
-      }),
-    );
-    return pages.flatMap((preset, i) =>
-      listed[i]
-        ? [
-            {
-              loc: canonicalUrl(env.APP_URL, preset ? `/games?preset=${preset}` : "/games"),
-              changefreq: "daily",
-              priority: preset ? "0.6" : "0.7",
-            },
-          ]
-        : [],
-    );
+    const [listed, genres] = await Promise.all([
+      Promise.all(
+        pages.map(async (preset) => {
+          const { sort, filters } = preset ? GAMES_PRESETS[preset] : GAMES_PRESETS.popular;
+          const { games } = await listGamesIndex(db, {
+            sort,
+            page: 1,
+            community: false,
+            filters: preset ? filters : undefined,
+            deals,
+          });
+          return games.length > 0;
+        }),
+      ),
+      listedGenres(db, Object.keys(GAMES_GENRE_PAGES)),
+    ]);
+    const url = (path: string, priority: string): SitemapUrl => ({
+      loc: canonicalUrl(env.APP_URL, path),
+      changefreq: "daily",
+      priority,
+    });
+    return [
+      ...pages.flatMap((preset, i) =>
+        listed[i]
+          ? [url(preset ? `/games?preset=${preset}` : "/games", preset ? "0.6" : "0.7")]
+          : [],
+      ),
+      ...Object.keys(GAMES_GENRE_PAGES)
+        .filter((genre) => genres.includes(genre))
+        .map((genre) => url(gamesGenreHref(genre), "0.6")),
+    ];
   } catch {
     console.warn("Sitemap collections read.", { outcome: "read_failed", exception: "ReadFailure" });
     return [];

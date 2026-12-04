@@ -114,7 +114,11 @@ const playtimes = $derived([
     <h1 class="wrap-anywhere">{data.name}</h1>
     <dl class="facts">
       {@render fact("Platforms", data.platforms)}
-      {@render fact("Genres", data.genres)}
+      {#if data.genreLinks?.length}
+        <div><dt>Genres</dt><dd>{#each data.genreLinks as { genre, href }, i (genre)}{i ? ", " : ""}{#if href}<a {href}>{genre}</a>{:else}{genre}{/if}{/each}</dd></div>
+      {:else}
+        {@render fact("Genres", data.genres)}
+      {/if}
       {@render fact("Developer", details?.developers)}
       {@render fact("Publisher", details?.publishers)}
       {#if data.releaseDate}

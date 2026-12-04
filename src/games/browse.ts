@@ -5,6 +5,7 @@ import {
   GAMES_FILTER_SORTS,
   type GamesFilters,
   gamesFilterSql,
+  textArray,
 } from "./browse-filters";
 import { liveOffer } from "./catalog";
 import { type CommunityCounts, communityCounts } from "./community-counts";
@@ -43,6 +44,17 @@ const orderBy = {
   "most-wanted": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
 } satisfies Record<GamesIndexSort, unknown>;
 
+// A game the browse pages list.
+const listedGame = sql`allowlisted AND fetched_at IS NOT NULL`;
+
+/** The given genres that at least one listed game has, in one read. */
+export async function listedGenres(db: Db, genres: readonly string[]): Promise<string[]> {
+  const rows = await db.execute<{ genre: string }>(sql`
+    SELECT DISTINCT genre FROM games game, unnest(game.genres) genre
+    WHERE ${listedGame} AND genre = ANY(${textArray(genres)})`);
+  return rows.map((row) => row.genre);
+}
+
 type GamesIndexOptions = {
   sort: GamesIndexSort;
   page: number;
@@ -79,7 +91,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
         AND stat.metric = ${rankSort.metric} AND stat.valid_until > now()
         AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`
       : sql`(SELECT NULL::bigint AS rank)`;
-  const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gamesFilterSql(filters)];
+  const where = [listedGame, ...gamesFilterSql(filters)];
   const rows = await db.execute<{
     slug: string;
     name: string;
