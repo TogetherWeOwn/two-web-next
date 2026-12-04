@@ -64,15 +64,13 @@ concurrency:
 
 jobs:
   planner-edge:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.planner_edge != 'unchanged'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && contains(fromJSON('["attach","detach"]'), inputs.planner_edge)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     concurrency:
       group: production-worker-mutation
       cancel-in-progress: false
-    environment:
-      name: production
-      url: https://togetherweown.com/tools/timezone-planner
+    environment: production
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,28 +96,22 @@ jobs:
           ref: ${{ inputs.sha }}
           persist-credentials: false
       - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
-      - name: Attach and smoke the exact planner route
-        if: inputs.planner_edge == 'attach'
+      - name: Apply and verify planner routing
         run: |
           node ci/production-deploy-gate.mjs --credentials
-          node ci/timezone-planner-edge-smoke.mjs serving-sha
-          npx --no-install wrangler deploy --config edge/wrangler.timezone-planner.jsonc
-          if ! node ci/timezone-planner-edge-smoke.mjs attached; then
-            npx --no-install wrangler delete --config edge/wrangler.timezone-planner.jsonc --force
-            node ci/timezone-planner-edge-smoke.mjs detached
-            exit 1
+          if [[ "$PLANNER_EDGE" == attach ]]; then
+            node ci/timezone-planner-edge-smoke.mjs serving-sha
+            if npx --no-install wrangler deploy --config edge/wrangler.timezone-planner.jsonc &&
+               node ci/timezone-planner-edge-smoke.mjs attached; then
+              exit 0
+            fi
           fi
-        env:
-          DEPLOY_SHA: ${{ inputs.sha }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
-      - name: Restore normal planner routing
-        if: inputs.planner_edge == 'detach'
-        run: |
-          node ci/production-deploy-gate.mjs --credentials
-          npx --no-install wrangler delete --config edge/wrangler.timezone-planner.jsonc --force
+          npx --no-install wrangler delete two-web-timezone-planner-production
           node ci/timezone-planner-edge-smoke.mjs detached
+          test "$PLANNER_EDGE" = detach
         env:
+          PLANNER_EDGE: ${{ inputs.planner_edge }}
+          DEPLOY_SHA: ${{ inputs.sha }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
 

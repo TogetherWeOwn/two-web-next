@@ -16,15 +16,15 @@ import { CrossplayChecker } from "./screens/crossplay-checker";
 import { PLANNER_CANONICAL, plannerJsonLd } from "./seo-json-ld";
 import { vanityRedirects } from "./static-public";
 import {
-  PLANNER_CACHE,
   PLANNER_DESCRIPTION,
   PLANNER_MARKDOWN,
   PLANNER_PATH,
   PLANNER_STYLES,
   PLANNER_TITLE,
+  PLANNER_VARY,
+  plannerBrowserCache,
   planSquad,
 } from "./timezone-planner";
-import { plannerEdgeCache, renderPlannerWithEdgeCache } from "./timezone-planner-edge";
 import { TimezonePlanner } from "./timezone-planner-view";
 
 function legacyRedirect(path: keyof typeof vanityRedirects) {
@@ -46,38 +46,29 @@ export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
   });
 
   app.get(PLANNER_PATH, (c) => {
-    c.header("cache-control", PLANNER_CACHE);
-    return renderPlannerWithEdgeCache(
-      {
-        request: c.req.raw,
-        appUrl: c.env.APP_URL,
-        metadata: c.env.CF_VERSION_METADATA,
-        renderer: "hono",
-        edge: plannerEdgeCache(c.req.raw, (work) => c.executionCtx.waitUntil(work)),
-      },
-      async () => {
-        const plan = planSquad(new URL(c.req.url).searchParams);
-        return c.html(
-          <Layout
-            title={`${PLANNER_TITLE} — Together We Own`}
-            shareDescription={PLANNER_DESCRIPTION}
-            canonical={PLANNER_CANONICAL}
-            markdownAlternate={PLANNER_MARKDOWN}
-            head={<link rel="stylesheet" href={PLANNER_STYLES} />}
-            theme="home"
-          >
-            <SiteHeader account={false} />
-            <main id="main" tabindex={-1}>
-              <TimezonePlanner plan={plan} />
-              <script
-                type="application/ld+json"
-                dangerouslySetInnerHTML={{ __html: plannerJsonLd() }}
-              />
-            </main>
-            <SiteFooter />
-          </Layout>,
-        );
-      },
+    const now = Date.now();
+    const plan = planSquad(new URL(c.req.url).searchParams, now);
+    c.header("cache-control", plannerBrowserCache(c.req.raw, plan, now));
+    c.header("vary", PLANNER_VARY);
+    return c.html(
+      <Layout
+        title={`${PLANNER_TITLE} — Together We Own`}
+        shareDescription={PLANNER_DESCRIPTION}
+        canonical={PLANNER_CANONICAL}
+        markdownAlternate={PLANNER_MARKDOWN}
+        head={<link rel="stylesheet" href={PLANNER_STYLES} />}
+        theme="home"
+      >
+        <SiteHeader account={false} />
+        <main id="main" tabindex={-1}>
+          <TimezonePlanner plan={plan} />
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: plannerJsonLd() }}
+          />
+        </main>
+        <SiteFooter />
+      </Layout>,
     );
   });
 

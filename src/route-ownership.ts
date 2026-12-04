@@ -32,7 +32,7 @@ import {
 import { STAGING_APP_URL } from "./qa";
 import { KIT_STAGING_VOICE_ROUTES } from "./probes/staging-voice-move";
 import { requestReference, setObservedRoute, writeHttpRequestLog } from "./request-log";
-import { setReleaseMetadata, type VersionMetadata } from "./release-tag";
+import { setReleaseMetadata } from "./release-tag";
 import { withStreamedBody } from "./html-stream";
 import { applySingleValidator } from "./http/conditional";
 import { brandedNotFoundFallback } from "./http/not-found";
@@ -78,7 +78,6 @@ import { KIT_GAME_REVIEW_ADMIN_ROUTES as REVIEWS } from "./admin/kit-game-review
 import { KIT_ADMIN_FEATURED_LEGACY_ROUTES } from "./admin/kit-featured-legacy-routes";
 import type { Env } from "./env";
 import { PLANNER_PATH } from "./timezone-planner";
-import { type PlannerEdgeCache, renderPlannerWithEdgeCache } from "./timezone-planner-edge";
 import { KIT_UP_ROUTE } from "./up-response";
 import { KIT_VERSION_ROUTE } from "./version";
 
@@ -853,8 +852,7 @@ export interface HookDispatchDeps {
     requestId?: string,
   ) => Promise<Response>;
   apiFamilies?: readonly KitApiFamily[];
-  versionMetadata?: VersionMetadata;
-  plannerEdgeCache?: PlannerEdgeCache;
+  versionMetadata?: { tag?: unknown };
 }
 
 // Production Kit decoration, owned by the core so the tested path is the
@@ -1481,21 +1479,7 @@ async function dispatchKitRequest(
   // These API handlers own route-level admission, including any conditional
   // session work. The dispatcher supplies correlation and global headers.
   if (api && route.reads === "public") {
-    const render = () => deps.resolve(event);
-    const response =
-      route.path === PLANNER_PATH
-        ? await renderPlannerWithEdgeCache(
-            {
-              request: event.request,
-              appUrl: deps.appUrl,
-              metadata: deps.versionMetadata,
-              edge: deps.plannerEdgeCache,
-              renderer: "kit",
-            },
-            render,
-          )
-        : await render();
-    return finishKitResponse(response, event, deps, requestId);
+    return finishKitResponse(await deps.resolve(event), event, deps, requestId);
   }
   // The notice has no session authority: public renders must not wait for a
   // session store just to verify it. Keep the verified bit outside mutable

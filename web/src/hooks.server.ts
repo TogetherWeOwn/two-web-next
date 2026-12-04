@@ -4,7 +4,7 @@ import { alertRequestError } from "../../src/alerts";
 import { withErrorReference } from "../../src/http/error-reference";
 import * as observation from "../../src/http/request-observation";
 import { type Handle, type HandleServerError, sequence } from "@sveltejs/kit/hooks";
-import { env, waitUntil } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { kitQueueRedispatchFamily } from "../../src/admin/kit-queue-redispatch";
 import { KIT_SOURCE_EVIDENCE_ROUTES } from "../../src/admin/kit-source-evidence-route";
 import { refuseSourceEvidenceOrigin } from "../../src/admin/source-evidence";
@@ -55,7 +55,6 @@ import { dispatchKitRecovery } from "../../src/auth/kit-recovery";
 import { kitSteamSyncFamily } from "../../src/steam/sync";
 import { kitAccountGameListFamily } from "../../src/games/account-list-route";
 import { kitAlertStopFamily } from "../../src/games/alert-stop";
-import { plannerEdgeCache } from "../../src/timezone-planner-edge";
 import { kitAgentEventsFamily } from "#lib/server/agent-events.ts";
 import { authOriginRefusal, kitAuthRoutes } from "#lib/server/auth.ts";
 import { kitEventMarkdownFamily } from "#lib/server/event-markdown.ts";
@@ -176,7 +175,6 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       },
     ],
     versionMetadata: env.CF_VERSION_METADATA,
-    plannerEdgeCache: plannerEdgeCache(event.request, waitUntil),
     featuredImageHosts: env.FEATURED_IMAGE_HOSTS,
     honoFetch: (request) => {
       honoOwned = true;

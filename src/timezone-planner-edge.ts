@@ -1,209 +1,119 @@
+import { selectRequestId } from "./http/request-log";
 import { releaseFields, type VersionMetadata } from "./release-tag";
-import { defaultPlannerDate, PLANNER_CACHE, PLANNER_PATH } from "./timezone-planner";
+import {
+  defaultPlannerDate,
+  PLANNER_FRESH_SECONDS,
+  PLANNER_PATH,
+  PLANNER_VARY,
+} from "./timezone-planner";
 
-const CACHE_SECONDS = 300;
-const EDGE_CACHE_CONTROL = `public, max-age=${CACHE_SECONDS}`;
-const BROWSER_CACHE_CONTROL = `private, max-age=${CACHE_SECONDS}`;
-const BROWSER_VARY = [
-  "Accept",
-  "Authorization",
-  "Cookie",
-  "Purpose",
-  "Sec-Fetch-Dest",
-  "Sec-Fetch-Mode",
-  "Sec-GPC",
-  "Sec-Purpose",
-  "X-Moz",
-  "X-Two-Island",
-].join(", ");
-const CACHE_METADATA_HEADERS = ["age", "cf-cache-status", "date", "expires"];
-const BYPASS_HEADERS = [
-  "authorization",
-  "cache-control",
-  "cookie",
-  "pragma",
-  "proxy-authorization",
-  "purpose",
-  "range",
-  "sec-gpc",
-  "sec-purpose",
-  "x-moz",
-  "x-two-island",
-];
-const UNSHAREABLE_HEADERS = [
-  "cdn-cache-control",
-  "clear-site-data",
-  "cloudflare-cdn-cache-control",
-  "content-range",
-  "location",
-  "set-cookie",
-  "vary",
-  "x-request-id",
-];
-
-export interface PlannerEdgeCache {
-  open: () => Promise<Pick<Cache, "match" | "put">>;
-  waitUntil: (work: Promise<void>) => void;
-}
-
-// The facade, Kit hook and Hono fallback can be bundled separately.
-const plannerRequestsKey = Symbol.for("two-web-next.planner-edge-requests");
-const scope = globalThis as typeof globalThis & { [plannerRequestsKey]?: WeakSet<Request> };
-const plannerEdgeRequests = (scope[plannerRequestsKey] ??= new WeakSet<Request>());
-
-export async function withPlannerEdgeRequest(request: Request, render: () => Promise<Response>) {
-  plannerEdgeRequests.add(request);
-  try {
-    return await render();
-  } finally {
-    plannerEdgeRequests.delete(request);
-  }
-}
-
-export function plannerEdgeCache(
-  request: Request,
-  waitUntil: PlannerEdgeCache["waitUntil"],
-): PlannerEdgeCache | undefined {
-  if (plannerEdgeRequests.has(request))
-    return { open: () => caches.open("timezone-planner"), waitUntil };
-}
-
-interface PlannerEdgeRequest {
-  request: Request;
-  appUrl: string;
-  metadata: VersionMetadata;
-  renderer: "hono" | "kit";
-  edge?: PlannerEdgeCache;
-}
+const CACHE_CONTROL = `public, max-age=${PLANNER_FRESH_SECONDS}`;
+const PRIVATE = `private, max-age=${PLANNER_FRESH_SECONDS}`;
+const BYPASS_HEADERS = new Set(
+  "authorization cache-control cookie pragma proxy-authorization purpose range sec-gpc sec-purpose x-moz x-two-island".split(
+    " ",
+  ),
+);
+const RESPONSE_METADATA = ["age", "cf-cache-status", "date", "expires", "x-request-id"];
 
 export function isCleanPlannerDocument(request: Request, appUrl: string): boolean {
   const { headers, url } = request;
   if (request.method !== "GET" || url !== `${appUrl}${PLANNER_PATH}` || !url.startsWith("https://"))
     return false;
   const mode = headers.get("sec-fetch-mode");
-  const destination = headers.get("sec-fetch-dest");
-  if (
-    (mode !== null && mode !== "navigate") ||
-    (destination !== null && destination !== "document")
-  )
-    return false;
+  const dest = headers.get("sec-fetch-dest");
+  if ((mode && mode !== "navigate") || (dest && dest !== "document")) return false;
   const accept = headers
     .get("accept")
     ?.toLowerCase()
     .split(",")
-    .map((value) => value.trim());
+    .map((part) => part.trim());
   if (accept && !accept.includes("text/html") && !(accept.length === 1 && accept[0] === "*/*"))
     return false;
-  if (BYPASS_HEADERS.some((header) => headers.has(header))) return false;
   for (const [name] of headers) {
-    if (name.startsWith("if-") || name.startsWith("x-sveltekit-") || name.startsWith("cf-access-"))
-      return false;
+    if (BYPASS_HEADERS.has(name) || /^(if-|x-sveltekit-|cf-access-)/.test(name)) return false;
   }
   return true;
 }
 
-function shareableDocument(
-  response: Response,
-  renderer: PlannerEdgeRequest["renderer"],
-  cacheControl: string,
-): boolean {
-  const { headers, body } = response;
-  const kitPage = headers.get("x-sveltekit-page");
+function shareable(response: Response): boolean {
+  const { headers } = response;
+  const csp = headers.get("content-security-policy");
   return (
     response.status === 200 &&
-    body !== null &&
-    !body.locked &&
-    !response.bodyUsed &&
-    headers.get("content-type")?.split(";", 1)[0]?.toLowerCase() === "text/html" &&
-    kitPage === (renderer === "kit" ? "true" : null) &&
-    headers.get("cache-control") === cacheControl &&
-    !UNSHAREABLE_HEADERS.some((header) => headers.has(header))
+    response.body !== null &&
+    /^text\/html(?:;|$)/i.test(headers.get("content-type") ?? "") &&
+    Boolean(csp?.includes("script-src 'self'") && !csp.includes("'nonce-")) &&
+    ![
+      "cdn-cache-control",
+      "clear-site-data",
+      "cloudflare-cdn-cache-control",
+      "content-encoding",
+      "content-range",
+      "location",
+      "set-cookie",
+    ].some((name) => headers.has(name))
   );
 }
 
-function mark(
-  response: Response,
-  status: "hit" | "miss" | "bypass",
-  browserCache = false,
-): Response {
-  const headers = new Headers(response.headers);
-  if (status === "hit") {
-    for (const header of CACHE_METADATA_HEADERS) headers.delete(header);
-  }
-  headers.set("cache-control", browserCache ? BROWSER_CACHE_CONTROL : PLANNER_CACHE);
-  if (browserCache) headers.set("vary", BROWSER_VARY);
-  headers.set("x-two-planner-cache", status);
-  return new Response(response.body, {
-    headers,
-    status: response.status,
-    statusText: response.statusText,
-  });
-}
-
-/** Reuse raw HTML before either renderer applies security and the current request ID. */
 export async function renderPlannerWithEdgeCache(
-  { request, appUrl, metadata, renderer, edge }: PlannerEdgeRequest,
+  request: Request,
+  metadata: VersionMetadata,
+  waitUntil: (work: Promise<void>) => void,
   render: () => Promise<Response>,
-  now: () => number = Date.now,
+  open: () => Promise<Pick<Cache, "match" | "put">> = () => caches.open("timezone-planner"),
+  now = Date.now,
 ): Promise<Response> {
-  if (!isCleanPlannerDocument(request, appUrl)) return mark(await render(), "bypass");
+  const version = releaseFields(metadata).worker_version_id;
+  if (!version) return render();
 
   const date = defaultPlannerDate(now());
-  const renderWithoutCache = async () => {
-    const response = await render();
-    return mark(
-      response,
-      "bypass",
-      shareableDocument(response, renderer, PLANNER_CACHE) &&
-        date === defaultPlannerDate(now() + CACHE_SECONDS * 1000),
-    );
-  };
-  const version = releaseFields(metadata).worker_version_id;
-  if (!edge || !version) return renderWithoutCache();
-  const keyUrl = new URL(request.url);
-  keyUrl.searchParams.set("__two_planner_edge", `${renderer}.${version}.${date}`);
-  const key = new Request(keyUrl);
-  let cache: Awaited<ReturnType<PlannerEdgeCache["open"]>>;
-  let cached: Response | undefined;
+  const key = new Request(`${request.url}?__two_planner_edge=${version}.${date}`);
+  let cache: Pick<Cache, "match" | "put">;
+  let hit: Response | undefined;
   try {
-    cache = await edge.open();
-    cached = await cache.match(key);
+    cache = await open();
+    hit = await cache.match(key);
   } catch {
-    console.warn("Planner edge cache lookup failed.");
-    return renderWithoutCache();
-  }
-  if (cached) {
-    const observed = now();
-    if (
-      shareableDocument(cached, renderer, EDGE_CACHE_CONTROL) &&
-      date === defaultPlannerDate(observed)
-    ) {
-      // Browser freshness must end before the default Saturday changes.
-      return mark(cached, "hit", date === defaultPlannerDate(observed + CACHE_SECONDS * 1000));
-    }
-    if (cached.body && !cached.body.locked) {
-      edge.waitUntil(
-        cached.body
-          .cancel()
-          .catch(() => console.warn("Planner edge cache stream could not close.")),
-      );
-    }
+    return render();
   }
 
-  const response = await render();
-  // Rendering can straddle Saturday night in Central time. Only store a
-  // document when the key still names the default date after the render.
   const observed = now();
   if (
-    !shareableDocument(response, renderer, PLANNER_CACHE) ||
-    date !== defaultPlannerDate(observed)
+    hit &&
+    shareable(hit) &&
+    hit.headers.get("cache-control") === CACHE_CONTROL &&
+    defaultPlannerDate(observed) === date
+  ) {
+    const response = new Response(hit.body, hit);
+    for (const name of RESPONSE_METADATA) response.headers.delete(name);
+    response.headers.set("x-request-id", selectRequestId(request.headers.get("cf-ray")));
+    response.headers.set("x-two-planner-cache", "hit");
+    const freshThrough = observed + PLANNER_FRESH_SECONDS * 1000;
+    response.headers.set(
+      "cache-control",
+      defaultPlannerDate(freshThrough) === date ? PRIVATE : "private, no-store",
+    );
+    response.headers.set("vary", PLANNER_VARY);
+    return response;
+  }
+  if (hit?.body) waitUntil(hit.body.cancel().catch(() => undefined));
+
+  const response = await render();
+  const control = response.headers.get("cache-control");
+  if (
+    !shareable(response) ||
+    ![PRIVATE, "private, no-store"].includes(control ?? "") ||
+    response.headers.get("vary") !== PLANNER_VARY ||
+    defaultPlannerDate(now()) !== date
   )
-    return mark(response, "bypass");
+    return response;
 
   const stored = new Response(response.clone().body, response);
-  stored.headers.set("cache-control", EDGE_CACHE_CONTROL);
-  edge.waitUntil(
-    cache.put(key, stored).catch(() => console.warn("Planner edge cache write failed.")),
-  );
-  return mark(response, "miss", date === defaultPlannerDate(observed + CACHE_SECONDS * 1000));
+  for (const name of [...RESPONSE_METADATA, "vary"]) stored.headers.delete(name);
+  stored.headers.set("cache-control", CACHE_CONTROL);
+  waitUntil(cache.put(key, stored).catch(() => console.warn("Planner edge cache write failed.")));
+  const result = new Response(response.body, response);
+  result.headers.set("x-two-planner-cache", "miss");
+  return result;
 }

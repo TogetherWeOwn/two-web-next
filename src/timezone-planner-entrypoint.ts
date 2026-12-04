@@ -1,8 +1,11 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { isCleanPlannerDocument, withPlannerEdgeRequest } from "./timezone-planner-edge";
+import type { VersionMetadata } from "./release-tag";
+import { isCleanPlannerDocument, renderPlannerWithEdgeCache } from "./timezone-planner-edge";
 
-/** A named service entrypoint runs near its caller even when the app is placed in IAD. */
-export function createPlannerEntrypoint<Env extends { APP_URL: string }>(worker: {
+type PlannerEnv = { APP_URL: string; CF_VERSION_METADATA?: VersionMetadata };
+
+/** A named entrypoint runs near its caller even when the app is placed in IAD. */
+export function createPlannerEntrypoint<Env extends PlannerEnv>(worker: {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response>;
 }) {
   return class PlannerEdge extends WorkerEntrypoint<Env> {
@@ -10,7 +13,12 @@ export function createPlannerEntrypoint<Env extends { APP_URL: string }>(worker:
       if (!isCleanPlannerDocument(request, this.env.APP_URL)) {
         return new Response(null, { status: 404 });
       }
-      return withPlannerEdgeRequest(request, () => worker.fetch(request, this.env, this.ctx));
+      return renderPlannerWithEdgeCache(
+        request,
+        this.env.CF_VERSION_METADATA,
+        (work) => this.ctx.waitUntil(work),
+        () => worker.fetch(request, this.env, this.ctx),
+      );
     }
   };
 }

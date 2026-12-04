@@ -2653,26 +2653,10 @@ production. Credential refusal is a blocker, not a reason to hunt for another.
 
 ## Timezone planner edge cache
 
-The gateway matches `/tools/timezone-planner` on the apex and calls the serving
-app's `PlannerEdge` entrypoint near the visitor. The main app uses its normal
-placement for bypasses and for fallback if the planner entrypoint is unavailable.
-The cache lives in the app entrypoint and uses the active Worker version, renderer
-and Central-time planning Saturday. A release or rollback automatically chooses
-a different version key. Private browser reuse is limited to five minutes and
-stops before the planning date changes.
+For isolated acceptance, dispatch `xfs-qualification.yml` with `planner_edge_build=true`.
+Deploy the packet with IAD placement and version metadata. Use the gateway's workers.dev
+origin for both Workers. Prove misses, hits, bypass, version invalidation and rollback, then delete the test site.
 
-For isolated acceptance, dispatch `xfs-qualification.yml` on the candidate with
-`planner_edge_build=true`. Deploy the artifact's `kit/_worker.js` and
-`kit/kit-adapter.js` with `kit/` as `ASSETS` in an IAD-placed test Worker. Bind
-`CF_VERSION_METADATA` and set `APP_URL` to the gateway origin. Deploy the gateway
-at default placement, targeting the app's default and `PlannerEdge` entrypoints.
-Use the test-site naming and access policy on `workers.dev`. Test both values of
-`KIT_ROUTE_STATIC` and repeat the clean miss and hit after an app version upload.
-Delete the gateway and app test Workers after recording the results.
-
-After the production app release passes the release gate and serves the exact
-approved SHA, dispatch `deploy-production.yml` on `main` with that SHA and
-`planner_edge=attach`. The workflow runs a route smoke check and removes the
-gateway if the check fails. For rollback, dispatch with `planner_edge=detach`.
-Detaching restores the apex Worker's direct route. Check the planner and app
-health for 30 minutes after activation.
+Once the approved app SHA is live, use `deploy-production.yml` with that SHA and
+`planner_edge=attach`. The workflow removes the gateway if attach or smoke fails.
+Use `planner_edge=detach` to restore direct routing. Watch health for 30 minutes.
