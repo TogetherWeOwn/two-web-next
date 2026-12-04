@@ -66,7 +66,7 @@ the same window to distinguish readiness traffic from total Worker ingestion.
 ## IGDB catalog drain
 
 On the Jobs Worker, filter Workers Logs on `event = catalog.igdb.drain`.
-Use the record's `$workers.requestId` to find its scheduled invocation in the
+Use the record's `$metadata.requestId` to find its scheduled invocation in the
 same Worker and time window. The enabled IGDB job emits one result after the
 drain settles on the ten-minute cron. Each count covers only that batch.
 
