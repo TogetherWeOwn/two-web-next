@@ -220,6 +220,10 @@
     {
       "path": "drizzle/1054_game-review-decision-retention.sql",
       "sha256": "1d7889c6a4a84ae264c00f42b1619366972184aa80a5f1ffd49b8f781ce4c3a5"
+    },
+    {
+      "path": "drizzle/1055_member-alert-emails.sql",
+      "sha256": "4a1fcc4eb3ddd7d5401e74a89621cc23bc52049840d3cc64f148cba8344ccb85"
     }
   ]
 }

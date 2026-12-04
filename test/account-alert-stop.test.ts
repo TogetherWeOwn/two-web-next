@@ -1,8 +1,25 @@
 import { describe, expect, it } from "vitest";
+import { alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { alertStopKey, alertStopUrl, openAlertStop, sealAlertStop } from "../src/games/alert-stop";
 
 const SECRET = "k".repeat(32);
 const ID = "123456789012345678";
+
+it("binds email links to the action and rejects expired, edited or foreign tokens", async () => {
+  const id = crypto.randomUUID();
+  const expires = new Date(Date.now() + 60_000);
+  const confirm = await alertEmailToken(SECRET, id, expires);
+  const stop = await alertEmailToken(SECRET, id);
+  expect(await openAlertEmailToken(SECRET, "confirm", confirm)).toBe(id);
+  expect(await openAlertEmailToken(SECRET, "confirm", confirm, +expires)).toBeNull();
+  expect(await openAlertEmailToken(SECRET, "unsubscribe", stop)).toBe(id);
+  expect(await openAlertEmailToken(SECRET, "unsubscribe", confirm)).toBeNull();
+  expect(await openAlertEmailToken(SECRET, "confirm", stop)).toBeNull();
+  expect(
+    await openAlertEmailToken(SECRET, "confirm", confirm.replace(id, crypto.randomUUID())),
+  ).toBeNull();
+  expect(await openAlertEmailToken("j".repeat(32), "confirm", confirm)).toBeNull();
+});
 
 describe("price alert stop tokens", () => {
   it("need a secret of at least 32 characters", async () => {

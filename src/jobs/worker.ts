@@ -322,6 +322,7 @@ export async function handleScheduled(
             jobUniqueLocks: dispatchPruneStores.jobUniqueLocks,
             // Release the roster locks after each batch so sign-in can refresh it.
             memberGameLists: dispatchPruneStores.memberGameLists,
+            memberAlertEmails: dispatchPruneStores.memberAlertEmails,
           },
           undefined,
           {

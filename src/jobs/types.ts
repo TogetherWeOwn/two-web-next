@@ -198,6 +198,7 @@ export interface PruneStores {
   jobUniqueLocks?: SessionSweeper;
   reviewRetention?: Record<ReviewPruneTable, AgePrunedTable>;
   memberGameLists?: AgePrunedTable;
+  memberAlertEmails?: AgePrunedTable;
 }
 
 /** ShouldBeUnique: acquire returns an ownership token, or null while a holder's lock is live. */
