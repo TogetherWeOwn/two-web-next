@@ -40,8 +40,8 @@ jobs:
       PRODUCTION_HOLD_UNTIL: ${{ vars.PRODUCTION_HOLD_UNTIL }}
       PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
       PRODUCTION_AUTO_APPROVE: ${{ vars.PRODUCTION_AUTO_APPROVE }}
-      WRANGLER_LOG_SANITIZE: 'true'
-      WRANGLER_WRITE_LOGS: 'false'
+      WRANGLER_LOG_SANITIZE: "true"
+      WRANGLER_WRITE_LOGS: "false"
     steps:
       - name: Validate the exact candidate pin
         shell: bash
