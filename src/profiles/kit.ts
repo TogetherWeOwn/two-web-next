@@ -50,6 +50,10 @@ export type KitProfileDeps = {
   /** Absent (or resolving null) hides the stats block; a read failure resolves
    * to an unavailable marker the view renders, never a refusal of the page. */
   stats?: (memberId: string) => Promise<MemberStats | null>;
+  /** True only when the stats source owns its client and closes it on expiry,
+   * so an expired stats read leaves no query on the audited request client.
+   * Only then does a self read start stats beside the record. */
+  overlapSelfStats?: boolean;
 };
 
 export type KitProfileOutcome =
@@ -93,7 +97,10 @@ export function kitProfileDeps(env: Env) {
       });
       return readOwnedMemberStats(drizzle(client), id, signal, undefined, readKitVoiceSeeding);
     }, memberId);
-  return { storeFor, statsFor, sessionSecret: env.SESSION_SECRET };
+  // Injected fixtures share the audited client, so an expired stats query can
+  // outlive the budget there; production stats own a bot-database client.
+  const overlapSelfStats = !(env as EnvWithAdminDb).ADMIN_DB;
+  return { storeFor, statsFor, sessionSecret: env.SESSION_SECRET, overlapSelfStats };
 }
 
 export async function resolveKitProfile(
@@ -129,18 +136,26 @@ export async function resolveKitProfile(
   if (!req.requestedId || !SNOWFLAKE.test(req.requestedId)) return { kind: "notFound" };
   // No database: fail closed like the Hono gate's 503, with no contents.
   if (!deps.store) return { kind: "unavailable" };
+  const { requestedId } = req;
+  const store = deps.store;
+  const startStats = (id: string) => settle(async () => (deps.stats ? deps.stats(id) : null));
+  // The stats read (bot database) is a keyed member read. On a self read its
+  // only subject is the viewer, whom the boundary drops from the audit, so it
+  // starts beside the record. Another member's stats wait for the record, so
+  // a missing member still declares only the empty read.
+  const overlap = deps.overlapSelfStats === true && viewer.userId === requestedId;
+  let stats = overlap ? startStats(requestedId) : undefined;
   // The store declares the retrieved owner (or the empty read for a miss);
-  // a refusal propagates to the boundary, which replaces the contents.
-  const member = await deps.store.find(req.requestedId);
+  // a refusal propagates to the boundary, which replaces the contents, after
+  // every started read settles.
+  const member = await afterSettling(() => store.find(requestedId), stats);
   if (!member) {
+    await stats;
     // Borrowed non-SQL stores declare retrieved keys, never the requested id.
     declareMemberResult([]);
     return { kind: "notFound" };
   }
-  const stats = visibleProfileStats(
-    deps.stats ? await deps.stats(member.id) : null,
-    member.leaderboardOptOut,
-  );
+  stats ??= startStats(member.id);
   const isOwner = viewer.userId === member.id;
   // Another member's page marks the games the viewer also plays: at most one
   // extra keyed read of the viewer's own stored row, bounded by the stored
@@ -148,17 +163,44 @@ export async function resolveKitProfile(
   // subjects, so the access log keeps the viewed member only. Self reads skip
   // it, as do reads of a member listing no games: findSharedGames([], ...)
   // is [] for any viewer list, so the read would be pure waste and would
-  // trip the single-keyed-read pins on game-less profiles.
+  // trip the single-keyed-read pins on game-less profiles. It runs while the
+  // stats read is in flight.
   const needsMatch = !isOwner && member.games.length > 0;
-  const viewerRow = needsMatch ? await deps.store.find(viewer.userId) : null;
-  const sharedGames = needsMatch ? findSharedGames(member.games, viewerRow?.games ?? []) : [];
+  const viewerRead = needsMatch ? await settle(() => store.find(viewer.userId)) : undefined;
+  // Both reads have settled here. A stats failure wins, as when stats ran first.
+  const statsRead = await stats;
+  if (!statsRead.ok) throw statsRead.error;
+  if (viewerRead && !viewerRead.ok) throw viewerRead.error;
+  const viewerGames = viewerRead?.ok ? (viewerRead.value?.games ?? []) : [];
+  const sharedGames = needsMatch ? findSharedGames(member.games, viewerGames) : [];
   return {
     kind: "ok",
     member,
-    stats,
+    stats: visibleProfileStats(statsRead.value, member.leaderboardOptOut),
     isOwner,
     isModerator: viewer.moderator,
     joinResult: req.joinResult,
     sharedGames,
   };
+}
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+/** Starts a read now and never rejects, even on a synchronous throw, so a
+ * later await sees its outcome. */
+function settle<T>(read: () => Promise<T>): Promise<Settled<T>> {
+  return new Promise<T>((resolve) => resolve(read())).then(
+    (value) => ({ ok: true, value }),
+    (error: unknown) => ({ ok: false, error }),
+  );
+}
+
+/** Rethrows a failed read only after the other started read has settled. */
+async function afterSettling<T>(read: () => Promise<T>, other?: Promise<unknown>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    await other;
+    throw error;
+  }
 }
