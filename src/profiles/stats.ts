@@ -119,7 +119,7 @@ export async function readOwnedMemberStats(
   signal.addEventListener("abort", close, { once: true });
   try {
     signal.throwIfAborted();
-    return await readMemberStats(db, id, signal, requestId, readVoiceSeeding);
+    return await readStatsWithinBudget(db, id, signal, requestId, readVoiceSeeding, true);
   } finally {
     signal.removeEventListener("abort", close);
     close();
@@ -140,6 +140,50 @@ export const daysOrNull = (value: unknown): number | null => {
   return Number.isSafeInteger(days) && days >= 0 ? days : null;
 };
 
+async function readMemberMilestones(
+  connection: Pick<Db, "execute">,
+  id: string,
+  signal: AbortSignal,
+  requestId: unknown,
+  owned: boolean,
+): Promise<Pick<MemberStats, "milestones" | "milestonesTruncated" | "milestonesUnavailable">> {
+  try {
+    // The 101st row distinguishes a capped display from the full list.
+    const query = () =>
+      connection.execute(sql`
+          select member_id, milestone, occurred_at, detail from web_v1.member_milestones
+          where member_id = ${id} order by occurred_at desc, milestone asc, detail asc nulls last
+          limit ${sql.raw(String(MEMBER_MILESTONES_CAP + 1))}
+        `);
+    // The audited permit itself settles on abort for reads we can cancel.
+    const rows = await (owned
+      ? keyedMemberRead(query, signal)
+      : abortableQuery(signal, keyedMemberRead(query)));
+    signal.throwIfAborted();
+    const truncated = rows.length > MEMBER_MILESTONES_CAP;
+    const capped = truncated ? rows.slice(0, MEMBER_MILESTONES_CAP) : rows;
+    return {
+      milestonesTruncated: truncated,
+      milestones: capped.flatMap((row) => {
+        const occurredAt = dateOrNull(row.occurred_at);
+        return occurredAt
+          ? [
+              {
+                type: stringOrNull(row.milestone) ?? "Milestone",
+                occurredAt,
+                detail: stringOrNull(row.detail),
+              },
+            ]
+          : [];
+      }),
+    };
+  } catch (err) {
+    // Keep membership facts on any optional read failure, including a budget trip.
+    warnStatsUnavailable(MILESTONES_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
+    return { milestones: [], milestonesTruncated: false, milestonesUnavailable: true };
+  }
+}
+
 // Bot-owned views are optional. Never include an exception message in logs:
 // database errors can carry connection strings or member data.
 export async function readMemberStats(
@@ -150,12 +194,19 @@ export async function readMemberStats(
   readVoiceSeeding?: VoiceSeedingReader,
 ): Promise<MemberStats | null> {
   if (!db) return null;
-  if (!signal)
-    return memberStatsWithBudget(
-      (memberId, budget) => readMemberStats(db, memberId, budget, requestId, readVoiceSeeding),
-      id,
-      requestId,
-    );
+  const read = (memberId: string, budget: AbortSignal) =>
+    readStatsWithinBudget(db, memberId, budget, requestId, readVoiceSeeding, false);
+  return signal ? read(id, signal) : memberStatsWithBudget(read, id, requestId);
+}
+
+async function readStatsWithinBudget(
+  db: Pick<Db, "execute">,
+  id: string,
+  signal: AbortSignal,
+  requestId: unknown,
+  readVoiceSeeding: VoiceSeedingReader | undefined,
+  owned: boolean,
+): Promise<MemberStats | null> {
   const connection = memberReadDb(db as Db);
   try {
     signal.throwIfAborted();
@@ -178,52 +229,20 @@ export async function readMemberStats(
       isCurrentMember: member.is_current_member !== false,
     };
     signal.throwIfAborted();
-    let milestones: Pick<
-      MemberStats,
-      "milestones" | "milestonesTruncated" | "milestonesUnavailable"
-    >;
-    try {
-      // Read one row past the display cap: the extra row only detects
-      // truncation, so the count never silently reports the cap as a total.
-      const rows = await abortableQuery(
-        signal,
-        keyedMemberRead(() =>
-          connection.execute(sql`
-          select member_id, milestone, occurred_at, detail from web_v1.member_milestones
-          where member_id = ${id} order by occurred_at desc, milestone asc, detail asc nulls last
-          limit ${sql.raw(String(MEMBER_MILESTONES_CAP + 1))}
-        `),
-        ),
+    const milestonesRead = readMemberMilestones(connection, id, signal, requestId, owned);
+    if (owned && readVoiceSeeding) {
+      // Start both reads on the dedicated client. The driver can pipeline
+      // them with separate protocol Syncs, so one failure preserves the other
+      // result. Only this owned client is closed if the budget expires.
+      const seedingRead = Promise.resolve().then(() =>
+        readVoiceSeeding(connection, id, signal, requestId),
       );
-      signal.throwIfAborted();
-      const truncated = rows.length > MEMBER_MILESTONES_CAP;
-      const capped = truncated ? rows.slice(0, MEMBER_MILESTONES_CAP) : rows;
-      milestones = {
-        milestonesTruncated: truncated,
-        milestones: capped.flatMap((row) => {
-          const occurredAt = dateOrNull(row.occurred_at);
-          return occurredAt
-            ? [
-                {
-                  type: stringOrNull(row.milestone) ?? "Milestone",
-                  occurredAt,
-                  detail: stringOrNull(row.detail),
-                },
-              ]
-            : [];
-        }),
-      };
-    } catch (err) {
-      // Milestones are optional: a missing view, a failed query, or a budget
-      // trip that destroys the owned client keeps the membership facts and
-      // reads the milestones as unavailable, never as an empty list.
-      warnStatsUnavailable(MILESTONES_UNAVAILABLE_MESSAGE, err, signal.aborted, requestId);
-      milestones = {
-        milestones: [],
-        milestonesTruncated: false,
-        milestonesUnavailable: true,
-      };
+      const [milestones, seeding] = await Promise.allSettled([milestonesRead, seedingRead]);
+      if (milestones.status === "rejected") throw milestones.reason;
+      if (seeding.status === "rejected") throw seeding.reason;
+      return { ...membership, ...milestones.value, ...seeding.value };
     }
+    const milestones = await milestonesRead;
     const seeding =
       readVoiceSeeding && !signal.aborted
         ? await readVoiceSeeding(connection, id, signal, requestId)
