@@ -4498,26 +4498,20 @@ test("native Kit crossplay checker shares and restores a party selection without
 test("the Kit game picker is keyboard-usable and restores shared picks without JavaScript", async ({
   browser,
 }) => {
-  const path = "/tools/game-picker";
   const context = await browser.newContext({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
   const page = await context.newPage();
   async function capture(state: string) {
     for (const { name, size } of PARITY_VIEWPORTS) {
       await page.setViewportSize(size);
-      const label = `kit-review-game-picker-${state}-${name}`;
-      const screenshot = test.info().outputPath(`${label}.png`);
-      await page.screenshot({
-        path: screenshot,
-        animations: "disabled",
-        scale: "css",
-        fullPage: true,
+      await test.info().attach(`kit-review-game-picker-${state}-${name}`, {
+        body: await page.screenshot({ animations: "disabled", scale: "css", fullPage: true }),
+        contentType: "image/png",
       });
-      await test.info().attach(label, { path: screenshot, contentType: "image/png" });
     }
   }
 
   try {
-    const response = await page.goto(path);
+    const response = await page.goto("/tools/game-picker");
     expect(response?.status()).toBe(200);
     expect(response?.headers()["x-two-renderer"]).toBe("kit");
     expect(response?.headers()["set-cookie"]).toBeUndefined();

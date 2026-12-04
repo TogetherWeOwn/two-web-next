@@ -1,24 +1,21 @@
 <script lang="ts">
 import Shell from "#lib/Shell.svelte";
-import {
-  GAME_PICKER_DESCRIPTION,
-  GAME_PICKER_PATH,
-  GAME_PICKER_PLATFORMS,
-  GAME_PICKER_SIZES,
-  GAME_PICKER_TITLE,
-} from "../../../../../src/game-picker";
+import { GAME_PICKER_PATH, GAME_PICKER_PLATFORMS, GAME_PICKER_SIZES } from "../../../../../src/game-picker";
 import { PRODUCTION_APEX } from "../../../../../src/http/robots";
 import { canonicalUrl } from "../../../../../src/seo";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
+const title = "Game Picker";
+const description =
+  "Find a multiplayer game your group can play together. Pick for PC or crossplay across PS5, Xbox Series X|S, and PC.";
 const canonical = canonicalUrl(`https://${PRODUCTION_APEX}`, GAME_PICKER_PATH);
 </script>
 
-<Shell title={GAME_PICKER_TITLE} {canonical} description={GAME_PICKER_DESCRIPTION} theme="join" hideAccount>
+<Shell {title} {canonical} {description} theme="join" hideAccount>
   <div class="picker">
     <header class="intro">
-      <h1>{GAME_PICKER_TITLE}</h1>
+      <h1>{title}</h1>
       <p>Find a game your group can play together.</p>
     </header>
 

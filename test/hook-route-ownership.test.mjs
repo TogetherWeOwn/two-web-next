@@ -54,20 +54,16 @@ it("keeps the public tools Hono-owned on the all-off apex and rehearsal origins"
 
 it("serves the Kit-only picker on the Ember apex with legacy public-tool routing off", async () => {
   const apex = "https://togetherweown.com";
-  const path = "/tools/game-picker";
-  const options = { appUrl: apex, routeId: path };
+  const event = () => apiEvent("/tools/game-picker?platforms=pc&size=4", { appUrl: apex });
   const apiFamilies = [kitPublicToolsFamily(apex, "false"), kitGamePickerFamily(apex, "true")];
   const handlers = deps({ appUrl: apex, kitRouteEmberPages: "true", apiFamilies });
-  const response = await dispatchHookRequest(
-    apiEvent(`${path}?platforms=pc&size=4`, options),
-    handlers,
-  );
+  const response = await dispatchHookRequest(event(), handlers);
   expect(response.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
   expect(handlers.resolve).toHaveBeenCalledOnce();
   expect(handlers.honoFetch).not.toHaveBeenCalled();
 
   const allOff = deps({ appUrl: apex, apiFamilies: [kitGamePickerFamily(apex, undefined)] });
-  await dispatchHookRequest(apiEvent(path, options), allOff);
+  await dispatchHookRequest(event(), allOff);
   expect(allOff.resolve).not.toHaveBeenCalled();
   expect(allOff.honoFetch).toHaveBeenCalledOnce();
 });

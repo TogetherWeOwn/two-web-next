@@ -1,10 +1,6 @@
 import { CROSSPLAY_GAMES, formatPool } from "./crossplay";
 
 export const GAME_PICKER_PATH = "/tools/game-picker";
-export const GAME_PICKER_TITLE = "Game Picker";
-export const GAME_PICKER_DESCRIPTION =
-  "Find a multiplayer game your group can play together. Pick for PC or crossplay across PS5, Xbox Series X|S, and PC.";
-
 export const GAME_PICKER_PLATFORMS = [
   { value: "crossplay", label: "Crossplay (PS5 · Xbox · PC)" },
   { value: "pc", label: "PC" },
