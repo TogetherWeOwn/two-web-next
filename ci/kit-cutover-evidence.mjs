@@ -49,6 +49,7 @@ export async function sourceInputs(root = ".", { catalog = false } = {}) {
   const rootConfig = readWranglerConfig(rootBytes.toString());
   const kit = readWranglerConfig(kitBytes.toString());
   const jobsBytes = catalog ? await readFile(path("wrangler.jobs.jsonc")) : undefined;
+  const jobs = jobsBytes && readWranglerConfig(jobsBytes.toString());
   const production = { ...rootConfig, ...rootConfig.env.production };
   for (const key of [
     "compatibility_date",
@@ -71,8 +72,9 @@ export async function sourceInputs(root = ".", { catalog = false } = {}) {
     honoBuild,
     root: rootConfig,
     kit,
-    ...(jobsBytes && {
-      catalogProductMap: readWranglerConfig(jobsBytes.toString()).vars?.DEALS_PRODUCT_MAP,
+    ...(jobs && {
+      catalogProductMap: jobs.vars?.DEALS_PRODUCT_MAP,
+      catalogGameRanks: jobs.env?.production?.vars?.GAME_RANKS_ENABLED,
     }),
     journal: JSON.parse(journalBytes).entries,
     digests: {
@@ -398,7 +400,7 @@ export function verifyStagingProof(proof, pin) {
 
 export function productionUploadConfig(
   profile,
-  { root, kit, catalogProductMap },
+  { root, kit, catalogProductMap, catalogGameRanks },
   mode = "all-off",
 ) {
   assert.ok(PROFILES.includes(profile));
@@ -422,6 +424,12 @@ export function productionUploadConfig(
     const count = Object.keys(map.steam).length;
     assert.ok(count > 0 && count <= 12, "invalid Steam product count");
     Object.assign(config.vars, CATALOG_CUTOVER_VARS, { DEALS_PRODUCT_MAP: catalogProductMap });
+    // The catalog packet owns the crons until the Jobs handoff. Bind the flag
+    // from the pinned candidate's Jobs config so older packets keep their inputs.
+    if (catalogGameRanks !== undefined) {
+      assert.ok(["true", "false"].includes(catalogGameRanks), "invalid catalog game ranks flag");
+      config.vars.GAME_RANKS_ENABLED = catalogGameRanks;
+    }
   }
   return {
     ...config,

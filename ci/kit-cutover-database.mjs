@@ -176,6 +176,7 @@ export function stagingConfig(profile, inputs, worker, origin, mode) {
             name.startsWith("KIT_ROUTE_") ||
             name === "DISCORD_LIVE_SOCKET_ENABLED" ||
             name === "DEALS_PRODUCT_MAP" ||
+            name === "GAME_RANKS_ENABLED" ||
             Object.hasOwn(CATALOG_CUTOVER_VARS, name),
         ),
       ),

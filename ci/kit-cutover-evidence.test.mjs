@@ -1841,15 +1841,44 @@ test("Ember cutover configuration opts in only the Ember documents", () => {
 });
 
 test("the web and scheduled Workers both receive the game ranks flag", async () => {
-  const catalogInputs = await sourceInputs(undefined, { catalog: true });
+  const catalogInputs = await sourceInputs(".", { catalog: true });
   const productionWeb = productionUploadConfig("kit", catalogInputs, "catalog");
+  const isolatedWeb = stagingConfig(
+    "kit",
+    catalogInputs,
+    STAGING_WORKER,
+    "https://cutover.example.invalid",
+    "catalog",
+  );
   const stagingWeb = readWranglerConfig(await readFile("web/wrangler.staging.jsonc", "utf8"));
   const jobs = readWranglerConfig(await readFile("wrangler.jobs.jsonc", "utf8"));
 
   assert.equal(stagingWeb.vars.GAME_RANKS_ENABLED, "true");
   assert.equal(jobs.vars.GAME_RANKS_ENABLED, "true");
   assert.equal(productionWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(isolatedWeb.vars.GAME_RANKS_ENABLED, "true");
   assert.equal(jobs.env.production.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(
+    productionUploadConfig("kit", catalogInputs, "auth").vars.GAME_RANKS_ENABLED,
+    undefined,
+  );
+
+  const oldCatalog = productionUploadConfig(
+    "kit",
+    { ...catalogInputs, catalogGameRanks: undefined },
+    "catalog",
+  );
+  assert.equal(oldCatalog.vars.GAME_RANKS_ENABLED, undefined);
+  const pausedCatalog = productionUploadConfig(
+    "kit",
+    { ...catalogInputs, catalogGameRanks: "false" },
+    "catalog",
+  );
+  assert.equal(pausedCatalog.vars.GAME_RANKS_ENABLED, "false");
+  assert.throws(
+    () => productionUploadConfig("kit", { ...catalogInputs, catalogGameRanks: true }, "catalog"),
+    /invalid catalog game ranks flag/,
+  );
 });
 
 test("all-off Hono fallback retains session settings and restores Hono route ownership", () => {

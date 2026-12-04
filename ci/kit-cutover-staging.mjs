@@ -199,6 +199,7 @@ export function verifyStagedBindings(version, id, config) {
     ...Object.keys(EMBER_CUTOVER_VARS),
     ...Object.keys(CATALOG_CUTOVER_VARS),
     "DEALS_PRODUCT_MAP",
+    "GAME_RANKS_ENABLED",
   ])) {
     const expected = config.vars[flag];
     assert.equal(bindings.get(flag)?.text, expected, "staged rollout flag differs");
