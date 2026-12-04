@@ -6,19 +6,22 @@ permissions: { actions: read, contents: read, pull-requests: read }
 jobs:
   evidence:
     runs-on: ubuntu-latest
-    timeout-minutes: 9
-    # Four lanes per caller cap waiting evidence jobs at eight runners across ci and e2e.
+    timeout-minutes: 18
+    # CI and E2E for a PR share a lane. While one job polls, the other queues
+    # without a runner, then checks the live evidence itself. Eight shared lanes
+    # cap concurrent waits across both workflows.
     concurrency:
       group: >-
-        pr-ci-admission-${{ github.workflow }}-${{
+        pr-ci-admission-${{
         (endsWith(format('{0}', github.event.pull_request.number || 0), '0') ||
-        endsWith(format('{0}', github.event.pull_request.number || 0), '1') ||
-        endsWith(format('{0}', github.event.pull_request.number || 0), '2')) && '0' ||
-        (endsWith(format('{0}', github.event.pull_request.number || 0), '3') ||
-        endsWith(format('{0}', github.event.pull_request.number || 0), '4') ||
-        endsWith(format('{0}', github.event.pull_request.number || 0), '5')) && '1' ||
-        (endsWith(format('{0}', github.event.pull_request.number || 0), '6') ||
-        endsWith(format('{0}', github.event.pull_request.number || 0), '7')) && '2' || '3' }}
+        endsWith(format('{0}', github.event.pull_request.number || 0), '8')) && '0' ||
+        (endsWith(format('{0}', github.event.pull_request.number || 0), '1') ||
+        endsWith(format('{0}', github.event.pull_request.number || 0), '9')) && '1' ||
+        endsWith(format('{0}', github.event.pull_request.number || 0), '2') && '2' ||
+        endsWith(format('{0}', github.event.pull_request.number || 0), '3') && '3' ||
+        endsWith(format('{0}', github.event.pull_request.number || 0), '4') && '4' ||
+        endsWith(format('{0}', github.event.pull_request.number || 0), '5') && '5' ||
+        endsWith(format('{0}', github.event.pull_request.number || 0), '6') && '6' || '7' }}
       cancel-in-progress: false
       queue: max
     steps:
@@ -113,6 +116,22 @@ jobs:
               if current_identity(live) != current_identity(pr) or live["state"] != "open" or live["draft"]:
                   raise ValueError("Pull request head, base, or readiness changed")
 
+          def wait_for_evidence(api, pr):
+              # Queued scans and later size checks can take over 14 minutes
+              # to finish. Leave room for final API reads under the job limit.
+              deadline = time.monotonic() + 16 * 60
+              while time.monotonic() < deadline:
+                  verify_current(api, pr)
+                  proof = evidence(api, pr)
+                  if proof and proof == evidence(api, pr):
+                      verify_current(api, pr)
+                      if time.monotonic() < deadline:
+                          return proof
+                  remaining = deadline - time.monotonic()
+                  if remaining > 0:
+                      time.sleep(min(45, remaining))
+              raise ValueError("Timed out waiting for current lint, scan and size evidence")
+
           def main():
               pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
               repository = os.environ["GITHUB_REPOSITORY"]
@@ -120,18 +139,12 @@ jobs:
               def api(path):
                   return json.loads(subprocess.check_output(["gh", "api", f"repos/{repository}/{path}"], timeout=15))
 
-              deadline = time.monotonic() + 420
-              while time.monotonic() < deadline:
-                  verify_current(api, pr)
-                  proof = evidence(api, pr)
-                  if proof and proof == evidence(api, pr):
-                      verify_current(api, pr)
-                      for name, (run, attempt, job) in sorted(proof.items()):
-                          print(f"{name} passed on {pr['head']['sha']} (attempt {attempt}): "
-                                f"https://github.com/{repository}/actions/runs/{run}/job/{job}")
-                      return
-                  time.sleep(45)
-              raise ValueError("Timed out waiting for current lint, scan and size evidence")
+              started = time.monotonic()
+              proof = wait_for_evidence(api, pr)
+              print(f"Verified prerequisites in {time.monotonic() - started:.1f}s")
+              for name, (run, attempt, job) in sorted(proof.items()):
+                  print(f"{name} passed on {pr['head']['sha']} (attempt {attempt}): "
+                        f"https://github.com/{repository}/actions/runs/{run}/job/{job}")
 
           if __name__ == "__main__":
               main()
