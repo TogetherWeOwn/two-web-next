@@ -196,15 +196,20 @@ describe("Kit sitemap catalog and read admission", () => {
 
   it("lists /games and its non-empty collection pages only behind the collections flag", async () => {
     const dialect = new PgDialect();
-    // A live catalog with no free offer: every listing read returns a game except `free`.
-    const gameRow = { name: "Game Night", cover_url: null, genres: [], platforms: [] };
+    // A live catalog with no free offer. The `free` probe returns no match.
     let empty = ({ sql, params }: { sql: string; params: unknown[] }) => {
       const max = /usd_price <= \$(\d+)/.exec(sql)?.[1];
       return max !== undefined && params[Number(max) - 1] === 0;
     };
-    const execute = vi.fn(async (q: SQL) =>
-      empty(dialect.sqlToQuery(q)) ? [] : [{ ...gameRow, slug: "game-night" }],
+    const probe = vi.fn(async (statement: { sql: string; params: unknown[] }) =>
+      empty(statement) ? [] : [{ "?column?": 1 }],
     );
+    const execute = vi.fn(async (q: SQL) => {
+      const statement = dialect.sqlToQuery(q);
+      if (statement.sql.includes("FROM games game")) return probe(statement);
+      if (statement.sql.includes("SELECT slug FROM games")) return [{ slug: "game-night" }];
+      return [];
+    });
     const db = Object.assign(
       drizzle(async () => ({ rows: [] })),
       { execute },
@@ -228,9 +233,19 @@ describe("Kit sitemap catalog and read admission", () => {
       expect(withDeals).toContain(`<loc>${APP_URL}/games?preset=${preset}</loc>`);
     }
     expect(withDeals).not.toMatch(/preset=(?:free|popular)/);
+    expect(probe).toHaveBeenCalledTimes(7);
+    for (const [{ sql }] of probe.mock.calls) {
+      expect(sql.trim()).toMatch(/^SELECT 1 FROM games game[\s\S]*\bLIMIT 1$/);
+      expect(sql).toContain("allowlisted AND fetched_at IS NOT NULL");
+      expect(sql).not.toMatch(/ORDER BY|OFFSET|cover_url|game_member_stats/i);
+    }
+    probe.mockClear();
     const noDeals = await xmlFor({ DEALS_HUB_ENABLED: "false" });
     expect(noDeals).toContain(`<loc>${APP_URL}/games?preset=acclaimed</loc>`);
     expect(noDeals).not.toMatch(/preset=(?:free|under-)/);
+    expect(probe).toHaveBeenCalledTimes(4);
+    expect(probe.mock.calls.some(([{ sql }]) => sql.includes("game_deals"))).toBe(false);
+    probe.mockClear();
     for (const off of [
       "GAMES_COLLECTIONS_ENABLED",
       "GAMES_FILTERS_ENABLED",
@@ -239,6 +254,7 @@ describe("Kit sitemap catalog and read admission", () => {
       const xml = await xmlFor({ DEALS_HUB_ENABLED: "true", [off]: "false" });
       expect(xml).not.toMatch(/\/games(?:<|\?preset)/);
     }
+    expect(probe).not.toHaveBeenCalled();
     empty = () => true;
     expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
     execute.mockRejectedValue(new Error("read failed"));

@@ -51,8 +51,7 @@ type GamesIndexOptions = {
   deals?: boolean;
 };
 
-export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
-  const { sort, page, community, filters = {}, deals = false } = options;
+function gamesIndexMatch(filters: GamesFilters, deals: boolean, sortByPrice = false) {
   // Prices are live USD offers from enabled stores at any price, not only the hub's discounts.
   // With low=1 the price is the cheapest offer that is itself at its historical low.
   const { priceMinCents, priceMaxCents, historicalLow, preorder } = filters;
@@ -60,13 +59,32 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
     (v) => v !== undefined,
   );
   const offer =
-    deals && (priced || sort === "price")
+    deals && (priced || sortByPrice)
       ? sql`(SELECT min(d.price_minor) FILTER (WHERE d.currency = 'USD'
           AND (d.is_historical_low OR ${!historicalLow})) AS usd_price,
         coalesce(bool_or(d.price_minor > 0), false) AS paid
       FROM game_deals d JOIN store_affiliate_configs s USING (store_key)
       WHERE d.igdb_id = game.igdb_id AND ${liveOffer})`
       : sql`(SELECT NULL::int AS usd_price, false AS paid)`;
+  const where = sql.join(
+    [sql`allowlisted AND fetched_at IS NOT NULL`, ...gamesFilterSql(filters)],
+    sql` AND `,
+  );
+  return { offer, where };
+}
+
+export async function hasGamesIndexMatch(db: Db, filters: GamesFilters, deals: boolean) {
+  const { offer, where } = gamesIndexMatch(filters, deals);
+  const rows = await db.execute(sql`
+    SELECT 1 FROM games game, LATERAL ${offer} offer
+    WHERE ${where}
+    LIMIT 1`);
+  return rows.length > 0;
+}
+
+export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
+  const { sort, page, community, filters = {}, deals = false } = options;
+  const { offer, where } = gamesIndexMatch(filters, deals, sort === "price");
   const rankSort = Object.hasOwn(GAMES_RANK_SORTS, sort)
     ? GAMES_RANK_SORTS[sort as GamesRankSort]
     : null;
@@ -79,7 +97,6 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
         AND stat.metric = ${rankSort.metric} AND stat.valid_until > now()
         AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`
       : sql`(SELECT NULL::bigint AS rank)`;
-  const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gamesFilterSql(filters)];
   const rows = await db.execute<{
     slug: string;
     name: string;
@@ -96,7 +113,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
       LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts,
       LATERAL ${offer} offer,
       LATERAL ${ranked} ranked
-    WHERE ${sql.join(where, sql` AND `)}
+    WHERE ${where}
     ORDER BY ${orderBy[sort]}
     LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`);
   return {
