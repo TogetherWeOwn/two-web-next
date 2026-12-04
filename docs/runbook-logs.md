@@ -334,6 +334,24 @@ substitute another backend or credential to investigate.
 | `Health check found SESSION_SECRET too weak: it must be at least 32 characters with no leading or trailing whitespace.` | `SESSION_SECRET` is configured but fails the documented strength floor (`src/up-config.ts:44`): under 32 characters or with leading or trailing whitespace. A weak session key takes precedence over a missing Discord secret, so fixing it can surface `config: "missing"` next. | No page on the line itself. The 503 with `config: "weak"` feeds the existing prober. | Read `GET /up`: `config: "weak"` with measured `db` and `queue` slices proves the stores are healthy and only the secret fails; then read the floor in [`SESSION_SECRET` strength and rotation](config.md#session_secret-strength-and-rotation). Route the fix to the Operator (`wrangler secret put` on the target); never weaken the probe. | `secret: "SESSION_SECRET"` plus the requirement text, never the value |
 | `Health check found required Worker secrets missing.` | One or more required secrets is absent, empty or whitespace-only (`src/up-config.ts:52`). The body answers 503 with `config: "missing"` and never names which secret. | No page on the line itself. The 503 feeds the existing prober. | Read `GET /up`: `config: "missing"` with measured `db` and `queue` slices proves the stores are healthy; only these names are safe to list from the log line, never values: `SESSION_SECRET`, `DISCORD_CLIENT_SECRET`, `DISCORD_BOT_TOKEN`. Route the fix to the Operator under [Deploy and record the rollback pointer](runbook.md#deploy-and-record-the-rollback-pointer); never echo a value. | `missing` (secret names only, never values) |
 
+### Steam store refresh
+
+Filter the live production cron owner's Workers Logs for `event = steam_store_refresh`.
+Each enabled ten-minute run emits one record. `status` is `no_due_work` for an
+empty selection, `budget_denied` for an exhausted reservation, `rate_limited`
+for a shared block or Steam 429, `time_limit` if the batch ran out of time,
+`failed` for an unexpected job error, or `completed` if all selected apps
+were processed. Read `status` together with the counts to distinguish a
+completed refresh with writes from one where every lease was lost or retried.
+
+`due` is the number of selected apps, capped at 30. `written` counts confirmed
+cache updates, including a cached absence. `lost_claim` counts refused claims
+and lease-fenced updates that matched no row. `retryable_failure` counts rows
+rescheduled with the existing retry delay. `rate_limited` counts apps halted
+mid-refresh and is zero if a shared block prevents reservation. `duration_ms`
+covers the run including database setup and cleanup. The record carries no app
+IDs, error messages, or Steam payloads.
+
 ### Sync-settlement and reconcile warnings
 
 The warnings below cover EventStore operations, the sync successor-settlement
