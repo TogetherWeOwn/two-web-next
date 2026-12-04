@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import { builtinModules } from "node:module";
-import { build } from "esbuild";
+import { build, transform } from "esbuild";
+
+export async function minifyCutoverModule(source, sourcefile) {
+  const { code } = await transform(source, {
+    sourcefile,
+    loader: "js",
+    target: "es2022",
+    minify: true,
+    keepNames: true,
+    legalComments: "eof",
+  });
+  return code;
+}
 
 // The generated adapter resolves SvelteKit server chunks from its build tree.
 // Inline that graph before parity so the exact two-module upload can start

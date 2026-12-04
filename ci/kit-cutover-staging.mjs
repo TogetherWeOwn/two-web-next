@@ -203,6 +203,7 @@ export function verifyStagedBindings(version, id, config) {
     "DEALS_PRODUCT_MAP",
     "GAME_RANKS_ENABLED",
     GAME_REVIEWS_BINDING,
+    "GAME_EXTRAS_ENABLED",
   ])) {
     const expected = config.vars[flag];
     assert.equal(bindings.get(flag)?.text, expected, "staged rollout flag differs");
@@ -349,7 +350,7 @@ async function deployPacket(dir, scratch, proof, origin, inputs, api, credential
   }
 }
 
-async function verifyCatalogServing(origin, enabled) {
+async function verifyCatalogServing(origin, enabled, steamExtras) {
   const gamePath = "/games/cyberpunk-2077";
   const fetchPage = async (path, status) => {
     const response = await fetch(new URL(path, origin), {
@@ -371,6 +372,14 @@ async function verifyCatalogServing(origin, enabled) {
     assert.match(deals, /store\.steampowered\.com\/app\/1091500/);
     assert.match(game, /Catalog cutover fixture/);
     assert.match(game, /www\.igdb\.com/);
+    if (steamExtras) {
+      assert.match(game, /id="game-steam-store"/);
+      assert.match(game, /Steam platforms/);
+      const miss = await fetchPage("/games/stardew-valley", 200);
+      assert.match(miss, /Steam cache miss fixture/);
+      assert.doesNotMatch(miss, /id="game-steam-store"/);
+      console.info("Isolated catalog rendered cached Steam details and served a cache miss");
+    }
   }
 }
 
@@ -384,6 +393,7 @@ export async function exercise(
   secrets,
   {
     profile = cutoverProfile,
+    steamExtras = false,
     runWrangler = wrangler,
     serve = verifyServed,
     ready = readReady,
@@ -414,7 +424,7 @@ export async function exercise(
     else if (admin && step === "kit") renderer = "admin";
     const routes = await serve(origin, prefixes, identity, version, state, renderer);
     if (catalog) {
-      await verifyCatalogServing(origin, step === "kit");
+      await verifyCatalogServing(origin, step === "kit", steamExtras);
       await verifyReviewServing(origin, step === "kit" && proof.gameReviews === true);
     }
     proof.routeCount ??= routes;
@@ -499,6 +509,7 @@ export async function rehearseIsolatedCutover(
 ) {
   const catalog = profile === "catalog";
   assert.ok(!gameReviews || catalog, "game reviews require isolated catalog qualification");
+  const steamExtras = catalog && inputs.kit.vars.GAME_EXTRAS_ENABLED === "true";
   const admin = profile === "admin" || profile === "auth" || catalog;
   const baseline = baselineFor(profile);
   const scratch = await mkdtemp(join(runnerTemp, "kit-cutover-staging-"));
@@ -526,7 +537,7 @@ export async function rehearseIsolatedCutover(
       names.login,
       0,
     );
-    if (catalog) await seedCatalogFixture(owner);
+    if (catalog) await seedCatalogFixture(owner, steamExtras);
     const secrets = {
       runtimeUrl: fixture.runtimeUrl,
       SESSION_SECRET: randomUUID(),
@@ -535,7 +546,7 @@ export async function rehearseIsolatedCutover(
     phase = "same-script staged uploads";
     await deploy(dir, scratch, proof, origin, inputs, api, secrets, profile);
     phase = "exact readiness, route smoke and guarded undo";
-    await runChecks(proof, prefixes, owner, names, origin, dir, secrets, { profile });
+    await runChecks(proof, prefixes, owner, names, origin, dir, secrets, { profile, steamExtras });
     publishProof = async () => {
       verifyStagingProof(proof, {
         ...identity,

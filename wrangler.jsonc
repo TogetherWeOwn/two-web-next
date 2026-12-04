@@ -114,8 +114,11 @@
       // authorization fails closed for everyone.
       "vars": {
         "APP_URL": "https://togetherweown.com",
+        "GAMES_INDEX_ENABLED": "true",
+        "GAMES_FILTERS_ENABLED": "true",
         "STEAM_LINKING_ENABLED": "false",
         "FEATURED_IMAGE_HOSTS": "",
+        "GAME_EXTRAS_ENABLED": "true",
         "DISCORD_CLIENT_ID": "1539711683898118154",
         "DISCORD_GUILD_ID": "326474832151838730",
         // Approved Owner+Moderator pair only. Production preflight checks this exact value.
