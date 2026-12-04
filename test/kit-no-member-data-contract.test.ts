@@ -1335,7 +1335,7 @@ describe("Kit games browse anonymous payloads", () => {
       nextHref: "/games?sort=release&page=3",
     });
     expect(data.games).toHaveLength(24);
-    expect(data.games[0]).toEqual({ ...card, releaseDate: null, community });
+    expect(data.games[0]).toEqual({ ...card, releaseDate: null, community, priceUsdCents: null });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
     expect(setHeaders.mock.calls.some(([h]) => "cache-control" in h)).toBe(community !== null);
     assertNoMemberBytes(serializePayload(data), "/games");
@@ -1375,6 +1375,33 @@ describe("Kit games browse anonymous payloads", () => {
   };
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
+
+  it("reads prices once for the visible cards only, with or without browse filters", async () => {
+    const pageRows = rows.map((game, i) => ({ ...game, slug: `game-${i}` }));
+    const offer = { ...catalogPayloads[1].row, slug: "game-0", price_minor: 0 };
+    for (const [deals, filters] of [[true, true], [true, false], [false, true]] as const) {
+      const execute = vi.fn().mockResolvedValueOnce(pageRows).mockResolvedValueOnce([offer]);
+      useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
+      const data = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as {
+        games: { slug: string; priceUsdCents: number | null }[];
+      };
+      expect(data.games.map(({ priceUsdCents }) => priceUsdCents)).toEqual([
+        deals ? 0 : null,
+        ...Array(23).fill(null),
+      ]);
+      expect(execute).toHaveBeenCalledTimes(deals ? 2 : 1);
+      if (deals) {
+        const { params } = new PgDialect().sqlToQuery(execute.mock.calls[1]![0]);
+        expect(params.filter((p) => typeof p === "string" && p.startsWith("game-"))).toEqual(
+          data.games.map(({ slug }) => slug),
+        );
+      }
+    }
+    const execute = vi.fn().mockResolvedValueOnce([]);
+    useEnv(filtersEnv(execute));
+    expect(await loads.gamesLoad(guestArgs(`${origin}/games`))).toMatchObject({ games: [] });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
 
   it("canonicalises presets and filters and keeps them on sort and page links", async () => {
     const setHeaders = vi.fn();
