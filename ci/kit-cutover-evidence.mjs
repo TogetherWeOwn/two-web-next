@@ -10,7 +10,8 @@ import { readWranglerOutput, sha256 } from "./worker-bundle-evidence.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 export const STAGING_WORKER = "two-web-kit-cutover-proof";
-export const CATALOG_LEDGER_STATE = "1053";
+const CATALOG_LEDGER_STATES = ["1054", "1053"];
+export const CATALOG_LEDGER_STATE = CATALOG_LEDGER_STATES[0];
 export const LEDGER_STATES = ["1033", "1037"];
 export const PROFILES = ["hono", "kit"];
 export const EMBER_CUTOVER_VARS = Object.freeze({
@@ -202,6 +203,7 @@ export function ledgerPrefixes(journal, mode) {
     "1051_popular-game-catalog",
     "1052_store-affiliate-methods",
     "1053_affiliate-accounts",
+    "1054_game-review-decision-retention",
   ];
   const start = journal.findIndex((entry) => entry?.tag === expectedTail[0]);
   assert.ok(start > 0, "cutover prefix missing");
@@ -210,7 +212,7 @@ export function ledgerPrefixes(journal, mode) {
       ? "1038_announcement-send-claims"
       : mode === "auth-refresh"
         ? "1039_profile-leaderboard-sync"
-        : expectedTail.at(-1);
+        : "1053_affiliate-accounts";
   const end = Math.max(journal.length - start, expectedTail.indexOf(earliestTag) + 1);
   assert.deepEqual(
     journal.slice(start).map(({ tag }) => tag),
@@ -222,7 +224,7 @@ export function ledgerPrefixes(journal, mode) {
     timestamps.every((when, i) => Number.isSafeInteger(when) && when > (timestamps[i - 1] ?? 0)),
     "invalid canonical ledger timestamps",
   );
-  // Pin the ordered Drizzle entries through 1053. The rehearsal and the
+  // Pin the ordered Drizzle entries through 1054. The rehearsal and the
   // readiness contract otherwise both take their history from the same input.
   const canonicalEntries = journal.map(({ idx, version, when, tag, breakpoints }) => ({
     idx,
@@ -232,6 +234,7 @@ export function ledgerPrefixes(journal, mode) {
     breakpoints,
   }));
   const digests = [
+    "ffc1cc76b3931241909db5e47ee557e186c1ca2767b27be5eff92fc879a397bf",
     "314cea761dd4d9cf670471f7dc7defb35607c615e4b0ab24deef4a1815799deb",
     "f3af89d3c5f9c5b51ac291d6c16eb2a9d3bc664c75009e8a874cece2f03aca26",
     "8592e95f1ca139bf6e9ea5f3884895b6488549cf7fa18a92c0a3f57b5b9f21c2",
@@ -255,12 +258,9 @@ export function ledgerPrefixes(journal, mode) {
     "noncanonical cutover migration journal",
   );
   if (mode === "catalog") {
-    assert.equal(
-      journal.at(-1)?.tag,
-      "1053_affiliate-accounts",
-      "catalog requires the full journal",
-    );
-    return { [CATALOG_LEDGER_STATE]: timestamps };
+    const state = journal.at(-1)?.tag.split("_")[0];
+    assert.ok(CATALOG_LEDGER_STATES.includes(state), "catalog requires a pinned ledger");
+    return { [state]: timestamps };
   }
   return {
     1033: timestamps.slice(0, start + 1),
@@ -285,19 +285,19 @@ export function verifyReady(status, body, prefixes, expectedIdentity = {}) {
   }
   const rows = body.migration_ledger;
   assert.ok(Array.isArray(rows), "missing canonical migration ledger");
-  for (const candidate of prefixes[CATALOG_LEDGER_STATE] ? [CATALOG_LEDGER_STATE] : LEDGER_STATES) {
+  const catalogState = CATALOG_LEDGER_STATES.find((key) => Object.hasOwn(prefixes, key));
+  for (const candidate of catalogState ? [catalogState] : LEDGER_STATES) {
     const expected = prefixes[candidate];
     if (rows.length === expected.length && rows.every((when, i) => when === expected[i])) {
       assert.ok(!state || state === candidate, "Worker readiness ledger state mismatch");
-      const deferredLimit =
-        candidate === CATALOG_LEDGER_STATE ? 0 : prefixes["1037"].length - expected.length + 1;
+      const deferredLimit = catalogState ? 0 : prefixes["1037"].length - expected.length + 1;
       assert.ok(pending <= deferredLimit, "unexpected deferred migration count");
       return candidate;
     }
   }
   throw new Error(
-    prefixes[CATALOG_LEDGER_STATE]
-      ? `Worker ledger is not the canonical ${CATALOG_LEDGER_STATE} prefix`
+    catalogState
+      ? `Worker ledger is not the canonical ${catalogState} prefix`
       : "Worker ledger is neither the canonical 1033 nor 1037 prefix",
   );
 }
@@ -371,7 +371,11 @@ export function verifyStagingProof(proof, pin) {
     "staged bindings do not match the requested cutover profile",
   );
   assert.equal(proof.kitReadinessSamples, admin ? 3 : 6);
-  const states = catalog ? [CATALOG_LEDGER_STATE] : admin ? ["1037"] : LEDGER_STATES;
+  const states = catalog
+    ? [pin.catalogLedgerState ?? CATALOG_LEDGER_STATE]
+    : admin
+      ? ["1037"]
+      : LEDGER_STATES;
   assert.deepEqual(
     proof.checks,
     states.flatMap((state) =>

@@ -367,7 +367,7 @@ describe("retention ledger doc rows", () => {
       ["src/hotzones/board-log.ts", "if (!queued || status !== 200) return;"],
       ["src/leaderboards/routes.tsx", "if (!view || c.res.status !== 200) return;"],
       ["src/jobs/worker.ts", "jobUniqueLocks: pgPruneStores(dispatchClient).jobUniqueLocks"],
-      ["src/jobs/worker.ts", "...pgPruneStores(db),"],
+      ["src/jobs/worker.ts", '...pgPruneStores(db, env.GAME_REVIEWS_ENABLED === "true"),'],
       ["src/jobs/worker.ts", "v12EffectiveAt: V12_EFFECTIVE_AT,"],
       // The cap page fires only after the flight commits: the scheduled
       // prune reports the cap without paging inside the transaction, and the

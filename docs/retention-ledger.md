@@ -43,15 +43,6 @@ The scheduled retention adapters in `src/jobs/postgres.ts` use transaction-local
 | `steam_api_budget` | One shared row holds the UTC hour's request count and the backoff deadline. It holds no member identifiers. | The first admitted call in a later hour resets the count. Backoff stops blocking calls when its deadline passes. | `src/steam/store.ts`, `drizzle/1043_steam-library-sync.sql` |
 | `profile_reports` (Provisional — lands with the moderation change) | 90 days | Age-only delete of rows older than 90 days via the daily prune; erasure deletes reports about the member and reports they filed in the same transaction. Neither path exists yet: the table lands with the moderation change for the Report button and field hiding, and this row stays Provisional until that change merges. Field hides are written to `activity_log` under its existing row above (indefinite, never edited per subject). | [What is deleted](member-erasure.md#what-is-deleted) |
 
-## Game review retention operations
-
-Apply migration 1054 through the protected database workflow and verify the
-full ledger before enabling game reviews on the catalog. Before handing the
-daily cron to the jobs Worker, carry over the enabled `GAME_REVIEWS_ENABLED`
-binding and verify the three prunes under that Worker's database role.
-A rollback to a version with reviews off pauses those prunes. Restore a
-qualified review-capable version before records reach their cutoff.
-
 ## Scope
 
 - Queue, lock, and sync-attempt rows (`queue_jobs`, `queue_failed_jobs`, `job_unique_locks`, `event_sync_attempts`) are published above.

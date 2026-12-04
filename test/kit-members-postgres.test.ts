@@ -846,10 +846,19 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     describe("game review storage", () => {
       let pool: MemberDataFixture;
+      let pruneClient: ReturnType<typeof postgres>;
       const GAME = 910_001;
       const OTHER_GAME = 910_002;
       beforeAll(async () => {
-        pool = await createMemberDataFixture(process.env.DATABASE_URL!, { max: 2 });
+        const url = testDatabaseUrl(process.env.DATABASE_URL!);
+        pool = await createMemberDataFixture(url.href, { max: 2 });
+        // Match jobs: no Drizzle serializers on this raw fixture connection.
+        pruneClient = postgres(url.href, {
+          max: 1,
+          password: () => url.password,
+          connect_timeout: 5,
+          connection: { search_path: pool.schemaName, statement_timeout: 5_000 },
+        });
       });
       beforeEach(async () => {
         await pool.reset();
@@ -870,7 +879,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
       // The shared reset keeps catalog rows; remove this file's games (cascades reviews).
       afterEach(() => pool?.db.delete(games).where(gte(games.igdbId, GAME)));
-      afterAll(() => pool?.dispose());
+      afterAll(async () => {
+        await pruneClient?.end({ timeout: 1 });
+        await pool?.dispose();
+      });
 
       const review = (memberId: string, extra: Partial<typeof gameReviews.$inferInsert> = {}) =>
         pool.db
@@ -1002,7 +1014,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           ) AS review_prune`,
         ).toEqual([{ direct_delete: false, review_prune: true }]);
         const prune = (enabled?: boolean) =>
-          pruneModelTables(pgPruneStores(pool.client, enabled), now);
+          pruneModelTables(pgPruneStores(pruneClient, enabled), now);
         expect(await prune()).not.toHaveProperty("hiddenReviews");
         expect(await pool.db.$count(gameReviews)).toBe(4);
         expect(await pool.db.$count(gameReviewReports)).toBe(3);
@@ -1039,10 +1051,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
         const ahead = new Date();
         ahead.setUTCFullYear(ahead.getUTCFullYear() + 4);
-        const stores = pgPruneStores(pool.client, true).reviewRetention!;
+        const stores = pgPruneStores(pruneClient, true).reviewRetention!;
         await expect(stores.hiddenReviews.pruneOlderThan(ahead)).resolves.toBe(0);
         await expect(stores.undecidedReviewReports.pruneOlderThan(ahead)).resolves.toBe(0);
-        const decisionPrune = await pool.client.begin(async (tx) => {
+        const decisionPrune = await pruneClient.begin(async (tx) => {
           await tx`grant usage on schema ${tx(pool.schemaName)} to two_web_app`;
           await tx`set local role two_web_app`;
           return await tx`select prune_game_review_decisions(${ahead}::timestamptz) as count`;
