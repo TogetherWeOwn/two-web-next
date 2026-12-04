@@ -413,6 +413,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
         steamAppId,
       });
       const entry = (igdbId: number, slug: string) => ({ igdbId, slug, name: slug.toUpperCase() });
+      const confirmFixtureEmail = async (memberId: string) => {
+        const store = alertEmailStore(fixture.db);
+        const pending = await store.request(memberId, `${memberId}@example.test`);
+        expect(await store.confirm(pending!.id)).toBe(true);
+      };
       beforeEach(async () => {
         await fixture.db
           .insert(games)
@@ -492,6 +497,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const store = accountGameLists(fixture.db);
         const me = MEMBER.userId;
         const alert = { belowCents: 999, email: true, discord: false };
+        await confirmFixtureEmail(me);
         await store.set(me, 1, "wishlist");
         await store.set(me, 2, "ignored");
         await store.set(SUBJECT.userId, 1, "wishlist");
@@ -556,6 +562,8 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const delivery = alertDeliveryStore(fixture.db);
         const me = MEMBER.userId;
         const discord = { belowCents: 1000, email: false, discord: true };
+        await confirmFixtureEmail(me);
+        await confirmFixtureEmail(SUBJECT.userId);
         for (const id of [me, SUBJECT.userId, OUTSIDER.userId]) await lists.set(id, 1, "wishlist");
         await lists.setAlert(me, "alpha", discord);
         await lists.setAlert(SUBJECT.userId, "alpha", { ...discord, email: true, discord: false });
@@ -699,8 +707,18 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const lists = accountGameLists(db);
         const memberId = MEMBER.userId;
         const alerts = { belowCents: 500, discord: true, email: true };
+        const discord = { ...alerts, email: false };
         await lists.set(memberId, 1, "wishlist");
-        await lists.setAlert(memberId, "alpha", alerts);
+        await confirmFixtureEmail(SUBJECT.userId);
+        expect(await lists.setAlert(memberId, "alpha", alerts)).toBe(false);
+        expect(await lists.setAlert(memberId, "alpha", discord)).toBe(true);
+        // Simulate an email selection written by a Worker before confirmation was required.
+        const seedLegacyEmailAlert = () =>
+          db
+            .update(memberGameLists)
+            .set({ alertEmail: true })
+            .where(and(eq(memberGameLists.memberId, memberId), eq(memberGameLists.igdbId, 1)));
+        await seedLegacyEmailAlert();
         const first = (await email.request(memberId, "first@example.test"))!;
         expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
         expect(await email.request(memberId, "first@example.test")).toEqual(first);
@@ -708,7 +726,9 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const price = [{ igdbId: 1, steamAppId: "440", cents: 100 }];
         const mail = alertDeliveryStore(db, "email");
         const send = vi.fn(async (fired: Fired[]) => fired);
-        await lists.setAlert(memberId, "alpha", alerts);
+        expect(await lists.setAlert(memberId, "alpha", alerts)).toBe(false);
+        expect((await lists.read(memberId)).alerts.alpha).toEqual(discord);
+        await seedLegacyEmailAlert();
         expect(await mail.dueMembers(price, 5)).toEqual([]);
         expect(await mail.deliver(memberId, price, send)).toBe(0);
         expect(send).not.toHaveBeenCalled();
@@ -719,7 +739,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await email.confirm(current.id)).toBe(false);
         expect(await email.status(memberId)).toBe("confirmed");
         expect(await email.request(memberId, "different@example.test")).toBeNull();
-        await lists.setAlert(memberId, "alpha", alerts);
+        expect(await lists.setAlert(memberId, "alpha", alerts)).toBe(true);
         expect(await mail.deliver(memberId, price, send)).toBe(1);
         expect(send).toHaveBeenCalledWith(expect.any(Array), expect.any(Function), {
           id: current.id,
@@ -729,6 +749,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
         await lists.setAlert(memberId, "alpha", alerts);
         expect(await email.stop({ id: current.id })).toBe(true);
         expect(await email.status(memberId)).toBe("off");
+        expect(await lists.setAlert(memberId, "alpha", alerts)).toBe(false);
         expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
         const pending = (await email.request(memberId, "expired@example.test"))!;
         await db
@@ -754,6 +775,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           .insert(games)
           .values([published(900_001, "gamma", 570), published(900_002, "delta", 730)]);
         const setAll = async () => {
+          await confirmFixtureEmail(me);
           for (const [slug, id, alert] of [
             ["alpha", 1, both],
             ["gamma", 900_001, emailOnly],
@@ -764,6 +786,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
           }
         };
         await setAll();
+        await confirmFixtureEmail(SUBJECT.userId);
         await lists.set(SUBJECT.userId, 1, "wishlist");
         await lists.setAlert(SUBJECT.userId, "alpha", both);
         expect(await stopPriceAlerts(fixture.db, me)).toBe(3);
