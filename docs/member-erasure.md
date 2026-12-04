@@ -197,11 +197,10 @@ Scope below.
 - `member_data_access_logs` is immutable with a 90-day prune
   (`drizzle/1018_audit-immutability.sql`, W13 `model:prune`). Past access
   records are compliance evidence and cannot be rewritten per request.
-- `activity_log` is append-only and retained indefinitely per CISO decision
-  (retain). No job prunes it; although the database trigger permits deletion
-  after 90 days, nothing does so — that exception stays an unused safety valve.
-  It records cutover and moderation evidence and is never edited per subject.
-  Revisit only through the whole-schema retention ledger.
+- `activity_log` is append-only and retained indefinitely per CISO decision,
+  with a three-year cutoff for `admin.game-reviews.decide` when game reviews
+  are enabled. It records cutover and moderation evidence and is never edited
+  per subject. See the [retention ledger](retention-ledger.md).
 - `agent_event_*` (`agent_event_grants`, `agent_event_idempotency_keys`,
   `agent_event_audits`, `agent_event_hits`) are machine tables, not member
   rows. They are keyed by machine credential grant (`agent_id`, grant id),

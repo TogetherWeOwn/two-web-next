@@ -306,7 +306,7 @@ export async function handleScheduled(
         // cleanup in finally never closes a client under an in-flight sweep.
         await pruneModelTables(
           {
-            ...pgPruneStores(db),
+            ...pgPruneStores(db, env.GAME_REVIEWS_ENABLED === "true"),
             // The lock sweep deletes the exact rows acquire targets, so it
             // must not sit inside the flight transaction: an uncommitted sweep
             // DELETE holds row locks until the whole eight-table pass commits,

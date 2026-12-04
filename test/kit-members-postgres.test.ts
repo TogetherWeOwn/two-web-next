@@ -30,6 +30,8 @@ import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
 import { alertDeliveryStore } from "../src/games/alert-delivery";
 import { gameReviewStore } from "../src/games/reviews";
+import { pruneModelTables } from "../src/jobs/cron";
+import { pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
 import { cookieFor, env, MEMBER, MODERATOR, OUTSIDER, seed, SUBJECT } from "./helpers/member-data";
 import {
@@ -972,6 +974,59 @@ describe.skipIf(!process.env.DATABASE_URL)(
         release();
         await hide;
         expect(await pool.db.$count(gameReviewReports)).toBe(0);
+      });
+
+      it("only prunes expired hidden reviews, reports and review decisions with the flag on", async () => {
+        const now = new Date("2024-02-29T04:00:00Z");
+        const edge = new Date("2021-02-28T04:00:00Z");
+        const old = new Date(edge.getTime() - 1);
+        const [expired] = await review(MEMBER.userId, { status: "hidden", updatedAt: old });
+        const [atCutoff] = await review(MODERATOR.userId, { status: "hidden", updatedAt: edge });
+        const [visible] = await review(SUBJECT.userId, { status: "visible", updatedAt: old });
+        const [pending] = await review(OUTSIDER.userId, { updatedAt: old });
+        await pool.db.insert(gameReviewReports).values([
+          { reviewId: visible!.id, reporterId: MEMBER.userId, reason: "spam", createdAt: old },
+          { reviewId: visible!.id, reporterId: OUTSIDER.userId, reason: "spam", createdAt: edge },
+          { reviewId: expired!.id, reporterId: SUBJECT.userId, reason: "spam", createdAt: now },
+        ]);
+        await pool.db.insert(activityLog).values([
+          { description: "admin.game-reviews.decide", createdAt: old },
+          { description: "admin.game-reviews.decide", createdAt: edge },
+          { description: "admin.other", createdAt: old },
+        ]);
+        expect(
+          await pool.client`SELECT
+          has_table_privilege('two_web_app', 'activity_log', 'DELETE') AS direct_delete,
+          has_function_privilege(
+            'two_web_app', 'prune_game_review_decisions(timestamptz)', 'EXECUTE'
+          ) AS review_prune`,
+        ).toEqual([{ direct_delete: false, review_prune: true }]);
+        const prune = (enabled?: boolean) =>
+          pruneModelTables(pgPruneStores(pool.client, enabled), now);
+        expect(await prune()).not.toHaveProperty("hiddenReviews");
+        expect(await pool.db.$count(gameReviews)).toBe(4);
+        expect(await pool.db.$count(gameReviewReports)).toBe(3);
+        expect(await pool.db.$count(activityLog)).toBe(3);
+        await expect(prune(true)).resolves.toMatchObject({
+          hiddenReviews: 1,
+          undecidedReviewReports: 1,
+          reviewDecisions: 1,
+        });
+        expect((await pool.db.select().from(gameReviews)).map((row) => row.id).sort()).toEqual(
+          [atCutoff!.id, visible!.id, pending!.id].sort(),
+        );
+        expect(await pool.db.select().from(gameReviewReports)).toMatchObject([
+          { reviewId: visible!.id, reporterId: OUTSIDER.userId, createdAt: edge },
+        ]);
+        expect(await pool.db.select().from(activityLog).orderBy(activityLog.id)).toMatchObject([
+          { description: "admin.game-reviews.decide", createdAt: edge },
+          { description: "admin.other", createdAt: old },
+        ]);
+        await expect(prune(true)).resolves.toMatchObject({
+          hiddenReviews: 0,
+          undecidedReviewReports: 0,
+          reviewDecisions: 0,
+        });
       });
 
       it("saves own reviews of published games as pending under a new revision", async () => {
