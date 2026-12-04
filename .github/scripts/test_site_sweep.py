@@ -117,12 +117,13 @@ def inventory(cf, prefix):
     return items
 
 def site_key(name, prefix):
-    match = re.fullmatch(re.escape(prefix) + r"([a-z0-9]+)(?:-[a-z0-9]+)*", name)
+    match = re.fullmatch(re.escape(prefix) + r"([a-z0-9]+)-[a-z0-9]+", name)
     return prefix + match[1] if match else None
 
 def pr_state(repo, number, token, http=http):
     code, body = http("GET", f"https://api.github.com/repos/{repo}/pulls/{number}", token)
     if code != 200:
+        print(f"::warning::PR {number} lookup failed (HTTP {code}); using expiry rules")
         return None
     return "merged" if body.get("merged_at") else body.get("state")
 
@@ -181,6 +182,8 @@ def main(argv=None, cf=None, now=None, pr_lookup=None):
         ap.error("project must be a lower-case project slug (2-32 characters)")
     prefix = f"ts-{a.project}-"
     only = site_key(a.only, prefix) if a.only else None
+    if a.only and re.fullmatch(re.escape(prefix) + r"[a-z0-9]+", a.only):
+        only = a.only
     if a.only is not None and only is None:
         ap.error("--only must identify a resource in the selected project")
     cf = cf or Cloudflare(os.environ["CLOUDFLARE_API_TOKEN"], os.environ["CLOUDFLARE_ACCOUNT_ID"])

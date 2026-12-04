@@ -92,7 +92,17 @@ jobs:
       - name: Test sweep policy against offline fixtures
         env:
           PYTHONPATH: .github/scripts
-        run: python3 -m unittest discover -s .github/scripts/tests -p test_test_site_sweep.py
+        run: |
+          sweep=.github/scripts/test_site_sweep.py
+          fixtures=.github/scripts/tests/test_test_site_sweep.py
+          if [ -f "$sweep" ] && [ -f "$fixtures" ]; then
+            python3 -m unittest discover -s .github/scripts/tests -p test_test_site_sweep.py
+          elif [ -n "$(git log -1 --format=%H HEAD -- "$sweep" "$fixtures")" ]; then
+            echo '::error::Test-site sweep fixtures were removed from this head.'
+            exit 1
+          else
+            echo '::warning::This head predates the test-site sweep fixtures.'
+          fi
 
       - name: Unit-test the lint
         run: |

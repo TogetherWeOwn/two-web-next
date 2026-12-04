@@ -45,7 +45,8 @@ class T(unittest.TestCase):
         rc, out = run(cf, prs={1: "closed"})
         self.assertEqual(cf.deleted, []); self.assertIn("would delete worker ts-two-web-next-pr1-api", out)
     def test_other_projects_and_real_staging_untouched(self):
-        cf = FakeCF(scripts=[{"id": "sonari-api-staging", "created_on": iso(500), "modified_on": iso(500)},
+        cf = FakeCF(scripts=[{"id": "two-web-next", "created_on": iso(500), "modified_on": iso(500)},
+                             {"id": "ts-two-web-next-other-pr1-api", "created_on": iso(500)},
                              {"id": "ts-nntune-pr1-api", "created_on": iso(500), "modified_on": iso(500)}])
         run(cf, "--apply"); self.assertEqual(cf.deleted, [])
     def test_custom_domain_on_test_site_is_red(self):
@@ -95,6 +96,7 @@ class P(unittest.TestCase):
         self.assertEqual(len(cf.get_all("workers/scripts")), 100)
     def test_keys_never_merge(self):
         p = "ts-two-web-next-"
+        self.assertIsNone(S.site_key("ts-two-web-next-pr1-api", "ts-two-"))
         self.assertEqual(S.site_key("ts-two-web-next-pr1abc-api", p), "ts-two-web-next-pr1abc")
         self.assertNotEqual(S.site_key("ts-two-web-next-loginflow-api", p), S.site_key("ts-two-web-next-loginv2-api", p))
     def test_paging_uses_total_count_on_short_pages(self):
