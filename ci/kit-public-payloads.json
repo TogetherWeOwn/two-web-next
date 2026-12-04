@@ -134,6 +134,12 @@
       "tests": ["Kit catalog anonymous payloads"]
     },
     {
+      "id": "kit-payload-game-share",
+      "route": "GET /games/:slug/share.png",
+      "binding": "web/src/routes/games/[slug]/share.png/+server.ts",
+      "tests": ["Kit game share anonymous payload"]
+    },
+    {
       "id": "kit-payload-games-index",
       "route": "GET /games",
       "binding": "web/src/routes/games/+page.server.ts",

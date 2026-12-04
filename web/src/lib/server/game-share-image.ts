@@ -10,6 +10,7 @@ import {
   registerFont,
 } from "pureimage";
 import type { Env } from "../../../../src/env";
+import { twoAccent, twoRaised, twoText } from "../../../../vendor/design-kit/tokens";
 
 const width = 1200;
 const height = 630;
@@ -83,18 +84,18 @@ export async function renderGameShareImage(
   const ctx = bitmap.getContext("2d");
   ctx.fillStyle = "#141117"; // Matches the existing brand icon's background.
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = "#241c19"; // Ember raised surface
+  ctx.fillStyle = twoRaised;
   ctx.fillRect(0, 178, width, 444);
-  ctx.fillStyle = "#ff9c36"; // Ember accent
+  ctx.fillStyle = twoAccent;
   ctx.fillRect(0, height - 8, width, 8);
   ctx.drawImage(icon, inset, 56, 68, 68);
-  ctx.fillStyle = "#f6f1ea"; // Ember ink
+  ctx.fillStyle = twoText;
   ctx.font = `32px ${fontFamily}`;
   ctx.fillText("Together We Own", 168, 102);
-  ctx.fillStyle = "#ff9c36";
+  ctx.fillStyle = twoAccent;
   ctx.font = `24px ${fontFamily}`;
   ctx.fillText("Game catalog", inset, 248);
-  ctx.fillStyle = "#f6f1ea";
+  ctx.fillStyle = twoText;
   ctx.font = `78px ${fontFamily}`;
   const lines = titleLines(ctx, title);
   const firstBaseline = 440 - (lines.length - 1) * 44;
