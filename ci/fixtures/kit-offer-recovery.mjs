@@ -59,8 +59,14 @@ export async function assertOfferRecovery({ origin, databaseUrl }) {
         const links = Array.from(renderedElements(document, { tag: "a" }), (link) =>
           renderedAttribute(link, "href"),
         );
-        assert.ok(links.includes(out), source);
-        assert.ok(links.includes(steam), source);
+        assert.ok(
+          links.some((href) => href === out),
+          source,
+        );
+        assert.ok(
+          links.some((href) => href === steam),
+          source,
+        );
         const response = await request(out, source === "hub" ? "GET" : "HEAD");
         assert.equal(response.status, 302);
         assert.equal(
