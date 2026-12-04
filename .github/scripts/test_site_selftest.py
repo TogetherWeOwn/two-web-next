@@ -1,6 +1,5 @@
 import os, time, urllib.error, urllib.request, uuid
 import test_site_sweep as sweep
-
 token, account = os.environ["CLOUDFLARE_API_TOKEN"], os.environ["CLOUDFLARE_ACCOUNT_ID"]
 name = f"ts-two-web-next-selftest{uuid.uuid4().hex[:12]}-web"
 base = f"{sweep.CF}/accounts/{account}/workers"
@@ -23,13 +22,14 @@ try:
         raise RuntimeError("Self-test Worker creation failed")
     if sweep.http("POST", target + "/subdomain", token, {"enabled": True, "previews_enabled": False})[0] != 200:
         raise RuntimeError("Self-test workers.dev activation failed")
-    for _ in range(20):
+    request = urllib.request.Request(url, headers={"User-Agent": "two-web-test-site-selftest/1.0"})
+    for _ in range(48):
         try:
-            with urllib.request.urlopen(url, timeout=5) as response:
+            with urllib.request.urlopen(request, timeout=5) as response:
                 if response.read(64) == b"test-site ok":
                     break
         except urllib.error.URLError:
-            time.sleep(3)
+            time.sleep(5)
     else:
         raise RuntimeError("Self-test Worker did not answer")
     if sweep.main(["--project", "two-web-next", "--apply", "--only", name, "--max-hours", "-1"]):

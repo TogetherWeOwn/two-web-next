@@ -224,12 +224,14 @@ def main(argv=None, cf=None, now=None, pr_lookup=None, databases=None):
             if not a.apply:
                 print(f"  would delete {it['kind']} {it['name']}")
                 continue
-            ok, code, body = databases.remove(it) if it["kind"] == "postgres" else remove(cf, it)
+            ok, code, _ = databases.remove(it) if it["kind"] == "postgres" else remove(cf, it)
             if ok and it["kind"] == "r2" and code == 409:
                 print(f"  pending r2 {it['name']}: not empty, set to expire in 1 day; next sweep deletes it")
                 continue
             print(f"  {'deleted' if ok else 'FAILED'} {it['kind']} {it['name']} ({code})")
             deleted += ok; failed += (not ok)
+            if not ok:
+                break
     print(f"summary: {len(groups)} test sites, {len(doomed)} due, {deleted} resources deleted, {failed} failed")
     return 2 if breaches else int(failed > 0)
 

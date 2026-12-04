@@ -53,7 +53,6 @@ jobs:
           path: "${{ runner.temp }}/test-site"
           include-hidden-files: true
           retention-days: 1
-
   deploy:
     needs: build
     if: >-
