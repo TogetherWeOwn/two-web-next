@@ -382,9 +382,9 @@ two registered route labels as part of release verification.
 ### Static text and vanity redirects
 
 `KIT_ROUTE_STATIC_TEXT=true` selects Kit for exact GET and HEAD requests to
-`/llms.txt`, `/about.md`, `/faq.md`, `/rules.md`, `/privacy.md`, `/join.md`, `/terms.md`,
-`/community`, `/discord`, and `/login`. Keep the binding unset in deployed
-configurations until approval through the
+`/llms.txt`, `/about.md`, `/faq.md`, `/rules.md`, `/privacy.md`, `/join.md`,
+`/terms.md`, `/community`, `/discord`, and `/login`. Keep the binding unset
+in deployed configurations until approval through the
 [production release gate](../CONTRIBUTING.md#production-release-gate).
 Clearing it returns the next uncached request to Hono. Encoded aliases,
 trailing slashes, Kit data URLs, other methods, and event Markdown stay
