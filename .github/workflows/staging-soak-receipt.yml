@@ -3,8 +3,9 @@ run-name: staging-soak-receipt ${{ inputs.sha }}
 
 # Manual dispatch only. Archives one `staging-soak/1` receipt (runbook
 # "Archived staging soak receipts") for the Worker serving a main SHA on
-# staging. The analytics credential stays in the staging Environment; the
-# receipt is uploaded as an artifact and never printed.
+# staging. It reads only the main-only read-only analytics token (Account
+# Analytics: Read) from main-ci, like the production post-deploy watch, never
+# a deployment token. The receipt is uploaded as an artifact and never printed.
 
 on:
   workflow_dispatch:
@@ -26,7 +27,7 @@ jobs:
   receipt:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: staging
+    environment: main-ci
     env:
       GITHUB_TOKEN: ${{ github.token }}
       SOAK_SHA: ${{ inputs.sha }}
@@ -51,8 +52,9 @@ jobs:
           --name "e2e-staging-ledger-$E2E_RUN_ID-1" --dir "$RUNNER_TEMP/ledger"
       - name: Sample and archive the receipt
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_ANALYTICS_READ_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_RUM_ACCOUNT_ID }}
+          E2E_RUN_ID: ${{ steps.runs.outputs.e2e_run_id }}
         run: >-
           node ci/staging-soak-receipt-capture.mjs capture
           "$RUNNER_TEMP/ledger/staging-identity" "$RUNNER_TEMP/staging-soak-receipt.json"

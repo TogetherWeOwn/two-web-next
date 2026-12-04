@@ -13,6 +13,7 @@ import { requireStagingEvidence } from "./production-deploy-gate.mjs";
 import { captureStagingSoakReceipt, validateStagingSoakReceipt } from "./staging-soak-receipt.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
+const MAX_IDENTITY_BYTES = 4096;
 
 async function githubRun(repository, runId, token, fetchImpl) {
   const response = await fetchImpl(
@@ -65,6 +66,17 @@ export function soakEvidence({ sha, deploy, e2e }, { before, after }, workerVers
   };
 }
 
+// Artifact bytes stay out of logs: a parse error can quote its input.
+function readIdentity(dir, phase) {
+  try {
+    const text = readFileSync(join(dir, `critical.${phase}.json`), "utf8");
+    if (text.length > MAX_IDENTITY_BYTES) throw new Error();
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`Retained ${phase} identity could not be read`);
+  }
+}
+
 async function main([command, identityDir, out]) {
   const runs = await resolveSoakRuns(process.env);
   if (command === "resolve") {
@@ -72,14 +84,21 @@ async function main([command, identityDir, out]) {
     return;
   }
   if (command !== "capture" || !identityDir || !out) throw new Error("Unknown command");
-  const read = (phase) => JSON.parse(readFileSync(join(identityDir, `critical.${phase}.json`)));
+  if (process.env.E2E_RUN_ID !== String(runs.e2e.id)) {
+    throw new Error("Downloaded identities belong to a different E2E run");
+  }
+  const pair = {
+    before: readIdentity(identityDir, "before"),
+    after: readIdentity(identityDir, "after"),
+  };
   // The serving UUID; the helper re-reads it with /version around the sample.
-  const { version_id: workerVersion } = await readRevision(STAGING_ORIGIN);
-  const evidence = soakEvidence(
-    runs,
-    { before: read("before"), after: read("after") },
-    workerVersion,
+  const workerVersion = await readRevision(STAGING_ORIGIN).then(
+    (revision) => revision?.version_id,
+    () => {
+      throw new Error("Staging revision could not be read");
+    },
   );
+  const evidence = soakEvidence(runs, pair, workerVersion);
   const receipt = await captureStagingSoakReceipt(evidence, {
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
     token: process.env.CLOUDFLARE_API_TOKEN,
