@@ -382,7 +382,7 @@ two registered route labels as part of release verification.
 ### Static text and vanity redirects
 
 `KIT_ROUTE_STATIC_TEXT=true` selects Kit for exact GET and HEAD requests to
-`/llms.txt`, `/about.md`, `/faq.md`, `/rules.md`, `/privacy.md`, `/join.md`,
+`/llms.txt`, `/about.md`, `/faq.md`, `/rules.md`, `/privacy.md`, `/join.md`, `/terms.md`,
 `/community`, `/discord`, and `/login`. Keep the binding unset in deployed
 configurations until approval through the
 [production release gate](../CONTRIBUTING.md#production-release-gate).
@@ -390,7 +390,7 @@ Clearing it returns the next uncached request to Hono. Encoded aliases,
 trailing slashes, Kit data URLs, other methods, and event Markdown stay
 with their existing owner.
 
-Kit and Hono call the same Request/Response handlers for these nine routes.
+Kit and Hono call the same Request/Response handlers for these ten routes.
 The shared Markdown responses retain their byte-derived validators, staging
 noindex policy, and one-hour public cache. Vanity redirects stay private and
 uncacheable, with the existing invite fallback and safe login destination.
