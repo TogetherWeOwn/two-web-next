@@ -18,15 +18,13 @@ def command(args, data=None, capture=False):
 
 def config(site, role, origin, drive, queues):
     source, entry = CORES[role]
-    raw = command(["node", "--input-type=module", "-e",
-                   "import { experimental_readRawConfig as read } from 'wrangler';"
-                   "console.log(JSON.stringify(read({config: process.argv[1]}).rawConfig));",
-                   source], capture=True)
-    staging = json.loads(raw)
+    staging = json.loads(command([
+        "node", "--input-type=module", "-e",
+        "import { experimental_readRawConfig as read } from 'wrangler';"
+        "console.log(JSON.stringify(read({config: process.argv[1]}).rawConfig));", source], capture=True))
     config = {name: staging[name] for name in ("compatibility_date", "compatibility_flags", "observability")
               if name in staging}
-    config.update(name=f"{site}-{role}", main=entry, workers_dev=role == "web",
-                  preview_urls=False, routes=[], find_additional_modules=True)
+    config.update(name=f"{site}-{role}", main=entry, workers_dev=role == "web", preview_urls=False, routes=[])
     if role == "tail":
         return {**config, "durable_objects": staging["durable_objects"], "migrations": staging["migrations"]}
     config.update(placement=staging["placement"], triggers=staging["triggers"],
@@ -35,6 +33,7 @@ def config(site, role, origin, drive, queues):
                   queues={kind: [{**row, "queue": queues[row["queue"]]} for row in rows]
                           for kind, rows in staging["queues"].items()})
     if role == "web":
+        config["rules"] = [{"type": "ESModule", "globs": ["_worker.js"]}]
         config["assets"] = {**staging["assets"], "directory": "web", "run_worker_first": True}
     return config
 
@@ -53,7 +52,8 @@ def deploy(site, key, sha, directory, cloud, db):
     secret = os.environ["TEST_SITE_KEY_SEED"]
     if len(secret) < 32:
         raise ValueError("Missing or short test-site key seed")
-    access = hmac.new(secret.encode(), site.encode(), hashlib.sha256).hexdigest()
+    access = hmac.new(secret.encode(), f"{site}:{sha}".encode(), hashlib.sha256).hexdigest()
+    command(["cp", "--remove-destination", "ci/test-site-gateway.mjs", str(directory / CORES["web"][1])])
     database = db.create(key)
     command(["node", "ci/test-site-check.mjs", "migrate", str(directory)], json.dumps(database))
     drive = api("POST", "hyperdrive/configs", {"name": f"{site}-hyperdrive", "origin": database,
@@ -89,11 +89,8 @@ def main():
         run_sweep("--apply", "--max-hours", "-1")
     run_sweep("--require-empty")
     if mode != "delete":
-        try:
-            deploy(site, key, sha, Path(sys.argv[1]), cloud, db)
-        except Exception:
-            run_sweep("--apply", "--max-hours", "-1")
-            raise
+        (Path(os.environ["RUNNER_TEMP"]) / "test-site-provisioning").touch()
+        deploy(site, key, sha, Path(sys.argv[1]), cloud, db)
 
 if __name__ == "__main__":
     try:

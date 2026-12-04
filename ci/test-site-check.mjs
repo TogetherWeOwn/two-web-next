@@ -16,7 +16,7 @@ if (mode === "migrate") {
   try {
     const shared = await db`select datname from pg_database
         where datallowconn and not datistemplate
-        and datname not in (current_database(), 'postgres', 'pscale_admin', 'pscale_exporter', 'pscale_pgbouncer')
+        and datname not in (current_database(), 'pscale_admin', 'pscale_exporter', 'pscale_pgbouncer')
         and has_database_privilege(datname, 'CONNECT')`;
     if (shared.length) throw new Error("Runtime role can connect to a shared database");
     await migrate(drizzle(db), { migrationsFolder: join(artifact, "drizzle") });
@@ -31,11 +31,10 @@ if (mode === "migrate") {
     return fetch(url, { ...options, headers, redirect: "manual" });
   };
   await verifyRevision(origin, sha, { fetchImpl });
-  const denied = await fetch(`${origin}/up`, {
-    redirect: "manual",
-    signal: AbortSignal.timeout(10000),
-  });
-  if (denied.status !== 404) throw new Error("Test-site key gate is missing");
+  for (const path of ["/up", "/", "/favicon.ico"]) {
+    const denied = await fetch(origin + path, { redirect: "manual", signal: AbortSignal.timeout(10000) });
+    if (denied.status !== 404) throw new Error(`Test-site key gate is missing on ${path}`);
+  }
   if (!(await smoke(origin, { fetchImpl, failOnReadyWaitCritical: true })))
     throw new Error("Test-site smoke failed");
 }

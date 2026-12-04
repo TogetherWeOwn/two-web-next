@@ -29,8 +29,6 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
             jq -e --arg sha "$SOURCE" --arg repo "$GITHUB_REPOSITORY" \
               '.state == "open" and .base.ref == "main" and .head.sha == $sha and .head.repo.full_name == $repo' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/contents/ci/test-site-gateway.mjs?ref=$GITHUB_WORKFLOW_SHA" \
-            -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/test-site-gateway.js"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: "${{ inputs.sha }}", persist-credentials: false }
       - &node
@@ -44,8 +42,7 @@ jobs:
           mkdir "$artifact"
           cp -a web/.svelte-kit/cloudflare drizzle "$artifact/"
           mv "$artifact/cloudflare" "$artifact/web"
-          cp "$RUNNER_TEMP/test-site-gateway.js" web/.svelte-kit/cloudflare/test-site-gateway.js
-          npx --no-install wrangler deploy web/.svelte-kit/cloudflare/test-site-gateway.js --dry-run --config web/wrangler.staging.jsonc --outdir "$artifact/web-code"
+          npx --no-install wrangler deploy --dry-run --config web/wrangler.staging.jsonc --outdir "$artifact/web-code"
           npx --no-install wrangler deploy --dry-run --config wrangler.jobs.jsonc --outdir "$artifact/jobs"
           npx --no-install wrangler deploy --dry-run --config tail/wrangler.jsonc --outdir "$artifact/tail"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -56,7 +53,7 @@ jobs:
   deploy:
     needs: build
     if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected &&
+      ${{ always() && github.ref == 'refs/heads/main' && github.ref_protected &&
           github.workflow_sha == github.sha && github.run_attempt == 1 &&
           (inputs.lane_delete || needs.build.result == 'success') }}
     runs-on: ubuntu-latest
@@ -70,7 +67,7 @@ jobs:
         with: { name: artifact, path: "${{ runner.temp }}/test-site" }
       - *node
       - run: npm ci --include=dev --ignore-scripts
-      - env:
+      - env: &site
           CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_SITE_SWEEP_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TEST_SITE_DATABASE_ADMIN_URL: ${{ secrets.TEST_SITE_DATABASE_ADMIN_URL }}
@@ -80,3 +77,6 @@ jobs:
           SOURCE: ${{ inputs.sha }}
           SITE_MODE: ${{ inputs.lane_delete && 'delete' || inputs.lane_reset && 'reset' || 'deploy' }}
         run: python3 .github/scripts/deploy_test_site.py "$RUNNER_TEMP/test-site"
+      - if: failure() || cancelled()
+        env: *site
+        run: if [[ -f "$RUNNER_TEMP/test-site-provisioning" ]]; then SITE_MODE=delete python3 .github/scripts/deploy_test_site.py; fi
