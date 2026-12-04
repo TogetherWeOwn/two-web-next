@@ -417,6 +417,251 @@ if (query.order === 'desc') rows.reverse();
   );
 });
 
+test("Kit game reviews work with keyboard-only navigation and at a mobile viewport", async (t) => {
+  const saved = "?review=saved";
+  const evidence = process.env.KIT_CALENDAR_EVIDENCE_DIR;
+  await withKitOfflineBrowser(
+    {
+      searches: ["?reviews=off", "?reviews=guest", saved, "?review=reported", "?review=deleted"],
+      page: `<script>
+import { page } from '$app/state';
+import Game from '../games/[slug]/+page.svelte';
+import { gameReviewsEnabled } from '../../../../src/games/review-handler';
+import { reviewNotice } from '../../../../src/games/review-view';
+import { catalogPayloads } from '../../../../test/fixtures/catalog';
+
+const state = page.url.searchParams.get('reviews');
+const outcome = page.url.searchParams.get('review');
+const enabled = gameReviewsEnabled({
+  GAME_REVIEWS_ENABLED: state === 'off' ? 'false' : 'true',
+  IGDB_GAMES_ENABLED: 'true',
+});
+const data = {
+  ...catalogPayloads[0].expected,
+  coverUrl: null,
+  details: null,
+  jsonLd: '{}',
+  reviews: enabled ? {
+    score: { average: 4.5, count: 3 },
+    writer: state !== 'guest',
+    own: outcome === 'saved' ? { id: 'my-review', rating: 4, body: 'Great co-op.', status: 'pending' } : null,
+    reviews: [{ id: 'peer-review', rating: 5, body: 'Great with friends.', createdAt: '2026-11-20T00:00:00Z' }],
+  } : null,
+  reviewNotice: reviewNotice(outcome),
+};
+</script>
+<Game {data} />`,
+    },
+    async ({ page, open }) => {
+      const fixtureUrl = new URL(page.url());
+      const formUrl = new URL("/game-reviews/example-game/form", fixtureUrl);
+      // Capture the browser's real native POST without writing to a review store.
+      // The form-route tests cover the server's 303 and status mapping.
+      await page.route(formUrl.href, (route) => route.fulfill({ status: 204 }));
+      const submit = async (activate, expected) => {
+        const [response] = await Promise.all([
+          page.waitForResponse(formUrl.href, { timeout: 5000 }),
+          activate(),
+        ]);
+        const request = response.request();
+        assert.equal(request.method(), "POST");
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(request.postData())), expected);
+      };
+
+      const region = page.getByRole("region", { name: "Member reviews" });
+      const radio = (name) => region.getByRole("radio", { name, exact: true });
+      const button = (name) => region.getByRole("button", { name, exact: true });
+      const body = region.getByRole("textbox", { name: "Short review (optional)" });
+      const consent = region.getByRole("checkbox", { name: /^I agree to publish/ });
+      const report = region.locator("summary").filter({ hasText: /^Report$/ });
+      const reason = region.getByRole("combobox", { name: "Reason", exact: true });
+      const deleteSummary = region.locator("summary").filter({ hasText: /^Delete my review$/ });
+      const capture = async (state) => {
+        if (!evidence) return;
+        const dir = join(evidence, "game-reviews");
+        await mkdir(dir, { recursive: true });
+        await page.screenshot({ path: join(dir, `${state}-${page.viewportSize().width}.png`) });
+      };
+      const result = async (outcome, message) => {
+        const url = new URL(`?review=${outcome}#reviews`, fixtureUrl);
+        await page.goto(url.href);
+        const status = region.getByRole("status");
+        assert.equal(await status.innerText(), message);
+        assert.equal(await status.evaluate((el) => el === document.activeElement), true);
+      };
+      const key = (name) => page.keyboard.press(name);
+      const focused = async (control) => {
+        assert.equal(
+          await control.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return (
+              el === document.activeElement &&
+              el.matches(":focus-visible") &&
+              style.outlineStyle !== "none" &&
+              Number.parseFloat(style.outlineWidth) > 0
+            );
+          }),
+          true,
+          `${control} shows keyboard focus`,
+        );
+      };
+      const tab = async (control, chord = "Tab") => {
+        await key(chord);
+        await focused(control);
+      };
+
+      await t.test(
+        "desktop keyboard can publish, edit, report and delete with visible focus",
+        async () => {
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await open("");
+          await tab(page.getByRole("link", { name: "Skip to content" }));
+          await key("Enter");
+          await tab(radio("1"));
+          await key("ArrowRight");
+          await focused(radio("2"));
+          assert.equal(await radio("2").isChecked(), true);
+          await tab(body);
+          await page.keyboard.type("Great co-op.");
+          await tab(consent);
+          await tab(button("Publish review"));
+          await key("Enter");
+          await focused(consent);
+          assert.equal(await consent.evaluate((el) => el.validity.valueMissing), true);
+          await capture("first");
+          await key("Space");
+          await tab(button("Publish review"));
+          await submit(() => key("Enter"), {
+            action: "save",
+            rating: "2",
+            body: "Great co-op.",
+            consent: "yes",
+          });
+
+          await result("saved", "Review saved. It appears here once a moderator approves it.");
+          await capture("edit");
+          await tab(radio("4"));
+          await key("ArrowLeft");
+          await focused(radio("3"));
+          await tab(body);
+          assert.equal(await body.inputValue(), "Great co-op.");
+          await key("Control+a");
+          await page.keyboard.type("Even better with friends.");
+          await tab(consent);
+          await key("Space");
+          await tab(button("Update review"));
+          await submit(() => key("Enter"), {
+            action: "save",
+            rating: "3",
+            body: "Even better with friends.",
+            consent: "yes",
+          });
+
+          await tab(deleteSummary);
+          assert.equal(await button("Delete permanently").isVisible(), false);
+          await key("Enter");
+          await tab(button("Delete permanently"));
+          await capture("delete");
+          await tab(deleteSummary, "Shift+Tab");
+          await key("Enter");
+          await tab(report);
+          assert.equal(await reason.isVisible(), false);
+          await key("Space");
+          await tab(reason);
+          await key("ArrowDown");
+          assert.equal(await reason.inputValue(), "spam");
+          await tab(button("Send report"));
+          await capture("report");
+          await submit(() => key("Enter"), {
+            action: "report",
+            reason: "spam",
+            review: "peer-review",
+          });
+          await result("reported", "Thanks. A moderator will look at your report.");
+
+          await result("saved", "Review saved. It appears here once a moderator approves it.");
+          for (const control of [radio("4"), body, consent, button("Update review"), deleteSummary])
+            await tab(control);
+          await key("Enter");
+          await tab(button("Delete permanently"));
+          await submit(() => key("Enter"), { action: "delete" });
+          await result("deleted", "Your review is deleted.");
+          assert.equal(await deleteSummary.count(), 0);
+        },
+      );
+
+      await t.test(
+        "mobile controls fit, offer larger targets and submit without JavaScript",
+        async () => {
+          await page.setViewportSize({ width: 390, height: 844 });
+          await open("?reviews=off");
+          assert.equal(await region.count(), 0);
+          await open("?reviews=guest");
+          assert.equal(await region.getByText("Great with friends.").isVisible(), true);
+          assert.equal(await region.locator("form").count(), 0);
+          await open("");
+          const labelFor = (role, name) =>
+            region.locator("label").filter({
+              has: page.getByRole(role, { name, exact: typeof name === "string" }),
+            });
+          const allFit = async (controls) => {
+            assert.equal(
+              await page.evaluate(() => document.documentElement.scrollWidth),
+              390,
+              "review controls do not cause horizontal scrolling",
+            );
+            for (const control of controls) {
+              const box = await control.boundingBox();
+              assert.ok(
+                box &&
+                  box.x >= 0 &&
+                  box.x + box.width <= 390 &&
+                  box.width >= 44 &&
+                  box.height >= 44,
+                `${control} fits and offers a 44px target`,
+              );
+            }
+          };
+          const ratingTargets = ["1", "2", "3", "4", "5"].map((name) => labelFor("radio", name));
+          const consentTarget = labelFor("checkbox", /^I agree to publish/);
+          assert.equal(await region.getByRole("radio").count(), ratingTargets.length);
+          await allFit([...ratingTargets, body, consentTarget, button("Publish review")]);
+          await ratingTargets[4].click();
+          assert.equal(await radio("5").isChecked(), true);
+          await body.fill("Great co-op.");
+          // The entire consent label is clickable, including its wrapped text.
+          await consentTarget.click();
+          assert.equal(await consent.isChecked(), true);
+          await capture("first");
+          await submit(() => button("Publish review").click(), {
+            action: "save",
+            rating: "5",
+            body: "Great co-op.",
+            consent: "yes",
+          });
+          await result("saved", "Review saved. It appears here once a moderator approves it.");
+          await capture("edit");
+          await deleteSummary.click();
+          await allFit([button("Update review"), deleteSummary, button("Delete permanently")]);
+          await button("Delete permanently").scrollIntoViewIfNeeded();
+          await capture("delete");
+          await deleteSummary.click();
+          await report.click();
+          await allFit([report, reason, button("Send report")]);
+          await reason.selectOption("spoiler");
+          await capture("report");
+          await submit(() => button("Send report").click(), {
+            action: "report",
+            reason: "spoiler",
+            review: "peer-review",
+          });
+          await result("reported", "Thanks. A moderator will look at your report.");
+        },
+      );
+    },
+  );
+});
+
 test("Kit browser fixture renders SSR and loads its CSS offline", async () => {
   await withKitOfflineBrowser(
     {
