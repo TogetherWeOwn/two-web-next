@@ -17,6 +17,7 @@ import { smoke } from "../bin/smoke.mjs";
 import { REQUIRED_PRODUCTION_SECRETS } from "./check-production-secrets.mjs";
 import { assertStagedAdminServing } from "./fixtures/kit-admin-serving.mjs";
 import { stagedAuthJourney } from "./fixtures/kit-auth-cutover.mjs";
+import { proveEventsEdge } from "./kit-cutover-events-edge.mjs";
 import {
   ADMIN_STAGING_CHECKS,
   AUTH_STAGING_CHECKS,
@@ -228,6 +229,8 @@ function context(env) {
     "invalid isolated cutover profile",
   );
   const names = fixtureNames(runId, runAttempt);
+  const qualifyEdge = env.QUALIFY_EVENTS_EDGE === "true";
+  assert.ok(!qualifyEdge || cutoverProfile === "catalog", "events edge needs the catalog profile");
   return {
     identity: {
       sourceSha: env.GITHUB_SHA,
@@ -237,6 +240,7 @@ function context(env) {
     },
     names,
     worker: `${STAGING_WORKER}-${names.suffix}`,
+    ...(qualifyEdge && { edgeName: `ts-two-web-next-edge${runId}-a${runAttempt}` }),
     claim: join(env.RUNNER_TEMP, "kit-cutover-claimed.json"),
   };
 }
@@ -249,7 +253,7 @@ function databaseUrl() {
 }
 
 export async function cleanup(
-  { claim, worker, names },
+  { claim, worker, names, edgeName },
   workerApi,
   database,
   dropFixture = removeFixture,
@@ -262,15 +266,18 @@ export async function cleanup(
   if (marker !== worker) throw new Error("Isolated cleanup claim mismatch");
 
   const failures = [];
-  const target = `scripts/${worker}`;
-  try {
-    const api = workerApi ?? cloudflare();
-    if ((await api(`${target}/settings`)) !== null) {
-      await api(target, "DELETE");
-      assert.ok((await api(`${target}/settings`)) === null, "isolated Worker cleanup failed");
+  for (const name of [edgeName, worker]) {
+    if (!name) continue;
+    const target = `scripts/${name}`;
+    try {
+      const api = workerApi ?? cloudflare();
+      if ((await api(`${target}/settings`)) !== null) {
+        await api(target, "DELETE");
+        assert.ok((await api(`${target}/settings`)) === null, "isolated Worker cleanup failed");
+      }
+    } catch {
+      failures.push(name === worker ? "Worker" : "events edge Worker");
     }
-  } catch {
-    failures.push("Worker");
   }
   try {
     await dropFixture(database ?? databaseUrl(), names);
@@ -428,6 +435,7 @@ export async function exercise(
     wait = delay,
     checkAdmin = assertStagedAdminServing,
     authJourney = stagedAuthJourney,
+    checkEdge,
   } = {},
 ) {
   const catalog = profile === "catalog";
@@ -471,6 +479,7 @@ export async function exercise(
     run("versions", "deploy", `${kit}@100%`, "--yes");
     try {
       await capture(state, "kit", kit);
+      if (checkEdge) proof.eventsEdge = await checkEdge(kit);
       for (let i = 0; i < 3; i++) {
         await wait(20_000);
         await ready(origin, prefixes, { version: kit, commit: identity.sourceSha, state });
@@ -524,16 +533,22 @@ async function qualify(dir, proofPath, ctx) {
       profile: cutoverProfile,
       gameReviews: process.env.ENABLE_GAME_REVIEWS === "true",
     },
-    { allocate: createFixture, advance: advanceFixture, deploy: deployPacket, runChecks: exercise },
+    {
+      allocate: createFixture,
+      advance: advanceFixture,
+      deploy: deployPacket,
+      runChecks: exercise,
+      stageEdge: proveEventsEdge,
+    },
   );
 }
 
 export async function rehearseIsolatedCutover(
   dir,
   proofPath,
-  { identity, worker, names, claim },
+  { identity, worker, names, claim, edgeName },
   { inputs, prefixes, database, api, origin, runnerTemp, profile, gameReviews = false },
-  { allocate, advance, deploy, runChecks },
+  { allocate, advance, deploy, runChecks, stageEdge },
 ) {
   const catalog = profile === "catalog";
   assert.ok(!gameReviews || catalog, "game reviews require isolated catalog qualification");
@@ -574,12 +589,36 @@ export async function rehearseIsolatedCutover(
     phase = "same-script staged uploads";
     await deploy(dir, scratch, proof, origin, inputs, api, secrets, profile);
     phase = "exact readiness, route smoke and guarded undo";
-    await runChecks(proof, prefixes, owner, names, origin, dir, secrets, { profile, steamExtras });
+    const checkEdge = edgeName
+      ? async (version) => {
+          await stageEdge({
+            worker,
+            origin,
+            edgeName,
+            configPath: join(scratch, "events-edge.json"),
+            tag: `${identity.sourceSha}-${identity.runId}-${identity.runAttempt}`,
+            api,
+            owner,
+            sessionSecret: secrets.SESSION_SECRET,
+          });
+          return {
+            worker: edgeName,
+            version,
+            checks: ["hit", "signed-in-bypass", "set-cookie-bypass", "expiry"],
+          };
+        }
+      : undefined;
+    await runChecks(proof, prefixes, owner, names, origin, dir, secrets, {
+      profile,
+      steamExtras,
+      ...(checkEdge && { checkEdge }),
+    });
     publishProof = async () => {
       verifyStagingProof(proof, {
         ...identity,
         mode: profile === "all-off" ? "kit" : profile,
         gameReviews,
+        eventsEdge: Boolean(edgeName),
       });
       await writeFile(proofPath, JSON.stringify(proof), { flag: "wx" });
     };

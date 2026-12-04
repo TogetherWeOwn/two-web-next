@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { __resetAnonEventCacheForTests, retireAnonEventCaches } from "../src/events/anon-cache";
+import { EVENTS_EDGE_EXPIRY } from "../src/events/edge-cache-policy";
 import { dispatchEventsRequest, eventsUnavailable, loadEventsPage } from "../src/kit-events";
 import {
   KIT_RENDERER_HEADER,
@@ -87,6 +88,37 @@ afterEach(() => {
 });
 
 describe("Kit events list response parity", () => {
+  it("passes the original anonymous render deadline to the edge across isolate cache hits", async () => {
+    const render = vi.fn(async () => {
+      const response = cachedResponse();
+      response.headers.set("content-type", "text/html");
+      return response;
+    });
+    const first = await dispatchEventsRequest(request(), env, render, { guard: allow, now: 1000 });
+    const second = await dispatchEventsRequest(request(), env, render, { guard: allow, now: 5000 });
+    expect(first.headers.get(EVENTS_EDGE_EXPIRY)).toBe("61000");
+    expect(second.headers.get(EVENTS_EDGE_EXPIRY)).toBe("61000");
+    expect(render).toHaveBeenCalledTimes(1);
+    retireAnonEventCaches();
+    const third = await dispatchEventsRequest(request(), env, render, { guard: allow, now: 6000 });
+    expect(third.headers.get(EVENTS_EDGE_EXPIRY)).toBe("66000");
+  });
+
+  it("neither attests nor stores an otherwise public response that has Set-Cookie", async () => {
+    const render = vi.fn(async () => {
+      const response = cachedResponse();
+      response.headers.set("content-type", "text/html");
+      response.headers.set("set-cookie", "notice=1; Path=/; Secure");
+      response.headers.set(EVENTS_EDGE_EXPIRY, "61000");
+      return response;
+    });
+    const first = await dispatchEventsRequest(request(), env, render, { guard: allow, now: 1000 });
+    const second = await dispatchEventsRequest(request(), env, render, { guard: allow, now: 2000 });
+    expect(first.headers.has(EVENTS_EDGE_EXPIRY)).toBe(false);
+    expect(second.headers.get("set-cookie")).toBe("notice=1; Path=/; Secure");
+    expect(render).toHaveBeenCalledTimes(2);
+  });
+
   it("guards before a cache hit and shares anonymous HTML with remaining TTL", async () => {
     let renders = 0;
     const resolve = async () => {

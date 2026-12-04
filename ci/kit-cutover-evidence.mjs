@@ -413,6 +413,14 @@ export function verifyStagingProof(proof, pin) {
   );
   if (admin) assert.deepEqual(proof.adminChecks, ADMIN_STAGING_CHECKS);
   if (auth) assert.deepEqual(proof.authChecks, AUTH_STAGING_CHECKS);
+  if (pin.eventsEdge) {
+    assert.ok(catalog, "events edge proof requires the catalog profile");
+    assert.deepEqual(proof.eventsEdge, {
+      worker: `ts-two-web-next-edge${runId}-a${runAttempt}`,
+      version: proof.kit,
+      checks: ["hit", "signed-in-bypass", "set-cookie-bypass", "expiry"],
+    });
+  }
 }
 
 export function productionUploadConfig(
