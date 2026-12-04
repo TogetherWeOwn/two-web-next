@@ -577,6 +577,14 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   }
   const catalog = { id: kit, commit: sourceSha, digest: undoDigest, auth: true, catalogMap };
   verifyAuthVersion(catalogVersion, catalog);
+  const steamCatalog = { ...catalog, gameExtras: "true" };
+  assert.throws(() => verifyAuthVersion(catalogVersion, steamCatalog), /unexpected Steam store/);
+  const steamVersion = structuredClone(catalogVersion);
+  const steamBinding = { name: "GAME_EXTRAS_ENABLED", type: "plain_text", text: "true" };
+  steamVersion.resources.bindings.push(steamBinding);
+  verifyAuthVersion(steamVersion, steamCatalog);
+  steamBinding.text = "false";
+  assert.throws(() => verifyAuthVersion(steamVersion, steamCatalog), /unexpected Steam store/);
   // Promotion requires the serving catalog profile and map, not just Auth.
   const reissuePin = { mode: "catalog", sourceSha, digest: undoDigest, reissue: kit };
   const authOnly = version(kit, undoDigest, "true");

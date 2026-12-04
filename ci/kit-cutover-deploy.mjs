@@ -165,11 +165,13 @@ export function verifyEmberUndoVersion(version, { undo, undoDigest }, commit) {
 
 export function verifyAuthVersion(
   version,
-  { id, commit, digest, auth, catalogMap, allowCatalog, gameReviews },
+  { id, commit, digest, auth, catalogMap, allowCatalog, gameReviews, gameExtras },
 ) {
   const lookup = kitVersionBindings(version, id, commit, digest);
   assert.equal(lookup("KIT_ROUTE_ADMIN"), "true", "Auth cutover requires Kit Admin");
   assert.equal(lookup("KIT_ROUTE_AUTH"), String(auth), "unexpected Auth rollout flag");
+  if (gameExtras !== undefined)
+    assert.equal(lookup("GAME_EXTRAS_ENABLED"), gameExtras, "unexpected Steam store rollout flag");
   const active = new Set(["KIT_ROUTE_EMBER_PAGES", "KIT_ROUTE_ADMIN", "KIT_ROUTE_AUTH"]);
   const catalogEnabled =
     catalogMap !== undefined || (allowCatalog && lookup("KIT_ROUTE_SEO") === "true");
@@ -558,6 +560,7 @@ export async function uploadCutover(
       auth: true,
       catalogMap: mode === "catalog" ? config.vars.DEALS_PRODUCT_MAP : undefined,
       gameReviews: pin.gameReviews ?? false,
+      gameExtras: config.vars.GAME_EXTRAS_ENABLED,
     });
   }
   await appendFile(env.GITHUB_OUTPUT, `version_id=${uploaded}\n`);
