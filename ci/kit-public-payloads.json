@@ -140,6 +140,12 @@
       "tests": ["Kit game share anonymous payload"]
     },
     {
+      "id": "kit-payload-game-markdown",
+      "route": "GET /games/:slug.md",
+      "binding": "web/src/routes/games/[slug].md/+server.ts",
+      "tests": ["Kit game Markdown anonymous payload"]
+    },
+    {
       "id": "kit-payload-games-index",
       "route": "GET /games",
       "binding": "web/src/routes/games/+page.server.ts",

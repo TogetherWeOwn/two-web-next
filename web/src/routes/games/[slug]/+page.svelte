@@ -94,6 +94,10 @@ const playtimes = $derived([
 ]);
 </script>
 
+<svelte:head>
+  <link rel="alternate" type="text/markdown" title="Markdown version" href={`/games/${data.slug}.md`} />
+</svelte:head>
+
 {#snippet fact(label: string, values: readonly string[] | undefined)}
   {#if values?.length}
     <div><dt>{label}</dt><dd>{values.join(", ")}</dd></div>
