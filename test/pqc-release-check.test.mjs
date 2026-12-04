@@ -4,9 +4,11 @@ import {
   findTlsClients,
   KNOWN_PY_CLIENTS,
   parseTrace,
+  pythonNetImports,
 } from "../ci/pqc-release-check.mjs";
 
 const echo = (groups, shares) => ({
+  status: 200,
   tls: {
     extensions: [
       { name: "supported_groups (10)", supported_groups: groups },
@@ -25,7 +27,7 @@ describe("pqc release check", () => {
 
   it("accepts a hybrid group offered without a hybrid key share as supported", () => {
     const r = classifyWorkerProbe({
-      trace: { body: "kex=unknown\n" },
+      trace: { status: 200, body: "kex=unknown\n" },
       echo: echo(["X25519 (29)", "X25519MLKEM768 (4588)"], ["X25519 (29)"]),
     });
     expect(r).toMatchObject({ ok: true, kex: "unknown", mode: "supported" });
@@ -33,7 +35,10 @@ describe("pqc release check", () => {
 
   it("reports a negotiated PQ kex from the trace", () => {
     expect(
-      classifyWorkerProbe({ trace: { body: "kex=X25519MLKEM768\n" }, echo: { error: "down" } }),
+      classifyWorkerProbe({
+        trace: { status: 200, body: "kex=X25519MLKEM768\n" },
+        echo: { error: "down" },
+      }),
     ).toMatchObject({
       ok: true,
       mode: "negotiated",
@@ -43,7 +48,7 @@ describe("pqc release check", () => {
   it("fails a classic-only fetch and an inconclusive probe", () => {
     expect(
       classifyWorkerProbe({
-        trace: { body: "kex=X25519\n" },
+        trace: { status: 200, body: "kex=X25519\n" },
         echo: echo(["X25519 (29)"], ["X25519 (29)"]),
       }),
     ).toMatchObject({
@@ -53,12 +58,33 @@ describe("pqc release check", () => {
     expect(classifyWorkerProbe({ trace: { error: "x" }, echo: { error: "y" } }).ok).toBe(false);
   });
 
+  it("ignores non-200 evidence, other hybrid groups and malformed echoes", () => {
+    const fail = (probe) => expect(classifyWorkerProbe(probe).ok).toBe(false);
+    fail({ trace: { status: 503, body: "kex=X25519MLKEM768\n" } });
+    fail({ echo: { ...echo(["X25519MLKEM768 (4588)"], []), status: 500 } });
+    fail({ echo: echo(["SecP256r1MLKEM768 (4587)", "X25519Kyber768 (25497)"], []) });
+    fail({ trace: { status: 200, body: "kex=X25519MLKEM768x\n" } });
+    fail({ echo: { status: 200, tls: { extensions: "x" } } });
+    fail({ echo: { status: 200, tls: { extensions: [null, { shared_keys: [null] }] } } });
+  });
+
+  it("finds Python network imports in every import form", () => {
+    expect(pythonNetImports("import json, requests\n")).toEqual(["requests"]);
+    expect(pythonNetImports("from urllib import request\n")).toEqual(["urllib.request"]);
+    expect(pythonNetImports("from urllib import (parse, request)\n")).toEqual(["urllib.request"]);
+    expect(
+      pythonNetImports("import ssl as s\nfrom http.client import HTTPSConnection\n"),
+    ).toHaveLength(2);
+    expect(pythonNetImports("import json\nfrom urllib import parse\n")).toEqual([]);
+  });
+
   it("flags Rust crates, Python containers and new Python network clients", () => {
     const files = {
       "crates/x/Cargo.toml": "",
       "src/lib.rs": "",
       "ops/Dockerfile": "FROM python:3.12-slim\n",
       "web/Dockerfile": "FROM node:24\n",
+      "ops/Containerfile.build": "FROM --platform=$BUILDPLATFORM docker.io/library/python:3.12\n",
       "tools/fetch.py": "import requests\n",
       "tools/pure.py": "import json\n",
       "node_modules/a/Cargo.toml": "",
@@ -69,6 +95,7 @@ describe("pqc release check", () => {
       "crates/x/Cargo.toml",
       "src/lib.rs",
       "ops/Dockerfile",
+      "ops/Containerfile.build",
       "tools/fetch.py",
     ]);
   });

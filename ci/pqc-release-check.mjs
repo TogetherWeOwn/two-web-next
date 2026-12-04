@@ -5,24 +5,24 @@
 //   node ci/pqc-release-check.mjs                 # --tls-clients --worker (release check)
 //   node ci/pqc-release-check.mjs --edge [host…]  # browser-side edge handshake
 //
-// --tls-clients  fails when a tracked Rust crate, Python container or new Python network
-//                client appears: those would carry their own TLS stack and need a ClientHello
-//                test that offers X25519MLKEM768 first.
-// --worker       runs a throwaway `wrangler dev --remote` Worker on Cloudflare (needs
-//                CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID). It fetches the research
-//                trace and a ClientHello echo, and fails when fetch() offers no hybrid group.
-// --edge         connects with Node's OpenSSL (3.5+): a hybrid offer must negotiate
-//                X25519MLKEM768 and a classic offer must still negotiate X25519.
+// --tls-clients  fails on a tracked Rust crate, Python container or new Python network client:
+//                each brings its own TLS stack and needs a ClientHello test offering X25519MLKEM768.
+// --worker       runs a throwaway `wrangler dev --remote` Worker (needs CLOUDFLARE_API_TOKEN and
+//                CLOUDFLARE_ACCOUNT_ID) and fails when its fetch() offers no hybrid group.
+// --edge         needs Node's OpenSSL 3.5+: a hybrid offer must negotiate X25519MLKEM768 and a
+//                classic offer must still negotiate X25519.
 import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import tls from "node:tls";
+import https from "node:https";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const PQ = /MLKEM|Kyber/i;
+const HYBRID = "X25519MLKEM768";
+const isHybrid = (group) => new RegExp(`^${HYBRID}(?: \\(4588\\))?$`).test(String(group));
 export const TRACE_URL = "https://pq.cloudflareresearch.com/cdn-cgi/trace";
 export const ECHO_URL = "https://tls.peet.ws/api/tls";
 const EDGE_HOSTS = ["togetherweown.com", "www.togetherweown.com", "next.togetherweown.com"];
@@ -31,8 +31,31 @@ const EDGE_HOSTS = ["togetherweown.com", "www.togetherweown.com", "next.together
 export const KNOWN_PY_CLIENTS = new Map([
   ["spike/hyperdrive-semantics/checks.py", "research spike run by hand; not deployed"],
 ]);
-const PY_NET =
-  /^\s*(?:import|from)\s+(?:ssl|http\.client|urllib\.request|urllib3|requests|httpx|aiohttp|psycopg2?|boto3|asyncpg)\b/m;
+// Fails closed: an import-like line inside a docstring also counts; allowlist it above.
+const PY_NET = new Set(
+  "ssl socket http.client urllib.request urllib3 requests httpx aiohttp psycopg psycopg2 asyncpg boto3".split(
+    " ",
+  ),
+);
+const PY_IMPORT = /^\s*(?:from\s+([\w.]+)\s+import\s+([^#\n]+)|import\s+([^#\n]+))/gm;
+const PY_CONTAINER = /^\s*FROM\s+(?:--\S+\s+)*(?:\S+\/)?python(?:[:@\s]|$)/im;
+
+const importNames = (list) =>
+  list
+    .replace(/[()\\]/g, " ")
+    .split(",")
+    .map((n) => n.trim().split(/\s+/)[0]);
+
+export function pythonNetImports(text) {
+  const hits = [];
+  for (const [, from, names, plain] of String(text).matchAll(PY_IMPORT)) {
+    const mods = from
+      ? [from, ...importNames(names).map((n) => `${from}.${n}`)]
+      : importNames(plain);
+    hits.push(...mods.filter((m) => PY_NET.has(m) || PY_NET.has(m.split(".")[0])));
+  }
+  return hits;
+}
 
 export function parseTrace(text) {
   const out = {};
@@ -50,12 +73,13 @@ export function findTlsClients(files, read) {
     const base = file.slice(file.lastIndexOf("/") + 1);
     if (base === "Cargo.toml" || base === "Cargo.lock" || file.endsWith(".rs")) {
       findings.push({ file, why: "Rust code can link rustls or OpenSSL" });
-    } else if (
-      /^(Dockerfile|Containerfile)(\..*)?$/.test(base) &&
-      /^\s*FROM\s+python:/im.test(read(file))
-    ) {
+    } else if (/^(Dockerfile|Containerfile)(\..*)?$/i.test(base) && PY_CONTAINER.test(read(file))) {
       findings.push({ file, why: "Python container runs its own OpenSSL" });
-    } else if (file.endsWith(".py") && !KNOWN_PY_CLIENTS.has(file) && PY_NET.test(read(file))) {
+    } else if (
+      file.endsWith(".py") &&
+      !KNOWN_PY_CLIENTS.has(file) &&
+      pythonNetImports(read(file)).length
+    ) {
       findings.push({ file, why: "Python network client uses its own OpenSSL" });
     }
   }
@@ -65,25 +89,31 @@ export function findTlsClients(files, read) {
 // The research trace often says `kex=unknown` for a Worker subrequest, because a fetch
 // to another Cloudflare zone stays on Cloudflare's network. The echo shows the ClientHello
 // that fetch() sends to an origin outside Cloudflare.
+// Only HTTP 200 responses count as evidence, and only the exact X25519MLKEM768 group.
 export function classifyWorkerProbe({ trace, echo }) {
-  const kex = parseTrace(trace?.body ?? "").kex ?? "missing";
+  const kex = trace?.status === 200 ? (parseTrace(trace.body ?? "").kex ?? "missing") : "no-trace";
   const groups = [];
   const keyShares = [];
-  for (const ext of echo?.tls?.extensions ?? []) {
-    if (Array.isArray(ext.supported_groups)) groups.push(...ext.supported_groups);
-    for (const share of ext.shared_keys ?? []) keyShares.push(...Object.keys(share));
+  const extensions = echo?.status === 200 ? echo?.tls?.extensions : [];
+  for (const ext of Array.isArray(extensions) ? extensions : []) {
+    if (Array.isArray(ext?.supported_groups)) groups.push(...ext.supported_groups.map(String));
+    for (const share of Array.isArray(ext?.shared_keys) ? ext.shared_keys : []) {
+      if (share && typeof share === "object") keyShares.push(...Object.keys(share));
+    }
   }
-  const offered = groups.some((g) => PQ.test(g));
-  const ok = PQ.test(kex) || offered;
-  const mode = keyShares.some((g) => PQ.test(g))
-    ? "preferred"
-    : offered
-      ? "supported"
-      : "classic-only";
+  const negotiated = isHybrid(kex);
+  const offered = groups.some(isHybrid);
+  const mode = negotiated
+    ? "negotiated"
+    : keyShares.some(isHybrid) && offered
+      ? "preferred"
+      : offered
+        ? "supported"
+        : "classic-only";
   return {
-    ok,
+    ok: negotiated || offered,
     kex,
-    mode: PQ.test(kex) ? "negotiated" : mode,
+    mode,
     groups,
     keyShares,
     echoError: echo?.error,
@@ -102,31 +132,42 @@ function checkTlsClients() {
   return findings.length === 0;
 }
 
+// A fresh connection per call; the HTTP parser rejects truncated bodies. The trace's kex
+// must agree with the group the socket negotiated, and the call has a hard 20 s deadline.
 function handshake(host, groups) {
   return new Promise((resolve, reject) => {
-    const socket = tls.connect(
-      { host, port: 443, servername: host, ecdhCurve: groups, ALPNProtocols: ["http/1.1"] },
-      () =>
-        socket.write(`GET /cdn-cgi/trace HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`),
+    const req = https.get(
+      {
+        host,
+        path: "/cdn-cgi/trace",
+        agent: false,
+        ecdhCurve: groups,
+        signal: AbortSignal.timeout(20_000),
+      },
+      (res) => {
+        const group = res.socket.getEphemeralKeyInfo?.()?.name ?? "unknown";
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (d) => (body += d));
+        res.on("error", reject);
+        res.on("end", () => {
+          if (!res.complete || res.statusCode !== 200)
+            return reject(new Error(`HTTP ${res.statusCode} incomplete=${!res.complete}`));
+          const kex = parseTrace(body).kex ?? "missing";
+          resolve(kex === group ? kex : `mismatch trace=${kex} socket=${group}`);
+        });
+      },
     );
-    let body = "";
-    socket.setTimeout(15_000, () => socket.destroy(new Error("timeout")));
-    socket.on("data", (d) => (body += d));
-    socket.on("end", () =>
-      resolve(parseTrace(body.slice(body.indexOf("\r\n\r\n") + 4)).kex ?? "missing"),
-    );
-    socket.on("error", reject);
+    req.on("error", reject);
   });
 }
 
 async function checkEdge(hosts) {
   let ok = true;
   for (const host of hosts) {
-    const hybrid = await handshake(host, "X25519MLKEM768:X25519").catch(
-      (e) => `error ${e.message}`,
-    );
+    const hybrid = await handshake(host, `${HYBRID}:X25519`).catch((e) => `error ${e.message}`);
     const classic = await handshake(host, "X25519").catch((e) => `error ${e.message}`);
-    const pass = hybrid === "X25519MLKEM768" && classic === "X25519";
+    const pass = hybrid === HYBRID && classic === "X25519";
     ok &&= pass;
     console.log(
       `edge: ${host}: hybrid offer -> ${hybrid}, classic offer -> ${classic}: ${pass ? "ok" : "FAIL"}`,
@@ -135,12 +176,12 @@ async function checkEdge(hosts) {
   return ok;
 }
 
-const PROBE = `const get = async (url, json) => {
+const probe = (nonce) => `const get = async (url, json) => {
   try { const r = await fetch(url); return { status: r.status, ...(json ? await r.json() : { body: await r.text() }) }; }
   catch (e) { return { error: String(e) }; }
 };
 export default { async fetch() {
-  return Response.json({ trace: await get(${JSON.stringify(TRACE_URL)}), echo: await get(${JSON.stringify(ECHO_URL)}, true) });
+  return Response.json({ nonce: ${JSON.stringify(nonce)}, trace: await get(${JSON.stringify(TRACE_URL)}), echo: await get(${JSON.stringify(ECHO_URL)}, true) });
 } };
 `;
 
@@ -152,6 +193,9 @@ const freePort = () =>
     });
   });
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const WORKER_DEADLINE_MS = 180_000;
+
 async function checkWorker() {
   if (!process.env.CLOUDFLARE_API_TOKEN || !process.env.CLOUDFLARE_ACCOUNT_ID) {
     console.log(
@@ -160,47 +204,66 @@ async function checkWorker() {
     return false;
   }
   const dir = mkdtempSync(join(tmpdir(), "pqc-probe-"));
-  const port = await freePort();
-  writeFileSync(join(dir, "probe.mjs"), PROBE);
-  const args = [
-    "dev",
-    "probe.mjs",
-    "--remote",
-    "--name",
-    "pqc-release-check",
-    "--compatibility-date",
-    "2026-12-01",
-  ];
-  const child = spawn(
-    join(ROOT, "node_modules/.bin/wrangler"),
-    [...args, "--ip", "127.0.0.1", "--port", String(port)],
-    {
-      cwd: dir,
-      stdio: ["ignore", "ignore", "pipe"],
-    },
-  );
-  let stderr = "";
-  child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-2000)));
+  const nonce = randomUUID();
+  const deadline = Date.now() + WORKER_DEADLINE_MS;
+  let child;
+  let exited = Promise.resolve();
+  // The child runs in its own process group so cleanup also stops wrangler's own children.
+  const stop = (signal) => {
+    try {
+      if (child?.pid) process.kill(-child.pid, signal);
+    } catch {}
+  };
+  const onSignal = (signal) => {
+    stop("SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.once("SIGINT", onSignal).once("SIGTERM", onSignal);
   try {
-    for (let i = 0; i < 90 && child.exitCode === null; i++) {
+    writeFileSync(join(dir, "probe.mjs"), probe(nonce));
+    const port = await freePort();
+    const args = ["dev", "probe.mjs", "--remote", "--name", "pqc-release-check"];
+    args.push("--compatibility-date", "2026-12-01", "--ip", "127.0.0.1", "--port", String(port));
+    child = spawn(join(ROOT, "node_modules/.bin/wrangler"), args, {
+      cwd: dir,
+      detached: true,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let stderr = "";
+    let spawnError = null;
+    exited = new Promise((resolve) => child.once("close", resolve));
+    child.once("error", (e) => (spawnError = e));
+    child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-2000)));
+    while (Date.now() < deadline && !spawnError && child.exitCode === null) {
+      const timeout = Math.max(1, Math.min(30_000, deadline - Date.now()));
       const res = await fetch(`http://127.0.0.1:${port}/`, {
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(timeout),
       }).catch(() => null);
-      if (res?.ok) {
-        const r = classifyWorkerProbe(await res.json());
-        console.log(`worker: trace ${TRACE_URL} kex=${r.kex}`);
+      const data = res?.ok ? await res.json().catch(() => null) : null;
+      if (data?.nonce === nonce) {
+        const r = classifyWorkerProbe(data);
+        const echoNote = r.echoError ? ` error=${r.echoError}` : "";
+        console.log(`worker: trace ${TRACE_URL} status=${data.trace?.status} kex=${r.kex}`);
         console.log(
-          `worker: echo ${ECHO_URL} groups=[${r.groups}] key_share=[${r.keyShares}]${r.echoError ? ` error=${r.echoError}` : ""}`,
+          `worker: echo ${ECHO_URL} status=${data.echo?.status} groups=[${r.groups}] key_share=[${r.keyShares}]${echoNote}`,
         );
         console.log(`worker: fetch() PQ mode ${r.mode}: ${r.ok ? "ok" : "FAIL"}`);
         return r.ok;
       }
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (data) console.log("worker: ignoring a response without this run's nonce");
+      await sleep(1000);
     }
-    console.log(`worker: FAIL (remote preview never answered)\n${stderr}`);
+    const why = spawnError
+      ? `wrangler did not start: ${spawnError.message}`
+      : "remote preview never answered";
+    console.log(`worker: FAIL (${why})\n${stderr}`);
     return false;
   } finally {
-    child.kill();
+    stop("SIGTERM");
+    await Promise.race([exited, sleep(10_000)]);
+    stop("SIGKILL");
+    process.off("SIGINT", onSignal).off("SIGTERM", onSignal);
     rmSync(dir, { recursive: true, force: true });
   }
 }
