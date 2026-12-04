@@ -8,7 +8,6 @@ import { fetchPureHonoRecoveryRun } from "./pure-hono-recovery-run.mjs";
 import { PRODUCTION_ORIGIN, assertRollbackVersionId } from "./production-deploy-gate.mjs";
 import {
   CATALOG_CUTOVER_VARS,
-  CATALOG_LEDGER_STATE,
   ledgerPrefixes,
   productionUploadConfig,
   readReady,
@@ -369,7 +368,7 @@ async function main() {
   const inputs = await sourceInputs(".", { catalog });
   const prefixes = ledgerPrefixes(inputs.journal, ledgerMode(pin));
   const state = catalog
-    ? CATALOG_LEDGER_STATE
+    ? Object.keys(prefixes)[0]
     : pin.mode === "admin" || authModes.includes(pin.mode)
       ? "1037"
       : undefined;
@@ -415,7 +414,10 @@ async function main() {
   if (command === "prepare") {
     const stat = await lstat(proofPath);
     assert.ok(stat.isFile() && stat.size <= 16 * 1024, "invalid staging proof");
-    verifyStagingProof(JSON.parse(await readFile(proofPath, "utf8")), pin);
+    verifyStagingProof(JSON.parse(await readFile(proofPath, "utf8")), {
+      ...pin,
+      catalogLedgerState: catalog ? state : undefined,
+    });
     if (refreshModes.includes(pin.mode)) {
       const live = await verifyPrivacyPolicy(PRODUCTION_ORIGIN);
       assert.ok(

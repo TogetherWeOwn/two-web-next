@@ -181,6 +181,8 @@ export interface SessionSweeper extends PruneIsolation {
   sweepExpired(now: Date): Promise<number>;
 }
 
+export type ReviewPruneTable = "hiddenReviews" | "undecidedReviewReports" | "reviewDecisions";
+
 /** Tables owned by the daily model:prune pass (audit logs, legacy prunes, web_sessions GC, and job_unique_locks expiry sweep). */
 export interface PruneStores {
   agentEventAudits: AgePrunedTable;
@@ -194,6 +196,7 @@ export interface PruneStores {
   // pruneModelTables drains nothing for a missing sweeper instead of throwing.
   // Production always passes pgPruneStores().jobUniqueLocks.
   jobUniqueLocks?: SessionSweeper;
+  reviewRetention?: Record<ReviewPruneTable, AgePrunedTable>;
 }
 
 /** ShouldBeUnique: acquire returns an ownership token, or null while a holder's lock is live. */
