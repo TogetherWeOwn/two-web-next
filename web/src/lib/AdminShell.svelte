@@ -34,6 +34,7 @@ export function adminReadRetryHref(
 
 <script lang="ts">
 import { getContext, type Snippet } from "svelte";
+import adminEmberCss from "./admin-ember.css?url&no-inline";
 
 // Moderator chrome: the Kit twin of the Hono admin Shell
 // (src/admin/pages/shell.tsx). Same brand, same labelled nav, same skip
@@ -58,6 +59,7 @@ const routeId = getContext<string | null | undefined>(adminRouteIdContext);
   <meta name="robots" content="noindex, nofollow" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/admin-rsvp-review.css" />
+  <link rel="stylesheet" href={adminEmberCss} />
   {#if watchAuth}<script src="/islands/auth-status.js" defer data-testid="auth-tab-sync"></script>{/if}
 </svelte:head>
 

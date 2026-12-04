@@ -10,9 +10,21 @@ const targets = [
   { name: "hono", origin: HONO_ORIGIN, path: "/" },
   { name: "kit", origin: KIT_ORIGIN, path: "/events/past" },
   { name: "kit-home", origin: KIT_ORIGIN, path: "/", cta: ".hero-action .btn" },
-  { name: "kit-events", origin: KIT_ORIGIN, path: "/events", cta: ".schedule-heading .btn" },
+  {
+    name: "kit-events",
+    origin: KIT_ORIGIN,
+    path: "/events",
+    cta: ".schedule-heading .btn",
+    shell: ".base-theme:has(> .ember-header)",
+  },
   { name: "kit-join", origin: KIT_ORIGIN, path: "/join", cta: ".join-primary" },
-  { name: "kit-about", origin: KIT_ORIGIN, path: "/about", cta: "[data-testid=about-join]" },
+  {
+    name: "kit-about",
+    origin: KIT_ORIGIN,
+    path: "/about",
+    cta: "[data-testid=about-join]",
+    shell: ".base-theme:has(> [data-kit-site-header])",
+  },
 ] as const;
 const states = ["default", "reduced-motion", "forced-colors", "keyboard-focus"] as const;
 const charcoal = "rgb(21, 16, 15)";
@@ -172,9 +184,7 @@ for (const target of targets) {
           });
           const response = await page.goto(`${target.origin}${target.path}`);
           expect(response?.status()).toBe(200);
-          const shell = page.locator(
-            target.name === "kit-events" ? ".base-theme:has(> .ember-header)" : ".base-theme",
-          );
+          const shell = page.locator("shell" in target ? target.shell : ".base-theme");
           if (target.name === "kit") {
             expect(response?.headers()["x-two-renderer"]).toBe("kit");
             await expect(page.getByTestId("past-events")).toBeVisible();
