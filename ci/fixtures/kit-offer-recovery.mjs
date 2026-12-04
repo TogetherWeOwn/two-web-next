@@ -3,6 +3,12 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import postgres from "postgres";
+import {
+  parseRenderedPage,
+  renderedAttribute,
+  renderedElements,
+  renderedText,
+} from "../rendered-page.mjs";
 
 const gameId = 2_000_000_001;
 const slug = "fixture-offer-recovery";
@@ -49,9 +55,12 @@ export async function assertOfferRecovery({ origin, databaseUrl }) {
         const out = `/deals?out=${active}&source=${source}`;
         const page = await request(path);
         assert.equal(page.status, 200);
-        const body = await page.text();
-        assert.ok(body.includes(`href="${out.replace("&", "&amp;")}"`), source);
-        assert.ok(body.includes(`href="${steam}"`), source);
+        const document = parseRenderedPage(await page.text());
+        const links = Array.from(renderedElements(document, { tag: "a" }), (link) =>
+          renderedAttribute(link, "href"),
+        );
+        assert.ok(links.includes(out), source);
+        assert.ok(links.includes(steam), source);
         const response = await request(out, source === "hub" ? "GET" : "HEAD");
         assert.equal(response.status, 302);
         assert.equal(
@@ -74,11 +83,17 @@ export async function assertOfferRecovery({ origin, databaseUrl }) {
           const body = await response.text();
           if (method === "HEAD") assert.equal(body, "");
           else {
+            const document = parseRenderedPage(body);
+            const [main] = renderedElements(document, { tag: "main" });
+            assert.ok(main);
+            const links = Array.from(renderedElements(main, { tag: "a" }), (link) => [
+              renderedAttribute(link, "href"),
+              renderedText(link),
+            ]);
+            assert.deepEqual(links, [["/deals", "Browse current deals"]]);
             assert.ok(body.includes(heading));
-            assert.ok(body.includes('href="/deals">Browse current deals</a>'));
             assert.ok(body.includes('<meta name="robots" content="noindex, nofollow"'));
-            assert.ok(!body.includes(tracking));
-            assert.ok(!body.includes(product));
+            assert.doesNotMatch(body, /prodsku=fixture-offer|\/store\/fixture-offer-recovery/);
             const reference = response.headers.get("x-request-id");
             assert.ok(reference);
             assert.ok(body.includes(reference));
