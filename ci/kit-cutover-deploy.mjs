@@ -237,8 +237,15 @@ function assertStillServing(expected) {
 }
 
 // A reissue may rotate an existing secret, but may add only these names, so a
-// secret can never switch on an unrelated flag-gated feature.
-export const REISSUE_NEW_SECRETS = Object.freeze(["GDA_API_URL", "GDA_API_KEY", "GDA_ENABLED"]);
+// secret can never switch on an unrelated flag-gated feature. The Twitch pair
+// is first provisioned this way for the IGDB catalog jobs.
+export const REISSUE_NEW_SECRETS = Object.freeze([
+  "TWITCH_CLIENT_ID",
+  "TWITCH_CLIENT_SECRET",
+  "GDA_API_URL",
+  "GDA_API_KEY",
+  "GDA_ENABLED",
+]);
 // The GDA key is sent as a bearer token to GDA_API_URL, so only this origin may receive it.
 export const PRODUCTION_GDA_ORIGIN = "https://game-data-api-production.5150.workers.dev";
 

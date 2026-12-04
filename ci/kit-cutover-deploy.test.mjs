@@ -569,6 +569,9 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     () => verifyReissuePromotion(catalogVersion, authOnly, reissuePin),
     /no product map/,
   );
+  const otherMap = structuredClone(catalogVersion);
+  otherMap.resources.bindings.find((b) => b.name === "DEALS_PRODUCT_MAP").text = '{"steam":{}}';
+  assert.throws(() => verifyReissuePromotion(otherMap, catalogVersion, reissuePin));
   verifyReissuePromotion(authOnly, authOnly, { ...reissuePin, mode: "auth-refresh" });
   assert.throws(() =>
     verifyReissuePromotion(catalogVersion, catalogVersion, { ...reissuePin, mode: "auth-refresh" }),
@@ -577,6 +580,15 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
   const current = new Map(bindings.map((binding) => [binding.name, binding]));
   const gda = { GDA_API_URL: PRODUCTION_GDA_ORIGIN, GDA_API_KEY: "k", GDA_ENABLED: "true" };
   verifySecretUpdates({ ...gda, TWITCH_CLIENT_SECRET: "rotated" }, current);
+  // First-time Twitch provisioning on an Auth-only Worker.
+  const authOnlyBindings = new Map(
+    version(kit, undoDigest, "true").resources.bindings.map((b) => [b.name, b]),
+  );
+  verifySecretUpdates({ TWITCH_CLIENT_ID: "id", TWITCH_CLIENT_SECRET: "s" }, authOnlyBindings);
+  assert.throws(
+    () => verifySecretUpdates({ APP_URL: "https://x.example" }, authOnlyBindings),
+    /not an existing secret/,
+  );
   for (const [bad, message] of [
     [{ GAME_REVIEWS_ENABLED: "true" }, /not an existing secret/],
     [{ KIT_ROUTE_SEO: "false" }, /not an existing secret/],
