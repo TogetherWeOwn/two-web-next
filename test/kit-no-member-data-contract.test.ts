@@ -1115,12 +1115,14 @@ describe("Kit catalog anonymous payloads", () => {
   });
 
   it.each([
-    ["https://next.example.test", true, true],
-    ["https://next.example.test", false, false],
-    ["https://mirror.example.test", true, false],
+    ["https://next.example.test", true, true, true, true],
+    ["https://next.example.test", false, true, true, false],
+    ["https://mirror.example.test", true, true, true, false],
+    ["https://next.example.test", true, true, false, true],
+    ["https://next.example.test", true, false, true, false],
   ])(
-    "GET /games/:slug ranks from %s need the flag and Steam settings (%s)",
-    async (from, steam, members) => {
+    "GET /games/:slug from %s with Steam %s, ranks %s, index %s publishes Community ranks %s",
+    async (from, steam, ranksEnabled, indexEnabled, members) => {
       const [game] = catalogPayloads;
       const at = "2026-12-01T00:00:00.000Z";
       const rank = (metric: string, value: string) => ({ metric, rank: value, observed_at: at });
@@ -1128,15 +1130,22 @@ describe("Kit catalog anonymous payloads", () => {
         .fn()
         .mockResolvedValueOnce([{ ...game.row, offers: [] }])
         .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([rank("rank_steam_most_played", "3")])
+        .mockResolvedValueOnce([
+          rank("rank_steam_most_played", "3"),
+          rank("rank_steam_peak_players", "7"),
+        ])
         .mockResolvedValueOnce([
           rank("rank_community_most_wanted", "42"),
+          rank("rank_community_trending", "201"),
           rank("rank_community_owned", "1001"),
         ]);
       useEnv(
         baseEnv({
-          ...{ IGDB_GAMES_ENABLED: "true", GAME_RANKS_ENABLED: "true" },
-          ...{ STEAM_LINKING_ENABLED: String(steam), ADMIN_DB: { execute } },
+          IGDB_GAMES_ENABLED: "true",
+          GAME_RANKS_ENABLED: String(ranksEnabled),
+          GAMES_INDEX_ENABLED: String(indexEnabled),
+          STEAM_LINKING_ENABLED: String(steam),
+          ADMIN_DB: { execute },
         }),
       );
       const setHeaders = vi.fn();
@@ -1144,16 +1153,43 @@ describe("Kit catalog anonymous payloads", () => {
         ...guestArgs(`${from}/games/example-game`),
         params: { slug: "example-game" },
         setHeaders,
-      })) as { ranks: { global: object[]; community: object[] } };
-      expect(data.ranks.global).toEqual([
-        expect.objectContaining({ key: "rank_steam_most_played", rank: 3, source: "Steam Charts" }),
-      ]);
-      expect(data.ranks.community).toEqual(
-        members ? [expect.objectContaining({ key: "rank_community_most_wanted", tier: 100 })] : [],
-      );
+      })) as { ranks?: { global: object[]; community: object[] } };
+      if (ranksEnabled) {
+        expect(data.ranks?.global).toEqual([
+          expect.objectContaining({
+            key: "rank_steam_most_played",
+            rank: 3,
+            source: "Steam Charts",
+            sortHref: undefined,
+          }),
+          expect.objectContaining({
+            key: "rank_steam_peak_players",
+            rank: 7,
+            sortHref: indexEnabled ? "/games?sort=most-played" : undefined,
+          }),
+        ]);
+        expect(data.ranks?.community).toEqual(
+          members
+            ? [
+                expect.objectContaining({
+                  key: "rank_community_most_wanted",
+                  tier: 100,
+                  sortHref: indexEnabled ? "/games?sort=most-wanted" : undefined,
+                }),
+                expect.objectContaining({
+                  key: "rank_community_trending",
+                  tier: 250,
+                  sortHref: undefined,
+                }),
+              ]
+            : [],
+        );
+        expect(serializePayload(data.ranks)).not.toMatch(/\b42\b|\b201\b|1001/);
+      } else {
+        expect(data).not.toHaveProperty("ranks");
+      }
       expect(data).not.toHaveProperty("igdbId");
-      expect(serializePayload(data.ranks)).not.toMatch(/\b42\b|1001/);
-      expect(execute).toHaveBeenCalledTimes(members ? 4 : 3);
+      expect(execute).toHaveBeenCalledTimes(2 + Number(ranksEnabled) + Number(members));
       // A Community tier alone, with no Community counts, still keeps the page out of caches.
       expect(setHeaders.mock.calls).toEqual(members ? [[{ "cache-control": "no-store" }]] : []);
       assertNoMemberBytes(serializePayload(data), "/games/example-game");
