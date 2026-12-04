@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { CATALOG_LEDGER_STATE } from "../kit-cutover-evidence.mjs";
 import { sha256 } from "../worker-bundle-evidence.mjs";
 import { readWranglerConfig } from "../wrangler-config.mjs";
 import {
@@ -121,6 +122,30 @@ test("rehearsal and verification reject scratch drift and unclean parity", async
   const check = (value, replay = parity) =>
     verifyUploadRehearsal(value, replay, identity, context, config);
   check(matched);
+  const { entries } = JSON.parse(await readFile(join(repo, "drizzle/meta/_journal.json"), "utf8"));
+  const pending = entries.filter(({ tag }) => {
+    const number = Number(tag.split("_")[0]);
+    return number > 1037 && number <= Number(CATALOG_LEDGER_STATE);
+  }).length;
+  const catalogReadiness = [
+    { name: `prefix-${CATALOG_LEDGER_STATE}`, status: 200, pending: 0 },
+    { name: "short-1037", status: 503, pending },
+    ...parity.cutoverReadiness.slice(2),
+  ];
+  const checkCatalog = (cutoverReadiness) =>
+    verifyUploadRehearsal(matched, { ...parity, cutoverReadiness }, identity, context, config, {
+      catalog: true,
+    });
+  checkCatalog(catalogReadiness);
+  assert.throws(
+    () =>
+      checkCatalog([
+        catalogReadiness[0],
+        { ...catalogReadiness[1], pending: pending - 1 },
+        ...catalogReadiness.slice(2),
+      ]),
+    /cutover readiness/,
+  );
   assert.throws(() => check(matched, { ...parity, approved: [{}] }), /without exceptions/);
   for (const cutoverReadiness of [undefined, [], parity.cutoverReadiness.slice(1)]) {
     assert.throws(() => check(matched, { ...parity, cutoverReadiness }), /cutover readiness/);
