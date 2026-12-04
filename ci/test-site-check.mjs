@@ -19,7 +19,9 @@ if (mode === "migrate") {
         and has_database_privilege(datname, 'CONNECT')`;
     if (shared.length) throw new Error("Runtime role can connect to a shared database");
     await migrate(drizzle(db), { migrationsFolder: join(artifact, "drizzle") });
-    await applySeed(db, buildSeed());
+    const seed = buildSeed();
+    for (const card of seed.featured) card.url = new URL(new URL(card.url).pathname, origin).href;
+    await applySeed(db, seed);
   } finally {
     await db.end();
   }

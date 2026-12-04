@@ -10,7 +10,6 @@ CORES = {"tail": ("tail/wrangler.jsonc", "tail/worker.js"),
          "jobs": ("wrangler.jobs.jsonc", "jobs/jobs-worker.js")}
 
 def command(args, data=None, capture=False):
-    print(f"Running {Path(args[0]).name} {' '.join(args[1:3])}", flush=True)
     return subprocess.run(args, input=data, text=True, check=True, stdout=subprocess.PIPE if capture else None,
                           stderr=subprocess.DEVNULL, timeout=600).stdout
 
@@ -25,7 +24,7 @@ def config(site, role, origin, drive, queues):
     config.update(name=f"{site}-{role}", main=entry, workers_dev=role == "web", preview_urls=False, routes=[])
     if role == "tail":
         return {**config, "durable_objects": staging["durable_objects"], "migrations": staging["migrations"]}
-    config.update(placement=staging["placement"], triggers=staging["triggers"],
+    config.update(placement=staging["placement"], triggers={"crons": []},
                   version_metadata=staging["version_metadata"], vars={**staging["vars"], "APP_URL": origin},
                   hyperdrive=[{"binding": "DB", "id": drive}], tail_consumers=[{"service": f"{site}-tail"}],
                   queues={kind: [{**row, "queue": queues[row["queue"]]} for row in rows]
@@ -52,7 +51,7 @@ def deploy(site, key, sha, directory, cloud, db):
     access = hmac.new(secret.encode(), f"{site}:{sha}".encode(), hashlib.sha256).hexdigest()
     command(["cp", "--remove-destination", "ci/test-site-gateway.mjs", str(directory / CORES["web"][1])])
     database = db.create(key)
-    command(["node", "ci/test-site-check.mjs", "migrate", str(directory)], json.dumps(database))
+    command(["node", "ci/test-site-check.mjs", "migrate", str(directory)], json.dumps({**database, "origin": origin}))
     drive = api("POST", "hyperdrive/configs", {"name": f"{site}-hyperdrive", "origin": database,
                 "caching": {"disabled": True}, "origin_connection_limit": 5})["id"]
     queues = {"two-sync-event": f"{site}-sync", "two-internal-action": f"{site}-actions"}
@@ -60,7 +59,8 @@ def deploy(site, key, sha, directory, cloud, db):
         api("POST", "queues", {"queue_name": queue})
     with TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as temporary:
         secret_file = Path(temporary) / "web.json"
-        secret_file.write_text(json.dumps({"TEST_SITE_KEY": access, "SESSION_SECRET": secrets.token_urlsafe(32)}))
+        bindings = {name: secrets.token_urlsafe(32) for name in ("SESSION_SECRET", "DISCORD_CLIENT_SECRET", "DISCORD_BOT_TOKEN")}
+        secret_file.write_text(json.dumps({**bindings, "TEST_SITE_KEY_SHA256": hashlib.sha256(access.encode()).hexdigest()}))
         for role in CORES:
             config_file = directory / f"wrangler-{role}.json"
             config_file.write_text(json.dumps(config(site, role, origin, drive, queues)))

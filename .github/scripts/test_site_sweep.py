@@ -236,8 +236,4 @@ def main(argv=None, cf=None, now=None, pr_lookup=None, databases=None):
     return 2 if breaches else int(failed > 0)
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main(databases=Databases()))
-    except Exception as error:
-        print(f"Full sweep failed ({type(error).__name__}); retrying Cloudflare inventory")
-        sys.exit(main() or 1)
+    sys.exit(main(databases=Databases()))

@@ -33,22 +33,22 @@ class Databases:
 
     def inventory(self, now, apply):
         for line in self.query("""
-            SELECT json_build_array(oid::bigint, datname, shobj_description(oid, 'pg_database'))
+            SELECT json_build_array(oid::bigint, datname, shobj_description(oid, 'pg_database'), datallowconn)
             FROM pg_database WHERE datdba=current_user::regrole AND datname LIKE 'ts_two_web_next_%';
         """).splitlines():
-            oid, name, comment = json.loads(line)
+            oid, name, comment, accepts_connections = json.loads(line)
             if not (match := DATABASE.fullmatch(name)):
                 continue
-            if comment is None:
+            if comment is None and not accepts_connections:
                 comment = MARKER + now.isoformat()
                 if apply:
                     self.guarded(oid, name, f'''COMMENT ON DATABASE "{name}" IS '{comment}' ''')
-            if not comment.startswith(MARKER):
+            if not comment or not comment.startswith(MARKER):
                 raise ValueError("Test-site database is missing its ownership marker")
             yield dict(kind="postgres", name=f"ts-two-web-next-{match[1]}-db", database=name, id=oid, modified=None,
                        created=dt.datetime.fromisoformat(comment[len(MARKER):]))
 
-    def guarded(self, oid, name, command):
+    def guarded(self, oid, name, command, after=""):
         if not DATABASE.fullmatch(name) or type(oid) is not int or oid <= 0:
             raise ValueError("Invalid test-site database identity")
         return self.query(f"""
@@ -56,14 +56,17 @@ class Databases:
             SELECT $drop${command}$drop$ FROM pg_database
             WHERE oid={oid} AND datname='{name}' AND datdba=current_user::regrole
             \\gexec
+            {after}
         """)
 
     def remove(self, item):
         name = item["database"]
         try:
-            self.guarded(item["id"], name, f'DROP DATABASE "{name}" WITH (FORCE)')
+            self.guarded(item["id"], name, f'DROP DATABASE "{name}" WITH (FORCE)', f"""
+                SELECT 'DROP ROLE IF EXISTS "{name}_runtime"' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='{name}')
+                \\gexec
+            """)
             if not self.query(f"SELECT 1 FROM pg_database WHERE datname='{name}'"):
-                self.query(f'DROP ROLE IF EXISTS "{name}_runtime";')
                 return True, "absent", {}
         except (RuntimeError, subprocess.TimeoutExpired):
             return False, "Postgres cleanup failed", {}
@@ -80,6 +83,7 @@ class Databases:
             CREATE DATABASE "{db}" TEMPLATE template0 ALLOW_CONNECTIONS false;
             REVOKE ALL ON DATABASE "{db}" FROM PUBLIC;
             COMMENT ON DATABASE "{db}" IS '{MARKER}{dt.datetime.now(dt.timezone.utc).isoformat()}';
+            DROP ROLE IF EXISTS "{runtime}";
             CREATE ROLE "{runtime}" LOGIN PASSWORD '{password}' NOINHERIT CONNECTION LIMIT 5;
             GRANT "{runtime}" TO CURRENT_USER WITH INHERIT TRUE;
             GRANT CONNECT, CREATE ON DATABASE "{db}" TO "{runtime}";
