@@ -412,9 +412,11 @@ TRUNCATE are refused, and so is any DELETE except of a row strictly older than
 90 days by its age column (`created_at`, or `occurred_at` for access logs). That
 retention exception is available to a prune job. The daily `model:prune` job
 prunes `agent_event_audits` after 90 days. Member-data access logs use the
-[policy cutover rule](../README.md#privacy-policy-v12-retention). The job does
-not prune `activity_log`: that table is append-only and retained. The trigger
-permits deleting its rows after 90 days, but no job does so. The guard has no
+[policy cutover rule](../README.md#privacy-policy-v12-retention). When game
+reviews are enabled, migration `1054` lets the job prune only
+`admin.game-reviews.decide` rows older than three years through
+`prune_game_review_decisions`. Other `activity_log` rows remain append-only
+and are retained indefinitely. The guard has no
 bypass setting. It also refuses deleting an `agent_event_grants` row that audits
 still reference, because `ON DELETE SET NULL` would rewrite them. Grants are
 disabled, never deleted.

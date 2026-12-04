@@ -243,7 +243,7 @@ describe("retention ledger doc rows", () => {
     expect(doc).toContain("member-erasure.md#what-is-retained-and-why");
     expect(doc).toContain("src/jobs/cron.ts");
     expect(doc).toContain("src/events/rsvp.ts:321-325");
-    expect(doc).toContain("Retain indefinitely per CISO decision");
+    expect(doc).toContain("retain other entries indefinitely per CISO decision");
     // The cited line range must actually hold the prune: shifting rsvp.ts
     // without re-basing the citation fails here instead of going stale.
     // Pinned per-line so a one-line shift already breaks (line 321 must open
@@ -367,7 +367,7 @@ describe("retention ledger doc rows", () => {
       ["src/hotzones/board-log.ts", "if (!queued || status !== 200) return;"],
       ["src/leaderboards/routes.tsx", "if (!view || c.res.status !== 200) return;"],
       ["src/jobs/worker.ts", "jobUniqueLocks: pgPruneStores(dispatchClient).jobUniqueLocks"],
-      ["src/jobs/worker.ts", "...pgPruneStores(db),"],
+      ["src/jobs/worker.ts", '...pgPruneStores(db, env.GAME_REVIEWS_ENABLED === "true"),'],
       ["src/jobs/worker.ts", "v12EffectiveAt: V12_EFFECTIVE_AT,"],
       // The cap page fires only after the flight commits: the scheduled
       // prune reports the cap without paging inside the transaction, and the
@@ -974,19 +974,25 @@ describe("retention ledger mechanisms (memory, no DB)", () => {
     expect(doc).toContain("THROTTLE_COUNTER_RETENTION_MINUTES = 5");
   });
 
-  it("pins the activity_log retain decision: docs claim it, no prune code exists", () => {
+  it("permits only the bounded game-review decision prune on activity_log", () => {
     const docs = read("docs/member-erasure.md");
     expect(docs).toContain("activity_log");
     expect(docs).toContain("retained indefinitely per CISO decision");
-    expect(docs).toContain("No job prunes it");
-    // Repo-wide: raw SQL and Drizzle deletes/truncates are forbidden; inserts
-    // remain allowed and do not match the mutation-window scanner.
-    const offenders: string[] = [];
-    for (const file of listTsFiles(join(root, "src"))) {
-      const body = readFileSync(file, "utf8");
-      if (deleteWindows(body, "activity_log").length > 0) offenders.push(file);
-    }
-    expect(offenders, `no src file may prune activity_log: ${offenders.join(", ")}`).toEqual([]);
+    expect(docs).toContain("three-year cutoff for `admin.game-reviews.decide`");
+    const deletes = listTsFiles(join(root, "src")).flatMap((file) =>
+      deleteWindows(readFileSync(file, "utf8"), "activity_log").map((statement) => ({
+        file,
+        statement,
+      })),
+    );
+    expect(deletes).toEqual([]);
+    expect(read("src/jobs/postgres.ts")).toContain(
+      "select prune_game_review_decisions(${cutoff}::timestamptz) as count",
+    );
+    const migration = read("drizzle/1054_game-review-decision-retention.sql");
+    expect(migration).toContain("WHERE description = 'admin.game-reviews.decide'");
+    expect(migration).toContain("interval '36 months'");
+    expect(migration).toContain("FROM PUBLIC;");
   });
 
   it("sync attempts have no age prune: no constant, no store, no src delete", () => {
@@ -1463,7 +1469,7 @@ describe("retention ledger L8b core member tables", () => {
       "for update skip locked",
       "member-erasure.md#what-is-deleted",
       "member-erasure.md#what-is-retained-and-why",
-      "No policy or CISO decision changes in this slice",
+      "retain other entries indefinitely",
     ]) {
       expect(doc, `ledger must pin L8b claim: ${claim}`).toContain(claim);
     }
@@ -1749,12 +1755,24 @@ describe("retention ledger provisional profile rows", () => {
   });
 
   it.each([
-    ["game_reviews", "member deletes it"],
-    ["game_review_reports", "moderator acts on the review"],
-  ])("pins retention and erasure for the dormant %s table", (table, claim) => {
-    const row = `\\| \`${table}\` \\(dormant\\) .*${claim}.*\`users\\.id\` in the same transaction`;
-    const refs = ".*drizzle/1049_game-reviews\\.sql.*member-erasure\\.md#what-is-deleted";
-    expect(read("docs/retention-ledger.md")).toMatch(new RegExp(`^${row}${refs}`, "m"));
+    ["game_reviews", "Hidden reviews expire 3 years", "author deletes", "updated_at"],
+    ["game_review_reports", "3 years after submission", "A decision clears reports", "created_at"],
+  ])("pins retention and erasure for %s", (table, age, removal, timestamp) => {
+    const rows = read("docs/retention-ledger.md")
+      .split("\n")
+      .filter((line) => line.startsWith(`| \`${table}\` |`));
+    expect(rows).toHaveLength(1);
+    for (const claim of [
+      age,
+      removal,
+      timestamp,
+      "GAME_REVIEWS_ENABLED=true",
+      "36 UTC calendar months",
+      "in the same transaction",
+      "drizzle/1049_game-reviews.sql",
+      "member-erasure.md#what-is-deleted",
+    ])
+      expect(rows[0], `${table} row must pin: ${claim}`).toContain(claim);
   });
 
   it("stages profile_reports retention and erasure as Provisional until the moderation change merges", () => {

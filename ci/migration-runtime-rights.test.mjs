@@ -14,6 +14,22 @@ import {
 
 const migration = (sql) => validateMigrationSql("1025_runtime-rights.sql", sql);
 
+test("pins the review decision prune without granting direct deletes", () => {
+  const path = "drizzle/1054_game-review-decision-retention.sql";
+  const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  assert.deepEqual(validateMigrationSql(path, source), []);
+  assert.match(migration(source).join("\n"), /security-sensitive DDL/);
+  for (const changed of [
+    source.replace("36 months", "3 months"),
+    source.replace("REVOKE ALL", "GRANT EXECUTE"),
+    source + "\nGRANT DELETE ON TABLE public.activity_log TO two_web_app;",
+  ])
+    assert.match(
+      validateMigrationSql(path, changed).join("\n"),
+      /differs from the reviewed routine/,
+    );
+});
+
 test("limits the deal migration to its reviewed extension of catalog privileges", () => {
   const path = "drizzle/1041_deal-price-tracking.sql";
   const source = readFileSync(new URL(`../${path}`, import.meta.url), "utf8");

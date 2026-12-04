@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -725,6 +726,15 @@ function grantStatements(sql, errors) {
 }
 
 export function validateMigrationSql(fileName, source) {
+  // The relation ACL census has no routine model. Pin this one reviewed
+  // capability by its complete bytes, including the fixed SQL, search path,
+  // PUBLIC revoke and the runtime role's EXECUTE-only grant.
+  if (fileName === "drizzle/1054_game-review-decision-retention.sql") {
+    const hash = createHash("sha256").update(source).digest("hex");
+    return hash === "1d7889c6a4a84ae264c00f42b1619366972184aa80a5f1ffd49b8f781ce4c3a5"
+      ? []
+      : [`${fileName}: review decision retention SQL differs from the reviewed routine`];
+  }
   const errors = [];
   let sql;
   let statements;
@@ -798,7 +808,7 @@ export function validateMigrationSql(fileName, source) {
       );
     }
     if (
-      /^\s*(?:ALTER\s+FUNCTION\b[\s\S]*\bSECURITY\s+DEFINER|(?:CREATE|ALTER|DROP)\s+(?:CONSTRAINT\s+)?(?:TRIGGER|RULE|POLICY|EXTENSION|SERVER)\b|ALTER\s+TABLE\b[\s\S]*\b(?:ENABLE|DISABLE|FORCE|NO\s+FORCE)\s+ROW\s+LEVEL\s+SECURITY\b)/i.test(
+      /^\s*(?:(?:CREATE(?:\s+OR\s+REPLACE)?|ALTER)\s+FUNCTION\b[\s\S]*\bSECURITY\s+DEFINER|(?:CREATE|ALTER|DROP)\s+(?:CONSTRAINT\s+)?(?:TRIGGER|RULE|POLICY|EXTENSION|SERVER)\b|ALTER\s+TABLE\b[\s\S]*\b(?:ENABLE|DISABLE|FORCE|NO\s+FORCE)\s+ROW\s+LEVEL\s+SECURITY\b)/i.test(
         statement,
       )
     ) {
