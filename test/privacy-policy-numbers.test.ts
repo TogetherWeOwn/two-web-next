@@ -194,6 +194,9 @@ const V12_RETENTION = [
   ["Version 12 extends Cloudflare's cookieless measurement script", "2 years"],
   ["Version 12 extends Cloudflare's cookieless measurement script", "25 months"],
   ["Version 12 extends Cloudflare's cookieless measurement script", "3-year"],
+  // Version 13 price alert commitments (Privacy & Legal ruling, 2026-12-03).
+  ["Price alerts (optional)", "12 months"],
+  ["Alert email address (optional)", "7 days"],
 ] as const;
 
 // Retention and timing commitments from the bot, service providers, or privacy law.

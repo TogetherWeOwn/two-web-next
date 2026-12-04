@@ -52,7 +52,7 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(res.headers.getSetCookie()).toHaveLength(0);
     const html = await res.text();
     expect(html).toContain('data-testid="privacy-version"');
-    expect(html).toContain('data-testid="privacy-version">Version 12');
+    expect(html).toContain('data-testid="privacy-version">Version 13');
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain("<h2>What we store</h2>");
     expect(html).toContain("<strong>Your Discord identity</strong>");
@@ -122,7 +122,7 @@ describe("/privacy versioned policy page (N1)", () => {
     const res = await app.request("/privacy", { headers: { cookie: forged } }, noDbEnv);
     expect(res.status).toBe(200);
     expect(res.headers.getSetCookie()).toHaveLength(0);
-    expect(await res.text()).toContain("Version 12");
+    expect(await res.text()).toContain("Version 13");
   });
 
   it("appears in the sitemap crawl set at 0.7 (parity matrix §1)", async () => {
@@ -132,9 +132,9 @@ describe("/privacy versioned policy page (N1)", () => {
 });
 
 describe("policy versioning contract", () => {
-  it("pins version 12 to its content file and retains v1 through v11", () => {
-    expect(POLICY_VERSION).toBe(12);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v12.md");
+  it("pins Version 13 to its content file and retains v1 through v11", () => {
+    expect(POLICY_VERSION).toBe(13);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v13.md");
     expect(POLICY_MARKDOWN.startsWith("## Who we are")).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v1.md"))).toBe(true);
     expect(existsSync(resolve(root, "content/privacy-policy-v2.md"))).toBe(true);
