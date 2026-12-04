@@ -61,13 +61,34 @@ function gamesIndexHref(sort: GamesIndexSort, page = 1, query?: GamesQuery) {
   return search ? `/games?${search}` : "/games";
 }
 
+async function readDiscoverySection<T>(section: string, read: Promise<T[]>): Promise<T[]> {
+  try {
+    return await read;
+  } catch {
+    console.warn({ event: "games_discovery_unavailable", section });
+    return [];
+  }
+}
+
 async function gamesDiscovery(db: Awaited<ReturnType<typeof catalogDb>>, deals: boolean) {
   const client = deals ? gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS }) : null;
+  const releasePreview = (preset: "upcoming" | "new") =>
+    readDiscoverySection(
+      preset,
+      listGamesIndex(db, { ...GAMES_PRESETS[preset], page: 1, community: false }).then(
+        ({ games }) => games.slice(0, 4),
+      ),
+    );
   const [upcoming, recent, offers] = await Promise.all([
-    listGamesIndex(db, { ...GAMES_PRESETS.upcoming, page: 1, community: false }),
-    listGamesIndex(db, { ...GAMES_PRESETS.new, page: 1, community: false }),
+    releasePreview("upcoming"),
+    releasePreview("new"),
     client
-      ? loadCatalogDeals(db, undefined, "steam").then((local) => discoveryDealCards(client, local))
+      ? readDiscoverySection(
+          "offers",
+          loadCatalogDeals(db, undefined, "steam").then((local) =>
+            discoveryDealCards(client, local),
+          ),
+        )
       : [],
   ]);
   const paid = offers.filter((offer) => !offer.free);
@@ -75,8 +96,8 @@ async function gamesDiscovery(db: Awaited<ReturnType<typeof catalogDb>>, deals: 
     featured: paid[0] ?? null,
     best: paid.slice(1, 5),
     lows: paid.filter((offer) => offer.recentLow).slice(0, 4),
-    upcoming: upcoming.games.slice(0, 4),
-    recent: recent.games.slice(0, 4),
+    upcoming,
+    recent,
     free: offers.filter((offer) => offer.free).slice(0, 4),
   };
 }

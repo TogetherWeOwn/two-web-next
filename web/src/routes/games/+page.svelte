@@ -40,7 +40,10 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
                 <h3 class="card-title"><a href={`/games/${game.slug}`}>{game.name}</a></h3>
                 {#if "price" in game}
                   <p class="meta">{game.store}</p>
-                  <p><del>{game.regularPrice}</del> <strong>{game.free ? "Free" : game.price}</strong></p>
+                  <p>
+                    <span class="sr-only">Regular price </span><del>{game.regularPrice}</del>
+                    <span class="sr-only"> Now </span><strong>{game.free ? "Free" : game.price}</strong>
+                  </p>
                   {#if game.recentLow}<p class="badges"><Tag variant="ok">Recent recorded low</Tag></p>{/if}
                 {:else if game.releaseDate}
                   <p class="meta"><time datetime={game.releaseDate}>{released.format(new Date(game.releaseDate))}</time></p>

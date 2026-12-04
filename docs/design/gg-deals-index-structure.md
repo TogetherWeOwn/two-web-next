@@ -1,17 +1,14 @@
 # Games index structure
 
-The Games index helps Together We Own members and visitors find a game, check a
-current official-store offer, or browse by release, price and platform. The
-primary action is opening a game page. Search and filters lead to the same
-shareable, server-rendered catalog results.
+The Games index helps members and visitors find games and check official-store
+offers. The primary action opens a game page. Search, filters and sort produce
+shareable, server-rendered results.
 
 On December 4, 2026, `page-read` retrieved the [GG.deals home](https://gg.deals/),
 [Games index](https://gg.deals/games/), and [Deals index](https://gg.deals/deals/)
-through the home-line browser tier. The captured home markup started with popular
-games, new deals, best deals, historical lows and wishlisted games. Featured
-offers and news followed, then most wanted, new releases, upcoming games, and
-gift and subscription cards. Free games had a dedicated browse link. The
-Together We Own order below follows the requested deal-first sequence.
+through the home-line browser tier. The home sequence was popular, new deals,
+best deals, lows, wishlisted games, featured offers, news, most wanted, new
+releases, upcoming games, gifts and subscriptions. Free games had a browse link.
 
 | GG.deals section or control | Together We Own version | Decision and reason |
 | --- | --- | --- |
@@ -27,12 +24,11 @@ Together We Own order below follows the requested deal-first sequence.
 | Numbered results pages | Previous and next catalog pages | Adapted. Preserve canonical query parameters across server-rendered links. Filtered, sorted and later pages go directly to results. |
 | News, keyshops, gift cards and extension promotions | — | Skipped. The index is for games and official-store offers. |
 
-Use the existing Ember shell, catalog cards, filter form and attribution.
-Discovery groups flow in order in the document and wrap on narrow screens.
-The catalog grid keeps its existing mobile columns. Empty discovery groups are
-omitted. Filtered-empty and catalog-empty states have their existing messages.
-Game pages retain their per-title IGDB link, and the index retains footer
-attribution. Existing account and affiliate flows are outside this change.
+Ember sections wrap on narrow screens. The catalog keeps its mobile columns and
+empty states. Omit empty sections. Keep the IGDB footer credit and per-game link.
+Discount order covers the first 100 eligible Steam offers. The landing page adds
+two release lookups and, when GDA is enabled, one offer lookup and one GDA batch
+with an 800 ms deadline. Account and affiliate flows are out of scope.
 
 ## Production routing readback
 
