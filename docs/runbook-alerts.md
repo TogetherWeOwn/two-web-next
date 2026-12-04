@@ -386,6 +386,9 @@ in `alerts` mode with the qualified main SHA and the serving Alerts version as `
 In Workers Logs, watch `alerts.span` and the `span` on delivery receipts for 30 minutes.
 Keep automatic tracing disabled to keep the webhook path out of logs.
 
+Production/cutover remains separately gated: staging probe success does not
+approve a production deploy, credential change or production test.
+
 ## Find a failed web request
 
 Copy the displayed error reference. For JSON use `request_reference` when present,

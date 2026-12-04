@@ -1,5 +1,5 @@
 export const prior = "01234567-0123-4567-8123-456789abcdee";
-export const current = "01234567-0123-4567-8123-456789abcdef";
+const current = "01234567-0123-4567-8123-456789abcdef";
 export const older = "01234567-0123-4567-8123-456789abcded";
 
 export const invalidTargets = (stagingName) => [
@@ -22,7 +22,12 @@ export const mutationCases = [
   [{ restored: current }, { target: prior }, /rollback readback failed/, ["rollback"]],
   [{}, { target: prior }, null, ["rollback"]],
   [{ live: prior }, { target: prior }, null, []],
-];
+].map(([fixture, pins, error, calls]) => ({
+  fixture,
+  pins: { expected: current, tag: "candidate", ...pins },
+  error,
+  calls,
+}));
 
 const deployment = (seconds, version_id) => ({
   created_on: `2026-10-01T00:00:${seconds}Z`,
