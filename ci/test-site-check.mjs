@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { verifyRevision } from "../bin/revision-check.mjs";
+import { applySeed, buildSeed } from "../bin/seed-staging.mjs";
 import { smoke } from "../bin/smoke.mjs";
 const [mode, artifact] = process.argv.slice(2);
 const { host, port, user, password, database, origin, key, sha } = JSON.parse(
@@ -18,6 +19,7 @@ if (mode === "migrate") {
         and has_database_privilege(datname, 'CONNECT')`;
     if (shared.length) throw new Error("Runtime role can connect to a shared database");
     await migrate(drizzle(db), { migrationsFolder: join(artifact, "drizzle") });
+    await applySeed(db, buildSeed());
   } finally {
     await db.end();
   }
