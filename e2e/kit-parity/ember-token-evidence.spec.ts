@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { HONO_ORIGIN, KIT_ORIGIN, PARITY_VIEWPORTS } from "../kit-parity";
 import { withKitOfflineBrowser } from "../../ci/kit-offline-browser.mjs";
 
@@ -48,7 +48,7 @@ test("games and member profile consume the shared Ember palette", async ({}, tes
         <Games data={catalog} />
       {/if}`,
     },
-    async ({ page, open }) => {
+    async ({ page, open }: { page: Page; open: (search: string) => Promise<string> }) => {
       for (const route of ["games", "member"]) {
         await open(`?${route}`);
         const shell = page.locator(".base-theme");
