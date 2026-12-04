@@ -163,7 +163,10 @@ export async function lowestGamePrices(db: Db, slugs: readonly string[]) {
   const offers = await db.execute<Offer>(sql`
     SELECT offer.* FROM games page_game
     CROSS JOIN LATERAL (${offerQuery(sql`g.igdb_id = page_game.igdb_id`)}) offer
-    WHERE page_game.slug IN (${sql.join(slugs.map((slug) => sql`${slug}`), sql`, `)})
+    WHERE page_game.slug IN (${sql.join(
+      slugs.map((slug) => sql`${slug}`),
+      sql`, `,
+    )})
       AND offer.currency = 'USD'`);
   for (const offer of offers) {
     const previous = prices.get(offer.slug);

@@ -103,7 +103,12 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     deals,
   });
   if (!games.length && page > 1) error(404, "Games page not found");
-  const prices = deals ? await lowestGamePrices(db, games.map(({ slug }) => slug)) : null;
+  const prices = deals
+    ? await lowestGamePrices(
+        db,
+        games.map(({ slug }) => slug),
+      )
+    : null;
   if (community) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw

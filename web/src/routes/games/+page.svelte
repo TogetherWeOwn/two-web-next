@@ -10,7 +10,11 @@ let { data }: PageProps = $props();
 
 const count = new Intl.NumberFormat("en");
 const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
-const usd = new Intl.NumberFormat("en", { style: "currency", currency: "USD", currencyDisplay: "code" });
+const usd = new Intl.NumberFormat("en", {
+  style: "currency",
+  currency: "USD",
+  currencyDisplay: "code",
+});
 </script>
 
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}

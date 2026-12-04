@@ -1379,7 +1379,11 @@ describe("Kit games browse anonymous payloads", () => {
   it("reads prices once for the visible cards only, with or without browse filters", async () => {
     const pageRows = rows.map((game, i) => ({ ...game, slug: `game-${i}` }));
     const offer = { ...catalogPayloads[1].row, slug: "game-0", price_minor: 0 };
-    for (const [deals, filters] of [[true, true], [true, false], [false, true]] as const) {
+    for (const [deals, filters] of [
+      [true, true],
+      [true, false],
+      [false, true],
+    ] as const) {
       const execute = vi.fn().mockResolvedValueOnce(pageRows).mockResolvedValueOnce([offer]);
       useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
       const data = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as {
