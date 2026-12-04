@@ -66,7 +66,7 @@ jobs:
         run: node ../workflow-tip/ci/production-jobs-attach.mjs release
       - name: Install the pinned Jobs build dependencies
         working-directory: candidate
-        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund && npm run generate:first-party
       - name: Re-verify exact-SHA release evidence under the production mutation lock
         working-directory: candidate
         env:
