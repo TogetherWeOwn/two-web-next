@@ -10,10 +10,20 @@ const lowRows = $derived([
   ["3-month low", block?.lows.months3],
 ] as const);
 const offers = $derived(block?.offers ?? []);
-const fallback = $derived(deals.filter((deal) => !offers.some((offer) =>
-  offer.price && offer.store.toLowerCase() === deal.store.toLowerCase() && offer.currency === deal.currency
-)));
-const hasLows = $derived(lowRows.some(([, low]) => low) || fallback.some((deal) => deal.historicalLow));
+const fallback = $derived(
+  deals.filter(
+    (deal) =>
+      !offers.some(
+        (offer) =>
+          offer.price &&
+          offer.store.toLowerCase() === deal.store.toLowerCase() &&
+          offer.currency === deal.currency,
+      ),
+  ),
+);
+const hasLows = $derived(
+  lowRows.some(([, low]) => low) || fallback.some((deal) => deal.historicalLow),
+);
 const checkedTime = new Intl.DateTimeFormat("en", {
   dateStyle: "medium",
   timeStyle: "short",

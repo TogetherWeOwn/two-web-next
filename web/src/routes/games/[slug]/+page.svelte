@@ -70,11 +70,24 @@ const playtimes = $derived([
   { label: "Main story and extras", seconds: details?.timeToBeat?.extras },
   { label: "Completionist", seconds: details?.timeToBeat?.completionist },
 ]);
-const hasFacts = $derived([
-  data.platforms, data.genres, details?.developers, details?.publishers, details?.ageRatings,
-  details?.modes, details?.perspectives, details?.themes, details?.franchises, details?.collections,
-  details?.keywords, multiplayer,
-].some((values) => values?.length) || data.releaseDate || playtimes.some((item) => item.seconds));
+const hasFacts = $derived(
+  [
+    data.platforms,
+    data.genres,
+    details?.developers,
+    details?.publishers,
+    details?.ageRatings,
+    details?.modes,
+    details?.perspectives,
+    details?.themes,
+    details?.franchises,
+    details?.collections,
+    details?.keywords,
+    multiplayer,
+  ].some((values) => values?.length) ||
+    data.releaseDate ||
+    playtimes.some((item) => item.seconds),
+);
 </script>
 
 {#snippet fact(label: string, values: readonly string[] | undefined)}
