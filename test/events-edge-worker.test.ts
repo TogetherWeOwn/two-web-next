@@ -45,7 +45,11 @@ function fixture() {
     ORIGIN: { fetch: originFetch } as unknown as Fetcher,
   };
   const writes: Promise<unknown>[] = [];
-  const ctx = { waitUntil: (write: Promise<unknown>) => writes.push(write) } as ExecutionContext;
+  const ctx = {
+    waitUntil(write: Promise<unknown>) {
+      writes.push(write);
+    },
+  };
   const fetch = (request = new Request(URL)) => worker.fetch(request, env, ctx);
   return { cache, env, originFetch, writes, fetch };
 }

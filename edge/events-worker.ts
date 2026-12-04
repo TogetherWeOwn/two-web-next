@@ -59,7 +59,11 @@ function publicResponse(response: Response, status: "HIT" | "MISS", request: Req
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: Pick<ExecutionContext, "waitUntil">,
+  ): Promise<Response> {
     const version = env.CF_VERSION_METADATA?.id;
     if (
       env.CACHE_ENABLED !== "true" ||
