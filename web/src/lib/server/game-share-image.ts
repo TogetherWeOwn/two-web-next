@@ -21,18 +21,21 @@ const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 let mark: Bitmap | undefined;
 
-async function loadMark(assets: NonNullable<Env["ASSETS"]>, origin: string): Promise<Bitmap> {
+async function loadMark(
+  assets: NonNullable<Env["ASSETS"]>,
+  origin: string,
+  loadFont: () => Promise<ArrayBuffer>,
+): Promise<Bitmap> {
   if (mark) return mark;
-  const [icon, font] = await Promise.all([
+  const [icon, typeface] = await Promise.all([
     assets.fetch(new URL("/icons/icon-192.png", origin)),
-    assets.fetch(new URL("/fonts/mona-sans-semibold.ttf", origin)),
+    loadFont(),
   ]);
-  if (!icon.ok || !font.ok) throw new Error("Game share assets unavailable");
-  const [logo, typeface] = await Promise.all([icon.arrayBuffer(), font.arrayBuffer()]);
-  const bitmap = await decodePNGFromStream(Readable.from([Buffer.from(logo)]));
+  if (!icon.ok) throw new Error("Game share assets unavailable");
+  const bitmap = await decodePNGFromStream(Readable.from([Buffer.from(await icon.arrayBuffer())]));
   // Register the parsed asset bytes directly so the Worker never opens a file.
   const parsedFont = parse(typeface);
-  const registered = registerFont("/fonts/mona-sans-semibold.ttf", fontFamily);
+  const registered = registerFont("mona-sans-semibold.ttf", fontFamily);
   registered.font = parsedFont;
   registered.loaded = true;
   mark = bitmap;
@@ -73,8 +76,9 @@ export async function renderGameShareImage(
   title: string,
   assets: NonNullable<Env["ASSETS"]>,
   origin: string,
+  loadFont: () => Promise<ArrayBuffer>,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  const icon = await loadMark(assets, origin);
+  const icon = await loadMark(assets, origin, loadFont);
   const bitmap = make(width, height);
   const ctx = bitmap.getContext("2d");
   ctx.fillStyle = "#141117"; // Matches the existing brand icon's background.

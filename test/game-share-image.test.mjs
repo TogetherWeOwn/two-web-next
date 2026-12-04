@@ -10,12 +10,12 @@ it("renders different 1200×630 PNGs from catalog titles using only brand assets
     const file = new URL(`../public${url.pathname}`, import.meta.url);
     return new Response(new Uint8Array(await readFile(file)));
   });
-  const first = await renderGameShareImage("Héldivers & Friends", { fetch }, origin);
-  const second = await renderGameShareImage("100% Orange Juice", { fetch }, origin);
-  expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
-    `${origin}/icons/icon-192.png`,
-    `${origin}/fonts/mona-sans-semibold.ttf`,
-  ]);
+  const font = new URL("../web/src/lib/server/mona-sans-semibold.ttf", import.meta.url);
+  const loadFont = vi.fn(async () => new Uint8Array(await readFile(font)).buffer);
+  const first = await renderGameShareImage("Héldivers & Friends", { fetch }, origin, loadFont);
+  const second = await renderGameShareImage("100% Orange Juice", { fetch }, origin, loadFont);
+  expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([`${origin}/icons/icon-192.png`]);
+  expect(loadFont).toHaveBeenCalledOnce();
   for (const png of [first, second]) {
     expect(await sharp(png).metadata()).toMatchObject({ format: "png", width: 1200, height: 630 });
   }
