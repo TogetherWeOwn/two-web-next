@@ -109,7 +109,11 @@ function makeWorker(nowStart = t0, upStatus = 503) {
     );
   const contents = () =>
     posts().map(([, init]) => JSON.parse(JSON.parse(init.body as string).content));
-  const receipts = () => sink.mock.calls.map(([line]) => JSON.parse(line as string));
+  const receipts = () =>
+    sink.mock.calls.map(([line]) => {
+      const { span: _timing, ...receipt } = JSON.parse(line as string);
+      return receipt;
+    });
   const localCounts = () => {
     const totals = { requests: 0, errors: 0, crashes: 0 };
     for (const state of Object.values(tracker.snapshot())) {
@@ -358,13 +362,7 @@ describe("acceptance: well-formed aggregator responses are unchanged (controls)"
     expect(paths).toEqual(["/observe", "/spike-result"]);
     expect(contents()).toHaveLength(1);
     expect(contents()[0]).toEqual(wellFormedSpike);
-    expect(receipts()).toEqual([
-      {
-        ...wellFormedSpike,
-        delivery: "ops.alert.delivered",
-        span: expect.any(Object),
-      },
-    ]);
+    expect(receipts()).toEqual([{ ...wellFormedSpike, delivery: "ops.alert.delivered" }]);
     expect(tracker.snapshot()).toEqual({});
   });
 
@@ -594,13 +592,7 @@ describe("acceptance: finite aggregator numbers at the parsed seam are unchanged
     expect(paths).toEqual(["/observe", "/spike-result"]);
     expect(contents()).toHaveLength(1);
     expect(contents()[0]).toEqual(finiteSpike);
-    expect(receipts()).toEqual([
-      {
-        ...finiteSpike,
-        delivery: "ops.alert.delivered",
-        span: expect.any(Object),
-      },
-    ]);
+    expect(receipts()).toEqual([{ ...finiteSpike, delivery: "ops.alert.delivered" }]);
     expect(tracker.snapshot()).toEqual({});
   });
 

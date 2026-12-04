@@ -12,6 +12,7 @@ const history = [deployment("03", current), deployment("02", prior), deployment(
 export function wranglerFixture({
   live = current,
   next = older,
+  restored,
   tag = "candidate",
   pager = true,
 } = {}) {
@@ -32,7 +33,7 @@ export function wranglerFixture({
       case "rollback":
         calls.push(command);
         deployments = [
-          deployment("05", command === "rollback" ? subcommand : next),
+          deployment("05", command === "rollback" ? (restored ?? subcommand) : next),
           ...deployments,
         ];
         return undefined;

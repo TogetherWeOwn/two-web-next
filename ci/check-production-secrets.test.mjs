@@ -540,7 +540,7 @@ test("rollback target-version secrets preflight runs before wrangler rollback", 
   assert.match(workflow, /ROLLBACK_VERSION_ID: \$\{\{ inputs\.version_id \}\}/);
 });
 
-test("deploy-production.yml carries no wrangler rollback mutation (negative control)", () => {
+test("deploy-production.yml has no inline Wrangler rollback (Alerts uses its guarded script)", () => {
   const workflow = readFileSync(
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",

@@ -42,6 +42,7 @@ function wrangler(...args) {
   try {
     const output = execFileSync("npx", ["--no-install", "wrangler", ...args], {
       encoding: "utf8",
+      env: { ...process.env, GITHUB_TOKEN: undefined },
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 120_000,
     });
@@ -112,15 +113,12 @@ if (import.meta.main) {
       const access = { repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN };
       await assertRollbackDrillGreen(access);
       assertAlertsTarget(readWranglerConfig(readFileSync(CONFIG, "utf8")));
-      const {
-        staging = await requireStagingEvidence(
+      const staging =
+        ci.staging ??
+        (await requireStagingEvidence(
           { repository: access.repository, sha },
-          {
-            token: access.token,
-            allowManual: true,
-          },
-        ),
-      } = ci;
+          { token: access.token, allowManual: true },
+        ));
       console.log(JSON.stringify({ sha, staging }));
     }
     updateAlerts({

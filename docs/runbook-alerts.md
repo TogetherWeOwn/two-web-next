@@ -351,19 +351,6 @@ host; no extra configuration exists beyond `UPTIME_URL`. The checks prove
 the sign-in entry redirects onward correctly, not that the Discord
 authorize hop or a full OAuth round trip completes.
 
-## Trace and release Alerts
-
-In Workers Logs, select `two-web-next-alerts-production` or `two-web-next-alerts`.
-Filter a scheduled invocation for `alerts.span` per probe attempt and `span` on
-delivery receipts. Automatic tracing stays off because the webhook uses a token in its path.
-
-Use [deploy-production](https://github.com/TogetherWeOwn/two-web-next/actions/workflows/deploy-production.yml)
-in `alerts` mode with the reviewed SHA and the current `alerts_expected_version`.
-Confirm the staging SHA tag, retained cron spans and isolated failure receipts with zero
-canary hits. Watch production spans and receipts for 30 minutes. On regression, dispatch with
-the new serving version as `alerts_expected_version` and the prior as `alerts_rollback_version`.
-Verify restored 100% allocation and cron health.
-
 ## Configure/deploy (staging first)
 
 The Tail Worker has no public route, Workers.dev endpoint, database binding or
@@ -393,14 +380,11 @@ configuration silently drops outbound work; it is not a successful probe.
    the script's redacted result. A merged/dry-run-built PR is **not** live
    webhook delivery evidence.
 
-Production post-deploy check: after
-`npx wrangler deploy --config tail/wrangler.jsonc --env production`, confirm
-`OPS_ALERT_WEBHOOK_URL` is bound on `two-web-next-alerts-production` (secret
-names only, never values). A missing binding deploys successfully but pages
-nothing: both `tail()` and `scheduled()` return early with no outbound work.
-
-Production/cutover remains separately gated: staging probe success does not
-approve a production deploy, credential change or production test.
+Confirm the staging Alerts SHA tag, retained cron spans and isolated failure receipts with zero canary hits.
+With production approval, dispatch [deploy-production](https://github.com/TogetherWeOwn/two-web-next/actions/workflows/deploy-production.yml)
+in `alerts` mode with the qualified main SHA and live `alerts_expected_version`. Check for a canceled dispatch and retry if needed.
+In Workers Logs, watch `alerts.span` and the `span` on delivery receipts for 30 minutes.
+Keep automatic tracing disabled to keep the webhook path out of logs.
 
 ## Find a failed web request
 
@@ -532,8 +516,8 @@ source traces or receipt streams; they may contain the invocation envelope.
 
 Record the previous app **and Tail Worker** version IDs before deployment.
 For a code rollback use `npx wrangler rollback <previous-id>` for the app and
-`npx wrangler rollback <previous-tail-id> --config tail/wrangler.jsonc` for the
-Tail Worker, then recheck the attachment and logs. On the first Tail deployment
+the protected `alerts` dispatch for the Tail Worker. Use the same green main SHA, the new version as
+`alerts_expected_version` and the prior as `alerts_rollback_version`. Verify 100% allocation and cron health. On the first Tail deployment
 there is no previous Tail version: roll the app back to its recorded pre-Tail
 version to detach it; leave the route-less Tail Worker inert. Do not delete or
 rotate the webhook credential as rollback.

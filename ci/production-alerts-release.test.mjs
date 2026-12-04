@@ -30,6 +30,7 @@ test("Alerts mutation verifies the serving pin, pager, candidate tag and previou
     [{}, { target: older }, /previous serving version/, []],
     [{}, { target: current }, /pins must differ/, []],
     [{ pager: false }, { target: prior }, /pager binding missing/, []],
+    [{ restored: current }, { target: prior }, /rollback readback failed/, ["rollback"]],
     [{}, { target: prior }, null, ["rollback"]],
     [{ live: prior }, { target: prior }, null, []],
   ]) {
