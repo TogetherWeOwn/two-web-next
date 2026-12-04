@@ -34,13 +34,24 @@ test("ready PRs keep the route proof, nightly and release dispatch keep every pr
     "catalog",
   ]);
   const ready = "github.event.pull_request.draft == false";
+  const normalProofs = "(!inputs.about_edge_build || inputs.qualify_cutover)";
+  const about = jobs["about-edge-build"];
+  assert.equal(on.workflow_dispatch.inputs.about_edge_build.default, false);
+  assert.equal(
+    about.if,
+    "github.event_name == 'workflow_dispatch' && inputs.about_edge_build && !inputs.qualify_cutover",
+  );
+  assert.equal(about.environment, undefined, "About builds have no staging credentials");
   assert.equal(jobs.scope.if, `github.event_name == 'pull_request' && ${ready}`);
-  assert.equal(jobs["kit-fatal-proof"].if, `github.event_name != 'pull_request' || ${ready}`);
+  assert.equal(
+    jobs["kit-fatal-proof"].if,
+    `\${{ ${normalProofs} && (github.event_name != 'pull_request' || ${ready}) }}`,
+  );
   assert.equal(jobs["kit-fatal-proof"].needs, undefined, "the route proof never waits on scope");
   assert.equal(jobs.fixture.needs, "scope");
   assert.equal(
     jobs.fixture.if,
-    "${{ !cancelled() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && (needs.scope.result != 'success' || needs.scope.outputs.xfs_fixture != 'false'))) }}",
+    `\${{ !cancelled() && ${normalProofs} && (github.event_name != 'pull_request' || (${ready} && (needs.scope.result != 'success' || needs.scope.outputs.xfs_fixture != 'false'))) }}`,
     "a ready PR skips the mount fixture only on an explicit false from a successful scope",
   );
   assert.equal(jobs["isolated-cutover"].needs, "kit-fatal-proof");
