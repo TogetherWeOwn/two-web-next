@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: Exact reviewed staging SHA for release, or protected scripts SHA for rollback
+        description: Exact reviewed staging SHA for release, or previous Jobs version's commit SHA for rollback
         required: true
         type: string
       expected_version:

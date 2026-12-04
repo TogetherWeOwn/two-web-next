@@ -93,9 +93,15 @@ export function assertJobsReleaseVersion(deployments, { expected, rollback }) {
   }
 }
 
-function wrangler(...args) {
+export function wrangler(...args) {
+  const env = { ...process.env };
+  // Wrangler writes a session record even for metadata reads.
+  if (args[0] !== "versions" || args[1] !== "upload") {
+    delete env.WRANGLER_OUTPUT_FILE_PATH;
+  }
   try {
     return execFileSync("npx", ["--no-install", "wrangler", ...args], {
+      env,
       encoding: "utf8",
       timeout: 120_000,
       maxBuffer: 2 * 1024 * 1024,
@@ -208,8 +214,8 @@ async function changeVersion(env, request) {
     if (jobsVersionCommit(version) !== env.DEPLOY_SHA || version === request.expected) {
       throw new Error("Uploaded Jobs version did not match the exact candidate");
     }
-  } else {
-    jobsVersionCommit(version);
+  } else if (jobsVersionCommit(version) !== env.DEPLOY_SHA) {
+    throw new Error("Jobs rollback SHA must match the target version's commit tag");
   }
 
   // Recheck the live pointer and transport immediately before touching allocation.

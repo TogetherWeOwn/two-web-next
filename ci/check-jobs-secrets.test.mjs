@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { parse } from "yaml";
 import {
@@ -454,6 +454,46 @@ test("only the protected and serialized manual production job can attach Jobs", 
 const currentJobsVersion = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
 const previousJobsVersion = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb";
 
+test("only the Jobs upload writes to the Wrangler receipt", (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "jobs-wrangler-receipt-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  writeFileSync(
+    join(scratch, "npx"),
+    `#!${process.execPath}
+import { appendFileSync } from "node:fs";
+const path = process.env.WRANGLER_OUTPUT_FILE_PATH;
+if (path) appendFileSync(path, process.argv.slice(4, 6).join(" ") + "\\n");
+`,
+    { mode: 0o700 },
+  );
+  const receipt = join(scratch, "upload.jsonl");
+  const moduleUrl = new URL("./production-jobs-release.mjs", import.meta.url);
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "--eval",
+      `import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { wrangler } from ${JSON.stringify(moduleUrl.href)};
+wrangler("deployments", "list");
+wrangler("versions", "view");
+assert.equal(existsSync(process.env.WRANGLER_OUTPUT_FILE_PATH), false);
+wrangler("versions", "upload");
+wrangler("versions", "view");
+wrangler("versions", "deploy");`,
+    ],
+    {
+      encoding: "utf8",
+      timeout: 10_000,
+      env: { PATH: `${scratch}:${process.env.PATH}`, WRANGLER_OUTPUT_FILE_PATH: receipt },
+    },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(receipt, "utf8"), "versions upload\n");
+});
+
 test("Jobs version release requires a protected dispatch and exact version pins", () => {
   const env = {
     GITHUB_REPOSITORY: "TogetherWeOwn/two-web-next",
@@ -523,11 +563,11 @@ test("Jobs version release rejects a moved pointer and rollback to an unrelated 
   assert.doesNotThrow(() => assertJobsReleaseVersion(deployments, request));
   assert.throws(
     () => assertJobsReleaseVersion(deployments, { expected: previousJobsVersion }),
-    /Current 100% Jobs version changed/,
+    /differs from the reviewed expected_version/,
   );
   assert.throws(
     () => assertJobsReleaseVersion(deployments, { ...request, rollback: "unrelated" }),
-    /previous 100% version/,
+    /previous single 100% version/,
   );
   deployments[0].versions[0].percentage = 50;
   assert.throws(() => assertJobsReleaseVersion(deployments, request), /single-version 100%/);

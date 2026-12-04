@@ -355,8 +355,11 @@ production database readiness. Retain the run link and both version UUIDs.
 Watch Jobs errors, scheduled invocations, queue delivery and Web readiness for
 at least 30 minutes.
 
-On regression, dispatch the same workflow with a green `main` scripts `sha`, the
-failing version as `expected_version` and the recorded previous full version as
-`rollback_version`. Check that the previous version can serve the current schema
-and retention policy before dispatch. The workflow reuses its version allocation
-and verifies the same topology. Confirm the rollback and repeat the health watch.
+On regression, dispatch the same workflow with the previous full version's green
+`main` commit as `sha`, the failing version as `expected_version`, and the previous
+version UUID as `rollback_version`. Check that the previous version can serve the
+current schema and retention policy before dispatch. Wrangler also reapplies the
+checked-out config's observability and tail settings. The workflow verifies the
+rollback SHA against the version's commit tag before allocation and checks that
+the trigger topology still matches after allocation. Confirm the version and live
+settings, then repeat the health watch.
