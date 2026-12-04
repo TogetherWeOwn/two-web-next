@@ -41,7 +41,8 @@ export function selection(env) {
   const reissue = env.REISSUE_VERSION || "";
   assert.ok(env.PROVISION_SECRETS !== "true" || reissue, "Secret updates require version reissue");
   if (reissue) {
-    assert.equal(mode, "auth-refresh", "Version reissue requires Auth refresh");
+    // Reissue the live Auth-on packet unchanged: auth-refresh, or catalog once catalog is live.
+    assert.ok(refreshModes.includes(mode), "Version reissue requires Auth refresh or catalog");
     assertRollbackVersionId(reissue, "reissue_version");
   }
   if (mode === "admin" || authModes.includes(mode))
@@ -187,6 +188,25 @@ export function verifyAuthVersion(version, { id, commit, digest, auth, catalogMa
   }
 }
 
+// Catalog takes precedence: a catalog reissue serves the full 1052 ledger.
+export const ledgerMode = (pin) =>
+  pin.mode === "catalog" ? "catalog" : pin.reissue ? "reissue" : pin.mode;
+
+// The reissued version must keep the serving version's exact Auth and, for a
+// catalog reissue, catalog profile, including its product map.
+export function verifyReissuePromotion(candidate, serving, pin) {
+  const catalogMap =
+    pin.mode === "catalog" ? versionBindings(serving).get("DEALS_PRODUCT_MAP")?.text : undefined;
+  assert.ok(pin.mode !== "catalog" || catalogMap, "serving catalog version has no product map");
+  verifyAuthVersion(candidate, {
+    id: candidate?.id,
+    commit: pin.sourceSha,
+    digest: pin.digest,
+    auth: true,
+    catalogMap,
+  });
+}
+
 export function verifyCutoverUndo(version, pin, commit) {
   if (authModes.includes(pin.mode)) {
     verifyAuthVersion(version, {
@@ -216,6 +236,52 @@ function assertStillServing(expected) {
   assert.equal(current, expected, "Production allocation changed");
 }
 
+// The only secrets a reissue may set, new or rotated: credentials, plus the GDA
+// trio. A secret can never switch on another flag-gated feature this way.
+export const REISSUE_SECRETS = Object.freeze([
+  "DISCORD_BOT_TOKEN",
+  "DISCORD_CLIENT_SECRET",
+  "SESSION_SECRET",
+  "STEAM_WEB_API_KEY",
+  "TWITCH_CLIENT_ID",
+  "TWITCH_CLIENT_SECRET",
+  "GDA_API_URL",
+  "GDA_API_KEY",
+  "GDA_ENABLED",
+]);
+// The GDA key is sent as a bearer token to GDA_API_URL, so only this origin may receive it.
+export const PRODUCTION_GDA_ORIGIN = "https://game-data-api-production.5150.workers.dev";
+
+// Errors name the secret, never its value.
+export function verifySecretUpdates(secrets, currentBindings) {
+  for (const name of Object.keys(secrets)) {
+    assert.ok(REISSUE_SECRETS.includes(name), `Secret ${name} is not approved for a reissue`);
+    const type = currentBindings.get(name)?.type ?? "secret_text";
+    assert.ok(type === "secret_text", `Secret ${name} would replace a non-secret binding`);
+  }
+  const { GDA_API_URL: url, GDA_API_KEY: key, GDA_ENABLED: enabled } = secrets;
+  if (enabled !== undefined) {
+    assert.ok(["true", "false"].includes(enabled), "GDA_ENABLED must be true or false");
+  }
+  // Re-pin the origin whenever the key could be sent: never trust an inherited URL.
+  if (url !== undefined || key !== undefined || enabled === "true") {
+    assert.ok(url === PRODUCTION_GDA_ORIGIN, "GDA_API_URL must be the production GDA origin");
+  }
+}
+
+// Promote by allocation under the production environment, so Wrangler's settings
+// sync uses production's own tail consumer and observability, never the root's.
+export const reissueDeployArgs = (version) => [
+  "versions",
+  "deploy",
+  `${version}@100%`,
+  "--env",
+  "production",
+  "--name",
+  productionWorker,
+  "--yes",
+];
+
 async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates) {
   const env = process.env;
   const previous = productionVersion(pin.reissue);
@@ -236,11 +302,7 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
   );
   const names = Object.keys(secrets);
   if (env.PROVISION_SECRETS === "true") assert.ok(names.length, "Missing secret updates");
-  const currentBindings = versionBindings(previous);
-  assert.ok(
-    names.every((name) => (currentBindings.get(name)?.type ?? "secret_text") === "secret_text"),
-    "Secret would replace a non-secret binding",
-  );
+  verifySecretUpdates(secrets, versionBindings(previous));
   const scratch = await mkdtemp(join(tmpdir(), "worker-reissue-"));
   try {
     const secretsFile = names.length ? join(scratch, "secrets.json") : undefined;
@@ -295,21 +357,17 @@ async function main() {
     assert.ok(pin.reissue, "Missing reissue selection");
     const version = process.env.CUTOVER_UPLOADED_VERSION;
     assertRollbackVersionId(version);
-    verifyAuthVersion(productionVersion(version), {
-      id: version,
-      commit: pin.sourceSha,
-      digest: pin.digest,
-      auth: true,
-    });
+    const candidate = productionVersion(version);
+    assert.equal(candidate?.id, version, "Unexpected reissued Worker version");
+    verifyReissuePromotion(candidate, productionVersion(pin.reissue), pin);
     assertStillServing(pin.reissue);
     await appendFile(process.env.GITHUB_OUTPUT, `version_id=${version}\n`);
-    const allocation = `${version}@100%`;
-    wrangler("hono", ["versions", "deploy", allocation, "--name", productionWorker, "--yes"]);
+    wrangler("hono", reissueDeployArgs(version));
     return;
   }
   const catalog = pin.mode === "catalog";
   const inputs = await sourceInputs(".", { catalog });
-  const prefixes = ledgerPrefixes(inputs.journal, pin.reissue ? "reissue" : pin.mode);
+  const prefixes = ledgerPrefixes(inputs.journal, ledgerMode(pin));
   const state = catalog
     ? CATALOG_LEDGER_STATE
     : pin.mode === "admin" || authModes.includes(pin.mode)
