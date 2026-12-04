@@ -24,7 +24,7 @@ let {
     existing page keeps its derived title byte-for-byte. */
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
-  /** The Kit homepage imports the matching face in home-ember.css. */
+  /** The Kit homepage declares the matching face in its component styles. */
   homeFont?: boolean;
   /** Inlined leaf CSS for theme "content" (LEAF_CRITICAL_CSS from
     src/leaf-critical-css.ts), supplied by each leaf's server load through
