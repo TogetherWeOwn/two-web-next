@@ -51,7 +51,7 @@ let { form }: { form: GamesFilterFormModel } = $props();
 </form>
 
 <style>
-  .filters { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; }
+  .filters { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; accent-color: var(--color-lobby-accent); }
   .filters fieldset {
     display: flex;
     flex-wrap: wrap;
