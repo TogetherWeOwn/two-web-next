@@ -132,7 +132,7 @@ describe("/privacy versioned policy page (N1)", () => {
 });
 
 describe("policy versioning contract", () => {
-  it("pins version 12 to its content file and retains v1 through v11", () => {
+  it("pins Version 13 to its content file and retains v1 through v11", () => {
     expect(POLICY_VERSION).toBe(13);
     expect(POLICY_FILE).toBe("content/privacy-policy-v13.md");
     expect(POLICY_MARKDOWN.startsWith("## Who we are")).toBe(true);

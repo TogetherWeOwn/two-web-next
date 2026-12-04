@@ -18,8 +18,8 @@ Analytics API and fails when a 75th percentile exceeds its budget in
 Owner decision (2026-12-01): we cannot improve what we do not measure, so the
 Cloudflare Web Analytics beacon runs on every page of `togetherweown.com`,
 member and admin pages included, with all of its features on. Disable a
-Cloudflare feature only when it has a cost that no use case justifies. Privacy
-policy v12 covers this beacon.
+Cloudflare feature only when it has a cost that no use case justifies. The
+current privacy policy covers this beacon.
 
 - **Zaraz stays off.** The zone Configuration Rule that disables Zaraz on the
   apex (legacy GA4, Google Ads and Meta tags) remains until an owner-approved
@@ -53,10 +53,12 @@ policy v12 covers this beacon.
   (`any(http.request.headers["sec-gpc"][*] eq "1")` → `disable_rum`). Apart
   from that rule there is no host-wide or path-wide `disable_rum` rule.
 
-**Enable** (production configuration change, release gate). Privacy policy
-v12 must be live first: `/privacy` shows Version 12. Save the Configuration
-Rules entrypoint, add the GPC rule, then delete the rule "Temporary production
-RUM privacy containment" (`(http.host eq "togetherweown.com")` → `disable_rum`).
+**Enable** (production configuration change, release gate). First, verify
+that the current policy on `/privacy` discloses Cloudflare Web Analytics on
+all pages and explains the Global Privacy Control opt-out. Save the
+Configuration Rules entrypoint, add the GPC rule, then delete the rule
+"Temporary production RUM privacy containment"
+(`(http.host eq "togetherweown.com")` → `disable_rum`).
 Leave the apex Zaraz rule and the staging rule (`next.togetherweown.com` →
 RUM and Zaraz off) unchanged. Then, in a real browser on `/`, `/join`, an
 event page and a callback failure, confirm the beacon loads, reports to
