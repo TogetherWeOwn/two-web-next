@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 
 const name = "togetherweown.com";
-const pattern = `${name}/events`;
 const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } = process.env;
 const id = /^[a-f0-9]{32}$/;
 
@@ -25,7 +24,7 @@ assert.ok(id.test(account ?? "") && token, "Missing production credentials");
 const zones = await api(`zones?name=${name}&account.id=${account}`);
 assert.ok(zones.length === 1 && zones[0].name === name && id.test(zones[0].id));
 const path = `zones/${zones[0].id}/workers/routes`;
-const exact = async () => (await api(path)).filter((route) => route.pattern === pattern);
+const exact = async () => (await api(path)).filter((route) => route.pattern === `${name}/events`);
 const routes = await exact();
 if (routes.length) {
   const [route] = routes;

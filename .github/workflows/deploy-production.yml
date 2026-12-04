@@ -62,7 +62,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: deploy-production
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.events_edge == 'disable' && 'deploy-production-events-disable' || 'deploy-production' }}
   cancel-in-progress: false
 
 jobs:
@@ -475,6 +475,7 @@ jobs:
     concurrency:
       group: production-worker-mutation
       cancel-in-progress: false
+      queue: max
     # Required reviewers + prevent-self-review are live repo settings unless
     # vars.PRODUCTION_AUTO_APPROVE is true, in which case the gate requires green
     # staging deploy + e2e-staging on this exact SHA instead, with the e2e-staging
@@ -831,7 +832,7 @@ jobs:
         needs.deploy-production.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    concurrency: { group: production-worker-mutation, cancel-in-progress: false }
+    concurrency: { group: production-worker-mutation, cancel-in-progress: false, queue: max }
     environment: production
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -853,15 +854,13 @@ jobs:
           node ci/production-deploy-gate.mjs --credentials
           if [[ "$EDGE_ACTION" == disable ]]; then
             node ci/events-edge-route.mjs
-            bash ci/check-events-edge.sh disabled
-            exit 0
+            exec bash ci/check-events-edge.sh disabled
           fi
           curl -qfsS --max-time 10 https://togetherweown.com/up | jq -e --arg version "${APP_VERSION:?}" '.revision.version_id == $version'
-          if npx --no-install wrangler deploy --config edge/wrangler.events.jsonc && bash ci/check-events-edge.sh; then
-            exit 0
+          if ! { npx --no-install wrangler deploy --config edge/wrangler.events.jsonc && bash ci/check-events-edge.sh; }; then
+            node ci/events-edge-route.mjs
+            exit 1
           fi
-          node ci/events-edge-route.mjs
-          exit 1
 
   post-deploy-watch:
     name: post-deploy-watch

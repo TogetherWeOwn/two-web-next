@@ -67,7 +67,6 @@ export default {
     if (!version || !VERSION_ID.test(version) || !isEventsEdgeRequest(request, env.APP_URL))
       return env.ORIGIN.fetch(request);
 
-    // Both operations use the same header-free key, scoped to this Worker version.
     const key = new Request(`${env.APP_URL}/events?__two_edge=${version}`);
     let cache: Cache | undefined;
     try {

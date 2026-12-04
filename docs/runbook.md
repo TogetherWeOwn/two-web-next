@@ -495,14 +495,8 @@ dated owner exception with resource scope, cost, and expiry or review date.
 
 ### Events HTML edge cache
 
-Qualify the catalog candidate with the XFS `qualify_events_edge` input.
-Enable via the protected `events_edge=enable` catalog deploy. Its separate
-job attaches the route after the app promotion receipt and live smoke.
-Record the edge status, unsigned p50/p95 and the 30-minute health watch.
-
-On an edge or `/events` content regression or a failed automatic detach,
-dispatch `events_edge=disable` on protected main to remove the exact route
-before or alongside any app rollback.
+Qualify with XFS `qualify_events_edge`, then dispatch `events_edge=enable` in catalog mode. Record the edge status, unsigned p50/p95 and 30-minute watch for both Workers.
+On regression, dispatch `events_edge=disable` on protected main. Detach before app changes or alongside a rollback. Cached HTML can reference old assets for up to 60 seconds.
 
 ### Shared production window with TWO bot
 

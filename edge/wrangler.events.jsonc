@@ -14,7 +14,5 @@
     "redact_query_string": true,
     "traces": { "enabled": false }
   },
-  "vars": {
-    "APP_URL": "https://togetherweown.com"
-  }
+  "vars": { "APP_URL": "https://togetherweown.com" }
 }

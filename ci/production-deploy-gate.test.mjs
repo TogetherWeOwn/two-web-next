@@ -1588,6 +1588,9 @@ test("production promotion and rollback mutations share one static non-cancellin
   const deployGroup = jobConcurrencyBlocks(deploy)[0].group;
   const rollbackGroup = jobConcurrencyBlocks(production)[0].group;
   assert.equal(deployGroup, rollbackGroup, "promotion and rollback locks must match exactly");
+  const { jobs } = parse(deploy);
+  assert.equal(jobs["deploy-production"].concurrency.queue, "max");
+  assert.deepEqual(jobs["events-edge"].concurrency, jobs["deploy-production"].concurrency);
 });
 
 test("shared production mutation lock never nests at workflow level nor leaks into release", () => {
@@ -1603,7 +1606,11 @@ test("shared production mutation lock never nests at workflow level nor leaks in
   // nests the shared job-level group. Only the trusted main staging drill gets
   // a run-unique caller group; rollback-target.test.mjs covers each selector leg.
   for (const [label, workflow, expected] of [
-    ["deploy-production.yml", deploy, "deploy-production"],
+    [
+      "deploy-production.yml",
+      deploy,
+      "${{ github.event_name == 'workflow_dispatch' && inputs.events_edge == 'disable' && 'deploy-production-events-disable' || 'deploy-production' }}",
+    ],
     [
       "rollback-production.yml",
       rollback,
