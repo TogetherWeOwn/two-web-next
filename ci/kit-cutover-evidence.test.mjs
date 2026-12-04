@@ -36,6 +36,7 @@ import {
 import "./fixtures/kit-cutover-cleanup.mjs";
 import { KIT_ROUTE_FLAGS } from "./production-deploy-gate.mjs";
 import { sha256 } from "./worker-bundle-evidence.mjs";
+import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const sourceSha = "a".repeat(40);
 const digest = "b".repeat(64);
@@ -1870,6 +1871,25 @@ test("Ember cutover configuration opts in only the Ember documents", () => {
     ...allOff,
     vars: { ...vars, KIT_ROUTE_ADMIN: "true", KIT_ROUTE_AUTH: "true" },
   });
+});
+
+test("shared staging and the production catalog packet enable browse filters", async () => {
+  const staging = readWranglerConfig(
+    await readFile(new URL("../web/wrangler.staging.jsonc", import.meta.url), "utf8"),
+  );
+  const catalogInputs = await sourceInputs(".", { catalog: true });
+  const production = productionUploadConfig("kit", catalogInputs, "catalog");
+  const flags = [
+    "IGDB_GAMES_ENABLED",
+    "GAMES_INDEX_ENABLED",
+    "GAMES_FILTERS_ENABLED",
+    "DEALS_HUB_ENABLED",
+  ];
+  for (const { name, vars } of [staging, production]) {
+    for (const flag of flags) {
+      assert.equal(vars[flag], "true", `${name} must enable ${flag}`);
+    }
+  }
 });
 
 test("all-off Hono fallback retains session settings and restores Hono route ownership", () => {

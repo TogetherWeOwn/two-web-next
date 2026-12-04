@@ -114,6 +114,8 @@
       // authorization fails closed for everyone.
       "vars": {
         "APP_URL": "https://togetherweown.com",
+        "GAMES_INDEX_ENABLED": "true",
+        "GAMES_FILTERS_ENABLED": "true",
         "STEAM_LINKING_ENABLED": "false",
         "FEATURED_IMAGE_HOSTS": "",
         "DISCORD_CLIENT_ID": "1539711683898118154",
