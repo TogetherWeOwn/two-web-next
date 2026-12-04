@@ -9,6 +9,7 @@ import {
   KIT_VIEWER_ROW_NAME,
   normalizeKitViewerRow,
 } from "../e2e/kit-parity/member-board-viewer-row.mjs";
+import { countBackendFrames } from "./fixtures/kit-event-read-baseline.mjs";
 import {
   stopCompletedWorkers,
   withPublicVoiceBrowserWorkers,
@@ -21,6 +22,30 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const job = workflow.split("\n  check:\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
 const e2eWorkflow = readFileSync(new URL("../.github/workflows/e2e.yml", import.meta.url), "utf8");
+
+test("event baseline counts PostgreSQL completions across split and coalesced frames", () => {
+  const frame = (type, body) => {
+    const header = Buffer.alloc(5);
+    header.write(type);
+    header.writeUInt32BE(4 + Buffer.byteLength(body), 1);
+    return Buffer.concat([header, Buffer.from(body)]);
+  };
+  const frames = Buffer.concat([
+    frame("D", "C in a row is data"),
+    frame("C", "SELECT 1\0"),
+    frame("C", "COMMIT\0"),
+    frame("Z", "I"),
+    frame("E", "synthetic failure\0"),
+  ]);
+  for (let split = 1; split < frames.length; split++) {
+    const stats = { sqlStatements: 0, pgErrors: 0 };
+    const count = countBackendFrames(stats);
+    assert.ok(count(frames.subarray(0, split)));
+    assert.ok(count(frames.subarray(split)));
+    assert.deepEqual(stats, { sqlStatements: 2, pgErrors: 1 });
+    assert.equal(count(Buffer.from([67, 0, 0, 0, 3])), false, "invalid frame length");
+  }
+});
 
 test("fixture boundaries await closure of completed Workers and retain shared Workers", async () => {
   const signals = [];

@@ -17,3 +17,28 @@ AI and makes no network calls beyond the loopback fixture. Ceilings live in
 Results go to the job log, the step summary and
 `test-results/journey-timers-<name>.json`. Field numbers live in
 [rum-web-vitals.md](rum-web-vitals.md). Lower a ceiling in the PR that earns it.
+
+## Native event read database baseline
+
+The Actions step **Kit Worker runtime fixture (disposable Postgres, fake
+Discord)** emits `KIT_EVENT_READ_BASELINE` in the job log and JSON in the job
+summary. It uses the adapter-built Kit Worker and a synthetic published event
+in disposable Postgres. Each of three pairs uses the same checkout and event.
+In each pair, the fixture starts a fresh Worker at each DB delay, then requests
+the event twice. `cold` is the first event read after Worker readiness and
+`warm` is the immediate repeat on that Worker. Both fetch the document.
+Every sample verifies the native Kit renderer and the seeded title.
+
+- `sqlStatements` counts PostgreSQL command completions for that request,
+  including transaction control statements.
+- `responseHeadersMs` measures the time from the loopback GET to receipt of
+  the response headers. The proxy adds either 0 or 16 ms to database responses
+  per exchange (`injectedRttMs`).
+- `estimatedDbRtts` divides the difference between the minimum header times
+  at the two delays by 16 ms, for cold and warm reads separately. This
+  estimates DB exchanges on the response's critical path, including any
+  connection setup. Pipelined statements can share an exchange.
+
+Use the checked-out revision and raw samples in the receipt when comparing
+candidates. These are fixture measurements. Production renderer ownership and
+timings are read back separately through the release gate.

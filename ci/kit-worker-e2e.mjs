@@ -308,6 +308,20 @@ function fetch(request, env, context) {
 }
 
 async function runWorkerParity() {
+  if (args.length === 0) {
+    const { recordEventReadBaseline } = await import("./fixtures/kit-event-read-baseline.mjs");
+    await recordEventReadBaseline({
+      databaseUrl,
+      start: (name, proxyUrl) =>
+        startWorker(name, worker, assets, undefined, {
+          DATABASE_URL: proxyUrl,
+          DISCORD_GUILD_ID: "",
+          KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
+        }),
+      ready: (instance) => listen(instance.child, instance.origin, () => instance.log),
+      stop: stopWorker,
+    });
+  }
   if (installedBrowser) {
     // Run the cutover proof before the broader parity suite starts its Workers.
     const secret = FIXTURE_SECRETS.SESSION_SECRET;
