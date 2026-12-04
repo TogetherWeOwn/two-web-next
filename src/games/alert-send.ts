@@ -2,12 +2,16 @@ import type { Env } from "../env";
 import { currentReleaseFields } from "../release-tag";
 import { accountPriceAlertsEnabled } from "./account-list-route";
 import type { Db } from "../db";
-import { alertDeliveryStore, alertMessage, type Quote, usSteamCents } from "./alert-delivery";
+import {
+  alertDeliveryStore,
+  alertMessage,
+  emailAlertBody,
+  type Quote,
+  usSteamCents,
+} from "./alert-delivery";
+import { alertEmailEnabled, alertEmailUrl, sendAlertEmail } from "./alert-email-mail";
 import { alertStopConfigured, alertStopKey, alertStopUrl } from "./alert-stop";
 import { type GdaClient, gdaClient } from "./gda";
-
-// Price alert delivery (flag-off): hourly, DM each current member once about
-// their Discord alerts at or above GDA's US Steam price.
 
 export const ALERT_GAMES_PER_RUN = 40;
 export const ALERT_MEMBERS_PER_RUN = 50;
@@ -19,12 +23,14 @@ const snowflake = /^[0-9]{1,20}$/;
 /** Off unless the alert flag is on and stop links can be made; runs on the first 10-minute cron of each UTC hour. */
 type DeliveryEnv = Parameters<typeof accountPriceAlertsEnabled>[0] &
   Pick<Env, "DISCORD_BOT_TOKEN" | "DISCORD_GUILD_ID" | "ALERT_STOP_SECRET">;
+const firstCronOfHour = (scheduledTime: number) => new Date(scheduledTime).getUTCMinutes() < 10;
+
 export const alertDeliveryDue = (env: DeliveryEnv, scheduledTime: number) =>
   accountPriceAlertsEnabled(env) &&
   (env.DISCORD_BOT_TOKEN ?? "").trim() !== "" &&
   snowflake.test(env.DISCORD_GUILD_ID ?? "") &&
   alertStopConfigured(env.ALERT_STOP_SECRET) &&
-  new Date(scheduledTime).getUTCMinutes() < 10;
+  firstCronOfHour(scheduledTime);
 
 /**
  * sent, or refused (50007): the alert is used. unknown (no response or a 5xx,
@@ -117,15 +123,26 @@ export function discordDm(botToken: string, guildId: string, transport: typeof f
 type Deps = {
   store: ReturnType<typeof alertDeliveryStore>;
   gda: GdaClient;
-  dm: (memberId: string) => Promise<"skip" | "retry" | DmSend>;
-  /** The member's stop link; made before their alerts are locked. */
-  stopUrl: (memberId: string) => Promise<string>;
   now: number;
   clock?: () => number;
-};
+} & (
+  | {
+      dm: (memberId: string) => Promise<"skip" | "retry" | DmSend>;
+      /** The member's stop link; made before their alerts are locked. */
+      stopUrl: (memberId: string) => Promise<string>;
+    }
+  | {
+      email: (
+        recipient: { id: string; address: string },
+        body: string,
+      ) => ReturnType<typeof sendAlertEmail>;
+    }
+);
 
 /** One pass. Never throws; logs counts only, never members, games or prices. */
-export async function deliverPriceAlerts({ store, gda, dm, stopUrl, now, clock = Date.now }: Deps) {
+export async function deliverPriceAlerts(deps: Deps) {
+  const { store, gda, now, clock = Date.now } = deps;
+  const channel = "email" in deps ? "email" : "discord";
   const tally = {
     games: 0,
     priced: 0,
@@ -139,6 +156,7 @@ export async function deliverPriceAlerts({ store, gda, dm, stopUrl, now, clock =
     failed: 0,
   };
   try {
+    if (clock() - now > ALERT_RUN_BUDGET_MS) return tally;
     const due = await store.dueGames(ALERT_GAMES_PER_RUN);
     tally.games = due.length;
     const quotes: Quote[] = [];
@@ -151,18 +169,27 @@ export async function deliverPriceAlerts({ store, gda, dm, stopUrl, now, clock =
     if (quotes.length === 0 || clock() - now > ALERT_RUN_BUDGET_MS) return tally;
     const members = await store.dueMembers(quotes, ALERT_MEMBERS_PER_RUN);
     for (const memberId of members) {
-      // Room for one more member's three Discord requests and the commit.
+      // Leave room for the slowest delivery path and the commit.
       if (clock() - now > ALERT_RUN_BUDGET_MS - 3 * DISCORD_TIMEOUT_MS) break;
       tally.members++;
-      const send = await dm(memberId).catch(() => "retry" as const);
+      const send = "dm" in deps ? await deps.dm(memberId).catch(() => "retry" as const) : null;
       if (typeof send === "string") {
         tally[send]++;
         if (send === "retry") break;
         continue;
       }
-      const stop = await stopUrl(memberId);
+      const stop = "stopUrl" in deps ? await deps.stopUrl(memberId) : "";
       let outcome: DmOutcome | null = null;
-      const fired = await store.deliver(memberId, quotes, async (_, current) => {
+      const fired = await store.deliver(memberId, quotes, async (_, current, recipient) => {
+        if ("email" in deps) {
+          if (!recipient) return null;
+          const shown = await current();
+          if (!shown.length) return null;
+          outcome = await deps.email(recipient, emailAlertBody(shown));
+          tally[outcome]++;
+          return outcome === "sent" || outcome === "unknown" ? shown : null;
+        }
+        if (!send) return null;
         // Built after the membership check, from the alerts still set as read.
         let message = null as ReturnType<typeof alertMessage>;
         outcome = await send(
@@ -179,7 +206,7 @@ export async function deliverPriceAlerts({ store, gda, dm, stopUrl, now, clock =
   } catch {
     tally.failed = 1;
   } finally {
-    const entry = { event: "price_alerts", ...tally, ...currentReleaseFields() };
+    const entry = { event: "price_alerts", channel, ...tally, ...currentReleaseFields() };
     if (tally.failed || tally.retry || tally.unknown)
       console.error("Price alert run interrupted", entry);
     else console.info(entry);
@@ -189,16 +216,38 @@ export async function deliverPriceAlerts({ store, gda, dm, stopUrl, now, clock =
 
 /** The scheduled handler's hourly pass: nothing runs unless delivery is due and GDA is configured. */
 export async function hourlyPriceAlerts(
-  env: DeliveryEnv & Parameters<typeof gdaClient>[0] & Pick<Env, "APP_URL">,
+  env: DeliveryEnv &
+    Parameters<typeof gdaClient>[0] &
+    Parameters<typeof alertEmailEnabled>[0] &
+    Pick<Env, "APP_URL">,
   scheduledTime: number,
   db: Db | (() => Db),
   now: number,
 ) {
-  const gda = alertDeliveryDue(env, scheduledTime) ? gdaClient(env) : null;
-  const key = gda ? await alertStopKey(env.ALERT_STOP_SECRET) : null;
-  if (!gda || !key) return;
-  const store = alertDeliveryStore(typeof db === "function" ? db() : db);
-  const dm = discordDm(env.DISCORD_BOT_TOKEN, env.DISCORD_GUILD_ID);
-  const stopUrl = (memberId: string) => alertStopUrl(key, env.APP_URL, memberId);
-  await deliverPriceAlerts({ store, gda, dm, stopUrl, now });
+  const discord = alertDeliveryDue(env, scheduledTime);
+  const mailer =
+    firstCronOfHour(scheduledTime) && alertEmailEnabled(env) ? env.PRICE_ALERT_MAILER : undefined;
+  const gda = discord || mailer ? gdaClient(env) : null;
+  if (!gda) return;
+  const secret = env.ALERT_STOP_SECRET;
+  const key = discord ? await alertStopKey(secret) : null;
+  const database = typeof db === "function" ? db() : db;
+  if (key) {
+    await deliverPriceAlerts({
+      store: alertDeliveryStore(database),
+      gda,
+      dm: discordDm(env.DISCORD_BOT_TOKEN, env.DISCORD_GUILD_ID),
+      stopUrl: (memberId) => alertStopUrl(key, env.APP_URL, memberId),
+      now,
+    });
+  }
+  if (mailer && secret) {
+    await deliverPriceAlerts({
+      store: alertDeliveryStore(database, "email"),
+      gda,
+      email: async ({ address, id }, body) =>
+        sendAlertEmail(mailer, address, body, await alertEmailUrl(env.APP_URL, secret, id)),
+      now,
+    });
+  }
 }

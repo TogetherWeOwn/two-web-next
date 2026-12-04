@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobsEnv } from "../src/env";
 import { alertDeliveryStore } from "../src/games/alert-delivery";
+import { openAlertEmailToken } from "../src/games/alert-email";
 import { alertStopKey, openAlertStop } from "../src/games/alert-stop";
 import { PRUNE_CRON, RECONCILE_CRON } from "../src/jobs/constants";
 import { handleScheduled } from "../src/jobs/worker";
 import { syncSteamDaily } from "../src/steam/sync";
 
 // Wiring only: no pool connects, and the alert store reports no due games, so
-// a pass that starts never reaches GDA or Discord, except in the one test that
-// stubs both to follow a DM's stop link.
+// a pass that starts only reaches GDA or a delivery transport in the send tests.
 vi.mock("postgres", () => ({
   default: vi.fn(() =>
     Object.assign(
@@ -79,6 +79,16 @@ describe("price alert pass in the scheduled handler", () => {
     expect(dueGames).toHaveBeenCalledTimes(1);
   });
 
+  it("runs both channel passes when both transports are configured", async () => {
+    await run(RECONCILE_CRON, {
+      ...env({ ACCOUNT_GAME_RETENTION_ENABLED: on }),
+      PRICE_ALERT_MAILER: { fetch: vi.fn() } as unknown as Fetcher,
+    });
+    expect(alertDeliveryStore).toHaveBeenNthCalledWith(1, expect.anything());
+    expect(alertDeliveryStore).toHaveBeenNthCalledWith(2, expect.anything(), "email");
+    expect(dueGames).toHaveBeenCalledTimes(2);
+  });
+
   it("never runs on the daily prune cron", async () => {
     await run(PRUNE_CRON, env());
     expect(dueGames).not.toHaveBeenCalled();
@@ -87,6 +97,109 @@ describe("price alert pass in the scheduled handler", () => {
   it("skips the other reconcile crons of the hour", async () => {
     await run(RECONCILE_CRON, env(), HOUR + 10 * 60_000);
     expect(alertDeliveryStore).not.toHaveBeenCalled();
+  });
+
+  it("keeps email dormant without the flags, retention, relay, GDA or an hourly tick", async () => {
+    const fetch = vi.fn();
+    const enabled = {
+      ...env({ DISCORD_BOT_TOKEN: "", ACCOUNT_GAME_RETENTION_ENABLED: on }),
+      PRICE_ALERT_MAILER: { fetch } as unknown as Fetcher,
+    };
+    for (const disabled of [
+      { ACCOUNT_GAME_LISTS_ENABLED: "false" },
+      { ACCOUNT_PRICE_ALERTS_ENABLED: "false" },
+      { ACCOUNT_GAME_RETENTION_ENABLED: "false" },
+      { PRICE_ALERT_MAILER: undefined },
+      { GDA_API_KEY: "" },
+      { ALERT_STOP_SECRET: "" },
+    ]) {
+      await run(RECONCILE_CRON, { ...enabled, ...disabled });
+    }
+    await run(RECONCILE_CRON, enabled, HOUR + 10 * 60_000);
+    await run(PRUNE_CRON, enabled);
+    expect(alertDeliveryStore).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("sends a scheduled email with live matches and a signed unsubscribe link without a bot", async () => {
+    const game = { igdbId: 1, slug: "g", name: "Game (VR)", steamAppId: "440" };
+    const member = "123456789012345678";
+    const recipient = { id: crypto.randomUUID(), address: "member@example.test" };
+    const fired = { ...game, priceCents: 999 };
+    const stale = { ...fired, igdbId: 2, name: "Cleared Game" };
+    const cleared = vi.fn();
+    const deliver = vi.fn<ReturnType<typeof alertDeliveryStore>["deliver"]>(
+      async (_m, _q, send) => {
+        cleared(await send([fired, stale], async () => [fired], recipient));
+        return 1;
+      },
+    );
+    vi.mocked(alertDeliveryStore).mockReturnValue({
+      dueGames: vi.fn(async () => [game]),
+      dueMembers: vi.fn(async () => [member]),
+      deliver,
+    });
+    const gdaFetch = vi.fn(async () =>
+      Response.json({
+        store: "steam",
+        productId: "440",
+        prices: [
+          {
+            region: "us",
+            status: "priced",
+            checkedAt: new Date(Date.now() - 60_000).toISOString(),
+            price: { currency: "USD", exponent: 2, initialMinor: 1999, finalMinor: 999 },
+          },
+        ],
+      }),
+    );
+    const mailFetch = vi.fn<typeof globalThis.fetch>(
+      async () => new Response(null, { status: 202 }),
+    );
+    vi.stubGlobal("fetch", gdaFetch);
+    const enabled = {
+      ...env({
+        APP_URL: "https://next.togetherweown.com",
+        DISCORD_BOT_TOKEN: "",
+        ACCOUNT_GAME_RETENTION_ENABLED: on,
+      }),
+      PRICE_ALERT_MAILER: { fetch: mailFetch } as unknown as Fetcher,
+    };
+    try {
+      await run(RECONCILE_CRON, enabled);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(gdaFetch).toHaveBeenCalledExactlyOnceWith(
+      "https://gda.invalid/v1/prices/steam/440?region=us",
+      expect.any(Object),
+    );
+    expect(alertDeliveryStore).toHaveBeenCalledExactlyOnceWith(expect.anything(), "email");
+    expect(deliver).toHaveBeenCalledOnce();
+    expect(cleared).toHaveBeenCalledExactlyOnceWith([fired]);
+    expect(mailFetch).toHaveBeenCalledOnce();
+    const [url, options] = mailFetch.mock.calls[0]!;
+    expect(url).toBe("https://price-alert-mailer/send");
+    expect(options).toMatchObject({ method: "POST", redirect: "manual" });
+    const message = JSON.parse(String(options?.body));
+    expect(message).toEqual({
+      to: recipient.address,
+      subject: "Together We Own price alerts",
+      text: expect.stringContaining(
+        "Game (VR): $9.99 on Steam\nhttps://store.steampowered.com/app/440/",
+      ),
+    });
+    expect(message.text).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
+    expect(message.text).not.toContain("Cleared Game");
+    expect(message.text).not.toContain(member);
+    const unsubscribe = new URL(
+      message.text.match(/^Unsubscribe from email price alerts: (.+)$/m)?.[1] ?? "",
+    );
+    expect(`${unsubscribe.origin}${unsubscribe.pathname}`).toBe(
+      "https://next.togetherweown.com/alerts/stop",
+    );
+    const token = unsubscribe.searchParams.get("unsubscribe") ?? "";
+    expect(await openAlertEmailToken("s".repeat(32), "unsubscribe", token)).toBe(recipient.id);
   });
 
   for (const [name, extra] of [

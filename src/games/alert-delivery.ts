@@ -178,13 +178,13 @@ export async function usSteamCents(gda: GdaClient, appId: string, now: number) {
 // Direction overrides and isolates: a title can't reorder the price text after it.
 const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
-/** One line of plain text: a catalog title can't add lines, links or Discord formatting. */
-const title = (name: string) =>
+/** One bounded line of text that keeps catalog URLs from autolinking. */
+const plainTitle = (name: string) =>
   [...name.replace(/\s+/g, " ").replace(BIDI, "")] // code points, so a cut never splits a character
     .slice(0, 80)
     .join("")
-    .replace(/[\\*_~`|[\]()<>#]/g, "\\$&")
-    .replace(/:\/\//g, ":\u200b//"); // a zero-width space stops Discord autolinking
+    .replace(/:\/\//g, ":\u200b//");
+const discordTitle = (name: string) => plainTitle(name).replace(/[\\*_~`|[\]()<>#]/g, "\\$&");
 
 /**
  * The DM and the games it names, or null if none fit; unnamed games stay active
@@ -199,7 +199,7 @@ export function alertMessage(fired: Fired[], stopUrl: string) {
   const shown: Fired[] = [];
   for (const f of fired) {
     const store = `https://store.steampowered.com/app/${f.steamAppId}/`;
-    const line = `- ${title(f.name)}: ${usd(f.priceCents)} on Steam <${store}>`;
+    const line = `- ${discordTitle(f.name)}: ${usd(f.priceCents)} on Steam <${store}>`;
     if ([...lines, line, footer].join("\n").length > MAX_DM_CHARS) break;
     lines.push(line);
     shown.push(f);
@@ -211,7 +211,7 @@ export function emailAlertBody(fired: Fired[]) {
   return fired
     .map(
       (f) =>
-        `${title(f.name)}: ${usd(f.priceCents)} on Steam\nhttps://store.steampowered.com/app/${f.steamAppId}/`,
+        `${plainTitle(f.name)}: ${usd(f.priceCents)} on Steam\nhttps://store.steampowered.com/app/${f.steamAppId}/`,
     )
     .join("\n\n");
 }

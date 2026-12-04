@@ -31,6 +31,49 @@ const quotaMailbox = (address: string) =>
       (_, local: string) => `${local.replaceAll(".", "")}@gmail.com`,
     );
 
+type Mail = {
+  to: string;
+  subject: string;
+  text: string;
+  confirmation?: { memberKey: string; recipientKey: string; registrationId: string };
+};
+
+const withUnsubscribe = (body: string, url: string) =>
+  `${body}\n\nUnsubscribe from email price alerts: ${url}\n${postalAddress}`;
+
+async function submitMail(mailer: Fetcher, path: "confirm" | "send", mail: Mail) {
+  try {
+    const response = await mailer.fetch(`https://price-alert-mailer/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(mail),
+      redirect: "manual",
+      signal: AbortSignal.timeout(3000),
+    });
+    return response.status;
+  } catch {
+    // Transport errors may contain the recipient; ignore the error details.
+    return null;
+  }
+}
+
+export async function sendAlertEmail(
+  mailer: Fetcher,
+  to: string,
+  body: string,
+  unsubscribe: string,
+) {
+  const status = await submitMail(mailer, "send", {
+    to,
+    subject: "Together We Own price alerts",
+    text: withUnsubscribe(body, unsubscribe),
+  });
+  if (status === null || status >= 500 || (status >= 300 && status < 400)) return "unknown";
+  if (status >= 200 && status < 300) return "sent";
+  if (status === 422) return "skip";
+  return "retry";
+}
+
 export async function sendAlertEmailConfirmation(
   mailer: Fetcher,
   appUrl: string,
@@ -45,21 +88,13 @@ export async function sendAlertEmailConfirmation(
     hmacSha256Hex(secret, `price-alert-confirm-member:${memberId}`),
     hmacSha256Hex(secret, `price-alert-confirm-recipient:${quotaMailbox(address)}`),
   ]);
-  const subject = "Confirm your price alert email";
-  const text = `Confirm email price alerts from Together We Own within seven days:\n${confirm}\n\nIf you did not request this, you can ignore this message.\n\nUnsubscribe from email price alerts: ${unsubscribe}\n${postalAddress}`;
-  const confirmation = { memberKey, recipientKey, registrationId: pending.id };
-  try {
-    const response = await mailer.fetch("https://price-alert-mailer/confirm", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to: address, subject, text, confirmation }),
-      redirect: "manual",
-      signal: AbortSignal.timeout(3000),
-    });
-    // Keep the pending state when a relay response may have followed a send.
-    return response.status < 400 || response.status >= 500;
-  } catch {
-    // Transport errors may contain the recipient; ignore the error details.
-    return true;
-  }
+  const body = `Confirm email price alerts from Together We Own within seven days:\n${confirm}\n\nIf you did not request this, you can ignore this message.`;
+  const status = await submitMail(mailer, "confirm", {
+    to: address,
+    subject: "Confirm your price alert email",
+    text: withUnsubscribe(body, unsubscribe),
+    confirmation: { memberKey, recipientKey, registrationId: pending.id },
+  });
+  // Keep the pending state when a relay response may have followed a send.
+  return status === null || status < 400 || status >= 500;
 }

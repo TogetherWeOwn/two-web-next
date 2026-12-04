@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hmacSha256Hex } from "../src/bot/signer";
 import type * as delivery from "../src/games/alert-delivery";
-import { sendAlertEmailConfirmation } from "../src/games/alert-email-mail";
+import { sendAlertEmail, sendAlertEmailConfirmation } from "../src/games/alert-email-mail";
 import * as send from "../src/games/alert-send";
 import type { GdaClient, GdaPrice } from "../src/games/gda";
 
@@ -46,7 +46,10 @@ const game = (id: number) => ({
 const fired = (id: number): delivery.Fired => ({ ...game(id), priceCents: 1999 });
 type Send = Parameters<ReturnType<typeof delivery.alertDeliveryStore>["deliver"]>[2];
 /** A store whose members each have alerts on the given games; records what was cleared. */
-const storeWith = (alerts: Record<string, number[]>) => {
+const storeWith = (
+  alerts: Record<string, number[]>,
+  recipient?: { id: string; address: string },
+) => {
   const cleared: string[] = [];
   return {
     cleared,
@@ -54,7 +57,7 @@ const storeWith = (alerts: Record<string, number[]>) => {
     dueMembers: vi.fn(async (_q: delivery.Quote[], _limit: number) => Object.keys(alerts)),
     deliver: vi.fn(async (member: string, _q: delivery.Quote[], sendTo: Send) => {
       const list = (alerts[member] ?? []).map(fired);
-      const used = await sendTo(list, async () => list);
+      const used = await sendTo(list, async () => list, recipient);
       for (const f of used ?? []) cleared.push(`${member}:${f.igdbId}`);
       return used ? used.length : null;
     }),
@@ -102,6 +105,77 @@ it.each([
 );
 
 describe("price alert delivery", () => {
+  it.each([
+    [202, "sent", 2, ["a:1", "b:1"]],
+    [302, "unknown", 1, ["a:1"]],
+    [400, "retry", 1, []],
+    [422, "skip", 2, []],
+    [429, "retry", 1, []],
+    [503, "unknown", 1, ["a:1"]],
+    [null, "unknown", 1, ["a:1"]],
+  ] as const)(
+    "handles scheduled relay status %s as %s without logging recipient details",
+    async (status, outcome, members, cleared) => {
+      const recipient = { id: "registration", address: "member@example.test" };
+      const store = storeWith({ a: [1], b: [1] }, recipient);
+      const fetch = vi.fn(async () => {
+        if (status === null) throw new Error(recipient.address);
+        return new Response(null, { status });
+      });
+      const log = vi.spyOn(console, "info").mockImplementation(() => {});
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const unsubscribe = "https://togetherweown.com/alerts/stop?unsubscribe=fixture";
+      const tally = await deliverPriceAlerts({
+        store,
+        gda: gdaWith({ "10": priced(1999) }),
+        now: NOW,
+        clock: () => NOW,
+        email: ({ address }, body) =>
+          sendAlertEmail({ fetch } as unknown as Fetcher, address, body, unsubscribe),
+      });
+      expect(tally).toMatchObject({ members, fired: cleared.length, [outcome]: members });
+      expect(store.cleared).toEqual(cleared);
+      expect(fetch).toHaveBeenCalledTimes(members);
+      const diagnostics = JSON.stringify([...log.mock.calls, ...errors.mock.calls]);
+      expect(diagnostics).toContain('"channel":"email"');
+      expect(diagnostics).not.toContain(recipient.address);
+      expect(diagnostics).not.toContain(unsubscribe);
+    },
+  );
+
+  it.each(["recipient withdrawn", "matches cleared"])("skips email when %s", async (reason) => {
+    const recipient = { id: "registration", address: "member@example.test" };
+    const store = storeWith({ a: [1] }, reason === "recipient withdrawn" ? undefined : recipient);
+    if (reason === "matches cleared")
+      store.deliver.mockImplementationOnce(async (_m, _q, sendTo) => {
+        await sendTo([fired(1)], async () => [], recipient);
+        return null;
+      });
+    const email = vi.fn(async () => "sent" as const);
+    await deliverPriceAlerts({
+      store,
+      gda: gdaWith({ "10": priced(1999) }),
+      now: NOW,
+      clock: () => NOW,
+      email,
+    });
+    expect(store.deliver).toHaveBeenCalledOnce();
+    expect(email).not.toHaveBeenCalled();
+    expect(store.cleared).toEqual([]);
+  });
+
+  it("skips the email store query when the shared budget is exhausted", async () => {
+    const store = storeWith({});
+    await deliverPriceAlerts({
+      store,
+      gda: gdaWith({}),
+      now: NOW,
+      clock: () => NOW + send.ALERT_RUN_BUDGET_MS + 1,
+      email: async () => "sent",
+    });
+    expect(store.dueGames).not.toHaveBeenCalled();
+  });
+
   it("runs only with the alert flag, a bot token and on the first cron of the hour", () => {
     expect(alertDeliveryDue(env, NOW)).toBe(true);
     expect(alertDeliveryDue(env, NOW + 600_000)).toBe(false);
