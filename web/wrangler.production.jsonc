@@ -46,7 +46,6 @@
   ],
   "vars": {
     "APP_URL": "https://togetherweown.com",
-    "GAMES_COLLECTIONS_ENABLED": "true",
     "STEAM_LINKING_ENABLED": "false",
     "FEATURED_IMAGE_HOSTS": "",
     "DISCORD_CLIENT_ID": "1539711683898118154",
@@ -59,6 +58,7 @@
     "KIT_ROUTE_HOME": "false",
     "KIT_ROUTE_JOIN": "false",
     "KIT_ROUTE_EMBER_PAGES": "false",
-    "KIT_ROUTE_ADMIN": "false"
+    "KIT_ROUTE_ADMIN": "false",
+    "GAMES_COLLECTIONS_ENABLED": "true"
   }
 }
