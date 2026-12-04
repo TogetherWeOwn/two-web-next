@@ -1310,12 +1310,14 @@ describe("Kit catalog anonymous payloads", () => {
 describe("Kit Deals Markdown anonymous payload", () => {
   const origin = "https://next.example.test";
   const { row } = catalogPayloads[1];
-  const markdown = (method: string, search = "") =>
-    loads.dealsMarkdown({ request: new Request(`${origin}/deals.md${search}`, { method }) });
+  const markdown = (method: string, search = "", headers?: HeadersInit) =>
+    loads.dealsMarkdown({
+      request: new Request(`${origin}/deals.md${search}`, { method, headers }),
+    });
 
   it("mirrors public hub offers with disclosure, canonical, staging noindex and a bodyless HEAD", async () => {
     const session = { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME, token: PROBE_SESSION };
-    const offered = { ...row, game: "Example\n[Game]", session };
+    const offered = { ...row, game: "Example\n[Game] `edition`", session };
     const refused = {
       ...row,
       game: "Refused offer",
@@ -1323,17 +1325,13 @@ describe("Kit Deals Markdown anonymous payload", () => {
     };
     const execute = vi.fn(async (_query: SQL) => [offered, refused]);
     useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
-    const setHeaders = vi.fn();
-    const page = await loads.dealsLoad({ ...guestArgs(`${origin}/deals`), setHeaders });
+    const page = await loads.dealsLoad(guestArgs(`${origin}/deals`));
     const get = await markdown("GET", "?out=ignored&store=steam");
     const head = await markdown("HEAD");
     const statements = execute.mock.calls.map(([sql]) => new PgDialect().sqlToQuery(sql));
     expect(statements).toEqual([statements[0], statements[0], statements[0]]);
     expect(page.deals).toMatchObject([{ game: offered.game, price: "USD\u00a019.99" }]);
     expect(page.deals).toHaveLength(1);
-    expect(setHeaders).toHaveBeenCalledWith({
-      link: `<${origin}/deals.md>; rel="alternate"; type="text/markdown"`,
-    });
     expect(head.status).toBe(get.status);
     expect(get.status).toBe(200);
     expect([...head.headers]).toEqual([...get.headers]);
@@ -1344,7 +1342,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
     expect(await head.text()).toBe("");
     const body = await get.text();
     expect(body).toContain(`Canonical page: ${origin}/deals`);
-    const offer = `Example \\[Game\\] · [Humble Bundle](<${origin}/deals?out=${row.id}&source=hub>) (affiliate link) · USD\u00a019.99`;
+    const offer = `Example \\[Game\\] \\\`edition\\\` · [Humble Bundle](<${origin}/deals?out=${row.id}&source=hub>) (affiliate link) · USD\u00a019.99`;
     expect(body).toContain(offer);
     expect(body.indexOf("Disclosure: Together We Own")).toBeGreaterThan(-1);
     expect(body.indexOf("Disclosure: Together We Own")).toBeLessThan(body.indexOf(offer));
@@ -1352,6 +1350,15 @@ describe("Kit Deals Markdown anonymous payload", () => {
     expect(body).not.toContain(refused.game);
     expect(body).not.toContain(row.affiliateTag);
     assertNoMemberBytes(body, "/deals.md");
+    const etag = get.headers.get("etag");
+    expect(etag).toBeTruthy();
+    for (const method of ["GET", "HEAD"]) {
+      const unchanged = await markdown(method, "", { "if-none-match": etag ?? "" });
+      expect(unchanged.status).toBe(304);
+      expect(unchanged.headers.get("link")).toBe(get.headers.get("link"));
+      expect(unchanged.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+      expect(await unchanged.text()).toBe("");
+    }
   });
 
   it("refuses a disabled hub before reading and renders an empty enabled hub", async () => {
@@ -1363,6 +1370,62 @@ describe("Kit Deals Markdown anonymous payload", () => {
     const response = await markdown("GET");
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("There are no verified deals available right now.");
+  });
+
+  it("uses the hub's refreshed Steam price and drops ended sales from Markdown", async () => {
+    const steam = (id: string, game: string) => ({
+      ...row,
+      game,
+      name: "Steam",
+      storeKey: "steam",
+      network: "steam",
+      linkMethod: "none",
+      product_url: `https://store.steampowered.com/app/${id}/`,
+      productHosts: ["store.steampowered.com"],
+    });
+    const checkedAt = "2026-11-29T12:15:00.000Z";
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:16:00.000Z"));
+    vi.stubGlobal("fetch", async (url: string) => {
+      const productId = new URL(url).pathname.split("/").at(-1);
+      return Response.json({
+        store: "steam",
+        productId,
+        prices: [
+          {
+            region: "us",
+            status: "priced",
+            checkedAt,
+            price: {
+              currency: "USD",
+              exponent: 2,
+              initialMinor: 2499,
+              finalMinor: productId === "1" ? 1249 : 2499,
+            },
+          },
+        ],
+      });
+    });
+    useEnv(
+      baseEnv({
+        DEALS_HUB_ENABLED: "true",
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://gda.example.test",
+        GDA_API_KEY: "fixture",
+        ADMIN_DB: {
+          execute: async () => [steam("1", "Discounted Game"), steam("2", "Ended Sale")],
+        },
+      }),
+    );
+    const hub = await loads.dealsLoad(guestArgs(`${origin}/deals`));
+    expect(hub.deals).toEqual([
+      expect.objectContaining({ game: "Discounted Game", price: "USD\u00a012.49" }),
+    ]);
+    const get = await markdown("GET");
+    const body = await get.text();
+    expect(body).toMatch(/Discounted Game.+store\.steampowered\.com\/app\/1\/.+USD\s12\.49/);
+    expect(body).toContain(checkedAt);
+    expect(body).not.toContain("Ended Sale");
+    expect((await markdown("HEAD")).headers.get("etag")).toBe(get.headers.get("etag"));
   });
 });
 

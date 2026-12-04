@@ -11,6 +11,8 @@ export async function readDealsHub(env: Env, store?: DealStoreSlug, withGda = tr
   return gda ? gdaDeals(gda, local) : local;
 }
 
+const offerLabel = (label: string) => mdInlineText(label).replace(/[`*_~&]/g, "\\$&");
+
 export function dealsMarkdown(appUrl: string, deals: readonly CatalogDeal[]): string {
   const canonical = canonicalUrl(appUrl, "/deals");
   return [
@@ -22,14 +24,16 @@ export function dealsMarkdown(appUrl: string, deals: readonly CatalogDeal[]): st
     "",
     ...(deals.length
       ? deals.map((deal) => {
-          const href = deal.sponsored ? `${canonical}?out=${deal.id}&source=hub` : deal.href;
+          const href = deal.sponsored
+            ? `${canonical}?out=${encodeURIComponent(deal.id)}&source=hub`
+            : deal.href;
           const affiliate = deal.sponsored ? " (affiliate link)" : "";
           const low = deal.historicalLow
             ? deal.isHistoricalLow
               ? " At its recorded low."
               : ` Recorded low: ${deal.historicalLow}.`
             : "";
-          return `- ${mdInlineText(deal.game)} · [${mdInlineText(deal.store)}](<${href}>)${affiliate} · ${deal.price}.${low} Price checked ${deal.observedAt}. Verify the current price at the store.`;
+          return `- ${offerLabel(deal.game)} · [${offerLabel(deal.store)}](<${href}>)${affiliate} · ${deal.price}.${low} Price checked ${deal.observedAt}. Verify the current price at the store.`;
         })
       : ["There are no verified deals available right now."]),
     "",

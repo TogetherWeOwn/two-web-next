@@ -9,7 +9,6 @@ import {
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
 import { readDealsHub } from "../../../../src/games/deals-hub";
-import { DEALS_MARKDOWN_PATH } from "../../../../src/games/routes";
 import { sponsoredDealLocation } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
@@ -58,11 +57,6 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     };
   }
   const deals = await readDealsHub(env, store, request.method === "GET");
-  if (!store) {
-    setHeaders({
-      link: `<${canonicalUrl(env.APP_URL, DEALS_MARKDOWN_PATH)}>; rel="alternate"; type="text/markdown"`,
-    });
-  }
   // A paused merchant leaves its store page empty; keep that out of the index.
   if (store && !deals.length) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
