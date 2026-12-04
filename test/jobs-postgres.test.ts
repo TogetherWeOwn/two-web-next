@@ -404,7 +404,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       values (9000009, 'earlier-steam', true, 'A Steam Game', now(), now() + interval '24 hours') returning igdb_id
     ) insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
       select igdb_id, 'steam', n::text, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
-      from steam_game cross join generate_series(1, 100) as offers(n)`;
+      from steam_game cross join generate_series(1, 101) as offers(n)`;
     // The seeded Impact deep link serves Humble offers without a feed link.
     expect(await loadCatalogDeals(fixture!.db, "catalog-deal")).toEqual([
       expect.objectContaining({
@@ -444,11 +444,14 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     ]);
 
     await sql`update store_affiliate_configs set enabled = false where store_key = 'humble-bundle'`;
-    expect(await loadCatalogStoreDeals(fixture!.db)).toEqual([
-      { store: "humble", deals: [] },
-      { store: "steam", deals: steamOffers },
-    ]);
-    await sql`update store_affiliate_configs set enabled = true where store_key = 'humble-bundle'`;
+    try {
+      expect(await loadCatalogStoreDeals(fixture!.db)).toEqual([
+        { store: "humble", deals: [] },
+        { store: "steam", deals: steamOffers },
+      ]);
+    } finally {
+      await sql`update store_affiliate_configs set enabled = true where store_key = 'humble-bundle'`;
+    }
 
     await sql`update game_deals set is_discounted = false where igdb_id in (9000004, 9000009)`;
     expect(await loadCatalogDeals(fixture!.db)).toEqual([]);
