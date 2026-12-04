@@ -44,7 +44,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # No lifecycle scripts on the runner that later holds the analytics token.
+      - run: npm ci --ignore-scripts
       - name: Resolve exact-SHA deploy and first-attempt E2E
         id: runs
         run: node ci/staging-soak-receipt-capture.mjs resolve

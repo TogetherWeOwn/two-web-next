@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { requireUploadInDeploy, soakEvidence } from "../ci/staging-soak-receipt-capture.mjs";
+import { requireUploadInStep, soakEvidence } from "../ci/staging-soak-receipt-capture.mjs";
 import { validateStagingSoakReceipt } from "../ci/staging-soak-receipt.mjs";
 import fixture from "./fixtures/staging-soak-receipt.json" with { type: "json" };
 
@@ -32,9 +32,9 @@ test("a /version pair from another upload is refused", () => {
   assert.throws(() => validateStagingSoakReceipt(rebuilt, receipt), /Staging deployment changed/);
 });
 
-test("the retained upload must fall inside the named deploy run", () => {
-  const deploy = { run_started_at: "2026-01-01T09:55:00Z", updated_at: "2026-01-01T10:05:00Z" };
-  assert.doesNotThrow(() => requireUploadInDeploy(deploy, evidence.e2e.before));
-  const earlier = { run_started_at: "2026-01-01T09:00:00Z", updated_at: "2026-01-01T09:30:00Z" };
-  assert.throws(() => requireUploadInDeploy(earlier, evidence.e2e.before), /not uploaded/);
+test("the retained upload must fall inside the named deploy upload step", () => {
+  const step = { started_at: "2026-01-01T09:59:50Z", completed_at: "2026-01-01T10:00:00Z" };
+  assert.doesNotThrow(() => requireUploadInStep(step, evidence.e2e.before));
+  const earlier = { started_at: "2026-01-01T09:00:00Z", completed_at: "2026-01-01T09:59:59Z" };
+  assert.throws(() => requireUploadInStep(earlier, evidence.e2e.before), /not uploaded/);
 });

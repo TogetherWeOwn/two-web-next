@@ -4,7 +4,7 @@
 // exact-SHA deploy and first-attempt E2E evidence and names the E2E run whose
 // retained /version pair the caller downloads. `capture` samples and writes the
 // receipt. Neither command prints the receipt.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, openSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readRevision } from "../bin/revision-check.mjs";
@@ -15,6 +15,7 @@ import { captureStagingSoakReceipt, validateStagingSoakReceipt } from "./staging
 
 const SHA = /^[0-9a-f]{40}$/;
 const RUN_ID = /^[1-9][0-9]{0,19}$/;
+const UPLOAD_STEP = "Deploy to Cloudflare Workers";
 const MAX_IDENTITY_BYTES = 4096;
 
 async function githubRun(repository, runId, token, fetchImpl) {
@@ -59,15 +60,38 @@ export async function resolveSoakRuns(env, { fetchImpl = fetch, now = Date.now }
   if (!(Date.parse(deploy.updated_at) <= Date.parse(e2e.run_started_at))) {
     throw new Error("E2E evidence started before the deploy finished");
   }
-  return { sha, deploy, e2e };
+  const upload = await uploadStep(repository, deploy, token, fetchImpl);
+  return { sha, deploy, e2e, upload };
 }
 
-// The retained upload timestamp must fall inside the named deploy attempt.
-export function requireUploadInDeploy(deploy, before) {
+// The Worker upload step of the named deploy attempt. Run start includes time
+// queued on the staging lock, so only the step bounds the upload.
+async function uploadStep(repository, deploy, token, fetchImpl) {
+  const response = await fetchImpl(
+    `https://api.github.com/repos/${repository}/actions/runs/${deploy.id}/attempts/${deploy.run_attempt}/jobs?per_page=100`,
+    {
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (!response.ok) throw new Error(`Deploy jobs lookup failed (HTTP ${response.status})`);
+  const steps = ((await response.json()).jobs ?? [])
+    .filter((job) => job.name === "deploy-staging")
+    .flatMap((job) => job.steps ?? [])
+    .filter((step) => step.name === UPLOAD_STEP);
+  if (steps.length !== 1 || steps[0].conclusion !== "success") {
+    throw new Error("Deploy run has no single successful Worker upload step");
+  }
+  return steps[0];
+}
+
+// GitHub step times are whole seconds; the upload time carries milliseconds.
+export function requireUploadInStep(step, before) {
   const uploaded = Date.parse(before?.deployedAt ?? "");
-  if (
-    !(Date.parse(deploy.run_started_at) <= uploaded && uploaded <= Date.parse(deploy.updated_at))
-  ) {
+  const start = Date.parse(step?.started_at ?? "");
+  const end = Date.parse(step?.completed_at ?? "") + 1000;
+  if (!(start <= uploaded && uploaded < end)) {
     throw new Error("Retained identity was not uploaded by the deploy run");
   }
 }
@@ -96,9 +120,16 @@ export function soakEvidence({ sha, deploy, e2e }, { before, after }, workerVers
 // Artifact bytes stay out of logs: a parse error can quote its input.
 function readIdentity(dir, phase) {
   try {
-    const text = readFileSync(join(dir, `critical.${phase}.json`), "utf8");
-    if (text.length > MAX_IDENTITY_BYTES) throw new Error();
-    return JSON.parse(text);
+    const fd = openSync(join(dir, `critical.${phase}.json`), "r");
+    const bytes = Buffer.alloc(MAX_IDENTITY_BYTES + 1);
+    let size;
+    try {
+      size = readSync(fd, bytes, 0, bytes.length, 0);
+    } finally {
+      closeSync(fd);
+    }
+    if (size > MAX_IDENTITY_BYTES) throw new Error();
+    return JSON.parse(bytes.subarray(0, size).toString("utf8"));
   } catch {
     throw new Error(`Retained ${phase} identity could not be read`);
   }
@@ -118,7 +149,7 @@ async function main([command, identityDir, out]) {
     before: readIdentity(identityDir, "before"),
     after: readIdentity(identityDir, "after"),
   };
-  requireUploadInDeploy(runs.deploy, pair.before);
+  requireUploadInStep(runs.upload, pair.before);
   // The serving UUID; the helper re-reads it with /version around the sample.
   const workerVersion = await readRevision(STAGING_ORIGIN).then(
     (revision) => revision?.version_id,

@@ -1171,8 +1171,10 @@ await writeFile(receiptPath, JSON.stringify(receipt, null, 2) + "\n", { flag: "w
 ```
 
 Use an existing analytics credential and `writeFile` from `node:fs/promises`.
-Or dispatch `staging-soak-receipt` with the served main SHA. It runs these steps
-in the `staging` Environment and uploads the receipt as an artifact.
+Or dispatch `staging-soak-receipt` with the served main SHA and the
+`deploy_run_id` that uploaded the serving Worker. It runs these steps in
+`main-ci` with the read-only analytics token and uploads the receipt as an
+artifact.
 The helper checks serving identity around a tagged query from E2E completion
 to the sample, at least 30 minutes later. These historical identity reads
 describe the Worker serving at capture time.
