@@ -94,11 +94,31 @@ export const GAMES_GENRE_PAGES: Record<string, string> = {
 /** The one canonical path of a genre's landing page. */
 export const gamesGenreHref = (genre: string) => `/games?${new URLSearchParams({ genre })}`;
 
+/**
+ * A game page's shown genres, each with its landing page link while collection pages are on,
+ * or null while they are off. Only genres in the game's catalog row link: the landing page
+ * filters catalog rows, so a genre only the Game Data API supplies could lead to an empty page.
+ */
+export function gameGenreLinks(
+  env: CollectionFlags,
+  shown: readonly string[],
+  catalog: readonly string[],
+) {
+  if (!gamesCollectionsOn(env)) return null;
+  return shown.map((genre) => ({
+    genre,
+    href:
+      Object.hasOwn(GAMES_GENRE_PAGES, genre) && catalog.includes(genre)
+        ? gamesGenreHref(genre)
+        : null,
+  }));
+}
+
 function genrePage(genre: string) {
   const title = GAMES_GENRE_PAGES[genre] as string;
   return {
     title,
-    description: `${title} in the Together We Own catalog, most popular first, with genres, platforms and release dates.`,
+    description: `${title} in the Together We Own catalog, with genres, platforms and release dates.`,
   };
 }
 

@@ -3,11 +3,7 @@ import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
-import {
-  GAMES_GENRE_PAGES,
-  gamesCollectionsOn,
-  gamesGenreHref,
-} from "../../../../../src/games/collection-pages";
+import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaClient } from "../../../../../src/games/gda";
 import { GDA_READ_TIMEOUT_MS, gdaGamePage } from "../../../../../src/games/gda-read";
@@ -98,13 +94,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     slug,
     dealsEnabled,
     about,
-    // Genres with an indexable landing page link to it while collection pages are on.
-    genreLinks: gamesCollectionsOn(env)
-      ? genres.map((genre) => ({
-          genre,
-          href: Object.hasOwn(GAMES_GENRE_PAGES, genre) ? gamesGenreHref(genre) : null,
-        }))
-      : null,
+    genreLinks: gameGenreLinks(env, genres, local.genres),
     crossplay: crossplay
       ? {
           href: crossplay.href,
