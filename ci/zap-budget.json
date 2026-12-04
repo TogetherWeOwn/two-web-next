@@ -8,6 +8,11 @@
       "why": "Accepted edge behavior: 10096 matches raw 10-digit unix timestamps inside Cloudflare's challenge-platform JSD bundle (/cdn-cgi/challenge-platform/.../jsd/main.js, e.g. ...:1791713124:...), reached by the spider through the edge-injected challenge script on the staging hostname, not by Worker-rendered HTML (verified 2026-10-11: / /events /login /join /about and the 404 page carry the injector but no raw 10-digit timestamps in bodies; Report-To/NEL/Cache-Control numbers are on ZAP's skip list; ZAP's TimestampDisclosureScanRule regex-matches raw digits only and never decodes the injector's base64 't' param). Scoped to /cdn-cgi/ instance URIs only, so Worker-served 10096 hits still count. Revisit if the injector is ever scoped off staging or Worker HTML starts emitting timestamps."
     },
     {
+      "pluginId": "10035",
+      "uriPrefix": "/cdn-cgi/challenge-platform/",
+      "why": "Accepted edge behavior: Cloudflare serves /cdn-cgi/challenge-platform/ (the JSD challenge script and its redirects) at the edge without Strict-Transport-Security, so the spider reports 10035 when it follows the edge-injected challenge script on the staging hostname. Worker responses all carry HSTS (verified 2026-12-03: / /up /robots.txt /cdn-cgi/trace and a 404 send HSTS; /cdn-cgi/challenge-platform/scripts/jsd/main.js 302 and /cdn-cgi/challenge-platform/h/b/jsd/r/x 404 do not). This failed e2e-staging on b07edd1c and 0bd45754. Scoped to challenge-platform instance URIs only, so any Worker-served 10035 still counts. Revisit if the zone enables HSTS for edge responses."
+    },
+    {
       "pluginId": "10096",
       "publicPlannerTimestamps": true,
       "why": "The public timezone planner uses Unix seconds for selectable times, its example link and Discord timestamp syntax. Accept only low-risk response-body evidence matching one of the planner's generated public timestamps on the exact staging GET route."
