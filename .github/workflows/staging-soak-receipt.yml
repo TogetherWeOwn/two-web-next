@@ -1,0 +1,72 @@
+name: staging-soak-receipt
+run-name: staging-soak-receipt ${{ inputs.sha }}
+
+# Manual dispatch only. Archives one `staging-soak/1` receipt (runbook
+# "Archived staging soak receipts") for the Worker serving a main SHA on
+# staging. It reads only the main-only read-only analytics token (Account
+# Analytics: Read) from main-ci, like the production post-deploy watch, never
+# a deployment token. The receipt is uploaded as an artifact and never printed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full main SHA that staging serves
+        required: true
+        type: string
+      deploy_run_id:
+        description: deploy run that uploaded the serving Worker version
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: staging-soak-receipt
+  cancel-in-progress: false
+
+jobs:
+  receipt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: main-ci
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      SOAK_SHA: ${{ inputs.sha }}
+      DEPLOY_RUN_ID: ${{ inputs.deploy_run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      # No lifecycle scripts on the runner that later holds the analytics token.
+      - run: npm ci --ignore-scripts
+      - name: Resolve exact-SHA deploy and first-attempt E2E
+        id: runs
+        run: node ci/staging-soak-receipt-capture.mjs resolve
+      - name: Download the retained /version pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          E2E_RUN_ID: ${{ steps.runs.outputs.e2e_run_id }}
+        run: >-
+          gh run download "$E2E_RUN_ID" --repo "$GITHUB_REPOSITORY"
+          --name "e2e-staging-ledger-$E2E_RUN_ID-1" --dir "$RUNNER_TEMP/ledger"
+      - name: Sample and archive the receipt
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_ANALYTICS_READ_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_RUM_ACCOUNT_ID }}
+          E2E_RUN_ID: ${{ steps.runs.outputs.e2e_run_id }}
+        run: >-
+          node ci/staging-soak-receipt-capture.mjs capture
+          "$RUNNER_TEMP/ledger/staging-identity" "$RUNNER_TEMP/staging-soak-receipt.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-soak-receipt-${{ inputs.sha }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/staging-soak-receipt.json
+          if-no-files-found: error
+          retention-days: 30
