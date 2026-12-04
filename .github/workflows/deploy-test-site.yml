@@ -2,17 +2,15 @@ name: deploy-test-site
 on:
   workflow_dispatch:
     inputs:
-      lane: {description: 'Site key (pr<number> or lower-case row slug)', required: true, type: string}
-      pr: {description: 'Source PR number', required: true, type: string}
-      sha: {description: 'Exact same-repository PR head SHA', required: true, type: string}
-      lane_reset: {description: 'Clear this site before deploying', type: boolean, default: false}
-      lane_delete: {description: 'Delete this site after proof', type: boolean, default: false}
-
-permissions: {contents: read, pull-requests: read}
+      lane: { description: "PR key or row slug", required: true, type: string }
+      pr: { description: "Source PR number", required: true, type: string }
+      sha: { description: "Exact same-repository PR head SHA", required: true, type: string }
+      lane_reset: { description: "Clear this site before deploying", type: boolean, default: false }
+      lane_delete: { description: "Delete this site after proof", type: boolean, default: false }
+permissions: { contents: read, pull-requests: read }
 concurrency:
   group: deploy-ts-${{ inputs.lane }}
   cancel-in-progress: false
-
 jobs:
   build:
     if: github.ref == 'refs/heads/main' && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == 1 && !inputs.lane_delete
@@ -34,10 +32,10 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/contents/ci/test-site-gateway.mjs?ref=$GITHUB_WORKFLOW_SHA" \
             -H 'Accept: application/vnd.github.raw' > "$RUNNER_TEMP/test-site-gateway.js"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {ref: '${{ inputs.sha }}', persist-credentials: false}
+        with: { ref: "${{ inputs.sha }}", persist-credentials: false }
       - &node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: {node-version: 24, package-manager-cache: false}
+        with: { node-version: 24, package-manager-cache: false }
       - run: |
           npm ci
           npm ci --prefix web --include=dev --no-audit --no-fund
@@ -51,7 +49,10 @@ jobs:
           npx --no-install wrangler deploy --dry-run --config wrangler.jobs.jsonc --outdir "$artifact/jobs"
           npx --no-install wrangler deploy --dry-run --config tail/wrangler.jsonc --outdir "$artifact/tail"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: test-site, path: '${{ runner.temp }}/test-site', include-hidden-files: true, retention-days: 1}
+        with:
+          path: "${{ runner.temp }}/test-site"
+          include-hidden-files: true
+          retention-days: 1
 
   deploy:
     needs: build
@@ -61,13 +62,13 @@ jobs:
           (inputs.lane_delete || needs.build.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: {name: staging, deployment: false}
+    environment: { name: staging, deployment: false }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with: { persist-credentials: false }
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        if: '!inputs.lane_delete'
-        with: {name: test-site, path: '${{ runner.temp }}/test-site'}
+        if: "!inputs.lane_delete"
+        with: { name: artifact, path: "${{ runner.temp }}/test-site" }
       - *node
       - run: npm ci --include=dev --ignore-scripts
       - env:

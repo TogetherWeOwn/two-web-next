@@ -195,7 +195,7 @@ def main(argv=None, cf=None, now=None, pr_lookup=None, databases=None):
         repo, gh = os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_TOKEN", "")
         pr_lookup = (lambda n: pr_state(repo, n, gh)) if repo and gh else (lambda n: None)
     groups = {}
-    for item in inventory(cf, prefix) + (databases.inventory(now, a.apply) if databases else []):
+    for item in inventory(cf, prefix) + (list(databases.inventory(now, a.apply)) if databases else []):
         key = site_key(item["name"], prefix)
         if key and (not only or key == only):
             groups.setdefault(key, []).append(item)

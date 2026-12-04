@@ -4,8 +4,8 @@ import test_site_sweep as sweep
 token, account = os.environ["CLOUDFLARE_API_TOKEN"], os.environ["CLOUDFLARE_ACCOUNT_ID"]
 name = f"ts-two-web-next-selftest{uuid.uuid4().hex[:12]}-web"
 base = f"{sweep.CF}/accounts/{account}/workers"
-target = f"{base}/scripts/{name}"
 status, subdomain = sweep.http("GET", f"{base}/subdomain", token)
+target = f"{base}/scripts/{name}"
 if status != 200: raise RuntimeError("Account workers.dev subdomain is unavailable")
 url = f"https://{name}.{subdomain['result']['subdomain']}.workers.dev/"
 boundary = uuid.uuid4().hex

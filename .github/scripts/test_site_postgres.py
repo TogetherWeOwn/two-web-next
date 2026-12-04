@@ -33,7 +33,6 @@ class Databases:
         return result.stdout.strip()
 
     def inventory(self, now, apply):
-        items = []
         for line in self.query("""
             SELECT json_build_array(oid::bigint, datname, shobj_description(oid, 'pg_database'))
             FROM pg_database WHERE datdba=current_user::regrole AND datname LIKE 'ts-two-web-next-%-db';
@@ -47,9 +46,8 @@ class Databases:
                     self.guarded(oid, name, f'''COMMENT ON DATABASE "{name}" IS '{comment}' ''')
             if not comment.startswith(MARKER):
                 raise ValueError("Test-site database is missing its ownership marker")
-            items.append(dict(kind="postgres", name=name, id=oid, modified=None,
-                              created=dt.datetime.fromisoformat(comment[len(MARKER):])))
-        return items
+            yield dict(kind="postgres", name=name, id=oid, modified=None,
+                       created=dt.datetime.fromisoformat(comment[len(MARKER):]))
 
     def guarded(self, oid, name, command):
         if not DATABASE.fullmatch(name) or type(oid) is not int or oid <= 0:
