@@ -410,7 +410,10 @@ async function main() {
     assert.equal(candidate?.id, version, "Unexpected reissued Worker version");
     const gameReviews = verifyReissuePromotion(candidate, productionVersion(pin.reissue), pin);
     assertStillServing(pin.reissue);
-    await appendFile(process.env.GITHUB_OUTPUT, `version_id=${version}\ngame_reviews=${gameReviews}\n`);
+    await appendFile(
+      process.env.GITHUB_OUTPUT,
+      `version_id=${version}\ngame_reviews=${gameReviews}\n`,
+    );
     wrangler("hono", reissueDeployArgs(version));
     return;
   }
