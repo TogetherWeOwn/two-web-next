@@ -20,6 +20,7 @@ export const STRICT_ROUTE_INVENTORY_DECISION = "2026-11-25-strict-route-inventor
 export const ADMIN_RSVP_ROUTE_DECISION = "2026-11-25-admin-rsvp-endpoints.json";
 const STAGING_VOICE_ROUTE_DECISION = "2026-11-29-staging-voice-probes.json";
 export const ADMIN_ACTION_RETIREMENT = "2026-12-01-admin-action-retirement.json";
+const TERMS_MARKDOWN_ROUTE_DECISION = "2026-12-04-terms-markdown.json";
 const plan = (files) => ({
   client: {
     js: files[CLIENT_FILES[0]].client.js,
@@ -73,6 +74,7 @@ export function approvedClientPlan(root) {
     ADMIN_RSVP_ROUTE_DECISION,
     STAGING_VOICE_ROUTE_DECISION,
     ADMIN_ACTION_RETIREMENT,
+    TERMS_MARKDOWN_ROUTE_DECISION,
   ].filter((name) => decisions.includes(name));
   while (pending.length || inventoryDecisions.length) {
     const index = pending.findIndex((record) => isDeepStrictEqual(record.before, approved));
