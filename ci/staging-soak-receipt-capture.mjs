@@ -7,8 +7,6 @@
 import { appendFileSync, closeSync, openSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readRevision } from "../bin/revision-check.mjs";
-import { STAGING_ORIGIN } from "./operator-constants.mjs";
 import { requireStagingEvidence } from "./production-deploy-gate.mjs";
 import { deployTitle } from "./resolve-promotion-sha.mjs";
 import { captureStagingSoakReceipt, validateStagingSoakReceipt } from "./staging-soak-receipt.mjs";
@@ -16,6 +14,9 @@ import { captureStagingSoakReceipt, validateStagingSoakReceipt } from "./staging
 const SHA = /^[0-9a-f]{40}$/;
 const RUN_ID = /^[1-9][0-9]{0,19}$/;
 const UPLOAD_STEP = "Deploy to Cloudflare Workers";
+const MAX_LOG_CHARS = 16 * 1024 * 1024;
+const VERSION_LINE =
+  /^\uFEFF?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) Current Version ID: ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\r?$/gm;
 const MAX_IDENTITY_BYTES = 4096;
 
 async function githubRun(repository, runId, token, fetchImpl) {
@@ -61,7 +62,8 @@ export async function resolveSoakRuns(env, { fetchImpl = fetch, now = Date.now }
     throw new Error("E2E evidence started before the deploy finished");
   }
   const upload = await uploadStep(repository, deploy, token, fetchImpl);
-  return { sha, deploy, e2e, upload };
+  const log = await deployJobLog(repository, upload.jobId, token, fetchImpl);
+  return { sha, deploy, e2e, upload, workerVersion: versionInStep(log, upload) };
 }
 
 // The Worker upload step of the named deploy attempt. Run start includes time
@@ -78,12 +80,53 @@ async function uploadStep(repository, deploy, token, fetchImpl) {
   if (!response.ok) throw new Error(`Deploy jobs lookup failed (HTTP ${response.status})`);
   const steps = ((await response.json()).jobs ?? [])
     .filter((job) => job.name === "deploy-staging")
-    .flatMap((job) => job.steps ?? [])
+    .flatMap((job) => (job.steps ?? []).map((step) => ({ ...step, jobId: job.id })))
     .filter((step) => step.name === UPLOAD_STEP);
-  if (steps.length !== 1 || steps[0].conclusion !== "success") {
+  if (
+    steps.length !== 1 ||
+    steps[0].conclusion !== "success" ||
+    !Number.isSafeInteger(steps[0].jobId)
+  ) {
     throw new Error("Deploy run has no single successful Worker upload step");
   }
   return steps[0];
+}
+
+// The deploy job log, fetched from its signed URL without the GitHub token.
+async function deployJobLog(repository, jobId, token, fetchImpl) {
+  const redirect = await fetchImpl(
+    `https://api.github.com/repos/${repository}/actions/jobs/${jobId}/logs`,
+    {
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  const location = redirect.headers.get("location");
+  if (redirect.status !== 302 || !location?.startsWith("https://")) {
+    throw new Error("Deploy job log could not be located");
+  }
+  const response = await fetchImpl(location, {
+    redirect: "error",
+    signal: AbortSignal.timeout(30_000),
+  });
+  const text = response.ok ? await response.text() : "";
+  if (!text || text.length > MAX_LOG_CHARS) throw new Error("Deploy job log could not be read");
+  return text;
+}
+
+// Wrangler prints one `Current Version ID` per upload; the Worker upload step
+// window holds exactly one (the Tail and jobs Workers upload in other steps).
+export function versionInStep(log, step) {
+  const start = Date.parse(step?.started_at ?? "");
+  const end = Date.parse(step?.completed_at ?? "") + 1000;
+  const ids = [];
+  for (const match of log.matchAll(VERSION_LINE)) {
+    const at = Date.parse(match[1]);
+    if (start <= at && at < end) ids.push(match[2]);
+  }
+  if (ids.length !== 1) throw new Error("Deploy step names no single uploaded Worker version");
+  return ids[0];
 }
 
 // GitHub step times are whole seconds; the upload time carries milliseconds.
@@ -150,14 +193,8 @@ async function main([command, identityDir, out]) {
     after: readIdentity(identityDir, "after"),
   };
   requireUploadInStep(runs.upload, pair.before);
-  // The serving UUID; the helper re-reads it with /version around the sample.
-  const workerVersion = await readRevision(STAGING_ORIGIN).then(
-    (revision) => revision?.version_id,
-    () => {
-      throw new Error("Staging revision could not be read");
-    },
-  );
-  const evidence = soakEvidence(runs, pair, workerVersion);
+  // The UUID the named upload printed; the helper requires /up to serve it.
+  const evidence = soakEvidence(runs, pair, runs.workerVersion);
   const receipt = await captureStagingSoakReceipt(evidence, {
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
     token: process.env.CLOUDFLARE_API_TOKEN,

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { requireUploadInStep, soakEvidence } from "../ci/staging-soak-receipt-capture.mjs";
+import {
+  requireUploadInStep,
+  soakEvidence,
+  versionInStep,
+} from "../ci/staging-soak-receipt-capture.mjs";
 import { validateStagingSoakReceipt } from "../ci/staging-soak-receipt.mjs";
 import fixture from "./fixtures/staging-soak-receipt.json" with { type: "json" };
 
@@ -37,4 +41,21 @@ test("the retained upload must fall inside the named deploy upload step", () => 
   assert.doesNotThrow(() => requireUploadInStep(step, evidence.e2e.before));
   const earlier = { started_at: "2026-01-01T09:00:00Z", completed_at: "2026-01-01T09:59:59Z" };
   assert.throws(() => requireUploadInStep(earlier, evidence.e2e.before), /not uploaded/);
+});
+
+test("the upload step's log names the Worker version it uploaded", () => {
+  const step = { started_at: "2026-12-03T22:32:02Z", completed_at: "2026-12-03T22:32:15Z" };
+  const line = (at, id) => `${at} Current Version ID: ${id}`;
+  const tail = "00e48efd-278e-465d-a0b8-979013b7bd15";
+  const web = "81a9932a-d3fd-4ddb-a1be-250c942146fe";
+  const jobs = "58d00ee5-7c06-475d-bcf9-9c34e0d6f3b6";
+  const log = [
+    line("2026-12-03T22:31:59.3242806Z", tail),
+    line("2026-12-03T22:32:15.7088921Z", web),
+    line("2026-12-03T22:32:36.4778206Z", jobs),
+  ].join("\n");
+  assert.equal(versionInStep(log, step), web);
+  assert.throws(() => versionInStep(line("2026-12-03T22:31:59.3242806Z", tail), step), /no single/);
+  const twice = `${log}\n${line("2026-12-03T22:32:10.0000000Z", jobs)}`;
+  assert.throws(() => versionInStep(twice, step), /no single/);
 });
