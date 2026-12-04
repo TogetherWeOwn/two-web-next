@@ -3,7 +3,6 @@
 import { validProbeId } from "../src/alert-probe-error";
 import { safeRequestId } from "../src/http/request-log";
 import { releaseFields } from "../src/release-tag";
-import { observeAlert, type ProbeOperation } from "./observation";
 
 export type TailEnv = {
   OPS_ALERT_WEBHOOK_URL?: string;
@@ -332,17 +331,16 @@ export type TraceBatch = {
 // logged, so nothing from its query can reach a page or log line.
 export type SyntheticCheck = {
   path: "/" | "/events" | "/join" | "/login";
-  operation: Exclude<ProbeOperation, "probe.up">;
   status: number;
   contentType?: string;
   locationPath?: string;
 };
 
 export const SYNTHETIC_CHECKS: readonly SyntheticCheck[] = [
-  { path: "/", operation: "probe.home", status: 200, contentType: "text/html" },
-  { path: "/events", operation: "probe.events", status: 200, contentType: "text/html" },
-  { path: "/join", operation: "probe.join", status: 200, contentType: "text/html" },
-  { path: "/login", operation: "probe.login", status: 302, locationPath: "/auth/discord" },
+  { path: "/", status: 200, contentType: "text/html" },
+  { path: "/events", status: 200, contentType: "text/html" },
+  { path: "/join", status: 200, contentType: "text/html" },
+  { path: "/login", status: 302, locationPath: "/auth/discord" },
 ];
 
 export type SyntheticAlert = {
@@ -1322,6 +1320,18 @@ function webhookUrl(secret: string | undefined): URL | null {
 
 type Sink = (line: string) => void;
 
+function timing(
+  operation: `probe:${SyntheticCheck["path"] | "/up"}` | "notification.deliver",
+  started: number,
+  ok: boolean,
+) {
+  return {
+    operation,
+    outcome: ok ? "ok" : "failed",
+    duration_ms: Math.max(0, Math.min(Math.round(performance.now() - started), 60_000)),
+  };
+}
+
 export function createTailWorker(
   opts: {
     fetch?: typeof fetch;
@@ -1343,7 +1353,25 @@ export function createTailWorker(
   const tracker = opts.tracker ?? new AggregateTracker(now);
   const health = opts.health ?? new HealthTracker(now);
 
-  async function postNotification(url: URL, summary: object): Promise<{ ok: boolean }> {
+  async function observeProbe<T extends { ok: boolean }>(
+    path: SyntheticCheck["path"] | "/up",
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const started = performance.now();
+    const result = await work();
+    try {
+      spanSink(
+        JSON.stringify({ event: "alerts.span", ...timing(`probe:${path}`, started, result.ok) }),
+      );
+    } catch {
+      // Logging cannot change the probe verdict.
+    }
+    return result;
+  }
+
+  async function deliver(url: URL, summary: object) {
+    const started = performance.now();
+    let delivered = false;
     try {
       // wait=true confirms message persistence; disable all mentions.
       // https://docs.discord.com/developers/resources/webhook#execute-webhook
@@ -1356,31 +1384,19 @@ export function createTailWorker(
             allowed_mentions: { parse: [] },
           }),
           redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
-          signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
+          signal: AbortSignal.timeout(5000),
         }),
       );
-      const ok = response.ok;
+      delivered = response.ok;
       cleanupResponse(response); // Never read/log the message or credential-bearing error response.
-      return { ok };
     } catch {
       /* Transport/timeout: do not log the URL or exception. */
-      return { ok: false };
     }
-  }
-
-  async function deliver(url: URL, summary: object) {
-    const delivery_id = newAttemptId();
-    const { ok: delivered } = await observeAlert(
-      spanSink,
-      "notification.deliver",
-      () => postNotification(url, summary),
-      delivery_id,
-    );
     return {
       delivered,
       receipt: {
-        delivery_id,
         delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+        span: timing("notification.deliver", started, delivered),
       },
     };
   }
@@ -1788,9 +1804,35 @@ export function createTailWorker(
     key: string,
   ): Promise<void> {
     if (!mute.begin(key)) return;
-    const { delivered, receipt } = await deliver(url, alert);
-    mute.finish(key, delivered);
-    sink(JSON.stringify({ ...alert, ...receipt }));
+    const started = performance.now();
+    let delivered = false;
+    try {
+      const response = await withDeliveryDeadline(
+        send(url.toString(), {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            content: JSON.stringify(alert),
+            allowed_mentions: { parse: [] },
+          }),
+          redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
+          signal: AbortSignal.timeout(5000),
+        }),
+      );
+      delivered = response.ok;
+      cleanupResponse(response);
+    } catch {
+      /* Transport/timeout: do not log the URL or exception. */
+    } finally {
+      mute.finish(key, delivered);
+    }
+    sink(
+      JSON.stringify({
+        ...alert,
+        delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+        span: timing("notification.deliver", started, delivered),
+      }),
+    );
   }
 
   /**
@@ -1812,7 +1854,7 @@ export function createTailWorker(
     }
     if (base.protocol !== "https:") return;
     const runCheck = (check: SyntheticCheck) =>
-      observeAlert(spanSink, check.operation, () => probeCheck(base, check));
+      observeProbe(check.path, () => probeCheck(base, check));
     const failures: SyntheticCheck[] = [];
     for (const check of SYNTHETIC_CHECKS) {
       const result = await runCheck(check);
@@ -1981,7 +2023,7 @@ export function createTailWorker(
       // previous build.
       let upAttribution: UpAttribution = {};
       const target = env.UPTIME_URL;
-      const runUp = () => observeAlert(spanSink, "probe.up", () => probeOnce(target));
+      const runUp = () => observeProbe("/up", () => probeOnce(target));
       const first = await runUp();
       if (first.ok) {
         upAttribution = first.attribution;

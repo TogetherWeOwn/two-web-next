@@ -1,0 +1,44 @@
+export const prior = "01234567-0123-4567-8123-456789abcdee";
+export const current = "01234567-0123-4567-8123-456789abcdef";
+export const older = "01234567-0123-4567-8123-456789abcded";
+
+const deployment = (seconds, version_id) => ({
+  created_on: `2026-10-01T00:00:${seconds}Z`,
+  versions: [{ version_id, percentage: 100 }],
+});
+
+const history = [deployment("03", current), deployment("02", prior), deployment("01", older)];
+
+export function wranglerFixture({
+  live = current,
+  next = older,
+  tag = "candidate",
+  pager = true,
+} = {}) {
+  const calls = [];
+  let deployments = live === current ? history : [deployment("04", live), ...history];
+  const run = (command, subcommand, id) => {
+    switch (command) {
+      case "deployments":
+        return deployments;
+      case "versions":
+        return {
+          resources: {
+            bindings: pager ? [{ name: "OPS_ALERT_WEBHOOK_URL", type: "secret_text" }] : [],
+          },
+          annotations: { "workers/tag": tag },
+        };
+      case "deploy":
+      case "rollback":
+        calls.push(command);
+        deployments = [
+          deployment("05", command === "rollback" ? subcommand : next),
+          ...deployments,
+        ];
+        return undefined;
+      default:
+        throw new Error(`Unexpected fixture command: ${command} ${id}`);
+    }
+  };
+  return { run, calls };
+}

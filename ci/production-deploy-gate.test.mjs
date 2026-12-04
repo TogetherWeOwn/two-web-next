@@ -963,8 +963,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 8,
-    CLOUDFLARE_ACCOUNT_ID: 9,
+    CLOUDFLARE_API_TOKEN: 9,
+    CLOUDFLARE_ACCOUNT_ID: 10,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,
@@ -977,7 +977,7 @@ test("production workflow uses hosted runners and production-only secrets", () =
     "- name: Confirm the recorded rollback target still exists with its secrets",
   );
   const tailDeploy = workflow.indexOf(
-    "run: npx wrangler deploy --config tail/wrangler.jsonc --env production",
+    "run: npx wrangler deployments list --name two-web-next-alerts-production --json > /dev/null",
   );
   const upload = workflow.indexOf("npx wrangler versions upload --env production --tag ");
   const gradual = workflow.indexOf(
@@ -2870,7 +2870,9 @@ test("ordinary renderer guard runs from workflow policy before preflight checkou
   assert.ok(!deploy.steps[recheck]["continue-on-error"]);
   assert.ok(
     recheck <
-      deploy.steps.findIndex((step) => step.name === "Deploy production alert Tail Worker first"),
+      deploy.steps.findIndex(
+        (step) => step.name === "Verify the production alert Tail Worker exists",
+      ),
   );
   assert.ok(recheck < deploy.steps.findIndex((step) => step.id === "cutover-upload"));
 });
