@@ -309,6 +309,17 @@ function fetch(request, env, context) {
 }
 
 async function runWorkerParity() {
+  const catalog = await startWorker("kit-offer-recovery", worker, assets, undefined, {
+    DEALS_HUB_ENABLED: "true",
+    IGDB_GAMES_ENABLED: "true",
+  });
+  try {
+    await listen(catalog.child, catalog.origin, () => catalog.log);
+    await assertOfferRecovery({ origin: catalog.origin, databaseUrl });
+  } finally {
+    await stopCompletedWorkers(workers, []);
+  }
+
   if (installedBrowser) {
     // Run the cutover proof before the broader parity suite starts its Workers.
     const secret = FIXTURE_SECRETS.SESSION_SECRET;
@@ -399,17 +410,6 @@ export default {
     listen(kit.child, kit.origin, () => kit.log),
     listen(hono.child, hono.origin, () => hono.log),
   ]);
-
-  const catalog = await startWorker("kit-offer-recovery", worker, assets, undefined, {
-    DEALS_HUB_ENABLED: "true",
-    IGDB_GAMES_ENABLED: "true",
-  });
-  try {
-    await listen(catalog.child, catalog.origin, () => catalog.log);
-    await assertOfferRecovery({ origin: catalog.origin, databaseUrl });
-  } finally {
-    await stopWorker(catalog);
-  }
 
   if (args.length) {
     const { assertMemberBoardRollback } = await import("./fixtures/kit-member-board-rollback.mjs");

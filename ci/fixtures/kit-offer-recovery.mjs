@@ -95,7 +95,7 @@ export async function assertOfferRecovery({ origin, databaseUrl }) {
         "direct Steam deal cannot be used as a sponsored redirect",
       );
       await captureRecovery(origin, expiredPath, pausedPath);
-      console.log("PASS installed Kit offer recovery, sponsored 302 and direct Steam links");
+      console.log("PASS Kit Worker offer recovery, sponsored 302 and direct Steam links");
     } finally {
       await sql.begin(async (tx) => {
         await tx`delete from game_deals where igdb_id = ${gameId}`;
