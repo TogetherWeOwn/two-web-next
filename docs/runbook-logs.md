@@ -47,6 +47,22 @@ may have no originating HTTP request ID. Do not interpret a missing ID as a
 successful job. The W8 event-sync carrier and W13 queue-ledger carrier both
 propagate it; it is not a deduplication key and does not change job execution.
 
+## Kit readiness span
+
+Each Kit `GET` or `HEAD` to `/up` that runs readiness adds one `health.span`
+event to Workers Logs. Search for the response's `x-request-id` to find both
+`health.span` and `http.request` on the same Worker. The span carries the fixed
+route `/up`, the request ID, elapsed readiness time in `duration_ms`, and one of
+three outcomes: `ok` for HTTP 200, `unavailable` for HTTP 503, or `error` for an
+unexpected throw. Use the paired HTTP record for the response status and build.
+The span contains only those fields and the event name. Automatic production
+tracing stays disabled, so look up this span in Logs.
+
+Verify a healthy request on production and exercise the 503 path against an
+isolated fixture. Check one UTC day of ingestion through Cloudflare
+Observability against the site's allocation. Count `health.span` events over
+the same window to distinguish readiness traffic from total Worker ingestion.
+
 ## Staging calendar phase attribution
 
 Anonymous Hono `GET /events` requests with the exact configured staging
