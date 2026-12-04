@@ -45,10 +45,8 @@ function jobsReleaseRequest(env) {
   const expected = env.EXPECTED_JOBS_VERSION;
   const rollback = env.JOBS_ROLLBACK_VERSION || null;
   assertRollbackVersionId(expected, "expected_version");
-  if (rollback) {
-    assertRollbackVersionId(rollback, "rollback_version");
-    if (expected === rollback) throw new Error("Current and rollback Jobs versions must differ");
-  }
+  if (rollback) assertRollbackVersionId(rollback, "rollback_version");
+  if (expected === rollback) throw new Error("Current and rollback Jobs versions must differ");
   return { expected, rollback };
 }
 
@@ -57,10 +55,11 @@ function jobsReleaseTopology(webConfig, jobsConfig) {
   const production = jobsConfig.env.production;
   for (const config of [jobsConfig, production]) {
     if (
+      config.build != null ||
       config.route != null ||
       (config.routes != null && (!Array.isArray(config.routes) || config.routes.length !== 0))
     ) {
-      throw new Error("Jobs release requires a route-free configuration");
+      throw new Error("Jobs release requires no routes or custom build commands");
     }
   }
   if (
@@ -72,6 +71,11 @@ function jobsReleaseTopology(webConfig, jobsConfig) {
     throw new Error(
       "Jobs release requires the dedicated production cron owner without public routes",
     );
+  }
+  const dbId = webConfig.env.production.hyperdrive.find(({ binding }) => binding === "DB")?.id;
+  const db = production.hyperdrive;
+  if (!dbId || db?.length !== 1 || db[0]?.binding !== "DB" || db[0].id !== dbId) {
+    throw new Error("Jobs DB must use the protected production Hyperdrive binding");
   }
   return expected;
 }
@@ -104,12 +108,9 @@ function readMetadata(raw) {
 function jobsVersionCommit(run, versionId) {
   const raw = run(["versions", "view", versionId, "--name", JOBS_SCRIPT, "--json"]);
   const version = readMetadata(raw);
-  if (version?.id !== versionId) {
-    throw new Error("Jobs version metadata did not match the requested ID");
-  }
-  const sha = version.annotations?.["workers/tag"];
-  if (typeof sha !== "string" || !SHA.test(sha)) {
-    throw new Error("Jobs version lacks an exact commit tag");
+  const sha = version?.annotations?.["workers/tag"];
+  if (version?.id !== versionId || typeof sha !== "string" || !SHA.test(sha)) {
+    throw new Error("Requested Jobs version must report its ID and exact commit tag");
   }
   const missing = missingRequiredSecrets(parseVersionSecretNames(raw));
   if (missing.length) {
@@ -137,13 +138,13 @@ async function qualify(env, { rollback }) {
 export async function changeVersion(env, request, { execute = wrangler, fetchImpl = fetch } = {}) {
   if (!request.rollback) assertProductionHold(env);
   assertProductionCredentials(env);
-  const { WRANGLER_OUTPUT_FILE_PATH: output, ...wranglerEnv } = env;
+  const { WRANGLER_OUTPUT_FILE_PATH: output, GITHUB_TOKEN: token, ...wranglerEnv } = env;
   // Only upload gets the receipt path. Wrangler writes a session record even for reads.
   const run = (args, uploadEnv = wranglerEnv) => execute("hono", args, uploadEnv);
   const deployments = () =>
     readMetadata(run(["deployments", "list", "--name", JOBS_SCRIPT, "--json"]));
   const expected = jobsReleaseTopology(
-    readWranglerConfig(readFileSync("wrangler.jsonc", "utf8")),
+    readWranglerConfig(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")),
     readWranglerConfig(readFileSync(CONFIG, "utf8")),
   );
   const topology = async () => {
@@ -169,7 +170,7 @@ export async function changeVersion(env, request, { execute = wrangler, fetchImp
       repository: env.GITHUB_REPOSITORY,
       targetSha: env.DEPLOY_SHA,
       previousSha: currentSha,
-      token: env.GITHUB_TOKEN,
+      token,
       fetchImpl,
     });
     if (unsafe.length) {
@@ -184,13 +185,10 @@ export async function changeVersion(env, request, { execute = wrangler, fetchImp
       target: JOBS_SCRIPT,
       environment: "production",
     });
-    if (jobsVersionCommit(run, version) !== env.DEPLOY_SHA || version === request.expected) {
-      throw new Error("Uploaded Jobs version did not match the exact candidate");
-    }
-  } else if (jobsVersionCommit(run, version) !== env.DEPLOY_SHA) {
-    throw new Error("Jobs rollback SHA must match the target version's commit tag");
   }
-
+  if (version === request.expected || jobsVersionCommit(run, version) !== env.DEPLOY_SHA) {
+    throw new Error("Jobs candidate SHA must match the target version's commit tag");
+  }
   // Recheck the live pointer and transport immediately before touching allocation.
   await topology();
   assertJobsReleaseVersion(deployments(), request);

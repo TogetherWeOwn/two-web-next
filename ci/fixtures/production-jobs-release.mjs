@@ -37,6 +37,7 @@ export function jobsReleaseFixture(directory) {
   // The fake CLI writes to the receipt whenever the variable is present,
   // even when a command only reads metadata, matching Wrangler's behavior.
   const execute = (_profile, [group, action, id], subprocessEnv) => {
+    if (subprocessEnv.GITHUB_TOKEN) throw new Error("GitHub credential reached the fixture CLI");
     calls.push(`${group} ${action}`);
     const output = subprocessEnv.WRANGLER_OUTPUT_FILE_PATH;
     if (output) appendFileSync(output, '{"type":"wrangler-session"}\n');

@@ -457,7 +457,10 @@ test("Jobs release uses the protected production mutation lock", () => {
   const workflow = parse(readFileSync(file, "utf8"));
   const { release } = workflow.jobs;
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
-  assert.match(release.if, /refs\/heads\/main.*github\.ref_protected/);
+  assert.equal(
+    release.if,
+    "github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next'",
+  );
   assert.equal(release.environment, "production");
   assert.equal(release.concurrency.group, "production-worker-mutation");
   assert.equal(release.concurrency["cancel-in-progress"], false);
@@ -486,6 +489,14 @@ test("Jobs release uploads once and rollback restores the previous allocation", 
     "readiness",
   ]);
   const rollback = { expected: candidate, rollback: previous };
+  await assert.rejects(
+    changeVersion(
+      env,
+      { ...rollback, rollback: "cccccccc-cccc-4ccc-cccc-cccccccccccc" },
+      transport,
+    ),
+    /is not the previous single 100% version/,
+  );
   await assert.rejects(changeVersion(env, rollback, transport), /must match the target/);
   assert.ok(!calls.splice(0).includes("versions deploy"));
   await changeVersion({ ...env, DEPLOY_SHA: previousSha }, rollback, transport);

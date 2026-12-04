@@ -344,18 +344,12 @@ Later production trigger changes go through [runbook.md](./runbook.md)
 ("Production trigger reconciliation"), which reconciles only the changed
 trigger kind without touching the apex.
 
-Release Jobs code through [production-jobs-release.yml](../.github/workflows/production-jobs-release.yml)
-after the [production release gate](../CONTRIBUTING.md#production-release-gate) passes.
-Once the production hold clears, dispatch from `main` with the staged `sha` and
-the serving Jobs UUID as `expected_version`. Record rollback compatibility, the
-run and both UUIDs. Watch Jobs errors, scheduled invocations, queue delivery and
-Web readiness for at least 30 minutes.
+After the [release gate](../CONTRIBUTING.md#production-release-gate) passes, dispatch
+[production-jobs-release.yml](../.github/workflows/production-jobs-release.yml) from
+protected `main` with the staged `sha` and serving `expected_version` UUID. Record the
+run and both UUIDs. Watch Jobs and Web health for at least 30 minutes.
 
-On regression, dispatch the same workflow with the previous full version's green
-`main` commit as `sha`, the failing version as `expected_version`, and the previous
-version UUID as `rollback_version`. Check that the previous version can serve the
-current schema and retention policy before dispatch. Wrangler also reapplies the
-checked-out config's observability and tail settings. The workflow verifies the
-rollback SHA against the version's commit tag before allocation and checks that
-the trigger topology still matches after allocation. Confirm the version and live
-settings, then repeat the health watch.
+For rollback, pass the previous UUID as `rollback_version`, its tagged commit as
+`sha`, and the failing UUID as `expected_version`. Verify schema and retention
+compatibility before dispatch. Wrangler reapplies that commit's observability and
+tail settings. Confirm them and repeat the health watch.

@@ -21,7 +21,6 @@ on:
 permissions:
   contents: read
   actions: read
-
 jobs:
   release:
     if: github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next'
@@ -67,23 +66,17 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node ../workflow-tip/ci/production-jobs-release.mjs qualify
       - name: Install pinned Jobs build tools
-        working-directory: candidate
-        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
-      - name: Generate the release source
-        if: inputs.rollback_version == ''
-        working-directory: candidate
-        run: npm run generate:first-party
-      - name: Verify the production schema before release
-        if: inputs.rollback_version == ''
+        run: |
+          [[ -n "$JOBS_ROLLBACK_VERSION" ]] || cmp workflow-tip/package-lock.json candidate/package-lock.json
+          npm ci --prefix workflow-tip --include=dev --ignore-scripts --no-audit --no-fund
+          ln -sT ../workflow-tip/node_modules candidate/node_modules
+      - name: Recheck qualification and production schema under the mutation lock
         working-directory: candidate
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: node ../workflow-tip/ci/production-deploy-gate.mjs --check-migrations
-      - name: Recheck qualification under the production mutation lock
-        working-directory: candidate
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: node ../workflow-tip/ci/production-jobs-release.mjs qualify
+        run: |
+          node ../workflow-tip/ci/production-jobs-release.mjs qualify
+          [[ -n "$JOBS_ROLLBACK_VERSION" ]] || node ../workflow-tip/ci/production-deploy-gate.mjs --check-migrations
       - name: Move the Jobs version while preserving queue and cron ownership
         working-directory: candidate
         env:
