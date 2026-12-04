@@ -2,6 +2,7 @@
 import type { GamesFilterFormModel } from "../../../src/games/browse-form";
 
 let { form }: { form: GamesFilterFormModel } = $props();
+const checkedOn = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 </script>
 
 <form class="filters" method="get" action="/games" aria-label="Filter games">
@@ -30,6 +31,13 @@ let { form }: { form: GamesFilterFormModel } = $props();
       <label><input type="checkbox" name="platform" value={item.name} checked={item.checked} /> {item.label}</label>
     {/each}
   </fieldset>
+  <fieldset aria-describedby="subscriptions-scope">
+    <legend>Subscription</legend>
+    {#each form.subscriptions as item (item.name)}
+      <label><input type="checkbox" name="subscription" value={item.name} checked={item.checked} /> {item.label}</label>
+    {/each}
+    <p id="subscriptions-scope">U.S. catalogs checked <time datetime={form.subscriptionChecked}>{checkedOn.format(new Date(form.subscriptionChecked))}</time>. Availability varies by plan and platform.</p>
+  </fieldset>
   <p class="actions">
     <button type="submit" class="btn">Apply filters</button>
     {#if form.active}<a href="/games">Clear filters</a>{/if}
@@ -52,5 +60,6 @@ let { form }: { form: GamesFilterFormModel } = $props();
   .filters legend { padding-inline: 0.25rem; font-weight: 700; }
   .filters label { display: inline-flex; align-items: center; gap: 0.375rem; }
   .filters input[type="number"] { width: 5.5rem; }
+  #subscriptions-scope { flex-basis: 100%; margin: 0; color: var(--color-lobby-muted); font-size: 0.875rem; }
   .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
 </style>

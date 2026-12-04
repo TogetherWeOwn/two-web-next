@@ -1,4 +1,6 @@
 import { GAMES_PRESETS, type GamesPreset, type GamesQuery } from "./browse-filters";
+import subscriptionCatalog from "./subscription-catalog.json";
+import { SUBSCRIPTION_SERVICES } from "./subscription-services";
 
 const PRESET_LABELS: Record<GamesPreset, string> = {
   popular: "Popular",
@@ -92,6 +94,12 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
         .slice(0, 2)
         .map((n) => [n, n] as const),
     ].map(([name, label]) => ({ name, label, checked: f.platform?.includes(name) ?? false })),
+    subscriptions: Object.entries(SUBSCRIPTION_SERVICES).map(([name, label]) => ({
+      name,
+      label,
+      checked: f.subscription?.some((selected) => selected === name) ?? false,
+    })),
+    subscriptionChecked: subscriptionCatalog.checked,
     hidden: [
       ...(f.genre ?? []).map((value) => ["genre", value]),
       ...(f.tag ?? []).map((value) => ["tag", value]),
