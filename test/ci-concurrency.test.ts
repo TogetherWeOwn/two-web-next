@@ -193,11 +193,13 @@ const gates = [
   {
     gate: "ci-ok",
     block: jobBlock(ciText, "ci-ok"),
-    script: runScript,
+    script: (block: string) =>
+      runScript(block.split("- name: Aggregate change-gated conclusions\n")[1] ?? ""),
     env: ({ scope, downstream }: Results) => ({
       SCOPE_RESULT: scope,
       ...{ FULL: "true", APP: "true", WORKER: "true", DB: "true", DRAFT: "false" },
       DOCS_ONLY: "false",
+      SKIP_UI_AUDITS: "false",
       CHECK_RESULT: downstream,
       KIT_BROWSER_RESULT: downstream,
       KIT_CALENDAR_RESULT: downstream,

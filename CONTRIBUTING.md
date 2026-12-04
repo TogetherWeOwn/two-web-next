@@ -248,7 +248,16 @@ from the file list and only ever downgraded toward running more. The
 worker, the Kit spike), `db` (migrations) — plus `full` (lockfiles,
 `.github/**`, shared config, or anything unknown: run everything) and `draft`.
 `a11y` runs on app/db, `lighthouse` and `bundle-budget` on app, and `docs-links`
-checks relative links and anchors on every PR. `check` runs unless its run was
+checks relative links and anchors on every PR. The trusted base classifier can
+exempt only `a11y` and `lighthouse` on a same-repo PR whose complete diff
+consists of edits to the named standalone release-tool selftests in
+[`ci/change-scope.sh`](ci/change-scope.sh). Adds, deletes, renames, file type
+changes, uncertain diffs and older classifiers use the usual audit selection.
+`ci-ok` still requires the bundle budget and every other selected job. Merge
+groups, main qualification, nightly runs and dispatches use the existing full
+selection and merge-queue reuse rules.
+
+`check` runs unless its run was
 cancelled and waits for `scope` and `dependency-admission`, not the independent
 accessibility or performance jobs. It skips heavy steps on docs-only and draft PRs.
 For non-draft code changes, static checks and coverage shards run in parallel after dependency admission.
