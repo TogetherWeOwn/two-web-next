@@ -133,6 +133,8 @@ export const catalogPayloads = [
       gamesEnabled: false,
       directory: null,
       store: null,
+      storeSlug: null,
+      freeOnly: false,
       stores: [
         { slug: "humble", name: "Humble Bundle" },
         { slug: "steam", name: "Steam" },

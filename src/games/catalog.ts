@@ -196,8 +196,13 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
   return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
 }
 
-export async function loadCatalogDeals(db: Db, slug?: string, store?: DealStoreSlug) {
-  const deals = sql`(d.is_discounted OR d.price_minor = 0)`;
+export async function loadCatalogDeals(
+  db: Db,
+  slug?: string,
+  store?: DealStoreSlug,
+  freeOnly = false,
+) {
+  const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
   const filter = slug
     ? sql`g.slug = ${slug}`
     : store

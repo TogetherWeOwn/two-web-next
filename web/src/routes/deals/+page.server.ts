@@ -58,21 +58,30 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
       canonical: canonicalUrl(env.APP_URL, `/deals?view=games${page === 1 ? "" : `&page=${page}`}`),
     };
   }
-  const local = await loadCatalogDeals(await catalogDb(env), undefined, store);
+  const [price, repeatPrice] = url.searchParams.getAll("price");
+  const freeOnly = price === "free" && repeatPrice === undefined;
+  const local = await loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly);
   const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const deals = gda ? await gdaDeals(gda, local) : local;
-  // A paused merchant leaves its store page empty; keep that out of the index.
-  if (store && !deals.length) setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  const repriced = gda ? await gdaDeals(gda, local) : local;
+  // A newer quote can make a catalog offer paid. A quote can also expire during the read.
+  const now = Date.now();
+  const deals = freeOnly
+    ? repriced.filter((deal) => deal.amount === 0 && Date.parse(deal.validUntil) > now)
+    : repriced;
+  // Filtered views and empty store pages stay out of the index.
+  if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
   const storeName = store && DEAL_STORES[store].name;
   return {
     directory: null,
     deals,
     store: storeName ?? null,
+    storeSlug: store ?? null,
     stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
+    freeOnly,
     gamesEnabled,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: dealsJsonLd(canonical, deals, gamesEnabled, storeName),
+    jsonLd: freeOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
   };
 };

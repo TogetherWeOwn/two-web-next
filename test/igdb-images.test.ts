@@ -193,3 +193,35 @@ it.each([
     cleanup();
   }
 });
+
+it("renders shareable free-filter links, sponsored disclosure and a clear empty state on Deals", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/deals/+page.svelte");
+  const data = {
+    ...deals.expected,
+    deals: [{ ...deals.expected.deals[0], price: "USD 0.00", amount: 0 }],
+    canonical: `${site}/deals?store=humble`,
+    jsonLd: null,
+    freeOnly: true,
+    store: "Humble Bundle",
+    storeSlug: "humble",
+  };
+  try {
+    const html = renderPage(data);
+    expect(html).toMatch(/<search[^>]* aria-label="Deals by price"/);
+    expect(html).toMatch(
+      /href="\/deals\?store=humble&amp;price=free" aria-current="true"[^>]*>Free only/,
+    );
+    expect(html).toMatch(/href="\/deals\?price=free"[^>]*>All game deals/);
+    expect(html).toMatch(/href="\/deals\?store=steam&amp;price=free"[^>]*>Steam deals/);
+    expect(html).toContain('rel="sponsored nofollow noreferrer noopener"');
+    expect(html).toContain("Some links on this page are affiliate links.");
+    expect(html).not.toContain('data-testid="catalog-jsonld"');
+
+    const empty = renderPage({ ...data, deals: [], hasAffiliateLinks: false });
+    expect(empty).toContain("There are no verified free Humble Bundle offers right now.");
+    expect(empty).toMatch(/href="\/deals\?store=humble"[^>]*>Show all prices/);
+    expect(empty).not.toContain("Some links on this page are affiliate links.");
+  } finally {
+    cleanup();
+  }
+});
