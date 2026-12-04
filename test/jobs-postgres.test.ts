@@ -919,6 +919,31 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     const expected = tied.sort((a, b) => md5(a).localeCompare(md5(b))).slice(0, 5);
     expect(game!.related.map(({ slug }) => slug)).toEqual(["related-both", ...expected]);
     expect(game!.related[0]).toEqual({ slug: "related-both", name: "Both" });
+
+    const hashOrder = await sql<{ slug: string; name: string }[]>`
+      select slug, name from games
+      where allowlisted and fetched_at is not null and slug <> 'related-source'
+      order by md5('related-source/' || slug)`;
+    const fallbacks = hashOrder.filter(({ slug }) => slug !== "related-both");
+    await sql`update games set genres = '{Puzzle}' where slug = 'related-source'`;
+    const sparse = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
+    expect(sparse!.related).toEqual([
+      { slug: "related-both", name: "Both" },
+      ...fallbacks.slice(0, 5),
+    ]);
+
+    await sql`update games set genres = '{Puzzle,NULL,NULL}' where slug in ('related-source', 'related-both')`;
+    await sql`update games set genres = '{NULL,NULL}' where slug = 'related-one-0'`;
+    const withNull = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
+    expect(withNull!.related).toEqual([
+      { slug: "related-both", name: "Both" },
+      { slug: "related-one-0", name: "One 0" },
+      ...fallbacks.filter(({ slug }) => slug !== "related-one-0").slice(0, 4),
+    ]);
+
+    await sql`update games set genres = '{}' where slug = 'related-source'`;
+    const missing = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
+    expect(missing!.related).toEqual(hashOrder.slice(0, 6));
   });
 
   it("serializes concurrent announcement claims and counts only acquired sends", async () => {
