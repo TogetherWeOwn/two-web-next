@@ -176,7 +176,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
       },
     ],
     versionMetadata: env.CF_VERSION_METADATA,
-    plannerEdgeCache: plannerEdgeCache(waitUntil),
+    plannerEdgeCache: plannerEdgeCache(event.request, waitUntil),
     featuredImageHosts: env.FEATURED_IMAGE_HOSTS,
     honoFetch: (request) => {
       honoOwned = true;

@@ -53,7 +53,7 @@ export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
         appUrl: c.env.APP_URL,
         metadata: c.env.CF_VERSION_METADATA,
         renderer: "hono",
-        edge: plannerEdgeCache((work) => c.executionCtx.waitUntil(work)),
+        edge: plannerEdgeCache(c.req.raw, (work) => c.executionCtx.waitUntil(work)),
       },
       async () => {
         const plan = planSquad(new URL(c.req.url).searchParams);

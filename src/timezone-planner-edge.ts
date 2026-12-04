@@ -1,7 +1,22 @@
 import { releaseFields, type VersionMetadata } from "./release-tag";
 import { defaultPlannerDate, PLANNER_CACHE, PLANNER_PATH } from "./timezone-planner";
 
-const EDGE_CACHE_CONTROL = "public, max-age=300";
+const CACHE_SECONDS = 300;
+const EDGE_CACHE_CONTROL = `public, max-age=${CACHE_SECONDS}`;
+const BROWSER_CACHE_CONTROL = `private, max-age=${CACHE_SECONDS}`;
+const BROWSER_VARY = [
+  "Accept",
+  "Authorization",
+  "Cookie",
+  "Purpose",
+  "Sec-Fetch-Dest",
+  "Sec-Fetch-Mode",
+  "Sec-GPC",
+  "Sec-Purpose",
+  "X-Moz",
+  "X-Two-Island",
+].join(", ");
+const CACHE_METADATA_HEADERS = ["age", "cf-cache-status", "date", "expires"];
 const BYPASS_HEADERS = [
   "authorization",
   "cache-control",
@@ -17,6 +32,7 @@ const BYPASS_HEADERS = [
 ];
 const UNSHAREABLE_HEADERS = [
   "cdn-cache-control",
+  "clear-site-data",
   "cloudflare-cdn-cache-control",
   "content-range",
   "location",
@@ -30,8 +46,26 @@ export interface PlannerEdgeCache {
   waitUntil: (work: Promise<void>) => void;
 }
 
-export function plannerEdgeCache(waitUntil: PlannerEdgeCache["waitUntil"]): PlannerEdgeCache {
-  return { open: () => caches.open("timezone-planner"), waitUntil };
+// The facade, Kit hook and Hono fallback can be bundled separately.
+const plannerRequestsKey = Symbol.for("two-web-next.planner-edge-requests");
+const scope = globalThis as typeof globalThis & { [plannerRequestsKey]?: WeakSet<Request> };
+const plannerEdgeRequests = (scope[plannerRequestsKey] ??= new WeakSet<Request>());
+
+export async function withPlannerEdgeRequest(request: Request, render: () => Promise<Response>) {
+  plannerEdgeRequests.add(request);
+  try {
+    return await render();
+  } finally {
+    plannerEdgeRequests.delete(request);
+  }
+}
+
+export function plannerEdgeCache(
+  request: Request,
+  waitUntil: PlannerEdgeCache["waitUntil"],
+): PlannerEdgeCache | undefined {
+  if (plannerEdgeRequests.has(request))
+    return { open: () => caches.open("timezone-planner"), waitUntil };
 }
 
 interface PlannerEdgeRequest {
@@ -39,10 +73,10 @@ interface PlannerEdgeRequest {
   appUrl: string;
   metadata: VersionMetadata;
   renderer: "hono" | "kit";
-  edge: PlannerEdgeCache;
+  edge?: PlannerEdgeCache;
 }
 
-function isCleanDocument(request: Request, appUrl: string): boolean {
+export function isCleanPlannerDocument(request: Request, appUrl: string): boolean {
   const { headers, url } = request;
   if (request.method !== "GET" || url !== `${appUrl}${PLANNER_PATH}` || !url.startsWith("https://"))
     return false;
@@ -87,9 +121,17 @@ function shareableDocument(
   );
 }
 
-function mark(response: Response, status: "hit" | "miss" | "bypass"): Response {
+function mark(
+  response: Response,
+  status: "hit" | "miss" | "bypass",
+  browserCache = false,
+): Response {
   const headers = new Headers(response.headers);
-  headers.set("cache-control", PLANNER_CACHE);
+  if (status === "hit") {
+    for (const header of CACHE_METADATA_HEADERS) headers.delete(header);
+  }
+  headers.set("cache-control", browserCache ? BROWSER_CACHE_CONTROL : PLANNER_CACHE);
+  if (browserCache) headers.set("vary", BROWSER_VARY);
   headers.set("x-two-planner-cache", status);
   return new Response(response.body, {
     headers,
@@ -104,10 +146,20 @@ export async function renderPlannerWithEdgeCache(
   render: () => Promise<Response>,
   now: () => number = Date.now,
 ): Promise<Response> {
-  const version = releaseFields(metadata).worker_version_id;
-  if (!version || !isCleanDocument(request, appUrl)) return mark(await render(), "bypass");
+  if (!isCleanPlannerDocument(request, appUrl)) return mark(await render(), "bypass");
 
   const date = defaultPlannerDate(now());
+  const renderWithoutCache = async () => {
+    const response = await render();
+    return mark(
+      response,
+      "bypass",
+      shareableDocument(response, renderer, PLANNER_CACHE) &&
+        date === defaultPlannerDate(now() + CACHE_SECONDS * 1000),
+    );
+  };
+  const version = releaseFields(metadata).worker_version_id;
+  if (!edge || !version) return renderWithoutCache();
   const keyUrl = new URL(request.url);
   keyUrl.searchParams.set("__two_planner_edge", `${renderer}.${version}.${date}`);
   const key = new Request(keyUrl);
@@ -118,14 +170,17 @@ export async function renderPlannerWithEdgeCache(
     cached = await cache.match(key);
   } catch {
     console.warn("Planner edge cache lookup failed.");
-    return mark(await render(), "bypass");
+    return renderWithoutCache();
   }
   if (cached) {
+    const observed = now();
     if (
       shareableDocument(cached, renderer, EDGE_CACHE_CONTROL) &&
-      date === defaultPlannerDate(now())
-    )
-      return mark(cached, "hit");
+      date === defaultPlannerDate(observed)
+    ) {
+      // Browser freshness must end before the default Saturday changes.
+      return mark(cached, "hit", date === defaultPlannerDate(observed + CACHE_SECONDS * 1000));
+    }
     if (cached.body && !cached.body.locked) {
       edge.waitUntil(
         cached.body
@@ -138,7 +193,11 @@ export async function renderPlannerWithEdgeCache(
   const response = await render();
   // Rendering can straddle Saturday night in Central time. Only store a
   // document when the key still names the default date after the render.
-  if (!shareableDocument(response, renderer, PLANNER_CACHE) || date !== defaultPlannerDate(now()))
+  const observed = now();
+  if (
+    !shareableDocument(response, renderer, PLANNER_CACHE) ||
+    date !== defaultPlannerDate(observed)
+  )
     return mark(response, "bypass");
 
   const stored = new Response(response.clone().body, response);
@@ -146,5 +205,5 @@ export async function renderPlannerWithEdgeCache(
   edge.waitUntil(
     cache.put(key, stored).catch(() => console.warn("Planner edge cache write failed.")),
   );
-  return mark(response, "miss");
+  return mark(response, "miss", date === defaultPlannerDate(observed + CACHE_SECONDS * 1000));
 }

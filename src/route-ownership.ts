@@ -1483,7 +1483,7 @@ async function dispatchKitRequest(
   if (api && route.reads === "public") {
     const render = () => deps.resolve(event);
     const response =
-      route.path === PLANNER_PATH && deps.plannerEdgeCache
+      route.path === PLANNER_PATH
         ? await renderPlannerWithEdgeCache(
             {
               request: event.request,

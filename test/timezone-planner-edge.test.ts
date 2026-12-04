@@ -44,8 +44,9 @@ function fixture(instant = "2027-01-10T05:59:58Z") {
         () => time,
       );
       await Promise.all(pending.splice(0));
-      expect(response.headers.get("cache-control")).toBe("private, no-store");
-      return { status: response.headers.get("x-two-planner-cache"), html: await response.text() };
+      const { headers } = response;
+      const status = headers.get("x-two-planner-cache");
+      return { status, html: await response.text(), headers };
     },
     setTime: (value: string) => {
       time = Date.parse(value);
@@ -59,7 +60,10 @@ describe("planner document edge cache", () => {
     const cold = await planner.send();
     expect(cold.status).toBe("miss");
     expect(cold.html).toContain('value="2027-01-09"');
-    expect(await planner.send()).toEqual({ ...cold, status: "hit" });
+    expect(cold.headers.get("cache-control")).toBe(PLANNER_CACHE);
+    const warm = await planner.send();
+    expect(warm).toMatchObject({ status: "hit", html: cold.html });
+    expect(warm.headers.get("cache-control")).toBe(PLANNER_CACHE);
     expect(planner.render).toHaveBeenCalledTimes(1);
     const [key, stored] = planner.put.mock.calls[0]!;
     expect(stored.headers.get("cache-control")).toBe("public, max-age=300");
@@ -69,13 +73,40 @@ describe("planner document edge cache", () => {
     const sunday = await planner.send();
     expect(sunday.status).toBe("miss");
     expect(sunday.html).toContain('value="2027-01-16"');
-    expect(await planner.send()).toEqual({ ...sunday, status: "hit" });
+    expect(await planner.send()).toMatchObject({ status: "hit", html: sunday.html });
 
     const nextVersion = { id: "21111111-2222-4333-8444-555555555555" };
     expect((await planner.send(new Request(url), nextVersion)).status).toBe("miss");
     expect((await planner.send(new Request(url), nextVersion)).status).toBe("hit");
     expect(planner.put).toHaveBeenCalledTimes(3);
     expect((await planner.send(new Request(url), {})).status).toBe("bypass");
+  });
+
+  it("preserves private browser reuse only when it ends before Central rollover", async () => {
+    const planner = fixture("2027-07-11T04:54:59Z");
+    const miss = await planner.send();
+    expect(miss.headers.get("cache-control")).toBe("private, max-age=300");
+    expect(miss.headers.get("vary")?.split(", ")).toEqual(
+      expect.arrayContaining(["Accept", "Authorization", "Cookie", "Sec-GPC"]),
+    );
+    const lookup = planner.match.getMockImplementation()!;
+    planner.match.mockImplementationOnce(async (key) => {
+      const cached = (await lookup(key))!;
+      for (const header of ["age", "cf-cache-status", "date", "expires"]) {
+        cached.headers.set(header, "fixture");
+      }
+      return cached;
+    });
+    const hit = await planner.send();
+    expect(hit.status).toBe("hit");
+    expect(hit.headers.get("cache-control")).toBe("private, max-age=300");
+    for (const header of ["age", "cf-cache-status", "date", "expires"]) {
+      expect(hit.headers.has(header)).toBe(false);
+    }
+    planner.setTime("2027-07-11T04:55:00Z");
+    const beforeRollover = await planner.send();
+    expect(beforeRollover.status).toBe("hit");
+    expect(beforeRollover.headers.get("cache-control")).toBe(PLANNER_CACHE);
   });
 
   it("bypasses shared plans, credentials, privacy signals and unsupported requests", async () => {
@@ -113,6 +144,7 @@ describe("planner document edge cache", () => {
     ]) {
       const result = await planner.send(request);
       expect(result.status).toBe("bypass");
+      expect(result.headers.get("cache-control")).toBe(PLANNER_CACHE);
       if (request.url.includes("date=2027-07-10"))
         expect(result.html).toContain('value="2027-07-10"');
     }
@@ -129,7 +161,7 @@ describe("planner document edge cache", () => {
       planner.setTime("2027-01-10T06:00:00Z");
       return read(key);
     });
-    expect(await planner.send()).toEqual({
+    expect(await planner.send()).toMatchObject({
       status: "bypass",
       html: '<form><input type="date" value="2027-01-16"></form>',
     });
@@ -153,6 +185,7 @@ describe("planner document edge cache", () => {
       { status: 404 },
       { status: 206, headers: { "content-range": "bytes 0-5/100" } },
       { headers: { "content-type": "application/json" } },
+      { headers: { "clear-site-data": '"cookies"' } },
       { headers: { "set-cookie": "fixture=value" } },
       { headers: { vary: "Accept-Language" } },
       { headers: { "x-request-id": "fixture" } },

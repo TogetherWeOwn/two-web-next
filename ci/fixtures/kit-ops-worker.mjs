@@ -17,6 +17,7 @@ import {
   SESSION_ROLE_RECHECK_SECONDS,
 } from "../../src/sessions.ts";
 import { PLANNER_PATH } from "../../src/timezone-planner.ts";
+import { withPlannerEdgeRequest } from "../../src/timezone-planner-edge.ts";
 import { WEB_MIGRATIONS } from "../../src/up.ts";
 import { withThrottleTx } from "../../test/helpers/throttle-tx-double.ts";
 import { healthSql } from "../../test/helpers/up.ts";
@@ -758,19 +759,27 @@ async function verifyPlannerEdge(inner, env, ctx) {
     const request = new Request(new URL(path, origin), {
       headers: { accept: "text/html", "cf-ray": requestId, ...extraHeaders },
     });
-    const response = await withEnv(active, () => inner.fetch(request, active, ctx));
+    const response = await withPlannerEdgeRequest(request, () =>
+      withEnv(active, () => inner.fetch(request, active, ctx)),
+    );
     const csp = response.headers.get("content-security-policy");
     const robots = response.headers.get("x-robots-tag");
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("x-two-renderer"), kit ? "kit" : null);
     assert.equal(response.headers.get("x-request-id"), requestId);
     assert.equal(response.headers.get("set-cookie"), null);
-    assert.match(response.headers.get("cache-control") ?? "", /\bprivate, no-store\b/);
+    const cache = response.headers.get("x-two-planner-cache");
+    const cacheControl = response.headers.get("cache-control");
+    if (cache === "bypass") {
+      assert.equal(cacheControl, "private, no-store");
+    } else {
+      assert.match(cacheControl ?? "", /^private, (no-store|max-age=300)$/);
+    }
     assert.match(csp ?? "", /script-src 'self'/);
     const html = await response.text();
     assert.ok(html.includes(`rel="canonical" href="${origin}${PLANNER_PATH}"`));
     assert.ok(html.includes(`<form action="${PLANNER_PATH}" method="get"`));
-    return { html, csp, robots, cache: response.headers.get("x-two-planner-cache") };
+    return { html, csp, robots, cache };
   };
 
   for (const kit of [false, true]) {
