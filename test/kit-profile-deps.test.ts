@@ -4,10 +4,10 @@
 // doubles, no network, no real database.
 import { PgDialect, type PgSession } from "drizzle-orm/pg-core";
 import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { DrizzleQueryError } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { EnvWithAdminDb } from "../src/admin/db";
+import { memberReadResponse } from "../src/member-reads";
 import { kitProfileDeps } from "../src/profiles/kit";
 import { MEMBER_STATS_BUDGET_MS } from "../src/profiles/stats";
 
@@ -127,27 +127,68 @@ describe("kitProfileDeps stats wiring", () => {
     expect(makeDb).toHaveBeenCalledOnce();
   });
 
-  it("keeps membership and seeding when the optional milestones view is missing", async () => {
-    const { db, execute } = fixtureDb();
-    const missingView = Object.assign(new Error("fixture missing view"), { code: "42P01" });
-    const queryError = new DrizzleQueryError("fixture", [], missingView);
-    execute
-      .mockReset()
-      .mockRejectedValueOnce(queryError)
-      .mockResolvedValueOnce([fullMember])
-      .mockRejectedValueOnce(queryError)
-      .mockResolvedValueOnce([{ member_id: MEMBER, rooms_sparked_season: "4" }]);
-    const end = vi.fn().mockResolvedValue(undefined);
-    makeDb.mockReturnValue({ ...db, $client: { end } });
-    const { statsFor } = kitProfileDeps({ ...baseEnv, BOT_DATABASE_URL: "postgres://bot.test/db" });
-    await expect(statsFor(MEMBER)).resolves.toMatchObject({
-      rankKey: fullMember.rank_key,
-      milestones: [],
-      milestonesUnavailable: true,
-      voiceSeeding: { roomsSparked: 4 },
-    });
-    expect(execute).toHaveBeenCalledTimes(4);
-    expect(console.warn).toHaveBeenCalledTimes(1);
-    expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
-  });
+  it.each(["milestones", "seeding"])(
+    "starts both optional reads and keeps membership and the completed leg when %s stalls",
+    async (stalled) => {
+      vi.useFakeTimers();
+      try {
+        const { db, execute } = fixtureDb();
+        const seeding = [{ member_id: MEMBER, rooms_sparked_season: "4" }];
+        let rejectStall!: (error: Error) => void;
+        const waitForClose = () =>
+          new Promise<never>((_, reject) => {
+            rejectStall = reject;
+          });
+        execute.mockReset().mockResolvedValueOnce([fullMember]);
+        if (stalled === "milestones")
+          execute.mockImplementationOnce(waitForClose).mockResolvedValueOnce(seeding);
+        else execute.mockResolvedValueOnce(milestones).mockImplementationOnce(waitForClose);
+        const end = vi.fn(async () => rejectStall(new Error("Fixture connection closed")));
+        makeDb.mockReturnValue(Object.assign(db, { $client: { end } }));
+        const { statsFor } = kitProfileDeps({
+          ...baseEnv,
+          BOT_DATABASE_URL: "postgres://bot.test/db",
+        });
+        const audit = vi.fn().mockResolvedValue(true);
+        const pending = memberReadResponse(
+          { method: "GET", route: "members.show" },
+          {
+            resource: "member",
+            action: "view",
+            route: "members.show",
+            viewer: "100000000000000002",
+          },
+          audit,
+          async () => Response.json(await statsFor(MEMBER)),
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        expect(execute).toHaveBeenCalledTimes(3);
+        expect(end).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(MEMBER_STATS_BUDGET_MS);
+        const response = await pending;
+        expect(response.status).toBe(200);
+        const stats = await response.json();
+        expect(stats).toMatchObject({ rankKey: fullMember.rank_key, tenureDays: 637 });
+        expect(stats).not.toHaveProperty("membershipUnavailable");
+        if (stalled === "milestones") {
+          expect(stats).toMatchObject({
+            milestones: [],
+            milestonesUnavailable: true,
+            voiceSeeding: { roomsSparked: 4 },
+          });
+        } else {
+          expect(stats).toMatchObject({ milestones: [{ type: milestones[0]!.milestone }] });
+          expect(stats).not.toHaveProperty("voiceSeeding");
+        }
+        expect(audit).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ subjectUserIds: [MEMBER] }),
+        );
+        expect(execute).toHaveBeenCalledTimes(3);
+        expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
