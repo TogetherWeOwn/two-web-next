@@ -14,14 +14,12 @@ let {
   notSaved,
   alertsEnabled = false,
   emailEnabled = false,
-  emailSent = false,
   emailStatus,
 }: {
   lists: Lists;
   notSaved: boolean;
   alertsEnabled?: boolean;
   emailEnabled?: boolean;
-  emailSent?: boolean;
   emailStatus?: "off" | "pending" | "confirmed";
 } = $props();
 const canSelectEmail = $derived(emailEnabled && emailStatus === "confirmed");
@@ -57,9 +55,7 @@ const sections = $derived([
   </form>
   {#if emailEnabled || (emailStatus && emailStatus !== "off")}
     <h3 id="alert-email-heading">Email price alerts</h3>
-    {#if emailSent && emailStatus === "pending"}
-      <p role="status" class="notice">Confirmation email sent. Open the link within seven days.</p>
-    {:else if emailStatus === "pending"}
+    {#if emailStatus === "pending"}
       <p class="profile-hint">Waiting for email confirmation. The link expires after seven days.</p>
     {:else if emailStatus === "confirmed"}
       <p class="profile-hint">Email confirmed. Choose Email on the wishlist price alerts you want to receive.</p>
@@ -76,9 +72,9 @@ const sections = $derived([
       </form>
     {/if}
     {#if emailStatus && emailStatus !== "off"}
-      <form method="post" action="/account/games" aria-labelledby="alert-email-heading">
+      <form method="post" action="/account/games" aria-labelledby="alert-email-turn-off">
         <input type="hidden" name="email" value="off" />
-        <button type="submit" class="btn profile-secondary">Turn off email price alerts</button>
+        <button id="alert-email-turn-off" type="submit" class="btn profile-secondary">Turn off email price alerts</button>
       </form>
     {/if}
   {/if}
@@ -117,6 +113,8 @@ const sections = $derived([
                   {/if}
                   {#if alert?.email && canSelectEmail && priced}
                     Email when the US Steam price is ${dollars(alert.belowCents)} or less.
+                  {:else if alert?.email}
+                    Email delivery is paused. Saving a Discord alert replaces it.
                   {/if}
                 </p>
                 {#if priced}

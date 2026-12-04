@@ -75,6 +75,7 @@ it("shows saved alerts and email choices after confirmation, and clears per game
   expect(html).toContain("Discord DM when the US Steam price is $19.99 or less.");
   expect(html).toMatch(/name="alert"[^>]*value="19\.99"/);
   expect(html).toContain("No Discord price alert.");
+  expect(html).toContain("Email delivery is paused. Saving a Discord alert replaces it.");
   expect(html).not.toContain("Email when the US Steam price");
   const confirmed = renderer.renderPage(
     {},

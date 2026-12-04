@@ -27,17 +27,20 @@ export async function sendAlertEmail(
   subject: string,
   body: string,
   unsubscribe: string,
+  confirmation?: { memberKey: string; recipientKey: string; registrationId: string },
 ) {
   const text = `${body}\n\nUnsubscribe from email price alerts: ${unsubscribe}\n${postalAddress}`;
   try {
-    const response = await mailer.fetch("https://price-alert-mailer/send", {
+    const path = confirmation ? "confirm" : "send";
+    const response = await mailer.fetch(`https://price-alert-mailer/${path}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ to, subject, text }),
+      body: JSON.stringify({ to, subject, text, confirmation }),
       redirect: "manual",
       signal: AbortSignal.timeout(3000),
     });
     if (response.ok) return "sent";
+    if (response.status === 422) return "skip";
     return response.status >= 400 && response.status < 500 ? "retry" : "unknown";
   } catch {
     // Transport errors may contain the recipient; ignore the error details.

@@ -76,28 +76,22 @@ export const POST: RequestHandler = ({ request }) => {
         return true;
       }
       if (!alertEmailEnabled(env) || !secret || !mailer) return false;
-      const sql = await throttleStore(c);
-      if (!sql) return false;
-      const recipient = await hmacSha256Hex(
-        secret,
-        `price-alert-confirm-limit:${address.toLowerCase()}`,
-      );
-      if (
-        (await checkWebThrottle(sql, `alert-email-member:${memberId}`, 1)).limited ||
-        (await checkWebThrottle(sql, `alert-email-recipient:${recipient}`, 1)).limited
-      )
-        return false;
       const pending = await emails.request(memberId, address);
       if (!pending) return false;
       const confirm = await alertEmailUrl(env.APP_URL, secret, pending.id, pending.expiresAt);
+      const [memberKey, recipientKey] = await Promise.all([
+        hmacSha256Hex(secret, `price-alert-confirm-member:${memberId}`),
+        hmacSha256Hex(secret, `price-alert-confirm-recipient:${address.toLowerCase()}`),
+      ]);
       const status = await sendAlertEmail(
         mailer,
         address,
         "Confirm your price alert email",
         `Confirm email price alerts from Together We Own within seven days:\n${confirm}\n\nIf you did not request this, you can ignore this message.`,
         await alertEmailUrl(env.APP_URL, secret, pending.id),
+        { memberKey, recipientKey, registrationId: pending.id },
       );
-      return status === "sent";
+      return status === "sent" || status === "unknown";
     },
   });
 };

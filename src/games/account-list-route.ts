@@ -131,10 +131,7 @@ export async function handleAccountGameList(
       return typeof memberId === "number" ? reply(memberId) : memberId;
     if (email !== null && deps.changeEmail) {
       const saved = await deps.changeEmail(memberId, registering ? email : null);
-      return reply(
-        303,
-        saved ? (registering ? "/profile?games=email-sent#account-games" : SAVED) : NOT_SAVED,
-      );
+      return reply(303, saved ? SAVED : NOT_SAVED);
     }
     if (isAlert) {
       const saved = await deps.setAlert(memberId, slug, alert ?? null);

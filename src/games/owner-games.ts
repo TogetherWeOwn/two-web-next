@@ -23,6 +23,5 @@ export async function ownerGamesFor(env: Env, memberId: string, url: URL) {
     alertsEnabled,
     emailEnabled: alertEmailEnabled(env),
     emailStatus,
-    emailSent: url.searchParams.get("games") === "email-sent",
   };
 }

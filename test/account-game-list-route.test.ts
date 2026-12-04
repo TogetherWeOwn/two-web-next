@@ -43,6 +43,23 @@ const send = (d: AccountGameListDeps, body = "game=alpha&list=wishlist", init?: 
   handleAccountGameList(post(body, init), e, d);
 
 describe("POST /account/games", () => {
+  it("only sends email commands for the authenticated owner and an exclusive email field", async () => {
+    const changeEmail = vi.fn(async () => true);
+    const d = deps({ changeEmail });
+    expect((await send(d, "email=a@example.test")).status).toBe(404);
+    for (const body of ["email=invalid", "email=a@example.test&list=wishlist"])
+      expect((await send(d, body, undefined, alerts)).headers.get("location")).toBe(notSaved);
+    d.principal.mockResolvedValueOnce(429);
+    expect((await send(d, "email=a@example.test", undefined, alerts)).status).toBe(429);
+    expect(changeEmail).not.toHaveBeenCalled();
+    await send(d, "email=a@example.test", undefined, alerts);
+    await send(d, "email=off", undefined, alerts);
+    expect(changeEmail.mock.calls).toEqual([
+      ["1234567890", "a@example.test"],
+      ["1234567890", null],
+    ]);
+  });
+
   it("stays off unless the flag, the catalog and Steam linking are exactly true", async () => {
     const d = deps();
     for (const key of Object.keys(on)) {

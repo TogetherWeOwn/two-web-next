@@ -43,10 +43,7 @@ const game = (id: number) => ({
   steamAppId: `${id}0`,
 });
 const fired = (id: number): delivery.Fired => ({ ...game(id), priceCents: 1999 });
-type Send = (
-  f: delivery.Fired[],
-  current: () => Promise<delivery.Fired[]>,
-) => Promise<delivery.Fired[] | null>;
+type Send = Parameters<ReturnType<typeof delivery.alertDeliveryStore>["deliver"]>[2];
 /** A store whose members each have alerts on the given games; records what was cleared. */
 const storeWith = (alerts: Record<string, number[]>) => {
   const cleared: string[] = [];
@@ -56,7 +53,10 @@ const storeWith = (alerts: Record<string, number[]>) => {
     dueMembers: vi.fn(async (_q: delivery.Quote[], _limit: number) => Object.keys(alerts)),
     deliver: vi.fn(async (member: string, _q: delivery.Quote[], sendTo: Send) => {
       const list = (alerts[member] ?? []).map(fired);
-      const used = await sendTo(list, async () => list);
+      const used = await sendTo(list, async () => list, {
+        id: member,
+        address: "member@example.test",
+      });
       for (const f of used ?? []) cleared.push(`${member}:${f.igdbId}`);
       return used ? used.length : null;
     }),
@@ -65,19 +65,47 @@ const storeWith = (alerts: Record<string, number[]>) => {
 
 afterEach(() => vi.restoreAllMocks());
 
-it("sends the unsubscribe link and postal address in the email body only", async () => {
-  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 202 }));
-  const link = "https://togetherweown.com/alerts/stop?unsubscribe=fixture";
-  const mailer = { fetch } as unknown as Fetcher;
-  expect(await sendAlertEmail(mailer, "member@example.test", "Alert", "Game", link)).toBe("sent");
-  const [url, init] = fetch.mock.calls[0]!;
-  expect(url).toBe("https://price-alert-mailer/send");
-  expect(init?.redirect).toBe("manual");
-  expect(init?.body).toContain(link);
-  expect(init?.body).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
-});
+it.each(["send", "confirm"])(
+  "sends the unsubscribe link and address in the %s body",
+  async (path) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 202 }));
+    const link = "https://togetherweown.com/alerts/stop?unsubscribe=fixture";
+    const mailer = { fetch } as unknown as Fetcher;
+    const keys = { memberKey: "member-hmac", recipientKey: "recipient-hmac", registrationId: "id" };
+    const proof = path === "confirm" ? keys : undefined;
+    expect(await sendAlertEmail(mailer, "member@example.test", "Alert", "Game", link, proof)).toBe(
+      "sent",
+    );
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe(`https://price-alert-mailer/${path}`);
+    expect(init?.redirect).toBe("manual");
+    expect(init?.body).toContain(link);
+    expect(init?.body).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
+    expect(JSON.parse(String(init?.body)).confirmation).toEqual(proof);
+  },
+);
 
 describe("price alert delivery", () => {
+  it.each([
+    ["sent", 2, 2],
+    ["skip", 2, 0],
+    ["retry", 1, 0],
+    ["unknown", 1, 1],
+  ] as const)(
+    "handles email %s with %i members visited and %i alerts cleared",
+    async (outcome, members, cleared) => {
+      const store = storeWith({ a: [1], b: [1] });
+      const tally = await deliverPriceAlerts({
+        store,
+        gda: gdaWith({ "10": priced(1500) }),
+        now: NOW,
+        clock: () => NOW,
+        email: async () => outcome,
+      });
+      expect(tally).toMatchObject({ members, fired: cleared, [outcome]: members });
+    },
+  );
+
   it("runs only with the alert flag, a bot token and on the first cron of the hour", () => {
     expect(alertDeliveryDue(env, NOW)).toBe(true);
     expect(alertDeliveryDue(env, NOW + 600_000)).toBe(false);

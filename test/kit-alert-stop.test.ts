@@ -3,20 +3,33 @@ import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { build } from "esbuild";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { dispatchHookRequest } from "../src/route-ownership";
+import { alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import {
   ALERT_STOP_PATH,
   alertStopKey,
   kitAlertStopFamily,
   sealAlertStop,
 } from "../src/games/alert-stop";
+import { dispatchHookRequest } from "../src/route-ownership";
 
 const secret = "local-alert-stop-fixture".repeat(2);
 const execute = vi.fn<(_query: SQL) => Promise<unknown[]>>(async () => []);
 const dbFor = vi.fn(async (): Promise<{ execute: typeof execute } | null> => ({ execute }));
 const endpoint = `https://next.example.test${ALERT_STOP_PATH}`;
 const member = "900000000000001398";
-const fixtures = globalThis as typeof globalThis & { alertStopFixtureDb?: typeof dbFor };
+const confirm = vi.fn(async (_id: string) => true);
+const stop = vi.fn(async (_owner: { id: string }) => true);
+const email = { alertEmailStore: () => ({ confirm, stop }), openAlertEmailToken };
+const env = {
+  ALERT_STOP_SECRET: secret,
+  ACCOUNT_PRICE_ALERTS_ENABLED: "true",
+  ACCOUNT_GAME_RETENTION_ENABLED: "false",
+};
+const fixtures = globalThis as typeof globalThis & {
+  alertStopFixtureDb?: typeof dbFor;
+  alertStopFixtureEmail?: typeof email;
+  alertStopFixtureEnv?: typeof env;
+};
 type RequestEvent = { request: Request; url: URL; setHeaders: typeof setHeaders };
 const setHeaders = vi.fn<(headers: Record<string, string>) => void>();
 let page: {
@@ -43,7 +56,10 @@ beforeAll(async () => {
         name: "alert-stop-fixtures",
         setup(plugin) {
           plugin.onResolve(
-            { filter: /^(?:cloudflare:workers|@sveltejs\/kit)$|src\/admin\/db$/ },
+            {
+              filter:
+                /^(?:cloudflare:workers|@sveltejs\/kit)$|src\/(?:admin\/db|games\/alert-email)$/,
+            },
             ({ path }) => ({
               path,
               namespace: "fixture",
@@ -52,26 +68,34 @@ beforeAll(async () => {
           plugin.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
             contents:
               {
-                "cloudflare:workers": `export const env = { ALERT_STOP_SECRET: ${JSON.stringify(secret)} };`,
+                "cloudflare:workers": "export const env = globalThis.alertStopFixtureEnv;",
                 "@sveltejs/kit": "export const fail = (status, data) => ({ status, data });",
-              }[path] ?? "export const dbFor = globalThis.alertStopFixtureDb;",
+              }[path] ??
+              (path.endsWith("/alert-email")
+                ? "export const {alertEmailStore, openAlertEmailToken} = globalThis.alertStopFixtureEmail;"
+                : "export const dbFor = globalThis.alertStopFixtureDb;"),
           }));
         },
       },
     ],
   });
   fixtures.alertStopFixtureDb = dbFor;
+  fixtures.alertStopFixtureEmail = email;
+  fixtures.alertStopFixtureEnv = env;
   try {
     page = await import(
       `data:text/javascript;base64,${Buffer.from(outputFiles[0]!.contents).toString("base64")}`
     );
   } finally {
     delete fixtures.alertStopFixtureDb;
+    delete fixtures.alertStopFixtureEmail;
+    delete fixtures.alertStopFixtureEnv;
   }
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  env.ACCOUNT_GAME_RETENTION_ENABLED = "false";
 });
 
 it("owns public GET and POST only when the stop secret is configured", () => {
@@ -100,6 +124,40 @@ it("validates GET without reading or writing the DB, and returns only validity a
 const event = (request: Request) => ({ request, url: new URL(request.url), setHeaders });
 const post = (body: URLSearchParams) =>
   page.actions.default(event(new Request(endpoint, { method: "POST", body })));
+
+it("only withdraws consent on POST, even with retention off", async () => {
+  const id = crypto.randomUUID();
+  const token = await alertEmailToken(secret, id);
+  const params = new URLSearchParams({ unsubscribe: token });
+  expect(await page.load(event(new Request(`${endpoint}?${params}`)))).toEqual({
+    valid: true,
+    token,
+    purpose: "unsubscribe",
+  });
+  expect(dbFor).not.toHaveBeenCalled();
+  expect(await post(params)).toEqual({ unsubscribed: true });
+  expect(stop).toHaveBeenCalledWith({ id });
+});
+
+it("only confirms on POST with retention enabled and an unexpired, unused token", async () => {
+  const id = crypto.randomUUID();
+  const token = await alertEmailToken(secret, id, new Date(Date.now() + 60_000));
+  const params = new URLSearchParams({ confirm: token });
+  expect(await post(params)).toMatchObject({ status: 400 });
+  env.ACCOUNT_GAME_RETENTION_ENABLED = "true";
+  const expired = await alertEmailToken(secret, id, new Date(Date.now() - 1));
+  expect(await post(new URLSearchParams({ confirm: expired }))).toMatchObject({ status: 400 });
+  expect(await page.load(event(new Request(`${endpoint}?${params}`)))).toEqual({
+    valid: true,
+    token,
+    purpose: "confirm",
+  });
+  expect(dbFor).not.toHaveBeenCalled();
+  expect(await post(params)).toEqual({ confirmed: true });
+  expect(confirm).toHaveBeenCalledWith(id);
+  confirm.mockResolvedValueOnce(false);
+  expect(await post(params)).toMatchObject({ status: 400 });
+});
 
 it("refuses invalid, foreign, missing, duplicate and oversized form tokens before the DB", async () => {
   for (const body of [

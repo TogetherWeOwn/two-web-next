@@ -16,9 +16,13 @@ async function memberFor(token: string | null) {
 }
 
 async function emailFor(fields: URLSearchParams) {
-  if (fields.size !== 1 || env.ACCOUNT_GAME_RETENTION_ENABLED !== "true") return null;
+  if (fields.size !== 1) return null;
   const purpose = fields.has("confirm") ? "confirm" : "unsubscribe";
-  if (purpose === "confirm" && env.ACCOUNT_PRICE_ALERTS_ENABLED !== "true") return null;
+  if (
+    purpose === "confirm" &&
+    !(env.ACCOUNT_PRICE_ALERTS_ENABLED === "true" && env.ACCOUNT_GAME_RETENTION_ENABLED === "true")
+  )
+    return null;
   const token = fields.get(purpose);
   if (!token) return null;
   const id = await openAlertEmailToken(env.ALERT_STOP_SECRET ?? "", purpose, token);
