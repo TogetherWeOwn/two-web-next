@@ -1047,7 +1047,7 @@ describe("Kit game Markdown anonymous payload", () => {
       {
         ...fixture.row,
         stale: true,
-        summary: "A fixture game.\n<em>\n[example](https://elsewhere.example)",
+        summary: "Players select from a roster.\n<em>\n[example](https://elsewhere.example)",
         developers: ["Fixture Studio"],
         publishers: ["Fixture Publisher"],
         igdb_slug: fixture.row.details.igdbSlug,
@@ -1084,7 +1084,7 @@ describe("Kit game Markdown anonymous payload", () => {
     for (const line of [
       "# Example Game",
       `Canonical: <${canonical}>`,
-      "A fixture game. \\<em> \\[example\\](https://elsewhere.example)",
+      "Players select\u2060 from a roster. \\<em> \\[example\\](https://elsewhere.example)",
       "- Platforms: PC (Microsoft Windows)",
       "- Genres: Adventure",
       "- Developer: Fixture Studio",
