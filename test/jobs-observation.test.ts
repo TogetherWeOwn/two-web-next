@@ -44,7 +44,13 @@ it("records a span from the exported queue handler and preserves the original re
   const info = vi.spyOn(console, "info").mockImplementation(() => {});
   const failure = new Error("https://discord.com/api/v10/channels/synthetic-id/messages");
   const env = { CF_VERSION_METADATA: { tag: "invalid" } } as JobsEnv;
-  const batch = { queue: "fixture", messages: [], ackAll: vi.fn(), retryAll: vi.fn() };
+  const batch: MessageBatch<unknown> = {
+    queue: "fixture",
+    messages: [],
+    metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } },
+    ackAll: vi.fn(),
+    retryAll: vi.fn(),
+  };
   const ctx = {} as ExecutionContext;
   vi.mocked(handleQueue).mockRejectedValueOnce(failure);
 
