@@ -1,0 +1,85 @@
+# guards: release: protected attachment for the one-time production Jobs handoff
+name: production-jobs-handoff
+run-name: Attach production Jobs ${{ inputs.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full reviewed commit deployed to staging
+        required: true
+        type: string
+      hold_until:
+        description: Active handoff hold expiry (UTC, YYYY-MM-DDTHH:MM:SSZ)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: production
+    concurrency:
+      group: production-worker-mutation
+      cancel-in-progress: false
+    env:
+      DEPLOY_SHA: ${{ inputs.sha }}
+      HANDOFF_HOLD_UNTIL: ${{ inputs.hold_until }}
+      PRODUCTION_HOLD_UNTIL: ${{ vars.PRODUCTION_HOLD_UNTIL }}
+      WRANGLER_LOG_SANITIZE: 'true'
+      WRANGLER_WRITE_LOGS: 'false'
+    steps:
+      - name: Validate the explicit artifact pin
+        shell: bash
+        run: '[[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: workflow-tip
+          persist-credentials: false
+          sparse-checkout: |
+            /ci/
+            /bin/version-check.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - name: Qualify the exact candidate before running its build
+        working-directory: candidate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+          PRODUCTION_AUTO_APPROVE: ${{ vars.PRODUCTION_AUTO_APPROVE }}
+        run: node ../workflow-tip/ci/production-jobs-attach.mjs release
+      - name: Install the pinned Jobs build dependencies
+        working-directory: candidate
+        run: npm ci --include=dev
+      - name: Re-verify exact-SHA release evidence under the production mutation lock
+        working-directory: candidate
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+          PRODUCTION_AUTO_APPROVE: ${{ vars.PRODUCTION_AUTO_APPROVE }}
+        run: node ../workflow-tip/ci/production-jobs-attach.mjs release
+      - name: Attach the Jobs Worker to the paused and detached transport
+        working-directory: candidate
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          node ../workflow-tip/ci/check-jobs-secrets.mjs --env=production
+          node ../workflow-tip/ci/production-jobs-attach.mjs detached
+          npx --no-install wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$DEPLOY_SHA"

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+import { parse } from "yaml";
 import {
   REQUIRED_JOBS_SECRETS,
   checkJobsSecrets,
@@ -12,6 +13,9 @@ import {
   parseSecretNames,
   secretListArgs,
 } from "./check-jobs-secrets.mjs";
+import { JOBS_SCRIPT, WEB_SCRIPT, readExpectedTopology } from "./check-production-triggers.mjs";
+import { assertDetachedJobsTopology, assertJobsAttachHold } from "./production-jobs-attach.mjs";
+import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const allPresent = JSON.stringify([
   { name: "BOT_ENDPOINT_URL" },
@@ -343,4 +347,93 @@ test("web-consumer detach runs between the web deploy and the jobs gate", () => 
     workflow.includes("queues consumer list"),
     "detach must check the consumer list first so a re-run is a no-op",
   );
+});
+
+test("production Jobs attach requires a matching unexpired hold of at most two hours", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const hold = "2026-12-01T14:00:00Z";
+  assert.doesNotThrow(() =>
+    assertJobsAttachHold({ PRODUCTION_HOLD_UNTIL: hold, HANDOFF_HOLD_UNTIL: hold }, now),
+  );
+  for (const [shared, dispatch] of [
+    [hold, ""],
+    ["2026-12-01T12:00:00Z", "2026-12-01T12:00:00Z"],
+    ["2026-12-01T14:00:01Z", "2026-12-01T14:00:01Z"],
+    ["2026-11-31T14:00:00Z", "2026-11-31T14:00:00Z"],
+  ]) {
+    assert.throws(
+      () =>
+        assertJobsAttachHold({ PRODUCTION_HOLD_UNTIL: shared, HANDOFF_HOLD_UNTIL: dispatch }, now),
+      /matching active production hold/,
+    );
+  }
+});
+
+test("production Jobs attach requires both queues to be paused and empty of consumers", () => {
+  const config = (path) => readWranglerConfig(readFileSync(new URL(path, import.meta.url), "utf8"));
+  const expected = readExpectedTopology({
+    webConfig: config("../wrangler.jsonc"),
+    jobsConfig: config("../wrangler.jobs.jsonc"),
+  });
+  const queues = Object.keys(expected.queues);
+  const live = {
+    schedules: { [WEB_SCRIPT]: expected.scripts[JOBS_SCRIPT].crons, [JOBS_SCRIPT]: [] },
+    consumers: Object.fromEntries(queues.map((queue) => [queue, []])),
+    deliveryPaused: Object.fromEntries(queues.map((queue) => [queue, true])),
+  };
+  assert.doesNotThrow(() => assertDetachedJobsTopology(expected, live));
+  for (const queue of queues) {
+    for (const state of [false, undefined]) {
+      assert.throws(
+        () =>
+          assertDetachedJobsTopology(expected, {
+            ...live,
+            deliveryPaused: { ...live.deliveryPaused, [queue]: state },
+          }),
+        /paused with zero consumers/,
+      );
+    }
+    assert.throws(
+      () =>
+        assertDetachedJobsTopology(expected, {
+          ...live,
+          consumers: { ...live.consumers, [queue]: [{ script: WEB_SCRIPT }] },
+        }),
+      /paused with zero consumers/,
+    );
+  }
+  assert.throws(
+    () =>
+      assertDetachedJobsTopology(expected, {
+        ...live,
+        schedules: { ...live.schedules, [JOBS_SCRIPT]: live.schedules[WEB_SCRIPT] },
+      }),
+    /both live crons/,
+  );
+});
+
+test("only the protected and serialized manual production job can attach Jobs", () => {
+  const workflow = parse(
+    readFileSync(
+      new URL("../.github/workflows/production-jobs-handoff.yml", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+  const { attach } = workflow.jobs;
+  assert.match(attach.if, /refs\/heads\/main.*github\.ref_protected/);
+  assert.equal(attach.environment, "production");
+  assert.deepEqual(attach.concurrency, {
+    group: "production-worker-mutation",
+    "cancel-in-progress": false,
+  });
+  const last = attach.steps.at(-1);
+  assert.match(attach.steps.at(-2).run, /production-jobs-attach\.mjs release/);
+  assert.deepEqual(last.run.trim().split("\n"), [
+    "node ../workflow-tip/ci/check-jobs-secrets.mjs --env=production",
+    "node ../workflow-tip/ci/production-jobs-attach.mjs detached",
+    'npx --no-install wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$DEPLOY_SHA"',
+  ]);
+  assert.equal(last.env.CLOUDFLARE_API_TOKEN, "${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}");
+  assert.ok(attach.steps.slice(0, -1).every((step) => !step.env?.CLOUDFLARE_API_TOKEN));
 });

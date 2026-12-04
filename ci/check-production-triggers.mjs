@@ -129,7 +129,13 @@ async function getJson({ accountId, token, path, fetchImpl }) {
 // schedules endpoint (not deployed). `consumers[queue]` is the live consumer
 // list, or null when the queue itself is missing. Anything else unreadable
 // throws: an unreadable probe never reports clean.
-export async function fetchLiveState({ accountId, token, expected, fetchImpl = fetch }) {
+export async function fetchLiveState({
+  accountId,
+  token,
+  expected,
+  fetchImpl = fetch,
+  includeDeliveryState = false,
+}) {
   if (!accountId || !token) throw new Error("CF_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are required");
   const live = { schedules: {}, consumers: {} };
   for (const script of Object.keys(expected.scripts)) {
@@ -170,22 +176,28 @@ export async function fetchLiveState({ accountId, token, expected, fetchImpl = f
   if (Number.isInteger(total) && queueData.result.length < total) {
     throw new Error(`queue list truncated: ${queueData.result.length} of ${total} read`);
   }
-  const ids = {};
+  const queues = new Map();
   for (const queue of queueData.result) {
     const name = queue?.queue_name ?? queue?.name;
     const id = queue?.queue_id ?? queue?.id;
-    if (typeof name === "string" && typeof id === "string") ids[name] = id;
+    if (typeof name !== "string" || typeof id !== "string") continue;
+    if (queues.has(name) && Object.hasOwn(expected.queues, name)) {
+      throw new Error(`duplicate live queue ${name}`);
+    }
+    queues.set(name, { id, paused: queue.settings?.delivery_paused });
   }
+  if (includeDeliveryState) live.deliveryPaused = {};
   for (const name of Object.keys(expected.queues)) {
-    const id = ids[name];
-    if (!id) {
+    const queue = queues.get(name);
+    if (!queue) {
       live.consumers[name] = null;
       continue;
     }
+    if (includeDeliveryState) live.deliveryPaused[name] = queue.paused;
     const { data } = await getJson({
       accountId,
       token,
-      path: `/queues/${id}/consumers`,
+      path: `/queues/${queue.id}/consumers`,
       fetchImpl,
     });
     if (data?.success !== true || !Array.isArray(data.result)) {
