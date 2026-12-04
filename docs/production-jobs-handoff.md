@@ -346,14 +346,10 @@ trigger kind without touching the apex.
 
 Release Jobs code through [production-jobs-release.yml](../.github/workflows/production-jobs-release.yml)
 after the [production release gate](../CONTRIBUTING.md#production-release-gate) passes.
-Record the exact staging SHA, serving Jobs version UUID, and rollback compatibility.
-Wait for the handoff's production hold to clear. Dispatch from protected `main`
-with `sha` and `expected_version`. The workflow requires Jobs to own the current
-crons and consumers with delivery active, uploads a tagged Jobs version, and
-promotes that version to 100%. It verifies the allocation, trigger ownership and
-production database readiness. Retain the run link and both version UUIDs.
-Watch Jobs errors, scheduled invocations, queue delivery and Web readiness for
-at least 30 minutes.
+Once the production hold clears, dispatch from `main` with the staged `sha` and
+the serving Jobs UUID as `expected_version`. Record rollback compatibility, the
+run and both UUIDs. Watch Jobs errors, scheduled invocations, queue delivery and
+Web readiness for at least 30 minutes.
 
 On regression, dispatch the same workflow with the previous full version's green
 `main` commit as `sha`, the failing version as `expected_version`, and the previous

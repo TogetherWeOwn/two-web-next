@@ -30,8 +30,9 @@ import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
 const CONFIG = "wrangler.jobs.jsonc";
+const PRODUCTION_CONFIG = ["--config", CONFIG, "--env", "production"];
 
-export function jobsReleaseRequest(env) {
+function jobsReleaseRequest(env) {
   if (
     env.GITHUB_REPOSITORY !== "TogetherWeOwn/two-web-next" ||
     env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
@@ -51,18 +52,17 @@ export function jobsReleaseRequest(env) {
   return { expected, rollback };
 }
 
-export function jobsReleaseTopology(webConfig, jobsConfig) {
-  const production = jobsConfig?.env?.production;
+function jobsReleaseTopology(webConfig, jobsConfig) {
+  const expected = readExpectedTopology({ webConfig, jobsConfig });
+  const production = jobsConfig.env.production;
   for (const config of [jobsConfig, production]) {
     if (
-      !config ||
       config.route != null ||
       (config.routes != null && (!Array.isArray(config.routes) || config.routes.length !== 0))
     ) {
       throw new Error("Jobs release requires a route-free configuration");
     }
   }
-  const expected = readExpectedTopology({ webConfig, jobsConfig });
   if (
     production.workers_dev !== false ||
     production.preview_urls !== false ||
@@ -76,7 +76,7 @@ export function jobsReleaseTopology(webConfig, jobsConfig) {
   return expected;
 }
 
-export function assertJobsDelivery(expected, live) {
+function assertJobsDelivery(expected, live) {
   const drift = detectTriggerDrift(expected, live);
   for (const queue of Object.keys(expected.queues)) {
     if (live.deliveryPaused?.[queue] !== false) drift.push(`${queue}: delivery is not active`);
@@ -84,7 +84,7 @@ export function assertJobsDelivery(expected, live) {
   if (drift.length) throw new Error(drift.join("\n"));
 }
 
-export function assertJobsReleaseVersion(deployments, { expected, rollback }) {
+function assertJobsReleaseVersion(deployments, { expected, rollback }) {
   if (liveVersion(deployments) !== expected) {
     throw new Error("Serving Jobs version differs from the reviewed expected_version");
   }
@@ -93,8 +93,8 @@ export function assertJobsReleaseVersion(deployments, { expected, rollback }) {
   }
 }
 
-export function wrangler(...args) {
-  const env = { ...process.env };
+export function wrangler(args, parentEnv = process.env) {
+  const env = { ...parentEnv };
   // Wrangler writes a session record even for metadata reads.
   if (args[0] !== "versions" || args[1] !== "upload") {
     delete env.WRANGLER_OUTPUT_FILE_PATH;
@@ -114,7 +114,7 @@ export function wrangler(...args) {
 }
 
 function deployments() {
-  return readMetadata(wrangler("deployments", "list", "--name", JOBS_SCRIPT, "--json"));
+  return readMetadata(wrangler(["deployments", "list", "--name", JOBS_SCRIPT, "--json"]));
 }
 
 function readMetadata(raw) {
@@ -126,7 +126,7 @@ function readMetadata(raw) {
 }
 
 function jobsVersionCommit(versionId) {
-  const raw = wrangler("versions", "view", versionId, "--name", JOBS_SCRIPT, "--json");
+  const raw = wrangler(["versions", "view", versionId, "--name", JOBS_SCRIPT, "--json"]);
   const version = readMetadata(raw);
   if (version?.id !== versionId) {
     throw new Error("Jobs version metadata did not match the requested ID");
@@ -197,16 +197,7 @@ async function changeVersion(env, request) {
     }
     const output = env.WRANGLER_OUTPUT_FILE_PATH;
     if (!output || existsSync(output)) throw new Error("Jobs upload receipt path must be unused");
-    wrangler(
-      "versions",
-      "upload",
-      "--config",
-      CONFIG,
-      "--env",
-      "production",
-      "--tag",
-      env.DEPLOY_SHA,
-    );
+    wrangler(["versions", "upload", ...PRODUCTION_CONFIG, "--tag", env.DEPLOY_SHA]);
     version = uploadedWorkerVersion(readWranglerOutput(output), {
       target: JOBS_SCRIPT,
       environment: "production",
@@ -223,16 +214,7 @@ async function changeVersion(env, request) {
   assertJobsReleaseVersion(deployments(), request);
   if (!request.rollback) assertProductionHold(env);
   console.log(`Jobs allocation target ${version}; current ${request.expected}`);
-  wrangler(
-    "versions",
-    "deploy",
-    `${version}@100%`,
-    "--config",
-    CONFIG,
-    "--env",
-    "production",
-    "--yes",
-  );
+  wrangler(["versions", "deploy", `${version}@100%`, ...PRODUCTION_CONFIG, "--yes"]);
   assertJobsReleaseVersion(deployments(), { expected: version });
   await topology();
   await readLiveProductionLedger();
