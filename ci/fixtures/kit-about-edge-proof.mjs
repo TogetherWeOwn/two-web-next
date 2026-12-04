@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { request as httpsRequest } from "node:https";
+import { lookup } from "node:dns/promises";
+import { Agent, request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 
-const [, , origin, purgeHash] = process.argv;
+const [, , origin, purgeHash, purgeColo] = process.argv;
 assert.match(origin ?? "", /^https:\/\/ts-two-web-next-[a-z0-9]+-edge\.[a-z0-9-]+\.workers\.dev$/);
+const addresses = await lookup(new URL(origin).hostname, { family: 4, all: true });
+const [address] = addresses.map((entry) => entry.address).sort();
+assert.ok(address);
+const agent = new Agent({ keepAlive: true, maxSockets: 1 });
 const cacheStatus = "x-two-about-cache";
 const workerHeaders = { "cache-control": "no-cache" };
 
@@ -15,6 +20,9 @@ async function read(path = "/about", headers = {}, method = "GET") {
       origin + path,
       {
         method,
+        agent,
+        family: 4,
+        lookup: (_hostname, _options, callback) => callback(null, address, 4),
         headers: { accept: "text/html", ...headers },
         signal: AbortSignal.timeout(10_000),
       },
@@ -52,7 +60,7 @@ function hitMatchesWorker(hit, baseline) {
 }
 
 let baseline = await read("/about", workerHeaders);
-for (let retry = 0; baseline.response.status === 404 && retry < 5; retry++) {
+for (let retry = 0; [404, 500, 503].includes(baseline.response.status) && retry < 5; retry++) {
   await delay(500);
   baseline = await read("/about", workerHeaders);
 }
@@ -79,6 +87,7 @@ assert.equal(warm.colo, baseline.colo);
 hitMatchesWorker(warm, baseline);
 if (purgeHash) {
   assert.equal(documentHash, purgeHash);
+  assert.equal(warm.colo, purgeColo, "the purge must prove a miss in the previously warm location");
   console.log(JSON.stringify({ purge: "MISS then HIT", documentHash, colo: warm.colo }));
 } else {
   for (const [path, headers, method] of [
@@ -97,16 +106,16 @@ if (purgeHash) {
 
   const edge = [];
   const worker = [];
-  for (let i = 0; i < 21; i++) {
+  for (let attempt = 0; edge.length < 21 && attempt < 42; attempt++) {
     const bypass = await read("/about", workerHeaders);
     const hit = await read();
-    assert.equal(bypass.colo, baseline.colo);
-    assert.equal(hit.colo, baseline.colo);
+    if (bypass.colo !== baseline.colo || hit.colo !== baseline.colo) continue;
     assert.equal(bypass.response.headers.get(cacheStatus), null);
     hitMatchesWorker(hit, baseline);
     worker.push(bypass.ttfb);
     edge.push(hit.ttfb);
   }
+  assert.equal(edge.length, 21, "the comparison requires 21 pairs in the same Cloudflare location");
   const p50 = (samples) => Number(samples.toSorted((a, b) => a - b)[10].toFixed(1));
   console.log(
     JSON.stringify({
