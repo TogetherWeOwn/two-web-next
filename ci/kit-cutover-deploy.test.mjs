@@ -719,12 +719,13 @@ test("review activation requires both live legal texts and their versions", asyn
   const disclosure = `We remove the review when ${consent}. We delete your report when ${consent}. This is the game's public review address on our site.`;
   const privacy = `Version 14\n${disclosure}`;
   const terms =
-    "Version 2 — TWO may show your rating and review on TWO's own website and the licence ends when you delete the review.";
+    "TWO may show your rating and review on TWO's own website and the licence ends when you delete the review.";
+  const termsVersion = "Version 2 — Effective 2026-12-18";
   const contents = {
     "/privacy": `<p>Version 14, current policy</p><p>${disclosure}</p>`,
     "/privacy.md": privacy,
-    "/terms": `<p>${terms}</p>`,
-    "/terms.md": terms,
+    "/terms": `<p>${termsVersion}</p><p>${terms}</p>`,
+    "/terms.md": `${termsVersion}\n\n${terms}`,
   };
   const verify = (content) =>
     verifyLiveReviewTerms(
@@ -740,8 +741,12 @@ test("review activation requires both live legal texts and their versions", asyn
     /approved review disclosure/,
   );
   await assert.rejects(
-    verify({ ...contents, "/terms.md": terms.replace("Version 2", "Version 1") }),
+    verify({ ...contents, "/terms.md": `${terms}\n\nPrivacy Policy Version 14` }),
     /served Terms version/,
+  );
+  await assert.rejects(
+    verify({ ...contents, "/terms.md": contents["/terms.md"].replace("Version 2", "Version 3") }),
+    /Terms versions disagree/,
   );
   await assert.rejects(
     verify({ ...contents, "/privacy.md": privacy.replace(consent, "your rows are deleted") }),

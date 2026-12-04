@@ -224,7 +224,7 @@ export function ledgerPrefixes(journal, mode) {
       ? "1038_announcement-send-claims"
       : mode === "auth-refresh"
         ? "1039_profile-leaderboard-sync"
-        : "1052_store-affiliate-methods";
+        : "1053_affiliate-accounts";
   const end = Math.max(journal.length - start, expectedTail.indexOf(earliestTag) + 1);
   assert.deepEqual(
     journal.slice(start).map(({ tag }) => tag),

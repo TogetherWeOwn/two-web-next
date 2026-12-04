@@ -574,18 +574,24 @@ async function sourcePolicyVersion() {
 export async function verifyLiveReviewTerms(origin, fetchImpl = fetch) {
   const version = await verifyPrivacyPolicy(origin, undefined, fetchImpl, true);
   assert.ok(version >= 14, "Privacy Policy Version 14 must be live before enabling reviews");
-  for (const [path, type] of [
-    ["/terms.md", "text/markdown"],
-    ["/terms", "text/html"],
-  ]) {
-    const body = (await readLegalPage(origin, path, type, fetchImpl)).replace(/\s+/g, " ");
-    for (const clause of [
-      "show your rating and review on TWO's own website",
-      "the licence ends when you delete the review",
-    ])
-      assert.ok(body.includes(clause), `${path} lacks the approved review disclosure`);
-    assert.match(body, /\bVersion (?:[2-9]|[1-9]\d+)\b/, "a served Terms version is required");
-  }
+  const termsVersions = await Promise.all(
+    [
+      ["/terms.md", "text/markdown", /^Version ([2-9]|[1-9]\d{1,5}) — Effective /gm],
+      ["/terms", "text/html", />Version ([2-9]|[1-9]\d{1,5}) — Effective /g],
+    ].map(async ([path, type, versionLine]) => {
+      const body = await readLegalPage(origin, path, type, fetchImpl);
+      const text = body.replace(/\s+/g, " ");
+      for (const clause of [
+        "show your rating and review on TWO's own website",
+        "the licence ends when you delete the review",
+      ])
+        assert.ok(text.includes(clause), `${path} lacks the approved review disclosure`);
+      const matches = [...body.matchAll(versionLine)];
+      assert.equal(matches.length, 1, `${path} must report one served Terms version`);
+      return matches[0][1];
+    }),
+  );
+  assert.equal(termsVersions[0], termsVersions[1], "Terms versions disagree");
 }
 
 async function readLegalPage(origin, path, type, fetchImpl) {
