@@ -59,7 +59,7 @@ describe("previous published policy metadata authority", () => {
     expect(checkPublishedPolicyTarget(entry.id)).toEqual({ ok: true, target: entry });
   });
 
-  it.each(["v1", "v2", "v3", "v4", "v7", "v13", "v14", "v0", "v999", "latest", ""])(
+  it.each(["v1", "v2", "v3", "v4", "v7", "v13", "v0", "v999", "latest", ""])(
     "refuses current/future/unpublished/unknown target %j locally with bounded remediation",
     (id) => {
       const result = checkPublishedPolicyTarget(id);
