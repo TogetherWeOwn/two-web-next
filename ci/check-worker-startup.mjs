@@ -543,7 +543,7 @@ export function summary(evidence) {
         `Cold ${r.invocation}: ${r.measurement.reversals} reversals; largest ${r.measurement.maxReversalUs} us.`,
     )
     .join("\n");
-  return `## Worker local startup diagnostic\n\n${METRIC}: **${evidence.status}**, maximum **${evidence.maximumMs.toFixed(3)} ms** of exactly 3 cold runs (${numeric} ms). Warning >=400 ms; failure >=700 ms.\n\n${reversals}\n\nAuthoritative Cloudflare startup_time_ms: **unavailable**. Production margin: **unmet**. This local sampling diagnostic is not provider startup CPU or validation.\n\nSource: \`${evidence.identity.sha}\`; upload SHA-256: \`${evidence.identity.uploadSha256}\`. Original profiles and build/tool/runner-bound numeric evidence are in the worker-startup-local artifact.\n`;
+  return `## Worker local startup diagnostic\n\n${METRIC}: **${evidence.status}**, maximum **${evidence.maximumMs.toFixed(3)} ms** of exactly 3 cold runs (${numeric} ms). Warning >=400 ms; failure >=700 ms.\n\n${reversals}\n\nAuthoritative Cloudflare startup_time_ms: **unavailable**. Production margin: **unmet**. This local sampling diagnostic is not provider startup CPU or validation.\n\nSource: \`${evidence.identity.sha}\`; upload SHA-256: \`${evidence.identity.uploadSha256}\`. Original profiles and build/tool/runner-bound numeric evidence are in the worker startup artifact.\n`;
 }
 async function main() {
   const args = process.argv.slice(2);
@@ -610,6 +610,8 @@ async function main() {
     console.log(text);
     if (evidence.status === "warn")
       console.error(`::warning::${METRIC} >=400 ms (local diagnostic only)`);
+    if (process.env.GITHUB_OUTPUT)
+      appendFileSync(process.env.GITHUB_OUTPUT, `status=${evidence.status}\n`);
     process.exitCode = evidence.status === "fail" ? 1 : 0;
   } catch (error) {
     // Do not publish child output, arbitrary exception text, env or binding values.

@@ -1,0 +1,39 @@
+name: expire-ci-artifacts
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+  schedule:
+    # A completion event is usually too early to expire its own uploads.
+    - cron: "43 */2 * * *"
+
+permissions: {}
+
+jobs:
+  expire:
+    if: >-
+      github.repository == 'TogetherWeOwn/two-web-next' &&
+      (github.event_name == 'schedule' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        contains(fromJSON('["merge_group","push","schedule"]'), github.event.workflow_run.event)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Fetch the cleanup script at the trusted workflow revision
+        env:
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          curl --fail --silent --show-error --max-time 30 \
+            "https://raw.githubusercontent.com/TogetherWeOwn/two-web-next/$WORKFLOW_SHA/ci/expire-ci-artifacts.mjs" \
+            --output "$RUNNER_TEMP/expire-ci-artifacts.mjs"
+        shell: bash
+      - name: Expire eligible CI artifacts after 24 hours
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Review dry-run logs before setting this repository variable to true.
+          CI_ARTIFACT_CLEANUP_DELETE: ${{ vars.CI_ARTIFACT_CLEANUP_DELETE }}
+        run: node "$RUNNER_TEMP/expire-ci-artifacts.mjs"

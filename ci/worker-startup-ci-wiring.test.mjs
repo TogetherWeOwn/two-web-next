@@ -9,7 +9,7 @@ const workflow = parse(
 );
 const steps = workflow.jobs.check.steps;
 const diagnostic = steps.find((s) => s.run === "node ci/check-worker-startup.mjs");
-const artifact = steps.find((s) => s.with?.name === "worker-startup-local");
+const artifact = steps.find((s) => s.name === "Worker local startup evidence");
 
 test("startup runner uses an immutable selected image and exposes ancestor quotas", () => {
   assert.equal(workflow.jobs.check.container.image, RUNNER_IMAGE);
@@ -67,6 +67,11 @@ test("all profiles and numeric evidence upload even on failure, not the serializ
   assert.equal(artifact.uses, "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9");
   assert.equal(artifact.with["if-no-files-found"], "error");
   assert.equal(artifact.with["retention-days"], 14);
+  assert.equal(diagnostic.id, "worker-startup");
+  assert.equal(
+    artifact.with.name,
+    "${{ steps.worker-startup.outputs.status == 'pass' && format('worker-startup-local-clean-{0}', github.run_attempt) || 'worker-startup-local' }}",
+  );
   assert.deepEqual(artifact.with.path.trim().split("\n"), [
     "artifacts/worker-startup-local/*.cpuprofile",
     "artifacts/worker-startup-local/*.json",
