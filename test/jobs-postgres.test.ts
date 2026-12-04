@@ -403,7 +403,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
       values (9000009, 'earlier-steam', true, 'A Steam Game', now(), now() + interval '24 hours') returning igdb_id
     ) insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
-      select igdb_id, 'steam', n::text, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
+      select igdb_id, 'sitemap-fixture-' || n, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
       from steam_game cross join generate_series(1, 101) as offers(n)`;
     // The seeded Impact deep link serves Humble offers without a feed link.
     expect(await loadCatalogDeals(fixture!.db, "catalog-deal")).toEqual([
