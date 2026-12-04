@@ -357,7 +357,7 @@ describe("static .md routes (DB-free)", () => {
     ["/about.md", ["Voice-first", "18+ · Mostly evenings"]],
     ["/faq.md", ["How do I join?", "Prospect", "A close-knit gaming clan for adults 18+"]],
     ["/rules.md", ["18+ only", "1 September 2026"]],
-    ["/privacy.md", ["Version 14", "email address", "## Discord bot: music"]],
+    ["/privacy.md", ["Version 14", "email address", "our network status page"]],
     ["/join.md", ["Approve once with Discord"]],
     ["/llms.txt", ["about.md", "faq.md", "rules.md", "privacy.md", "join.md", "events.md"]],
   ] as Array<[string, string[]]>)("%s serves markdown with parity copy", async (path, phrases) => {

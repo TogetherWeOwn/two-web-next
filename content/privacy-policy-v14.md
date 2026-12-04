@@ -43,8 +43,8 @@ information:
   staff-only, kept for 2 years, then deleted. Outside active automated
   moderation, explicit commands, support tickets, and clearly labeled opt-in
   features, we do not passively archive general Discord chat messages or
-  private DMs, and we never listen to or record voice audio or microphone
-  streams. Our bot joins voice channels only to play music (see "Discord bot: music").
+  private DMs, and we never join voice channels to listen or record voice
+  audio or microphone streams.
 - **Discord server, voice, Join-to-Create, presence, game and activity analytics (stored by our Discord bot)**
   — TWO Bot tracks server, voice, Join-to-Create temporary room, presence,
   game, and activity signals using real-time ephemeral state in memory and
@@ -119,45 +119,6 @@ information:
   access audit logs. We keep these moderation and safety records, including our own records of bans and ban reasons and moderator edit histories, for 3 years after the event or change, then delete them. Two items in this list keep their own periods: the member-data access log is kept for 2 years (see "Who can see it"), and an authorship mark lasts as long as its content row (see "Deletion"). The separate cached copy of Discord's audit log expires after 2 years, as described above.
 - **Purchases through Discord** — if you buy or subscribe to something we offer through Discord, Discord tells our bot what you bought and when (never your payment details). We keep these records for as long as tax and accounting rules require.
 
-## Discord bot: music
-
-TWO Bot can play music in our voice channels. The music comes from NNTune, a music service run by the same team as TWO, through a dedicated TWO account. Here is what the music feature keeps about you and what it never does.
-
-**What it keeps**
-
-- **Your favorites:** your Discord user ID and the tracks you saved as favorites. That's all. There's no listening history tied to you and no profile of your taste beyond the list you build yourself.
-- **Whether you've chosen to be named:** by default, a track picked from your favorites shows "from a member's favorites". Your name appears only if you turn that on.
-
-We keep these until you remove them, leave the server, or ask us to delete them.
-
-**Autoplay**
-
-Autoplay is one setting for the whole server, switched on or off by the TWO team. It isn't something each member turns on. When it's on and nothing is queued, the bot shuffles tracks from the favorites of the members who are in that voice channel at that moment and not deafened. Your favorites are only used while you're in the channel. Anyone else sees "from a member's favorites" unless you chose to be named. Your favorites are what autoplay draws on, so you decide what goes in: remove any track you don't want played, or clear your whole list.
-
-**What it uses only in the moment, and never stores**
-
-To choose what to play, the bot looks at who is in the voice channel right now and whether each person is deafened. Members who are deafened aren't counted. Muted members still are, because muted only means not speaking. The bot reads this at the moment it picks a track. It doesn't save it and doesn't add it to your activity records.
-
-**What it never does**
-
-The bot joins a voice channel only to play audio into it. It never listens to, receives, records or transcribes anyone's voice.
-
-**Song requests and the queue**
-
-When you use a music command, the people in that channel can see it, just like any other Discord command. The queue exists only while music is playing. Who asked for which song isn't saved after the session ends. Short-lived technical logs (an error with the command that caused it, for example) follow the same limits as the rest of the bot's operational records described above.
-
-**Searching, cover art and NNTune**
-
-When you search for a song, your search text stays inside TWO: the bot matches it against its own copy of the track list and never sends it to NNTune. The bot asks NNTune only for music, song details and cover images, using track, album or artist identifiers, never anything about you. Cover and artist images are links NNTune provides; Discord loads them through its own image proxy, and TWO doesn't download artwork itself. The "now playing" card never shows who requested a song.
-
-**Who can see your favorites**
-
-You can see and manage your own favorites. Other members see a track came from your favorites only if you chose to be named. Moderators don't browse members' favorite lists. They see them only when handling a deletion or support request you started.
-
-**Turning it off and deleting it**
-
-Remove favorites one by one, or clear your whole list, at any time with the music commands. `/privacy delete`, a DM to a moderator or a private support ticket deletes your favorites and your naming choice, together with your other bot data. Leaving the server deletes them too. To make sure a delayed or repeated request can't bring deleted favorites back, we keep a one-way scrambled code for you in that server and the time of the deletion. It's still linked to you if someone has your Discord ID, it contains no favorites or other content, and it's kept only while music data can be saved or restored for that server. Your deletion receipt lists it separately.
-
 ## How we use it
 
 We use the information above solely for legitimate community and operational
@@ -181,7 +142,7 @@ purposes:
 We work with vetted third-party infrastructure and software service providers
 that process data strictly on our behalf to host and run Together We Own —
 such as Cloudflare (edge delivery, Workers, storage, performance and usage analytics, and request, error and trace logs), PlanetScale (PostgreSQL hosting in the United States), Discord, an email delivery provider (only for price alerts and the messages that confirm or manage them),
-optional gaming-catalog or account APIs (such as Steam, IGDB, Twitch and YouTube where enabled), the MetaBrainz Foundation's MusicBrainz and Cover Art Archive services for music details and cover art, NNTune, the music service run by the same team as TWO, for music, song details and cover image links (identifiers only, never member data), and Discord's media proxy, which loads those image links, and internal automated workflow or AI service providers used to
+optional gaming-catalog or account APIs (such as Steam, IGDB, Twitch and YouTube where enabled), and internal automated workflow or AI service providers used to
 operate approved community, support, or moderation tools.
 
 We **never sell** your personal information, we never share member personal
@@ -345,9 +306,8 @@ of your bot records (completed within 72 hours and tracked with `/privacy
 deletion-status` and `/privacy deletion-receipt`), removing solo-seeding
 daily totals, Spark pair events where you were either the starter or the first
 joiner, lifetime and seasonal seeding stats, XP/ranks/badges, `#voice-lobby`
-beacon records, music favorites and the music naming choice, and opt-out preference rows, subject to the bot's retained
+beacon records, and opt-out preference rows, subject to the bot's retained
 analytics-suppression, moderation/safety, and minimal audit-receipt records.
-We keep a scrambled per-server code and the deletion time so deleted music data can't be restored by a delayed request (see "Discord bot: music").
 Future voice or server activity after bot erasure starts fresh unless you
 re-apply `/quiet` or opt-out switches, and messages already posted in Discord
 channels stay in Discord unless removed there by a moderator.
@@ -380,4 +340,4 @@ Version 12 extends Cloudflare's cookieless measurement script to every page, inc
 
 Version 13 adds optional price alerts: what each alert stores, delivery by Discord DM or email, and when alerts are deleted. It adds an optional alert email address that you type in and confirm, used only for price alerts, with its own deletion rules, and adds price alerts and that address to the Deletion list. We still never ask Discord for your email address, and Discord sign-in remains the only way in.
 
-Version 14 adds TWO Bot's music feature: per-member favorites (Discord ID and track IDs only, kept until removed, the member leaves, or deletion), a server-wide autoplay setting that shuffles favorites of members present and not deafened in the channel (members control what's played by removing favorites or clearing their list), naming in "now playing" only when the member opts in, a voice-channel check of who is present and deafened used only at the moment a track is picked and never stored, no voice listening or recording, song search that stays inside TWO, NNTune image links loaded by Discord's media proxy (TWO fetches no artwork), a "now playing" card that never shows requesters, and a retained scrambled per-server code and deletion time that stops deleted music data coming back. It clarifies that the bot joins voice channels only to play music. No other collection, retention period or deletion category changes. It also extends Cloudflare's cookieless measurement script to our network status page and to the sign-in page of our webmail at webmail.two.gg (never to pages after webmail sign-in), and adds both to the services this policy covers. It adds no cookies, no advertising trackers and no third-party tags.
+Version 14 extends Cloudflare's cookieless measurement script to our network status page and to the sign-in page of our webmail at webmail.two.gg (never to pages after webmail sign-in), and adds both to the services this policy covers. It adds no cookies, no advertising trackers and no third-party tags.

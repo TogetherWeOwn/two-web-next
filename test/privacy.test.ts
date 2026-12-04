@@ -55,7 +55,9 @@ describe("/privacy versioned policy page (N1)", () => {
     expect(html).toContain('data-testid="privacy-version">Version 14');
     expect(html).toContain('data-testid="privacy-policy"');
     expect(html).toContain("<h2>What we store</h2>");
-    expect(html).toContain("<h2>Discord bot: music</h2>");
+    expect(html).toContain("the sign-in page of our webmail at webmail.two.gg");
+    expect(html).toContain("our network status page");
+    expect(html).not.toContain("<h2>Discord bot: music</h2>");
     expect(html).toContain("<strong>Your Discord identity</strong>");
     expect(html).toContain("is operated by TWO Gaming LLC, a Texas limited liability company");
     expect(html).toContain("<code>/cdn-cgi/rum</code>");
