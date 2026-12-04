@@ -1,4 +1,5 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "../db/index";
 import { memberReadDb } from "../db/member-reads";
 import { declareMemberResult, keyedMemberRead } from "../member-reads";
@@ -39,36 +40,74 @@ export type MemberView = {
 
 export type ProfileStore = {
   find: (id: string) => Promise<MemberView | null>;
+  findWithViewerGames?: (
+    id: string,
+    viewerId: string,
+  ) => Promise<{ member: MemberView; viewerGames: string[] } | null>;
   save: (id: string, attrs: ProfileAttrs) => Promise<void>;
 };
+
+const memberFields = {
+  id: users.id,
+  profileUserId: profiles.userId,
+  username: users.username,
+  avatar: users.avatar,
+  bio: profiles.bio,
+  games: profiles.games,
+  timezone: profiles.timezone,
+  leaderboardOptOut: profiles.leaderboardOptOut,
+  joinedAt: users.createdAt,
+};
+const viewerUser = alias(users, "viewer_user");
+const viewerProfile = alias(profiles, "viewer_profile");
+
+function memberView(
+  row: Omit<MemberView, "games" | "leaderboardOptOut"> & {
+    profileUserId: string | null;
+    games: string[] | null;
+    leaderboardOptOut: boolean | null;
+  },
+): MemberView {
+  // No profile row yet reads as opted in; the save upserts the row.
+  return { ...row, games: row.games ?? [], leaderboardOptOut: row.leaderboardOptOut ?? false };
+}
 
 export function createDbProfileStore(connection: Db): ProfileStore {
   const db = memberReadDb(connection);
   return {
     async find(id) {
-      const rows = await keyedMemberRead(() =>
+      const [row] = await keyedMemberRead(() =>
         db
-          .select({
-            id: users.id,
-            profileUserId: profiles.userId,
-            username: users.username,
-            avatar: users.avatar,
-            bio: profiles.bio,
-            games: profiles.games,
-            timezone: profiles.timezone,
-            leaderboardOptOut: profiles.leaderboardOptOut,
-            joinedAt: users.createdAt,
-          })
+          .select(memberFields)
           .from(users)
           .leftJoin(profiles, eq(profiles.userId, users.id))
           .where(eq(users.id, id))
           .limit(1),
       );
-      const r = rows[0];
-      // No profile row yet reads as opted in; the save upserts the row.
-      return r
-        ? { ...r, games: r.games ?? [], leaderboardOptOut: r.leaderboardOptOut ?? false }
-        : null;
+      return row ? memberView(row) : null;
+    },
+    async findWithViewerGames(id, viewerId) {
+      const [row] = await keyedMemberRead(() =>
+        db
+          .select({
+            ...memberFields,
+            viewerProfileId: viewerProfile.userId,
+            viewerGames: viewerProfile.games,
+          })
+          .from(users)
+          .leftJoin(profiles, eq(profiles.userId, users.id))
+          // Profiles allow orphan rows. Require a viewer user just like find().
+          .leftJoin(
+            viewerUser,
+            and(eq(viewerUser.id, viewerId), sql`${profiles.games} <> '[]'::jsonb`),
+          )
+          .leftJoin(viewerProfile, eq(viewerProfile.userId, viewerUser.id))
+          .where(eq(users.id, id))
+          .limit(1),
+      );
+      if (!row) return null;
+      const { viewerProfileId: _viewerProfileId, viewerGames, ...member } = row;
+      return { member: memberView(member), viewerGames: viewerGames ?? [] };
     },
     save: (id, attrs) => writeProfile(db, id, attrs),
   };
