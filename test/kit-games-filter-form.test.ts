@@ -14,6 +14,7 @@ import {
   gamesFilterForm,
   normalizeGamesSearch,
 } from "../src/games/browse-form";
+import { attr, disabled, elements, firstForm } from "./helpers/kit-edit-controls";
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -59,20 +60,15 @@ export const renderForm = (form) => render(Form, { props: { form } }).body;`,
   rmSync(scratch, { recursive: true, force: true });
 }, 120000);
 
-const unescape = (value: string) =>
-  value
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, "<")
-    .replace(/&amp;/g, "&");
-
 /** What a browser submits for the rendered form: every field, checked boxes only. */
 function submitted(html: string): [string, string][] {
   const fields: [string, string][] = [];
-  for (const [, attrs = ""] of html.matchAll(/<input\b((?:[^>"]|"[^"]*")*)>/g)) {
-    const attr = (name: string) => attrs.match(new RegExp(`\\b${name}(?:="([^"]*)")?`));
-    const type = attr("type")?.[1];
-    if ((type === "checkbox" || type === "radio") && !attr("checked")) continue;
-    fields.push([unescape(attr("name")?.[1] ?? ""), unescape(attr("value")?.[1] ?? "")]);
+  for (const input of elements(firstForm(html))) {
+    const name = attr(input, "name");
+    if (input.tagName !== "input" || !name || disabled(input)) continue;
+    const type = attr(input, "type");
+    if ((type === "checkbox" || type === "radio") && attr(input, "checked") === undefined) continue;
+    fields.push([name, attr(input, "value") ?? ""]);
   }
   return fields;
 }
@@ -125,14 +121,67 @@ describe("Kit games filter form round trip", () => {
     expect(cleared.query?.filters.when).toBeUndefined();
   });
 
-  it("accepts every platform, inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
-    const fields = submitted(renderForm(load("preset=under-10")));
-    // Three unlisted URL platforms: the form keeps two, so checking every box fits the cap.
-    const html = renderForm(load("platform=Amiga&platform=Dreamcast&platform=Wii+U"));
-    const every = [...html.matchAll(/name="platform" value="([^"]*)"/g)].map(([, v = ""]) => v);
-    const all = [...GAMES_FORM_PLATFORMS.map(([name]) => name), "Amiga", "Dreamcast"];
-    const boxes = resubmit(edit(submitted(html), "platform", every.map(unescape)));
+  const legacyPlatforms = [
+    "Amiga",
+    "Dreamcast",
+    "Game Boy Advance",
+    "Nintendo 64",
+    "PlayStation 2",
+    "Sega Saturn",
+    "Wii U",
+    "ZX Spectrum",
+  ];
+
+  it.each([
+    { state: "eight unlisted platforms", platforms: legacyPlatforms },
+    {
+      state: "a mix of default and unlisted platforms",
+      platforms: ["PC (Microsoft Windows)", "Xbox Series X|S", ...legacyPlatforms.slice(0, 4)],
+    },
+  ])("resubmits and can remove each of $state", ({ platforms }) => {
+    const search = new URLSearchParams(
+      edit(
+        [
+          ["sort", "name"],
+          ["page", "2"],
+        ],
+        "platform",
+        platforms,
+      ),
+    );
+    const html = renderForm(load(search.toString()));
+    const form = firstForm(html);
+    expect([attr(form, "method"), attr(form, "action")]).toEqual(["get", "/games"]);
+    const options = elements(form).filter((input) => attr(input, "name") === "platform");
+    expect(options).toHaveLength(8);
+    const every = options.map((input) => {
+      expect(attr(input, "type")).toBe("checkbox");
+      expect(disabled(input)).toBe(false);
+      return attr(input, "value") ?? "";
+    });
+    const expected = [...platforms].sort();
+    const fields = submitted(html);
+    expect(resubmit(fields).query?.filters.platform).toEqual(expected);
+    expect(fields).toContainEqual(["sort", "name"]);
+    expect(new URLSearchParams(fields).has("page")).toBe(false);
+    for (const name of platforms) {
+      const afterRemoval = fields.filter(([key, value]) => key !== "platform" || value !== name);
+      expect(resubmit(afterRemoval).query?.filters.platform).toEqual(
+        expected.filter((platform) => platform !== name),
+      );
+    }
+
+    const all = [...new Set([...platforms, ...GAMES_FORM_PLATFORMS.map(([name]) => name)])].slice(
+      0,
+      8,
+    );
+    const boxes = resubmit(edit(fields, "platform", every));
     expect(boxes.query?.filters.platform).toEqual(all.sort());
+    expect(resubmit(edit(fields, "platform", [...every, "Atari ST"])).query).toBeNull();
+  });
+
+  it("accepts inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
+    const fields = submitted(renderForm(load("preset=under-10")));
     // Number inputs accept "2025.0" or "2e3"; the redirect canonicalises, then orders the range.
     const years = resubmit(edit(edit(fields, "from", ["2025.0"]), "to", ["2e3"]));
     expect(years.query?.filters).toMatchObject({ releasedFrom: 2000, releasedTo: 2025 });

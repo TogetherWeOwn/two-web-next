@@ -1381,11 +1381,12 @@ describe("Kit games browse anonymous payloads", () => {
     useEnv(filtersEnv(vi.fn().mockResolvedValue(rows)));
     const data = (await loads.gamesLoad({
       ...guestArgs(
-        `${origin}/games?genre=RPG&genre=Indie&genre=RPG&preset=under-5&ref=x&ttb=20&age=12&page=2&platform=Xbox+Series+X%7CS`,
+        `${origin}/games?genre=RPG&genre=Indie&genre=RPG&preset=under-5&ref=x&ttb=20&age=12&page=2&platform=Xbox+Series+X%7CS&platform=Wii+U&platform=Dreamcast&platform=Amiga`,
       ),
       setHeaders,
     })) as Record<string, unknown>;
-    const query = "preset=under-5&platform=Xbox+Series+X%7CS&genre=Indie&genre=RPG&age=12&ttb=20";
+    const query =
+      "preset=under-5&platform=Amiga&platform=Dreamcast&platform=Wii+U&platform=Xbox+Series+X%7CS&genre=Indie&genre=RPG&age=12&ttb=20";
     expect(data).toMatchObject({
       sort: "price",
       preset: "under-5",
@@ -1398,7 +1399,25 @@ describe("Kit games browse anonymous payloads", () => {
     });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
     const firstPage = vi.fn();
-    await loads.gamesLoad({ ...guestArgs(`${origin}/games?genre=RPG`), setHeaders: firstPage });
+    const applied = "platform=Amiga&platform=Wii+U&platform=Xbox+Series+X%7CS&genre=RPG&sort=name";
+    const submitted = await loads.gamesLoad({
+      ...guestArgs(`${origin}/games?${applied}`),
+      setHeaders: firstPage,
+    });
+    expect(submitted).toMatchObject({
+      page: 1,
+      sort: "name",
+      canonical: `${origin}/games?${applied}`,
+      prevHref: null,
+      nextHref: `/games?${applied}&page=2`,
+      sorts: expect.arrayContaining([
+        {
+          value: "release",
+          href: `/games?${applied.replace("sort=name", "sort=release")}`,
+          current: false,
+        },
+      ]),
+    });
     expect(firstPage).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 

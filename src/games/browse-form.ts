@@ -1,4 +1,9 @@
-import { GAMES_PRESETS, type GamesPreset, type GamesQuery } from "./browse-filters";
+import {
+  GAMES_FILTER_LIST_LIMIT,
+  GAMES_PRESETS,
+  type GamesPreset,
+  type GamesQuery,
+} from "./browse-filters";
 
 const PRESET_LABELS: Record<GamesPreset, string> = {
   popular: "Popular",
@@ -63,6 +68,13 @@ const dollars = (cents: number | undefined, round: (n: number) => number) =>
 export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string) {
   const f = query.filters;
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
+  const selected = new Set(f.platform);
+  const extraPlatforms = [...selected].filter((name) => !LISTED.has(name));
+  // Keep every selection and leave room only for defaults that can be submitted together.
+  const suggestions = GAMES_FORM_PLATFORMS.filter(([name]) => !selected.has(name)).slice(
+    0,
+    GAMES_FILTER_LIST_LIMIT - selected.size,
+  );
   return {
     deals,
     sort: sort === "popular" ? "" : sort,
@@ -85,13 +97,11 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
     when: f.when ?? "",
     preorder: f.preorder === true,
     platforms: [
-      ...GAMES_FORM_PLATFORMS,
-      // Up to two other URL platforms stay selected, so all boxes fit the 8-value list cap.
-      ...(f.platform ?? [])
-        .filter((n) => !LISTED.has(n))
-        .slice(0, 2)
-        .map((n) => [n, n] as const),
-    ].map(([name, label]) => ({ name, label, checked: f.platform?.includes(name) ?? false })),
+      ...GAMES_FORM_PLATFORMS.filter(
+        (option) => selected.has(option[0]) || suggestions.includes(option),
+      ),
+      ...extraPlatforms.map((name) => [name, name] as const),
+    ].map(([name, label]) => ({ name, label, checked: selected.has(name) })),
     hidden: [
       ...(f.genre ?? []).map((value) => ["genre", value]),
       ...(f.tag ?? []).map((value) => ["tag", value]),
