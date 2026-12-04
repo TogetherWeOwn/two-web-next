@@ -126,13 +126,16 @@ type Offer = AffiliateConfig & {
 
 function offerLink(offer: Offer) {
   const href = affiliateProductUrl(offer.product_url, offer, offer.affiliate_url);
-  return href ? { href, sponsored: offer.storeKey === HUMBLE_STORE_KEY } : null;
+  // Any configured affiliate method is disclosed and routed as sponsored.
+  const sponsored = offer.storeKey === HUMBLE_STORE_KEY || offer.linkMethod !== "none";
+  return href ? { href, sponsored } : null;
 }
 
 // An offer from game_deals d and store_affiliate_configs s that the site may show now.
 export const liveOffer = sql`s.enabled
   AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'))
-  AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL)
+  AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL
+    OR s.link_method = 'network_template')
   AND d.observed_at <= now() AND d.valid_until > now()`;
 
 function offerQuery(filter: ReturnType<typeof sql>) {
@@ -204,9 +207,7 @@ export async function loadCatalogDeals(db: Db, slug?: string, store?: DealStoreS
 }
 
 export async function loadSponsoredDeal(db: Db, id: string) {
-  const [offer] = await db.execute<Offer>(
-    offerQuery(sql`d.id = ${id} AND s.store_key = ${HUMBLE_STORE_KEY}`),
-  );
+  const [offer] = await db.execute<Offer>(offerQuery(sql`d.id = ${id}`));
   if (!offer) return null;
   const link = offerLink(offer);
   return link?.sponsored ? { href: link.href, slug: offer.slug, store: offer.storeKey } : null;

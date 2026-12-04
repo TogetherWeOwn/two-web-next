@@ -9,6 +9,7 @@ import { readCommunityRanks, refreshCommunityRanks } from "../src/games/communit
 import { refreshGameStats } from "../src/games/game-stats-job";
 import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
+import { type AffiliateConfig, affiliateProductUrl } from "../src/games/affiliate";
 import { recordStorePrices } from "../src/games/deal-prices";
 import { sampleSteamPopularity } from "../src/games/steam-popularity-job";
 import { type SteamPopularity, steamPopularity } from "../src/games/worldwide-popularity";
@@ -521,7 +522,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     };
     expect((await update(patch, { cookie: member })).status).toBe(403);
     expect((await update(patch, { origin: "https://other.example.test" })).status).toBe(403);
-    expect((await update(patch, { store: "unknown" })).status).toBe(404);
+    expect((await update(patch, { store: "Unknown_Store" })).status).toBe(404);
     expect((await update(patch, { contentType: "text/plain" })).status).toBe(415);
     expect((await update({ utm_template: { redirect: "elsewhere" } })).status).toBe(400);
     expect(throttleStore).not.toHaveBeenCalled();
@@ -550,6 +551,83 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           enabled: { before: false, after: true },
           affiliateTag: { before: false, after: true },
           utmTemplate: { before: null, after: { utm_source: "two", utm_medium: "deals" } },
+        },
+      },
+    ]);
+
+    // Config alone adds a store and enables either link method.
+    const template = "https://two.pxf.io/c/1/2/3?u={url_encoded}&subId1={sub_id}";
+    for (const [body, store] of [
+      [{ link_method: "param" }, "gog"],
+      [{ link_method: "network_template", link_template: "https://evil.example/?u={url}" }, "gog"],
+      [{ link_template: "x".repeat(1025) }, "gog"],
+      [{ product_hosts: ["Store.Example"] }, "gog"],
+      [{ link_method: "redirect" }, "gog"],
+      [{ name: "New Store", link_method: "param" }, "new-store"],
+      [{ name: "Bad key" }, "Bad_Key"],
+      [{ name: "Renamed" }, "gog"],
+      [{ enabled: true, link_method: "param", param_name: "ref" }, "gog"],
+      [{ name: "Live Store", enabled: true }, "live-store"],
+      [{ link_template: "https://two.sjv.io/c/1?u={url_encoded}&x=\u0000" }, "gog"],
+      [{ enabled: true }, "missing-store"],
+      [{ link_template: "https://shop.example/?u={url}" }, "gog"],
+      [{ link_template: "https://two.sjv.io/c/1?u={url_encoded}&a={sub_id}&b={sub_id}" }, "gog"],
+      [{ product_hosts: ["xn--a.example"] }, "gog"],
+      [{ product_hosts: ["192.168.0.1"] }, "gog"],
+      [{ product_hosts: ["shop.example"] }, "steam"],
+    ] as const)
+      expect((await update(body, { store })).status).toBe(
+        store === "Bad_Key" || store === "missing-store" ? 404 : 400,
+      );
+    expect(
+      await sql`select 1 from store_affiliate_configs where store_key in ('new-store', 'live-store')`,
+    ).toEqual([]);
+    const created = await update(
+      { name: "New Store", product_hosts: ["shop.new-store.com"], affiliate_tag: "two" },
+      { store: "new-store" },
+    );
+    expect(await created.json()).toMatchObject({
+      program: { storeKey: "new-store", network: "direct", enabled: false, linkMethod: "none" },
+    });
+    const enabled = (await (
+      await update(
+        { enabled: true, link_method: "param", param_name: "ref" },
+        { store: "new-store" },
+      )
+    ).json()) as { program: AffiliateConfig };
+    expect(affiliateProductUrl("https://shop.new-store.com/p/game?x=1", enabled.program)).toBe(
+      "https://shop.new-store.com/p/game?ref=two",
+    );
+    const wrapped = (await (
+      await update(
+        { link_method: "network_template", link_template: template },
+        { store: "new-store" },
+      )
+    ).json()) as { program: AffiliateConfig };
+    expect(affiliateProductUrl("https://shop.new-store.com/p/game", wrapped.program)).toBe(
+      `https://two.pxf.io/c/1/2/3?u=${encodeURIComponent("https://shop.new-store.com/p/game")}&subId1=two`,
+    );
+    expect(
+      await sql`select properties from activity_log where subject_id = 'new-store' order by id`,
+    ).toEqual([
+      {
+        properties: {
+          storeKey: { before: null, after: "new-store" },
+          productHosts: { before: [], after: ["shop.new-store.com"] },
+          affiliateTag: { before: false, after: true },
+        },
+      },
+      {
+        properties: {
+          enabled: { before: false, after: true },
+          linkMethod: { before: "none", after: "param" },
+          paramName: { before: null, after: "ref" },
+        },
+      },
+      {
+        properties: {
+          linkMethod: { before: "param", after: "network_template" },
+          linkTemplate: { before: false, after: true },
         },
       },
     ]);

@@ -1,3 +1,4 @@
+import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
 import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
@@ -80,7 +81,9 @@ async function readDeals<D extends Deal>(
   let budget = GDA_READ_DEAL_LIMIT;
   const served = await Promise.all(
     deals.map(async (deal): Promise<Served<D, Deal> | null> => {
-      const appId = deal.store.toLowerCase() === "steam" ? steamAppId(deal.href) : null;
+      // A network link wraps the verified Steam page; price the page it carries.
+      const page = networkDestination(deal.href) ?? deal.href;
+      const appId = deal.store.toLowerCase() === "steam" ? steamAppId(page) : null;
       const region = REGION_BY_CURRENCY[deal.currency];
       if (!appId || !region || budget-- <= 0) return deal;
       const result = await client.steamPrices(appId, region);

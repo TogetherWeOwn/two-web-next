@@ -49,17 +49,47 @@ merchant export before enabling the program.
 
 A signed-in moderator can read `GET /admin/affiliate-programs` and submit a
 same-origin JSON `PATCH /admin/affiliate-programs/<store-key>` after migration
-`1044` has been applied. Pass any of
-`enabled`, `affiliate_tag` and `utm_template`. Use `null` to clear a tag or
-template. Templates accept the five standard `utm_` keys with literal values.
-The private list returns up to 20 programs in store-key order after recording
-a moderator access receipt without member subjects or affiliate values.
-Each changed setting is written in the same transaction as its audit entry.
-The audit records whether an affiliate tag was present and omits its value.
+`1052` has been applied. Pass any of `enabled`, `affiliate_tag`,
+`utm_template`, `link_method`, `param_name`, `link_template` and
+`product_hosts`. Use `null` to clear a tag, template or parameter name. UTM
+templates accept the five standard `utm_` keys with literal values. The private
+list returns up to 100 programs in store-key order after recording a moderator
+access receipt without member subjects or affiliate values. Each changed setting
+is written in the same transaction as its audit entry. The audit records whether
+an affiliate tag or link template was present and omits its value.
 
-Humble's Impact links use the tag as `subId1` and pass UTM values to the verified
-merchant landing page. Steam links go directly to the storefront. Before
-enabling 2Game, confirm its affiliate parameters against its program contract.
+Every Game Data API store has a row; only Humble Bundle and Steam start
+enabled. Public offers come only from the Humble Bundle, Steam and 2Game feeds
+for now, so other stores' settings prepare links for Game Data API offers. To
+add a store, PATCH its store key (lowercase, hyphenated, at most 32 characters)
+with a `name` and `product_hosts` (lowercase ASCII DNS names). It is created disabled;
+enable it with a second PATCH. Names are create-only. Product links must be
+HTTPS on one of the row's hosts and lose their query string.
+
+Pick a `link_method`:
+
+- `none`: the product page with only the UTM values.
+- `param`: `param_name` (for example `ref` or `partner`) set to the
+  `affiliate_tag`.
+- `network_template`: a `link_template` starting `https://<network host>/` with
+  one `{url}` or `{url_encoded}` in the network's destination field and at most
+  one `{sub_id}` (the tag): Impact (`*.sjv.io`, `*.pxf.io`, `*.7eer.net`; `u`),
+  CJ (`url`), Awin (`/cread.php`, `ued`), Rakuten (`/deeplink`, `murl`),
+  Partnerize (`prf.hn`, `/destination:`), Admitad (`ad.admitad.com`, `ulp`) or
+  TradeDoubler (`/click`, `url`). Adding a network is a code change.
+
+The PATCH builds a long sample link with the row's tag and UTM values and
+refuses any configuration that would not render one. Any method other than
+`none`, and every Humble offer, is sponsored: `rel="sponsored"`, the counted
+`/deals?out=` redirect and the affiliate disclosure. A Humble feed's own Impact
+link takes precedence over the row's method; Humble offers without one need a
+tag or a template. Confirm each program's parameters
+against its contract before enabling it. Example:
+
+```json
+{ "link_method": "network_template", "enabled": true,
+  "link_template": "https://example.sjv.io/c/<id>/<ad>/<campaign>?u={url_encoded}&subId1={sub_id}" }
+```
 
 ## Open the public hub
 

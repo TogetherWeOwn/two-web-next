@@ -2,33 +2,78 @@ import { asc, eq, sql } from "drizzle-orm";
 import type { Context, Next } from "hono";
 import { requestBodyLimit } from "../body-limit";
 import type { Db } from "../db";
-import { storeAffiliateConfigs as stores } from "../db/catalog-schema";
-import { utmParameters, validAffiliateTag, validUtmValue } from "../games/affiliate-options";
-import { DEAL_STORES, type DealStore } from "../games/deal-prices";
+import { affiliateLinkMethods, storeAffiliateConfigs as stores } from "../db/catalog-schema";
+import { affiliateProductUrl, HUMBLE_STORE_KEY, networkLink } from "../games/affiliate";
+import { merchantHttpsUrl } from "../games/deal-links";
+import { DEAL_STORES } from "../games/deal-prices";
+import {
+  utmParameters,
+  validAffiliateTag,
+  validParamName,
+  validUtmValue,
+} from "../games/affiliate-options";
 import { jsonRefusal } from "../json-refusal";
 import { bufferedMemberJson, nonSensitiveRead } from "../member-reads";
 import { dbFor } from "./db";
 import type { QueuePreviewVars } from "./queue-preview";
 import { audit, boundModeratorWrite, dirty } from "./store-shared";
 
-// The admin API keeps its 1044 projection so it reads a database through 1050.
-const program = {
-  storeKey: stores.storeKey,
-  name: stores.name,
-  network: stores.network,
-  affiliateTag: stores.affiliateTag,
-  utmTemplate: stores.utmTemplate,
-  enabled: stores.enabled,
-  updatedAt: stores.updatedAt,
-};
-
-type Patch = Partial<Pick<typeof stores.$inferSelect, "enabled" | "affiliateTag" | "utmTemplate">>;
-type AffiliatePatch = { store: DealStore; patch: Patch };
+type Program = typeof stores.$inferSelect;
+type Patch = Partial<Omit<Program, "storeKey" | "network" | "updatedAt">>;
+type Link = Omit<Program, "name" | "network" | "updatedAt">;
+type AffiliatePatch = { store: string; patch: Patch };
 export type AffiliateVars = QueuePreviewVars & { Variables: { affiliatePatch?: AffiliatePatch } };
 export const capAffiliatePatch = requestBodyLimit<AffiliateVars>("action");
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+const STORE_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// ASCII DNS names only: no IP literals or punycode labels, which some URL
+// parsers accept without decoding.
+const DNS_NAME =
+  /^(?=.{1,253}$)(?!xn--)(?:(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const validHost = (host: unknown) =>
+  typeof host === "string" &&
+  DNS_NAME.test(host) &&
+  URL.parse(`https://${host}/`)?.hostname === host;
+// Every stored template must render onto a code-listed network host, with one
+// destination, at most one sub ID, and room for the longest tag.
+const validTemplate = (value: unknown): value is string =>
+  typeof value === "string" &&
+  value.length <= 1024 &&
+  !/\p{C}/u.test(value) &&
+  (value.match(/\{sub_id\}/g)?.length ?? 0) <= 1 &&
+  !!networkLink(value, `https://store.example/p/${"g".repeat(200)}`, "t".repeat(100));
+const validHosts = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.length <= 16 &&
+  new Set(value).size === value.length &&
+  value.every(validHost);
+
+// A row's method must be complete: a parameter name (and, once enabled, a tag
+// outside Humble's feed links), or a template that renders onto an affiliate
+// network host listed in code.
+function validLink(row: Link) {
+  const { storeKey, enabled, affiliateTag, linkMethod, productHosts } = row;
+  if (linkMethod === "network_template" && !validTemplate(row.linkTemplate)) return false;
+  if (enabled) {
+    // An enabled feed store must still accept its own merchant pages.
+    const feed = DEAL_STORES.find((key) => key === storeKey);
+    if (feed && !productHosts.some((host) => merchantHttpsUrl(feed, `https://${host}/`)))
+      return false;
+    if (!feed && !productHosts.length) return false;
+  }
+  // Build a long sample link with the row's own tag and UTM values. A staged
+  // row, or Humble with its feed links, may have no tag yet.
+  const staged = !enabled || storeKey === HUMBLE_STORE_KEY;
+  const tag = affiliateTag ?? (staged ? "t".repeat(100) : null);
+  return !!affiliateProductUrl(`https://store.example/p/${"g".repeat(200)}`, {
+    ...{ ...row, storeKey: "sample", network: "direct", enabled: true },
+    // Only a staged `param` row stands in a tag; templates use the real one.
+    affiliateTag: linkMethod === "param" ? tag : affiliateTag,
+    productHosts: ["store.example"],
+  });
+}
 
 function parsePatch(input: unknown): Patch | null {
   if (!isObject(input)) return null;
@@ -37,6 +82,15 @@ function parsePatch(input: unknown): Patch | null {
     if (key === "enabled" && typeof value === "boolean") patch.enabled = value;
     else if (key === "affiliate_tag" && (value === null || validAffiliateTag(value)))
       patch.affiliateTag = value;
+    else if (key === "name" && typeof value === "string" && /^[^\p{C}]{1,80}$/u.test(value))
+      patch.name = value;
+    else if (key === "link_method" && affiliateLinkMethods.some((method) => method === value))
+      patch.linkMethod = value as Program["linkMethod"];
+    else if (key === "param_name" && (value === null || validParamName(value)))
+      patch.paramName = value;
+    else if (key === "link_template" && (value === null || validTemplate(value)))
+      patch.linkTemplate = value;
+    else if (key === "product_hosts" && validHosts(value)) patch.productHosts = value;
     else if (key === "utm_template" && value === null) patch.utmTemplate = null;
     else if (key === "utm_template" && isObject(value)) {
       const utm: Record<string, string> = {};
@@ -50,16 +104,44 @@ function parsePatch(input: unknown): Patch | null {
   return Object.keys(patch).length ? patch : null;
 }
 
-function updateProgram(db: Db, store: DealStore, patch: Patch, actorId: string) {
+function updateProgram(db: Db, store: string, patch: Patch, actorId: string) {
   return db.transaction(async (tx) => {
     await boundModeratorWrite(tx);
-    const [before] = await tx
-      .select(program)
-      .from(stores)
-      .where(eq(stores.storeKey, store))
-      .for("update");
-    if (!before) return null;
+    let [before] = await tx.select().from(stores).where(eq(stores.storeKey, store)).for("update");
+    // A PATCH with a name adds a missing store, then applies the rest.
+    let created = false;
+    if (!before) {
+      // A PATCH with a name adds a missing store, disabled until a later PATCH.
+      if (!patch.name) return null;
+      const blank: Link = {
+        storeKey: store,
+        enabled: false,
+        affiliateTag: null,
+        utmTemplate: null,
+        linkMethod: "none",
+        paramName: null,
+        linkTemplate: null,
+        productHosts: [],
+      };
+      if (patch.enabled || !validLink({ ...blank, ...patch })) return "invalid";
+      [before] = await tx
+        .insert(stores)
+        .values({ storeKey: store, name: patch.name, network: "direct" })
+        .onConflictDoNothing()
+        .returning();
+      created = !!before;
+      // A concurrent create won: apply this PATCH to its row instead.
+      before ??= (
+        await tx.select().from(stores).where(eq(stores.storeKey, store)).for("update")
+      )[0];
+      if (!before) throw new Error("Affiliate program create lost its row");
+    }
+    // Names are create-only; the runtime role cannot update them.
+    if (patch.name !== undefined && patch.name !== before.name) return "invalid";
+    if (!validLink({ ...before, ...patch })) return "invalid";
+    const { name: _name, ...fields } = patch;
     const changes = dirty(before, patch);
+    if (created) changes.storeKey = { before: null, after: store };
     if (
       before.utmTemplate &&
       patch.utmTemplate &&
@@ -70,15 +152,14 @@ function updateProgram(db: Db, store: DealStore, patch: Patch, actorId: string) 
     if (!Object.keys(changes).length) return before;
     const [updated] = await tx
       .update(stores)
-      .set({ ...patch, updatedAt: sql`clock_timestamp()` })
+      .set({ ...fields, updatedAt: sql`clock_timestamp()` })
       .where(eq(stores.storeKey, store))
-      .returning(program);
+      .returning();
     if (!updated) throw new Error("Affiliate program update lost its locked row");
-    if (changes.affiliateTag)
-      changes.affiliateTag = {
-        before: before.affiliateTag !== null,
-        after: updated.affiliateTag !== null,
-      };
+    // Audit whether a tag or template is set, never its publisher IDs.
+    for (const key of ["affiliateTag", "linkTemplate"] as const)
+      if (changes[key])
+        changes[key] = { before: before[key] !== null, after: updated[key] !== null };
     await audit(tx, {
       subjectType: "StoreAffiliateConfig",
       subjectId: store,
@@ -100,7 +181,7 @@ export async function listAffiliatePrograms(c: Context<QueuePreviewVars>) {
   });
   if (!db) return bufferedMemberJson(c, { error: "unavailable" }, 503);
   const programs = await nonSensitiveRead("affiliate-programs", () =>
-    db.select(program).from(stores).orderBy(asc(stores.storeKey)).limit(20),
+    db.select().from(stores).orderBy(asc(stores.storeKey)).limit(100),
   );
   return bufferedMemberJson(c, { programs });
 }
@@ -110,7 +191,7 @@ export async function admitPatch(
   next: Next,
   key = c.req.param("store"),
 ) {
-  const store = DEAL_STORES.find((candidate) => candidate === key);
+  const store = key && key.length <= 32 && STORE_KEY.test(key) ? key : null;
   if (!store) return jsonRefusal(c, "not_found", 404);
   if (c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
     return jsonRefusal(c, "unsupported_media_type", 415);
@@ -125,5 +206,6 @@ export async function saveAffiliateProgram(c: Context<AffiliateVars>) {
   if (!db) return c.json({ error: "unavailable" }, 503);
   const { store, patch } = c.get("affiliatePatch")!;
   const program = await updateProgram(db, store, patch, c.get("adminActor").id);
+  if (program === "invalid") return jsonRefusal(c, "invalid", 400);
   return program ? c.json({ program }) : jsonRefusal(c, "not_found", 404);
 }
