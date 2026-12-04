@@ -349,7 +349,7 @@ After the [release gate](../CONTRIBUTING.md#production-release-gate) passes, dis
 protected `main` with the staged `sha` and serving `expected_version` UUID. Record the
 run and both UUIDs. Watch Jobs and Web health for at least 30 minutes.
 
-For rollback, pass the previous UUID as `rollback_version`, its tagged commit as
-`sha`, and the failing UUID as `expected_version`. Verify schema and retention
-compatibility before dispatch. Wrangler reapplies that commit's observability and
-tail settings. Confirm them and repeat the health watch.
+Before retrying a failed allocation, run `wrangler deployments list --name two-web-jobs-production`.
+For rollback, verify schema and retention compatibility. Pass the previous UUID as
+`rollback_version`, its commit as `sha`, and the serving UUID as `expected_version`.
+Confirm the restored observability and tail settings and repeat the health watch.
