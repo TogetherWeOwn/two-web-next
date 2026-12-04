@@ -9,7 +9,7 @@ import {
   make,
   registerFont,
 } from "pureimage";
-import type { Env } from "../env";
+import type { Env } from "../../../../src/env";
 
 const width = 1200;
 const height = 630;

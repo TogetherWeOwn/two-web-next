@@ -2,7 +2,7 @@ import { error } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
 import { catalogDb, publishedGameTitle } from "../../../../../../src/games/catalog";
 import { catalogNotFound, gameShareSlugFromPath } from "../../../../../../src/games/routes";
-import { renderGameShareImage } from "../../../../../../src/games/share-image";
+import { renderGameShareImage } from "#lib/server/game-share-image.ts";
 import type { RequestHandler } from "./$types";
 
 export const GET: RequestHandler = async ({ params, request }) => {
