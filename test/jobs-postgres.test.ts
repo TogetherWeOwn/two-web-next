@@ -1023,11 +1023,17 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
             : [1, 2, 0].flatMap((group) => eligible.filter((n) => n % 3 === group));
         for (const page of [1, 2, 3, 4, 5, 6]) {
           const expected = ordered.slice((page - 1) * 24, page * 24);
-          const result = await listGamesIndex(isolated.db, { sort, page, community: true, filters });
+          const result = await listGamesIndex(isolated.db, {
+            sort,
+            page,
+            community: true,
+            filters,
+          });
           const scans = await explainBrowse();
-          expect(scans.reduce((total, loops) => total + loops, 0), `${sort} page ${page}`).toBe(
-            expected.length,
-          );
+          expect(
+            scans.reduce((total, loops) => total + loops, 0),
+            `${sort} page ${page}`,
+          ).toBe(expected.length);
           expect(result.hasNext).toBe(page < 5);
           const cards = result.games.map(({ slug, releaseDate, community }) => ({
             slug,
