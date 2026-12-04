@@ -31,31 +31,14 @@ const EDGE_HOSTS = ["togetherweown.com", "www.togetherweown.com", "next.together
 export const KNOWN_PY_CLIENTS = new Map([
   ["spike/hyperdrive-semantics/checks.py", "research spike run by hand; not deployed"],
 ]);
-// Fails closed: an import-like line inside a docstring also counts; allowlist it above.
-const PY_NET = new Set(
-  "ssl socket http.client urllib.request urllib3 requests httpx aiohttp psycopg psycopg2 asyncpg boto3".split(
-    " ",
-  ),
-);
-const PY_IMPORT = /^\s*(?:from\s+([\w.]+)\s+import\s+([^#\n]+)|import\s+([^#\n]+))/gm;
+// Fails closed: outside `#` comments, any mention of a network module in a .py file counts
+// (strings included), whatever the import syntax; a false positive needs an allowlist entry.
+const PY_NET =
+  /\b(?:ssl|socket|urllib\.request|urllib3|requests|httpx|aiohttp|psycopg2?|asyncpg|boto3|http\.client)\b|\bfrom\s+(?:http\s+import|urllib\s+import\s*\(?[\w\s,\\]*\brequest\b)/;
+const pyCode = (text) => String(text).replace(/#.*$/gm, "");
+// Backslash continuations are joined first so a split `FROM` line still matches.
 const PY_CONTAINER = /^\s*FROM\s+(?:--\S+\s+)*(?:\S+\/)?python(?:[:@\s]|$)/im;
-
-const importNames = (list) =>
-  list
-    .replace(/[()\\]/g, " ")
-    .split(",")
-    .map((n) => n.trim().split(/\s+/)[0]);
-
-export function pythonNetImports(text) {
-  const hits = [];
-  for (const [, from, names, plain] of String(text).matchAll(PY_IMPORT)) {
-    const mods = from
-      ? [from, ...importNames(names).map((n) => `${from}.${n}`)]
-      : importNames(plain);
-    hits.push(...mods.filter((m) => PY_NET.has(m) || PY_NET.has(m.split(".")[0])));
-  }
-  return hits;
-}
+const joinLines = (text) => String(text).replace(/\\\r?\n/g, " ");
 
 export function parseTrace(text) {
   const out = {};
@@ -73,12 +56,15 @@ export function findTlsClients(files, read) {
     const base = file.slice(file.lastIndexOf("/") + 1);
     if (base === "Cargo.toml" || base === "Cargo.lock" || file.endsWith(".rs")) {
       findings.push({ file, why: "Rust code can link rustls or OpenSSL" });
-    } else if (/^(Dockerfile|Containerfile)(\..*)?$/i.test(base) && PY_CONTAINER.test(read(file))) {
+    } else if (
+      /^(Dockerfile|Containerfile)(\..*)?$/i.test(base) &&
+      PY_CONTAINER.test(joinLines(read(file)))
+    ) {
       findings.push({ file, why: "Python container runs its own OpenSSL" });
     } else if (
       file.endsWith(".py") &&
       !KNOWN_PY_CLIENTS.has(file) &&
-      pythonNetImports(read(file)).length
+      PY_NET.test(pyCode(read(file)))
     ) {
       findings.push({ file, why: "Python network client uses its own OpenSSL" });
     }
@@ -96,7 +82,8 @@ export function classifyWorkerProbe({ trace, echo }) {
   const keyShares = [];
   const extensions = echo?.status === 200 ? echo?.tls?.extensions : [];
   for (const ext of Array.isArray(extensions) ? extensions : []) {
-    if (Array.isArray(ext?.supported_groups)) groups.push(...ext.supported_groups.map(String));
+    if (Array.isArray(ext?.supported_groups))
+      groups.push(...ext.supported_groups.filter((g) => typeof g === "string"));
     for (const share of Array.isArray(ext?.shared_keys) ? ext.shared_keys : []) {
       if (share && typeof share === "object") keyShares.push(...Object.keys(share));
     }
@@ -177,7 +164,7 @@ async function checkEdge(hosts) {
 }
 
 const probe = (nonce) => `const get = async (url, json) => {
-  try { const r = await fetch(url); return { status: r.status, ...(json ? await r.json() : { body: await r.text() }) }; }
+  try { const r = await fetch(url); return { ...(json ? await r.json() : { body: await r.text() }), status: r.status }; }
   catch (e) { return { error: String(e) }; }
 };
 export default { async fetch() {
@@ -186,8 +173,9 @@ export default { async fetch() {
 `;
 
 const freePort = () =>
-  new Promise((resolve) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
+  new Promise((resolve, reject) => {
+    const server = createServer().once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
       server.close(() => resolve(port));
     });
@@ -212,7 +200,10 @@ async function checkWorker() {
   const stop = (signal) => {
     try {
       if (child?.pid) process.kill(-child.pid, signal);
-    } catch {}
+    } catch (error) {
+      if (error.code !== "ESRCH")
+        console.error(`worker: could not ${signal} wrangler: ${error.message}`);
+    }
   };
   const onSignal = (signal) => {
     stop("SIGKILL");

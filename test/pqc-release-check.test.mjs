@@ -4,7 +4,6 @@ import {
   findTlsClients,
   KNOWN_PY_CLIENTS,
   parseTrace,
-  pythonNetImports,
 } from "../ci/pqc-release-check.mjs";
 
 const echo = (groups, shares) => ({
@@ -66,16 +65,12 @@ describe("pqc release check", () => {
     fail({ trace: { status: 200, body: "kex=X25519MLKEM768x\n" } });
     fail({ echo: { status: 200, tls: { extensions: "x" } } });
     fail({ echo: { status: 200, tls: { extensions: [null, { shared_keys: [null] }] } } });
-  });
-
-  it("finds Python network imports in every import form", () => {
-    expect(pythonNetImports("import json, requests\n")).toEqual(["requests"]);
-    expect(pythonNetImports("from urllib import request\n")).toEqual(["urllib.request"]);
-    expect(pythonNetImports("from urllib import (parse, request)\n")).toEqual(["urllib.request"]);
-    expect(
-      pythonNetImports("import ssl as s\nfrom http.client import HTTPSConnection\n"),
-    ).toHaveLength(2);
-    expect(pythonNetImports("import json\nfrom urllib import parse\n")).toEqual([]);
+    fail({
+      echo: {
+        status: 200,
+        tls: { extensions: [{ supported_groups: [["X25519MLKEM768 (4588)"]] }] },
+      },
+    });
   });
 
   it("flags Rust crates, Python containers and new Python network clients", () => {
@@ -86,7 +81,11 @@ describe("pqc release check", () => {
       "web/Dockerfile": "FROM node:24\n",
       "ops/Containerfile.build": "FROM --platform=$BUILDPLATFORM docker.io/library/python:3.12\n",
       "tools/fetch.py": "import requests\n",
-      "tools/pure.py": "import json\n",
+      "tools/pure.py": "import json\nfrom urllib.parse import urlencode  # no requests here\n",
+      "tools/paren.py": "from urllib import (\n    parse,\n    request,\n)\n",
+      "tools/semi.py": "import json, \\\n  requests; x = 1\n",
+      "ops/Dockerfile.split":
+        "FROM --platform=$BUILDPLATFORM \\\n  docker.io/library/python:3.12\n",
       "node_modules/a/Cargo.toml": "",
       ...Object.fromEntries([...KNOWN_PY_CLIENTS.keys()].map((f) => [f, "import psycopg2\n"])),
     };
@@ -97,6 +96,9 @@ describe("pqc release check", () => {
       "ops/Dockerfile",
       "ops/Containerfile.build",
       "tools/fetch.py",
+      "tools/paren.py",
+      "tools/semi.py",
+      "ops/Dockerfile.split",
     ]);
   });
 });
