@@ -31,8 +31,8 @@ jobs:
       DEPLOY_SHA: ${{ inputs.sha }}
       HANDOFF_HOLD_UNTIL: ${{ inputs.hold_until }}
       PRODUCTION_HOLD_UNTIL: ${{ vars.PRODUCTION_HOLD_UNTIL }}
-      WRANGLER_LOG_SANITIZE: 'true'
-      WRANGLER_WRITE_LOGS: 'false'
+      WRANGLER_LOG_SANITIZE: "true"
+      WRANGLER_WRITE_LOGS: "false"
     steps:
       - name: Validate the explicit artifact pin
         shell: bash
