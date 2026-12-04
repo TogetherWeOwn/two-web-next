@@ -1,4 +1,4 @@
-<p class="affiliate-disclosure"><strong>Disclosure.</strong> Some links on this page are affiliate links. If you buy a game through them, Together We Own earns a small commission at no extra cost to you.</p>
+<p class="affiliate-disclosure"><strong>Disclosure.</strong> Some links on this page are affiliate links. We may earn a commission when you buy through them, at no extra cost to you. <a href="/terms">How affiliate links work (Terms, section 7)</a>.</p>
 
 <style>
   .affiliate-disclosure {

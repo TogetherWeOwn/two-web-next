@@ -308,7 +308,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
               const { programs } = JSON.parse(body) as {
                 programs: { storeKey: string; enabled: boolean }[];
               };
-              expect(programs).toHaveLength(13);
+              expect(programs).toHaveLength(17);
               expect(programs.filter((p) => p.enabled).map((p) => p.storeKey)).toEqual([
                 "humble-bundle",
                 "steam",
