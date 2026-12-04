@@ -1777,12 +1777,23 @@ export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefi
   const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
   return {
     flag: production ? staticFlag : "true",
-    routes: [CROSSPLAY_PATH, GAME_PICKER_PATH, PLANNER_PATH].map((path) => ({
+    routes: [CROSSPLAY_PATH, PLANNER_PATH].map((path) => ({
       method: "GET",
       path,
       enabled: true,
       reads: "public",
     })),
+  };
+}
+
+export function kitGamePickerFamily(appUrl: string, emberFlag: string | undefined): KitApiFamily {
+  const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
+  // The picker is a native Kit route. The legacy tools' static flag moves
+  // their Hono equivalents and is off on the live Ember cutover.
+  return {
+    flag: production ? emberFlag : "true",
+    origin: appUrl,
+    routes: [{ method: "GET", path: GAME_PICKER_PATH, enabled: true, reads: "public" }],
   };
 }
 

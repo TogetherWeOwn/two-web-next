@@ -4506,7 +4506,12 @@ test("the Kit game picker is keyboard-usable and restores shared picks without J
       await page.setViewportSize(size);
       const label = `kit-review-game-picker-${state}-${name}`;
       const screenshot = test.info().outputPath(`${label}.png`);
-      await page.screenshot({ path: screenshot, animations: "disabled", scale: "css", fullPage: true });
+      await page.screenshot({
+        path: screenshot,
+        animations: "disabled",
+        scale: "css",
+        fullPage: true,
+      });
       await test.info().attach(label, { path: screenshot, contentType: "image/png" });
     }
   }

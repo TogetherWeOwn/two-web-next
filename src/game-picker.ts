@@ -24,9 +24,10 @@ export function gamePicker(params: URLSearchParams) {
 
   const matches = CROSSPLAY_GAMES.flatMap((game) => {
     if (game.maxSquad < Number(size)) return [];
-    const pools = game.pools.filter(({ platforms }) =>
-      platforms.includes("pc") &&
-      (platform.value === "pc" || (platforms.includes("ps5") && platforms.includes("xbox"))),
+    const pools = game.pools.filter(
+      ({ platforms }) =>
+        platforms.includes("pc") &&
+        (platform.value === "pc" || (platforms.includes("ps5") && platforms.includes("xbox"))),
     );
     if (pools.length === 0) return [];
     return [{ ...game, compatiblePools: pools.map(formatPool).join(" / ") }];
