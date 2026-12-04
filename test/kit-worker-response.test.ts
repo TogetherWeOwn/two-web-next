@@ -19,6 +19,35 @@ describe("protectKitWorkerResponse", () => {
     expect(await protectKitWorkerResponse(get(), complete, env)).toBe(complete);
   });
 
+  it("allows only the Cloudflare beacon paths on apex HTML", async () => {
+    const headers = new Headers(securityHeadersFor({ path: "/about", method: "GET" }));
+    headers.set("content-type", "text/html; charset=UTF-8");
+    const originalCsp = headers.get("content-security-policy")!;
+    const apex = await protectKitWorkerResponse(get(), new Response("<p>x</p>", { headers }), env);
+    expect(originalCsp).toContain("script-src 'self';");
+    expect(apex.headers.get("content-security-policy")).toBe(
+      originalCsp.replace(
+        "script-src 'self';",
+        "script-src 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/;",
+      ),
+    );
+    expect(await apex.text()).toBe("<p>x</p>");
+
+    const staging = new Response("<p>x</p>", { headers });
+    const stagingUrl = "https://next.togetherweown.com";
+    expect(
+      await protectKitWorkerResponse(new Request(`${stagingUrl}/about`), staging, {
+        APP_URL: stagingUrl,
+      }),
+    ).toBe(staging);
+    expect(staging.headers.get("content-security-policy")).toBe(originalCsp);
+
+    headers.set("content-type", "application/json");
+    const api = new Response("{}", { headers });
+    expect(await protectKitWorkerResponse(get("/up"), api, env)).toBe(api);
+    expect(api.headers.get("content-security-policy")).toBe(originalCsp);
+  });
+
   it("keeps both cookies and matches the JSON reference to the header", async () => {
     const bare = new Response("{}", {
       status: 500,

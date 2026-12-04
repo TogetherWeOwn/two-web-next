@@ -280,20 +280,6 @@ describe("Kit same-origin parity (unsafe methods, exact exemptions only)", () =>
 });
 
 describe("Kit CSP parity (SSR-only, no unsafe-inline, /join exception only)", () => {
-  it("allows only the Cloudflare beacon paths on apex HTML", async () => {
-    const event = eventFor(APEX_URL, "/events/past", "togetherweown.com");
-    const res = await dispatchHookRequest(
-      event,
-      deps({ appUrl: APEX_URL, manifest: KIT_GET_ONLY, resolve: async () => kitHtml() }),
-    );
-    const csp = cspOf(res);
-    expect(res.headers.get(KIT_RENDERER_HEADER)).toBe(KIT_RENDERER_VALUE);
-    expect(csp["script-src"]).toBe(
-      "'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/",
-    );
-    expect(csp["connect-src"]).toBe("'self'");
-  });
-
   it("emits script-src 'self' with no unsafe-inline on Kit HTML", async () => {
     const event = eventFor(APP_URL, "/events/past", "example.com");
     const d = deps({

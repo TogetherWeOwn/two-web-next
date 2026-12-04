@@ -873,15 +873,14 @@ function decorateKitResponse(
   appUrl: string,
   featuredImageHosts?: string,
 ): Response {
-  const contentType = response.headers.get("content-type") ?? "";
   response.headers.set(KIT_RENDERER_HEADER, KIT_RENDERER_VALUE);
   for (const [name, value] of securityHeadersFor(
     { path: event.url.pathname, method: event.request.method, search: event.url.search },
     featuredImageHosts,
-    { hostname: event.url.hostname, contentType },
   )) {
     response.headers.set(name, value);
   }
+  const contentType = response.headers.get("content-type") ?? "";
   // Kit sends a bare `text/html`; Hono's c.html() names the charset.
   if (contentType === "text/html") response.headers.set("Content-Type", "text/html; charset=UTF-8");
   if (contentType.includes("text/html")) {

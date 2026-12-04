@@ -6,7 +6,6 @@ import { robotsTagFor } from "./http/robots";
 import {
   isInlineCriticalCssPath,
   referrerPolicyFor,
-  scriptSourcesFor,
   SECURITY_HEADERS as SECURITY,
 } from "./http/secure-headers";
 
@@ -60,19 +59,6 @@ export function leafInlineStyleCsp(c: Context): void {
   c.res.headers.set(
     "Content-Security-Policy",
     csp.replace("style-src 'self'", `style-src 'self' 'sha256-${LEAF_CRITICAL_CSS_SHA256}'`),
-  );
-}
-
-// Hono computes CSP callbacks before dispatch. Apply the document-only
-// beacon permission once the final response media type is available.
-export function webAnalyticsCsp(c: Context): void {
-  const headers = c.res.headers;
-  const sources = scriptSourcesFor(new URL(c.req.url).hostname, headers.get("content-type"));
-  const csp = headers.get("Content-Security-Policy");
-  if (sources.length === 1 || !csp) return;
-  headers.set(
-    "Content-Security-Policy",
-    csp.replace("script-src 'self';", `script-src ${sources.join(" ")};`),
   );
 }
 

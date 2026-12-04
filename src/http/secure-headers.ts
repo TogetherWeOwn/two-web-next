@@ -2,7 +2,6 @@ import { operatorImageHosts } from "../config-warn";
 import { gameSlugFromPath } from "../games/routes";
 import { LEAF_CRITICAL_CSS_SHA256 } from "../leaf-critical-css";
 import { STEAM_CALLBACK_PATH } from "../steam/provider";
-import { PRODUCTION_APEX } from "./robots";
 
 export const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
@@ -71,23 +70,10 @@ export function isInlineCriticalCssPath(path: string): boolean {
 const CSP_REPORT_ENDPOINT = "/csp-reports";
 const CSP_REPORT_GROUP = "csp-endpoint";
 
-const CLOUDFLARE_BEACON = "https://static.cloudflareinsights.com/beacon.min.js";
-
-export function scriptSourcesFor(hostname?: string, contentType?: string | null): string[] {
-  const mediaType = contentType?.split(";", 1)[0]?.trim().toLowerCase();
-  if (hostname === PRODUCTION_APEX && mediaType === "text/html") {
-    // The edge injects the integrity-pinned beacon and may version its URL
-    // with a suffix after beacon.min.js/. The collector is same-origin.
-    return ["'self'", CLOUDFLARE_BEACON, `${CLOUDFLARE_BEACON}/`];
-  }
-  return ["'self'"];
-}
-
 // Kit mirrors Hono's wire policy here. HSTS stays at the Cloudflare edge.
 export function securityHeadersFor(
   request: { path: string; method: string; search?: string },
   featuredImageHosts?: string,
-  response?: { hostname: string; contentType: string | null },
 ): Array<[string, string]> {
   const framed = request.path === "/join" && ["GET", "HEAD"].includes(request.method);
   const images = operatorImageHosts(featuredImageHosts).map((host) => `https://${host}`);
@@ -105,7 +91,7 @@ export function securityHeadersFor(
     ["img-src", "'self'", ...images],
     ["frame-src", framed ? "https://discord.com/widget" : "'none'"],
     ["style-src", "'self'", ...leafStyle],
-    ["script-src", ...scriptSourcesFor(response?.hostname, response?.contentType)],
+    ["script-src", "'self'"],
     ["font-src", "'self'"],
     ["frame-ancestors", "'none'"],
     ["form-action", "'self'"],

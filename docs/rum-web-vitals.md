@@ -21,7 +21,7 @@ member and admin pages included, with all of its features on. Disable a
 Cloudflare feature only when it has a cost that no use case justifies. The
 current privacy policy covers this beacon.
 
-- **Script and collector.** Both renderers allow Cloudflare's integrity-pinned
+- **Script and collector.** The Kit Worker allows Cloudflare's integrity-pinned
   `static.cloudflareinsights.com/beacon.min.js` and its versioned URLs in
   `script-src` for apex HTML responses. The collector uses the existing
   `connect-src 'self'` policy.
