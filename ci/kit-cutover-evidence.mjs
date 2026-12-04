@@ -10,8 +10,8 @@ import { readWranglerOutput, sha256 } from "./worker-bundle-evidence.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 export const STAGING_WORKER = "two-web-kit-cutover-proof";
-const CATALOG_LEDGER_STATES = ["1054", "1053"];
-export const CATALOG_LEDGER_STATE = CATALOG_LEDGER_STATES[0];
+export const CATALOG_LEDGER_STATE = "1054";
+const CATALOG_LEDGER_STATES = [CATALOG_LEDGER_STATE, "1053", "1052"];
 export const LEDGER_STATES = ["1033", "1037"];
 export const PROFILES = ["hono", "kit"];
 export const EMBER_CUTOVER_VARS = Object.freeze({
@@ -27,6 +27,17 @@ export const CATALOG_CUTOVER_VARS = Object.freeze({
   DEALS_HUB_ENABLED: "true",
   IGDB_GAMES_ENABLED: "true",
 });
+export const GAME_REVIEWS_BINDING = "GAME_REVIEWS_ENABLED";
+
+export async function verifyReviewServing(origin, enabled, fetchImpl = fetch) {
+  const response = await fetchImpl(new URL("/game-reviews/cyberpunk-2077", origin), {
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, enabled ? 200 : 404, "unexpected game review route status");
+  if (enabled) assert.match(response.headers.get("content-type") ?? "", /^application\/json\b/);
+  await response.body?.cancel();
+}
 export const ADMIN_STAGING_CHECKS = ["default-denied", "credential-separation", "ownership-undo"];
 export const AUTH_STAGING_CHECKS = [
   "session-continuity",
@@ -212,7 +223,7 @@ export function ledgerPrefixes(journal, mode) {
       ? "1038_announcement-send-claims"
       : mode === "auth-refresh"
         ? "1039_profile-leaderboard-sync"
-        : "1053_affiliate-accounts";
+        : "1052_store-affiliate-methods";
   const end = Math.max(journal.length - start, expectedTail.indexOf(earliestTag) + 1);
   assert.deepEqual(
     journal.slice(start).map(({ tag }) => tag),
@@ -338,6 +349,7 @@ export async function readReady(origin, prefixes, expected, fetchImpl = fetch) {
 }
 
 export function verifyStagingProof(proof, pin) {
+  assert.equal(proof.gameReviews ?? false, pin.gameReviews ?? false, "staged review flag differs");
   const { sourceSha, runId, runAttempt, digest } = pin;
   assert.deepEqual(
     proof.identity,
@@ -398,6 +410,7 @@ export function productionUploadConfig(
   profile,
   { root, kit, catalogProductMap },
   mode = "all-off",
+  gameReviews = false,
 ) {
   assert.ok(PROFILES.includes(profile));
   assert.ok(
@@ -405,6 +418,7 @@ export function productionUploadConfig(
     "invalid cutover config mode",
   );
   assert.ok(mode === "all-off" || profile === "kit", "Ember requires the Kit artifact");
+  assert.ok(!gameReviews || mode === "catalog", "game reviews require the catalog profile");
   const { $schema, env, routes, triggers, ...hono } = { ...root, ...root.env.production };
   const config = profile === "hono" ? hono : { ...kit };
   delete config.$schema;
@@ -420,6 +434,7 @@ export function productionUploadConfig(
     const count = Object.keys(map.steam).length;
     assert.ok(count > 0 && count <= 12, "invalid Steam product count");
     Object.assign(config.vars, CATALOG_CUTOVER_VARS, { DEALS_PRODUCT_MAP: catalogProductMap });
+    if (gameReviews) config.vars[GAME_REVIEWS_BINDING] = "true";
   }
   return {
     ...config,
