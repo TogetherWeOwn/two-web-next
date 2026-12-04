@@ -10,9 +10,11 @@ import { pathToFileURL } from "node:url";
 import { readRevision } from "../bin/revision-check.mjs";
 import { STAGING_ORIGIN } from "./operator-constants.mjs";
 import { requireStagingEvidence } from "./production-deploy-gate.mjs";
+import { deployTitle } from "./resolve-promotion-sha.mjs";
 import { captureStagingSoakReceipt, validateStagingSoakReceipt } from "./staging-soak-receipt.mjs";
 
 const SHA = /^[0-9a-f]{40}$/;
+const RUN_ID = /^[1-9][0-9]{0,19}$/;
 const MAX_IDENTITY_BYTES = 4096;
 
 async function githubRun(repository, runId, token, fetchImpl) {
@@ -30,19 +32,44 @@ async function githubRun(repository, runId, token, fetchImpl) {
 
 export async function resolveSoakRuns(env, { fetchImpl = fetch, now = Date.now } = {}) {
   const { GITHUB_REPOSITORY: repository, GITHUB_TOKEN: token, SOAK_SHA: sha } = env;
-  if (!SHA.test(sha ?? "") || !token || !repository) throw new Error("Missing soak inputs");
-  const evidence = await requireStagingEvidence(
+  const deployRunId = env.DEPLOY_RUN_ID;
+  if (!SHA.test(sha ?? "") || !RUN_ID.test(deployRunId ?? "") || !token || !repository) {
+    throw new Error("Missing soak inputs");
+  }
+  // Journeys, quality, the soak floor and the red-history refusal, including a
+  // manual qualification run titled for the SHA.
+  const [{ runId }] = await requireStagingEvidence(
     { repository, sha },
-    { token, fetchImpl, nowMs: now() },
+    { token, fetchImpl, nowMs: now(), workflows: ["e2e-staging.yml"], allowManual: true },
   );
-  const runId = (file) => evidence.find((entry) => entry.workflow === file)?.runId;
   const [deploy, e2e] = await Promise.all(
-    [runId("deploy.yml"), runId("e2e-staging.yml")].map((id) =>
-      githubRun(repository, id, token, fetchImpl),
-    ),
+    [deployRunId, runId].map((id) => githubRun(repository, id, token, fetchImpl)),
   );
+  if (
+    deploy.path !== ".github/workflows/deploy.yml" ||
+    deploy.head_branch !== "main" ||
+    deploy.head_repository?.full_name !== repository ||
+    deploy.display_title !== deployTitle(sha) ||
+    deploy.status !== "completed" ||
+    deploy.conclusion !== "success"
+  ) {
+    throw new Error("Deploy run is not a successful staging deploy of the SHA");
+  }
   if (e2e.run_attempt !== 1) throw new Error("E2E evidence is past its first attempt");
+  if (!(Date.parse(deploy.updated_at) <= Date.parse(e2e.run_started_at))) {
+    throw new Error("E2E evidence started before the deploy finished");
+  }
   return { sha, deploy, e2e };
+}
+
+// The retained upload timestamp must fall inside the named deploy attempt.
+export function requireUploadInDeploy(deploy, before) {
+  const uploaded = Date.parse(before?.deployedAt ?? "");
+  if (
+    !(Date.parse(deploy.run_started_at) <= uploaded && uploaded <= Date.parse(deploy.updated_at))
+  ) {
+    throw new Error("Retained identity was not uploaded by the deploy run");
+  }
 }
 
 export function soakEvidence({ sha, deploy, e2e }, { before, after }, workerVersion) {
@@ -91,6 +118,7 @@ async function main([command, identityDir, out]) {
     before: readIdentity(identityDir, "before"),
     after: readIdentity(identityDir, "after"),
   };
+  requireUploadInDeploy(runs.deploy, pair.before);
   // The serving UUID; the helper re-reads it with /version around the sample.
   const workerVersion = await readRevision(STAGING_ORIGIN).then(
     (revision) => revision?.version_id,

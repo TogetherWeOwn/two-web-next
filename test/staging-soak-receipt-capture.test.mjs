@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { soakEvidence } from "../ci/staging-soak-receipt-capture.mjs";
+import { requireUploadInDeploy, soakEvidence } from "../ci/staging-soak-receipt-capture.mjs";
 import { validateStagingSoakReceipt } from "../ci/staging-soak-receipt.mjs";
 import fixture from "./fixtures/staging-soak-receipt.json" with { type: "json" };
 
@@ -30,4 +30,11 @@ test("a /version pair from another upload is refused", () => {
   const stale = { sha: evidence.sha, deployedAt: "2026-01-01T09:00:00.000Z" };
   const rebuilt = soakEvidence(runs, { ...pair, after: stale }, evidence.deployment.workerVersion);
   assert.throws(() => validateStagingSoakReceipt(rebuilt, receipt), /Staging deployment changed/);
+});
+
+test("the retained upload must fall inside the named deploy run", () => {
+  const deploy = { run_started_at: "2026-01-01T09:55:00Z", updated_at: "2026-01-01T10:05:00Z" };
+  assert.doesNotThrow(() => requireUploadInDeploy(deploy, evidence.e2e.before));
+  const earlier = { run_started_at: "2026-01-01T09:00:00Z", updated_at: "2026-01-01T09:30:00Z" };
+  assert.throws(() => requireUploadInDeploy(earlier, evidence.e2e.before), /not uploaded/);
 });
