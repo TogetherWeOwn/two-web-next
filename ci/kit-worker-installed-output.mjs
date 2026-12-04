@@ -14,7 +14,7 @@ import {
 import { join } from "node:path";
 import { admitKitLockRoot } from "../web/scripts/kit-lock-admission.mjs";
 import { withKitLock } from "../web/scripts/kit-lock.mjs";
-import { bundleCutoverAdapter } from "./kit-cutover-adapter.mjs";
+import { bundleCutoverAdapter, minifyCutoverModule } from "./kit-cutover-adapter.mjs";
 
 async function regularBuildPath(path) {
   const stat = await lstat(path);
@@ -88,14 +88,17 @@ export async function prepareInstalledKitWorker(repo, { productionCutover = fals
     assert.ok(facade.toString().startsWith(marker(installed.adapterSha256)));
     let facadeSha256 = installed.facadeSha256;
     if (productionCutover) {
-      // This admitted clone has no consumer until both files are materialized.
-      // The installer continues to preserve the stock adapter on all other paths.
+      // Materialize the final upload bytes before parity reads or hashes them.
       facadeSha256 = await withKitLock(assets, async () => {
         const companion = join(assets, COMPANION_NAME);
+        const stockMarker = marker(installed.adapterSha256);
         const bundled = await bundleCutoverAdapter(companion);
-        const facadeEntry =
-          marker(hash(bundled)) + facade.toString().slice(marker(installed.adapterSha256).length);
-        await writeFile(companion, bundled);
+        const [adapterModule, facadeModule] = await Promise.all([
+          minifyCutoverModule(bundled, COMPANION_NAME),
+          minifyCutoverModule(facade.toString().slice(stockMarker.length), ENTRY_NAME),
+        ]);
+        const facadeEntry = marker(hash(adapterModule)) + facadeModule;
+        await writeFile(companion, adapterModule);
         await writeFile(worker, facadeEntry);
         return hash(facadeEntry);
       });
