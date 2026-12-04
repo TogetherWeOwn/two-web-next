@@ -492,6 +492,26 @@ Preserve all holds. Record exact-SHA startup and readiness, the bounded use wind
 and native cleanup or expiry even on failure or cancellation. An idle charge needs a
 dated owner exception with resource scope, cost, and expiry or review date.
 
+### Shared production window with TWO bot
+
+TWO web and TWO bot share the `two-production` database, but not their
+Workers. Hold the shared production window with the bot owner only for steps
+that change that database:
+
+- schema or data migrations;
+- backup, restore, PITR or branch operations;
+- database role, grant or credential (secret) changes;
+- database recovery.
+
+A Worker-only release deploys independently. This covers a web Worker version
+upload, promotion, rollback, or a Worker config, flag or secret change that
+does not touch the database. It needs no shared window and does not wait for a
+bot release. It still follows the
+[production release gate](../CONTRIBUTING.md#production-release-gate), keeps
+its own 30-minute health and error watch, and records one log line in the web
+release log and one in the bot release log. A release that also applies a
+migration holds the shared window for the migration step only.
+
 ### Diagnose a queued shared staging deploy
 
 Open the existing `deploy` run titled `deploy <candidate SHA>`. For an
@@ -567,8 +587,8 @@ backup, PITR and rehearsal.
    of staging soak with a passing health and error assessment, and fresh
    evidence that staging still serves the approved revision. Hold for missing,
    stale, failed or rerun staging evidence.
-2. Coordinate an approved schema-change window with the web and bot owners and
-   the database custodian. Confirm the production branch, database and
+2. Hold the [shared production window](#shared-production-window-with-two-bot)
+   with the web and bot owners and the database custodian. Confirm the production branch, database and
    migrator from current custody evidence, use the custodian's read-only ledger
    evidence to verify the live prefix against the exact candidate journal, and
    resolve ownership, privilege and recovery blockers. The plan records the
