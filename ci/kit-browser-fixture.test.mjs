@@ -42,7 +42,9 @@ export async function assertHomeEvidence() {
   if (process.env.CAPTURE_CASE === "incomplete" && source.endsWith("after")) return;
   let focused = false;
   let scrollY;
-  const family = source.endsWith("after") ? "Ember Home Sans" : "Mona Sans";
+  const subset = source.endsWith("after") || process.env.CAPTURE_CASE === "subset-baseline";
+  const family = subset ? "Ember Home Sans" : "Mona Sans";
+  const html = subset ? '<link rel="preload" as="font" href="/fonts/ember-home-latin-wght-v1.woff2">' : '';
   const page = {
     setViewportSize: async () => { scrollY = 1; },
     locator: () => ({
@@ -69,7 +71,7 @@ export async function assertHomeEvidence() {
     },
   };
   globalThis.window = { scrollTo: ({ top }) => { scrollY = top; } };
-  try { await capture({ page }); } finally { delete globalThis.window; }
+  try { await capture({ page, html }); } finally { delete globalThis.window; }
 }`,
     );
     const script = new URL("./kit-home-capture.mjs", import.meta.url);
@@ -106,6 +108,9 @@ export async function assertHomeEvidence() {
         "after-guest-mobile.png",
       ],
     );
+    const subsetBaseline = await run("subset-baseline");
+    assert.equal(subsetBaseline.result.status, 0, subsetBaseline.result.stderr);
+    assert.ok(subsetBaseline.manifest.captures.every(({ metrics }) => metrics.fontLoaded));
     const hiddenFocus = await run("focus-hidden");
     assert.equal(hiddenFocus.result.status, 1);
     assert.match(hiddenFocus.manifest.errors[0], /after:/);

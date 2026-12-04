@@ -48,6 +48,9 @@ for (const tree of ["before", "after"]) {
         now: Date.UTC(2026, 9, 20, 12),
       },
       async ({ page, html }) => {
+        const family = html.includes('href="/fonts/ember-home-latin-wght-v1.woff2"')
+          ? "Ember Home Sans"
+          : "Mona Sans";
         if (compareMember) {
           // Compare the authored Home markup, not Kit's build-dependent asset URLs.
           const start = html.indexOf('<div class="base-theme homepage-theme ember-home"');
@@ -59,7 +62,6 @@ for (const tree of ["before", "after"]) {
         }
         for (const viewport of viewports) {
           await page.setViewportSize({ width: viewport.width, height: viewport.height });
-          const family = tree === "after" ? "Ember Home Sans" : "Mona Sans";
           const fontLoaded = await page.evaluate(async (family) => {
             const regular = await document.fonts.load(`400 16px "${family}"`);
             const bold = await document.fonts.load(`700 48px "${family}"`);
