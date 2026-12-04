@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
 import { GDA_READ_DEAL_LIMIT, gdaDeals, gdaGamePage } from "../src/games/gda-read";
 
@@ -27,6 +27,7 @@ const local = { name: "Hades", genres: ["Action"], platforms: ["PC"], releaseDat
 const page = { ...local, community: { members: 3 }, deals: [steam("1145360"), humble] };
 
 let info: ReturnType<typeof vi.spyOn>;
+beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW)));
 afterEach(() => vi.restoreAllMocks());
 function client(reply: (appId: string) => unknown = () => priced(), game = remote, ms?: number) {
   info = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -106,7 +107,6 @@ describe("GDA read path", () => {
     };
     const deals = ["2", "3", "4", "5", "6", "7"].map((id) => steam(id, id === "3" ? 0 : 19.99));
     const { gda } = client((id) => replies[id]);
-    vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
     const served = await gdaDeals(gda, deals.slice(0, 5));
     expect(served).toEqual(deals.slice(0, 5));
     expect(lastLog()).toMatchObject({
@@ -130,6 +130,48 @@ describe("GDA read path", () => {
     expect(await gdaDeals(gda, [steam("1145360")])).toMatchObject([
       { amount: 0, price: "USD 0.00", observedAt: NOW },
     ]);
+  });
+
+  it.each([
+    ["after expiry", "2026-11-29T23:59:59.999Z"],
+    ["at expiry", "2026-11-30T00:00:00.000Z"],
+  ])("keeps local prices and low claims %s", async (_boundary, checkedAt) => {
+    const deals = [steam("1"), steam("2")].map((deal) => ({
+      ...deal,
+      observedAt: "2026-11-29T00:00:00.000Z",
+      price: "USD 19.99",
+    }));
+    const { gda } = client((id) => priced(id === "1" ? {} : { finalMinor: 2499 }, checkedAt));
+
+    expect(await gdaDeals(gda, deals)).toEqual(deals);
+    expect((await gdaGamePage(gda, { ...page, deals }, 113112, "hades")).deals).toEqual(deals);
+  });
+
+  it("replaces prices and drops ended sales from /deals just before expiry", async () => {
+    const deals = [steam("1"), steam("2")].map((deal) => ({
+      ...deal,
+      observedAt: "2026-11-29T00:00:00.000Z",
+    }));
+    const checkedAt = "2026-11-30T00:00:00.001Z";
+    const { gda } = client((id) => priced(id === "1" ? {} : { finalMinor: 2499 }, checkedAt));
+
+    const discounted = {
+      ...deals[0],
+      amount: 12.49,
+      price: "USD 12.49",
+      historicalLow: null,
+      isHistoricalLow: false,
+      observedAt: checkedAt,
+      validUntil: "2026-12-03T00:00:00.001Z",
+    };
+    expect(await gdaDeals(gda, deals)).toEqual([discounted]);
+    const game = await gdaGamePage(gda, { ...page, deals }, 113112, "hades");
+    expect(game.deals[0]).toEqual(discounted);
+    expect(game.deals[1]).toMatchObject({
+      amount: 24.99,
+      historicalLow: null,
+      isHistoricalLow: false,
+    });
   });
 
   it("spends the lookup budget only on offers it can price", async () => {
