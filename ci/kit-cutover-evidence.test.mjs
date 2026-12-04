@@ -1811,6 +1811,15 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   };
   const catalogPin = { ...identity, mode: "catalog" };
   verifyStagingProof(catalog, catalogPin);
+  assert.throws(
+    () => verifyStagingProof(catalog, { ...catalogPin, gameReviews: true }),
+    /review flag differs/,
+  );
+  verifyStagingProof({ ...catalog, gameReviews: true }, { ...catalogPin, gameReviews: true });
+  assert.throws(
+    () => verifyStagingProof({ ...catalog, gameReviews: true }, catalogPin),
+    /review flag differs/,
+  );
   assert.throws(() => verifyStagingProof(auth, catalogPin));
 });
 

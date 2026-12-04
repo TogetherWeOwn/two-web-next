@@ -1,6 +1,6 @@
-// Set to the verified UTC time Privacy Policy v12 went live on /privacy.
-// Leave unset until then so every prune job uses its existing retention period.
-export const V12_EFFECTIVE_AT: Date | undefined = undefined;
+// Full-traffic public-route verification for v2026.1202.0 completed at this time.
+// https://github.com/TogetherWeOwn/two-web-next/actions/runs/46858559606/job/143382673695
+export const V12_EFFECTIVE_AT = new Date("2026-12-02T10:23:51Z");
 
 export function subtractUtcMonths(now: Date, months: number): Date {
   const result = new Date(now);
