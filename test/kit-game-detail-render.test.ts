@@ -1,6 +1,8 @@
+import { parse } from "parse5";
 import { expect, it } from "vitest";
 import { catalogPayloads } from "./fixtures/catalog";
 import { cachedGame } from "./fixtures/igdb";
+import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 it("renders cached IGDB game details and time-to-beat submissions", async () => {
@@ -182,6 +184,51 @@ it("renders cached Steam store details only when the loader sends them", async (
     expect(html).not.toMatch(/recommended<\/h3>|Linux and SteamOS/);
     const many = page({ ...steam, dlc: Array.from({ length: 200 }, (_, i) => i + 1) });
     expect(many).toContain("200+ items");
+  } finally {
+    cleanup();
+  }
+});
+
+it("links genres that have a landing page and leaves the rest as text", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game] = catalogPayloads;
+    const page = (genreLinks: unknown) =>
+      renderPage({
+        ...game.expected,
+        canonical: `https://example.test${game.path}`,
+        jsonLd: "{}",
+        genres: ["Role-playing (RPG)", "Unlisted"],
+        genreLinks,
+      });
+    const genreFact = (html: string) => {
+      const label = elements(parse(html)).find(
+        (el) => el.tagName === "dt" && textOf(el) === "Genres",
+      );
+      const description = label?.parentNode?.childNodes.find(
+        (node) => "tagName" in node && node.tagName === "dd",
+      );
+      if (!description) throw new Error("No genre description rendered");
+      return {
+        text: textOf(description),
+        links: elements(description)
+          .filter((el) => el.tagName === "a")
+          .map((el) => ({ text: textOf(el), href: attr(el, "href") })),
+      };
+    };
+    const html = page([
+      { genre: "Role-playing (RPG)", href: "/games?genre=Role-playing+%28RPG%29" },
+      { genre: "Unlisted", href: null },
+    ]);
+    expect(genreFact(html)).toEqual({
+      text: "Role-playing (RPG), Unlisted",
+      links: [{ text: "Role-playing (RPG)", href: "/games?genre=Role-playing+%28RPG%29" }],
+    });
+    const plain = page(null);
+    expect(genreFact(plain)).toEqual({ text: "Role-playing (RPG), Unlisted", links: [] });
+    expect(plain).not.toContain("?genre=");
   } finally {
     cleanup();
   }

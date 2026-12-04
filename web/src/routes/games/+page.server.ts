@@ -16,10 +16,7 @@ import {
 import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
 import { catalogDb } from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
-import {
-  GAMES_COLLECTION_PAGES,
-  indexedGamesCollections,
-} from "../../../../src/games/collection-pages";
+import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
 import { canonicalUrl } from "../../../../src/seo";
@@ -107,17 +104,9 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   if (!games.length && page > 1) error(404, "Games page not found");
   if (community) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
-  const preset = query?.preset;
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
   // query: the canonical href drops tracking parameters, `page=1` and an explicit default sort.
-  const collection =
-    games.length &&
-    preset &&
-    preset !== "popular" &&
-    url.search === `?preset=${preset}` &&
-    indexedGamesCollections(env).includes(preset)
-      ? GAMES_COLLECTION_PAGES[preset]
-      : null;
+  const collection = games.length ? gamesCollectionFor(env, url.search) : null;
   if (!games.length || (href !== "/games" && !collection)) {
     setHeaders({ "X-Robots-Tag": "noindex, follow" });
   }

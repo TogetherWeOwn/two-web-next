@@ -997,6 +997,31 @@ describe("Kit catalog anonymous payloads", () => {
     assertNoMemberBytes(serializePayload(data), game!.path);
   });
 
+  it("GET /games/:slug links genres to their landing pages only behind the collections flag", async () => {
+    const [game] = catalogPayloads;
+    const row = { ...game!.row, genres: ["Adventure", "Role-playing (RPG)", "Unlisted"] };
+    const genreLinks = async (collections: string) => {
+      useEnv(
+        baseEnv({
+          [game!.flag]: "true",
+          GAMES_INDEX_ENABLED: "true",
+          GAMES_FILTERS_ENABLED: "true",
+          GAMES_COLLECTIONS_ENABLED: collections,
+          ADMIN_DB: drizzle(async () => ({ rows: [row] })),
+        }),
+      );
+      const url = `https://next.example.test${game!.path}`;
+      const data = await loads.gameLoad({ ...guestArgs(url), params: { slug: "example-game" } });
+      return (data as { genreLinks: unknown }).genreLinks;
+    };
+    expect(await genreLinks("true")).toEqual([
+      { genre: "Adventure", href: "/games?genre=Adventure" },
+      { genre: "Role-playing (RPG)", href: "/games?genre=Role-playing+%28RPG%29" },
+      { genre: "Unlisted", href: null },
+    ]);
+    expect(await genreLinks("false")).toBeNull();
+  });
+
   it("GET /games/:slug with reviews on gives each member only their own unpublished review", async () => {
     const [game] = catalogPayloads;
     const store = createMemorySessionStore();
@@ -1472,6 +1497,43 @@ describe("Kit games browse anonymous payloads", () => {
       const acclaimed = await load("preset=acclaimed");
       expect(acclaimed.noindex).toBe(false);
       await expect(load("preset=free")).rejects.toMatchObject({ status: 404 });
+    });
+
+    it("indexes a bare allowlisted genre page in its one canonical encoding", async () => {
+      const execute = vi.fn().mockResolvedValue(rows);
+      useEnv(collectionsEnv(execute));
+      const rpg = await load("genre=Role-playing+%28RPG%29");
+      expect(rpg.noindex).toBe(false);
+      expect(rpg.data).toMatchObject({
+        canonical: `${origin}/games?genre=Role-playing+%28RPG%29`,
+        collection: {
+          title: "Role-playing games",
+          description: expect.stringMatching(/^Role-playing games in the Together We Own catalog/),
+        },
+      });
+      const [, page] = JSON.parse((rpg.data["collection"] as { jsonLd: string }).jsonLd)["@graph"];
+      expect(page).toMatchObject({ name: "Role-playing games" });
+      // The genre is a bound parameter of the listing read.
+      expect(new PgDialect().sqlToQuery(execute.mock.calls[0]![0]).params).toContain(
+        "Role-playing (RPG)",
+      );
+      for (const query of [
+        "genre=Role-playing%20%28RPG%29",
+        "genre=Role-playing+(RPG)",
+        "genre=Role-playing+%28RPG%29&page=1",
+        "genre=Shooter&genre=Indie",
+        "genre=Shooter&platform=PC",
+        "genre=Unlisted",
+      ]) {
+        const { data, noindex } = await load(query);
+        expect([query, noindex, data["collection"]]).toEqual([query, true, null]);
+      }
+      useEnv(collectionsEnv(vi.fn().mockResolvedValue(rows), true, "false"));
+      const off = await load("genre=Shooter");
+      expect([off.noindex, off.data["collection"]]).toEqual([true, null]);
+      useEnv(collectionsEnv(vi.fn().mockResolvedValue([])));
+      const empty = await load("genre=Shooter");
+      expect([empty.noindex, empty.data["collection"]]).toEqual([true, null]);
     });
   });
 

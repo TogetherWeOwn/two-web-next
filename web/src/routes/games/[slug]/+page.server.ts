@@ -3,6 +3,7 @@ import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
+import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaClient } from "../../../../../src/games/gda";
 import { GDA_READ_TIMEOUT_MS, gdaGamePage } from "../../../../../src/games/gda-read";
@@ -93,6 +94,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     slug,
     dealsEnabled,
     about,
+    genreLinks: gameGenreLinks(env, genres, local.genres),
     crossplay: crossplay
       ? {
           href: crossplay.href,

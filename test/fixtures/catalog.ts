@@ -94,6 +94,7 @@ export const catalogPayloads = [
       coverUrl: cachedCover,
       platforms: ["PC (Microsoft Windows)"],
       genres: ["Adventure"],
+      genreLinks: null,
       releaseDate: "2025-02-01",
       details: catalogDetails,
       igdbUrl: "https://www.igdb.com/games/example-game--1",
