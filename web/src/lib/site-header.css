@@ -1,34 +1,3 @@
-/* Kit's shared shell CSS also reaches the inline content leaves and the
- * manually rendered Events document. Use their existing brand token aliases. */
-.base-theme:has(> :is([data-kit-site-header], .profile-header-bar)) {
-  --ember-cta: linear-gradient(135deg, var(--accent-hi), var(--brand));
-  background-color: var(--color-page);
-  background-image: radial-gradient(
-    ellipse 900px 620px at 88% 4%,
-    color-mix(in srgb, var(--color-brand-magenta) 18%, transparent),
-    color-mix(in srgb, var(--color-brand-violet) 12%, transparent) 38%,
-    transparent 70%
-  );
-  background-repeat: no-repeat;
-  background-size: 100% 42rem;
-
-  &
-    :is(
-      main .btn,
-      .profile-header-bar .btn,
-      .ember-home-account .primary,
-      .ember-header-join,
-      .seat-action-primary
-    ):not(.profile-secondary, .discovery-link) {
-    background-image: var(--ember-cta);
-    @media (hover: hover) {
-      &:hover {
-        --ember-cta: linear-gradient(135deg, #ffb85e, var(--accent-hi));
-      }
-    }
-  }
-}
-
 [id="menu-sheet"] .menu-sheet {
   display: contents;
 }
