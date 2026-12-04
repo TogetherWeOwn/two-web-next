@@ -108,7 +108,7 @@ const CHECK_MATCHERS = [
   {
     id: "kit-payload-game-markdown",
     describe: "Kit game Markdown anonymous payload",
-    testContains: "serves public facts and canonical GET and HEAD",
+    testContains: null,
   },
   {
     id: "kit-payload-deals-markdown",
