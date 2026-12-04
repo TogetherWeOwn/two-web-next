@@ -34,6 +34,7 @@ const optionalCutoverTags = new Set([
   "1052_store-affiliate-methods",
   "1053_affiliate-accounts",
   "1054_game-review-decision-retention",
+  "1055_member-alert-emails",
 ]);
 
 export function appliedMigrationTimestamps(rows: readonly { created_at: unknown }[]): number[] {

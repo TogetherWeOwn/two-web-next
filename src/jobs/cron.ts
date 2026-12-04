@@ -151,7 +151,9 @@ export async function reconcileEvents(deps: {
   return { closed, materialized, resynced, absorbed, failed, deferred };
 }
 
-export type PruneCounts = Partial<Record<ReviewPruneTable | "memberGameLists", number>> & {
+type OptionalPruneTable = ReviewPruneTable | "memberGameLists" | "memberAlertEmails";
+
+export type PruneCounts = Partial<Record<OptionalPruneTable, number>> & {
   agentEventAudits: number;
   accessLog: number;
   joinAttempts: number;
@@ -345,7 +347,7 @@ export async function pruneModelTables(
   } catch (error) {
     failures.push({ table: "jobUniqueLocks", error });
   }
-  const optionalCounts: Partial<Record<ReviewPruneTable | "memberGameLists", number>> = {};
+  const optionalCounts: Partial<Record<OptionalPruneTable, number>> = {};
   let optionalPruneCapped = false;
   for (const [table, store, months] of [
     ["hiddenReviews", stores.reviewRetention?.hiddenReviews, GAME_REVIEW_RETENTION_MONTHS],
@@ -356,6 +358,7 @@ export async function pruneModelTables(
     ],
     ["reviewDecisions", stores.reviewRetention?.reviewDecisions, GAME_REVIEW_RETENTION_MONTHS],
     ["memberGameLists", stores.memberGameLists, ACCOUNT_GAME_RETENTION_MONTHS],
+    ["memberAlertEmails", stores.memberAlertEmails, ACCOUNT_GAME_RETENTION_MONTHS],
   ] as const) {
     if (!store) continue;
     optionalCounts[table] = 0;

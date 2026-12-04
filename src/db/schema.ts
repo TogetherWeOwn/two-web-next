@@ -128,6 +128,17 @@ export const memberGameLists = pgTable(
   ],
 );
 
+// An address belongs to one consent attempt. Replacing it retires both links.
+export const memberAlertEmails = pgTable("member_alert_emails", {
+  memberId: text("member_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  id: uuid("id").notNull().defaultRandom().unique(),
+  address: varchar("address", { length: 254 }).notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+});
+
 // Opt-in member reviews of catalog games. Writing one is the opt-in; public
 // reads show visible rows without author identity. New and edited rows wait
 // in `pending` for a moderator. No moderator ID is stored on the row.

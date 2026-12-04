@@ -14,6 +14,7 @@ import { and, eq, gte, lte, or, sql } from "drizzle-orm";
 import {
   gameReviewReports,
   gameReviews,
+  memberAlertEmails,
   memberGameLists,
   memberSteamGames,
   memberSteamLinkRequests,
@@ -29,7 +30,8 @@ import {
 import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
-import { alertDeliveryStore } from "../src/games/alert-delivery";
+import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
+import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
 import { gameReviewStore } from "../src/games/reviews";
 import { pruneModelTables } from "../src/jobs/cron";
@@ -42,6 +44,23 @@ import {
   testDatabaseUrl,
 } from "./helpers/member-data-db";
 import { createWebV1Fixture } from "./helpers/web-v1-fixture";
+
+it("binds email links to the action and rejects expired, edited or foreign tokens", async () => {
+  const secret = "k".repeat(32);
+  const id = crypto.randomUUID();
+  const expires = new Date(Date.now() + 60_000);
+  const confirm = await alertEmailToken(secret, id, expires);
+  const stop = await alertEmailToken(secret, id);
+  expect(await openAlertEmailToken(secret, "confirm", confirm)).toBe(id);
+  expect(await openAlertEmailToken(secret, "confirm", confirm, +expires)).toBeNull();
+  expect(await openAlertEmailToken(secret, "unsubscribe", stop)).toBe(id);
+  expect(await openAlertEmailToken(secret, "unsubscribe", confirm)).toBeNull();
+  expect(await openAlertEmailToken(secret, "confirm", stop)).toBeNull();
+  expect(
+    await openAlertEmailToken(secret, "confirm", confirm.replace(id, crypto.randomUUID())),
+  ).toBeNull();
+  expect(await openAlertEmailToken("j".repeat(32), "confirm", confirm)).toBeNull();
+});
 
 // Real-Postgres proof for the review finding on the first version of this
 // slice: the board-view INSERT must not run inside the member-read capture.
@@ -674,6 +693,56 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(await delivery.dueGames(40)).toEqual([]);
       });
 
+      it("confirms a live address once, scopes withdrawal and cascades erasure", async () => {
+        const db = fixture.db;
+        const email = alertEmailStore(db);
+        const lists = accountGameLists(db);
+        const memberId = MEMBER.userId;
+        const alerts = { belowCents: 500, discord: true, email: true };
+        await lists.set(memberId, 1, "wishlist");
+        await lists.setAlert(memberId, "alpha", alerts);
+        const first = (await email.request(memberId, "first@example.test"))!;
+        expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
+        expect(await email.request(memberId, "first@example.test")).toEqual(first);
+        expect(await email.status(memberId)).toBe("pending");
+        const price = [{ igdbId: 1, steamAppId: "440", cents: 100 }];
+        const mail = alertDeliveryStore(db, "email");
+        const send = vi.fn(async (fired: Fired[]) => fired);
+        await lists.setAlert(memberId, "alpha", alerts);
+        expect(await mail.dueMembers(price, 5)).toEqual([]);
+        expect(await mail.deliver(memberId, price, send)).toBe(0);
+        expect(send).not.toHaveBeenCalled();
+        const current = (await email.request(memberId, "new@example.test"))!;
+        expect(await email.confirm(first.id)).toBe(false);
+        expect(await email.stop({ id: first.id })).toBe(false);
+        expect(await email.confirm(current.id)).toBe(true);
+        expect(await email.confirm(current.id)).toBe(false);
+        expect(await email.status(memberId)).toBe("confirmed");
+        expect(await email.request(memberId, "different@example.test")).toBeNull();
+        await lists.setAlert(memberId, "alpha", alerts);
+        expect(await mail.deliver(memberId, price, send)).toBe(1);
+        expect(send).toHaveBeenCalledWith(expect.any(Array), expect.any(Function), {
+          id: current.id,
+          address: "new@example.test",
+        });
+        expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
+        await lists.setAlert(memberId, "alpha", alerts);
+        expect(await email.stop({ id: current.id })).toBe(true);
+        expect(await email.status(memberId)).toBe("off");
+        expect((await lists.read(memberId)).alerts.alpha).toEqual({ ...alerts, email: false });
+        const pending = (await email.request(memberId, "expired@example.test"))!;
+        await db
+          .update(memberAlertEmails)
+          .set({ expiresAt: new Date(0) })
+          .where(eq(memberAlertEmails.id, pending.id));
+        expect(await email.confirm(pending.id)).toBe(false);
+        expect(await email.status(memberId)).toBe("off");
+        await db.delete(users).where(eq(users.id, memberId));
+        expect(await db.$count(memberAlertEmails, eq(memberAlertEmails.memberId, memberId))).toBe(
+          0,
+        );
+      });
+
       it("stops every price alert a member has from their stop link, and only theirs", async () => {
         const lists = accountGameLists(fixture.db);
         const delivery = alertDeliveryStore(fixture.db);
@@ -1161,8 +1230,26 @@ describe.skipIf(!process.env.DATABASE_URL)(
           "memberGameLists",
         );
         expect(await pool.db.$count(memberGameLists)).toBe(5);
+        const ids = [MEMBER.userId, MODERATOR.userId, SUBJECT.userId, OUTSIDER.userId, staleRoster];
+        await pool.db.insert(memberAlertEmails).values(
+          ids.map((memberId) => ({
+            memberId,
+            address: "fixture@example.test",
+            confirmedAt: memberId === OUTSIDER.userId ? null : old,
+            expiresAt: edge,
+          })),
+        );
         const stores = pgPruneStores(pruneClient, { accountRetention: true });
-        await expect(pruneModelTables(stores, now)).resolves.toMatchObject({ memberGameLists: 2 });
+        await expect(pruneModelTables(stores, now)).resolves.toMatchObject({
+          memberGameLists: 2,
+          memberAlertEmails: 2,
+        });
+        const addresses = await pool.db
+          .select({ memberId: memberAlertEmails.memberId })
+          .from(memberAlertEmails);
+        expect(addresses.map(({ memberId }) => memberId).sort()).toEqual(
+          [MODERATOR.userId, SUBJECT.userId, staleRoster].sort(),
+        );
         const kept = await pool.db.select().from(memberGameLists).orderBy(memberGameLists.memberId);
         expect(kept).toHaveLength(4);
         expect(kept).toEqual(

@@ -1530,13 +1530,13 @@ describe("retention ledger L8b core member tables", () => {
       "JOIN_ATTEMPT_RETENTION_DAYS",
       "MEMBER_ACCESS_LOG_RETENTION_DAYS",
     ]);
-    // The wishlist prune only joins the roster to read its sign-in timestamp.
-    // Discard that one read reference before checking for any other use.
+    // The wishlist and alert email prunes join the roster for sign-in timestamps.
+    // Discard those read references before checking for any other use.
     // Probe "events" by SQL/store shape since it also matches ordinary prose.
     for (const file of ["src/jobs/constants.ts", "src/jobs/cron.ts", "src/jobs/postgres.ts"]) {
       const source =
         file === "src/jobs/postgres.ts"
-          ? read(file).replace("join users u on u.id = l.member_id", "")
+          ? read(file).replace(/join users u on u\.id = [el]\.member_id\b/g, "")
           : read(file);
       for (const table of L8B_TABLES.filter((name) => name !== "events")) {
         expect(source, `${file} must not prune ${table}`).not.toContain(table);
@@ -1757,7 +1757,7 @@ describe("retention ledger provisional profile rows", () => {
       "src/games/account-lists.ts",
       "drizzle/1048_account-game-lists.sql",
       "drizzle/1050_account-price-alerts.sql",
-      "No email address or alert send history is stored",
+      "The wishlist row stores no email address or send history",
       "member-erasure.md#what-is-deleted",
     ])
       expect(row[0]).toContain(claim);

@@ -114,7 +114,7 @@ export function validateNonSensitiveRead(
   const checked =
     classification === "events" ? query.replace(fillCount, "fixed_going_count") : query;
   if (
-    /\b(?:users|profiles|rsvps|join_attempts|member_steam_(?:games|link_requests|links)|member_game_lists|game_review(?:s|_reports))\b/i.test(
+    /\b(?:users|profiles|rsvps|join_attempts|member_steam_(?:games|link_requests|links)|member_(?:game_lists|alert_emails)|game_review(?:s|_reports))\b/i.test(
       checked,
     )
   )
