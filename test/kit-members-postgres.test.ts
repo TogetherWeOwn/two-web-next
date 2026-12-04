@@ -31,7 +31,7 @@ import { readSparksRanking } from "../src/leaderboards/sparks";
 import { memberReadResponse } from "../src/member-reads";
 import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/account-lists";
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
-import { alertEmailStore } from "../src/games/alert-email";
+import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
 import { gameReviewStore } from "../src/games/reviews";
 import { pruneModelTables } from "../src/jobs/cron";
@@ -44,6 +44,23 @@ import {
   testDatabaseUrl,
 } from "./helpers/member-data-db";
 import { createWebV1Fixture } from "./helpers/web-v1-fixture";
+
+it("binds email links to the action and rejects expired, edited or foreign tokens", async () => {
+  const secret = "k".repeat(32);
+  const id = crypto.randomUUID();
+  const expires = new Date(Date.now() + 60_000);
+  const confirm = await alertEmailToken(secret, id, expires);
+  const stop = await alertEmailToken(secret, id);
+  expect(await openAlertEmailToken(secret, "confirm", confirm)).toBe(id);
+  expect(await openAlertEmailToken(secret, "confirm", confirm, +expires)).toBeNull();
+  expect(await openAlertEmailToken(secret, "unsubscribe", stop)).toBe(id);
+  expect(await openAlertEmailToken(secret, "unsubscribe", confirm)).toBeNull();
+  expect(await openAlertEmailToken(secret, "confirm", stop)).toBeNull();
+  expect(
+    await openAlertEmailToken(secret, "confirm", confirm.replace(id, crypto.randomUUID())),
+  ).toBeNull();
+  expect(await openAlertEmailToken("j".repeat(32), "confirm", confirm)).toBeNull();
+});
 
 // Real-Postgres proof for the review finding on the first version of this
 // slice: the board-view INSERT must not run inside the member-read capture.

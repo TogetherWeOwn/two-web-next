@@ -12,6 +12,7 @@ import { cutoverFixtures, joinAction, smokeFixtures } from "../test/fixtures/smo
 import { startSmokeFixture } from "../test/helpers/smoke-http.mjs";
 import { stagingConfig } from "./kit-cutover-database.mjs";
 import {
+  CATALOG_LEDGER_STATE,
   LEDGER_STATES,
   STAGING_WORKER,
   WranglerOperationError,
@@ -1804,7 +1805,7 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     configs: { ...auth.configs, auth: auth.configs.admin },
     checks: auth.checks.map((row) => ({
       ...row,
-      state: "1054",
+      state: CATALOG_LEDGER_STATE,
       step: row.step === "admin" ? "auth" : row.step,
     })),
   };
