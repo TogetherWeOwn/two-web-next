@@ -1270,7 +1270,7 @@ describe("Kit catalog anonymous payloads", () => {
     assertNoMemberBytes(serializePayload(data), "/deals?store=humble");
   });
 
-  it("keeps a filtered store's canonical and sponsorship and excludes the filter from the index", async () => {
+  it("GET /deals?store=humble&price=free keeps disclosure and stays out of the index", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(storeOffer.row.observed_at));
     const execute = vi.fn(async () => [{ ...storeOffer.row, price_minor: 0 }]);
     const setHeaders = vi.fn();
@@ -1290,7 +1290,7 @@ describe("Kit catalog anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 
-  it("removes a Steam offer repriced above zero and keeps the filtered hub empty", async () => {
+  it("GET /deals?price=free drops a Steam offer repriced above zero", async () => {
     const row = {
       ...storeOffer.row,
       name: "Steam",
