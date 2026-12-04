@@ -1902,6 +1902,27 @@ test("shared staging and the production catalog packet enable browse filters", a
   }
 });
 
+test("Steam store extras turn on only in the catalog packet and its isolated rehearsal", () => {
+  const origin = "https://cutover.example.invalid";
+  const source = { ...inputs, catalogProductMap: '{"steam":{"1091500":1877}}' };
+  assert.equal(source.kit.vars.GAME_EXTRAS_ENABLED, "true");
+  assert.equal(source.root.env.production.vars.GAME_EXTRAS_ENABLED, "true");
+  for (const [profile, mode, expected] of [
+    ["kit", "catalog", "true"],
+    ["kit", "auth", "false"],
+    ["kit", "all-off", "false"],
+    ["hono", "all-off", "false"],
+  ]) {
+    assert.equal(productionUploadConfig(profile, source, mode).vars.GAME_EXTRAS_ENABLED, expected);
+    const staged = stagingConfig(profile, source, STAGING_WORKER, origin, mode);
+    assert.equal(staged.vars.GAME_EXTRAS_ENABLED, expected);
+    assert.equal(staged.triggers, undefined);
+  }
+  const withReviews = stagingConfig("kit", source, STAGING_WORKER, origin, "catalog", true);
+  assert.equal(withReviews.vars.GAME_EXTRAS_ENABLED, "true");
+  assert.equal(withReviews.vars.GAME_REVIEWS_ENABLED, "true");
+});
+
 test("all-off Hono fallback retains session settings and restores Hono route ownership", () => {
   const name = "cutover-fixture-production";
   const appUrl = "https://cutover.example.invalid";

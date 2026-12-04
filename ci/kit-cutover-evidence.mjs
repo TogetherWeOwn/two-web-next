@@ -425,6 +425,9 @@ export function productionUploadConfig(
   const config = profile === "hono" ? hono : { ...kit };
   delete config.$schema;
   delete config.triggers;
+  // Only the catalog packet proves the Steam store cache migration.
+  if (mode !== "catalog" && config.vars?.GAME_EXTRAS_ENABLED === "true")
+    config.vars = { ...config.vars, GAME_EXTRAS_ENABLED: "false" };
   if (mode !== "all-off") config.vars = { ...config.vars, ...EMBER_CUTOVER_VARS };
   if (mode === "admin" || mode === "auth" || mode === "catalog")
     config.vars.KIT_ROUTE_ADMIN = "true";
