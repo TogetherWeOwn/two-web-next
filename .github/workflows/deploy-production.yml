@@ -37,6 +37,10 @@ on:
         required: false
         type: boolean
         default: false
+      game_reviews:
+        description: "Enable game reviews on an already published policy and prepared catalog candidate"
+        type: boolean
+        default: false
   workflow_run:
     workflows: [e2e-staging]
     types: [completed]
@@ -88,6 +92,7 @@ jobs:
       MIGRATIONS_APPLIED: ${{ inputs.migrations_applied }}
       REISSUE_VERSION: ${{ inputs.reissue_version }}
       PROVISION_SECRETS: ${{ inputs.provision_secrets }}
+      ENABLE_GAME_REVIEWS: ${{ inputs.game_reviews }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -409,6 +414,7 @@ jobs:
       MIGRATIONS_APPLIED: ${{ inputs.migrations_applied }}
       REISSUE_VERSION: ${{ inputs.reissue_version }}
       PROVISION_SECRETS: ${{ inputs.provision_secrets }}
+      ENABLE_GAME_REVIEWS: ${{ inputs.game_reviews }}
     # Shared production Worker mutation lock with the manual rollback job:
     # one static non-cancelling group serializes promotion and rollback
     # mutations to the same Worker. Workflow-level groups stay distinct so
@@ -706,6 +712,7 @@ jobs:
           SMOKE_ALLOW_MISSING_BASELINE: "1"
           SMOKE_EXPECT_CUTOVER_RENDERER: ${{ env.CUTOVER_MODE == 'catalog' && 'catalog' || env.KIT_AUTH_ON == 'true' && 'auth' || env.CUTOVER_MODE == 'admin' && 'admin' || env.CUTOVER_MODE == 'ember' && 'kit' || (env.CUTOVER_MODE != 'ordinary' && 'hono' || '') }}
           PROMOTED_VERSION_ID: ${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}
+          REISSUE_GAME_REVIEWS: ${{ steps.reissue.outputs.game_reviews }}
           PREV_VERSION: ${{ inputs.reissue_version || steps.gradual.outputs.rollback-version-id }}
           CUTOVER_UPLOADED_VERSION: ${{ steps.cutover-upload.outputs.version_id }}
           CUTOVER_UNDO_TARGET: ${{ needs.preflight.outputs.rollback_version_id }}
