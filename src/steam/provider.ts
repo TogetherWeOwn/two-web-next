@@ -155,7 +155,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
 const integer = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 
-function retrySeconds(header: string | null) {
+export function retrySeconds(header: string | null) {
   const seconds =
     header && /^\d+$/.test(header)
       ? Number(header)

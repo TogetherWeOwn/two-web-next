@@ -6,12 +6,20 @@ import { handleGameStatsScheduled } from "./games/game-stats-job";
 import { handleGlobalRanksScheduled } from "./games/global-ranks";
 import { handleIgdbScheduled } from "./games/igdb-job";
 import { handleSteamPopularityScheduled } from "./games/steam-popularity-job";
+import { handleSteamStoreExtrasScheduled } from "./games/store-extras-job";
 import { handleQueue, handleScheduled } from "./jobs/worker";
 
 // A catalog job failure must not fail the shared cron invocation or reach the
 // reconcile paging path. Log a fixed job label and the exception class only.
 const catalogJob = (
-  job: "igdb" | "deals" | "game-stats" | "steam-popularity" | "global-ranks" | "community-ranks",
+  job:
+    | "igdb"
+    | "deals"
+    | "game-stats"
+    | "steam-popularity"
+    | "steam-store"
+    | "global-ranks"
+    | "community-ranks",
   work: Promise<unknown>,
 ) =>
   work.catch((error: unknown) => {
@@ -32,6 +40,7 @@ export default {
     ctx.waitUntil(catalogJob("deals", handleDealsScheduled(controller, env)));
     ctx.waitUntil(catalogJob("game-stats", handleGameStatsScheduled(controller, env)));
     ctx.waitUntil(catalogJob("steam-popularity", handleSteamPopularityScheduled(controller, env)));
+    ctx.waitUntil(catalogJob("steam-store", handleSteamStoreExtrasScheduled(controller, env)));
     ctx.waitUntil(catalogJob("global-ranks", handleGlobalRanksScheduled(controller, env)));
     ctx.waitUntil(catalogJob("community-ranks", handleCommunityRanksScheduled(controller, env)));
     return handleScheduled(controller, env);
