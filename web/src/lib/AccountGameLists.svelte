@@ -17,8 +17,12 @@ let {
   emailSent = false,
   emailStatus,
 }: {
-  lists: Lists; notSaved: boolean; alertsEnabled?: boolean; emailEnabled?: boolean;
-  emailSent?: boolean; emailStatus?: "off" | "pending" | "confirmed";
+  lists: Lists;
+  notSaved: boolean;
+  alertsEnabled?: boolean;
+  emailEnabled?: boolean;
+  emailSent?: boolean;
+  emailStatus?: "off" | "pending" | "confirmed";
 } = $props();
 const canSelectEmail = $derived(emailEnabled && emailStatus === "confirmed");
 const dollars = (cents: number) => (cents / 100).toFixed(2);

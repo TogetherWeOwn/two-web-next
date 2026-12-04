@@ -72,6 +72,7 @@ it("sends the unsubscribe link and postal address in the email body only", async
   expect(await sendAlertEmail(mailer, "member@example.test", "Alert", "Game", link)).toBe("sent");
   const [url, init] = fetch.mock.calls[0]!;
   expect(url).toBe("https://price-alert-mailer/send");
+  expect(init?.redirect).toBe("manual");
   expect(init?.body).toContain(link);
   expect(init?.body).toContain("TWO Gaming LLC, 709 Stewart St, Killeen, TX 76541, USA");
 });

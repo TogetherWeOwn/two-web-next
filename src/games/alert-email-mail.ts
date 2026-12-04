@@ -16,10 +16,8 @@ export const alertEmailEnabled = (env: MailEnv) =>
 
 export async function alertEmailUrl(appUrl: string, key: string, id: string, expires?: Date) {
   const url = new URL(ALERT_STOP_PATH, appUrl);
-  url.searchParams.set(
-    expires ? "confirm" : "unsubscribe",
-    await alertEmailToken(key, id, expires),
-  );
+  const purpose = expires ? "confirm" : "unsubscribe";
+  url.searchParams.set(purpose, await alertEmailToken(key, id, expires));
   return url.href;
 }
 
@@ -36,11 +34,11 @@ export async function sendAlertEmail(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ to, subject, text }),
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(3000),
     });
     if (response.ok) return "sent";
-    return response.status >= 500 ? "unknown" : "retry";
+    return response.status >= 400 && response.status < 500 ? "retry" : "unknown";
   } catch {
     // Transport errors may contain the recipient; ignore the error details.
     return "unknown";

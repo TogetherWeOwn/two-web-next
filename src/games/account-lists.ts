@@ -214,16 +214,12 @@ export function accountGameLists(db: Db) {
           .from(users)
           .where(eq(users.id, memberId))
           .for("no key update");
-        if (
-          alert?.email &&
-          requireEmailConsent &&
-          !(
-            await tx.execute(sql`
-          SELECT 1 FROM member_alert_emails
-          WHERE member_id = ${memberId} AND confirmed_at IS NOT NULL FOR SHARE`)
-          ).length
-        )
-          return false;
+        if (alert?.email && requireEmailConsent) {
+          const confirmed = await tx.execute(sql`
+            SELECT 1 FROM member_alert_emails
+            WHERE member_id = ${memberId} AND confirmed_at IS NOT NULL FOR SHARE`);
+          if (!confirmed.length) return false;
+        }
         await tx.execute(sql`SAVEPOINT account_game_alert_write`);
         await tx.execute(pruneHidden(memberId));
         const target = tx

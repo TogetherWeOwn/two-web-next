@@ -4,7 +4,6 @@ import SiteMetadata from "#lib/SiteMetadata.svelte";
 import type { PageProps } from "./$types";
 
 let { data, form }: PageProps = $props();
-const emailAction = $derived(data.purpose === "confirm" ? "Confirm email price alerts" : data.purpose ? "Unsubscribe from email alerts" : null);
 </script>
 
 <SiteMetadata title="Stop price alerts" theme="join" robots="noindex" />
@@ -23,6 +22,7 @@ const emailAction = $derived(data.purpose === "confirm" ? "Confirm email price a
       <h1 id="alert-stop-heading">Price alerts are temporarily unavailable</h1>
       <p class="lead">Open the link from your message to try again later.</p>
     {:else if data.valid && !form?.invalid}
+      {@const emailAction = data.purpose === "confirm" ? "Confirm email price alerts" : data.purpose ? "Unsubscribe from email alerts" : null}
       <h1 id="alert-stop-heading">{emailAction ?? "Stop price alerts"}</h1>
       {#if !emailAction}<p class="lead">Turn off all your price alerts. You can set new ones anytime.</p>{/if}
       <form method="post" action="/alerts/stop">

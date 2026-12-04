@@ -90,15 +90,14 @@ export const POST: RequestHandler = ({ request }) => {
       const pending = await emails.request(memberId, address);
       if (!pending) return false;
       const confirm = await alertEmailUrl(env.APP_URL, secret, pending.id, pending.expiresAt);
-      return (
-        (await sendAlertEmail(
-          mailer,
-          address,
-          "Confirm your price alert email",
-          `Confirm email price alerts from Together We Own within seven days:\n${confirm}\n\nIf you did not request this, you can ignore this message.`,
-          await alertEmailUrl(env.APP_URL, secret, pending.id),
-        )) === "sent"
+      const status = await sendAlertEmail(
+        mailer,
+        address,
+        "Confirm your price alert email",
+        `Confirm email price alerts from Together We Own within seven days:\n${confirm}\n\nIf you did not request this, you can ignore this message.`,
+        await alertEmailUrl(env.APP_URL, secret, pending.id),
       );
+      return status === "sent";
     },
   });
 };
