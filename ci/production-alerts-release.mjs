@@ -68,11 +68,7 @@ export function updateAlerts({ expected, target, tag }, run = wrangler, log = co
   if (target) {
     assert.notEqual(expected, target, "Alerts version pins must differ");
     if (rollbackAction(history, { expected, target }) === "rollback") {
-      assert.equal(
-        previousVersion(history),
-        target,
-        "Alerts rollback target was not the previous serving version",
-      );
+      assert.equal(previousVersion(history), target, "Expected previous serving version");
       version(target);
       run("rollback", target, "--name", WORKER);
     }
@@ -95,20 +91,15 @@ export function updateAlerts({ expected, target, tag }, run = wrangler, log = co
 if (import.meta.main) {
   try {
     const env = process.env;
-    const { EXPECTED_VERSION: expected, ROLLBACK_VERSION: target } = env;
+    const { EXPECTED_VERSION: expected, ROLLBACK_VERSION: target, DEPLOY_SHA: sha } = env;
     const rollback = Boolean(target);
     assert.ok(
       env.GITHUB_EVENT_NAME === "workflow_dispatch" && env.GITHUB_REF_PROTECTED === "true",
       "Alerts release requires dispatch on protected main",
     );
-    const sha = env.DEPLOY_SHA;
     const ci = await checkProductionGate({ ...env, INPUT_SHA: sha }, fetch, { rollback });
-    await checkPromotionAncestry({
-      ...env,
-      INPUT_SHA: "",
-      LIVE_SHA: sha,
-      DEPLOY_SHA: env.GITHUB_SHA,
-    });
+    const ancestry = { ...env, INPUT_SHA: "", LIVE_SHA: sha, DEPLOY_SHA: env.GITHUB_SHA };
+    await checkPromotionAncestry(ancestry);
     if (!rollback) {
       const access = { repository: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN };
       await assertRollbackDrillGreen(access);
@@ -121,11 +112,8 @@ if (import.meta.main) {
         ));
       console.log(JSON.stringify({ sha, staging }));
     }
-    updateAlerts({
-      expected,
-      target,
-      tag: `${sha}-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`,
-    });
+    const tag = `${sha}-${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}`;
+    updateAlerts({ expected, target, tag });
   } catch (error) {
     console.error(`::error::${error.message}`);
     process.exitCode = 1;
