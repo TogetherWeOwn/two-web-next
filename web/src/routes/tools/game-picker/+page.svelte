@@ -1,6 +1,10 @@
 <script lang="ts">
 import Shell from "#lib/Shell.svelte";
-import { GAME_PICKER_PATH, GAME_PICKER_PLATFORMS, GAME_PICKER_SIZES } from "../../../../../src/game-picker";
+import {
+  GAME_PICKER_PATH,
+  GAME_PICKER_PLATFORMS,
+  GAME_PICKER_SIZES,
+} from "../../../../../src/game-picker";
 import { PRODUCTION_APEX } from "../../../../../src/http/robots";
 import { canonicalUrl } from "../../../../../src/seo";
 import type { PageProps } from "./$types";

@@ -27,7 +27,6 @@ import {
 import type { AccessSink } from "./access-log";
 import { KIT_ALERT_PROBE_ROUTE } from "./alert-probe";
 import { CROSSPLAY_PATH } from "./crossplay";
-import { GAME_PICKER_PATH } from "./game-picker";
 import {
   isContentLeafPath,
   isKitFallbackDocument,
@@ -1793,7 +1792,7 @@ export function kitGamePickerFamily(appUrl: string, emberFlag: string | undefine
   return {
     flag: production ? emberFlag : "true",
     origin: appUrl,
-    routes: [{ method: "GET", path: GAME_PICKER_PATH, enabled: true, reads: "public" }],
+    routes: [{ method: "GET", path: "/tools/game-picker", enabled: true, reads: "public" }],
   };
 }
 

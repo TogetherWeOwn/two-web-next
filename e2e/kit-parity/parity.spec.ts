@@ -4495,22 +4495,20 @@ test("native Kit crossplay checker shares and restores a party selection without
   }
 });
 
-test("the Kit game picker is keyboard-usable and restores shared picks without JavaScript", async ({
-  browser,
-}) => {
-  const context = await browser.newContext({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
-  const page = await context.newPage();
-  async function capture(state: string) {
-    for (const { name, size } of PARITY_VIEWPORTS) {
-      await page.setViewportSize(size);
-      await test.info().attach(`kit-review-game-picker-${state}-${name}`, {
-        body: await page.screenshot({ animations: "disabled", scale: "css", fullPage: true }),
-        contentType: "image/png",
-      });
-    }
-  }
+test.describe("Kit game picker", () => {
+  test.use({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
 
-  try {
+  test("supports keyboard use and restores shared picks", async ({ page, context }) => {
+    async function capture(state: string) {
+      for (const { name, size } of PARITY_VIEWPORTS) {
+        await page.setViewportSize(size);
+        await test.info().attach(`kit-review-game-picker-${state}-${name}`, {
+          body: await page.screenshot({ animations: "disabled", scale: "css", fullPage: true }),
+          contentType: "image/png",
+        });
+      }
+    }
+
     const response = await page.goto("/tools/game-picker");
     expect(response?.status()).toBe(200);
     expect(response?.headers()["x-two-renderer"]).toBe("kit");
@@ -4552,9 +4550,7 @@ test("the Kit game picker is keyboard-usable and restores shared picks without J
     await expect(page.getByRole("heading", { name: "Your group" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" })).toBeFocused();
-  } finally {
-    await context.close();
-  }
+  });
 });
 
 test("crossplay Markdown is available through the Kit origin and Hono serves the same compatibility answer", async ({

@@ -2097,7 +2097,7 @@ describe("Kit static-leaf anonymous payloads", () => {
   });
 
   it("GET /tools/game-picker omits identity locals and an unrecognized game slug", async () => {
-    const url = new URL("/tools/game-picker?platforms=crossplay&size=4", "https://next.example.test");
+    const url = new URL("/tools/game-picker?platforms=crossplay&size=4", "https://example.test");
     url.searchParams.set("game", PROBE_EMAIL);
     const setHeaders = vi.fn();
     const data = await loads.gamePickerLoad({
