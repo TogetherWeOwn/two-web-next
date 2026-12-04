@@ -58,6 +58,40 @@ describe("createKitWorkerFacade", () => {
     expect(preserveHonoDataResponse(request, original)).toBe(original);
   });
 
+  it("allows the beacon on apex HTML carried through the Hono data response slot", async () => {
+    const request = new Request(`${env.APP_URL}/about/__data.json`);
+    const csp = "connect-src 'self'; script-src 'self'; frame-ancestors 'none'";
+    const original = new Response("<p>Page not found</p>", {
+      status: 404,
+      headers: [
+        ["content-type", "text/html; charset=UTF-8"],
+        ["content-security-policy", csp],
+        ["referrer-policy", "strict-origin"],
+        ["set-cookie", "first=1"],
+        ["set-cookie", "second=2"],
+      ],
+    });
+    const protect = vi.fn(passthrough);
+    const facade = createKitWorkerFacade(
+      {
+        fetch: async (input: Request, _env: typeof env) =>
+          preserveHonoDataResponse(input, original),
+      },
+      protect,
+    );
+    const out = await facade.fetch(request, env);
+    expect(out.status).toBe(404);
+    expect(out.headers.get("content-security-policy")).toBe(
+      "connect-src 'self'; script-src 'self' https://static.cloudflareinsights.com/beacon.min.js https://static.cloudflareinsights.com/beacon.min.js/; frame-ancestors 'none'",
+    );
+    expect(out.headers.get("referrer-policy")).toBe("strict-origin");
+    expect(out.headers.getSetCookie()).toEqual(["first=1", "second=2"]);
+    expect(original.headers.get("content-security-policy")).toBe(csp);
+    expect(out.body).toBe(original.body);
+    expect(out.bodyUsed).toBe(false);
+    expect(protect).not.toHaveBeenCalled();
+  });
+
   it("protects a replacement response instead of releasing a pending Hono response", async () => {
     const request = new Request(`${env.APP_URL}/admin/__data.json`);
     const original = new Response(null, { status: 302, headers: { location: "/auth/discord" } });

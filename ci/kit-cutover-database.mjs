@@ -150,7 +150,7 @@ export async function advanceFixture(owner, expected, runtimeLogin, expectedStar
   );
 }
 
-export async function seedCatalogFixture(owner) {
+export async function seedCatalogFixture(owner, steamExtras) {
   await owner`WITH fixture_game AS (
     UPDATE games SET name = 'Catalog cutover fixture',
       fetched_at = now(), stale_at = now() + interval '2 days'
@@ -159,6 +159,26 @@ export async function seedCatalogFixture(owner) {
     (igdb_id, store_key, offer_key, currency, price_minor, product_url, is_discounted, observed_at, valid_until)
   SELECT igdb_id, 'steam', '1091500', 'USD', 1234, 'https://store.steampowered.com/app/1091500/',
     true, now(), now() + interval '30 minutes' FROM fixture_game`;
+  if (steamExtras) {
+    await owner`UPDATE games SET steam_app_id = 1091500 WHERE slug = 'cyberpunk-2077'`;
+    await owner`UPDATE games SET steam_app_id = 413150, name = 'Steam cache miss fixture',
+      fetched_at = now(), stale_at = now() + interval '2 days'
+      WHERE slug = 'stardew-valley'`;
+    const details = {
+      platforms: { windows: true, mac: false, linux: false },
+      pcRequirements: null,
+      macRequirements: null,
+      languages: { interface: [], audio: [] },
+      controller: null,
+      deck: null,
+      achievements: null,
+      cloud: false,
+      dlc: [],
+      metacritic: null,
+    };
+    await owner`INSERT INTO game_steam_store_details (app_id, details, fetched_at, refresh_after)
+      VALUES (1091500, ${owner.json(details)}, now(), now() + interval '1 day')`;
+  }
 }
 
 export function stagingConfig(profile, inputs, worker, origin, mode, gameReviews) {
@@ -183,6 +203,7 @@ export function stagingConfig(profile, inputs, worker, origin, mode, gameReviews
             name === "DEALS_PRODUCT_MAP" ||
             name === GAME_REVIEWS_BINDING ||
             (mode === "catalog" && CATALOG_BROWSE_FLAGS.includes(name)) ||
+            name === "GAME_EXTRAS_ENABLED" ||
             Object.hasOwn(CATALOG_CUTOVER_VARS, name),
         ),
       ),

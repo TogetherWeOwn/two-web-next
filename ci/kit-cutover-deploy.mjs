@@ -165,11 +165,13 @@ export function verifyEmberUndoVersion(version, { undo, undoDigest }, commit) {
 
 export function verifyAuthVersion(
   version,
-  { id, commit, digest, auth, catalogMap, allowCatalog, gameReviews },
+  { id, commit, digest, auth, catalogMap, allowCatalog, gameReviews, gameExtras },
 ) {
   const lookup = kitVersionBindings(version, id, commit, digest);
   assert.equal(lookup("KIT_ROUTE_ADMIN"), "true", "Auth cutover requires Kit Admin");
   assert.equal(lookup("KIT_ROUTE_AUTH"), String(auth), "unexpected Auth rollout flag");
+  if (gameExtras !== undefined)
+    assert.equal(lookup("GAME_EXTRAS_ENABLED"), gameExtras, "unexpected Steam store rollout flag");
   const active = new Set(["KIT_ROUTE_EMBER_PAGES", "KIT_ROUTE_ADMIN", "KIT_ROUTE_AUTH"]);
   const catalogEnabled =
     catalogMap !== undefined || (allowCatalog && lookup("KIT_ROUTE_SEO") === "true");
@@ -484,12 +486,7 @@ async function main() {
       );
       if (pin.gameReviews) {
         await verifyLiveReviewTerms(PRODUCTION_ORIGIN);
-        const retention = await readFile("src/jobs/retention.ts", "utf8");
-        assert.match(
-          retention,
-          /^export const V12_EFFECTIVE_AT = new Date\("2026-12-02T10:23:51Z"\);$/m,
-          "candidate lacks the verified Version 12 retention epoch",
-        );
+        verifyReviewRetentionEpoch(await readFile("src/jobs/retention.ts", "utf8"));
       }
     }
   }
@@ -558,6 +555,7 @@ export async function uploadCutover(
       auth: true,
       catalogMap: mode === "catalog" ? config.vars.DEALS_PRODUCT_MAP : undefined,
       gameReviews: pin.gameReviews ?? false,
+      gameExtras: config.vars.GAME_EXTRAS_ENABLED,
     });
   }
   await appendFile(env.GITHUB_OUTPUT, `version_id=${uploaded}\n`);
@@ -569,6 +567,14 @@ async function sourcePolicyVersion() {
   const version = /^export const POLICY_VERSION = ([1-9]\d{0,5});$/m.exec(source)?.[1];
   assert.ok(version, "candidate lacks a published privacy policy version");
   return Number(version);
+}
+
+export function verifyReviewRetentionEpoch(source) {
+  // Keep the approved epoch in the trusted workflow checkout, independent of the candidate.
+  assert.ok(
+    /^export const V12_EFFECTIVE_AT = new Date\("2026-12-02T10:21:42Z"\);$/m.test(source),
+    "candidate lacks the verified Version 12 retention epoch",
+  );
 }
 
 export async function verifyLiveReviewTerms(origin, fetchImpl = fetch) {

@@ -158,22 +158,19 @@ describe("about manifest ownership", () => {
 });
 
 describe("about shared content source", () => {
-  it("serves the Kit copy and preserves the Hono copy exports", () => {
-    expect(ABOUT_STRAP).toBe("Est. 1998");
+  it("shares the About copy between renderers", () => {
+    expect(ABOUT_STRAP).toBe("18+ · Mostly evenings");
     expect(ABOUT_LEAD).toContain("An adult gaming community");
     expect(ABOUT_FACTS.map(([term]) => term)).toEqual(FACT_TERMS);
     expect(aboutPageData(APP_URL)).toEqual({
       appUrl: APP_URL,
-      strap: "18+ · Mostly evenings",
+      strap: ABOUT_STRAP,
       lead: ABOUT_LEAD,
-      facts: [
-        ...ABOUT_FACTS.slice(0, -1),
-        [
-          FACT_TERMS.at(-1),
-          "Forum years, then voice years — duos, trios, quads, squads. Today: doors open.",
-        ],
-      ],
+      facts: ABOUT_FACTS,
     });
+    expect(ABOUT_FACTS.at(-1)?.[1]).toBe(
+      "Forum years, then voice years — duos, trios, quads, squads. Today: doors open.",
+    );
   });
 
   it("pins the Hono screen to the shared module, not a copied sentence", () => {
@@ -220,18 +217,15 @@ describe("Kit /about parity with Hono", () => {
     expect(forbidden).toEqual([]);
   });
 
-  it("shares the About structure and renders the Kit copy", async () => {
+  it("renders the shared About content in both renderers", async () => {
     const data = aboutPageData(APP_URL);
     const kitHtml = renderPage(data);
     const { html: honoHtml } = await honoAbout();
-    const honoWithKitCopy = contentSectionOf(honoHtml)
-      .replace(ABOUT_STRAP, data.strap)
-      .replace(ABOUT_FACTS.at(-1)![1], data.facts.at(-1)![1]);
     const kitSection = contentSectionOf(kitHtml);
     const credit =
       /<p[^>]*><small[^>]*><a[^>]*href="https:\/\/www\.igdb\.com"[^>]*>Game data by IGDB\.com<\/a><\/small><\/p>/;
     expect(kitSection).toMatch(credit);
-    expect(kitSection.replace(credit, "")).toBe(honoWithKitCopy);
+    expect(kitSection.replace(credit, "")).toBe(contentSectionOf(honoHtml));
     const footers: DefaultTreeAdapterMap["element"][] = [
       ...renderedElements(parseRenderedPage(kitHtml), { tag: "footer" }),
     ];

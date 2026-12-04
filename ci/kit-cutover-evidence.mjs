@@ -430,6 +430,9 @@ export function productionUploadConfig(
   const config = profile === "hono" ? hono : { ...kit };
   delete config.$schema;
   delete config.triggers;
+  // Only the catalog packet proves the Steam store cache migration.
+  if (mode !== "catalog" && config.vars?.GAME_EXTRAS_ENABLED === "true")
+    config.vars = { ...config.vars, GAME_EXTRAS_ENABLED: "false" };
   if (mode !== "all-off") config.vars = { ...config.vars, ...EMBER_CUTOVER_VARS };
   if (mode === "admin" || mode === "auth" || mode === "catalog")
     config.vars.KIT_ROUTE_ADMIN = "true";
@@ -468,7 +471,7 @@ export function uploadVersion(profile, directory, config, tag, options = {}) {
   ];
   if (options.message) args.push("--message", options.message);
   if (options.secretsFile) args.push("--secrets-file", options.secretsFile);
-  wrangler(profile, args, { ...process.env, WRANGLER_OUTPUT_FILE_PATH: output });
+  const stdout = wrangler(profile, args, { ...process.env, WRANGLER_OUTPUT_FILE_PATH: output });
   const uploads = readWranglerOutput(output).filter(({ type }) => type === "version-upload");
   assert.equal(uploads.length, 1, "expected one native version upload record");
   const row = uploads[0];
@@ -477,7 +480,16 @@ export function uploadVersion(profile, directory, config, tag, options = {}) {
     "version upload has wrong target",
   );
   assertRollbackVersionId(row.version_id);
+  const startup = workerStartupTime(stdout);
+  if (startup !== undefined) {
+    console.info(`Worker startup for ${row.version_id}: ${startup} ms`);
+  }
   return row.version_id;
+}
+
+export function workerStartupTime(stdout) {
+  const samples = [...stdout.matchAll(/^Worker Startup Time: (\d{1,9}) ms\r?$/gm)];
+  if (samples.length === 1) return Number(samples[0][1]);
 }
 
 export class WranglerOperationError extends Error {

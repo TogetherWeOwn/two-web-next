@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { cutoverFixtures, joinAction, smokeFixtures } from "../test/fixtures/smoke-routes.mjs";
 import { startSmokeFixture } from "../test/helpers/smoke-http.mjs";
+import { minifyCutoverModule } from "./kit-cutover-adapter.mjs";
 import { stagingConfig } from "./kit-cutover-database.mjs";
 import {
   CATALOG_LEDGER_STATE,
@@ -24,6 +25,7 @@ import {
   verifyPackage,
   verifyReady,
   verifyStagingProof,
+  workerStartupTime,
   writeManifest,
 } from "./kit-cutover-evidence.mjs";
 import { packageCutover } from "./kit-cutover-package.mjs";
@@ -49,6 +51,38 @@ const cutoverEnd = inputs.journal.findIndex(
   ({ tag }) => tag === "1054_game-review-decision-retention",
 );
 const ledgerJournal = inputs.journal.slice(0, cutoverEnd + 1);
+
+test("cutover minification keeps names, exports, and legal comments", async () => {
+  const source = `
+/*! Fixture license */
+class WorkerFixtureError extends Error {}
+function makeError() {
+  return new WorkerFixtureError("fixture");
+}
+export default { fetch: function fixtureFetch() { return makeError(); } };
+export { makeError };
+`;
+  const code = await minifyCutoverModule(source, "fixture.js");
+  assert.match(code, /\/\*! Fixture license \*\//);
+  const module = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+  assert.equal(module.makeError.name, "makeError");
+  assert.equal(module.default.fetch.name, "fixtureFetch");
+  assert.equal(module.default.fetch().constructor.name, "WorkerFixtureError");
+  const facade = await minifyCutoverModule('export * from "./kit-adapter.js";', "_worker.js");
+  assert.match(facade, /export\*from"\.\/kit-adapter\.js"/);
+});
+
+test("startup receipt reads only a single numeric Wrangler sample", () => {
+  assert.equal(workerStartupTime("noise\nWorker Startup Time: 108 ms\r\nnoise\n"), 108);
+  for (const output of [
+    "Worker Startup Time: undefined ms\n",
+    "Worker Startup Time: 108 ms trailing characters\n",
+    "Worker Startup Time: 108 ms\nWorker Startup Time: 84 ms\n",
+    "no startup metric",
+  ]) {
+    assert.equal(workerStartupTime(output), undefined);
+  }
+});
 
 test("isolated Worker settings and deletion readback uses bounded offline streams", async (t) => {
   const account = "a".repeat(32);
@@ -1890,6 +1924,27 @@ test("shared staging and the production catalog packet enable browse filters", a
       assert.equal(vars[flag], "true", `${name} must enable ${flag}`);
     }
   }
+});
+
+test("Steam store extras turn on only in the catalog packet and its isolated rehearsal", () => {
+  const origin = "https://cutover.example.invalid";
+  const source = { ...inputs, catalogProductMap: '{"steam":{"1091500":1877}}' };
+  assert.equal(source.kit.vars.GAME_EXTRAS_ENABLED, "true");
+  assert.equal(source.root.env.production.vars.GAME_EXTRAS_ENABLED, "true");
+  for (const [profile, mode, expected] of [
+    ["kit", "catalog", "true"],
+    ["kit", "auth", "false"],
+    ["kit", "all-off", "false"],
+    ["hono", "all-off", "false"],
+  ]) {
+    assert.equal(productionUploadConfig(profile, source, mode).vars.GAME_EXTRAS_ENABLED, expected);
+    const staged = stagingConfig(profile, source, STAGING_WORKER, origin, mode);
+    assert.equal(staged.vars.GAME_EXTRAS_ENABLED, expected);
+    assert.equal(staged.triggers, undefined);
+  }
+  const withReviews = stagingConfig("kit", source, STAGING_WORKER, origin, "catalog", true);
+  assert.equal(withReviews.vars.GAME_EXTRAS_ENABLED, "true");
+  assert.equal(withReviews.vars.GAME_REVIEWS_ENABLED, "true");
 });
 
 test("all-off Hono fallback retains session settings and restores Hono route ownership", () => {

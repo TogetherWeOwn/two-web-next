@@ -19,6 +19,7 @@ import {
 } from "../src/jobs/constants";
 import { pruneModelTables, runScheduled } from "../src/jobs/cron";
 import { pgPruneStores } from "../src/jobs/postgres";
+import { V12_EFFECTIVE_AT } from "../src/jobs/retention";
 import type { PruneStores } from "../src/jobs/types";
 import { createMemorySessionStore } from "../src/sessions";
 import { clearAuditRows } from "./helpers/audit-rows";
@@ -255,7 +256,8 @@ describe("model:prune windows and sweep (memory, no DB)", () => {
     });
 
     it("applies the new period starting exactly at cutover", async () => {
-      const v12EffectiveAt = new Date("2028-06-01T00:00:00Z");
+      const now = new Date("2027-03-03T00:00:00Z");
+      const v12EffectiveAt = V12_EFFECTIVE_AT;
       const afterCutover = new Date(v12EffectiveAt.getTime() + 1);
       const stores = memStores(now);
       const rows = stores.tables[table].at;
@@ -360,6 +362,38 @@ describe.skipIf(!process.env.DATABASE_URL)("model:prune (test Postgres)", () => 
   });
   afterAll(async () => {
     await fixture?.dispose();
+  });
+
+  it("keeps joins recorded at and after the published cutover on the 13-month period", async () => {
+    const before = new Date(V12_EFFECTIVE_AT.getTime() - 1);
+    const after = new Date(V12_EFFECTIVE_AT.getTime() + 1);
+    const now = new Date("2027-03-03T00:00:00Z");
+    const remaining = async () => {
+      const rows = await sql<{ request_id: string }[]>`
+        select request_id from join_attempts
+        where request_id in ('v12-before', 'v12-boundary', 'v12-after')
+        order by created_at`;
+      return rows.map(({ request_id }) => request_id);
+    };
+
+    await sql`insert into join_attempts (outcome, source, request_id, created_at)
+      values ('added', 'site', 'v12-before', ${before}),
+             ('added', 'site', 'v12-boundary', ${V12_EFFECTIVE_AT}),
+             ('added', 'site', 'v12-after', ${after})`;
+    try {
+      const stores = pgPruneStores(sql);
+      const opts = { v12EffectiveAt: V12_EFFECTIVE_AT };
+      expect((await pruneModelTables(stores, now, opts)).joinAttempts).toBe(1);
+      expect(await remaining()).toEqual(["v12-boundary", "v12-after"]);
+      const boundaryAgeCutoff = new Date("2028-01-02T10:21:42Z");
+      expect((await pruneModelTables(stores, boundaryAgeCutoff, opts)).joinAttempts).toBe(0);
+      expect(
+        (await pruneModelTables(stores, new Date("2028-01-02T10:21:42.001Z"), opts)).joinAttempts,
+      ).toBe(1);
+      expect(await remaining()).toEqual(["v12-after"]);
+    } finally {
+      await sql`delete from join_attempts where request_id in ('v12-before', 'v12-boundary', 'v12-after')`;
+    }
   });
 
   it("audit pruning skips only rows inside the worker/database clock-skew window", async () => {

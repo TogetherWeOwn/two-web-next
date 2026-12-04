@@ -665,8 +665,8 @@ incomplete rows fail CI. Secret **names**, never values, belong in documentation
 ### Privacy Policy v12 retention
 
 `V12_EFFECTIVE_AT` in [`src/jobs/retention.ts`](src/jobs/retention.ts) is
-2026-12-02 10:23:51 UTC, when public-route verification completed at full
-traffic for [v2026.1202.0](https://github.com/TogetherWeOwn/two-web-next/releases/tag/v2026.1202.0).
+`2026-12-02T10:21:42Z`, when the first smoke test at 100% production traffic
+passed for the [Privacy Policy v12 release](https://github.com/TogetherWeOwn/two-web-next/actions/runs/46858559606/job/143382673695).
 
 Rows recorded before that instant keep the 90-day period. Starting at that
 instant, the periods are 13 months for join attempts, 25 months for anonymous
