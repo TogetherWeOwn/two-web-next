@@ -32,6 +32,9 @@ Ground truth for measuring, optimizing or changing infra in this repo. Read this
 ## The contract
 
 - Work on a branch and open a PR. Never push to `main`.
+- Run `npm run setup:hooks` before the first push from a clone. Fix a failing
+  pre-push check before retrying. Do not use `git push --no-verify` or override
+  `core.hooksPath` to bypass the gate.
 - Name branches `type/short-slug`, for example `fix/sudo-window`.
 - The workspace may hand you a local branch named after a tracker card; keep committing to it, never publish that name, push `git push origin HEAD:refs/heads/<type>/<short-slug>` and open the PR from that ref.
 - Squash-merge only. One PR is one logical change.

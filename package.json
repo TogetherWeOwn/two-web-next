@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "setup:hooks": "bash scripts/install-hooks.sh",
     "postinstall": "node ci/build-ember-tokens.mjs --check && node ci/build-leaf-css.mjs && node ci/build-events-css.mjs",
     "generate:first-party": "node ci/build-ember-tokens.mjs --check && node ci/build-leaf-css.mjs && node ci/build-events-css.mjs",
     "build:leaf-css": "node ci/build-ember-tokens.mjs && node ci/build-leaf-css.mjs && node ci/build-events-css.mjs",
