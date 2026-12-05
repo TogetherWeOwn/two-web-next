@@ -18,6 +18,26 @@ const details: GameDetails | null = $derived(data.details);
 const community: CommunityCounts | null = $derived(data.community);
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
 const numberFormat = new Intl.NumberFormat("en");
+// IGDB's screenshot preset returns 555 × 312 for large originals. The compact
+// preset fits the original into 284 × 160 without cropping.
+const thumbnailWidth = 555;
+const thumbnailHeight = 312;
+// Match the gallery's auto-fit tracks and the shared main padding so the
+// browser can select a source before layout, including with scripting off.
+function gallerySizes(count: number) {
+  const sizes: string[] = [];
+  if (count >= 3) sizes.push("(40rem <= width <= 46rem) calc((100vw - 4rem) / 3)");
+  if (count >= 2) sizes.push("(27.25rem <= width <= 46rem) calc((100vw - 3.25rem) / 2)");
+  sizes.push("(max-width: 46rem) calc(100vw - 2.5rem)");
+  const mainColumn = "(min(100vw, 76rem) - 4rem - clamp(1rem, 3vw, 2rem)) * 2 / 3";
+  if (count >= 3) sizes.push(`(min-width: 62.125rem) calc((${mainColumn} - 1.5rem) / 3)`);
+  const narrowColumn = "(100vw - 2.5rem - 3vw) * 2 / 3";
+  sizes.push(
+    `(max-width: 48rem) ${count >= 2 ? `calc((${narrowColumn} - .75rem) / 2)` : `calc(${narrowColumn})`}`,
+    count >= 2 ? `calc((${mainColumn} - .75rem) / 2)` : `calc(${mainColumn})`,
+  );
+  return sizes.join(", ");
+}
 const communityRows: { metric: GameCountMetric; label: string }[] = [
   { metric: "owned", label: "Owned" },
   { metric: "played_this_month", label: "Played this month" },
@@ -85,14 +105,27 @@ const playtimes = $derived([
 
 {#snippet gallery(kind: string, images: GameDetails["screenshots"])}
   {#if images.length}
+    {@const sizes = gallerySizes(images.length)}
     <h3>{kind}</h3>
     <ul class="gallery" role="list">
       {#each images as item, index}
+        {@const medium = `${IGDB_IMAGE_PATH}/t_screenshot_med/${item.image_id}`}
+        {@const small = `${IGDB_IMAGE_PATH}/t_logo_med/${item.image_id}`}
+        {@const smallWidth = Math.max(1, Math.round(Math.min(284, 160 * item.width / item.height)))}
+        {@const responsive = item.width >= thumbnailWidth && item.height >= thumbnailHeight &&
+          item.width / item.height <= thumbnailWidth / thumbnailHeight}
         <li>
           <a href={`${IGDB_IMAGE_PATH}/t_1080p/${item.image_id}.jpg`}>
-            <img src={`${IGDB_IMAGE_PATH}/t_screenshot_med/${item.image_id}.jpg`}
-              alt={`${data.name} ${kind === "Screenshots" ? "screenshot" : "artwork"} ${index + 1}`}
-              width={item.width} height={item.height} loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            <picture>
+              <source type="image/avif"
+                srcset={responsive ? `${small}.avif ${smallWidth}w, ${medium}.avif ${thumbnailWidth}w` : `${medium}.avif`}
+                sizes={responsive ? sizes : undefined} />
+              <img src={`${medium}.jpg`}
+                srcset={responsive ? `${small}.jpg ${smallWidth}w, ${medium}.jpg ${thumbnailWidth}w` : undefined}
+                sizes={responsive ? sizes : undefined}
+                alt={`${data.name} ${kind === "Screenshots" ? "screenshot" : "artwork"} ${index + 1}`}
+                width={thumbnailWidth} height={thumbnailHeight} loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+            </picture>
           </a>
         </li>
       {/each}
@@ -241,7 +274,10 @@ const playtimes = $derived([
           <h3>Community ranks</h3>
           <dl class="facts">
             {#each data.ranks.community as rank (rank.key)}
-              {@render fact(rank.label, [`Top ${numberFormat.format(rank.tier)} · ${rank.source}`])}
+              <div>
+                <dt>{#if rank.sortHref}<a href={rank.sortHref}>{rank.label}</a>{:else}{rank.label}{/if}</dt>
+                <dd>Top {numberFormat.format(rank.tier)} · {rank.source}</dd>
+              </div>
             {/each}
           </dl>
         {/if}
@@ -333,6 +369,15 @@ const playtimes = $derived([
 
   .game-cover {
     grid-row: span 2;
+  }
+
+  .gallery a {
+    display: block;
+  }
+
+  .gallery img {
+    aspect-ratio: 555 / 312;
+    object-fit: cover;
   }
 
   .game-layout {

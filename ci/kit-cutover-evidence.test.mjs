@@ -1882,6 +1882,47 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   assert.throws(() => verifyStagingProof(auth, catalogPin));
 });
 
+test("the web and scheduled Workers both receive the game ranks flag", async () => {
+  const catalogInputs = await sourceInputs(".", { catalog: true });
+  const productionWeb = productionUploadConfig("kit", catalogInputs, "catalog");
+  const isolatedWeb = stagingConfig(
+    "kit",
+    catalogInputs,
+    STAGING_WORKER,
+    "https://cutover.example.invalid",
+    "catalog",
+  );
+  const stagingWeb = readWranglerConfig(await readFile("web/wrangler.staging.jsonc", "utf8"));
+  const jobs = readWranglerConfig(await readFile("wrangler.jobs.jsonc", "utf8"));
+
+  assert.equal(stagingWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(jobs.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(productionWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(isolatedWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(jobs.env.production.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(
+    productionUploadConfig("kit", catalogInputs, "auth").vars.GAME_RANKS_ENABLED,
+    undefined,
+  );
+
+  const oldCatalog = productionUploadConfig(
+    "kit",
+    { ...catalogInputs, catalogGameRanks: undefined },
+    "catalog",
+  );
+  assert.equal(oldCatalog.vars.GAME_RANKS_ENABLED, undefined);
+  const pausedCatalog = productionUploadConfig(
+    "kit",
+    { ...catalogInputs, catalogGameRanks: "false" },
+    "catalog",
+  );
+  assert.equal(pausedCatalog.vars.GAME_RANKS_ENABLED, "false");
+  assert.throws(
+    () => productionUploadConfig("kit", { ...catalogInputs, catalogGameRanks: true }, "catalog"),
+    /invalid catalog game ranks flag/,
+  );
+});
+
 test("Ember cutover configuration opts in only the Ember documents", () => {
   const allOff = productionUploadConfig("kit", inputs);
   assert.equal(allOff.vars.KIT_ROUTE_EMBER_PAGES, "false");

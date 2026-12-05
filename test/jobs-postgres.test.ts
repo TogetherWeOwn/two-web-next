@@ -453,6 +453,50 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(link.searchParams.get("u")).toBe("https://www.humblebundle.com/store/catalog-deal");
   });
 
+  it("filters verified zero-price offers before the hub and store limits", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const db = isolated.db;
+    const client = isolated.client;
+    try {
+      await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at) values
+        (9000100, 'paid-fixture', 'A Paid Fixture', true, now(), now() + interval '1 day'),
+        (9000101, 'free-fixture', 'Z Free Fixture', true, now(), now() + interval '1 day'),
+        (9000102, 'revoked-fixture', 'Revoked Fixture', false, now(), now() + interval '1 day'),
+        (9000103, 'unfetched-fixture', null, true, null, null)`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, is_discounted, product_url, observed_at, valid_until)
+        select 9000100, 'steam', n::text, 'USD', 999, true, 'https://store.steampowered.com/app/1',
+          now(), now() + interval '30 minutes'
+        from generate_series(101, 200) n`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        select game, 'steam', sku, 'USD', 0, 'https://store.steampowered.com/app/' || sku,
+          now() + observed * interval '1 minute', now() + expiry * interval '1 minute'
+        from (values (9000101, '2', -5, 25), (9000101, '3', -30, -1), (9000101, '4', 1, 30),
+                     (9000102, '5', -5, 25), (9000103, '6', -5, 25))
+          as offers(game, sku, observed, expiry)`;
+
+      for (const store of [undefined, "steam"] as const) {
+        const all = await loadCatalogDeals(db, undefined, store);
+        expect(all).toHaveLength(100);
+        expect(all.every((deal) => deal.amount > 0)).toBe(true);
+        expect(await loadCatalogDeals(db, undefined, store, true)).toEqual([
+          expect.objectContaining({
+            slug: "free-fixture",
+            href: "https://store.steampowered.com/app/2",
+            amount: 0,
+          }),
+        ]);
+      }
+      expect(await loadCatalogDeals(db, undefined, "humble", true)).toEqual([]);
+      await client`update game_deals set price_minor = 499 where store_key = 'steam' and offer_key = '2'
+        and igdb_id = 9000101`;
+      expect(await loadCatalogDeals(db, undefined, "steam", true)).toEqual([]);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
   it("records a store's accepted prices once and carries its low across SKUs", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted) values
       (9000005, 'priced-catalog', true), (9000006, 'unverified-price', false)`;
@@ -869,8 +913,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         (9000083, 'steam', 'f-c', 'GBP', 99, 'https://store.steampowered.com/app/3', now(), now() + interval '1 day', null, false),
         (9000082, 'steam', 'f-b', 'USD', 0, 'https://store.steampowered.com/app/2', now(), now() + interval '1 day', null, false),
         (9000083, 'steam', 'f-c', 'USD', 199, 'https://store.steampowered.com/app/3', now() - interval '2 days', now() - interval '1 day', null, false),
+        (9000083, 'steam', 'f-c-future', 'USD', 99, 'https://store.steampowered.com/app/3', now() + interval '1 day', now() + interval '2 days', null, false),
         (9000083, '2game', 'f-c', 'USD', 100, 'https://2game.com/c', now(), now() + interval '1 day', null, false),
-        (9000084, 'steam', 'f-d', 'USD', 1999, 'https://store.steampowered.com/app/4', now(), now() + interval '1 day', null, false)`;
+        (9000084, 'steam', 'f-d', 'USD', 0, 'https://store.steampowered.com/app/4', now(), now() + interval '1 day', null, false),
+        (9000084, 'steam', 'f-d', 'GBP', 1999, 'https://store.steampowered.com/app/4', now(), now() + interval '1 day', null, false)`;
     try {
       const slugs = async (filters: GamesFilters, sort: GamesIndexSort = "name", deals = true) =>
         (
@@ -878,13 +924,24 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ).games
           .map(({ slug }) => slug)
           .filter((slug) => slug.startsWith("filter-"));
-      // C has only a disabled-store USD offer and a GBP offer; A's $3.99 offer is above its low.
-      expect(await slugs({ priceMaxCents: 499 }, "price")).toEqual(["filter-b", "filter-a"]);
+      // C has no eligible USD offer, and A's $3.99 offer is above its recorded low.
+      expect(await slugs({}, "price")).toEqual(["filter-b", "filter-d", "filter-a", "filter-c"]);
+      expect(await slugs({ priceMaxCents: 499 }, "price")).toEqual([
+        "filter-b",
+        "filter-d",
+        "filter-a",
+      ]);
       expect(await slugs({ priceMaxCents: 499 }, "price", false)).toEqual([]);
+      expect(await slugs({ priceMinCents: 500, priceMaxCents: 1500 }, "price")).toEqual([]);
+      expect(await slugs({ priceMinCents: 500, priceMaxCents: 1500, historicalLow: true })).toEqual(
+        ["filter-a"],
+      );
+      expect(await slugs({ genre: ["RPG"], priceMaxCents: 499 }, "price")).toEqual(["filter-a"]);
       expect(await slugs({ priceMinCents: 100, historicalLow: true })).toEqual(["filter-a"]);
       expect(await slugs({ priceMaxCents: 499, historicalLow: true })).toEqual([]);
       expect(await slugs({ when: "new" })).toEqual(["filter-a"]);
       expect(await slugs({ preorder: true }, "soonest")).toEqual(["filter-d"]);
+      expect(await slugs({ preorder: true, priceMaxCents: 0 }, "price")).toEqual(["filter-d"]);
       const all = ["filter-a", "filter-b", "filter-c", "filter-d"];
       expect(await slugs({}, "soonest")).toEqual(["filter-b", "filter-d", "filter-a", "filter-c"]);
       expect(await slugs({ releasedFrom: 2019, releasedTo: 2019 })).toEqual(["filter-c"]);

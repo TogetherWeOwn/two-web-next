@@ -198,7 +198,7 @@ describe("Kit sitemap catalog and read admission", () => {
     const dialect = new PgDialect();
     // A live catalog with no free offer. The `free` probe returns no match.
     let empty = ({ sql, params }: { sql: string; params: unknown[] }) => {
-      const max = /usd_price <= \$(\d+)/.exec(sql)?.[1];
+      const max = /d\.price_minor <= \$(\d+)/.exec(sql)?.[1];
       return max !== undefined && params[Number(max) - 1] === 0;
     };
     const probe = vi.fn(async (statement: { sql: string; params: unknown[] }) =>
@@ -237,7 +237,7 @@ describe("Kit sitemap catalog and read admission", () => {
     for (const [{ sql }] of probe.mock.calls) {
       expect(sql.trim()).toMatch(/^SELECT 1 FROM games game[\s\S]*\bLIMIT 1$/);
       expect(sql).toContain("allowlisted AND fetched_at IS NOT NULL");
-      expect(sql).not.toMatch(/ORDER BY|OFFSET|cover_url|game_member_stats/i);
+      expect(sql).not.toMatch(/ORDER BY|GROUP BY|OFFSET|cover_url|game_member_stats/i);
     }
     probe.mockClear();
     const noDeals = await xmlFor({ DEALS_HUB_ENABLED: "false" });
