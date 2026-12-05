@@ -940,8 +940,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 8);
-  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 8);
+  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 9);
+  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 9);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(
@@ -963,8 +963,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 10,
-    CLOUDFLARE_ACCOUNT_ID: 11,
+    CLOUDFLARE_API_TOKEN: 13,
+    CLOUDFLARE_ACCOUNT_ID: 14,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,
@@ -1096,6 +1096,44 @@ function assertProductionBaselineScope(workflow) {
 
 const productionWorkflow = () =>
   readFileSync(new URL("../.github/workflows/deploy-production.yml", import.meta.url), "utf8");
+
+test("dispatches privacy, Alerts, and apex production changes independently", () => {
+  const { jobs } = parse(productionWorkflow());
+  const github = {
+    event_name: "workflow_dispatch",
+    ref: "refs/heads/main",
+    ref_protected: true,
+    repository: "TogetherWeOwn/two-web-next",
+  };
+  const selected = (cutover_mode, privacy_edge, context = github) =>
+    ["preflight", "alerts", "privacy-edge"].filter((job) => {
+      const admit = new Function(
+        "github",
+        "inputs",
+        "contains",
+        "fromJSON",
+        `return (${jobs[job].if})`,
+      );
+      return admit(
+        context,
+        { cutover_mode, privacy_edge },
+        (values, value) => values.includes(value),
+        JSON.parse,
+      );
+    });
+  assert.deepEqual(selected("catalog", "unchanged"), ["preflight"]);
+  assert.deepEqual(selected("alerts", "unchanged"), ["alerts"]);
+  for (const action of ["attach", "detach"]) {
+    assert.deepEqual(selected("ordinary", action), ["privacy-edge"]);
+    assert.deepEqual(selected("alerts", action), []);
+    assert.deepEqual(selected("catalog", action), []);
+    assert.deepEqual(selected("ordinary", action, { ...github, ref_protected: false }), []);
+    assert.deepEqual(
+      selected("ordinary", action, { ...github, repository: "fork/two-web-next" }),
+      [],
+    );
+  }
+});
 
 test("protected deploy admission requires the recovery pins for the selected mode", () => {
   const { jobs } = parse(productionWorkflow());
@@ -1561,15 +1599,19 @@ test("production promotion and rollback mutations share one static non-cancellin
     ["deploy-staging"],
     "the staging rollback lock must match deploy.yml's job-level lock",
   );
-  assert.deepEqual(parse(deploy).jobs.alerts.concurrency, {
-    group: sharedMutationGroup,
-    "cancel-in-progress": false,
-  });
+  const { jobs } = parse(deploy);
+  for (const job of ["alerts", "privacy-edge"]) {
+    assert.deepEqual(jobs[job].concurrency, {
+      group: sharedMutationGroup,
+      "cancel-in-progress": false,
+    });
+  }
   for (const [label, workflow] of [
     ["deploy-production.yml", deploy],
     ["rollback-production.yml (production)", production],
   ]) {
-    const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 1 : 0);
+    const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 2 : 0);
+    // Beyond the dedicated alerts and privacy dispatch jobs, deploy holds the release and events-edge mutation locks.
     assert.equal(blocks.length, workflow === deploy ? 2 : 1, `${label} mutation lock count`);
     assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
     // A cancelling lock would let a queued run kill the active Worker mutation.
@@ -1586,7 +1628,6 @@ test("production promotion and rollback mutations share one static non-cancellin
   const deployGroup = jobConcurrencyBlocks(deploy)[0].group;
   const rollbackGroup = jobConcurrencyBlocks(production)[0].group;
   assert.equal(deployGroup, rollbackGroup, "promotion and rollback locks must match exactly");
-  const { jobs } = parse(deploy);
   assert.equal(jobs["deploy-production"].concurrency.queue, "max");
   assert.deepEqual(jobs["events-edge"].concurrency, jobs["deploy-production"].concurrency);
 });

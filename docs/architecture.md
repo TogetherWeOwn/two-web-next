@@ -388,6 +388,7 @@ exactly once.
 | `src/privacy-edge-entrypoint.ts` | entry |
 | `src/privacy-edge-render.ts` | entry |
 | `src/privacy-edge-request.ts` | http-guard |
+| `src/privacy-edge-router.ts` | entry |
 | `src/privacy-history.ts` | content |
 | `src/privacy.ts` | content |
 | `src/probes/` | observability |
