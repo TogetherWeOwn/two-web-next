@@ -253,7 +253,7 @@ test("allocation soak refuses a new allocation for the same Worker and candidate
   const stableReads = [[first], [first]];
   const receipt = await sample(stableReads).result;
   assert.deepEqual(stableReads, []);
-  assert.equal(receipt.schema, "staging-soak/2");
+  assert.equal(receipt.schema, "staging-soak/3");
   assert.equal(receipt.allocationId, first.id);
   assert.deepEqual(receipt.sample, expected.sample);
 
@@ -265,7 +265,7 @@ test("allocation soak refuses a new allocation for the same Worker and candidate
   assert.deepEqual(changedReads, []);
 });
 
-test("a restored Worker needs continuous soak and fresh E2E for its new allocation", async () => {
+test("a restored Worker is judged on the window its E2E ran in, or needs fresh E2E", async () => {
   let deployments = () => [first];
   const sample = ({
     run = preRollback,
@@ -283,22 +283,36 @@ test("a restored Worker needs continuous soak and fresh E2E for its new allocati
       queries,
       result: verifyAllocationSoak(env, {
         now: options.now,
-        fetchImpl: trustedReads(options, { deployments, run, skipped }),
+        fetchImpl: trustedReads(options, {
+          deployments,
+          run,
+          skipped,
+          uploads: { [rollback.versions[0].version_id]: "2026-01-01T09:00:00.000Z" },
+        }),
       }),
     };
   };
   const historical = await sample().result;
   assert.equal(historical.allocationId, first.id);
+  assert.equal(historical.replacedAt, null);
   assert.deepEqual(historical.sample, expected.sample);
   const saved = JSON.stringify(historical);
   await assert.rejects(sample({ run: failedManual }).result, /failed or was re-run/);
+
+  // Staging rolled back at 10:41 and restored the candidate at 10:43. The first
+  // allocation covered the E2E and its soak floor (10:39), so it still qualifies
+  // from provider history without asking staging who serves now.
   deployments = () => [rollback, restored, first];
-  const stale = sample({ nowMs: Date.parse("2026-01-01T10:44:00Z") });
-  await assert.rejects(stale.result, /fresh E2E is required/);
-  assert.deepEqual(stale.queries, []);
+  const replaced = sample({ nowMs: Date.parse("2026-01-01T10:44:00Z") });
+  const replacedReceipt = await replaced.result;
+  assert.equal(replacedReceipt.allocationId, first.id);
+  assert.equal(replacedReceipt.replacementId, rollback.id);
+  assert.equal(replacedReceipt.replacedAt, "2026-01-01T10:41:00.123456000Z");
+  assert.equal(replaced.queries[0].variables.until, "2026-01-01T10:41:00.123Z");
   assert.equal(JSON.stringify(historical), saved);
   assert.deepEqual(validateStagingSoakReceipt(evidence, expected, { nowMs: byFloor }), expected);
 
+  // A fresh E2E on the restored allocation needs its own floor.
   const floor = Date.parse("2026-01-01T11:20:00Z");
   const manual = { run: fresh, manual: true };
   await assert.rejects(sample({ ...manual, nowMs: floor - 1 }).result, /has not soaked 30 minutes/);
@@ -306,12 +320,14 @@ test("a restored Worker needs continuous soak and fresh E2E for its new allocati
     sample({ ...manual, nowMs: floor, skipped: true }).result,
     /Missing executed staging-journeys/,
   );
-  await assert.rejects(sample({ run: fresh, nowMs: floor }).result, /fresh E2E is required/);
-  const ready = sample({ ...manual, nowMs: floor, analytics: graph() });
+  // Without explicit selection the manual E2E is not evidence: the first E2E decides.
+  assert.equal((await sample({ run: fresh, nowMs: floor }).result).allocationId, first.id);
+  const ready = sample({ ...manual, nowMs: floor });
   const receipt = await ready.result;
   assert.equal(receipt.allocationId, restored.id);
+  assert.equal(receipt.replacedAt, null);
   assert.equal(receipt.workerVersion, workerVersion);
   assert.equal(receipt.e2e.runId, fresh.id);
-  assert.deepEqual([receipt.sample.requests, receipt.sample.errors], [0, 0]);
+  assert.deepEqual([receipt.sample.requests, receipt.sample.errors], [250, 2]);
   assert.equal(ready.queries[0].variables.since, fresh.run_started_at);
 });

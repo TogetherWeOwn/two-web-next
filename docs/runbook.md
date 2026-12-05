@@ -591,9 +591,10 @@ backup, PITR and rehearsal.
    required CI for that SHA. Verify the staging deploy, deployed revision,
    migration result and passing staging smoke and `e2e-staging` evidence for
    the same candidate. Require a first-attempt staging pass, at least 30 minutes
-   of staging soak with a passing health and error assessment, and fresh
-   evidence that staging still serves the approved revision. Hold for missing,
-   stale, failed or rerun staging evidence.
+   of staging soak with a passing health and error assessment over the window
+   staging served the candidate's Worker version (staging may since have moved
+   on to a newer main commit). Hold for missing, stale, failed or rerun staging
+   evidence, or a window that ended before the soak floor.
 2. Hold the [shared production window](#shared-production-window-with-two-bot)
    with the web and bot owners and the database custodian. Confirm the production branch, database and
    migrator from current custody evidence, use the custodian's read-only ledger
@@ -1149,9 +1150,21 @@ The rollback workflow remains a separate already-served-version route.
 Before the deploy job, `deploy-production` runs two more gates
 (`ci/production-deploy-gate.mjs`):
 
-- `staging-soak` requires one 100% Cloudflare allocation through E2E and its
-  30-minute soak. Analytics starts at E2E start. Regression uses that run's
-  ledger. After the rollback drill, run fresh E2E and soak. Exact main SHA
+- `staging-soak` measures the candidate's Worker version over the window staging
+  served it, not whether staging serves it at dispatch. It takes the staging
+  deployment active when the E2E started, requires it to be a single 100%
+  version tagged with the candidate SHA, and ends the window at the next
+  staging deployment (or now while it still serves). The window must cover the
+  E2E and the 30-minute floor after it: replaced after the floor qualifies,
+  replaced before it fails.
+  Analytics cover that version ID from E2E start to the window end. No traffic,
+  unreadable analytics, an unidentifiable version or history that no longer
+  reaches the E2E start fail closed. Every later deployment must be the
+  candidate or a newer upload; an older Worker is allowed only as a drill leg
+  the next deployment restores, so any other rollback fails. A still serving candidate also has `/version` and `/up`
+  checked around the sample.
+  Regression uses that run's ledger and judges the error rate. After a deploy
+  or rollback before the soak floor, run fresh E2E and soak. Exact main SHA
   manual E2E can qualify explicit selection. Re-run all jobs after failure.
 - `production-regression` (production Environment as the reviewer
   checkpoint, analytics via its own copy of the read-only token) downloads the
@@ -1182,7 +1195,7 @@ green is not promotion evidence.
 
 #### Archived staging soak receipts
 
-The job archives `staging-soak/2` per attempt. The example covers `staging-soak/1` only.
+The job archives `staging-soak/3` per attempt (`allocationId`, `replacedAt`, `replacementId` name the served window; `replacedAt` is `null` while it serves). The example covers `staging-soak/1` only.
 
 Use [`ci/staging-soak-receipt.mjs`](../ci/staging-soak-receipt.mjs) with the
 verified deploy SHA, Worker UUID and `/version` timestamp. Supply the retained

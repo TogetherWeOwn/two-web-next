@@ -96,7 +96,8 @@ function sampleReceipt(base, sample, nowMs) {
   if (
     workerVersion !== base.workerVersion ||
     !Number.isSafeInteger(requests) ||
-    requests < (base.schema === "staging-soak/1" ? 1 : 0) ||
+    // No traffic tagged with the candidate's Worker version is no signal.
+    requests < 1 ||
     !Number.isSafeInteger(errors) ||
     errors < 0 ||
     errors > requests
@@ -110,7 +111,7 @@ function sampleReceipt(base, sample, nowMs) {
   };
 }
 
-// Validate archived v1 records only. Promotion requires a live v2 sample.
+// Validate archived v1 records only. Promotion captures a v3 sample.
 // Known supersession takes precedence even if the earlier sample is retained.
 export function validateStagingSoakReceipt(evidence, receipt, { nowMs = Date.now() } = {}) {
   const base = receiptBase(evidence, nowMs);
@@ -249,7 +250,61 @@ async function readBoundedProviderJson(response, signal, maxBytes) {
   }
 }
 
-// A restored Worker gets a new allocation that must span fresh E2E and sampling.
+// The allocation is the deployment serving staging when the E2E started; the
+// next newer deployment ends the window. Rows are newest first.
+function servedWindow(rows, e2eStartedAt) {
+  const startedAt = orderedDeploymentTime(e2eStartedAt);
+  const index = rows.findIndex((row) => row.created_on < startedAt);
+  if (index === -1) throw new Error("Staging deployment history has no allocation before the E2E");
+  const allocation = rows[index];
+  const replacement = index > 0 ? rows[index - 1] : null;
+  const full = (row) => {
+    try {
+      return liveVersion([row]);
+    } catch {
+      return null;
+    }
+  };
+  return {
+    allocationId: assertExpectedVersionId(allocation.id),
+    allocationStartedAt: allocation.created_on,
+    workerVersion: assertExpectedVersionId(liveVersion([allocation])),
+    replacedAt: replacement?.created_on ?? null,
+    replacementId: replacement ? assertExpectedVersionId(replacement.id) : null,
+    // Every later deployment, oldest first. Not receipt fields.
+    later: rows
+      .slice(0, index)
+      .reverse()
+      .map((row) => ({ id: row.id, version: full(row) })),
+  };
+}
+
+// Staging must end on the candidate or on a newer upload. An older Worker is
+// allowed only as a drill leg that the next deployment restores the candidate.
+async function requireNoWithdrawal(later, candidate, uploadedAt, provider) {
+  const withdrawn = () =>
+    new Error("Staging rolled the candidate back instead of deploying forward");
+  const others = [...new Set(later.map((row) => row.version))].filter((id) => id !== candidate);
+  if (others.includes(null) || others.length > 10) throw withdrawn();
+  const older = new Set();
+  for (const id of others) {
+    const next = await provider(`versions/${id}`);
+    if (next.id !== id || orderedDeploymentTime(next.metadata?.created_on) <= uploadedAt) {
+      older.add(id);
+    }
+  }
+  later.forEach((row, i) => {
+    if (older.has(row.version) && later[i + 1]?.version !== candidate) throw withdrawn();
+  });
+}
+
+const orderedMs = (value) => Date.parse(value.replace(/(\.\d{3})\d{6}Z$/, "$1Z"));
+
+// Measures the candidate's Worker version over the window staging served it:
+// from the allocation before E2E to the first later deployment, or now. The
+// window must cover the E2E and the soak floor after it. A replaced candidate
+// is judged from provider history alone; one still serving also has its
+// identity checked around the sample.
 export async function captureAllocationSoak(
   { sha, e2e },
   { accountId, token, fetchImpl = fetch, now = Date.now },
@@ -286,8 +341,11 @@ export async function captureAllocationSoak(
       throw new Error("Cannot read staging provider evidence");
     }
   }
-  async function active() {
+  async function served() {
     const { deployments } = await provider("deployments");
+    if (!Array.isArray(deployments) || deployments.length === 0) {
+      throw new Error("Cannot read staging provider evidence");
+    }
     const rows = deployments
       .map((row) => ({ ...row, created_on: orderedDeploymentTime(row.created_on) }))
       .sort((a, b) => b.created_on.localeCompare(a.created_on));
@@ -297,41 +355,46 @@ export async function captureAllocationSoak(
     ) {
       throw new Error("Ambiguous staging allocations");
     }
-    const workerVersion = assertExpectedVersionId(liveVersion(rows));
-    return {
-      allocationId: assertExpectedVersionId(rows[0].id),
-      allocationStartedAt: rows[0].created_on,
-      workerVersion,
-    };
+    return servedWindow(rows, e2e.startedAt);
   }
-  const allocation = await active();
-  if (allocation.allocationStartedAt >= orderedDeploymentTime(e2e.startedAt)) {
-    throw new Error("Staging allocation did not precede E2E; fresh E2E is required");
-  }
-  const version = await provider(`versions/${allocation.workerVersion}`);
+  const observedWindow = await served();
+  const { later, ...window } = observedWindow;
+  const version = await provider(`versions/${window.workerVersion}`);
   const upload = orderedDeploymentTime(version.metadata?.created_on);
   if (
-    version.id !== allocation.workerVersion ||
+    version.id !== window.workerVersion ||
     version.annotations?.["workers/tag"] !== sha ||
-    upload > allocation.allocationStartedAt
+    upload > window.allocationStartedAt
   ) {
     throw new Error("Staging provider version does not match the allocation and candidate");
   }
+  if (
+    window.replacedAt !== null &&
+    window.replacedAt < orderedDeploymentTime(new Date(floor).toISOString())
+  ) {
+    throw new Error("Staging replaced the candidate before its soak floor");
+  }
+  await requireNoWithdrawal(later, window.workerVersion, upload, provider);
   const base = {
-    schema: "staging-soak/2",
+    schema: "staging-soak/3",
     sha,
-    ...allocation,
+    ...window,
     e2e,
     deployedAt: new Date(upload).toISOString(),
     e2eCompletedAt: new Date(end).toISOString(),
     floorAt: new Date(floor).toISOString(),
   };
-  await observeServing(base, fetchImpl, now());
+  const stillServing = window.replacedAt === null;
+  if (stillServing) await observeServing(base, fetchImpl, now());
   const observed = now();
   if (observed < floor) throw new Error("Staging soak floor has not elapsed");
-  const counts = await versionTaggedCounts(base, observed, { accountId, token, fetchImpl });
-  await observeServing(base, fetchImpl, now());
-  if (!isDeepStrictEqual(allocation, await active()))
+  // After replacement only the candidate's own window counts: a later restore
+  // of the same Worker version must not add traffic to this sample.
+  const until = stillServing ? observed : Math.min(observed, orderedMs(window.replacedAt));
+  const counts = await versionTaggedCounts(base, until, { accountId, token, fetchImpl });
+  if (stillServing) await observeServing(base, fetchImpl, now());
+  if (!isDeepStrictEqual(observedWindow, await served())) {
     throw new Error("Staging allocation changed during sampling");
+  }
   return sampleReceipt(base, counts, now());
 }

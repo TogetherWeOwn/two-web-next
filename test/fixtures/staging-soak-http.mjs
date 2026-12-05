@@ -58,7 +58,7 @@ export function soakEnv({ accountId, token }) {
   };
 }
 
-export function trustedReads({ fetchImpl }, { deployments, run, skipped = false }) {
+export function trustedReads({ fetchImpl }, { deployments, run, skipped = false, uploads = {} }) {
   return async (input, init) => {
     const url = new URL(input);
     if (url.hostname === "api.github.com") {
@@ -101,6 +101,14 @@ export function trustedReads({ fetchImpl }, { deployments, run, skipped = false 
     const versionPath = `/workers/scripts/two-web-next/versions/${workerVersion}`;
     if (url.hostname === "api.cloudflare.com" && url.pathname.endsWith("/deployments")) {
       return Response.json({ success: true, result: { deployments: deployments() } });
+    }
+    for (const [id, created_on] of Object.entries(uploads)) {
+      if (url.pathname.endsWith(`/versions/${id}`)) {
+        return Response.json({
+          success: true,
+          result: { id, annotations: {}, metadata: { created_on } },
+        });
+      }
     }
     if (url.hostname === "api.cloudflare.com" && url.pathname.endsWith(versionPath)) {
       return Response.json({
@@ -265,7 +273,7 @@ export function assertSoakCli({ finalReadUnavailable = false } = {}) {
     }
     assert.equal(result.status, 0, result.error?.message ?? result.stderr);
     const receipt = JSON.parse(readFileSync(join(dir, "staging-soak.json"), "utf8"));
-    assert.equal(receipt.schema, "staging-soak/2");
+    assert.equal(receipt.schema, "staging-soak/3");
     assert.equal(receipt.allocationId, first.id);
     assert.deepEqual(receipt.sample, fixture.receipt.sample);
     assert.equal(

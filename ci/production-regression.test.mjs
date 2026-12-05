@@ -374,11 +374,13 @@ test("the regression gate refuses a recorded staging soak with elevated errors",
   assert.deepEqual(result.staging, { requests: 100, errors: 0 });
 
   assert.deepEqual(elevated, {
-    schema: "staging-soak/2",
+    schema: "staging-soak/3",
     sha,
     allocationId: first.id,
     allocationStartedAt: "2026-01-01T10:01:00.123456000Z",
     workerVersion,
+    replacedAt: null,
+    replacementId: null,
     e2e: {
       runId: preRollback.id,
       startedAt: preRollback.run_started_at,

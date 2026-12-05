@@ -1678,11 +1678,11 @@ async function runCli() {
       );
     } else if (process.argv[2] === "--staging-soak") {
       const receipt = await verifyAllocationSoak(process.env);
-      const { sample, workerVersion: serving } = receipt;
+      const { sample, workerVersion: candidate } = receipt;
       const path = join(process.env.RUNNER_TEMP, "staging-soak.json");
       writeFileSync(path, `${JSON.stringify(receipt)}\n`, { flag: "wx" });
       console.log(
-        `Staging allocation ${receipt.allocationId}, Worker ${serving}, E2E run ${receipt.e2e.runId}: ${sample.errors} errors over ${sample.requests} requests`,
+        `Staging allocation ${receipt.allocationId}, candidate Worker ${candidate}, E2E run ${receipt.e2e.runId}, ${receipt.replacedAt ? `served until it was replaced at ${receipt.replacedAt}` : "still serving"}: ${sample.errors} errors over ${sample.requests} requests`,
       );
       if (process.env.GITHUB_OUTPUT) {
         appendFileSync(
