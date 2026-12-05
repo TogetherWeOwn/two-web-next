@@ -1,0 +1,67 @@
+name: release-runner
+
+on:
+  workflow_call:
+    outputs:
+      eligible:
+        description: Trusted main push or exact merge group with trusted same-repository PR authors
+        value: ${{ jobs.provenance.outputs.eligible }}
+
+permissions: { contents: read, pull-requests: read }
+
+jobs:
+  provenance:
+    if: >-
+      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
+      && ((github.event_name == 'push' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main'
+      && github.event.merge_group.head_sha == github.sha))
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor) }}
+    # Read merge-queue provenance on GitHub-hosted Ubuntu before selecting Boat.
+    runs-on: ${{ github.event_name == 'push' && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 2
+    outputs:
+      eligible: ${{ github.event_name == 'push' && 'true' || steps.check.outputs.eligible }}
+    steps:
+      - id: check
+        if: github.event_name == 'merge_group'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          query='query {
+            repository(owner: "TogetherWeOwn", name: "two-web-next") {
+              ref(qualifiedName: "refs/heads/main") { target { oid } }
+              mergeQueue(branch: "main") { entries(first: 100) { nodes {
+                baseCommit { oid } headCommit { oid }
+                pullRequest { author { __typename login } isCrossRepository state headRepository { nameWithOwner } }
+              } } }
+            }
+          }'
+          # Verify the squash chain from main through the exact requested SHA.
+          authors='["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]"]'
+          if gh api graphql -f query="$query" | jq -e --arg sha "$MERGE_SHA" --arg repo "$GITHUB_REPOSITORY" --argjson authors "$authors" '
+            def actor: if .__typename == "Bot" then .login + "[bot]" else .login end;
+            .data.repository as $r
+            | $r.mergeQueue.entries.nodes as $queue
+            | ($queue | map(.headCommit.oid) | index($sha)) as $last
+            | ($r.ref.target.oid | type) == "string"
+              and ($sha | length) == 40
+              and $last != null
+              and all(range($last + 1);
+                . as $i
+                | $queue[$i] as $entry
+                | $entry.baseCommit.oid == (if $i == 0 then $r.ref.target.oid else $queue[$i - 1].headCommit.oid end)
+                  and ($entry.headCommit.oid | type) == "string"
+                  and $entry.pullRequest.state == "OPEN"
+                  and $entry.pullRequest.isCrossRepository == false
+                  and $entry.pullRequest.headRepository.nameWithOwner == $repo
+                  and ($authors | index($entry.pullRequest.author | actor)) != null
+              )
+          ' >/dev/null; then
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Merge-group provenance unavailable or includes an untrusted PR. Using GitHub-hosted runners."
+          fi

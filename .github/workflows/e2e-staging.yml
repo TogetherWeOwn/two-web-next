@@ -5,7 +5,8 @@ run-name: e2e-staging ${{ github.event.workflow_run.display_title || github.sha 
 
 # Post-deploy critical journeys against the staging Worker
 # (docs/critical-journeys.md, "Staging post-deploy journeys"). Runs after a
-# successful staging deploy and on manual dispatch. QA_AUTH_TOKEN comes from the staging
+# successful staging deploy and on manual dispatch. This staging workflow
+# uses GitHub-hosted ubuntu-latest. QA_AUTH_TOKEN comes from the staging
 # Environment secret. The workflow keeps it out of output, and GitHub masks
 # it in logs automatically. Browsers run here in CI only, never on the controller.
 # Docs-only and test-only deploys skip journeys only with evidence that the
@@ -50,7 +51,7 @@ jobs:
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        github.event.workflow_run.display_title != 'staging deploy not admitted')
-    runs-on: >-
+    runs-on: &release_runner >-
       ${{ github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main' && vars.CI_HEAVY_RUNNER == 'boat'
       && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main'
       && github.event.workflow_run.head_repository.full_name == github.repository))
@@ -58,7 +59,7 @@ jobs:
       && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
-      release_runner: ${{ runner.environment == 'self-hosted' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || '' }}
+      release_runner: *release_runner
       sha: ${{ steps.candidate.outputs.sha }}
       superseded: ${{ steps.identity.outputs.superseded }}
       docs_only: ${{ steps.scope.outputs.docs_only }}

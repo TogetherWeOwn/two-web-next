@@ -116,8 +116,14 @@ jobs:
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: &release_runner >-
+      ${{ github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main' && vars.CI_HEAVY_RUNNER == 'boat'
+      && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository))
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
     outputs:
-      release_runner: ${{ runner.environment == 'self-hosted' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || '' }}
+      release_runner: *release_runner
       sha: ${{ steps.target.outputs.sha }}
       promotion: ${{ steps.target.outputs.promotion }}
       skip_reason: ${{ steps.target.outputs.skip_reason }}
@@ -140,12 +146,6 @@ jobs:
       REISSUE_VERSION: ${{ inputs.reissue_version }}
       PROVISION_SECRETS: ${{ inputs.provision_secrets }}
       ENABLE_GAME_REVIEWS: ${{ inputs.game_reviews }}
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main'
-      && github.event.workflow_run.head_repository.full_name == github.repository))
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - name: Record when this promotion attempt started

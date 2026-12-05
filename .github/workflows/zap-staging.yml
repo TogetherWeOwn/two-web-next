@@ -11,8 +11,9 @@ name: zap-staging
 # false positives on synthetic numbers and the 3-minute spider covers a varying
 # URL subset per run, so a transient single 10062 that vanishes on re-scan is a
 # flake. Any other High, any budget breach, or a repeated 10062 still fails.
-# The job summary and log carry only the public-safe verdict of each scan
-# (plugin IDs, labels, risks and counts). The full report is never uploaded.
+# Public repo: standard GitHub-hosted runners; the job summary and the log carry
+# only the public-safe verdict of each scan (plugin IDs, labels, risks and
+# counts), and the full report is never uploaded (artifacts are public here).
 
 on:
   workflow_call:
@@ -32,12 +33,7 @@ concurrency:
 jobs:
   zap-baseline:
     name: zap-baseline
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && github.ref == 'refs/heads/main' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main'
-      && github.event.workflow_run.head_repository.full_name == github.repository))
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       TARGET: https://next.togetherweown.com

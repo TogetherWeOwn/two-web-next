@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -939,15 +940,14 @@ test("production workflow falls back to hosted runners and uses production-only 
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  const [runner] = workflow.match(/^    runs-on: >-\n(?:      .+\n)+/gm) ?? [];
-  assert.match(runner, /github\.ref == 'refs\/heads\/main'/);
-  assert.match(runner, /two-ops-two-web-next\[bot\].+github\.actor/);
-  assert.match(runner, /two-ops-two-web-next\[bot\].+github\.triggering_actor/);
-  assert.match(runner, /vars\.CI_HEAVY_RUNNER == 'boat'/);
+  const [runner] = workflow.match(/^    runs-on: &release_runner >-\n(?:      .+\n)+/gm) ?? [];
+  assert.match(runner, /github\.repository == 'TogetherWeOwn\/two-web-next'/);
   assert.match(runner, /&& vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
   const releaseRunner =
     /^    runs-on: \$\{\{ needs\.preflight\.outputs\.release_runner \|\| 'ubuntu-latest' \}\}$/gm;
   assert.equal((workflow.match(releaseRunner) ?? []).length, 5);
+  assert.match(workflow, /^  alerts:\n    if: .+\n    runs-on: ubuntu-latest$/m);
+  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 7);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(

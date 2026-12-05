@@ -17,19 +17,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
-  merge-group-boat:
-    uses: ./.github/workflows/merge-group-boat.yml
-    permissions: { contents: read, pull-requests: read }
-
   focused-mutation:
-    needs: merge-group-boat
-    if: ${{ !cancelled() }}
     name: focused-mutation
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

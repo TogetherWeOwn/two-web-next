@@ -942,9 +942,9 @@ describe("e2e-staging scope gate", () => {
     expect(journeys).toContain("github.event_name == 'workflow_dispatch'");
   });
 
-  it("stays on standard hosted runners and gates no required check", () => {
-    expect(scopeJob).toMatch(/\n    runs-on: ubuntu-latest\n/);
-    expect(journeys).toMatch(/\n    runs-on: ubuntu-latest\n/);
+  it("uses hosted fallbacks and gates no required check", () => {
+    expect(scopeJob).toMatch(/vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
+    expect(journeys).toMatch(/needs\.scope\.outputs\.release_runner \|\| 'ubuntu-latest'/);
     // staging-journeys is post-deploy evidence, not a merge gate: CONTRIBUTING
     // names exactly ci-ok, gitleaks, e2e-ok and pr-lint, so a docs-only or
     // test-only skip never blocks a merge.

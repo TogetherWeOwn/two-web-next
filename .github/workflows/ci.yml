@@ -35,8 +35,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
-  merge-group-boat:
-    uses: ./.github/workflows/merge-group-boat.yml
+  release-runner:
+    uses: ./.github/workflows/release-runner.yml
     permissions: { contents: read, pull-requests: read }
 
   pr-admission:
@@ -45,14 +45,11 @@ jobs:
     uses: ./.github/workflows/pr-ci-admission.yml
 
   join-evidence-source:
-    needs: merge-group-boat
+    needs: release-runner
     if: ${{ !cancelled() }}
     name: join-evidence-source
     runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
+      ${{ needs.release-runner.outputs.eligible == 'true' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -71,14 +68,11 @@ jobs:
         run: node --test ci/join-state-evidence-source.test.mjs
 
   bot-contract-drift:
-    needs: merge-group-boat
+    needs: release-runner
     if: ${{ !cancelled() }}
     name: bot-contract-drift
     runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
+      ${{ needs.release-runner.outputs.eligible == 'true' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -113,12 +107,9 @@ jobs:
   # suite. queued: defer PR-head browser jobs. reused: main push draft fast pass.
   queue-mode:
     name: queue-mode
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    needs: release-runner
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+    runs-on: ${{ needs.release-runner.outputs.eligible == 'true' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       actions: read
@@ -164,13 +155,10 @@ jobs:
   # would leave it missing and block the PR, so it is deliberately not used).
   scope:
     name: scope
-    needs: [pr-admission, queue-mode, merge-group-boat]
+    needs: [pr-admission, queue-mode, release-runner]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id || needs.pr-admission.result == 'success') }}
     runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
+      ${{ needs.release-runner.outputs.eligible == 'true' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -178,7 +166,7 @@ jobs:
     # Includes the pinned stock source build and upstream test inventory.
     timeout-minutes: 15
     outputs:
-      release_runner: ${{ (github.event_name == 'push' || github.event_name == 'merge_group') && runner.environment == 'self-hosted' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || '' }}
+      release_runner: ${{ needs.release-runner.outputs.eligible == 'true' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || '' }}
       docs_only: ${{ steps.scope.outputs.docs_only }}
       app: ${{ steps.scope.outputs.app }}
       worker: ${{ steps.scope.outputs.worker }}

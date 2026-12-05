@@ -7,25 +7,43 @@ import test from "node:test";
 import { parse } from "yaml";
 import { lintWorkflows, projectWorkflow } from "./workflow-lint.mjs";
 
-test("Boat requires same-repository provenance for the whole merge group", (t) => {
+test("Boat requires trusted same-repository provenance for the whole merge group", (t) => {
   const workflow = parse(
-    readFileSync(new URL("../.github/workflows/merge-group-boat.yml", import.meta.url), "utf8"),
+    readFileSync(new URL("../.github/workflows/release-runner.yml", import.meta.url), "utf8"),
   );
   const [{ run }] = workflow.jobs.provenance.steps;
   const repo = "TogetherWeOwn/two-web-next";
   const [main, first, last] = ["a", "b", "c"].map((char) => char.repeat(40));
-  const entry = (base, head, isCrossRepository = false) => ({
+  const entry = (base, head, login = "togetherweown", type = "Bot", isCrossRepository = false) => ({
     baseCommit: { oid: base },
     headCommit: { oid: head },
-    pullRequest: { isCrossRepository, state: "OPEN", headRepository: { nameWithOwner: repo } },
+    pullRequest: {
+      author: { __typename: type, login },
+      isCrossRepository,
+      state: "OPEN",
+      headRepository: { nameWithOwner: repo },
+    },
   });
   const prefix = [entry(main, first), entry(first, last)];
-  const dir = mkdtempSync(join(tmpdir(), "merge-group-boat-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const output = join(dir, "output");
+  const directory = mkdtempSync(join(tmpdir(), "release-runner-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const output = join(directory, "output");
+  const gh = `gh() {
+    local query="$4"
+    for selection in 'target { oid }' 'baseCommit { oid }' 'headCommit { oid }' \
+      'entries(first: 100)' 'author { __typename login }' 'isCrossRepository' 'state' 'headRepository { nameWithOwner }'; do
+      [[ "$query" == *"$selection"* ]] || return 1
+    done
+    cat
+  }`;
   for (const [label, nodes, expected] of [
     ["complete same-repository prefix", prefix, true],
-    ["earlier entry is a fork", [entry(main, first, true), prefix[1]], false],
+    ["earlier entry is a fork", [entry(main, first, "Rick7C2", "User", true), prefix[1]], false],
+    [
+      "earlier author is untrusted",
+      [entry(main, first, "togetherweown", "User"), prefix[1]],
+      false,
+    ],
     ["earlier entry is missing", [prefix[1]], false],
     ["queue head has changed", [prefix[0]], false],
   ]) {
@@ -35,13 +53,13 @@ test("Boat requires same-repository provenance for the whole merge group", (t) =
     writeFileSync(output, "");
     const result = spawnSync(
       "bash",
-      ["--noprofile", "--norc", "-euo", "pipefail", "-c", `gh() { cat; }\n${run}`],
+      ["--noprofile", "--norc", "-euo", "pipefail", "-c", `${gh}\n${run}`],
       {
         env: {
           PATH: process.env.PATH,
           GITHUB_OUTPUT: output,
           MERGE_SHA: last,
-          EXPECTED_REPO: repo,
+          GITHUB_REPOSITORY: repo,
         },
         input: JSON.stringify(response),
         encoding: "utf8",
