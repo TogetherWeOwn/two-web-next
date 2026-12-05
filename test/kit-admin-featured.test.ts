@@ -24,9 +24,13 @@ import {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p: string): string => readFileSync(join(root, p), "utf8");
+const featuredPage = "web/src/routes/admin/featured/+page.svelte";
 const webRequire = createRequire(join(root, "web/package.json"));
 const { compile } = webRequire("svelte/compiler") as {
-  compile: (source: string, options: Record<string, unknown>) => { js: { code: string } };
+  compile: (
+    source: string,
+    options: Record<string, unknown>,
+  ) => { js: { code: string }; css: { code: string } | null };
 };
 type RenderPage = (data: Record<string, unknown>) => string;
 let renderPage: RenderPage;
@@ -39,7 +43,7 @@ beforeAll(async () => {
     entry,
     `
 import { render } from "svelte/server";
-import Page from ${JSON.stringify(join(root, "web/src/routes/admin/featured/+page.svelte"))};
+import Page from ${JSON.stringify(join(root, featuredPage))};
 export function renderPage(data) { return render(Page, { props: { data } }).body; }
 `,
   );
@@ -266,8 +270,21 @@ describe("featured Kit chrome (per-child AdminShell)", () => {
   // never inherits the wrong tab title during mixed mode. This pins the
   // featured slice's own title, the Kit twin of its Hono Shell title.
   it("wraps itself in its own AdminShell title", () => {
-    expect(read("web/src/routes/admin/featured/+page.svelte")).toContain(
+    expect(read(featuredPage)).toContain(
       '<AdminShell restoredWrite={data.restoredWrite} title="Featured content">',
     );
+  });
+
+  it("keeps the Title column visible while the table scrolls", () => {
+    const { css } = compile(read(featuredPage), {
+      generate: "server",
+      css: "external",
+      filename: featuredPage,
+    });
+    const titleRule = css?.code.match(
+      /\.featured-table\s+:is\(th:first-child,\s*td:first-child:not\(\[colspan\]\)\)\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(titleRule).toMatch(/position:\s*sticky\s*;/);
+    expect(titleRule).toMatch(/inset-inline-start:\s*0\s*;/);
   });
 });
