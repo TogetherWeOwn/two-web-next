@@ -1,6 +1,6 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
-import { sql as query } from "drizzle-orm";
+import { type SQLWrapper, sql as query } from "drizzle-orm";
 import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
 import type { GamesFilters } from "../src/games/browse-filters";
@@ -34,6 +34,13 @@ import { registerJobsServerTimeoutsAcceptance } from "./helpers/jobs-server-time
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 
 const HUMBLE_IMPACT = "https://humblebundleinc.sjv.io/c/4850778/2059850/25796";
+
+type PlanNode = { "Node Type": string; "Actual Rows": number; Plans?: PlanNode[] };
+
+function windowInputRows(plan: PlanNode): number | undefined {
+  if (plan["Node Type"] === "WindowAgg") return plan.Plans?.[0]?.["Actual Rows"];
+  return plan.Plans?.map(windowInputRows).find((rows) => rows !== undefined);
+}
 
 // Real Postgres, guarded before driver construction: agent-testdb or the CI
 // service only. Each fixture migrates and drops only its disposable schema.
@@ -492,6 +499,113 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await client`update game_deals set price_minor = 499 where store_key = 'steam' and offer_key = '2'
         and igdb_id = 9000101`;
       expect(await loadCatalogDeals(db, undefined, "steam", true)).toEqual([]);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it("cuts Deals hub window input from 1007 to 107 rows with the same ordered top 100", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    try {
+      await client`
+        insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at)
+        select n, 'hub-rank-' || n,
+          case when n <= 20 then 'Published ' || lpad(n::text, 2, '0')
+            when n < 23 then 'A Early Game' end,
+          n <> 22, case when n < 23 then now() end,
+          case when n < 23 then now() + interval '24 hours' end
+        from generate_series(1, 23) n`;
+      await client`
+        insert into game_deals (id, igdb_id, store_key, offer_key, currency,
+          price_minor, product_url, observed_at, valid_until, is_discounted)
+        select md5('steam-live-' || n)::uuid, 1 + (n - 1) % 20, 'steam', 'live-' || n, 'USD',
+          1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 day', true
+        from generate_series(1, 1000) n
+        union all
+        select md5('humble-live-' || n)::uuid, n, 'humble-bundle', 'live-' || n, 'USD',
+          0, 'https://www.humblebundle.com/store/example-game', now(), now() + interval '1 day', false
+        from generate_series(1, 7) n
+        union all
+        select md5('steam-expired-' || n)::uuid, 21, 'steam', 'expired-' || n, 'USD',
+          1999, 'https://store.steampowered.com/app/1', now() - interval '1 day', now(), true
+        from generate_series(1, 105) n`;
+      await client`update store_affiliate_configs set enabled = true where store_key = 'gog'`;
+      await client`
+        insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url,
+          observed_at, valid_until, is_discounted)
+        values
+          (21, 'steam', 'future', 'USD', 1999, 'https://store.steampowered.com/app/1',
+            now() + interval '1 hour', now() + interval '1 day', true),
+          (21, 'steam', 'full-price', 'USD', 1999, 'https://store.steampowered.com/app/1',
+            now(), now() + interval '1 day', false),
+          (22, 'steam', 'unlisted', 'USD', 0, 'https://store.steampowered.com/app/1',
+            now(), now() + interval '1 day', false),
+          (23, 'steam', 'unfetched', 'USD', 0, 'https://store.steampowered.com/app/1',
+            now(), now() + interval '1 day', false),
+          (21, '2game', 'disabled', 'USD', 0, 'https://2game.com/example-game',
+            now(), now() + interval '1 day', false),
+          (21, 'gog', 'unsupported', 'USD', 0, 'https://www.gog.com/game/example_game',
+            now(), now() + interval '1 day', false)`;
+      await client`analyze game_deals`;
+      await client`analyze games`;
+
+      // The original, unbounded ranking is the reference for ordering and eligibility.
+      const original = query`
+        SELECT d.id, d.observed_at, d.valid_until
+        FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
+        WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND s.enabled
+          AND (s.store_key, s.network) IN (('humble-bundle', 'humble'), ('steam', 'steam'), ('2game', '2game'))
+          AND (s.store_key <> 'humble-bundle' OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL
+            OR s.link_method = 'network_template')
+          AND d.observed_at <= now() AND d.valid_until > now()
+          AND (d.is_discounted OR d.price_minor = 0)
+        ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key
+        LIMIT 100`;
+      const baseline = await isolated.db.execute<{
+        id: string;
+        observed_at: Date | string;
+        valid_until: Date | string;
+      }>(original);
+      const execute = vi.spyOn(isolated.db, "execute");
+      const deals = await loadCatalogDeals(isolated.db);
+      const bounded = execute.mock.calls[0]?.[0];
+      execute.mockRestore();
+      if (!bounded || typeof bounded === "string") throw new Error("Missing Deals hub SQL");
+      expect(deals).toHaveLength(100);
+      expect(
+        deals.map(({ id, observedAt, validUntil }) => ({ id, observedAt, validUntil })),
+      ).toEqual(
+        baseline.map(({ id, observed_at, valid_until }) => ({
+          id,
+          observedAt: new Date(observed_at).toISOString(),
+          validUntil: new Date(valid_until).toISOString(),
+        })),
+      );
+      expect(deals.filter((deal) => deal.sponsored)).toHaveLength(7);
+      expect(deals.slice(0, 2)).toMatchObject([
+        {
+          href: `${HUMBLE_IMPACT}?u=${encodeURIComponent("https://www.humblebundle.com/store/example-game")}`,
+          sponsored: true,
+        },
+        { href: "https://store.steampowered.com/app/1", sponsored: false },
+      ]);
+
+      const explain = async (statement: SQLWrapper) => {
+        const [row] = await isolated.db.execute<{ "QUERY PLAN": [{ Plan: PlanNode }] }>(
+          query`EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) ${statement}`,
+        );
+        return windowInputRows(row!["QUERY PLAN"][0].Plan);
+      };
+      expect(await explain(original)).toBe(1007);
+      expect(await explain(bounded)).toBe(107);
+
+      // A refused URL is dropped after ranking, with no backfill past the hub limit.
+      await client`update game_deals set product_url = 'https://example.com/refused'
+        where id = ${deals[0]!.id}`;
+      expect((await loadCatalogDeals(isolated.db)).map(({ id }) => id)).toEqual(
+        baseline.slice(1).map(({ id }) => id),
+      );
     } finally {
       await isolated.dispose();
     }
