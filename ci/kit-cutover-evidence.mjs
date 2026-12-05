@@ -415,6 +415,10 @@ export function verifyStagingProof(proof, pin) {
   );
   if (admin) assert.deepEqual(proof.adminChecks, ADMIN_STAGING_CHECKS);
   if (auth) assert.deepEqual(proof.authChecks, AUTH_STAGING_CHECKS);
+  if (pin.eventsEdge) {
+    assert.ok(catalog, "events edge proof requires the catalog profile");
+    assert.equal(proof.eventsEdge, proof.kit, "missing exact events edge proof");
+  }
 }
 
 export function productionUploadConfig(

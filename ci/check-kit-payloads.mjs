@@ -146,6 +146,11 @@ const CHECK_MATCHERS = [
     testContains: "GET /tools/crossplay-checker",
   },
   {
+    id: "kit-payload-game-picker",
+    describe: "Kit static-leaf anonymous payloads",
+    testContains: "GET /tools/game-picker",
+  },
+  {
     id: "kit-payload-timezone-planner",
     describe: "Kit static-leaf anonymous payloads",
     testContains: "GET /tools/timezone-planner",

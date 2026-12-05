@@ -28,11 +28,11 @@ let scratch = "";
 const shared = () =>
   (globalThis as Record<string, unknown>)[ENV_KEY] as { env: Record<string, unknown> };
 
-function useDb(events: Handler, other: Handler = () => ({ rows: [] })) {
+function useDb(events: Handler, catalog: Handler = () => ({ rows: [game!.row] })) {
   shared().env.ADMIN_DB = drizzle(async (sql: string, params: unknown[]) => {
     queries.push({ sql, params });
     if (sql.includes('from "events"')) return events(sql);
-    return sql.includes("cover_url") ? { rows: [game!.row] } : other(sql);
+    return sql.includes("cover_url") ? catalog(sql) : { rows: [] };
   });
 }
 
@@ -126,35 +126,39 @@ describe("game page upcoming events read", () => {
     ]);
     const [read] = queries.filter(isEventsRead);
     expect(read!.sql).toContain('"events"."status" = $');
-    expect(read!.sql).toContain('"events"."game" = $');
+    expect(read!.sql).toMatch(/"events"."game" = \(select "name" from "games"/);
     expect(read!.sql).toMatch(/order by "events"."starts_at" asc/);
-    expect(read!.params).toContain("Example Game");
+    // The exact name resolves from the allowlisted catalog row for this slug, in the same statement.
+    expect(read!.sql).toContain('from "games"');
+    expect(read!.params).toContain("example-game");
     expect(read!.params).toContain("published");
     expect(read!.params).toContain(3);
     // No aggregate or member column joins the public game page.
     expect(read!.sql).not.toMatch(/rsvps|"users"|organizer_name|created_by/);
   });
 
-  it("issues the events read beside the other reads: exactly one extra query", async () => {
-    // Hold every non-events statement; the events read must still be issued.
+  it("issues the events read beside the catalog read: one extra query, no serial round trip", async () => {
+    // Hold the catalog statement; the events read must still be issued.
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     useDb(
       () => ({ rows: [] }),
       async () => {
         await gate;
-        return { rows: [] };
+        return { rows: [game!.row] };
       },
     );
     const pending = runLoad();
     await vi.waitFor(() => {
-      expect(queries.some(({ sql }) => sql.includes("game_member_stats"))).toBe(true);
+      expect(queries.some(({ sql }) => sql.includes("cover_url"))).toBe(true);
       expect(queries.filter(isEventsRead)).toHaveLength(1);
     });
     release();
     await pending;
-    // Catalog row, view count and global ranks were already there; events adds one.
-    expect(queries).toHaveLength(4);
+    const events = queries.filter(isEventsRead);
+    const rest = queries.filter((query) => !isEventsRead(query));
+    expect(events).toHaveLength(1);
+    expect(queries).toHaveLength(rest.length + 1);
   });
 
   it("hides the section when the read fails and leaves JSON-LD unchanged", async () => {

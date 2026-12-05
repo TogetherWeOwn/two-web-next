@@ -1799,6 +1799,15 @@ export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefi
   };
 }
 
+export function kitGamePickerFamily(appUrl: string, emberFlag: string | undefined): KitApiFamily {
+  const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
+  return {
+    flag: production ? emberFlag : "true",
+    origin: appUrl,
+    routes: [{ method: "GET", path: "/tools/game-picker", enabled: true, reads: "public" }],
+  };
+}
+
 export function kitCoreOpsFamily(
   appUrl: string,
   emberFlag: string | undefined,
