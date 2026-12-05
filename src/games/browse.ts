@@ -99,7 +99,19 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
         AND stat.metric = ${rankSort.metric} AND stat.valid_until > now()
         AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`
       : sql`(SELECT NULL::bigint AS rank)`;
-  // PostgreSQL evaluates the card projection after ORDER BY and LIMIT/OFFSET.
+  // OFFSET still evaluates the projection for every skipped row, so card
+  // offers are read only for the rows of the page, in its original order.
+  const pageQuery = sql`
+    SELECT game.igdb_id, slug, name, cover_url, genres, platforms,
+      to_char(release_date, 'YYYY-MM-DD') AS release_date, community, ranked.rank::text AS rank
+      ${includeCardPrices ? sql`, row_number() OVER (ORDER BY ${orderBy[sort]}) AS ord` : sql``}
+    FROM games game
+      ${offer}
+      CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
+      CROSS JOIN LATERAL ${ranked} ranked
+    WHERE ${sql.join(where, sql` AND `)}
+    ORDER BY ${orderBy[sort]}
+    LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`;
   const rows = await db.execute<{
     slug: string;
     name: string;
@@ -109,18 +121,13 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
     release_date: string | null;
     community: CommunityCounts | null;
     rank: string | null;
-    card_offers: CardOffer[] | null;
-  }>(sql`
-    SELECT slug, name, cover_url, genres, platforms,
-      to_char(release_date, 'YYYY-MM-DD') AS release_date, community, ranked.rank::text AS rank,
-      ${includeCardPrices ? gameCardOffers(sql`game.igdb_id`) : sql`NULL::json`} AS card_offers
-    FROM games game
-      ${offer}
-      CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
-      CROSS JOIN LATERAL ${ranked} ranked
-    WHERE ${sql.join(where, sql` AND `)}
-    ORDER BY ${orderBy[sort]}
-    LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`);
+    card_offers?: CardOffer[] | null;
+  }>(
+    includeCardPrices
+      ? sql`SELECT page.*, ${gameCardOffers(sql`page.igdb_id`)} AS card_offers
+        FROM (${pageQuery}) page ORDER BY page.ord`
+      : pageQuery,
+  );
   return {
     games: rows.slice(0, GAMES_INDEX_PAGE_SIZE).map((row) => ({
       slug: row.slug,
@@ -133,7 +140,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
       ...(rankSort && {
         rank: rankText(rankSort.scope, row.rank == null ? null : Number(row.rank)),
       }),
-      priceUsdCents: includeCardPrices ? lowestVerifiedUsdPrice(row.card_offers) : null,
+      priceUsdCents: includeCardPrices ? lowestVerifiedUsdPrice(row.card_offers ?? null) : null,
     })),
     hasNext: rows.length > GAMES_INDEX_PAGE_SIZE,
   };

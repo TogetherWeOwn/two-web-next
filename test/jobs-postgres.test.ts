@@ -1068,6 +1068,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           statements.length = 0;
           const result = await listGamesIndex(db, { ...options, includeCardPrices: true });
           expect(statements).toHaveLength(1);
+          // Offers are read after paging, so skipped rows never run the card subquery.
+          const [statement = ""] = statements;
+          expect(statement.indexOf("game_deals")).toBeGreaterThan(statement.lastIndexOf("OFFSET"));
           expect(result).toEqual({
             games: baseline.games.map((game) => ({
               ...game,
