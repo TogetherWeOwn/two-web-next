@@ -966,8 +966,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await readStats()).toEqual([]);
 
       const client = snapshot.client;
-      await client`insert into games (igdb_id, slug, name, allowlisted, steam_app_id)
-        values (9000042, 'snapshot-fixture', 'Snapshot Fixture', true, 424242)`;
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id)
+        values (9000042, 'snapshot-fixture', true, 424242)`;
       await client`create function reject_snapshot_commit() returns trigger language plpgsql as $$
         begin
           raise exception 'private fixture game 9000042';
