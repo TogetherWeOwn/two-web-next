@@ -87,6 +87,9 @@ action, then confirm fresh HTML has no beacon. The GPC rule's rollback is to
 delete it, which also needs a policy text change. Tabs opened before rollback
 keep their beacon until closed.
 
+For the separately activated webmail sign-in hook, see the
+[Mailflare build and rollback runbook](../integrations/mailflare/README.md).
+
 ## Two independent verdicts
 
 The production workflow runs `node ci/rum-check.mjs --require-collection`.
