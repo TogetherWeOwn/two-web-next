@@ -49,15 +49,19 @@ propagate it; it is not a deduplication key and does not change job execution.
 
 ## Official-store price sync
 
-In Workers Logs, select the Jobs Worker (`two-web-jobs` on staging,
-`two-web-jobs-production` after the production handoff) and filter `event` for
-`deals.sync.run` across all log levels. Inspect the summary with the latest
-`scheduled_time` (UTC epoch milliseconds) regardless of its `committed` count.
+Select the active cron owner in Workers Logs. Staging uses `two-web-jobs`.
+Production uses `two-web-next-production` until the
+[Jobs handoff](production-jobs-handoff.md), then `two-web-jobs-production`.
+Deals sync is enabled on staging. The job runs every ten minutes where
+`DEALS_HUB_ENABLED` is `true`.
+
+Filter `event` for `deals.sync.run` across all log levels. Inspect the latest
+observed summary by `scheduled_time` (UTC epoch milliseconds), regardless of
+its `committed` count.
 Use the latest summary with `committed > 0` as the freshness baseline. The
-records use warning level if writing at info level throws. The job runs every
-ten minutes when `DEALS_HUB_ENABLED` is `true`. A run can finish with Cloudflare
-outcome `ok` when a store failed because catalog job rejections are isolated
-from the shared scheduled handler.
+records use warning level if writing at info level throws. A run can finish
+with Cloudflare outcome `ok` when a store failed because catalog job rejections
+are isolated from the shared scheduled handler.
 
 | Run `outcome` | Meaning |
 | --- | --- |
@@ -80,10 +84,11 @@ stopped refreshing. Records contain only the fixed labels, counts, run ID and
 the summary's schedule and validated release fields.
 
 For `partial_failure` or `all_failed`, the same Workers Logs invocation also
-contains `Catalog job failed.` with `job: deals`. A missing summary on an
-expected run can indicate setup or store-selection failure. Check the existing
-catalog warning, the flag, and the active cron owner. The next scheduled run
-uses the existing cadence and retry behavior.
+contains `Catalog job failed.` with `job: deals`. When invocation sampling is
+enabled, as on the production Jobs Worker, a missing invocation can be a
+sampling gap. If an invocation is present without a summary, check the
+catalog warning for a setup or store-selection failure and confirm the flag.
+The next scheduled run uses the existing cadence and retry behavior.
 
 ## Kit readiness span
 

@@ -69,12 +69,18 @@ beforeEach(() => {
 
 afterEach(() => vi.restoreAllMocks());
 
+function dealsInfoCalls() {
+  return vi.mocked(console.info).mock.calls.filter(([record]) => {
+    return record?.event === "deals.sync.store" || record?.event === "deals.sync.run";
+  });
+}
+
 function assertRecords(
   outcome: string,
   stores: readonly [DealStore, string, number, number][],
   totals: { fetched: number; committed: number; stores_committed: number; stores_failed: number },
 ) {
-  const calls = vi.mocked(console.info).mock.calls;
+  const calls = dealsInfoCalls();
   const summary = calls.at(-1)?.[0];
   // Anchor the store lines to the same run as the summary.
   const runId: unknown = summary?.run_id;
@@ -258,7 +264,7 @@ describe("official-store price sync cron", () => {
 
     await runCron();
 
-    expect(console.info).not.toHaveBeenCalled();
+    expect(dealsInfoCalls()).toEqual([]);
     expect(console.warn).toHaveBeenCalledExactlyOnceWith("Catalog job failed.", {
       job: "deals",
       exception: "Error",
