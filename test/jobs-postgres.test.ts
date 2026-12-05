@@ -1,7 +1,12 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
-import { type SQL, sql as query } from "drizzle-orm";
-import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
+import { type SQL, type SQLWrapper, sql as query } from "drizzle-orm";
+import {
+  GAMES_INDEX_PAGE_SIZE,
+  GAMES_RANK_SORTS,
+  type GamesIndexSort,
+  listGamesIndex,
+} from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
 import type { GamesFilters } from "../src/games/browse-filters";
 import {
@@ -10,6 +15,7 @@ import {
   lowestGamePrices,
   relatedGames,
 } from "../src/games/catalog";
+import { type CommunityCounts, communityCounts } from "../src/games/community-counts";
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
 import { refreshGameStats } from "../src/games/game-stats-job";
 import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
@@ -41,6 +47,43 @@ import { registerJobsServerTimeoutsAcceptance } from "./helpers/jobs-server-time
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 
 const HUMBLE_IMPACT = "https://humblebundleinc.sjv.io/c/4850778/2059850/25796";
+
+type PlanNode = {
+  "Relation Name"?: string;
+  Alias?: string;
+  "Actual Loops": number;
+  "Shared Hit Blocks": number;
+  "Shared Read Blocks": number;
+  Plans?: PlanNode[];
+};
+
+function statsScanWork(plan: PlanNode, alias?: string): { scans: number; blocks: number } {
+  if (plan["Relation Name"] === "game_member_stats" && (!alias || plan.Alias === alias)) {
+    return {
+      scans: plan["Actual Loops"],
+      blocks: plan["Shared Hit Blocks"] + plan["Shared Read Blocks"],
+    };
+  }
+  const work = { scans: 0, blocks: 0 };
+  for (const child of plan.Plans ?? []) {
+    const scan = statsScanWork(child, alias);
+    work.scans += scan.scans;
+    work.blocks += scan.blocks;
+  }
+  return work;
+}
+
+async function explainStatsRead(
+  fixture: JobsFixture,
+  statement: SQLWrapper | string,
+  alias?: string,
+) {
+  if (typeof statement === "string") throw new Error("Expected a bound listing query");
+  const [result] = await fixture.db.execute<{ "QUERY PLAN": [{ Plan: PlanNode }] }>(
+    query`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON, TIMING OFF) ${statement}`,
+  );
+  return statsScanWork(result!["QUERY PLAN"][0].Plan, alias);
+}
 
 // Real Postgres, guarded before driver construction: agent-testdb or the CI
 // service only. Each fixture migrates and drops only its disposable schema.
@@ -360,6 +403,149 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await client`update game_member_stats set observed_at = observed_at - interval '2 hours'`;
       await refreshCommunityRanks(client);
       expect(await ranks(9200003)).toEqual([]);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it("reads sparse Games index ranks in fewer blocks with identical pages", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    // The catalog migrations already seed real IGDB IDs.
+    const igdbIdOffset = 9_300_000;
+    try {
+      // Include a hidden game and an unfetched game with rank rows. Equal names
+      // at 2395/2396 make slug the final tie breaker.
+      await client`insert into games
+        (igdb_id, slug, name, steam_app_id, allowlisted, fetched_at, stale_at, genres)
+        select ${igdbIdOffset} + n, 'sparse-' || lpad(n::text, 4, '0'),
+          case when n < 2400 then 'Game ' || lpad((case when n = 2396 then 2395 else n end)::text, 4, '0') end,
+          case when n <> 2396 then n end, n <> 2399,
+          case when n < 2400 then now() end, case when n < 2400 then now() + interval '24 hours' end,
+          case when n between 2395 and 2396 then array['Indie'] else array['RPG'] end
+        from generate_series(1, 2400) as n`;
+      // Rank writers leave null placeholders for unranked games. Include other
+      // chart rows and published counts to represent the shared stats table.
+      await client`insert into game_member_stats
+        (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+        select game.igdb_id, chart.scope, chart.metric,
+          case
+            when chart.metric = 'rank_steam_peak_players' and n >= 2370
+              then case when n = 2395 then 5 else 2401 - n end
+            when chart.metric = 'rank_community_most_wanted' and n >= 2370
+              then case n
+                when 2370 then 1001 when 2371 then 250 when 2372 then 251 when 2373 then 501
+                when 2395 then 80 else 2401 - n end
+            when chart.metric = 'owned' and n % 40 = 0 then 20
+            when chart.metric = 'rank_igdb_popularity' and n % 5 = 0 then n
+          end,
+          case when n = 2397 then 9999999
+            when chart.metric <> 'rank_community_most_wanted' then game.steam_app_id end,
+          now(), case when n = 2398 then now() - interval '1 minute' else now() + interval '1 hour' end
+        from generate_series(1, 2400) as n
+        join games game on game.igdb_id = ${igdbIdOffset} + n
+        cross join (values
+          ('global'::game_stat_scope, 'rank_steam_peak_players'),
+          ('global', 'rank_igdb_popularity'), ('global', 'rank_steam_most_played'),
+          ('global', 'rank_steam_top_sellers'), ('global', 'rank_steam_most_wishlisted'),
+          ('community', 'rank_community_most_wanted'), ('community', 'rank_community_trending'),
+          ('community', 'rank_community_owned'), ('community', 'rank_community_played_week'),
+          ('community', 'owned'), ('community', 'played_this_month')
+        ) as chart(scope, metric)
+        where n <> 2374`;
+      await client`analyze games`;
+      await client`analyze game_member_stats`;
+
+      const read = vi.spyOn(isolated.db, "execute");
+      for (const sort of ["most-played", "most-wanted"] as const) {
+        const { scope, metric } = GAMES_RANK_SORTS[sort];
+        const communityRank = scope === "community";
+        const oldRank = communityRank
+          ? query`case when min(stat.value) <= 100 then 100 when min(stat.value) <= 250 then 250
+              when min(stat.value) <= 500 then 500 when min(stat.value) <= 1000 then 1000 end`
+          : query`min(stat.value)`;
+
+        for (const page of [1, 2, 70, 100, 101]) {
+          const actual = await listGamesIndex(isolated.db, { sort, page, community: true });
+          const [statement] = read.mock.lastCall!;
+          const baseline = query`
+            select game.slug, game.name, game.cover_url, game.genres, game.platforms,
+              to_char(game.release_date, 'YYYY-MM-DD') as release_date,
+              ${communityCounts} as community, ranked.rank::text as rank
+            from games game, lateral (
+              select ${oldRank} as rank from game_member_stats stat
+              where stat.igdb_id = game.igdb_id and stat.scope = ${scope} and stat.metric = ${metric}
+                and stat.valid_until > now()
+                and (stat.source_app_id is null or stat.source_app_id = game.steam_app_id)
+            ) ranked
+            where game.allowlisted and game.fetched_at is not null
+            order by ranked.rank asc nulls last, game.name, game.slug
+            limit ${GAMES_INDEX_PAGE_SIZE + 1} offset ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`;
+          const before = await isolated.db.execute<{
+            slug: string;
+            rank: string | null;
+            community: CommunityCounts | null;
+          }>(baseline);
+          expect(
+            actual.games.map(({ slug, rank, community: counts }) => [slug, rank, counts]),
+          ).toEqual(
+            before
+              .slice(0, GAMES_INDEX_PAGE_SIZE)
+              .map((row) => [
+                row.slug,
+                row.rank === null
+                  ? null
+                  : `${communityRank ? "Community Top " : "Global #"}${row.rank}`,
+                row.community,
+              ]),
+          );
+          expect(actual.hasNext).toBe(page < 100);
+          expect(actual.games).toHaveLength(page < 100 ? 24 : page === 100 ? 22 : 0);
+
+          if (page === 100) {
+            expect(actual.games.slice(-2).map(({ slug, rank }) => [slug, rank])).toEqual([
+              ["sparse-2397", null],
+              ["sparse-2398", null],
+            ]);
+          }
+          if (page === 1 || page === 70) {
+            // Both plans also read the published counts. Measure only the rank scan.
+            const previous = await explainStatsRead(isolated, baseline, "stat");
+            const current = await explainStatsRead(isolated, statement, "stat");
+            console.info(`${sort} page ${page} rank reads`, { previous, current });
+            expect(current.scans).toBeGreaterThan(0);
+            expect(current.scans).toBeLessThan(previous.scans);
+            expect(current.blocks).toBeGreaterThan(0);
+            expect(current.blocks).toBeLessThan(previous.blocks);
+          }
+        }
+
+        const filtered = await listGamesIndex(isolated.db, {
+          sort,
+          page: 1,
+          community: true,
+          filters: { genre: ["Indie"] },
+        });
+        const tie = communityRank ? "Community Top 100" : "Global #5";
+        expect(filtered.games.map(({ slug, rank }) => [slug, rank])).toEqual([
+          ["sparse-2395", tie],
+          ["sparse-2396", tie],
+        ]);
+        expect(filtered.hasNext).toBe(false);
+      }
+
+      const offOrigin = await listGamesIndex(isolated.db, {
+        sort: "most-wanted",
+        page: 1,
+        community: false,
+      });
+      expect(offOrigin.games[0]).toMatchObject({
+        slug: "sparse-0001",
+        rank: null,
+        community: null,
+      });
+      const [statement] = read.mock.lastCall!;
+      expect(await explainStatsRead(isolated, statement)).toEqual({ scans: 0, blocks: 0 });
     } finally {
       await isolated.dispose();
     }
@@ -1031,6 +1217,18 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["filter-a"],
       );
       expect(await slugs({ genre: ["RPG"], priceMaxCents: 499 }, "price")).toEqual(["filter-a"]);
+      await sql`insert into game_member_stats (igdb_id, scope, metric, value, observed_at, valid_until)
+        values (9000083, 'global', 'rank_steam_peak_players', 1, now(), now() + interval '1 day'),
+          (9000084, 'global', 'rank_steam_peak_players', 2, now(), now() + interval '1 day'),
+          (9000081, 'global', 'rank_steam_peak_players', 3, now(), now() + interval '1 day')`;
+      expect(await slugs({ priceMaxCents: 499 }, "most-played")).toEqual([
+        "filter-d",
+        "filter-a",
+        "filter-b",
+      ]);
+      expect(await slugs({ genre: ["RPG"], priceMaxCents: 499 }, "most-played")).toEqual([
+        "filter-a",
+      ]);
       expect(await slugs({ priceMinCents: 100, historicalLow: true })).toEqual(["filter-a"]);
       expect(await slugs({ priceMaxCents: 499, historicalLow: true })).toEqual([]);
       expect(await slugs({ when: "new" })).toEqual(["filter-a"]);

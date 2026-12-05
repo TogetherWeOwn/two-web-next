@@ -1983,6 +1983,19 @@ describe("Kit games browse anonymous payloads", () => {
     ]);
     expect(listed.games[0]).not.toHaveProperty("rank");
     execute.mockClear();
+    const mirrorPlayed = (await loads.gamesLoad(guestArgs(`${mirror}/games?sort=most-played`))) as {
+      games: { rank?: string | null; community: unknown }[];
+    };
+    expect(mirrorPlayed.games[0]).toMatchObject({ rank: "Global #7", community: null });
+    expect(execute).toHaveBeenCalledOnce();
+    const { sql: statement, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(params).toEqual(expect.arrayContaining(["global", "rank_steam_peak_players"]));
+    expect(statement).toContain("stat.value AS rank");
+    expect(statement).toContain("ranked.rank::text AS rank");
+    expect(params).not.toContain("community");
+    expect(statement).not.toMatch(/'community'|rank_community|played_this_month/);
+
+    execute.mockClear();
     await expect(
       loads.gamesLoad(guestArgs(`${mirror}/games?sort=most-wanted`)),
     ).rejects.toMatchObject({ status: 404 });
