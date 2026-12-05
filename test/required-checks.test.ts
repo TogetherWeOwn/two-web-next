@@ -25,6 +25,10 @@ const workflows = readdirSync(dir)
 // below uses `documented`, which also names the app-installed and
 // organization-managed required checks that no local workflow defines.
 const required = ["ci-ok", "gitleaks", "e2e-ok", "pr-lint"];
+const openPr = "github.event_name != 'pull_request' || github.event.pull_request.state == 'open'";
+const closedPr =
+  "(github.event_name == 'pull_request' && github.event.pull_request.state != 'open')";
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const documented = [
   "ci-ok",
   "gitleaks",
@@ -87,8 +91,12 @@ describe("required checks always report", () => {
   it.each(required)(
     "%s is one job in a workflow with an unfiltered pull_request trigger",
     (context) => {
+      // A job may take another name only while it is skipped for a closed PR
+      // (see the closed-PR test below), so the required name never reports a skip.
       const owners = workflows.filter(({ text }) =>
-        new RegExp(`\\n    name: ${context}\\n`).test(text),
+        new RegExp(
+          `\\n    name: (${context}|\\$\\{\\{ ${escape(closedPr)} && '[^']+' \\|\\| '${context}' \\}\\})\\n`,
+        ).test(text),
       );
       expect(owners.map(({ name }) => name)).toHaveLength(1);
       const text = owners[0]?.text ?? "";
@@ -126,7 +134,26 @@ describe("required checks always report", () => {
 
   it("gitleaks scans even when pr-lint failed", () => {
     const gitleaks = job(readFileSync(join(dir, "pr-gates.yml"), "utf8"), "gitleaks");
-    expect(gitleaks).toMatch(/\n    if: \$\{\{ !cancelled\(\) \}\}\n/);
+    expect(gitleaks).toContain(`\n    if: \${{ !cancelled() && (${openPr}) }}\n`);
+  });
+
+  it("skips pr-gates only for closed PRs, and never under a required name", () => {
+    const text = readFileSync(join(dir, "pr-gates.yml"), "utf8");
+    for (const [name, label] of [
+      ["pr-lint", "lint"],
+      ["gitleaks", "scan"],
+    ]) {
+      const block = job(text, name);
+      // The skip condition and the renaming condition are exact complements.
+      expect(block).toContain(
+        `    name: \${{ ${closedPr} && 'pr-gates ignored edit (${label})' || '${name}' }}\n`,
+      );
+      expect(block).toMatch(
+        new RegExp(
+          `\\n    if: (\\$\\{\\{ !cancelled\\(\\) && \\()?${escape(openPr)}\\)?( \\}\\})?\\n`,
+        ),
+      );
+    }
   });
 
   it("ci-ok aggregates the gated jobs", () => {

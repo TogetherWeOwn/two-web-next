@@ -303,12 +303,24 @@ class AdmissionTest(TestCase):
         self.assertEqual(lookup(stamp), (stamp, 51, "synthetic"))
         with patch.dict(sibling["steps"][1], name=f"Scan PR 04 on 2:release at {merge_sha}"):
             self.assertIsNone(lookup(stamp))
+        # A closed-PR edit run skips both jobs under ignored names and is passed over.
+        ignored = add("pr-gates", "pr-gates ignored edit (lint)", "pr-gates ignored edit (scan)")
+        for job in ignored:
+            job.update(conclusion="skipped", runner_id=None, steps=[])
+        self.assertEqual(lookup(stamp), (stamp, 51, "synthetic"))
+        with patch.dict(ignored[1], conclusion="failure", runner_id=7):
+            with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
+                lookup(stamp)
 
         live = dict(pr, state="open", merge_commit_sha=merge_sha)
-        scan_scope["verify_current"](lambda _: live, pr, merge_sha)
+        scan_scope["verify_current"](lambda _: live, pr)
+        # A base advance only regenerates the merge revision; head and target still bind.
         live["merge_commit_sha"] = "d" * 40
-        with self.assertRaisesRegex(ValueError, "merge revision changed"):
-            scan_scope["verify_current"](lambda _: live, pr, merge_sha)
+        scan_scope["verify_current"](lambda _: live, pr)
+        for moved in (dict(live, head=dict(pr["head"], sha="d" * 40)), dict(live, state="closed"),
+                      dict(live, base=dict(pr["base"], ref="moved-target"))):
+            with self.assertRaisesRegex(ValueError, "head or target changed"):
+                scan_scope["verify_current"](lambda _, moved=moved: moved, pr)
 
         latest_retarget = scan_scope["latest_retarget"]
         self.assertEqual(latest_retarget(lambda _: [], 4), "")
@@ -377,7 +389,9 @@ class AdmissionTest(TestCase):
                 with patch("sys.argv", ["verifier", "--current-only"]):
                     scan_scope["main"]()
                     with patch.dict(live, merge_commit_sha="d" * 40):
-                        with self.assertRaisesRegex(ValueError, "merge revision changed"):
+                        scan_scope["main"]()
+                    with patch.dict(live, head=dict(pr["head"], sha="d" * 40)):
+                        with self.assertRaisesRegex(ValueError, "head or target changed"):
                             scan_scope["main"]()
                 self.assertEqual(output.read_text(), "reused=true\n")
 

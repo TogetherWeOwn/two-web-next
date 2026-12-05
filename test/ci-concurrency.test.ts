@@ -43,7 +43,9 @@ describe("workflow concurrency", () => {
       "ready_for_review",
     ]);
     const scan = workflow.jobs.gitleaks;
-    expect(scan.name).toBe("gitleaks");
+    expect(scan.name).toBe(
+      "${{ (github.event_name == 'pull_request' && github.event.pull_request.state != 'open') && 'pr-gates ignored edit (scan)' || 'gitleaks' }}",
+    );
     expect(scan.env.REUSE_SCAN).toBe(`\${{ ${meta} }}`);
     const needsScan = "steps.source_scan.outputs.reused != 'true'";
     expect(scan.steps[0].id).toBe("source_scan");
@@ -268,7 +270,21 @@ describe("merge queue validation", () => {
     }
     expect(lint).toContain("if: github.event_name == 'merge_group'");
     expect(lint).toContain("pr-lint passes for merge_group");
-    expect(jobBlock(text, "gitleaks")).toContain("if: ${{ !cancelled() }}");
+    const open =
+      "(github.event_name != 'pull_request' || github.event.pull_request.state == 'open')";
+    expect(jobBlock(text, "gitleaks")).toContain(`if: \${{ !cancelled() && ${open} }}`);
+    expect(lint).toContain(`if: ${open.slice(1, -1)}`);
+    // A skip must never report under a required check name.
+    const closed =
+      "(github.event_name == 'pull_request' && github.event.pull_request.state != 'open')";
+    for (const [job, required, label] of [
+      ["pr-lint", "pr-lint", "lint"],
+      ["gitleaks", "gitleaks", "scan"],
+    ]) {
+      expect(jobBlock(text, job)).toContain(
+        `name: \${{ ${closed} && 'pr-gates ignored edit (${label})' || '${required}' }}`,
+      );
+    }
   });
 
   it("runs full CI and browser smoke without PR API context", () => {

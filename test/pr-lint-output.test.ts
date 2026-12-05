@@ -570,7 +570,9 @@ describe("unchanged convention policy and workflow gates", () => {
     expect(resolve.run).toBe("python3 ci/pr-lint-output.py resolve");
     expect(readFileSync(helper, "utf8")).toContain('with_name("resolve-pr-metadata.py")');
     expect(resolve.text).toContain("          PR_NUMBER: ${{ inputs.pr_number }}\n");
-    expect(workflow).toContain("    name: pr-lint\n");
+    expect(workflow).toContain(
+      "    name: ${{ (github.event_name == 'pull_request' && github.event.pull_request.state != 'open') && 'pr-gates ignored edit (lint)' || 'pr-lint' }}\n",
+    );
     expect(
       workflow.match(/^      && vars\.CI_BLACKSMITH_2VCPU \|\| 'ubuntu-latest' }}$/gm),
     ).toHaveLength(2);

@@ -67,7 +67,11 @@ jobs:
   #     (for example a merge call that passes its own commit_title).
   #
   pr-lint:
-    name: pr-lint
+    # Body edits after a PR closes (merge evidence, bots) cannot change what
+    # merges; reopening fires its own run. Skip them under a name that is not
+    # a required check, so a skip never stands in for the real verdict.
+    name: ${{ (github.event_name == 'pull_request' && github.event.pull_request.state != 'open') && 'pr-gates ignored edit (lint)' || 'pr-lint' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.state == 'open'
     # The source scan verifier recognizes this metadata-only label before lint starts.
     runs-on: >-
       ${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' ||
@@ -338,9 +342,9 @@ jobs:
   # Sequential after pr-lint: one runner slot at a time. Runs even
   # when pr-lint fails, so a non-conventional push to main is still scanned.
   gitleaks:
-    name: gitleaks
+    name: ${{ (github.event_name == 'pull_request' && github.event.pull_request.state != 'open') && 'pr-gates ignored edit (scan)' || 'gitleaks' }}
     needs: pr-lint
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.state == 'open') }}
     permissions: { actions: read, contents: read, pull-requests: read }
     runs-on: >-
       ${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' ||
@@ -375,11 +379,13 @@ jobs:
                       base["ref"], base["repo"]["id"])
 
 
-          def verify_current(api, pr, merge_sha):
+          def verify_current(api, pr):
               live = api(f"pulls/{pr['number']}")
-              if (live["state"] != "open" or identity(live) != identity(pr)
-                      or live["merge_commit_sha"] != merge_sha):
-                  raise ValueError("The pull request head, target, or merge revision changed")
+              # A base advance regenerates merge_commit_sha without a new event; the
+              # head and target still bind the scan, as on the synchronize path, and
+              # the merge queue rescans the real merge result.
+              if live["state"] != "open" or identity(live) != identity(pr):
+                  raise ValueError("The pull request head or target changed")
 
 
           def collection(api, path, key):
@@ -417,6 +423,14 @@ jobs:
                   for job in jobs)
 
 
+          def ignored_edit_jobs(jobs):
+              # A closed-PR edit run renames and skips both jobs; it holds no scan verdict.
+              return bool(jobs) and all(
+                  job["name"] in ("pr-gates ignored edit (lint)", "pr-gates ignored edit (scan)",
+                                  "release-runner / provenance") and did_not_run(job)
+                  for job in jobs)
+
+
           def source_scan(api, pr, current_run, retarget, merge_sha):
               head = pr["head"]
               base = pr["base"]
@@ -447,7 +461,7 @@ jobs:
                   # A first attempt cancelled before GitHub created any jobs has no scan verdict.
                   cancelled_before_jobs = (not jobs and run["run_attempt"] == 1
                                            and run["status"] == "completed" and run["conclusion"] == "cancelled")
-                  if cancelled_before_jobs or metadata_jobs(jobs):
+                  if cancelled_before_jobs or metadata_jobs(jobs) or ignored_edit_jobs(jobs):
                       continue
 
                   scans = [job for job in jobs if job["name"] == "gitleaks" and job["run_attempt"] == run["run_attempt"]]
@@ -488,12 +502,12 @@ jobs:
 
 
           def verified_source(api, pr, run_id, merge_sha):
-              verify_current(api, pr, merge_sha)
+              verify_current(api, pr)
               retarget = latest_retarget(api, pr["number"])
               proof = source_scan(api, pr, run_id, retarget, merge_sha)
               if (proof and proof == source_scan(api, pr, run_id, retarget, merge_sha)
                       and retarget == latest_retarget(api, pr["number"])):
-                  verify_current(api, pr, merge_sha)
+                  verify_current(api, pr)
                   return proof
               return None
 
@@ -508,7 +522,7 @@ jobs:
                   return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/{path}"], timeout=15))
 
               if sys.argv[1:] == ["--current-only"]:
-                  verify_current(api, pr, merge_sha)
+                  verify_current(api, pr)
                   return
 
               proof = verified_source(api, pr, run_id, merge_sha)
