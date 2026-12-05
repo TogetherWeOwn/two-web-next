@@ -16,6 +16,126 @@ const source = await readFile(route, "utf8");
 const desktop = { width: 1280, height: 800 };
 const headerCss = "/kit-site-header.css";
 
+test("Ember deal cards retain visible keyboard focus and AA contrast on hub and store views", {
+  timeout: 240_000,
+}, async () => {
+  const direct = {
+    name: "View on Steam for Signal Ridge",
+    href: "https://store.steampowered.com/app/1",
+    rel: "noopener",
+    price: "USD 0.00",
+  };
+  const sponsored = {
+    name: "View on Humble Bundle for Harbor Atlas",
+    href: "/deals?out=0ed54391-822e-48da-a8e3-d848695e9907&source=",
+    rel: "sponsored nofollow noreferrer noopener",
+    price: "USD 19.99",
+  };
+  const views = [
+    { source: "hub", search: "", offers: [direct, sponsored] },
+    { source: "store", search: "?store=steam", offers: [direct] },
+    { source: "store", search: "?store=humble", offers: [sponsored] },
+  ];
+  await withKitOfflineBrowser(
+    {
+      page: `<script lang="ts">
+      import DealsFixture from "../../../../test/fixtures/kit-deals-route.svelte";
+      let { data } = $props();
+    </script><DealsFixture {data} />`,
+      pageServer: 'export const load = ({ url }) => ({ store: url.searchParams.get("store") });',
+      searches: views.map(({ search }) => search),
+    },
+    async ({ page, open }) => {
+      for (const viewport of [desktop, mobile]) {
+        await page.setViewportSize(viewport);
+        for (const { source, search, offers } of views) {
+          await open(search);
+          const disclosure = page.getByText("Some links on this page are affiliate links.", {
+            exact: false,
+          });
+          await expect(disclosure).toHaveCount(Number(offers.includes(sponsored)));
+          if (offers.includes(sponsored)) {
+            await expect(disclosure.getByRole("link")).toHaveAttribute("href", "/terms");
+          }
+          for (const offer of offers) {
+            const link = page.getByRole("link", { name: offer.name, exact: true });
+            const card = page.getByRole("article").filter({ has: link });
+            const href = offer === sponsored ? offer.href + source : offer.href;
+            await expect(link).toHaveAttribute("href", href);
+            await expect(link).toHaveAttribute("rel", offer.rel);
+            await expect(card.locator(".price")).toHaveText(offer.price);
+            await expect(card.locator("time")).toHaveAttribute(
+              "datetime",
+              "2026-10-20T12:00:00.000Z",
+            );
+            await expect(
+              card.getByText("Verify the current price at the store.", { exact: false }),
+            ).toBeVisible();
+            await card.getByRole("heading").getByRole("link").focus();
+            await page.keyboard.press("Tab");
+            await expect(link).toBeFocused();
+            await expect(link).toHaveCSS("outline-style", "solid");
+            await expect(link).toHaveCSS("outline-width", "2px");
+            await expect(link).toHaveCSS("outline-offset", "3px");
+            assert.ok((await link.boundingBox()).height >= 44);
+            const ratios = await link.evaluate((element) => {
+              const contrast = (a, b) => {
+                const luminance = (color) =>
+                  color
+                    .match(/\d+/g)
+                    .map(Number)
+                    .map((channel) => channel / 255)
+                    .map((channel) =>
+                      channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+                    )
+                    .reduce(
+                      (sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index],
+                      0,
+                    );
+                const values = [luminance(a), luminance(b)];
+                return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
+              };
+              const card = element.closest("article");
+              const panel = getComputedStyle(card).backgroundColor;
+              const action = getComputedStyle(element);
+              const price = getComputedStyle(card.querySelector(".price")).color;
+              const checked = getComputedStyle(card.querySelector("time")).color;
+              const disclosure = document.querySelector(".affiliate-disclosure");
+              const text = [
+                contrast(price, panel),
+                contrast(checked, panel),
+                contrast(action.color, action.backgroundColor),
+              ];
+              if (disclosure) {
+                const style = getComputedStyle(disclosure);
+                text.push(contrast(style.color, style.backgroundColor));
+                text.push(
+                  contrast(
+                    getComputedStyle(disclosure.querySelector("a")).color,
+                    style.backgroundColor,
+                  ),
+                );
+              }
+              return {
+                text,
+                fill: contrast(action.backgroundColor, panel),
+                focus: contrast(action.outlineColor, panel),
+              };
+            });
+            assert.ok(
+              ratios.text.every((ratio) => ratio >= 4.5),
+              JSON.stringify(ratios),
+            );
+            assert.ok(ratios.fill >= 3 && ratios.focus >= 3, JSON.stringify(ratios));
+            const kind = offer === direct ? "direct" : "sponsored";
+            await shot(page, `deals-${search.slice(7) || "hub"}-${kind}-${viewport.width}`);
+          }
+        }
+      }
+    },
+  );
+});
+
 async function assertLockup(page, narrow, desktopHeight = 50) {
   const logo = page.locator("[data-kit-site-header] .brand img:visible");
   await expect(logo).toHaveCount(1);
