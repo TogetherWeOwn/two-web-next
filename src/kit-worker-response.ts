@@ -8,12 +8,34 @@ import {
   withKitFallbackStyleCsp,
 } from "./headers";
 import { withErrorReference } from "./http/error-reference";
+import { PRODUCTION_APEX } from "./http/robots";
 import { requestReference, safeRequestId } from "./request-log";
+
+const CLOUDFLARE_BEACON = "https://static.cloudflareinsights.com/beacon.min.js";
+
+export function allowWebAnalytics(response: Response, hostname: string): Response {
+  const mediaType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+  if (hostname !== PRODUCTION_APEX || mediaType !== "text/html") return response;
+  const csp = response.headers.get("content-security-policy");
+  if (!csp) return response;
+
+  // Cloudflare injects an integrity-pinned script and may add a version
+  // after beacon.min.js/. The collector already matches connect-src 'self'.
+  const policy = csp.replace(
+    /(^|;\s*)script-src 'self'(?=;|$)/,
+    `$& ${CLOUDFLARE_BEACON} ${CLOUDFLARE_BEACON}/`,
+  );
+  if (policy === csp) return response;
+  const output = new Response(response.body, response);
+  output.headers.set("content-security-policy", policy);
+  return output;
+}
 
 // Kit can replace a hook response, or render error.html after the hook throws.
 // This boundary runs AFTER adapter.fetch, not inside handle/resolve. Complete
 // Hono, Kit and asset envelopes pass through untouched, including their CSP,
-// cookies, cache policy and renderer label. It never retries a failed request.
+// cookies, cache policy and renderer label, except for the apex beacon source
+// on HTML and the error reference. It never retries a failed request.
 export async function protectKitWorkerResponse(
   request: Request,
   response: Response,
@@ -26,9 +48,10 @@ export async function protectKitWorkerResponse(
   );
   const id = response.status >= 400 ? requestReference(request) : undefined;
   if (security.every(([name]) => response.headers.get(name))) {
-    return id && response.headers.get("x-request-id") !== id
-      ? withErrorReference(request, response, id)
-      : response;
+    const output = allowWebAnalytics(response, url.hostname);
+    return id && output.headers.get("x-request-id") !== id
+      ? withErrorReference(request, output, id)
+      : output;
   }
 
   // ASSETS/fetch responses may have immutable headers. Preserve the stream and
@@ -67,10 +90,13 @@ export async function protectKitWorkerResponse(
       }
     }
   }
-  const protectedResponse = new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  const protectedResponse = allowWebAnalytics(
+    new Response(response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    }),
+    url.hostname,
+  );
   return id ? withErrorReference(request, protectedResponse, id) : protectedResponse;
 }
