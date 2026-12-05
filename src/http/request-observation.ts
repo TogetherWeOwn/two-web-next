@@ -11,11 +11,14 @@ export type HttpResult = ReleaseFields & {
   error_class: string | null;
 };
 
+export type SponsoredDealOutcome = "rejected" | "unavailable" | "lookup_failed" | "redirected";
+
 type Observation = {
   request: Request;
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  sponsoredDealOutcome?: SponsoredDealOutcome;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
@@ -56,6 +59,11 @@ export function setObservedRoute(request: Request, route: string, phases?: objec
   active.route = route;
   if (phases) active.phases = phases;
   return true;
+}
+
+export function setObservedSponsoredDealOutcome(request: Request, outcome: SponsoredDealOutcome) {
+  const active = observations.getStore();
+  if (active?.request === request) active.sponsoredDealOutcome = outcome;
 }
 
 // Keep only known Worker bundle filenames and numeric source positions. Never
@@ -135,6 +143,9 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.sponsoredDealOutcome
+            ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
+            : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {

@@ -9,7 +9,10 @@ import {
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
 import { readDealsHub } from "../../../../src/games/deals-hub";
-import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
+import {
+  recordSponsoredDealOutcome,
+  resolveSponsoredOffer,
+} from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
 
@@ -19,17 +22,16 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   if (env.DEALS_HUB_ENABLED !== "true") error(404, "Deals not found");
   const [storeParam, repeatStore] = url.searchParams.getAll("store");
   const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
+  const sponsored = url.searchParams.has("out");
   // A store page stands alone: never mix it with a redirect or the directory.
   if (
     storeParam !== undefined &&
-    (!store ||
-      repeatStore !== undefined ||
-      url.searchParams.has("out") ||
-      url.searchParams.has("view"))
+    (!store || repeatStore !== undefined || sponsored || url.searchParams.has("view"))
   ) {
+    if (sponsored) recordSponsoredDealOutcome(request, "rejected");
     error(404, "Store deals not found");
   }
-  if (url.searchParams.has("out")) {
+  if (sponsored) {
     const offer = await resolveSponsoredOffer(request, env);
     if (!offer) error(404, "Offer not found");
     if (!offer.location) {

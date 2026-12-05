@@ -174,6 +174,21 @@ only the redacted probe result and the deployed 40-hex source SHA as evidence.
 
 ## Catalog affiliate clicks
 
+For a sponsored Deals link report, search production Workers Logs for the
+response's support reference or `x-request-id`. On the `http.request` record
+for `/deals`, read `sponsored_deal_outcome`.
+
+| Outcome | Meaning |
+| --- | --- |
+| `rejected` | The redirect parameters failed validation before the offer lookup. |
+| `unavailable` | The lookup found no offer eligible for a sponsored redirect. |
+| `lookup_failed` | Acquiring the catalog database or looking up the offer raised an error. Read `status` and `error_class` on the same record. |
+| `redirected` | A verified sponsored destination was selected. |
+
+The field appears for `GET` navigations with `Sec-Fetch-Mode: navigate` and
+`Sec-Fetch-User: ?1`. The request record contains the route pattern and fixed
+outcome. Use the existing click event below for conversion counts.
+
 In Workers Observability for `two-web-next-production`, filter
 `event = catalog_affiliate_click`. Aggregate over seven days by `slug`, `store`,
 and `source`. The metric counts user-activated sponsored navigations.
