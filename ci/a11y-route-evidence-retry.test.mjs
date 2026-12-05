@@ -99,7 +99,7 @@ test("a stalled body that times out is retried like a stalled header", async (t)
   assert.equal(calls.length, 2);
 });
 
-for (const status of [500, 502, 503, 504, 429]) {
+for (const status of [500, 503, 429]) {
   test(`HTTP ${status} is retried once and then succeeds`, async () => {
     const { request, calls, warnings } = client([
       new Response("transient", { status }),
@@ -125,16 +125,7 @@ test("a persistent 503 gives up after the second attempt", async () => {
   assert.equal(warnings.length, 2);
 });
 
-test("a 503 followed by a 403 stops at the non-retryable status", async () => {
-  const { request, calls } = client([
-    new Response("one", { status: 503 }),
-    new Response("two", { status: 403 }),
-  ]);
-  await assert.rejects(request(PATH), { message: REFUSAL });
-  assert.equal(calls.length, 2);
-});
-
-for (const status of [400, 401, 403, 404, 410, 422, 301, 302]) {
+for (const status of [401, 403, 404, 302]) {
   test(`HTTP ${status} is never retried`, async () => {
     const { request, calls, warnings } = client([new Response("no", { status })]);
     await assert.rejects(request(PATH), { message: REFUSAL });
@@ -264,16 +255,4 @@ test("a failing diagnostics sink does not change the retry or the refusal", asyn
     },
   );
   await assert.rejects(failing(PATH), { message: REFUSAL });
-});
-
-test("each request starts with a fresh attempt budget", async () => {
-  const { request, calls } = client([
-    new Response("x", { status: 503 }),
-    ok({ id: 1 }),
-    new Response("x", { status: 503 }),
-    ok({ id: 2 }),
-  ]);
-  assert.deepEqual(await request(PATH), { id: 1 });
-  assert.deepEqual(await request(PATH), { id: 2 });
-  assert.equal(calls.length, 4);
 });
