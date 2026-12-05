@@ -978,6 +978,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     try {
       await isolated.db.transaction(async (db) => {
         // One transaction keeps now() fixed so the 24-hour boundary is exact.
+        // The isolated schema carries the migration seed catalog; clear it.
+        await db.execute(query`truncate games, game_steam_apps cascade`);
         await db.execute(query`insert into game_steam_apps (app_id, review_total, review_positive, reviews_fetched_at)
           values (1, 2000000000, 1599999999, now()),
             (2, 2000000000, 1600000000, now() - interval '24 hours' + interval '1 microsecond'),
