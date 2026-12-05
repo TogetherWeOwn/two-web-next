@@ -161,8 +161,8 @@ for (const { size } of PARITY_VIEWPORTS) {
       await expect(page.getByText(scrollHint, { exact: true })).toHaveCount(0);
       await sql`insert into bot_reconciliation_intents
         (idempotency_key, verb, subject, attempts, first_seen_at, last_attempt_at, resolved_at, resolution)
-        values (${openKey}, 'event.upsert', 'synthetic_open', 2, '2030-01-01', '2030-01-02', null, null),
-          (${resolvedKey}, 'announcement.post', 'synthetic_resolved', 1, '2030-01-01', '2030-01-02', '2030-01-03', 'superseded')`;
+        values (${openKey}, 'event.upsert', 'synthetic_open', 2, '2030-01-01T00:00:00Z', '2030-01-02T00:00:00Z', null, null),
+          (${resolvedKey}, 'announcement.post', 'synthetic_resolved', 1, '2030-01-01T00:00:00Z', '2030-01-02T00:00:00Z', '2030-01-03T00:00:00Z', 'superseded')`;
       try {
         await check("populated", list, 200, "Reconciliation");
         await expect(page.locator("main h2")).toHaveText(["Open intents", "Recently resolved"]);

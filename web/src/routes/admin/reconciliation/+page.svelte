@@ -19,9 +19,13 @@ let { data }: PageProps = $props();
       <h2 {id}>{resolved ? "Recently resolved" : "Open intents"}</h2>
       {#if records.length}
         <p class="scroll-hint" id={hintId}>Focus the table and use the arrow keys to scroll sideways.</p>
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex: the scroll region is keyboard-focusable so keyboard users can scroll the table on narrow screens (axe scrollable-region-focusable). -->
         <div
           class="admin-table-scroll"
-          {...{ role: "region", tabindex: 0, "aria-labelledby": id, "aria-describedby": hintId }}
+          role="region"
+          aria-labelledby={id}
+          aria-describedby={hintId}
+          tabindex="0"
         >
           <table class="admin-table">
             <thead><tr>
@@ -82,7 +86,7 @@ let { data }: PageProps = $props();
     margin-block: 0 var(--space-2);
   }
 
-  @container (width >= 32rem) {
+  @container (width >= calc(32rem + 2px)) {
     .scroll-hint {
       display: none;
     }
