@@ -440,6 +440,7 @@ describe("Kit robots + asset admission parity", () => {
   it("pins web/_headers to securityHeadersFor so edge-served assets cannot drift", async () => {
     const { securityHeadersFor } = await import("../src/headers");
     const { PINNED_ASSET_CACHE_CONTROL } = await import("../src/pinned-assets");
+    const { SHORT_TTL_ASSET } = await import("../ci/kit-asset-routing.mjs");
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const raw = readFileSync(resolve(root, "web/_headers"), "utf8");
     // Rule path -> ordered [name, value] pairs, in file order.
@@ -506,9 +507,7 @@ describe("Kit robots + asset admission parity", () => {
     for (const path of publicFiles) {
       const expectedCache = /^\/fonts\/[^/]+\.woff2$/.test(path)
         ? [PINNED_ASSET_CACHE_CONTROL]
-        : /^\/(?:[^/]+\.css|islands\/[^/]+\.js|icons\/[^/]+\.png|favicon\.svg|favicon\.ico|logo\.svg|site\.webmanifest)$/.test(
-              path,
-            )
+        : SHORT_TTL_ASSET.test(path)
           ? [SHORT_TTL]
           : []; // /og-1200x630.png and /fonts/LICENSE.txt keep the asset default
       expect(cacheFor(path), path).toEqual(expectedCache);
