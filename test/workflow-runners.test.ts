@@ -109,20 +109,11 @@ const releaseJobs: Record<string, string> = {
   "pr-size-queue.yml:pr-size-queue": eligibleRunner("'ubuntu-latest'"),
   "release-runner.yml:provenance":
     "${{ github.event_name == 'push' && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}",
-  "deploy.yml:deploy-staging": deployRunner(`${dispatch} || ${followMain}`),
   "deploy-production.yml:preflight": deployRunner(
     `${dispatch} || github.event_name == 'schedule' || ${followMain}`,
   ),
-  ...Object.fromEntries(
-    "staging-soak regression deploy-production post-deploy-watch notify"
-      .split(" ")
-      .map((id) => [`deploy-production.yml:${id}`, inheritedRunner("preflight")]),
-  ),
   "e2e-staging.yml:scope": deployRunner(`${dispatch} || ${followMain}`),
   "e2e-staging.yml:staging-passive": inheritedRunner("scope"),
-  "e2e-staging.yml:staging-journeys": inheritedRunner("scope"),
-  "production-jobs-handoff.yml:attach": deployRunner(dispatch),
-  "production-jobs-release.yml:release": deployRunner(dispatch),
 };
 const localCall = /^\.\/\.github\/workflows\/([\w.-]+\.ya?ml)$/;
 const frozenLocalCall =
@@ -155,6 +146,15 @@ function expectHostedJob(name: string, id: string, job: Job) {
   const releaseRunner = releaseJobs[`${name}:${id}`];
   const sizeGate = name === "pr-size.yml" && id === "pr-size-gate";
   if (job.uses === undefined) {
+    if (/\b(?:boat|CI_HEAVY_RUNNER|release_runner)\b/.test(String(job["runs-on"]))) {
+      expect(job, `${label} can run on Boat without a GitHub Environment`).not.toHaveProperty(
+        "environment",
+      );
+      expect(
+        JSON.stringify(job),
+        `${label} can run on Boat with only the automatic token`,
+      ).not.toMatch(/\$\{\{[^}]*\bsecrets\s*(?:\.\s*(?!GITHUB_TOKEN\b)\w+|\[)/i);
+    }
     if (name === "ci.yml" && id === "kit-browser-calendar") {
       expect(job["runs-on"], `${label} uses the approved Boat selector`).toBe(calendarRunner);
     } else if (name === "e2e.yml" && id === "browser-smoke") {
@@ -300,7 +300,7 @@ describe("workflow runner labels", () => {
     });
   });
 
-  it("keeps proof and admission jobs hosted and deploy runners guarded", () => {
+  it("keeps credentialed deploy jobs and proof jobs hosted", () => {
     for (const [name, ids] of [
       [
         "deploy-production.yml",

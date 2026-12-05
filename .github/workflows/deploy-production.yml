@@ -123,7 +123,6 @@ jobs:
       && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
       && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
     outputs:
-      release_runner: ${{ runner.environment != 'github-hosted' && 'boat' || 'ubuntu-latest' }}
       sha: ${{ steps.target.outputs.sha }}
       promotion: ${{ steps.target.outputs.promotion }}
       skip_reason: ${{ steps.target.outputs.skip_reason }}
@@ -296,7 +295,7 @@ jobs:
     # Read executed E2E, active staging allocation and version-tagged analytics.
     needs: preflight
     if: needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' && !inputs.reissue_version
-    runs-on: ${{ needs.preflight.outputs.release_runner || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     # Secrets preflight: any job reading staging Cloudflare secrets must bind
     # the staging Environment (fail-closed without it). Repo-level names keep
@@ -354,7 +353,7 @@ jobs:
     outputs:
       soak_attempt: ${{ needs.staging-soak.outputs.attempt }}
     if: needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true'
-    runs-on: ${{ needs.preflight.outputs.release_runner || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 25
     # The production Environment binding stays as the reviewer checkpoint
     # before the deploy job (and still supplies the production account id),
@@ -449,7 +448,7 @@ jobs:
       promoted_version_id: ${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}
       verify_outcome: ${{ steps.verify.outcome }}
       reissue_outcome: ${{ steps.reissue.outcome }}
-    runs-on: ${{ needs.preflight.outputs.release_runner || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # 30 minutes: the gradual stages now also soak and judge the new
     # version's live error rate (worst case about 4 extra minutes a stage).
     timeout-minutes: 30
@@ -837,7 +836,7 @@ jobs:
     # the promoted version serves and needs watching.
     if: >-
       !cancelled() && needs.deploy-production.outputs.verify_outcome == 'success'
-    runs-on: ${{ needs.preflight.outputs.release_runner || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     # main-ci, not production: this job must start watching the moment
     # promotion reaches 100%, with no second approval in reviewer mode, and it
@@ -950,7 +949,7 @@ jobs:
         release,
       ]
     if: ${{ always() && needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' }}
-    runs-on: ${{ needs.preflight.outputs.release_runner || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     # The webhook key is a main-only Environment secret, so merge-queue and
     # branch refs cannot read it. main-ci has no reviewers or wait timer.

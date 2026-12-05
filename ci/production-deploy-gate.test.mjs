@@ -935,7 +935,7 @@ test("preflight checkouts materialize ci and wrangler.jsonc for the production g
   }
 });
 
-test("production workflow falls back to hosted runners and uses production-only secrets", () => {
+test("production workflow keeps credentialed jobs on hosted runners", () => {
   const workflow = readFileSync(
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
@@ -943,14 +943,7 @@ test("production workflow falls back to hosted runners and uses production-only 
   const preflight = parse(workflow).jobs.preflight;
   assert.match(preflight["runs-on"], /github\.repository == 'TogetherWeOwn\/two-web-next'/);
   assert.match(preflight["runs-on"], /&& vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
-  assert.equal(
-    preflight.outputs.release_runner,
-    "${{ runner.environment != 'github-hosted' && 'boat' || 'ubuntu-latest' }}",
-  );
-  const releaseRunner =
-    /^    runs-on: \$\{\{ needs\.preflight\.outputs\.release_runner \|\| 'ubuntu-latest' \}\}$/gm;
-  assert.equal((workflow.match(releaseRunner) ?? []).length, 5);
-  assert.match(workflow, /^  alerts:\n    if: .+\n    runs-on: ubuntu-latest$/m);
+  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 6);
   assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 7);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.

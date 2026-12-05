@@ -19,8 +19,10 @@ private runner fleet separately.
   poll on a GitHub runner for up to 24 minutes while the other queues.
   Each job independently verifies the current lint, scan and size evidence.
 - When `CI_HEAVY_RUNNER=boat`, trusted main pushes, eligible merge groups and
-  guarded deploy jobs use Boat. Both actors must be allowlisted. Merge groups
-  also require a verified queue prefix of same-repository PRs by trusted authors.
+  guarded credential-free release checks use Boat. Deploy jobs and checks that
+  use GitHub Environments or deploy credentials stay on GitHub-hosted runners.
+  Both actors must be allowlisted. Merge groups also require a verified queue
+  prefix of same-repository PRs by trusted authors.
   Ordinary PR routing is unchanged except for the project App on
   `kit-browser-calendar`. Forks and failed provenance checks use GitHub-hosted
   runners. The visual smoke retains its Ubuntu 24.04 runner.
