@@ -1,7 +1,10 @@
 """Exercise the workflow's actual admission logic with synthetic Actions records."""
+import json
+import os
 import re
 from copy import deepcopy
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from textwrap import dedent
 from unittest import TestCase, main
 from unittest.mock import patch
@@ -136,9 +139,10 @@ class AdmissionTest(TestCase):
         source = add("pr-gates", "pr-lint", "gitleaks")[1]
         source["steps"] = steps("main")
         runs[0]["pull_requests"] = []  # GitHub omits associations for some fork runs.
-        lint, skipped = add("pr-gates", "pr-lint", "gitleaks")
+        lint, skipped, routing = add("pr-gates", "pr-lint", "gitleaks", "release-runner / provenance")
         lint["labels"] = ["ubuntu-24.04"]
         skipped.update(labels=[], conclusion="skipped", runner_id=None, steps=[])
+        routing.update(labels=["ubuntu-latest"], conclusion="skipped", runner_id=None, steps=[])
         runs[-1]["conclusion"] = "cancelled"
         current = add("pr-gates", "pr-lint", "gitleaks")[0]["run_id"]
         pr["base"]["sha"] = "c" * 40
@@ -146,6 +150,9 @@ class AdmissionTest(TestCase):
             return source_scan(api, pr, current, retarget, sha)
 
         self.assertEqual(lookup(), (runs[0]["created_at"], 11, "synthetic"))
+        with patch.dict(routing, conclusion="success"):
+            with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
+                lookup()
         def cancelled_without_jobs(path):
             return {"total_count": 0, "jobs": []} if path.startswith("actions/runs/2/") else api(path)
 
@@ -209,6 +216,53 @@ class AdmissionTest(TestCase):
         self.assertEqual(latest_retarget(pages, 4), stamp)
         with self.assertRaisesRegex(ValueError, "Incomplete PR retarget history"):
             latest_retarget(lambda _: ignored_events, 4)
+
+    def test_metadata_verifier_only_skips_scan_for_current_success(self):
+        pr, runs, add, api = self.actions_fixture()
+        source = add("pr-gates", "pr-lint", "gitleaks")[1]
+        merge_sha = "c" * 40
+        live = dict(pr, state="open", merge_commit_sha=merge_sha)
+
+        def gh(command, *, timeout):
+            path = command[-1].removeprefix("repos/example/web/")
+            if path == "pulls/4":
+                result = live
+            elif path.startswith("issues/4/timeline?"):
+                result = []
+            else:
+                result = api(path)
+            return json.dumps(result).encode()
+
+        with TemporaryDirectory() as work:
+            event, output = Path(work) / "event.json", Path(work) / "output"
+            event.write_text(json.dumps({"pull_request": pr}))
+            env = dict(GITHUB_EVENT_PATH=str(event), GITHUB_OUTPUT=str(output),
+                       GITHUB_REPOSITORY="example/web", GITHUB_RUN_ID="2", GITHUB_SHA=merge_sha)
+            with patch.dict(os.environ, env), patch("subprocess.check_output", side_effect=gh), patch("sys.argv", ["verifier"]):
+                with patch.dict(runs[0], status="queued", conclusion=None):
+                    scan_scope["main"]()
+                self.assertFalse(output.exists(), "Pending source must select the full scan")
+
+                source["steps"] = [dict(name="Scan the full history", conclusion="success")]
+                scan_scope["main"]()
+                self.assertFalse(output.exists(), "Missing revision receipt must select the full scan")
+
+                receipt = dict(name=f"Scan PR 4 on 2:main at {merge_sha}", conclusion="success")
+                source["steps"].append(receipt)
+                with patch.dict(source, conclusion="failure"):
+                    with self.assertRaisesRegex(ValueError, "latest source scan did not pass"):
+                        scan_scope["main"]()
+                self.assertFalse(output.exists())
+
+                scan_scope["main"]()
+                self.assertEqual(output.read_text(), "reused=true\n")
+
+                with patch("sys.argv", ["verifier", "--current-only"]):
+                    scan_scope["main"]()
+                    with patch.dict(live, merge_commit_sha="d" * 40):
+                        with self.assertRaisesRegex(ValueError, "merge revision changed"):
+                            scan_scope["main"]()
+                self.assertEqual(output.read_text(), "reused=true\n")
 
     def test_evidence_rejects_mismatched_run_association(self):
         pr, runs, add, api = self.actions_fixture()

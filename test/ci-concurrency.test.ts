@@ -29,7 +29,7 @@ const groupPerSha = (text: string) =>
 const SCHEDULE_SHARES_MAIN_GROUP = new Set<string>();
 
 describe("workflow concurrency", () => {
-  it("keeps metadata edits in their own lane and verifies, rather than reruns, the source scan", () => {
+  it("keeps metadata edits in their own lane and scans unless an exact receipt is verified", () => {
     const workflow = parse(readFileSync(join(dir, "pr-gates.yml"), "utf8"));
     const meta = "github.event.action == 'edited' && !github.event.changes.base";
     expect(workflow.concurrency.group).toBe(
@@ -45,20 +45,26 @@ describe("workflow concurrency", () => {
     const scan = workflow.jobs.gitleaks;
     expect(scan.name).toBe("gitleaks");
     expect(scan.env.REUSE_SCAN).toBe(`\${{ ${meta} }}`);
+    const needsScan = "steps.source_scan.outputs.reused != 'true'";
+    expect(scan.steps[0].id).toBe("source_scan");
     expect(scan.steps.map((step: { if?: string }) => step.if)).toEqual([
       "env.REUSE_SCAN == 'true'",
-      "env.REUSE_SCAN != 'true'",
-      "env.REUSE_SCAN != 'true'",
-      "env.REUSE_SCAN != 'true'",
-      "env.REUSE_SCAN != 'true'",
-      "env.REUSE_SCAN != 'true' && github.event_name == 'pull_request'",
+      needsScan,
+      needsScan,
+      needsScan,
+      needsScan,
+      `env.REUSE_SCAN == 'true' && ${needsScan}`,
+      `${needsScan} && github.event_name == 'pull_request'`,
     ]);
-    expect(scan.steps[0].run).toContain("python3 - <<'VERIFY_SOURCE'");
+    expect(scan.steps[0].run).toContain('python3 "$RUNNER_TEMP/verify-gitleaks-source.py"');
     expect(scan.steps[1].with).toEqual({
       ref: "${{ github.sha }}",
       "fetch-depth": 0,
       "persist-credentials": false,
     });
+    expect(scan.steps[4].run).toBe("bash .github/scripts/gitleaks-scan.sh");
+    expect(scan.steps[4]["continue-on-error"]).toBeUndefined();
+    expect(scan.steps[5].run).toContain("--current-only");
   });
 
   it("cancels superseded runs of every pull_request workflow", () => {
