@@ -13,11 +13,12 @@ export async function readDealsHub(
   const local = await loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly);
   const gda = withGda && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
   const deals = gda ? await gdaDeals(gda, local) : local;
-  if (!freeOnly) return deals;
-
-  // A newer quote can make a catalog offer paid. A quote can also expire during the read.
+  // Any offer can expire while the read waits on the Game Data API, including a local fallback.
+  // A newer quote can also make a catalog offer paid, which only the Free view rules out.
   const now = Date.now();
-  return deals.filter((deal) => deal.amount === 0 && Date.parse(deal.validUntil) > now);
+  return deals.filter(
+    (deal) => Date.parse(deal.validUntil) > now && (!freeOnly || deal.amount === 0),
+  );
 }
 
 const offerLabel = (label: string) =>

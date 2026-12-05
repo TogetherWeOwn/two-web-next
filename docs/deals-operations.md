@@ -153,4 +153,6 @@ Keep CheapShark and ITAD links as provided.
 
 Prices are US dollars and expire within 30 minutes of an observation or sooner
 if the merchant reports an earlier expiry. Historical lows are TWO's own
-observations for each game, store and currency.
+observations for each game, store and currency. The hub, merchant views and
+`/deals.md` drop any offer whose `validUntil` has passed by the end of the
+read, including a local fallback served when the Game Data API is off or fails.

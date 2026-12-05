@@ -55,6 +55,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import { priorGrid } from "../src/hotzones/aggregates";
+import { dealsMarkdown } from "../src/games/deals-hub";
 import { loadEventsPage } from "../src/kit-events";
 import { renderEventsHtml } from "../src/kit-events-html";
 import { loadMembersBoardData } from "../src/kit-members";
@@ -1011,6 +1012,7 @@ describe("Kit catalog anonymous payloads", () => {
     it(`GET ${path} exposes only the public catalog projection`, async () => {
       const canonical = `https://next.example.test${path}`;
       const session = { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME, token: PROBE_SESSION };
+      vi.spyOn(Date, "now").mockReturnValue(Date.parse(catalogPayloads[1].row.observed_at));
       useEnv(baseEnv({ [flag]: "true", ADMIN_DB: { execute: async () => [{ ...row, session }] } }));
       const data = await loads[load]({
         ...guestArgs(canonical),
@@ -1400,6 +1402,7 @@ describe("Kit catalog anonymous payloads", () => {
   const storeOffer = catalogPayloads[1];
 
   it("GET /deals?store=humble scopes the hub to one store with its own canonical", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(storeOffer.row.observed_at));
     const execute = vi.fn(async (_query: SQL) => [
       { ...storeOffer.row, poisonedMember: PROBE_USERNAME },
     ]);
@@ -1542,6 +1545,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
 
   it("mirrors public hub offers with disclosure, canonical, staging noindex and a bodyless HEAD", async () => {
     const session = { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME, token: PROBE_SESSION };
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(row.observed_at));
     const offered = { ...row, game: "Example\n\\[Game] `edition`", session };
     const refused = {
       ...row,
@@ -1598,38 +1602,128 @@ describe("Kit Deals Markdown anonymous payload", () => {
     expect(await response.text()).toContain("There are no verified deals available right now.");
   });
 
-  it("uses the hub's refreshed Steam price and drops ended sales from Markdown", async () => {
-    const steam = (id: string, game: string) => ({
-      ...row,
-      game,
-      name: "Steam",
-      storeKey: "steam",
-      network: "steam",
-      linkMethod: "none",
-      product_url: `https://store.steampowered.com/app/${id}/`,
-      productHosts: ["store.steampowered.com"],
+  const steam = (id: string, game: string) => ({
+    ...row,
+    game,
+    name: "Steam",
+    storeKey: "steam",
+    network: "steam",
+    linkMethod: "none",
+    product_url: `https://store.steampowered.com/app/${id}/`,
+    productHosts: ["store.steampowered.com"],
+  });
+  const steamQuote = (productId: string, checkedAt: string, finalMinor: number) =>
+    Response.json({
+      store: "steam",
+      productId,
+      prices: [
+        {
+          region: "us",
+          status: "priced",
+          checkedAt,
+          price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor },
+        },
+      ],
     });
+  const gdaEnv = {
+    GDA_ENABLED: "true",
+    GDA_API_URL: "https://gda.example.test",
+    GDA_API_KEY: "fixture",
+  };
+  /** A fixture clock the GDA fetch can move forward, as a slow upstream does. */
+  const fixtureClock = () => {
+    let now = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    return (at: string) => {
+      now = Date.parse(at);
+    };
+  };
+  /** Reads the HTML hub and the Markdown alternate, each starting at the same instant. */
+  const renderAt = async (setClock: (at: string) => void, at: string) => {
+    setClock(at);
+    const page = await loads.dealsLoad(guestArgs(`${origin}/deals`));
+    setClock(at);
+    const body = await (await markdown("GET")).text();
+    // The Markdown alternate serves exactly the offers the HTML hub's loader returned.
+    expect(body).toBe(dealsMarkdown(origin, page.deals as Parameters<typeof dealsMarkdown>[1]));
+    return { page, body };
+  };
+
+  it.each([
+    ["the flag-off local read", {}, undefined],
+    ["an upstream failure fallback", gdaEnv, 503],
+  ])("serves a local offer through %s only until its own validUntil", async (_, flags, status) => {
+    const setClock = fixtureClock();
+    const offer = steam("1", "Local Offer");
+    // Once set, the failing upstream call takes until the offer's own expiry.
+    let failsAt: string | undefined;
+    const fetcher = vi.fn(async () => {
+      if (failsAt) setClock(failsAt);
+      return new Response(null, { status });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    useEnv(
+      baseEnv({ DEALS_HUB_ENABLED: "true", ...flags, ADMIN_DB: { execute: async () => [offer] } }),
+    );
+    const live = await renderAt(setClock, "2026-11-29T12:29:59.999Z");
+    expect(live.page.deals).toEqual([expect.objectContaining({ game: "Local Offer" })]);
+    expect(live.body).toContain("Local Offer");
+    failsAt = offer.valid_until;
+    const ended = await renderAt(setClock, status ? "2026-11-29T12:29:59.999Z" : offer.valid_until);
+    expect(ended.page.deals).toEqual([]);
+    expect(ended.body).toContain("There are no verified deals available right now.");
+    expect(fetcher).toHaveBeenCalledTimes(status ? 4 : 0);
+  });
+
+  it("drops a merchant-view offer that expires during the catalog read", async () => {
+    const setClock = fixtureClock();
+    const expiring = { ...row, game: "Expiring Offer" };
+    const later = {
+      ...row,
+      id: "5d0e7c55-3f4b-4a43-9d1e-2b6f0a7c8e11",
+      game: "Later Offer",
+      valid_until: "2026-11-29T13:00:00.000Z",
+    };
+    // Once set, the catalog read takes until the first offer's own expiry.
+    let readEndsAt: string | undefined;
+    const execute = async () => {
+      if (readEndsAt) setClock(readEndsAt);
+      return [expiring, later];
+    };
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const merchant = async () => {
+      setClock("2026-11-29T12:29:59.999Z");
+      const { deals } = await loads.dealsLoad(guestArgs(`${origin}/deals?store=humble`));
+      return (deals as { game: string }[]).map(({ game }) => game);
+    };
+    expect(await merchant()).toEqual(["Expiring Offer", "Later Offer"]);
+    readEndsAt = expiring.valid_until;
+    expect(await merchant()).toEqual(["Later Offer"]);
+  });
+
+  it("drops an independent merchant offer that expires during a delayed GDA success", async () => {
+    const setClock = fixtureClock();
+    const merchantOffer = { ...row, game: "Merchant Offer" };
+    const refreshed = { ...steam("1", "Refreshed Game"), valid_until: "2026-11-29T13:00:00.000Z" };
+    vi.stubGlobal("fetch", async () => {
+      setClock(merchantOffer.valid_until);
+      return steamQuote("1", "2026-11-29T12:15:00.000Z", 1249);
+    });
+    const execute = async () => [refreshed, merchantOffer];
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ...gdaEnv, ADMIN_DB: { execute } }));
+    const { page, body } = await renderAt(setClock, "2026-11-29T12:20:00.000Z");
+    const served = [expect.objectContaining({ game: "Refreshed Game", price: "USD\u00a012.49" })];
+    expect(page.deals).toEqual(served);
+    expect(body).toContain("Refreshed Game");
+    expect(body).not.toContain("Merchant Offer");
+  });
+
+  it("uses the hub's refreshed Steam price and drops ended sales from Markdown", async () => {
     const checkedAt = "2026-11-29T12:15:00.000Z";
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:16:00.000Z"));
     vi.stubGlobal("fetch", async (url: string) => {
-      const productId = new URL(url).pathname.split("/").at(-1);
-      return Response.json({
-        store: "steam",
-        productId,
-        prices: [
-          {
-            region: "us",
-            status: "priced",
-            checkedAt,
-            price: {
-              currency: "USD",
-              exponent: 2,
-              initialMinor: 2499,
-              finalMinor: productId === "1" ? 1249 : 2499,
-            },
-          },
-        ],
-      });
+      const productId = new URL(url).pathname.split("/").at(-1) ?? "";
+      return steamQuote(productId, checkedAt, productId === "1" ? 1249 : 2499);
     });
     useEnv(
       baseEnv({
