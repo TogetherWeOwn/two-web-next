@@ -1,22 +1,26 @@
 import {
   llmsTxt,
   mdAbout,
+  mdCrossplay,
   mdFaq,
   mdJoin,
   mdPrivacy,
   mdRules,
+  mdTimezonePlanner,
   STATIC_MD_CACHE,
 } from "./ai-friendly/md";
 import { markdownOk } from "./ai-friendly/response";
 import { mdTerms } from "./ai-friendly/terms";
 import { AlertRateLimit, alertRequestError } from "./alerts";
 import { discordRedirectLocationFor } from "./auth/discord-redirect";
+import { CROSSPLAY_MARKDOWN } from "./crossplay";
 import type { Env } from "./env";
 import { unhandledEndpointError } from "./error-responses";
 import { dealsHubLinked } from "./games/routes";
 import { safeRequestId } from "./http/request-log";
 import { InviteConfigError, inviteDestination, isInviteConfigUsable } from "./invite";
 import { rulesLastUpdated } from "./rules-last-updated";
+import { PLANNER_MARKDOWN } from "./timezone-planner";
 
 function staticMarkdownOk(request: Request, env: Env, body: string): Promise<Response> {
   return markdownOk(request, env.APP_URL, body, STATIC_MD_CACHE);
@@ -33,6 +37,10 @@ export const staticMarkdown = {
   "/terms.md": (request: Request, env: Env) => staticMarkdownOk(request, env, mdTerms(env.APP_URL)),
   "/join.md": (request: Request, env: Env) =>
     staticMarkdownOk(request, env, mdJoin(env.APP_URL, inviteDestination(env.DISCORD_INVITE_URL))),
+  [CROSSPLAY_MARKDOWN]: (request: Request, env: Env) =>
+    staticMarkdownOk(request, env, mdCrossplay()),
+  [PLANNER_MARKDOWN]: (request: Request, env: Env) =>
+    staticMarkdownOk(request, env, mdTimezonePlanner(env.APP_URL)),
 };
 
 function privateRedirect(location: string): Response {

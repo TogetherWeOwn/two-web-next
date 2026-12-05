@@ -39,8 +39,8 @@ let { form }: { form: GamesFilterFormModel } = $props();
   {#if form.deals}
     <fieldset>
       <legend>Price (USD)</legend>
-      <label>From $<input type="number" name="price_min" min="0" max="1000" step="1" inputmode="numeric" value={form.priceMin} /></label>
-      <label>To $<input type="number" name="price_max" min="0" max="1000" step="1" inputmode="numeric" value={form.priceMax} /></label>
+      <label>From $<input type="number" name="price_min" min="0" max="1000" step="0.01" inputmode="decimal" value={form.priceMin} /></label>
+      <label>To $<input type="number" name="price_max" min="0" max="1000" step="0.01" inputmode="decimal" value={form.priceMax} /></label>
       <label><input type="checkbox" name="low" value="1" checked={form.low} /> Historical lows only</label>
     </fieldset>
   {/if}

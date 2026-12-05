@@ -113,6 +113,27 @@ The checker does not certify a resolver's global propagation or prove what
 every CDN POP serves; preserve the JSON plus timestamp for each approved
 rehearsal/flip invocation.
 
+## Manual catalog sitemap coverage
+
+```sh
+# Routine staging check
+python3 bin/catalog-sitemap-check.py --target staging
+# Authorized production verification
+python3 bin/catalog-sitemap-check.py --target production
+```
+
+The checker validates the complete sequence of same-origin child URLs in the index.
+It fetches the first and last child sitemaps once each and checks their entries for
+invalid paths, off-origin URLs, and duplicates within or across pages. It samples
+the first, midpoint, and last game entries on each boundary and expects a direct
+HTML 200 with one absolute self-canonical in the head.
+
+Each run makes up to nine anonymous HTTPS GETs with no redirects or retries, up to
+10 seconds per request, and byte caps of 8 MiB for the index and 2 MiB elsewhere.
+Save the timestamped JSON and exit status as evidence. The report includes child
+and entry counts, sample results, and the total findings with up to 20 details.
+Exit 0 means pass, 1 means findings or missing evidence, and 2 means invalid usage.
+
 ## Moderator role audit (W16 pre-flip)
 
 A read-only operator-invoked command compares the Discord-moderator set

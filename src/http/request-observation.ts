@@ -16,8 +16,12 @@ type Observation = {
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  dealsRead?: { outcome: DealsReadOutcome; local_ms?: number; upstream_ms?: number };
   onCompletion: Array<(result: HttpResult) => void>;
 };
+
+export type DealsReadOutcome = "local_only" | "upstream_success" | "upstream_fallback";
+const MAX_DEALS_PHASE_MS = 60_000;
 
 const observations = new AsyncLocalStorage<Observation>();
 const responseStatuses = new WeakMap<Response, number>();
@@ -97,6 +101,53 @@ export function durationSince(started: number): number {
   return Math.max(0, Math.round((performance.now() - started) * 100) / 100);
 }
 
+function observationTime(): number | undefined {
+  try {
+    const now = performance.now();
+    return Number.isFinite(now) ? now : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function dealsPhaseMs(started: number | undefined): number | undefined {
+  if (started === undefined) return undefined;
+  const end = observationTime();
+  if (end === undefined) return undefined;
+  const elapsed = end - started;
+  if (!Number.isFinite(elapsed) || elapsed < 0) return undefined;
+  return Math.round(Math.min(elapsed, MAX_DEALS_PHASE_MS) * 100) / 100;
+}
+
+/** Project only timings and a fixed outcome into the current Deals request. */
+export async function observeDealsRead<T>(
+  request: Request | undefined,
+  readLocal: () => Promise<T>,
+  readUpstream: (local: T) => Promise<{ deals: T; outcome: DealsReadOutcome }> | undefined,
+): Promise<T> {
+  const active = observations.getStore();
+  const dealsRequest =
+    active && active.request === request && active.route === "/deals" ? active : undefined;
+  const localStart = dealsRequest && observationTime();
+  const local = await readLocal();
+  const localMs = dealsPhaseMs(localStart);
+  const upstreamStart = dealsRequest && observationTime();
+  const upstream = readUpstream(local);
+  const result = upstream && (await upstream);
+  const outcome = result?.outcome ?? "local_only";
+  if (
+    dealsRequest &&
+    (outcome === "local_only" || outcome === "upstream_success" || outcome === "upstream_fallback")
+  ) {
+    dealsRequest.dealsRead = {
+      outcome,
+      local_ms: localMs,
+      upstream_ms: outcome === "local_only" ? undefined : dealsPhaseMs(upstreamStart),
+    };
+  }
+  return result?.deals ?? local;
+}
+
 export async function observeHttpRequest(
   request: Request,
   metadata: VersionMetadata,
@@ -135,6 +186,9 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.route === "/deals" && active.dealsRead
+            ? { deals_read: active.dealsRead }
+            : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {

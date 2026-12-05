@@ -28,6 +28,7 @@ import {
 } from "../../src/kit-session";
 import {
   dispatchHookRequest,
+  kitGamePickerFamily,
   kitPublicToolsFamily,
   kitCoreOpsFamily,
 } from "../../src/route-ownership";
@@ -119,6 +120,7 @@ const dispatchWithSecurity: Handle = async ({ event, resolve }) => {
         routes: [KIT_IGDB_IMAGE_ROUTE],
       },
       kitPublicToolsFamily(env.APP_URL, env.KIT_ROUTE_STATIC),
+      kitGamePickerFamily(env.APP_URL, env.KIT_ROUTE_EMBER_PAGES),
       kitSteamSyncFamily(env),
       kitAccountGameListFamily(env),
       kitAlertStopFamily(env),

@@ -91,8 +91,9 @@ See the [Mailflare runbook](../integrations/mailflare/README.md) for the webmail
 
 ## Two independent verdicts
 
-The production workflow runs `node ci/rum-check.mjs --require-collection`.
-Collection health is required: missing configuration or fewer than `minSamples`
+The production workflow runs
+`node ci/rum-check.mjs --require-collection --report-host-collection`.
+Apex collection health is required: missing configuration or fewer than `minSamples`
 (50) samples in the captured 24-hour window exits **2**, not green performance.
 This does not claim a p75 breach or diagnose why collection is insufficient.
 Do not lower `minSamples` or generate traffic to make the check green.
@@ -126,6 +127,26 @@ preserves the requirement on both attempts. Malformed data and transport errors
 fail in either mode. Only a structurally valid empty/low-sample result is
 `insufficient`; numeric p75 quantiles are mandatory once the sample floor is met.
 Budgets only go down; raising one is its own reviewed PR.
+
+## Status and webmail collection
+
+The nightly job summary also includes one count-only row each for the network
+status and webmail sign-in sites. All sites use the same captured 24-hour window.
+
+| Host | Optional repository variable |
+| --- | --- |
+| `status.togetherweown.com` | `CF_RUM_STATUS_SITE_TAG` |
+| `webmail.two.gg` (sign-in only) | `CF_RUM_WEBMAIL_SITE_TAG` |
+
+Use the distinct Cloudflare Web Analytics site tag for each approved site in
+the production account. Each row gives the collection verdict and the aggregate
+sample count when available. A missing tag is `not-configured`, a valid count
+below 50 is `insufficient` (including zero), and at least 50 is `healthy`.
+Missing shared account configuration, reused tags, query failures and invalid
+responses are `unavailable`. Low counts alone cannot distinguish low traffic
+from collection loss. The two optional queries run independently after the
+apex check finishes. Each uses the existing response bounds and gets one
+attempt. The required apex check determines the workflow conclusion.
 
 ## Transport bounds
 
@@ -172,8 +193,8 @@ keeps its own 10-second total deadline and 64 KiB response ceiling. The second
 result is evaluated normally: repeated 429s and genuine budget breaches still
 exit nonzero. Summaries report the safe numeric cooldown, never provider payloads,
 header text or identity. The workflow's **eight-minute** whole-job timeout fits
-300 seconds of cooldown, two 10-second attempts and setup allowance; the query,
-schedule, read-only token scope and metric thresholds stay unchanged.
+300 seconds of cooldown, two 10-second apex attempts, up to 10 seconds for the
+parallel supplemental queries and setup allowance.
 
 **Loop:** a failed run on `main` is re-run once by the host flake ledger. If it
 fails again, a private main-red card goes to the Web Engineer, whose fix goes

@@ -6,7 +6,9 @@ import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./a
 import { type CommunityCounts, communityCounts } from "./community-counts";
 import { type GameDetails, igdbSlug } from "./igdb-details";
 import { cachedIgdbCover } from "./igdb-images";
+import { gameRankDisplay, gameRankSnapshot, type ScopedRankRow } from "./rank-display";
 import { breakSqlVerbs } from "./sql-verbs";
+import { logFailure, type SteamStoreExtras } from "./store-extras";
 import { type SteamPopularity, steamPopularity } from "./worldwide-popularity";
 
 export const CATALOG_SITEMAP_SIZE = 1000;
@@ -18,35 +20,52 @@ export async function catalogDb(env: Env): Promise<Db> {
   return db;
 }
 
+type CatalogGameOptions = {
+  includeOffers?: boolean;
+  countView?: boolean;
+  includeSteamStore?: boolean;
+  rankScope?: "global" | "community";
+};
+
 export async function loadCatalogGame(
   db: Db,
   slug: string,
   background: (work: Promise<unknown>) => void,
-  includeOffers = false,
-  countView = false,
+  { includeOffers, countView, includeSteamStore = false, rankScope }: CatalogGameOptions = {},
 ) {
-  const [game] = await db.execute<{
-    igdb_id: number;
-    name: string | null;
-    summary: string | null;
-    cover_url: string | null;
-    platforms: string[];
-    genres: string[];
-    release_date: string | null;
-    stale: boolean;
-    offers: Offer[] | null;
-    details: GameDetails | null;
-    community: CommunityCounts | null;
-    steam_popularity: SteamPopularity | null;
-    steam_app_id: number | null;
-    related: RelatedGame[];
-  }>(sql`
+  const read = async (steam: boolean) =>
+    db.execute<{
+      igdb_id: number;
+      name: string | null;
+      summary: string | null;
+      cover_url: string | null;
+      platforms: string[];
+      genres: string[];
+      release_date: string | null;
+      stale: boolean;
+      offers: Offer[] | null;
+      details: GameDetails | null;
+      community: CommunityCounts | null;
+      steam_popularity: SteamPopularity | null;
+      steam_app_id: number | null;
+      related: RelatedGame[];
+      steam_store: SteamStoreExtras | null;
+      ranks: ScopedRankRow[] | null;
+    }>(sql`
     SELECT igdb_id, name, summary, cover_url, platforms, genres, release_date::text, details, steam_app_id,
       (details IS NULL OR stale_at <= now()) AS stale, ${communityCounts} AS community,
       ${steamPopularity} AS steam_popularity,
       ${includeOffers ? sql`(SELECT json_agg(offer) FROM (${offerQuery(sql`g.igdb_id = game.igdb_id`)}) offer)` : sql`NULL`} AS offers,
-      ${relatedGames} AS related
+      ${relatedGames} AS related,
+      ${rankScope ? gameRankSnapshot(rankScope === "community") : sql`NULL`} AS ranks,
+      ${steam ? steamStoreDetails : sql`NULL`} AS steam_store
     FROM games game WHERE slug = ${slug} AND allowlisted`);
+  const [game] = await read(includeSteamStore).catch((failure) => {
+    if (!includeSteamStore) throw failure;
+    // Steam is optional. Retry the required read without it before any writes.
+    logFailure("steam_read", failure);
+    return read(false);
+  });
   if (!game) return null;
   if (game.stale) {
     // Recheck eligibility in the write so revocation and refresh can race safely.
@@ -67,6 +86,7 @@ export async function loadCatalogGame(
     );
   }
   const { data: providerSlug } = igdbSlug.safeParse(game.details?.igdbSlug);
+  const steamAppId = game.steam_app_id == null ? null : Number(game.steam_app_id);
   return {
     igdbId: game.igdb_id,
     name: game.name,
@@ -79,11 +99,17 @@ export async function loadCatalogGame(
     details: game.details ?? null,
     community: game.community ?? null,
     steamPopularity: game.steam_popularity ?? null,
-    steamAppId: game.steam_app_id == null ? null : Number(game.steam_app_id),
+    steamAppId,
     deals: (game.offers ?? []).flatMap(renderOffer),
     related: game.related,
+    ...(rankScope && { ranks: gameRankDisplay(game.ranks ?? []) }),
+    ...(game.steam_store &&
+      steamAppId && { steamStore: { appId: steamAppId, ...game.steam_store } }),
   };
 }
+
+const steamStoreDetails = sql`(SELECT details FROM game_steam_store_details
+  WHERE app_id = game.steam_app_id AND game.name IS NOT NULL)`;
 
 type RelatedGame = { slug: string; name: string };
 
@@ -149,7 +175,11 @@ export const liveOffer = sql`s.enabled
     OR s.link_method = 'network_template')
   AND d.observed_at <= now() AND d.valid_until > now()`;
 
-function offerQuery(filter: ReturnType<typeof sql>) {
+function offerQuery(filter: ReturnType<typeof sql>, store?: DealStoreSlug) {
+  // Within a single store, rank order is already title and offer ID order.
+  const storeScope = store
+    ? sql`AND s.store_key = ${DEAL_STORES[store].key} ORDER BY g.name, d.id`
+    : sql`ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key`;
   return sql`
     SELECT d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
       d.affiliate_url,
@@ -160,7 +190,7 @@ function offerQuery(filter: ReturnType<typeof sql>) {
       s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
     WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND ${liveOffer} AND ${filter}
-    ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key
+    ${storeScope}
     LIMIT 100`;
 }
 
@@ -238,12 +268,8 @@ export async function loadCatalogDeals(
   freeOnly = false,
 ) {
   const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
-  const filter = slug
-    ? sql`g.slug = ${slug}`
-    : store
-      ? sql`s.store_key = ${DEAL_STORES[store].key} AND ${deals}`
-      : deals;
-  return (await db.execute<Offer>(offerQuery(filter))).flatMap(renderOffer);
+  const query = slug ? offerQuery(sql`g.slug = ${slug}`) : offerQuery(deals, store);
+  return (await db.execute<Offer>(query)).flatMap(renderOffer);
 }
 
 export async function loadSponsoredDeal(db: Db, id: string) {

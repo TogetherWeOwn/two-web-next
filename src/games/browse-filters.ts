@@ -50,7 +50,30 @@ const label = (value: string) =>
 const ages = (value: string) =>
   GAMES_FILTER_AGES.some((age) => age === value) ? Number(value) : undefined;
 const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
-const dollars = (value: string) => ((n) => (n === undefined ? n : n * 100))(int(0, 1000)(value));
+
+/** Reads HTML number-input syntax as exact USD cents within the $0–$1000 range. */
+export function parseGamesPriceInput(value: string): number | undefined {
+  const match = /^(\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(value);
+  if (!match) return undefined;
+  const [, whole = "", fraction = "", exponent = "0"] = match;
+  if (!whole && !fraction) return undefined;
+  const digits = (whole + fraction).replace(/^0+/, "");
+  if (!digits) return 0;
+  const significant = digits.replace(/^(\d*[1-9])0*$/, "$1");
+  // Shift the decimal point in base ten so a fractional cent can never round into range.
+  const zeros = Number(exponent) - fraction.length + (digits.length - significant.length) + 2;
+  if (zeros < 0 || significant.length + zeros > 6) return undefined;
+  const cents = Number(significant) * 10 ** zeros;
+  return cents <= 100_000 ? cents : undefined;
+}
+
+export const formatGamesPrice = (cents: number | undefined) =>
+  cents === undefined ? "" : String(cents / 100);
+
+const dollars = (value: string) => {
+  const cents = parseGamesPriceInput(value);
+  return value === formatGamesPrice(cents) ? cents : undefined;
+};
 
 // URL name, filter key, parser; list params repeat, deals params need live prices.
 const PARAMS = [
