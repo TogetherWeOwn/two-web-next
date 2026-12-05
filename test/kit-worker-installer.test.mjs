@@ -143,21 +143,20 @@ describe("installWorkerFacade", () => {
         GAME_RANKS_ENABLED: "true",
         GAME_EXTRAS_ENABLED: "true",
       };
-      await expect(worker.scheduled({ cron: RECONCILE_CRON }, catalogEnv, ctx)).rejects.toThrow(
-        missingDatabase,
-      );
+      const scheduledTime = Date.UTC(2026, 11, 5);
+      await expect(
+        worker.scheduled({ cron: RECONCILE_CRON, scheduledTime }, catalogEnv, ctx),
+      ).rejects.toThrow(missingDatabase);
       const expectedCatalogJobs = [
         "community-ranks",
         "deals",
-        "game-stats",
         "global-ranks",
         "igdb",
         "steam-popularity",
       ];
-      expect(background).toHaveLength(expectedCatalogJobs.length + 1);
-      await expect(Promise.all(background)).resolves.toEqual(
-        Array(expectedCatalogJobs.length + 1).fill(undefined),
-      );
+      // Steam store and game stats report their own outcomes outside catalogJob.
+      expect(background).toHaveLength(expectedCatalogJobs.length + 2);
+      await expect(Promise.all(background)).resolves.toEqual(background.map(() => undefined));
       const warnedJobs = warnings.mock.calls
         .filter(([line]) => line === "Catalog job failed.")
         .map(([, details]) => details.job);
@@ -176,6 +175,18 @@ describe("installWorkerFacade", () => {
           },
         ],
       ]);
+      const snapshotWarnings = warnings.mock.calls.filter(
+        ([line]) => typeof line === "string" && line.startsWith('{"event":"game_stats.refresh",'),
+      );
+      expect(snapshotWarnings).toHaveLength(1);
+      expect(JSON.parse(snapshotWarnings[0][0])).toEqual({
+        event: "game_stats.refresh",
+        run_id: expect.any(String),
+        scheduled_time_ms: scheduledTime,
+        outcome: "failed",
+        duration_ms: expect.any(Number),
+        failure_phase: "configuration",
+      });
       expect(alerts).toHaveBeenCalledTimes(1);
       expect(JSON.parse(alerts.mock.calls[0][0])).toMatchObject({
         event: "scheduled.failing",

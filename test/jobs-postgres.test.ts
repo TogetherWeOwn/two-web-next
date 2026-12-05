@@ -6,7 +6,7 @@ import { accountGameLists } from "../src/games/account-lists";
 import type { GamesFilters } from "../src/games/browse-filters";
 import { loadCatalogDeals, loadCatalogGame, lowestGamePrices } from "../src/games/catalog";
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
-import { refreshGameStats } from "../src/games/game-stats-job";
+import { handleGameStatsScheduled, refreshGameStats } from "../src/games/game-stats-job";
 import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
 import type { JobsEnv } from "../src/env";
 import { handleIgdbScheduled } from "../src/games/igdb-job";
@@ -33,6 +33,7 @@ import type { BotClient, BotFailure, EventStore } from "../src/jobs/types";
 import { cachedGame } from "./fixtures/igdb";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 import { registerJobsServerTimeoutsAcceptance } from "./helpers/jobs-server-timeouts-acceptance";
+import { testDatabaseUrl } from "./helpers/member-data-db";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 
 const HUMBLE_IMPACT = "https://humblebundleinc.sjv.io/c/4850778/2059850/25796";
@@ -919,6 +920,100 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       { scope: "community", metric: "owned", value: 10 },
       { scope: "community", metric: "played_this_month", value: null },
     ]);
+  });
+
+  it("reports each scheduled snapshot from the committed Postgres result", async () => {
+    const url = testDatabaseUrl(process.env.DATABASE_URL!);
+    const snapshot = await createJobsFixture(url.href);
+    // Both clients use this test's schema. The scheduled job owns its real pool.
+    url.searchParams.set("search_path", snapshot.schemaName);
+    const jobEnv = { DATABASE_URL: url.href, IGDB_GAMES_ENABLED: "true" } as JobsEnv;
+    const controller = { cron: RECONCILE_CRON, scheduledTime: Date.now(), noRetry: vi.fn() };
+    const run = () => handleGameStatsScheduled(controller, jobEnv);
+    const readStats = () =>
+      snapshot.client`select metric, value from game_member_stats order by metric`;
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const runIds = new Set<string>();
+    const expectOutcome = (
+      outcome: "committed" | "empty" | "failed",
+      failurePhase: "transaction" | null = null,
+    ) => {
+      const output = failurePhase ? warn : info;
+      expect(output).toHaveBeenCalledTimes(1);
+      expect(failurePhase ? info : warn).not.toHaveBeenCalled();
+      const [line] = output.mock.calls[0]!;
+      const record = JSON.parse(line);
+      expect(record).toEqual({
+        event: "game_stats.refresh",
+        run_id: expect.stringMatching(
+          /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
+        ),
+        scheduled_time_ms: controller.scheduledTime,
+        outcome,
+        duration_ms: expect.any(Number),
+        failure_phase: failurePhase,
+      });
+      expect(Number.isSafeInteger(record.duration_ms)).toBe(true);
+      expect(record.duration_ms).toBeGreaterThanOrEqual(0);
+      expect(runIds.has(record.run_id)).toBe(false);
+      runIds.add(record.run_id);
+      output.mockClear();
+    };
+    try {
+      await run();
+      expectOutcome("empty");
+      expect(await readStats()).toEqual([]);
+
+      const client = snapshot.client;
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id)
+        values (9000042, 'snapshot-fixture', true, 424242)`;
+      await client`create function reject_snapshot_commit() returns trigger language plpgsql as $$
+        begin
+          raise warning 'private fixture notice 9000042';
+          raise exception 'private fixture game 9000042';
+        end;
+        $$`;
+      await client`create constraint trigger snapshot_commit_failure after insert on game_member_stats
+        deferrable initially deferred for each row execute function reject_snapshot_commit()`;
+
+      // The INSERT returns an affected-row count, but its deferred trigger fails at COMMIT.
+      await expect(run()).rejects.toThrow("private fixture game 9000042");
+      expectOutcome("failed", "transaction");
+      // The trigger's WARNING notice must not reach the default notice logger.
+      expect(log).not.toHaveBeenCalled();
+      expect(await readStats()).toEqual([]);
+
+      await client`drop trigger snapshot_commit_failure on game_member_stats`;
+      await run();
+      expectOutcome("committed");
+      const suppressed = [
+        { metric: "owned", value: null },
+        { metric: "played_this_month", value: null },
+      ];
+      expect(await readStats()).toEqual(suppressed);
+
+      // A newer snapshot wins the conflict without this invocation rewriting it.
+      await client`update game_member_stats set observed_at = now() + interval '1 minute'`;
+      await run();
+      expectOutcome("empty");
+      expect(await readStats()).toEqual(suppressed);
+
+      await client`update game_member_stats set observed_at = to_timestamp(0)`;
+      await run();
+      expectOutcome("committed");
+      expect(
+        await client`select count(*)::int as refreshed from game_member_stats
+          where observed_at > to_timestamp(0)`,
+      ).toEqual([{ refreshed: 2 }]);
+      expect(controller.noRetry).not.toHaveBeenCalled();
+    } finally {
+      info.mockRestore();
+      warn.mockRestore();
+      log.mockRestore();
+      await snapshot.dispose();
+    }
   });
 
   it("browses published games by public counts, release and name", async () => {
