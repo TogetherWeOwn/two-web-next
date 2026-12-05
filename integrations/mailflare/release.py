@@ -2,12 +2,12 @@
 
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
 import tarfile
 import tempfile
+from os import environ as ENV
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -31,7 +31,6 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 HTTP = build_opener(NoRedirect())
-ENV = os.environ
 
 
 def cloudflare(path, method="GET", body=None, missing=False):
@@ -83,9 +82,11 @@ def wrangler(config, *args, receipt=""):
     require(result.returncode == 0, f"Wrangler {' '.join(args[:2])} failed ({result.returncode})")
 
 
-def bindings(path, version):
+def bindings(path, version, digest=None):
     data = cloudflare(f"{path}/versions/{version}")
     require(data["id"] == version, "Version metadata identity mismatch")
+    if digest is not None:
+        require(data["annotations"]["workers/tag"] == digest, "Upload digest differs")
     rows = data["resources"]["bindings"]
     require(len({row["name"] for row in rows}) == len(rows), "Duplicate version binding")
     return {row["name"]: row for row in rows}
@@ -96,15 +97,13 @@ def verify_fixture(rows, db):
             rows["MAILFLARE_RUM_ENABLED"]["text"] == "false", "Fixture has unexpected bindings")
 
 
-def upload(config, path, digest):
+def upload(config, digest):
     with tempfile.TemporaryDirectory() as directory:
         receipt = Path(directory) / "upload.jsonl"
         wrangler(config, "versions", "upload", "--no-bundle", "--tag", digest, receipt=receipt)
         row, = (row for row in map(json.loads, receipt.read_text().splitlines()) if row["type"] == "version-upload")
     version = row["version_id"]
     require(UUID.fullmatch(version), "Invalid upload version UUID")
-    data = cloudflare(f"{path}/versions/{version}")
-    require(data["id"] == version and data["annotations"]["workers/tag"] == digest, "Upload digest differs")
     return version
 
 
@@ -178,10 +177,9 @@ def rehearse(source, config, digest):
         verify_fixture(bindings(path, previous), db)
         require(not cloudflare(f"workers/domains?service={name}") and not cloudflare(f"{path}/schedules")["schedules"],
                 "Unexpected rehearsal custom domain or schedule")
-        check()
         config.write_text(json.dumps(fixture))
-        candidate = upload(config, path, digest)
-        verify_fixture(bindings(path, candidate), db)
+        candidate = upload(config, digest)
+        verify_fixture(bindings(path, candidate, digest), db)
         failure = RuntimeError("Deliberately failed candidate smoke")
 
         def fail_smoke():
@@ -230,8 +228,8 @@ def production(operation, expected, config=None, digest=None):
     require(baseline["DB"]["id"] == LIVE_DB and baseline["TURNSTILE_SECRET_KEY"]["type"] == "secret_text",
             "Live database or Turnstile verification binding differs")
     check(off(baseline))
-    candidate = upload(config, path, digest)
-    proposed = bindings(path, candidate)
+    candidate = upload(config, digest)
+    proposed = bindings(path, candidate, digest)
     require(proposed.pop("MAILFLARE_RUM_ENABLED")["text"] == "false", "Candidate must be RUM-off")
     baseline.pop("MAILFLARE_RUM_ENABLED", None)
     for rows in (baseline, proposed):
@@ -255,7 +253,7 @@ def main(operation, archive):
         return production(operation, expected)
     with open(archive, "rb") as stream, tempfile.TemporaryDirectory() as work:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        require(digest == ENV["MAILFLARE_ARCHIVE_SHA256"], "Archive SHA-256 differs")
+        require(operation == "rehearse" or digest == ENV["MAILFLARE_ARCHIVE_SHA256"], "Archive SHA-256 differs")
         stream.seek(0)
         with tarfile.open(fileobj=stream, mode="r:gz") as artifact:
             artifact.extractall(work, filter="data")

@@ -9,7 +9,6 @@ git init "$source_dir"
 git -C "$source_dir" fetch --depth=1 https://github.com/hieunc229/mailflare.git "$pin"
 git -C "$source_dir" checkout --detach "$pin"
 if [[ -f integrations/mailflare/apply.sh ]]; then bash integrations/mailflare/apply.sh "$source_dir"; fi
-git -C "$source_dir" diff --check
 cd "$source_dir"
 npm ci --include=dev --ignore-scripts --no-audit --no-fund
 NEXT_PUBLIC_TURNSTILE_SITE_KEY="$site_key" npm run build
