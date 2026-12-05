@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
 export const GAMES_FILTER_LIST_LIMIT = 8;
+export const GAMES_TTB_HOURS = { min: 1, max: 500 } as const;
 
 export type GamesFilters = {
   priceMinCents?: number;
@@ -64,7 +65,7 @@ const PARAMS = [
   ["tag", "tag", label, true, false],
   ["age", "age", ages, false, false],
   ["critic", "critic", int(1, 100), false, false],
-  ["ttb", "ttbHours", int(1, 500), false, false],
+  ["ttb", "ttbHours", int(GAMES_TTB_HOURS.min, GAMES_TTB_HOURS.max), false, false],
 ] as const;
 
 export type GamesQuery = { preset?: GamesPreset; filters: GamesFilters; params: string[][] };
@@ -134,7 +135,10 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   }
   if (filters.critic !== undefined) where.push(sql`${criticScore} >= ${filters.critic}`);
   if (filters.ttbHours !== undefined) {
-    where.push(sql`(game.details->'timeToBeat'->>'main')::int <= ${filters.ttbHours * 3600}`);
+    // Missing and zero estimates are unknown. IGDB stores durations in seconds.
+    where.push(
+      sql`(game.details->'timeToBeat'->>'main')::int BETWEEN 1 AND ${filters.ttbHours * 3600}`,
+    );
   }
   return where;
 }

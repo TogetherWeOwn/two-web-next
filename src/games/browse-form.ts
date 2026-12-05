@@ -1,6 +1,7 @@
 import {
   GAMES_FILTER_LIST_LIMIT,
   GAMES_PRESETS,
+  GAMES_TTB_HOURS,
   type GamesPreset,
   type GamesQuery,
 } from "./browse-filters";
@@ -39,9 +40,11 @@ const isNumber = (values: string[]) => values.length === 1 && NUMBER.test(values
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const blankable: string[] = [...RANGES.flat(), "when"];
+  // Keep repeated budgets intact so the parser can reject them.
+  if (search.getAll("ttb").length === 1) blankable.push("ttb");
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
-  for (const name of RANGES.flat()) {
+  for (const name of [...RANGES.flat(), "ttb"]) {
     const values = kept.getAll(name);
     const n = Number(values[0]);
     if (isNumber(values) && Number.isSafeInteger(n) && String(n) !== values[0]) {
@@ -94,6 +97,10 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
     to: f.releasedTo === undefined ? "" : String(f.releasedTo),
     when: f.when ?? "",
     preorder: f.preorder === true,
+    playtime: {
+      ...GAMES_TTB_HOURS,
+      hours: f.ttbHours === undefined ? "" : String(f.ttbHours),
+    },
     platforms: [
       ...GAMES_FORM_PLATFORMS.filter(
         (item) => selectedPlatforms.has(item[0]) || optionalPlatforms.includes(item),
@@ -105,7 +112,6 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
       ...(f.tag ?? []).map((value) => ["tag", value]),
       ...(f.age === undefined ? [] : [["age", String(f.age)]]),
       ...(f.critic === undefined ? [] : [["critic", String(f.critic)]]),
-      ...(f.ttbHours === undefined ? [] : [["ttb", String(f.ttbHours)]]),
     ] as [string, string][],
     active: query.params.length > 0,
   };
