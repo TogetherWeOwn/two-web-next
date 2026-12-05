@@ -9,15 +9,18 @@ concurrency:
   group: review-rules-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  merge-group-boat:
+    uses: ./.github/workflows/merge-group-boat.yml
+    permissions: { contents: read, pull-requests: read }
+
   review-rules:
+    needs: merge-group-boat
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     uses: TogetherWeOwn/.github/.github/workflows/review-rules.yml@649943c1ed8a1af8f8760e075f3923237dd72e50
     with:
       packs: ts,security
       mode: warn
-      # Runner separation: this workflow runs on pull_request and merge_group,
-      # so pin GitHub-hosted runners explicitly instead of accepting the
-      # reusable workflow's visibility-based default
-      # (docs/private-flip-checklist.md).
-      runs-on-json: '["ubuntu-latest"]'
+      # The called workflow expects a JSON array of labels.
+      runs-on-json: ${{ needs.merge-group-boat.outputs.eligible == 'true' && vars.CI_HEAVY_RUNNER == 'boat' && '["boat"]' || '["ubuntu-latest"]' }}

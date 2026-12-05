@@ -1,10 +1,56 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { parse } from "yaml";
 import { lintWorkflows, projectWorkflow } from "./workflow-lint.mjs";
+
+test("Boat requires same-repository provenance for the whole merge group", (t) => {
+  const workflow = parse(
+    readFileSync(new URL("../.github/workflows/merge-group-boat.yml", import.meta.url), "utf8"),
+  );
+  const [{ run }] = workflow.jobs.provenance.steps;
+  const repo = "TogetherWeOwn/two-web-next";
+  const [main, first, last] = ["a", "b", "c"].map((char) => char.repeat(40));
+  const entry = (base, head, isCrossRepository = false) => ({
+    baseCommit: { oid: base },
+    headCommit: { oid: head },
+    pullRequest: { isCrossRepository, state: "OPEN", headRepository: { nameWithOwner: repo } },
+  });
+  const prefix = [entry(main, first), entry(first, last)];
+  const dir = mkdtempSync(join(tmpdir(), "merge-group-boat-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const output = join(dir, "output");
+  for (const [label, nodes, expected] of [
+    ["complete same-repository prefix", prefix, true],
+    ["earlier entry is a fork", [entry(main, first, true), prefix[1]], false],
+    ["earlier entry is missing", [prefix[1]], false],
+    ["queue head has changed", [prefix[0]], false],
+  ]) {
+    const response = {
+      data: { repository: { ref: { target: { oid: main } }, mergeQueue: { entries: { nodes } } } },
+    };
+    writeFileSync(output, "");
+    const result = spawnSync(
+      "bash",
+      ["--noprofile", "--norc", "-euo", "pipefail", "-c", `gh() { cat; }\n${run}`],
+      {
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_OUTPUT: output,
+          MERGE_SHA: last,
+          EXPECTED_REPO: repo,
+        },
+        input: JSON.stringify(response),
+        encoding: "utf8",
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(output, "utf8"), expected ? "eligible=true\n" : "", label);
+  }
+});
 
 const workflow = (
   concurrency,

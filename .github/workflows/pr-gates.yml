@@ -54,6 +54,10 @@ env:
   RISK_TIER_ERROR_FROM_PR: "2671"
 
 jobs:
+  merge-group-boat:
+    uses: ./.github/workflows/merge-group-boat.yml
+    permissions: { contents: read, pull-requests: read }
+
   # Convention for every change that lands on main:
   #   * PR title = Conventional Commits header: `type(scope): summary`, <= 100 chars, no trailing period.
   #     Types: feat fix perf refactor test docs build ci chore revert style security.
@@ -67,10 +71,15 @@ jobs:
   #     (for example a merge call that passes its own commit_title).
   #
   pr-lint:
+    needs: merge-group-boat
+    if: ${{ !cancelled() }}
     name: pr-lint
     # The source scan verifier recognizes this metadata-only label before lint starts.
     runs-on: >-
-      ${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' ||
+      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
+      && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) && vars.CI_HEAVY_RUNNER || github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' ||
       github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
@@ -339,11 +348,14 @@ jobs:
   # when pr-lint fails, so a non-conventional push to main is still scanned.
   gitleaks:
     name: gitleaks
-    needs: pr-lint
+    needs: [pr-lint, merge-group-boat]
     if: ${{ !cancelled() }}
     permissions: { actions: read, contents: read, pull-requests: read }
     runs-on: >-
-      ${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' ||
+      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
+      && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) && vars.CI_HEAVY_RUNNER || github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' ||
       github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository

@@ -1383,7 +1383,12 @@ test("workflow wires the tested gate before both mutations and preserves staging
   );
   assert.match(workflow, /github.event.workflow_run.conclusion == 'success'/);
   assert.match(workflow, /contents: read\n  actions: read/);
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 1);
+  const [runner] = workflow.match(/^    runs-on: >-\n(?:      .+\n)+/gm) ?? [];
+  assert.match(runner, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(runner, /vars\.CI_HEAVY_RUNNER == 'boat'/);
+  assert.match(runner, /two-ops-two-web-next\[bot\].+github\.actor/);
+  assert.match(runner, /two-ops-two-web-next\[bot\].+github\.triggering_actor/);
+  assert.match(runner, /&& vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
   assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 1);
   // Digest-pinned, never the bare mutable tag: the named tag stays readable
   // and any refreshed sha256 passes, but dropping the pin fails here.

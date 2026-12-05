@@ -35,15 +35,24 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
+  merge-group-boat:
+    uses: ./.github/workflows/merge-group-boat.yml
+    permissions: { contents: read, pull-requests: read }
+
   pr-admission:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
     permissions: { actions: read, contents: read, pull-requests: read }
     uses: ./.github/workflows/pr-ci-admission.yml
 
   join-evidence-source:
+    needs: merge-group-boat
+    if: ${{ !cancelled() }}
     name: join-evidence-source
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
+      && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -62,9 +71,14 @@ jobs:
         run: node --test ci/join-state-evidence-source.test.mjs
 
   bot-contract-drift:
+    needs: merge-group-boat
+    if: ${{ !cancelled() }}
     name: bot-contract-drift
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
+      && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -100,7 +114,11 @@ jobs:
   queue-mode:
     name: queue-mode
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
+      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
       actions: read
@@ -146,10 +164,13 @@ jobs:
   # would leave it missing and block the PR, so it is deliberately not used).
   scope:
     name: scope
-    needs: [pr-admission, queue-mode]
+    needs: [pr-admission, queue-mode, merge-group-boat]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id || needs.pr-admission.result == 'success') }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
+      && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -157,6 +178,7 @@ jobs:
     # Includes the pinned stock source build and upstream test inventory.
     timeout-minutes: 15
     outputs:
+      release_runner: ${{ steps.release-runner.outputs.label }}
       docs_only: ${{ steps.scope.outputs.docs_only }}
       app: ${{ steps.scope.outputs.app }}
       worker: ${{ steps.scope.outputs.worker }}
@@ -168,6 +190,14 @@ jobs:
       queued: ${{ steps.scope.outputs.queued }}
       reused: ${{ steps.scope.outputs.reused }}
     steps:
+      - name: Pass the release runner to dependent jobs
+        id: release-runner
+        if: >-
+          ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
+          && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
+          && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
+          && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) }}
+        run: echo "label=boat" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
         with:
@@ -436,7 +466,7 @@ jobs:
       queue: max
     permissions: {}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -451,7 +481,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && needs.scope.result == 'success' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -510,7 +540,7 @@ jobs:
     # run). Drafts skip: undrafting re-runs via ready_for_review.
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.db == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -767,7 +797,7 @@ jobs:
     permissions:
       contents: read
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -819,7 +849,7 @@ jobs:
     # `!cancelled()`, not `always()`: see the note on ci-ok.
     if: ${{ !cancelled() }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -1456,7 +1486,7 @@ jobs:
     needs: [scope, dependency-admission]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.dependency-admission.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -1482,7 +1512,7 @@ jobs:
     needs: [scope, dependency-admission]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.dependency-admission.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -1539,7 +1569,7 @@ jobs:
     needs: [scope, dependency-admission, coverage-shard]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.dependency-admission.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -1610,7 +1640,7 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -1696,7 +1726,7 @@ jobs:
     # Always report a verdict unless the workflow itself was cancelled.
     if: ${{ !cancelled() }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -1756,7 +1786,7 @@ jobs:
     # Budgets only observe the served assets (app). Drafts skip.
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -1803,7 +1833,7 @@ jobs:
     # Fixture worker serves the app over fixed routes (app only). Drafts skip.
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -1882,7 +1912,7 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -1927,13 +1957,12 @@ jobs:
     name: kit-browser-calendar
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') && needs.scope.outputs.queued != 'true' }}
-    # Merge groups can include fork changes. Only same-repo PR events with both
-    # actors on Boat's public CI allowlist may use the included capacity.
+    # PRs use Boat only for same-repository heads and trusted actors.
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]"]'), github.triggering_actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]"]'), github.actor)
+      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]"]'), github.triggering_actor)
       && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
@@ -1974,7 +2003,7 @@ jobs:
     needs: [scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true') && needs.scope.outputs.queued != 'true' }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
@@ -2057,7 +2086,7 @@ jobs:
       ]
     if: ${{ !cancelled() }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'

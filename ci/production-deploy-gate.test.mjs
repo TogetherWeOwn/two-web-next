@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -935,14 +934,22 @@ test("preflight checkouts materialize ci and wrangler.jsonc for the production g
   }
 });
 
-test("production workflow uses hosted runners and production-only secrets", () => {
+test("production workflow falls back to hosted runners and uses production-only secrets", () => {
   const workflow = readFileSync(
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  // All seven jobs use hosted runners in either visibility.
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 7);
-  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 7);
+  // preflight, staging-soak, regression, deploy-production,
+  // post-deploy-watch and notify all use the guarded runner switch.
+  const runners = workflow.match(/^    runs-on: >-\n(?:      .+\n)+/gm) ?? [];
+  assert.equal(runners.length, 6);
+  for (const runner of runners) {
+    assert.match(runner, /github\.ref == 'refs\/heads\/main'/);
+    assert.match(runner, /two-ops-two-web-next\[bot\].+github\.actor/);
+    assert.match(runner, /two-ops-two-web-next\[bot\].+github\.triggering_actor/);
+    assert.match(runner, /vars\.CI_HEAVY_RUNNER == 'boat'/);
+    assert.match(runner, /&& vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
+  }
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(
