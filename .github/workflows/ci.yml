@@ -1122,7 +1122,7 @@ jobs:
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         run: npx playwright install --with-deps chromium
       - name: Save Playwright Chromium on main
-        if: github.ref == 'refs/heads/main' && steps.chromium-cache.outcome == 'success' && steps.chromium-cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && steps.chromium-cache.outcome == 'success' && steps.chromium-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
