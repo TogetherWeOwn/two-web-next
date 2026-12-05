@@ -35,7 +35,7 @@ export async function takeSteamCalls(sql: postgres.Sql | postgres.TransactionSql
 }
 
 /** Seconds left on a shared Steam block, or 0. Budgeted callers check it before every call. */
-export async function steamBlockedSeconds(sql: postgres.Sql) {
+export async function steamBlockedSeconds(sql: postgres.Sql | postgres.TransactionSql) {
   const [row] = await sql<{ seconds: number }[]>`
     SELECT ceil(extract(epoch from blocked_until - now()))::int AS seconds
     FROM steam_api_budget WHERE blocked_until > now()`;

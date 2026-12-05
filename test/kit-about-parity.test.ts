@@ -326,11 +326,16 @@ describe("Kit /about parity with Hono", () => {
     // Comments describe the no-session/no-database contract in prose, so the
     // dependency pin runs on code only.
     const code = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
-    expect(code).not.toMatch(/dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent/i);
-    // The load takes only setHeaders: a second destructured property
-    // (cookies, locals, request, parent) would be a session/cookie read even
-    // under a name the token list above does not know.
-    expect(code).toMatch(/async \(\{\s*setHeaders\s*\}\)/);
+    // The edge fill may inspect the request and restored-write flag. Pin the
+    // loader arguments and allow those reads only in the fill guard.
+    const loadArguments = /async \(\{\s*request,\s*isDataRequest,\s*locals,\s*setHeaders\s*\}\)/;
+    const edgeFillGuard =
+      /!isDataRequest\s*&&\s*!locals\.restoredWrite\s*&&\s*request\.headers\.get\(ABOUT_EDGE_FILL\) === "1"\s*&&\s*isAboutEdgeRequest\(request, env\.APP_URL\)/;
+    expect(code).toMatch(loadArguments);
+    expect(code).toMatch(edgeFillGuard);
+    expect(code.replace(loadArguments, "").replace(edgeFillGuard, "")).not.toMatch(
+      /dbFor|session|SESSION_STORE|postgres|drizzle|cookies|locals|parent|\brequest\b/i,
+    );
     // The leaf CSS reaches the page only through this load's data merge.
     expect(code).toContain("leafCss: LEAF_CRITICAL_CSS");
     // APP_URL is the only config-driven behavior: dropping it must fail this

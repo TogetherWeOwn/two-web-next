@@ -99,5 +99,7 @@ describe("inactive Kit facade compiler", () => {
     expect(output).toContain("IGDB sync is missing Twitch configuration");
     expect(output).toContain("Deals sync is missing DB configuration");
     expect(output).toMatch(/queue: \w+\.queue, scheduled: \w+\.scheduled/);
+    expect(output).toContain('from "cloudflare:workers"');
+    expect(/export\s*\{[^}]*\bPrivacyEdge[,\s]/.test(output)).toBe(true);
   });
 });

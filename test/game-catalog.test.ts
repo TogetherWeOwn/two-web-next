@@ -5,7 +5,7 @@ import type { Db } from "../src/db";
 import { affiliateProductUrl } from "../src/games/affiliate";
 import { loadCatalogDeals, publishedGameTitle } from "../src/games/catalog";
 import { dealsHubLinked } from "../src/games/routes";
-import { sponsoredDealLocation } from "../src/games/sponsored-deal";
+import { resolveSponsoredOffer } from "../src/games/sponsored-deal";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { securityHeadersFor } from "../src/http/secure-headers";
@@ -243,10 +243,14 @@ describe("catalog route and affiliate boundaries", () => {
         Cookie: "session=private",
       };
       const url = `${appUrl}/deals?out=${offer.id}&source=hub&url=https://example.com/`;
-      const clicked = await sponsoredDealLocation(new Request(url, { headers }), activeEnv);
-      expect(clicked).toBe(catalogFixtures.catalogPayloads[1].expected.deals[0].href);
-      await sponsoredDealLocation(new Request(url, { method: "HEAD", headers }), activeEnv);
-      await sponsoredDealLocation(new Request(url), activeEnv);
+      const location = { location: catalogFixtures.catalogPayloads[1].expected.deals[0].href };
+      expect(await resolveSponsoredOffer(new Request(url, { headers }), activeEnv)).toEqual(
+        location,
+      );
+      expect(
+        await resolveSponsoredOffer(new Request(url, { method: "HEAD", headers }), activeEnv),
+      ).toEqual(location);
+      expect(await resolveSponsoredOffer(new Request(url), activeEnv)).toEqual(location);
       expect(telemetry).toHaveBeenCalledExactlyOnceWith({
         event: "catalog_affiliate_click",
         slug: offer.slug,
@@ -255,12 +259,23 @@ describe("catalog route and affiliate boundaries", () => {
       });
 
       execute.mockResolvedValueOnce([]);
-      expect(await sponsoredDealLocation(new Request(url, { headers }), activeEnv)).toBeNull();
+      expect(await resolveSponsoredOffer(new Request(url, { headers }), activeEnv)).toEqual({
+        location: null,
+      });
       expect(telemetry).toHaveBeenCalledTimes(1);
 
-      const fromStore = url.replace("source=hub", "source=store");
-      await sponsoredDealLocation(new Request(fromStore, { headers }), activeEnv);
-      expect(telemetry).toHaveBeenLastCalledWith(expect.objectContaining({ source: "store" }));
+      for (const source of ["store", "game"]) {
+        const from = url.replace("source=hub", `source=${source}`);
+        await resolveSponsoredOffer(new Request(from, { headers }), activeEnv);
+        expect(telemetry).toHaveBeenLastCalledWith(expect.objectContaining({ source }));
+      }
+      expect(telemetry).toHaveBeenCalledTimes(3);
+
+      execute.mockClear();
+      const repeated = new Request(`${url}&source=store`, { headers });
+      expect(await resolveSponsoredOffer(repeated, activeEnv)).toBeNull();
+      expect(execute).not.toHaveBeenCalled();
+      expect(telemetry).toHaveBeenCalledTimes(3);
     } finally {
       telemetry.mockRestore();
     }
