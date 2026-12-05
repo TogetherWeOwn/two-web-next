@@ -287,7 +287,8 @@ jobs:
 
   staging-soak:
     name: staging-soak
-    # Read executed E2E, active staging allocation and version-tagged analytics.
+    # Read executed E2E, the candidate's staging deployment window and its
+    # version-tagged analytics. Staging need not still serve the candidate.
     needs: preflight
     if: needs.preflight.outputs.sha != '' && needs.preflight.outputs.already_live != 'true' && !inputs.reissue_version
     runs-on: ubuntu-latest

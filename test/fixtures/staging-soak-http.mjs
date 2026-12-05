@@ -265,7 +265,7 @@ export function assertSoakCli({ finalReadUnavailable = false } = {}) {
     }
     assert.equal(result.status, 0, result.error?.message ?? result.stderr);
     const receipt = JSON.parse(readFileSync(join(dir, "staging-soak.json"), "utf8"));
-    assert.equal(receipt.schema, "staging-soak/2");
+    assert.equal(receipt.schema, "staging-soak/3");
     assert.equal(receipt.allocationId, first.id);
     assert.deepEqual(receipt.sample, fixture.receipt.sample);
     assert.equal(

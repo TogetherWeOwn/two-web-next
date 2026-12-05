@@ -91,7 +91,7 @@ test("allocation soak rejects a Worker uploaded after its allocation started", a
     readiness,
     deployments,
   ]);
-  assert.equal(receipt.schema, "staging-soak/2");
+  assert.equal(receipt.schema, "staging-soak/3");
   assert.equal(receipt.status, "sampled");
   assert.equal(receipt.sha, sha);
   assert.equal(receipt.allocationId, first.id);

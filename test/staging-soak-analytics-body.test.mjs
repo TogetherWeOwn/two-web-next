@@ -75,7 +75,7 @@ function capture(analyticsResponse, onAnalyticsRequest) {
 test("certifies ordinary synthetic staging analytics", async () => {
   const { result } = capture(Response.json(graph));
   const receipt = await result;
-  assert.equal(receipt.schema, "staging-soak/2");
+  assert.equal(receipt.schema, "staging-soak/3");
   assert.equal(receipt.allocationId, first.id);
   assert.deepEqual(receipt.sample, sample);
 });

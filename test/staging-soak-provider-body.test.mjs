@@ -81,7 +81,7 @@ function providerBodyAtLimit(url) {
 test("captures a qualifying synthetic allocation with ordinary provider responses", async () => {
   const calls = [];
   const receipt = await capture(calls);
-  assert.equal(receipt.schema, "staging-soak/2");
+  assert.equal(receipt.schema, "staging-soak/3");
   assert.equal(receipt.status, "sampled");
   assert.equal(receipt.allocationId, first.id);
   assert.deepEqual(receipt.sample, sample);

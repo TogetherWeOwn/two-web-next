@@ -4,7 +4,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { first, preRollback, soakEnv, trustedReads } from "../test/fixtures/staging-soak-http.mjs";
+import {
+  first,
+  preRollback,
+  rollback,
+  soakEnv,
+  trustedReads,
+} from "../test/fixtures/staging-soak-http.mjs";
 import soakFixture from "../test/fixtures/staging-soak-receipt.json" with { type: "json" };
 import { STAGING_ORIGIN } from "./operator-constants.mjs";
 import {
@@ -374,11 +380,13 @@ test("the regression gate refuses a recorded staging soak with elevated errors",
   assert.deepEqual(result.staging, { requests: 100, errors: 0 });
 
   assert.deepEqual(elevated, {
-    schema: "staging-soak/2",
+    schema: "staging-soak/3",
     sha,
     allocationId: first.id,
     allocationStartedAt: "2026-01-01T10:01:00.123456000Z",
     workerVersion,
+    replacedAt: null,
+    replacementId: null,
     e2e: {
       runId: preRollback.id,
       startedAt: preRollback.run_started_at,
@@ -391,6 +399,52 @@ test("the regression gate refuses a recorded staging soak with elevated errors",
     sample: { observedAt: floorAt, workerVersion, requests: 100, errors: 2 },
   });
   assert.deepEqual(clean, { ...elevated, sample: { ...elevated.sample, errors: 0 } });
+});
+
+test("the regression gate judges a replaced candidate's served window, not staging's current Worker", async () => {
+  const { workerVersion } = soakFixture.receipt;
+  const nowMs = Date.parse("2026-01-01T11:00:00Z");
+  const env = soakEnv({ accountId: ACCOUNT, token: "fixture-only" });
+  const capture = (errors) =>
+    verifyAllocationSoak(env, {
+      now: () => nowMs,
+      fetchImpl: trustedReads(
+        {
+          fetchImpl: async (input, init) => {
+            const url = String(input);
+            assert.equal(url, "https://api.cloudflare.com/client/v4/graphql");
+            assert.equal(JSON.parse(init.body).variables.until, "2026-01-01T10:41:00.123Z");
+            const row = {
+              dimensions: { scriptVersion: workerVersion },
+              sum: { requests: 100, errors },
+            };
+            return Response.json({
+              data: { viewer: { accounts: [{ workersInvocationsAdaptive: [row] }] } },
+            });
+          },
+        },
+        { deployments: () => [rollback, first], run: preRollback },
+      ),
+    });
+  const qualify = ({ sample }) =>
+    checkRegression(
+      regressionEnv(green, {
+        STAGING_SOAK_REQUESTS: String(sample.requests),
+        STAGING_SOAK_ERRORS: String(sample.errors),
+      }),
+      {
+        readJson: (path) => structuredClone(green[path]),
+        fetchImpl: analytics(10_000, 100),
+        nowMs,
+      },
+    );
+
+  const unhealthy = await capture(3);
+  assert.equal(unhealthy.replacedAt, "2026-01-01T10:41:00.123456000Z");
+  await assert.rejects(qualify(unhealthy), /staging error rate 0\.0300 exceeds the limit 0\.0150/);
+  const clean = await qualify(await capture(0));
+  assert.equal(clean.verdict, "pass");
+  assert.deepEqual(clean.staging, { requests: 100, errors: 0 });
 });
 
 function versionsApi(pages, seen = []) {
