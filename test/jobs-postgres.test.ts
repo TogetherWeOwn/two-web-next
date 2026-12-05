@@ -99,9 +99,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         select ${steamPopularity} as popularity from games game where igdb_id = 9000020`);
       expect(row?.popularity).toMatchObject({
         scope: "global",
-        players: { latest: 0, peak24h: null, peak7d: 0, peak30d: 0, trend: [{ peak: 0 }] },
+        players: { latest: 0, peak24h: null, peak7d: 0, peak30d: 0 },
         reviews: { total: 15, positive: 12 },
       });
+      expect(row?.popularity.players?.trend.filter((day) => day.peak !== null)).toMatchObject([
+        { peak: 0 },
+      ]);
       await client`update steam_api_budget set blocked_until = null`;
       await client`update game_steam_apps set next_players_at = now(), next_reviews_at = now()
         where app_id = 9000020`;
@@ -123,6 +126,52 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     } finally {
       await isolated.dispose();
     }
+  });
+
+  it("fills Steam trend gaps without mislabeling the oldest partial UTC day", async () => {
+    await fixture!.db.transaction(async (tx) => {
+      await tx.execute(query`set local time zone 'UTC'`);
+      await tx.execute(query`insert into games (igdb_id, slug, allowlisted, steam_app_id)
+        values (9000022, 'steam-trend-gaps', true, 9000022)`);
+      await tx.execute(query`insert into game_steam_apps (app_id) values (9000022)`);
+      await tx.execute(query`insert into game_steam_player_samples values
+        (9000022, now() - interval '7 days', 100),
+        (9000022, now() - interval '25 hours', 0)`);
+      const readTrend = () =>
+        tx.execute<{
+          popularity: SteamPopularity;
+          today: string;
+          zero_day: string;
+          inside_cutoff_day: string;
+        }>(query`
+        select ${steamPopularity} as popularity,
+          now()::date::text as today,
+          (now() - interval '25 hours')::date::text as zero_day,
+          (now() - interval '7 days' + interval '1 microsecond')::date::text as inside_cutoff_day
+        from games game where igdb_id = 9000022`);
+      const [row] = await readTrend();
+      if (!row) throw new Error("Steam popularity fixture missing");
+      const trend = Array.from({ length: 7 }, (_, index) => {
+        const day = new Date(row.today);
+        day.setUTCDate(day.getUTCDate() - 6 + index);
+        const date = day.toISOString().slice(0, 10);
+        return { date, peak: date === row.zero_day ? 0 : null };
+      });
+      expect(row.popularity.players).toMatchObject({ peak7d: 0, peak30d: 100, trend });
+
+      await tx.execute(query`update game_steam_player_samples
+        set observed_at = observed_at + interval '1 microsecond'
+        where app_id = 9000022 and players = 100`);
+      const [inside] = await readTrend();
+      expect(inside?.popularity.players).toMatchObject({ peak7d: 100, peak30d: 100 });
+      expect(inside?.popularity.players?.trend[0]).toEqual({
+        date: row.inside_cutoff_day,
+        peak: 100,
+      });
+
+      await tx.execute(query`delete from games where igdb_id = 9000022`);
+      await tx.execute(query`delete from game_steam_apps where app_id = 9000022`);
+    });
   });
 
   it("ranks the catalog from public sources and caches each chart for a day", async () => {
