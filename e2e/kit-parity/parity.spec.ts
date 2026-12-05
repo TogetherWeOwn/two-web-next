@@ -4604,7 +4604,7 @@ test("timezone planner keeps controls readable through focus and date validation
   const highlight = await page.evaluate(() => {
     const probe = document.createElement("span");
     probe.style.color = "Highlight";
-    document.body.append(probe);
+    document.body.appendChild(probe);
     const color = getComputedStyle(probe).color;
     probe.remove();
     return color;
