@@ -11,7 +11,8 @@ import { type SteamPopularity, steamPopularity } from "./worldwide-popularity";
 
 export const CATALOG_SITEMAP_SIZE = 1000;
 export const CATALOG_DIRECTORY_SIZE = 100;
-const CATALOG_OFFER_LIMIT = 100;
+// Rendered as a literal so the planner sees the bound, not a bind parameter.
+const CATALOG_OFFER_LIMIT = sql.raw("100");
 
 export async function catalogDb(env: Env): Promise<Db> {
   const db = await dbFor({ env });
