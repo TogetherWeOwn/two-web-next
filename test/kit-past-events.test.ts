@@ -11,7 +11,12 @@ import {
   retireAnonEventCaches,
   writeAnonCache,
 } from "../src/events/anon-cache";
-import { dispatchPastArchiveRequest, loadPastArchivePage } from "../src/kit-past-events";
+import { observeHttpRequest } from "../src/http/request-observation";
+import {
+  dispatchPastArchiveRequest,
+  loadPastArchivePage,
+  type PastArchiveListPast,
+} from "../src/kit-past-events";
 import {
   HONO_FALLBACK_ROUTE_ID,
   dispatchHookRequest,
@@ -481,6 +486,145 @@ describe("hook archive dispatch", () => {
   });
 });
 
+describe("Kit archive request log", () => {
+  const search = "fixture-search-term";
+  const member = "fixture-member-value";
+  const tag = "a".repeat(40);
+  const version = "01234567-89ab-cdef-0123-456789abcdef";
+
+  function fixture(failure?: "db" | "missing" | "query") {
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const alerts = vi.spyOn(console, "error").mockImplementation(() => {});
+    const db = {} as never;
+    const dbForFn = vi.fn(async () => {
+      clock += 3.25;
+      if (failure === "db") throw new Error(member);
+      return failure === "missing" ? null : db;
+    });
+    const listPastFn = vi.fn<PastArchiveListPast<{ organizer_name: string }>>(async () => {
+      clock += 8.5;
+      if (failure === "query") throw new Error(`${member} ${search}`);
+      return { rows: [{ organizer_name: member }], hasMore: false, totalPages: 1 };
+    });
+    const send = async (ray: string, query?: string) => {
+      log.mockClear();
+      const url = new URL("/events/past", "https://example.test");
+      if (query) url.searchParams.set("q", query);
+      const request = new Request(url, { headers: { "cf-ray": ray } });
+      const response = await observeHttpRequest(request, { tag, id: version }, () =>
+        dispatchHookRequest(
+          { request, url, route: { id: "/events/past" } },
+          {
+            appUrl: url.origin,
+            manifest: [{ method: "GET", path: "/events/past", enabled: true, reads: "public" }],
+            honoFetch: async () => new Response("unexpected Hono fallback", { status: 500 }),
+            pastArchive: (req, render, id) =>
+              dispatchPastArchiveRequest(req, env, render, allow, 1000, id),
+            resolve: async (event) => {
+              const headers = new Headers();
+              try {
+                await loadPastArchivePage({
+                  env,
+                  request: event.request,
+                  requestId: (event.locals as { requestId: string }).requestId,
+                  pageParam: url.searchParams.get("page"),
+                  queryParam: url.searchParams.get("q"),
+                  setHeaders: (next) => {
+                    for (const [key, value] of Object.entries(next)) headers.set(key, value);
+                  },
+                  dbForFn,
+                  listPastFn,
+                });
+                return new Response(html, { headers });
+              } catch (error) {
+                return new Response("unavailable", {
+                  status: (error as { status: number }).status,
+                  headers,
+                });
+              }
+            },
+          },
+        ),
+      );
+      expect(response.headers.get("x-request-id")).toBe(ray);
+      expect(log).toHaveBeenCalledOnce();
+      const line = log.mock.calls[0]?.[0];
+      const record = JSON.parse(line);
+      expect(record).toMatchObject({
+        event: "http.request",
+        route: "/events/past",
+        request_id: ray,
+        worker_version_id: version,
+        build_sha: tag,
+        status: response.status,
+      });
+      for (const value of [search, member, url.href, url.origin]) {
+        expect(line).not.toContain(value);
+        expect(alerts.mock.calls.flat().join("\n")).not.toContain(value);
+      }
+      return { response, archiveRead: record.past_archive_read };
+    };
+    return { send, dbForFn, listPastFn };
+  }
+
+  it("times database browse and search, and records a cache hit without database work", async () => {
+    const { send, dbForFn, listPastFn } = fixture();
+    const browse = await send("0123456789abcde1-IAD");
+    expect(browse.response.status).toBe(200);
+    expect(browse.archiveRead).toEqual({
+      mode: "browse",
+      outcome: "ok",
+      db_acquire_ms: 3.25,
+      archive_query_ms: 8.5,
+    });
+
+    const hit = await send("0123456789abcde2-IAD");
+    expect(hit.response.status).toBe(200);
+    expect(hit.archiveRead).toEqual({ mode: "browse", outcome: "cache_hit" });
+    expect(dbForFn).toHaveBeenCalledOnce();
+    expect(listPastFn).toHaveBeenCalledOnce();
+
+    const found = await send("0123456789abcde3-IAD", search);
+    expect(found.response.status).toBe(200);
+    expect(found.response.headers.get("cache-control")).toBe("private, no-store");
+    expect(found.archiveRead).toEqual({
+      mode: "search",
+      outcome: "ok",
+      db_acquire_ms: 3.25,
+      archive_query_ms: 8.5,
+    });
+    expect(dbForFn).toHaveBeenCalledTimes(2);
+    expect(listPastFn).toHaveBeenLastCalledWith(expect.anything(), 1, expect.any(Date), search);
+  });
+
+  it.each(["db", "missing"] as const)(
+    "records a %s acquisition failure without a query",
+    async (failure) => {
+      const { send, listPastFn } = fixture(failure);
+      const { response, archiveRead } = await send("0123456789abcde4-IAD");
+      expect(response.status).toBe(503);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(archiveRead).toEqual({ mode: "browse", outcome: "db_error", db_acquire_ms: 3.25 });
+      expect(listPastFn).not.toHaveBeenCalled();
+    },
+  );
+
+  it("times a failed query without logging its contents", async () => {
+    const { send } = fixture("query");
+    const { response, archiveRead } = await send("0123456789abcde5-IAD", search);
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(archiveRead).toEqual({
+      mode: "search",
+      outcome: "query_error",
+      db_acquire_ms: 3.25,
+      archive_query_ms: 8.5,
+    });
+  });
+});
+
 describe("archive load binding", () => {
   it("maps every helper throw to the branded 503 with the live page and DB args", () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -494,5 +638,6 @@ describe("archive load binding", () => {
     expect(source).toContain('pageParam: url.searchParams.get("page")');
     expect(source).toContain("dbForFn: dbFor");
     expect(source).toContain("listPastFn: listPast");
+    expect(source).toMatch(/^\s+request,$/m);
   });
 });
