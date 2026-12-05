@@ -241,6 +241,110 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it("commits catalog ranks during Steam waits and fences overlapping chart snapshots", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!, { max: 2 });
+    const client = isolated.client;
+    const unavailableChart = () => new Response(null, { status: 503 });
+    const heldChart = () => {
+      let start!: () => void;
+      let reply!: (response: Response) => void;
+      const started = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      const response = new Promise<Response>((resolve) => {
+        reply = resolve;
+      });
+      const fetcher: typeof fetch = async (input) => {
+        if (!String(input).includes("GetMostPlayedGames")) return unavailableChart();
+        start();
+        return response;
+      };
+      return { started, reply, fetcher };
+    };
+    const chart = (oldAppRank: number, newAppRank: number) =>
+      Response.json({
+        response: {
+          ranks: [
+            { appid: 9100011, rank: oldAppRank },
+            { appid: 9100012, rank: newAppRank },
+          ],
+        },
+      });
+    const olderChart = heldChart();
+    const newerChart = heldChart();
+    // Let the test control response order even if the CI database is slow.
+    const requestTimeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation(() => new AbortController().signal);
+    let older: Promise<void> | undefined;
+    let newer: Promise<void> | undefined;
+    try {
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id, details) values
+        (9100010, 'rank-refresh-catalog', true, 9100010, '{"popularity":[{"type":1,"value":42}]}'),
+        (9100011, 'rank-refresh-remapped', true, 9100011, null)`;
+      await client`insert into game_steam_apps (app_id) values (9100010)`;
+      await client`insert into game_steam_player_samples values (9100010, now(), 42)`;
+      await client`insert into game_member_stats
+        (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+        values (9100010, 'global', 'rank_steam_top_sellers', 8, 9100010,
+          now() - interval '25 hours', now() + interval '1 hour')`;
+      const sales = () => client`select value::int, source_app_id::int, observed_at, valid_until
+        from game_member_stats where metric = 'rank_steam_top_sellers'`;
+      const lastSales = await sales();
+
+      older = refreshGlobalRanks(client, olderChart.fetcher);
+      await Promise.race([olderChart.started, older]);
+      // The public reader uses a separate connection while the chart is pending.
+      expect(
+        (await readGlobalRanks(isolated.db, 9100010)).map(({ key, rank }) => [key, rank]),
+      ).toEqual([
+        ["rank_igdb_popularity", 1],
+        ["rank_steam_peak_players", 1],
+        ["rank_steam_top_sellers", 8],
+      ]);
+
+      newer = refreshGlobalRanks(client, newerChart.fetcher);
+      await Promise.race([newerChart.started, newer]);
+      // Both requests already started. The released chart contains both app IDs.
+      await client`update games set steam_app_id = 9100012 where igdb_id = 9100011`;
+      newerChart.reply(chart(2, 4));
+      await newer;
+      const mostPlayed =
+        () => client`select value::int, source_app_id::int, observed_at, valid_until,
+        valid_until = observed_at + interval '26 hours' as full_window
+        from game_member_stats where igdb_id = 9100011 and metric = 'rank_steam_most_played'`;
+      const newest = await mostPlayed();
+      expect(newest).toEqual([
+        {
+          value: 4,
+          source_app_id: 9100012,
+          observed_at: expect.any(Date),
+          valid_until: expect.any(Date),
+          full_window: true,
+        },
+      ]);
+      expect(await readGlobalRanks(isolated.db, 9100011)).toEqual([
+        expect.objectContaining({ key: "rank_steam_most_played", rank: 4, source: "Steam Charts" }),
+      ]);
+
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id)
+        values (9100013, 'rank-refresh-added', true, 9100011)`;
+      olderChart.reply(chart(1, 3));
+      await older;
+      expect(await mostPlayed()).toEqual(newest);
+      expect(await client`select metric from game_member_stats where igdb_id = 9100013`).toEqual(
+        [],
+      );
+      expect(await sales()).toEqual(lastSales);
+    } finally {
+      olderChart.reply(unavailableChart());
+      newerChart.reply(unavailableChart());
+      await Promise.allSettled([older, newer]);
+      requestTimeout.mockRestore();
+      await isolated.dispose();
+    }
+  });
+
   it("ranks Community games by rounded counts at the publication floor", async () => {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
     const client = isolated.client;

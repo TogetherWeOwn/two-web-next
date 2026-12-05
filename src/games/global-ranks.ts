@@ -47,7 +47,10 @@ export const GLOBAL_RANK_SOURCES = {
 export type GlobalRankKey = keyof typeof GLOBAL_RANK_SOURCES;
 type ChartKey = "rank_steam_most_played" | "rank_steam_top_sellers" | "rank_steam_most_wishlisted";
 type ChartEntry = { app_id: number; rank: number };
+type ChartRequest = { metric: ChartKey; observed_at: string };
+type ChartSnapshot = ChartRequest & { entries: ChartEntry[] };
 
+const GLOBAL_RANK_LOCK = "game-global-ranks";
 const MAX_CHART_BYTES = 512 * 1024;
 const appId = z.number().int().min(1).max(4_294_967_295);
 const position = z.number().int().min(1).max(1_000);
@@ -107,11 +110,13 @@ export async function fetchSteamChart(chart: ChartKey, fetcher: typeof fetch = f
 
 // Each chart refreshes once a day. Unranked catalog games get a NULL row, so the
 // rows themselves mark the chart fresh.
-async function refreshCharts(tx: postgres.TransactionSql, fetcher: typeof fetch) {
+function dueCharts(tx: postgres.TransactionSql) {
   // A chart is due when any eligible game lacks a row from the last 24 hours for
-  // its current Steam app, so new or remapped games join on the next run.
-  const due = await tx<{ metric: ChartKey }[]>`
-    SELECT chart.metric FROM (VALUES ('rank_steam_most_played'), ('rank_steam_top_sellers'),
+  // its current Steam app. Keep the database timestamp at request admission
+  // (with full precision) so responses that finish out of order can be compared.
+  return tx<ChartRequest[]>`
+    SELECT chart.metric, statement_timestamp()::text AS observed_at
+    FROM (VALUES ('rank_steam_most_played'), ('rank_steam_top_sellers'),
       ('rank_steam_most_wishlisted')) AS chart(metric)
     WHERE EXISTS (SELECT 1 FROM games game
       WHERE game.allowlisted AND game.steam_app_id IS NOT NULL AND NOT EXISTS (
@@ -119,20 +124,36 @@ async function refreshCharts(tx: postgres.TransactionSql, fetcher: typeof fetch)
           AND stat.scope = 'global' AND stat.metric = chart.metric
           AND stat.source_app_id = game.steam_app_id
           AND stat.observed_at > now() - interval '24 hours'))`;
-  for (const { metric } of due) {
-    const entries = await fetchSteamChart(metric, fetcher);
-    if (!entries) continue;
+}
+
+async function publishCharts(sql: postgres.Sql, charts: ChartSnapshot[]) {
+  await sql.begin(async (tx) => {
+    await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${GLOBAL_RANK_LOCK}, 0))`;
+    // Reject a superseded chart as a whole, including for games without a
+    // previous row. Join the accepted chart to the current Steam app mapping.
     await tx`
-        INSERT INTO game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
-        SELECT game.igdb_id, 'global', ${metric}, chart.rank, game.steam_app_id,
-          clock_timestamp(), clock_timestamp() + interval '26 hours'
-        FROM games game LEFT JOIN jsonb_to_recordset(${JSON.stringify(entries)}::text::jsonb)
-          AS chart(app_id bigint, rank int) ON chart.app_id = game.steam_app_id
-        WHERE game.allowlisted AND game.steam_app_id IS NOT NULL
-        ON CONFLICT (igdb_id, scope, metric) DO UPDATE SET value = excluded.value,
-          source_app_id = excluded.source_app_id, observed_at = excluded.observed_at,
-          valid_until = excluded.valid_until`;
-  }
+      WITH accepted AS (
+        SELECT request.* FROM jsonb_to_recordset(${tx.json(charts)})
+          AS request(metric text, observed_at timestamptz, entries jsonb)
+        WHERE NOT EXISTS (
+          SELECT 1 FROM game_member_stats stat
+          WHERE stat.scope = 'global' AND stat.metric = request.metric
+            AND stat.observed_at >= request.observed_at)
+      ), ranks AS (
+        SELECT accepted.metric, entry.* FROM accepted
+        CROSS JOIN LATERAL jsonb_to_recordset(accepted.entries) AS entry(app_id bigint, rank int)
+      )
+      INSERT INTO game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+      SELECT game.igdb_id, 'global', accepted.metric, ranks.rank, game.steam_app_id,
+        accepted.observed_at, accepted.observed_at + interval '26 hours'
+      FROM accepted CROSS JOIN games game
+      LEFT JOIN ranks ON ranks.metric = accepted.metric AND ranks.app_id = game.steam_app_id
+      WHERE game.allowlisted AND game.steam_app_id IS NOT NULL
+      ON CONFLICT (igdb_id, scope, metric) DO UPDATE SET value = excluded.value,
+        source_app_id = excluded.source_app_id, observed_at = excluded.observed_at,
+        valid_until = excluded.valid_until`;
+  });
 }
 
 // Hourly catalog ranks from our worldwide Steam player samples and cached IGDB popularity.
@@ -167,17 +188,23 @@ async function refreshCatalogRanks(tx: postgres.TransactionSql) {
         valid_until = excluded.valid_until`;
 }
 
-// One run at a time: the transaction lock spans the freshness checks, the chart
-// fetches (at most three, 5 s each) and the writes, so overlapping runs skip.
 export async function refreshGlobalRanks(sql: postgres.Sql, fetcher: typeof fetch = fetch) {
-  await sql.begin(async (tx) => {
+  const due = await sql.begin(async (tx) => {
     const [lock] = await tx<{ got: boolean }[]>`
-      SELECT pg_try_advisory_xact_lock(hashtextextended('game-global-ranks', 0)) AS got`;
-    if (!lock?.got) return;
+      SELECT pg_try_advisory_xact_lock(hashtextextended(${GLOBAL_RANK_LOCK}, 0)) AS got`;
+    if (!lock?.got) return [];
     await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
     await refreshCatalogRanks(tx);
-    await refreshCharts(tx, fetcher);
+    return dueCharts(tx);
   });
+
+  // The catalog ranks commit and the connection is released before Steam I/O.
+  const charts: ChartSnapshot[] = [];
+  for (const request of due) {
+    const entries = await fetchSteamChart(request.metric, fetcher);
+    if (entries) charts.push({ ...request, entries });
+  }
+  if (charts.length) await publishCharts(sql, charts);
 }
 
 export async function handleGlobalRanksScheduled(controller: ScheduledController, env: JobsEnv) {
