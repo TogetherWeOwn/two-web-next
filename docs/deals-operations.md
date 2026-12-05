@@ -110,12 +110,19 @@ Awin has no store programs yet; its click host is already allowlisted.
 
 ## Open the public hub
 
-The jobs Worker owns the catalog and price crons in staging and production.
-After the [production jobs handoff](production-jobs-handoff.md), release the
+The jobs Worker owns the catalog and price crons in staging, and in production
+after the [production jobs handoff](production-jobs-handoff.md). Release the
 flags and product map through the protected Jobs workflow using Worker config.
+A handoff that deploys a commit with these flags enables them at the handoff,
+so complete step 1 first and run the step 3 checks after the handoff.
+`IGDB_GAMES_ENABLED` also starts the member game stats and Steam popularity
+jobs. A failing catalog job only logs `Catalog job failed.`, so check the
+Worker logs as well as the pages.
 
-1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the cron owner.
-   Verify the IGDB token and query.
+1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the cron owner
+   as described in [Least-required secrets](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
+   `node ci/check-jobs-secrets.mjs --env=production` must pass. Verify the
+   IGDB token and query.
 2. Apply every web migration to the target database. The Kit packet built with
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet

@@ -105,14 +105,14 @@ function readMetadata(raw) {
   }
 }
 
-function jobsVersionCommit(run, versionId) {
+function jobsVersionCommit(run, versionId, vars) {
   const raw = run(["versions", "view", versionId, "--name", JOBS_SCRIPT, "--json"]);
   const version = readMetadata(raw);
   const sha = version?.annotations?.["workers/tag"];
   if (version?.id !== versionId || typeof sha !== "string" || !SHA.test(sha)) {
     throw new Error("Requested Jobs version must report its ID and exact commit tag");
   }
-  const missing = missingRequiredSecrets(parseVersionSecretNames(raw));
+  const missing = missingRequiredSecrets(parseVersionSecretNames(raw), vars);
   if (missing.length) {
     throw new Error(`Jobs version is missing required secret(s): ${missing.join(", ")}`);
   }
@@ -143,10 +143,12 @@ export async function changeVersion(env, request, { execute = wrangler, fetchImp
   const run = (args, uploadEnv = wranglerEnv) => execute("hono", args, uploadEnv);
   const deployments = () =>
     readMetadata(run(["deployments", "list", "--name", JOBS_SCRIPT, "--json"]));
+  const jobsConfig = readWranglerConfig(readFileSync(CONFIG, "utf8"));
   const expected = jobsReleaseTopology(
     readWranglerConfig(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")),
-    readWranglerConfig(readFileSync(CONFIG, "utf8")),
+    jobsConfig,
   );
+  const { vars } = jobsConfig.env.production;
   const topology = async () => {
     const live = await fetchLiveState({
       accountId: env.CLOUDFLARE_ACCOUNT_ID,
@@ -161,7 +163,7 @@ export async function changeVersion(env, request, { execute = wrangler, fetchImp
   assertJobsReleaseVersion(deployments(), request);
   let version = request.rollback;
   if (!version) {
-    const currentSha = jobsVersionCommit(run, request.expected);
+    const currentSha = jobsVersionCommit(run, request.expected, vars);
     await checkPromotionAncestry(
       { ...env, INPUT_SHA: "", LIVE_SHA: currentSha },
       { fetchImpl, refusal: "Jobs candidate must include the serving commit" },
@@ -186,7 +188,7 @@ export async function changeVersion(env, request, { execute = wrangler, fetchImp
       environment: "production",
     });
   }
-  if (version === request.expected || jobsVersionCommit(run, version) !== env.DEPLOY_SHA) {
+  if (version === request.expected || jobsVersionCommit(run, version, vars) !== env.DEPLOY_SHA) {
     throw new Error("Jobs candidate SHA must match the target version's commit tag");
   }
   // Recheck the live pointer and transport immediately before touching allocation.
