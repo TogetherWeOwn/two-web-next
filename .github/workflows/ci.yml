@@ -1733,7 +1733,9 @@ jobs:
         run: bash ci/vitest-postgres.sh prepare
       - name: Node 22 progress diagnostics selftests (local fixtures)
         if: matrix.shard == 1
-        run: node --test ci/node22-progress.test.mjs
+        run: |
+          apt-get install -y -qq --no-install-recommends jq >/dev/null
+          node --test ci/node22-progress.test.mjs
       - name: Run Node 22.23.0 Vitest shard
         run: |
           node ci/node22-progress.mjs "$$" &

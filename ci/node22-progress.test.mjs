@@ -192,7 +192,10 @@ test("workflow retains the exact suite, scope gate, GitHub fallback, timeout and
   assert.match(job, /timeout-minutes: 45\n/);
   assert.match(job, /^      && vars\.CI_BLACKSMITH_2VCPU \|\| 'ubuntu-latest' }}$/m);
   assert.match(job, /image: node:22\.23\.0-bookworm/);
-  assert.match(job, /run: node --test ci\/node22-progress\.test\.mjs/);
+  assert.match(
+    job,
+    /if: matrix\.shard == 1\n        run: \|\n          apt-get install -y -qq --no-install-recommends jq >\/dev\/null\n          node --test ci\/node22-progress\.test\.mjs/,
+  );
   assert.match(job, /shard: \[1, 2, 3\]/);
   assert.match(step, /SHARDS: \$\{\{ strategy\.job-total \}\}/);
   assert.match(merge, /needs: \[scope, node22-boat, node22-shard, node22-boat-after-cancel\]/);
