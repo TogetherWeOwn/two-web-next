@@ -4465,6 +4465,8 @@ test("native Kit crossplay checker shares and restores a party selection without
     for (const field of [query, platforms]) {
       await expect(field).toHaveCSS("background-color", "rgb(28, 22, 20)");
       await expect(field).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+      await expect(field).toHaveCSS("border-top-style", "solid");
+      await expect(field).toHaveCSS("border-top-width", "1px");
     }
     await capture("catalog");
 
@@ -4473,11 +4475,23 @@ test("native Kit crossplay checker shares and restores a party selection without
     await expect(platforms).toBeFocused();
     await expect(platforms).toHaveCSS("outline-color", "rgb(255, 156, 54)");
     await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("keyboard-focus");
     await page.emulateMedia({ forcedColors: "active" });
     await expect(form).toHaveCSS("background-image", "none");
     await expect(form).toHaveCSS("border-top-style", "solid");
+    const highlight = await page.evaluate(() => {
+      const sample = document.createElement("span");
+      sample.style.forcedColorAdjust = "none";
+      sample.style.color = "Highlight";
+      document.body.appendChild(sample);
+      const color = getComputedStyle(sample).color;
+      sample.remove();
+      return color;
+    });
+    await expect(platforms).toHaveCSS("outline-color", highlight);
     await expect(platforms).toHaveCSS("outline-style", "solid");
     await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("forced-colors");
     await page.emulateMedia({ forcedColors: "none" });
 
     await query.fill("galactic");
