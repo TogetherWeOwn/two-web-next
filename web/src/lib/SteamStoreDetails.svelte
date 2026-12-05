@@ -72,9 +72,9 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
       <details>
         <summary>Languages · {numbers.format(languages.interface.length)}</summary>
         <dl class="store-facts">
-          <div><dt>Supported languages</dt><dd>{languages.interface.join(", ")}</dd></div>
+          <div><dt>Supported languages</dt><dd>{breakSqlVerbs(languages.interface.join(", "))}</dd></div>
           {#if languages.audio.length}
-            <div><dt>Full audio</dt><dd>{languages.audio.join(", ")}</dd></div>
+            <div><dt>Full audio</dt><dd>{breakSqlVerbs(languages.audio.join(", "))}</dd></div>
           {/if}
         </dl>
       </details>
