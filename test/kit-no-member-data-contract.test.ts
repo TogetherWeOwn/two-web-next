@@ -1681,7 +1681,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
   });
 });
 
-describe("Kit GDA read request correlation", () => {
+describe("Kit catalog anonymous payloads", () => {
   it.each([
     [
       "/games/example-game",
@@ -1692,7 +1692,7 @@ describe("Kit GDA read request correlation", () => {
     ["/deals", "/deals", "12.49", { slug: null, game: null, deals: { finalMinor: 1 } }],
     ["/deals.md", "/deals.md", "19.99", { slug: null, game: null, deals: { upstream: 1 } }],
   ])(
-    "GET %s records one safe event using the response's support reference",
+    "GET %s records one safe GDA event using the response's support reference",
     async (path, route, served, outcome) => {
       const [game, deal] = catalogPayloads;
       const offer = {
