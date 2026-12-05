@@ -11,11 +11,19 @@ export type HttpResult = ReleaseFields & {
   error_class: string | null;
 };
 
+export type PastArchiveRead =
+  | { mode: "browse"; outcome: "cache_hit" }
+  | ({ mode: "browse" | "search"; db_acquire_ms: number } & (
+      | { outcome: "db_error" }
+      | { outcome: "ok" | "query_error"; archive_query_ms: number }
+    ));
+
 type Observation = {
   request: Request;
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  pastArchiveRead?: PastArchiveRead;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
@@ -56,6 +64,11 @@ export function setObservedRoute(request: Request, route: string, phases?: objec
   active.route = route;
   if (phases) active.phases = phases;
   return true;
+}
+
+export function observePastArchiveRead(request: Request, read: PastArchiveRead): void {
+  const active = observations.getStore();
+  if (active?.request === request) active.pastArchiveRead = read;
 }
 
 // Keep only known Worker bundle filenames and numeric source positions. Never
@@ -135,6 +148,7 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.pastArchiveRead ? { past_archive_read: active.pastArchiveRead } : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {
