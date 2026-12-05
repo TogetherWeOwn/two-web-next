@@ -1897,7 +1897,7 @@ test("qualification pins every checker, validates ancestry and shares the stagin
     workflow,
     /continue-on-error: true\n(?:.*\n)*? +run: node ci\/staging-receipt\.mjs e2e/,
   );
-  assert.match(workflow, /git merge-base --is-ancestor "\$CANDIDATE_SHA" origin\/main/);
+  assert.match(workflow, /git merge-base --is-ancestor "\$CANDIDATE_SHA" "\$main_sha"/);
   const scope = workflow.split("  zap-baseline:")[0];
   assert.equal((scope.match(/uses: actions\/checkout@/g) ?? []).length, 1);
   assert.match(scope, /ref: \$\{\{ github\.sha \}\}/);
