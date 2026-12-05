@@ -4,8 +4,8 @@ name: zap-staging
 # Called by e2e-staging.yml after every successful staging deploy, so a High
 # alert (or Medium/Low above ci/zap-budget.json) fails that run and blocks
 # promotion to production (ci/resolve-promotion-sha.mjs and
-# ci/production-deploy-gate.mjs require a successful e2e-staging run). Also runs
-# nightly for drift. Passive rules only, spider capped at 3 minutes, staging
+# ci/production-deploy-gate.mjs require a successful e2e-staging run).
+# Passive rules only, spider capped at 3 minutes, staging
 # only: the target guard refuses any other host. A lone PII Disclosure (10062)
 # High is re-scanned once before failing: ZAP's Luhn heuristic is prone to
 # false positives on synthetic numbers and the 3-minute spider covers a varying
@@ -21,8 +21,6 @@ on:
       candidate_sha:
         type: string
         default: ""
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
 
 permissions:

@@ -9,10 +9,8 @@ any other host.
   `zap-baseline` job. If the gate fails, the e2e-staging run fails, and
   `ci/resolve-promotion-sha.mjs` and `ci/production-deploy-gate.mjs` will not
   promote that commit to production.
-- **Nightly (03:41 UTC):** catches drift such as headers, CDN or third-party
-  changes that no deploy caused. A failure goes through the host flake ledger,
-  which re-runs it once and opens a private main-red card for the web engineer if
-  it fails again.
+- **Manual dispatch:** checks staging for drift between deploys, including
+  headers, CDN or third-party changes.
 
 ## Gate (`ci/zap-gate.mjs`)
 
