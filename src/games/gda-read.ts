@@ -82,7 +82,9 @@ function quote<D extends Deal>(
   const validUntil = new Date(expires).toISOString();
   // Show the struck price only when this quote lists a regular price above a non-free current one.
   const percentOff =
-    finalMinor > 0 ? Math.round(((initialMinor - finalMinor) * 100) / initialMinor) : 0;
+    finalMinor > 0
+      ? Math.min(99, Math.round(((initialMinor - finalMinor) * 100) / initialMinor))
+      : 0;
   const sale = percentOff > 0 && initialMinor > finalMinor;
   const regularPrice = sale ? format.format(initialMinor / 10 ** exponent) : null;
   const claims = {
