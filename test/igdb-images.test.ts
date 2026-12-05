@@ -252,6 +252,9 @@ it.each([
     const main = html.match(/<main\b[^>]*>([\s\S]*?)<\/main>/)?.[1] ?? "";
     const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? "";
     const isDetail = path === "games/[slug]";
+    expect(html.includes('href="/schedule-theme.css"')).toBe(
+      path !== "deals" || ("directory" in data && !!data.directory),
+    );
     expect(footer.match(credit)).toHaveLength(1);
     expect(main.match(credit) ?? []).toHaveLength(isDetail ? 0 : 1);
     const last = parseFragment(main).childNodes.filter(defaultTreeAdapter.isElementNode).at(-1);
@@ -295,6 +298,10 @@ it("renders shareable free-filter links, sponsored disclosure and a clear empty 
     expect(html).toMatch(/href="\/deals\?store=steam&amp;price=free"[^>]*>Steam deals/);
     expect(html).toContain('rel="sponsored nofollow noreferrer noopener"');
     expect(html).toContain("Some links on this page are affiliate links.");
+    expect(html.indexOf("Some links on this page are affiliate links.")).toBeLessThan(
+      html.indexOf('rel="sponsored nofollow noreferrer noopener"'),
+    );
+    expect(html).not.toContain('href="/schedule-theme.css"');
     expect(html).not.toContain('data-testid="catalog-jsonld"');
 
     const empty = renderPage({ ...data, deals: [], hasAffiliateLinks: false });

@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { observeDealsRead } from "../http/request-observation";
 import { canonicalUrl } from "../seo";
 import { type CatalogDeal, catalogDb, type DealStoreSlug, loadCatalogDeals } from "./catalog";
 import { gdaClient } from "./gda";
@@ -7,12 +8,18 @@ import { GDA_READ_TIMEOUT_MS, gdaDeals } from "./gda-read";
 export async function readDealsHub(
   env: Env,
   store?: DealStoreSlug,
-  withGda = true,
+  request?: Request,
   freeOnly = false,
 ) {
-  const local = await loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly);
-  const gda = withGda && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const deals = gda ? await gdaDeals(gda, local) : local;
+  const deals = await observeDealsRead(
+    request,
+    async () => loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly),
+    (local) => {
+      const withGda = !request || request.method === "GET";
+      const gda = withGda && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+      if (gda) return gdaDeals(gda, local);
+    },
+  );
   if (!freeOnly) return deals;
 
   // A newer quote can make a catalog offer paid. A quote can also expire during the read.
