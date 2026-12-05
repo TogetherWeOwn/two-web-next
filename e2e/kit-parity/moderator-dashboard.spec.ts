@@ -50,7 +50,7 @@ for (const { size } of PARITY_VIEWPORTS) {
           const previous = pages.getByRole("link", { name: "Previous" });
 
           await navigate(path, 200, "Join attempts");
-          await expect(rows.first()).toContainText(`${requestPrefix}1`);
+          await expect(rows.first().getByText(`${requestPrefix}1`, { exact: true })).toBeVisible();
           // All styling changes are anchored to the section's generated
           // scope. Removing it exposes the same markup with the base CSS.
           const section = page.getByRole("region", { name: "Join attempts", exact: true });
@@ -64,6 +64,9 @@ for (const { size } of PARITY_VIEWPORTS) {
           await expect(filter).toHaveCSS("text-transform", "none");
           await expect(pinned).toHaveCSS("position", "sticky");
           await expect(rows.first()).toContainText(discordId);
+          // The pinned outcome stays on one line instead of breaking mid-word.
+          const outcomeLink = rows.first().getByRole("link");
+          expect(await outcomeLink.evaluate((element) => element.getClientRects().length)).toBe(1);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
           await capture("join-attempts-populated");
 

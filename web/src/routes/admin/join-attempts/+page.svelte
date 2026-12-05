@@ -201,7 +201,11 @@ const outcomes = $derived(
       overflow-wrap: anywhere;
     }
 
-    .admin-table :is(td:nth-child(3), td:nth-child(5)) {
+    .admin-table td:nth-child(2) {
+      overflow-wrap: break-word;
+    }
+
+    .admin-table :is(td:first-child:not([colspan]), td:nth-child(3), td:nth-child(5)) {
       white-space: nowrap;
     }
 
