@@ -1,8 +1,7 @@
 import type { Env } from "../env";
 import { canonicalUrl } from "../seo";
 import { type CatalogDeal, catalogDb, type DealStoreSlug, loadCatalogDeals } from "./catalog";
-import { gdaClient } from "./gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals } from "./gda-read";
+import { gdaDeals, gdaReadClient } from "./gda-read";
 
 export async function readDealsHub(
   env: Env,
@@ -11,7 +10,7 @@ export async function readDealsHub(
   freeOnly = false,
 ) {
   const local = await loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly);
-  const gda = withGda && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+  const gda = withGda && gdaReadClient(env);
   const deals = gda ? await gdaDeals(gda, local) : local;
   if (!freeOnly) return deals;
 

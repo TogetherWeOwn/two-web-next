@@ -1,18 +1,31 @@
 import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
-import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
+import {
+  type GdaClient,
+  type GdaGame,
+  type GdaRegion,
+  type GdaSteamPrices,
+  gdaClient,
+} from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
 
 // Flag-gated read path: /games/<slug> and /deals serve GDA's game fields and Steam
 // prices, falling back per field and per offer to the catalog. Each page logs one
 // `gda_read` record of labels only. Community counts and other stores stay TWO web's.
 
-export const GDA_READ_TIMEOUT_MS = 800; // A page waits, so shorter than the client default.
+const GDA_READ_TIMEOUT_MS = 800; // A page waits, so shorter than the client default.
 // No batch price lookup yet; five plus the game lookup fit a Worker's six open connections.
 export const GDA_READ_DEAL_LIMIT = 5;
 /** GDA serves a priced quote for up to 72 hours after its last check. */
 const GDA_QUOTE_TTL_MS = 72 * 3_600_000;
 const NO_LOW_CLAIM = { historicalLow: null, isHistoricalLow: false };
+
+// Every page in this isolate uses the same configured GDA customer quota.
+const readCooldown = { until: 0 };
+
+export function gdaReadClient(env: Parameters<typeof gdaClient>[0]) {
+  return gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS, cooldown: readCooldown });
+}
 
 type Deal = Pick<CatalogDeal, "store" | "href" | "currency" | "amount" | "price" | DealClaim>;
 type DealClaim = "historicalLow" | "isHistoricalLow" | "observedAt" | "validUntil";

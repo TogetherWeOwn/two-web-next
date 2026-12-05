@@ -5,8 +5,7 @@ import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
-import { gdaClient } from "../../../../../src/games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaGamePage } from "../../../../../src/games/gda-read";
+import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
 import {
   gamePriceBlock,
   loadGamePriceInputs,
@@ -51,7 +50,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   // The IGDB id joins the Game Data API only; it stays out of the page data.
   const { igdbId, steamAppId, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
-  const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+  const gda = request.method === "GET" && gdaReadClient(env);
   // Publish snapshots only where members can manage their opt-out.
   const membersVisible = steamLinkingOrigin(env) === url.origin;
   const ranksRead =
