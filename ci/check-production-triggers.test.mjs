@@ -71,7 +71,7 @@ test("the production apex persists redacted logs and samples automatic traces", 
   }
 });
 
-test("jobs Workers never persist Discord URL spans and staging keeps delivery logs", () => {
+test("jobs Workers keep redacted delivery logs and disable automatic traces", () => {
   const jobs = readConfig("../wrangler.jobs.jsonc");
   assert.deepEqual(jobs.env.production.observability, {
     enabled: true,
@@ -83,17 +83,14 @@ test("jobs Workers never persist Discord URL spans and staging keeps delivery lo
     // Explicit either way: Cloudflare may change the tracing default.
     assert.deepEqual(observability.traces, { enabled: false });
   }
-  assert.equal(jobs.observability.enabled, true);
-  assert.equal(jobs.observability.redact_query_string, true);
-  assert.deepEqual(jobs.observability.logs, {
+  const expected = {
     enabled: true,
-    head_sampling_rate: 1,
-    invocation_logs: true,
-    persist: true,
-  });
-  assert.deepEqual(jobs.observability.traces, {
-    enabled: false,
-  });
+    redact_query_string: true,
+    logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true, persist: true },
+    traces: { enabled: false },
+  };
+  assert.deepEqual(jobs.observability, expected);
+  assert.deepEqual(jobs.env.production.observability, expected);
 });
 
 test("inert Kit production vars allow only reviewed public values and disabled route flags", () => {

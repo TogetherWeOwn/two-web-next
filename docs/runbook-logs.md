@@ -91,6 +91,19 @@ The result carries only the event, outcome and three counts. Errors that
 prevent a drain from settling still use the Jobs Worker's class-only catalog
 warning. An invocation with the IGDB flag off emits no drain result.
 
+## Apex trace promotion and rollback
+
+Before promoting a build that enables apex Traces, run
+`node ci/check-production-triggers.mjs` with read access to production. Proceed
+only when both cron schedules and both queue consumers belong to
+`two-web-jobs-production` and the apex owns neither. Native Traces retain fetch
+URL paths, including the identifiers used by Discord delivery jobs.
+
+Capture the Worker observability profile before promotion. Cloudflare stores
+that profile as a non-versioned Worker setting. After traffic rollback, verify
+the profile separately. If it differs, restore the captured settings through a
+protected configuration release and read them back from Cloudflare.
+
 ## Staging calendar phase attribution
 
 Anonymous Hono `GET /events` requests with the exact configured staging
