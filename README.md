@@ -233,8 +233,10 @@ content, and documented per-event URLs are fetchable or marked templates.
 npx vitest run test/machine-docs-followable-links-acceptance.test.ts test/ai-friendly-md.test.ts
 ```
 
-When the Deals hub is enabled on Kit, `/llms.txt` also links `/deals.md`. The
-Markdown alternate lists the hub's verified offers and links back to `/deals`.
+On Kit, `/llms.txt` links the public `/games` catalog and credits IGDB when
+`IGDB_GAMES_ENABLED` and `GAMES_INDEX_ENABLED` are both `true`. The separate
+`DEALS_HUB_ENABLED` flag controls discovery of `/deals` and `/deals.md`.
+The Markdown alternate lists the hub's verified offers and links back to `/deals`.
 
 ## Coverage ratchet
 
