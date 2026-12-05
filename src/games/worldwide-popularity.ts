@@ -33,13 +33,13 @@ export const steamPopularity = sql`(
         'peak7d', max(players) FILTER (WHERE observed_at > now() - interval '7 days'),
         'peak30d', max(players),
         'trend', (
-          SELECT json_agg(json_build_object('date', day::date, 'peak', peaks.peak) ORDER BY day)
-          FROM generate_series(
-            date_trunc('day', (now() - interval '7 days') AT TIME ZONE 'UTC'),
-            date_trunc('day', now() AT TIME ZONE 'UTC'),
-            interval '1 day'
-          ) AS days(day)
-          LEFT JOIN peaks ON peaks.date = day::date
+          SELECT json_agg(json_build_object('date', date, 'peak', peaks.peak) ORDER BY date)
+          FROM (
+            SELECT (now() AT TIME ZONE 'UTC')::date - days_ago AS date
+            FROM generate_series(0, 6) AS series(days_ago)
+          ) AS days
+          -- Keep a measured peak on the oldest partial UTC day without filling that day as a gap.
+          FULL JOIN peaks USING (date)
         )
       ) END FROM recent
     )
