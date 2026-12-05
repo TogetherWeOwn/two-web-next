@@ -2447,6 +2447,7 @@ describe("Kit games browse anonymous payloads", () => {
       canonical: `${origin}/games?${query}&page=2`,
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
+      filters: { playtime: { hours: "20" } },
       sorts: expect.arrayContaining([
         { value: "name", label: "A–Z", href: `/games?${query}&sort=name`, current: false },
       ]),
@@ -2486,7 +2487,8 @@ describe("Kit games browse anonymous payloads", () => {
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [
-      "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
+      "preset=bogus|preset=new&preset=new|critic=101|age=13|genre=%20x",
+      "ttb=0|ttb=501|ttb=1.5|ttb=0x10|ttb=5&ttb=10|ttb=&ttb=10",
       "price_min=1.005|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
       "price_max=4.9900000000000000001|price_max=1000.01|price_max=-0.01|price_max=5e999|price_max=5e-999|price_max=5&price_max=4.99",
       "review_min=-1|review_min=101|review_min=79.5|review_min=0x50|review_min=80&review_min=80|review_min=&review_min=80",
@@ -2603,6 +2605,8 @@ describe("Kit games browse anonymous payloads", () => {
         "preset=acclaimed&sort=name",
         "preset=acclaimed&page=2",
         "preset=acclaimed&genre=RPG",
+        "preset=acclaimed&ttb=20",
+        "ttb=20",
         "preset=popular",
         "genre=RPG",
       ]) {
@@ -2814,6 +2818,16 @@ describe("Kit games browse anonymous payloads", () => {
     await expect(loads.gamesLoad(guestArgs(`${origin}/games?when=`))).rejects.toMatchObject({
       status: 303,
       location: "/games",
+    });
+    await expect(
+      loads.gamesLoad(guestArgs(`${origin}/games?ttb=&genre=RPG&sort=name`)),
+    ).rejects.toMatchObject({
+      status: 303,
+      location: "/games?genre=RPG&sort=name",
+    });
+    await expect(loads.gamesLoad(guestArgs(`${origin}/games?ttb=05`))).rejects.toMatchObject({
+      status: 303,
+      location: "/games?ttb=5",
     });
     await expect(
       loads.gamesLoad(guestArgs(`${origin}/games?from=2025&to=2020&price_min=10&price_max=5.0`)),

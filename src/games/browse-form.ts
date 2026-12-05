@@ -1,6 +1,7 @@
 import {
   GAMES_FILTER_LIST_LIMIT,
   GAMES_PRESETS,
+  GAMES_TTB_HOURS,
   type GamesPreset,
   type GamesQuery,
   formatGamesPrice,
@@ -46,6 +47,7 @@ const priceInput = (value: string) => formatGamesPrice(parseGamesPriceInput(valu
 const RANGE_INPUTS = {
   from: yearInput,
   to: yearInput,
+  ttb: yearInput,
   price_min: priceInput,
   price_max: priceInput,
   review_min: yearInput,
@@ -56,9 +58,10 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const blankable: string[] = [...RANGES.flat(), "when", "tag"];
   // Keep repeated thresholds intact so the parser can reject them, even with a blank value.
   if (search.getAll("review_min").length === 1) blankable.push("review_min");
+  if (search.getAll("ttb").length === 1) blankable.push("ttb");
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
-  for (const name of [...RANGES.flat(), "review_min"] as const) {
+  for (const name of [...RANGES.flat(), "review_min", "ttb"] as const) {
     const [value, repeat] = kept.getAll(name);
     if (value === undefined || repeat !== undefined) continue;
     const canonical = RANGE_INPUTS[name](value);
@@ -115,6 +118,10 @@ export function gamesFilterForm(
     when: f.when ?? "",
     reviewMin: f.reviewBand === undefined ? "" : String(f.reviewBand),
     preorder: f.preorder === true,
+    playtime: {
+      ...GAMES_TTB_HOURS,
+      hours: f.ttbHours === undefined ? "" : String(f.ttbHours),
+    },
     platforms: [
       ...GAMES_FORM_PLATFORMS.filter(
         (item) => selectedPlatforms.has(item[0]) || optionalPlatforms.includes(item),
@@ -131,7 +138,6 @@ export function gamesFilterForm(
       ...(f.genre ?? []).map((value) => ["genre", value]),
       ...(f.age === undefined ? [] : [["age", String(f.age)]]),
       ...(f.critic === undefined ? [] : [["critic", String(f.critic)]]),
-      ...(f.ttbHours === undefined ? [] : [["ttb", String(f.ttbHours)]]),
     ] as [string, string][],
     active: query.params.length > 0,
   };

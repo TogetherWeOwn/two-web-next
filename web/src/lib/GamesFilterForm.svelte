@@ -15,6 +15,22 @@ let { form }: { form: GamesFilterFormModel } = $props();
       <label><input type="checkbox" name="low" value="1" checked={form.low} /> Historical lows only</label>
     </fieldset>
   {/if}
+  <fieldset class="playtime">
+    <legend>Playtime</legend>
+    <label for="games-ttb">Max main story (hours)</label>
+    <span class="hint" id="games-ttb-hint">{form.playtime.min}–{form.playtime.max} hours. Leave blank to clear.</span>
+    <input
+      id="games-ttb"
+      type="number"
+      name="ttb"
+      min={form.playtime.min}
+      max={form.playtime.max}
+      step="1"
+      inputmode="numeric"
+      aria-describedby="games-ttb-hint"
+      value={form.playtime.hours}
+    />
+  </fieldset>
   <fieldset>
     <legend>Release</legend>
     <label>From year <input type="number" name="from" min="1970" max="2100" step="1" inputmode="numeric" value={form.from} /></label>
@@ -84,5 +100,14 @@ let { form }: { form: GamesFilterFormModel } = $props();
   @media (pointer: coarse) {
     .themes select { min-block-size: 3rem; }
   }
+  .filters .playtime {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    min-inline-size: 0;
+  }
+  .playtime input { grid-column: 2; grid-row: 1 / span 2; font: inherit; min-block-size: 3rem; padding-inline: 0.5rem; }
+  .playtime .hint { grid-column: 1; color: var(--color-lobby-muted); font-size: 0.875rem; }
   .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
 </style>
