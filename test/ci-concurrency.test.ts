@@ -103,7 +103,7 @@ describe("workflow concurrency", () => {
 
   it("keeps schedule runs out of main's push-run group in every workflow", () => {
     // With the default queue, a newly queued run cancels any PENDING run in its
-    // group, so a nightly sharing main's group would replace a waiting push run.
+    // group, so a scheduled run sharing main's group would replace a waiting push run.
     const offenders = workflows
       .filter(
         ({ name, text }) =>
@@ -132,9 +132,9 @@ describe("workflow concurrency", () => {
     );
   });
 
-  it("keeps the nightly schedule run out of main's push-run group", () => {
+  it("keeps the scheduled CI run out of main's push-run group", () => {
     const ci = workflows.find(({ name }) => name === "ci.yml")?.text ?? "";
-    // A pending nightly in main's group would cancel a pending push run, and
+    // A scheduled run in main's group would cancel a pending push run, and
     // deploy.yml only deploys push-event runs, so staging would miss that SHA.
     expect(triggers(ci)).toMatch(/\n  schedule:\n    - cron: /);
     expect(ci).toContain(

@@ -269,7 +269,7 @@ jobs. The first shard also runs lint and typecheck. For a selected run,
 `node22-compat` requires the matrix to succeed and checks that each Vitest
 report lists exactly the files assigned by the configured sequencer before
 replaying all three reports. The scope job selects the Node 22 matrix on the
-nightly schedule and on manual dispatch. On a non-draft PR, a merge-queue group
+Sunday schedule and on manual dispatch. On a non-draft PR, a merge-queue group
 or a main push, it also selects the matrix when the change touches any of:
 
 - `package.json`, `package-lock.json` or `npm-shrinkwrap.json`, at the root or
@@ -290,7 +290,7 @@ draft and isolated PRs, which skip both matrices.
 The `ci-ok` aggregator requires `docs-links`, `node22-compat` and every
 selected job's result, and reports the overall conclusion. In a run
 cancelled by a newer run on the same PR, both conclude cancelled rather than
-failed, and the newer run's `ci-ok` decides the merge. Main pushes and the nightly schedule
+failed, and the newer run's `ci-ok` decides the merge. Main pushes and the Sunday schedule
 run the full suite, with the Node 22 replay selected as above. The `ci-ok`-as-required-check ruleset cutover is an
 OPERATOR step after merge plus green probes — never part of a PR.
 
