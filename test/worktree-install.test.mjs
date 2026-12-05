@@ -52,9 +52,10 @@ function install(dir, store, ...args) {
   });
 }
 
-const linuxOnly = it.skipIf(process.platform !== "linux");
+// The script hardlinks on Linux and runs plain `npm ci` elsewhere; the test asserts both.
+const linked = process.platform === "linux";
 
-linuxOnly("links a second install from the shared store with read-only shared files", () => {
+it("links a second install from the shared store with read-only shared files", () => {
   const base = tempDir("worktree-install-");
   const tarball = packedDependency(base);
   const first = checkout(base, "one", tarball);
@@ -71,8 +72,8 @@ linuxOnly("links a second install from the shared store with read-only shared fi
   install(second, store);
   const secondFile = join(second, "node_modules/dep/index.js");
 
-  expect(statSync(secondFile).ino).toBe(statSync(firstFile).ino);
-  expect(statSync(secondFile).mode & 0o222).toBe(0);
+  expect(statSync(secondFile).ino === statSync(firstFile).ino).toBe(linked);
+  expect(statSync(secondFile).mode & 0o222).toBe(linked ? 0 : statSync(secondFile).mode & 0o222);
   const hidden = join(second, "node_modules/.package-lock.json");
   expect(statSync(hidden).nlink).toBe(1);
   expect(statSync(hidden).mode & 0o200).toBe(0o200);
@@ -80,10 +81,10 @@ linuxOnly("links a second install from the shared store with read-only shared fi
   // A plain npm ci replaces the linked tree without touching the store.
   execFileSync("npm", ["ci", "--no-audit", "--no-fund"], { cwd: second });
   expect(statSync(secondFile).ino).not.toBe(statSync(firstFile).ino);
-  expect(statSync(firstFile).nlink).toBeGreaterThanOrEqual(2);
+  expect(statSync(firstFile).nlink).toBeGreaterThanOrEqual(linked ? 2 : 1);
 });
 
-linuxOnly("rebuilds the entry on --refresh and misses it when package.json drifts", () => {
+it("rebuilds the entry on --refresh and misses it when package.json drifts", () => {
   const base = tempDir("worktree-install-refresh-");
   const tarball = packedDependency(base);
   const first = checkout(base, "one", tarball);
