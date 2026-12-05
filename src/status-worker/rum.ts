@@ -2,6 +2,7 @@ const beaconUrl = "https://static.cloudflareinsights.com/beacon.min.js";
 
 export interface StatusRumBindings {
   STATUS_RUM_ENABLED?: string;
+  STATUS_RUM_HOSTNAME?: string;
   STATUS_RUM_SITE_TOKEN?: string;
 }
 
@@ -25,8 +26,8 @@ export function withStatusRum(
   }
 
   // The beacon can report the page path. Admit only the public status homepage.
-  const { pathname, search } = new URL(request.url);
-  if (pathname !== "/" || search) return response;
+  const { hostname, pathname, search } = new URL(request.url);
+  if (hostname !== env.STATUS_RUM_HOSTNAME || pathname !== "/" || search) return response;
 
   // Neither variant may be reused by an intermediary or the browser. The
   // renderer can still share its original HTML before this boundary.
@@ -52,7 +53,7 @@ export function withStatusRum(
   ]) {
     outgoing.headers.delete(header);
   }
-  const beacon = `<script defer src="${beaconUrl}" referrerpolicy="no-referrer" data-cf-beacon='${JSON.stringify({ token })}'></script>`;
+  const beacon = `<script defer src="${beaconUrl}" referrerpolicy="no-referrer" data-cf-beacon='${JSON.stringify({ token, spa: false })}'></script>`;
   return new HTMLRewriter()
     .on("body", {
       element(body) {

@@ -18,7 +18,8 @@ function renderStatus(request: Request): Response {
           "Cache-Control": "public, max-age=60",
           "CDN-Cache-Control": "public, max-age=60",
           "Cloudflare-CDN-Cache-Control": "public, max-age=60",
-          "Content-Security-Policy": "default-src 'self'",
+          "Content-Security-Policy":
+            "default-src 'self'; script-src https://static.cloudflareinsights.com/beacon.min.js; connect-src https://cloudflareinsights.com",
           ETag: '"status-html"',
           "Last-Modified": "Fri, 04 Dec 2026 12:00:00 GMT",
         },

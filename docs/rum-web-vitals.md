@@ -93,10 +93,12 @@ See the [Mailflare runbook](../integrations/mailflare/README.md) for the webmail
 
 The status Worker uses a manual Cloudflare Web Analytics installation. The
 [response hook](../src/status-worker/rum.ts) is packaged separately from the
-apex Worker. It is off unless `STATUS_RUM_ENABLED` is exactly `true` and
+apex Worker. It is off unless `STATUS_RUM_ENABLED` is exactly `true`,
+`STATUS_RUM_HOSTNAME` matches the request's hostname, and
 `STATUS_RUM_SITE_TOKEN` is the public site token from the dashboard snippet
-for the status hostname. Configure the token as a runtime binding. Leave the
-flag unset or set it to `false` in the default deployment configuration.
+for that hostname. Configure the hostname as a lowercase DNS name without a
+scheme, port or path, and use runtime bindings for the hostname and token.
+Leave the flag unset or set it to `false` in the default deployment configuration.
 
 In the status Worker's source, import `withStatusRum` and apply it once to the
 final result of the existing status handler. Keep all renderer cache reads,
@@ -104,9 +106,11 @@ writes and revalidation inside that handler. For a JavaScript-only checkout,
 export the module from this repository before bundling that Worker:
 
 ```sh
-npm exec --no -- esbuild src/status-worker/rum.ts --format=esm \
+npm exec --no -- esbuild src/status-worker/rum.ts --format=esm --target=es2019 \
   --outfile="$status_checkout/src/status-rum.js"
 ```
+
+The ES2019 target lowers optional chaining for Flareact's webpack 4 parser.
 
 For a service-worker entry point such as Flareact, use the original request
 and response at `respondWith`:
@@ -118,6 +122,7 @@ event.respondWith(
   handleEvent(event, pages, DEBUG).then((response) =>
     withStatusRum(event.request, response, {
       STATUS_RUM_ENABLED: globalThis.STATUS_RUM_ENABLED,
+      STATUS_RUM_HOSTNAME: globalThis.STATUS_RUM_HOSTNAME,
       STATUS_RUM_SITE_TOKEN: globalThis.STATUS_RUM_SITE_TOKEN,
     }),
   ),
@@ -128,11 +133,14 @@ For a module Worker, pass the `env` argument to `withStatusRum`. Bundle the
 hook with the existing Worker and preserve its bindings, triggers and routes.
 Start with beacon-free renderer HTML and keep automatic injection and Zaraz
 off. The hook instruments successful HTML GETs to the public homepage (`/`)
-without a query string. Both the instrumented and GPC responses send
+without a query string and sets `spa: false` to disable measurement of
+client-side navigations. Both the instrumented and GPC responses send
 `no-store`. Renderer cache hits still pass through the hook. A downstream
 cache hit can bypass the Worker entirely. Before enabling the flag, remove
 cache overrides for status HTML, configure any downstream shared cache to
 bypass status HTML, and purge existing HTML entries for the status hostname.
+Browsers can retain their previously cached beacon-free page until they receive
+a fresh 200 response.
 
 The script loads from `https://static.cloudflareinsights.com/beacon.min.js`
 and the manual collector is `https://cloudflareinsights.com/cdn-cgi/rum`.
@@ -141,22 +149,28 @@ If the Worker serves a CSP, permit the exact script URL in `script-src` (or
 `connect-src`, keeping the existing directives. The mutable manual snippet
 has no supported integrity pin. The hook sends `Referrer-Policy: no-referrer`
 on the instrumented page and sets the same policy on the script itself.
+GPC and flag-off responses keep the renderer's referrer policy.
 [Cloudflare manual snippet and CSP](https://developers.cloudflare.com/web-analytics/faq/)
+[Cloudflare SPA measurement](https://developers.cloudflare.com/web-analytics/get-started/web-analytics-spa/)
 
 **Protected activation.** Use the serving status Worker's source and release
 path. Verify that the live privacy policy names the network status page and
 discloses its Web Analytics and GPC opt-out. Qualify the exact candidate on an
-isolated Worker using a status test site token for that hostname. Use GET for
-browser smoke. Verify one script and a successful POST to the manual
+isolated Worker using its hostname and a matching status test site token.
+Use GET for browser smoke. Verify one script and a successful POST to the manual
 collector on a normal visit. Verify zero scripts and collector POSTs with
 `Sec-GPC: 1`, including both visit orders at the same URL. Also check the
-flag-off and non-HTML responses. Verify the served homepage and its LCP
-resource URLs are credential-free, including images and CSS URLs. Inspect
-the collector request and configured logs with synthetic URL and referrer
-markers. Confirm no request cookies, credentials, secrets or message content
-are collected. Capture the previous Worker version before enabling the flag
-through the protected release. Repeat the smoke on
-the live hostname and watch status health and errors for 30 minutes.
+flag-off, alternate hostname and non-HTML responses. On the instrumented
+homepage, navigate to a synthetic marker path without reloading. Confirm the
+navigation produces no additional report and no collector payload contains
+the marker. If the homepage has forms, verify that submissions still work
+under `Referrer-Policy: no-referrer`. Verify the served homepage and its LCP
+resource URLs are credential-free, including images and CSS URLs. Inspect the
+collector request and configured logs with synthetic URL and referrer markers.
+Confirm no request cookies, credentials, secrets or message content are
+collected. Capture the previous Worker version before enabling the flag
+through the protected release. Repeat the smoke on the live hostname and
+watch status health and errors for 30 minutes.
 
 **Rollback.** Redeploy with `STATUS_RUM_ENABLED=false` or restore the captured
 Worker deployment version through the protected status release path. Verify

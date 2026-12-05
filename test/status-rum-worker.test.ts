@@ -3,7 +3,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 const token = "0".repeat(32);
-const origin = "https://status.example.test";
+const hostname = "status.example.test";
 const beacon = /<script\b[^>]*data-cf-beacon=[^>]*><\/script>/g;
 const rumMarker = /static\.cloudflareinsights\.com\/beacon|data-cf-beacon|\/cdn-cgi\/rum/;
 let worker: Miniflare;
@@ -18,17 +18,45 @@ beforeAll(async () => {
   const script = outputFiles[0]?.text;
   if (!script) throw new Error("Status fixture bundle is empty");
   const configs: { name: string; bindings: Record<string, string> }[] = [
-    { name: "default-off", bindings: { STATUS_RUM_SITE_TOKEN: token } },
+    {
+      name: "default-off",
+      bindings: {
+        STATUS_RUM_HOSTNAME: `default-off.${hostname}`,
+        STATUS_RUM_SITE_TOKEN: token,
+      },
+    },
     {
       name: "flag-off",
-      bindings: { STATUS_RUM_ENABLED: "false", STATUS_RUM_SITE_TOKEN: token },
+      bindings: {
+        STATUS_RUM_ENABLED: "false",
+        STATUS_RUM_HOSTNAME: `flag-off.${hostname}`,
+        STATUS_RUM_SITE_TOKEN: token,
+      },
     },
-    { name: "no-token", bindings: { STATUS_RUM_ENABLED: "true" } },
+    {
+      name: "no-token",
+      bindings: { STATUS_RUM_ENABLED: "true", STATUS_RUM_HOSTNAME: `no-token.${hostname}` },
+    },
     {
       name: "invalid-token",
-      bindings: { STATUS_RUM_ENABLED: "true", STATUS_RUM_SITE_TOKEN: "<invalid>" },
+      bindings: {
+        STATUS_RUM_ENABLED: "true",
+        STATUS_RUM_HOSTNAME: `invalid-token.${hostname}`,
+        STATUS_RUM_SITE_TOKEN: "<invalid>",
+      },
     },
-    { name: "enabled", bindings: { STATUS_RUM_ENABLED: "true", STATUS_RUM_SITE_TOKEN: token } },
+    {
+      name: "no-hostname",
+      bindings: { STATUS_RUM_ENABLED: "true", STATUS_RUM_SITE_TOKEN: token },
+    },
+    {
+      name: "enabled",
+      bindings: {
+        STATUS_RUM_ENABLED: "true",
+        STATUS_RUM_HOSTNAME: hostname,
+        STATUS_RUM_SITE_TOKEN: token,
+      },
+    },
   ];
   worker = new Miniflare(
     convertV4MiniflareOptions({
@@ -50,11 +78,11 @@ afterAll(async () => {
   await worker?.dispose();
 });
 
-it.each(["default-off", "flag-off", "no-token", "invalid-token"])(
+it.each(["default-off", "flag-off", "no-token", "invalid-token", "no-hostname"])(
   "serves cacheable HTML without a beacon for %s",
   async (name) => {
     const fixture = await worker.getWorker(name);
-    const response = await fixture.fetch(`https://${name}.status.example.test/`);
+    const response = await fixture.fetch(`https://${name}.${hostname}/`);
     expect(response.status).toBe(200);
     expect(response.headers.get("X-Fixture-Shared-Stored")).toBe("true");
     expect(response.headers.get("ETag")).toBe('"status-html"');
@@ -66,7 +94,7 @@ it.each([false, true])(
   "keeps both variants out of the shared cache (GPC first: %s)",
   async (gpcFirst) => {
     const fixture = await worker.getWorker("enabled");
-    const url = `https://gpc-first-${gpcFirst}.status.example.test/`;
+    const url = `https://${hostname}:${gpcFirst ? 8443 : 8444}/`;
     for (const [index, gpc] of [gpcFirst, !gpcFirst].entries()) {
       const response = await fixture.fetch(url, {
         headers: gpc ? { "Sec-GPC": "1" } : {},
@@ -78,7 +106,9 @@ it.each([false, true])(
       expect(response.headers.get("Cache-Control")).toBe("private, no-store, no-transform");
       expect(response.headers.get("CDN-Cache-Control")).toBe("no-store");
       expect(response.headers.get("Cloudflare-CDN-Cache-Control")).toBe("no-store");
-      expect(response.headers.get("Content-Security-Policy")).toBe("default-src 'self'");
+      expect(response.headers.get("Content-Security-Policy")).toBe(
+        "default-src 'self'; script-src https://static.cloudflareinsights.com/beacon.min.js; connect-src https://cloudflareinsights.com",
+      );
       expect(response.headers.has("ETag")).toBe(false);
       expect(response.headers.has("Last-Modified")).toBe(false);
       expect(response.headers.has("Set-Cookie")).toBe(false);
@@ -88,7 +118,7 @@ it.each([false, true])(
         expect(body).not.toMatch(rumMarker);
       } else {
         expect(body).toContain(
-          `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" referrerpolicy="no-referrer" data-cf-beacon='{"token":"${token}"}'></script></body>`,
+          `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" referrerpolicy="no-referrer" data-cf-beacon='{"token":"${token}","spa":false}'></script></body>`,
         );
         expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
       }
@@ -98,32 +128,41 @@ it.each([false, true])(
 
 it("honors GPC when intermediaries coalesce header values", async () => {
   const fixture = await worker.getWorker("enabled");
-  const response = await fixture.fetch("https://combined-gpc.status.example.test/", {
+  const response = await fixture.fetch(`https://${hostname}:8445/`, {
     headers: { "Sec-GPC": "0, 1" },
   });
   expect(response.status).toBe(200);
   expect(await response.text()).not.toMatch(rumMarker);
 });
 
-it.each([
-  ["GET", "/private/synthetic-marker", 200, "html"],
-  ["GET", "/?key=synthetic-marker", 200, "html"],
-  ["GET", "/", 200, "json"],
-  ["GET", "/", 302, "redirect"],
-  ["GET", "/", 500, "error"],
-  ["HEAD", "/", 200, "html"],
-  ["POST", "/", 200, "html"],
-])("passes through %s %s with status %i (%s)", async (method, path, status, responseFixture) => {
+it("keeps an alternate hostname beacon-free when enabled", async () => {
   const fixture = await worker.getWorker("enabled");
-  // Keep the alternate homepage representations on separate cache keys.
-  const url = new URL(path, origin);
-  if (responseFixture !== "html") url.hostname = `${responseFixture}.${url.hostname}`;
-  const response = await fixture.fetch(url.href, {
-    method,
-    redirect: "manual",
-    headers: { "X-Fixture-Response": responseFixture },
-  });
-  expect(response.status).toBe(status);
-  expect(response.headers.get("Cache-Control") ?? "").not.toContain("no-store");
+  const response = await fixture.fetch(`https://preview.${hostname}/`);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("X-Fixture-Shared-Stored")).toBe("true");
   expect(await response.text()).not.toMatch(rumMarker);
 });
+
+it.each([
+  ["GET", "/private/synthetic-marker", 200, "html", 443],
+  ["GET", "/?key=synthetic-marker", 200, "html", 443],
+  ["GET", "/", 200, "json", 8446],
+  ["GET", "/", 302, "redirect", 8447],
+  ["GET", "/", 500, "error", 8448],
+  ["HEAD", "/", 200, "html", 443],
+  ["POST", "/", 200, "html", 443],
+])(
+  "passes through %s %s with status %i (%s)",
+  async (method, path, status, responseFixture, port) => {
+    const fixture = await worker.getWorker("enabled");
+    // Alternate ports give each GET representation its own cache key on the eligible hostname.
+    const response = await fixture.fetch(`https://${hostname}:${port}${path}`, {
+      method,
+      redirect: "manual",
+      headers: { "X-Fixture-Response": responseFixture },
+    });
+    expect(response.status).toBe(status);
+    expect(response.headers.get("Cache-Control") ?? "").not.toContain("no-store");
+    expect(await response.text()).not.toMatch(rumMarker);
+  },
+);
