@@ -220,7 +220,7 @@ describe("official-store price sync cron", () => {
     expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 1 });
   });
 
-  it("preserves successful and failed sync behavior when the log sink throws", async () => {
+  it("retries outcomes at warn level and preserves sync behavior when logging throws", async () => {
     dbWithStores("steam");
     vi.mocked(fetchStorePrices)
       .mockResolvedValueOnce([storePrice])
@@ -231,9 +231,17 @@ describe("official-store price sync cron", () => {
     });
 
     await expect(handleDealsScheduled(controller, env)).resolves.toBeUndefined();
+    expect(vi.mocked(console.warn).mock.calls).toEqual(vi.mocked(console.info).mock.calls);
+    expect(console.warn).toHaveBeenCalledTimes(2);
+
+    vi.mocked(console.warn).mockImplementation(() => {
+      throw new Error("fixture fallback logger failure");
+    });
     await expect(handleDealsScheduled(controller, env)).rejects.toThrow(
       /^Deals sync failed for steam$/,
     );
+    expect(vi.mocked(console.warn).mock.calls).toEqual(vi.mocked(console.info).mock.calls);
+    expect(console.warn).toHaveBeenCalledTimes(4);
     expect(end).toHaveBeenCalledTimes(2);
   });
 

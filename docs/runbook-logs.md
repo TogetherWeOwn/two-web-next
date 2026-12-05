@@ -51,11 +51,13 @@ propagate it; it is not a deduplication key and does not change job execution.
 
 In Workers Logs, select the Jobs Worker (`two-web-jobs` on staging,
 `two-web-jobs-production` after the production handoff) and filter `event` for
-`deals.sync.run`. Look for the most recent `scheduled_time` (UTC epoch
-milliseconds) with `committed > 0`. The job runs every ten minutes when
-`DEALS_HUB_ENABLED` is `true`. A run can finish with Cloudflare outcome `ok`
-when a store failed because catalog job rejections are isolated from the
-shared scheduled handler.
+`deals.sync.run` across all log levels. Inspect the summary with the latest
+`scheduled_time` (UTC epoch milliseconds) regardless of its `committed` count.
+Use the latest summary with `committed > 0` as the freshness baseline. The
+records use warning level if writing at info level throws. The job runs every
+ten minutes when `DEALS_HUB_ENABLED` is `true`. A run can finish with Cloudflare
+outcome `ok` when a store failed because catalog job rejections are isolated
+from the shared scheduled handler.
 
 | Run `outcome` | Meaning |
 | --- | --- |

@@ -10,8 +10,11 @@ function logOutcome(record: Record<string, string | number | null>) {
   try {
     console.info(record);
   } catch {
-    // Keep telemetry sink failures out of cron control flow.
-    return;
+    try {
+      console.warn(record);
+    } catch {
+      // Keep telemetry sink failures out of cron control flow.
+    }
   }
 }
 
