@@ -826,6 +826,61 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     ).toEqual([{ price_minor: 300 }, { price_minor: 500 }]);
   });
 
+  it("refreshes unchanged offers while appending only first prices and transitions", async () => {
+    const igdbId = 9000010;
+    await sql`insert into games (igdb_id, slug, allowlisted) values
+      (${igdbId}, 'refreshed-catalog-price', true)`;
+    const now = Date.now() + 1000;
+    const observations = [300, 300, 200, 200, 300, 300].map((priceMinor, index) => ({
+      observedAt: new Date(now + index * 1000),
+      price: {
+        igdbId,
+        offerKey: "104",
+        priceMinor,
+        productUrl: `https://store.steampowered.com/app/104/?refresh=${index}`,
+        affiliateUrl: index === 0 ? "https://example.com/offer/104" : undefined,
+        discounted: index === 0,
+        validUntil: new Date(now + index * 1000 + 600_000),
+      },
+    }));
+
+    for (const { observedAt, price } of observations) {
+      expect(await recordStorePrices(sql, "steam", observedAt, [price])).toBe(1);
+      expect(
+        await sql`select observed_at, valid_until, price_minor, product_url, affiliate_url,
+          is_discounted from game_deals where igdb_id = ${igdbId}`,
+      ).toEqual([
+        {
+          observed_at: observedAt,
+          valid_until: price.validUntil,
+          price_minor: price.priceMinor,
+          product_url: price.productUrl,
+          affiliate_url: price.affiliateUrl ?? null,
+          is_discounted: price.discounted,
+        },
+      ]);
+    }
+    expect(
+      await recordStorePrices(sql, "steam", observations[3]!.observedAt, [
+        { ...observations[3]!.price, priceMinor: 100 },
+      ]),
+    ).toBe(0);
+    expect(
+      await sql`select h.observed_at, h.price_minor
+        from game_price_history h join game_deals d on h.deal_id = d.id
+        where d.igdb_id = ${igdbId} order by h.observed_at`,
+    ).toEqual(
+      [0, 2, 4].map((index) => ({
+        observed_at: observations[index]!.observedAt,
+        price_minor: observations[index]!.price.priceMinor,
+      })),
+    );
+    expect(
+      await sql`select historical_low_cents, is_historical_low from game_deals
+        where igdb_id = ${igdbId}`,
+    ).toEqual([{ historical_low_cents: 200, is_historical_low: false }]);
+  });
+
   it("lets only moderators configure affiliate programs and audits committed settings", async () => {
     const sessions = createMemorySessionStore();
     const moderator = await cookieFor(sessions, MODERATOR);
