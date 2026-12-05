@@ -63,6 +63,27 @@ isolated fixture. Check one UTC day of ingestion through Cloudflare
 Observability against the site's allocation. Count `health.span` events over
 the same window to distinguish readiness traffic from total Worker ingestion.
 
+## Kit Games browse duration
+
+On `two-web-next-production`, find the existing `http.request` event for route
+`/games` using the `x-request-id` or Support reference from the response.
+See [Find a request](#find-a-request) for the Workers Logs message filter.
+Kit requests that attempt the browse read add one `games_browse` object.
+
+| Field | Meaning |
+| --- | --- |
+| `duration_ms` | Elapsed time acquiring the catalog database handle and loading the page of game cards, rounded to hundredths of a millisecond and capped at `60000` (60 seconds or more). |
+| `outcome` | `results` if the read returned cards, `empty` if it returned none, or `failure` if acquiring the handle or reading the list threw. |
+
+Compare `games_browse.duration_ms` with the outer `duration_ms` on the same
+event. A large browse share points to the catalog read. A small share on a
+slow request points to other work, including price enrichment and rendering.
+Use the outer `status` for the HTTP outcome. An empty later page can return
+404, and a request can fail after a successful browse read.
+
+Requests rejected or redirected before the read omit `games_browse`. Existing
+Workers Logs sampling applies. The object contains only the two fields above.
+
 ## IGDB catalog drain
 
 On the Jobs Worker, filter Workers Logs on `event = catalog.igdb.drain`.

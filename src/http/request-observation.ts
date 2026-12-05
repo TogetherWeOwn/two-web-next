@@ -11,11 +11,17 @@ export type HttpResult = ReleaseFields & {
   error_class: string | null;
 };
 
+type GamesBrowse = {
+  duration_ms: number;
+  outcome: "results" | "empty" | "failure";
+};
+
 type Observation = {
   request: Request;
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  gamesBrowse?: GamesBrowse;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
@@ -97,6 +103,27 @@ export function durationSince(started: number): number {
   return Math.max(0, Math.round((performance.now() - started) * 100) / 100);
 }
 
+export async function observeGamesBrowse<T extends { games: readonly unknown[] }>(
+  request: Request,
+  read: () => Promise<T>,
+): Promise<T> {
+  const active = observations.getStore();
+  if (active?.request !== request || active.route !== "/games") return read();
+
+  const started = performance.now();
+  let outcome: GamesBrowse["outcome"] = "failure";
+  try {
+    const result = await read();
+    outcome = result.games.length ? "results" : "empty";
+    return result;
+  } finally {
+    const elapsed = durationSince(started);
+    if (Number.isFinite(elapsed)) {
+      active.gamesBrowse ??= { duration_ms: Math.min(elapsed, 60_000), outcome };
+    }
+  }
+}
+
 export async function observeHttpRequest(
   request: Request,
   metadata: VersionMetadata,
@@ -135,6 +162,7 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.gamesBrowse ? { games_browse: active.gamesBrowse } : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {
