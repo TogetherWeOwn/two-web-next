@@ -400,8 +400,7 @@ export async function pruneModelTables(
     .filter(([, capped]) => capped)
     .map(([name]) => name);
   const capped = cappedTables.length > 0 || optionalPruneCapped;
-  const deferred = opts?.reportCap !== undefined;
-  if (jobUniqueLocks.capped && !deferred) {
+  if (jobUniqueLocks.capped) {
     // Lock-table cap observability: the lock sweep is a new table the
     // paging contract predates, and its acceptance pins a warn with the
     // capped-table list. Other-table caps stay warn-free per the paging
@@ -430,8 +429,8 @@ export async function pruneModelTables(
     // reporting: settle-all, then reject with the canonical-first error.
     throw failures[0]!.error;
   }
-  if (deferred) return counts;
-  if (capped) {
+  const deferred = opts?.reportCap !== undefined;
+  if (capped && !deferred) {
     // Page once per capped pass instead of warning: sustained over-cap
     // inflow would otherwise violate retention indefinitely with no page.
     // The line is redacted to the scheduled.failing shape (no tables,
@@ -442,7 +441,7 @@ export async function pruneModelTables(
     } catch {
       // A throwing alert sink must not change the counts or fail the pass.
     }
-  } else if (Object.values(counts).some((n) => n > 0))
+  } else if (!capped && Object.values(counts).some((n) => n > 0))
     console.info("Model prune pass completed.", counts);
   return counts;
 }

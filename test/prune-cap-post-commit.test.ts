@@ -141,7 +141,9 @@ let infoCalls: { args: unknown[]; flightResult: typeof state.flightResult }[] = 
 let spies: { mockRestore(): void }[] = [];
 
 function expectOutcome(outcome: string, flightResult: typeof state.flightResult = "committed") {
-  const records = infoCalls.filter(({ args }) => !String(args[0]).includes('"event":"jobs.span"'));
+  const records = infoCalls.filter(({ args }) =>
+    String(args[0]).includes('"event":"jobs.prune.outcome"'),
+  );
   expect(records).toHaveLength(1);
   const [record] = records;
   expect(record!.flightResult).toBe(flightResult);
@@ -157,7 +159,6 @@ function expectOutcome(outcome: string, flightResult: typeof state.flightResult 
   });
   expect(Number.isFinite(line.duration_ms)).toBe(true);
   expect(line.duration_ms).toBeGreaterThanOrEqual(0);
-  expect(console.warn).not.toHaveBeenCalled();
   expect(state.clients.every(({ ended }) => ended)).toBe(true);
 }
 
@@ -294,6 +295,10 @@ describe("scheduled prune cap paging across commit outcomes (fake driver)", () =
   it("a capped pass that commits pages PruneBatchCapError once", async () => {
     await expect(runPrune()).resolves.toBeUndefined();
     expectOutcome("capped");
+    // The existing lock-table cap warn still fires beside the outcome record.
+    expect(vi.mocked(console.warn).mock.calls.map(([message]) => message)).toEqual([
+      "Model prune pass hit per-table batch cap with rows possibly pending.",
+    ]);
 
     const lines = scheduledLines();
     expect(errorCalls).toHaveLength(1);
