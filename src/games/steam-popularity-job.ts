@@ -28,25 +28,16 @@ type PollStop =
   | "run_window"
   | "complete";
 
-type PollProgress = {
-  claimed: number;
-  attempted: number;
-  unavailable: number;
-  committed: number;
-  stop: PollStop | null;
-  failed: boolean;
-  duration_ms: number;
-};
-
-const pollProgress = (): PollProgress => ({
+const pollProgress = () => ({
   claimed: 0,
   attempted: 0,
   unavailable: 0,
   committed: 0,
-  stop: null,
+  stop: null as PollStop | null,
   failed: false,
   duration_ms: 0,
 });
+type PollProgress = ReturnType<typeof pollProgress>;
 
 const runProgress = () => ({ players: pollProgress(), reviews: pollProgress(), pruned: 0 });
 
@@ -220,17 +211,14 @@ export async function sampleSteamPopularity(
       WHERE app.app_id = summary.app_id AND (app.reviews_fetched_at IS NULL OR app.reviews_fetched_at < summary.observed_at)`;
     progress.reviews.committed = result.count;
   };
-  const timed = async (poll: Poll, work: () => Promise<void>) => {
-    const started = performance.now();
-    try {
-      await work();
-    } finally {
-      progress[poll].duration_ms = durationSince(started);
-    }
-  };
+  const started = performance.now();
   const [playerResult, reviewResult] = await Promise.allSettled([
-    timed("players", players),
-    timed("reviews", reviews),
+    players().finally(() => {
+      progress.players.duration_ms = durationSince(started);
+    }),
+    reviews().finally(() => {
+      progress.reviews.duration_ms = durationSince(started);
+    }),
   ]);
   const playerFailed = playerResult.status === "rejected";
   const reviewFailed = reviewResult.status === "rejected";
@@ -253,7 +241,7 @@ export async function handleSteamPopularityScheduled(
   if (controller.cron !== RECONCILE_CRON || env.IGDB_GAMES_ENABLED !== "true") return;
   const started = performance.now();
   const progress = runProgress();
-  let failed = false;
+  let succeeded = false;
   try {
     const url = databaseUrl(env) || env.HYPERDRIVE?.connectionString;
     if (!url) throw new Error("Steam popularity sync is missing DB configuration");
@@ -263,11 +251,9 @@ export async function handleSteamPopularityScheduled(
     } finally {
       await sql.end({ timeout: 1 });
     }
-  } catch (error) {
-    failed = true;
-    throw error;
+    succeeded = true;
   } finally {
-    const outcome = runOutcome(progress, failed);
+    const outcome = runOutcome(progress, !succeeded);
     const entry = {
       event: "steam_popularity",
       invocation_id: invocationId,

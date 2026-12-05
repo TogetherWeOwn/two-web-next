@@ -42,13 +42,8 @@ export default {
     ctx.waitUntil(catalogJob("deals", handleDealsScheduled(controller, env)));
     ctx.waitUntil(catalogJob("game-stats", handleGameStatsScheduled(controller, env)));
     const steamInvocationId = crypto.randomUUID();
-    ctx.waitUntil(
-      catalogJob(
-        "steam-popularity",
-        handleSteamPopularityScheduled(controller, env, steamInvocationId),
-        steamInvocationId,
-      ),
-    );
+    const steamPopularity = handleSteamPopularityScheduled(controller, env, steamInvocationId);
+    ctx.waitUntil(catalogJob("steam-popularity", steamPopularity, steamInvocationId));
     // The Steam store handler includes failures in its own run summary.
     ctx.waitUntil(handleSteamStoreExtrasScheduled(controller, env).catch(() => undefined));
     ctx.waitUntil(catalogJob("global-ranks", handleGlobalRanksScheduled(controller, env)));
