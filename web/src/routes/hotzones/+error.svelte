@@ -18,6 +18,9 @@ const copy = $derived(kitErrorCopy(status));
 const badSeason = $derived(page.status === 400);
 const unknownSignal = $derived(page.status === 404);
 const hotzoneRecovery = $derived(badSeason || unknownSignal);
+// The layout's validated request id (x-request-id and the http.request line);
+// ErrorShell renders it for every other status, so the recovery page does too.
+const supportReference = $derived(page.data?.requestId);
 </script>
 
 <svelte:head>
@@ -61,8 +64,13 @@ const hotzoneRecovery = $derived(badSeason || unknownSignal);
           <li><a href="/hotzones/games" data-testid="error-hotzone-games">Games heatmap</a></li>
         </ul>
       </nav>
+      {#if supportReference}
+        <p class="support-reference">
+          Support reference: <code data-testid="error-support-reference">{supportReference}</code>
+        </p>
+      {/if}
     </section>
   </Shell>
 {:else}
-  <ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data?.requestId} />
+  <ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={supportReference} />
 {/if}
