@@ -1,5 +1,5 @@
 export const SUBSCRIPTION_SERVICES = {
-  "game-pass": "Game Pass",
+  "game-pass": "Game Pass Ultimate",
   "ps-plus": "PlayStation Plus",
   "ea-play": "EA Play",
   "ubisoft-plus": "Ubisoft+",

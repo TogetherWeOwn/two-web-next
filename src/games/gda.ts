@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import type { SubscriptionService } from "./subscription-services";
 
 // Read-only client for the Game Data API (TogetherWeOwn/game-data-api). TWO web
 // is an ordinary keyed customer: no code imports and no shared database. Types
@@ -12,6 +13,16 @@ export const GDA_TIMEOUT_MS = 1_500;
 export const GDA_BATCH_MAX = 100;
 const MAX_BODY_BYTES = 256 * 1024;
 const STEAM_APP_ID = /^[1-9][0-9]{0,9}$/;
+const SUBSCRIPTION_PAGE_SIZE = 100;
+const MAX_SUBSCRIPTION_PAGES = 32;
+const SUBSCRIPTION_TTL_MS = 60_000;
+const SUBSCRIPTION_COVERAGE: Record<SubscriptionService, { plans: string[]; platforms: string[] }> =
+  {
+    "game-pass": { plans: ["pc", "ultimate"], platforms: ["pc", "xbox-one", "xbox-series"] },
+    "ps-plus": { plans: ["extra", "premium"], platforms: ["ps4", "ps5"] },
+    "ea-play": { plans: ["ea-play"], platforms: ["pc"] },
+    "ubisoft-plus": { plans: ["premium", "classics"], platforms: ["pc"] },
+  };
 
 export const GDA_REGIONS = ["us", "gb", "de", "jp", "br", "ca"] as const;
 export type GdaRegion = (typeof GDA_REGIONS)[number];
@@ -36,7 +47,7 @@ export type GdaSteamPrices = { store: "steam"; productId: string; prices: GdaPri
 export type GdaSteamBatch = ReadonlyMap<string, GdaSteamPrices | null>;
 type BatchItem = GdaSteamPrices | { store: "steam"; productId: string; prices: null };
 
-type Transport = "timeout" | "network" | "invalid";
+type Transport = "timeout" | "network" | "invalid" | "busy";
 type Http = "moved" | "not_found" | "unauthorized" | "limited" | "upstream";
 export type GdaFailure = Transport | Http;
 export type GdaResult<T> =
@@ -48,6 +59,7 @@ export type GdaClient = {
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
   /** One metered call for 1 to GDA_BATCH_MAX distinct app ids; duplicates are dropped. */
   steamPricesBatch(appIds: readonly string[], region: GdaRegion): Promise<GdaResult<GdaSteamBatch>>;
+  subscriptionGameIds(service: SubscriptionService): Promise<SubscriptionResult>;
 };
 
 type GdaEnv = Pick<Env, "GDA_ENABLED" | "GDA_API_URL" | "GDA_API_KEY">;
@@ -61,6 +73,37 @@ const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
 const isMinor = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+type SubscriptionResult = GdaResult<readonly number[]>;
+type SubscriptionCache = { scope: string; expiresAt: number; result: SubscriptionResult };
+const subscriptionCaches = new WeakMap<typeof fetch, Map<SubscriptionService, SubscriptionCache>>();
+type SubscriptionPage = {
+  data: { igdb_id: string; plan: string; platform: string }[];
+  next: string | null;
+};
+const membershipLabel = (label: unknown) => typeof label === "string" && label.length > 0;
+
+const isSubscriptionPageFor =
+  (service: SubscriptionService) =>
+  (value: unknown): value is SubscriptionPage =>
+    isObject(value) &&
+    Array.isArray(value.data) &&
+    value.data.length <= SUBSCRIPTION_PAGE_SIZE &&
+    (value.next === null ||
+      (typeof value.next === "string" &&
+        /^[\w-]{1,384}$/.test(value.next) &&
+        value.data.length > 0)) &&
+    value.data.every(
+      (row: unknown) =>
+        isObject(row) &&
+        row.service === service &&
+        row.region === "US" &&
+        membershipLabel(row.plan) &&
+        membershipLabel(row.platform) &&
+        typeof row.igdb_id === "string" &&
+        /^[1-9][0-9]{0,9}$/.test(row.igdb_id) &&
+        Number(row.igdb_id) <= 2_147_483_647,
+    );
 
 // Checks every field the return type promises, and that the game is the one
 // requested, so a malformed or mismatched 200 is `invalid`.
@@ -221,7 +264,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
   }
 
   // One deadline bounds the caller's whole wait, even if the transport ignores the signal.
-  function get<T>(path: string, valid: (value: unknown) => value is T, field?: string) {
+  function withinDeadline<T>(run: (signal: AbortSignal) => Promise<GdaResult<T>>) {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<GdaResult<T>>((resolve) => {
@@ -230,10 +273,68 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
         controller.abort();
       }, timeoutMs);
     });
-    const url = new URL(path, origin).toString();
-    return Promise.race([request(url, controller.signal, valid, field), deadline]).finally(() =>
-      clearTimeout(timer),
+    return Promise.race([run(controller.signal), deadline]).finally(() => clearTimeout(timer));
+  }
+
+  function get<T>(path: string, valid: (value: unknown) => value is T, field?: string) {
+    const url = new URL(path, origin).href;
+    return withinDeadline((signal) => request(url, signal, valid, field));
+  }
+
+  async function subscriptionGameIds(service: SubscriptionService): Promise<SubscriptionResult> {
+    if (!Object.hasOwn(SUBSCRIPTION_COVERAGE, service)) return { ok: false, reason: "invalid" };
+    const fingerprint = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(`${origin}\n${authorization}`),
     );
+    const scope = btoa(String.fromCharCode(...new Uint8Array(fingerprint)));
+    const cache =
+      subscriptionCaches.get(fetcher) ?? new Map<SubscriptionService, SubscriptionCache>();
+    subscriptionCaches.set(fetcher, cache);
+    const start = Date.now();
+    const hit = cache.get(service);
+    if (hit?.scope === scope && start < hit.expiresAt) return hit.result;
+
+    // Return busy because Worker requests cannot await I/O owned by another request.
+    const pending: SubscriptionCache = {
+      scope,
+      expiresAt: start + timeoutMs,
+      result: { ok: false, reason: "busy" },
+    };
+    cache.set(service, pending);
+    const { plans, platforms } = SUBSCRIPTION_COVERAGE[service];
+    let pages = 0;
+    const result = await withinDeadline(async (signal): Promise<SubscriptionResult> => {
+      const url = new URL(`/v1/subscriptions/${service}/games?region=US`, origin);
+      const valid = isSubscriptionPageFor(service);
+      const seen = new Set<string>();
+      const ids = new Set<number>();
+      while (pages < MAX_SUBSCRIPTION_PAGES && !signal.aborted) {
+        pages++;
+        const page = await request(url.href, signal, valid);
+        if (!page.ok) return page;
+        for (const { plan, platform, igdb_id } of page.data.data) {
+          if (plans.includes(plan) && platforms.includes(platform)) ids.add(Number(igdb_id));
+        }
+        const { next } = page.data;
+        if (next === null) return { ok: true, data: [...ids] };
+        if (seen.has(next)) break;
+        seen.add(next);
+        url.searchParams.set("cursor", next);
+      }
+      return { ok: false, reason: "invalid" };
+    });
+    const completed = Date.now();
+    if (cache.get(service) === pending)
+      cache.set(service, { scope, result, expiresAt: completed + SUBSCRIPTION_TTL_MS });
+    console.info({
+      event: "gda_subscription_read",
+      service,
+      pages,
+      elapsedMs: completed - start,
+      outcome: result.ok ? "ok" : result.reason,
+    });
+    return result;
   }
 
   return {
@@ -245,6 +346,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
         ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPricesFor(appId, region))
         : { ok: false, reason: "invalid" },
+    subscriptionGameIds,
     steamPricesBatch: async (appIds, region) => {
       const ids = [...new Set(appIds)];
       if (
