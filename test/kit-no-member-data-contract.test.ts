@@ -1275,9 +1275,12 @@ describe("Kit catalog anonymous payloads", () => {
     const db = drizzle(async (query: string, params: unknown[]) => {
       const owner = params.find((p): p is string => typeof p === "string" && p in own);
       if (!query.includes("game_reviews")) return { rows: [game!.row] };
-      return {
-        rows: owner ? [["0f8fad5b-d9cb-469f-a165-70867728950e", 2, own[owner], "pending"]] : [],
-      };
+      const ownRow = ["0f8fad5b-d9cb-469f-a165-70867728950e", 2, owner && own[owner], "pending"];
+      // The member read joins an empty visible feed (six columns) to the own review.
+      if (query.includes("own_review")) {
+        return { rows: [[...Array(6).fill(null), ...(owner ? ownRow : Array(4).fill(null))]] };
+      }
+      return { rows: owner ? [ownRow] : [] };
     });
     const load = async (cookie: string, sessions: unknown = store) => {
       const flags = { [game!.flag]: "true", GAME_REVIEWS_ENABLED: "true" };
