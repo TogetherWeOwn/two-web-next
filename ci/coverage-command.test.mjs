@@ -477,7 +477,7 @@ const UPLOAD = "Upload coverage report";
 
 function evaluateGuard(guard, { jobFailed, scope, reportPresent, stepOutcomes }) {
   const expression = guard.replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1");
-  const tokens = expression.match(/'[^']*'|[A-Za-z_][\w.]*\(?|!=|==|&&|\|\||[()!]|\)/g) ?? [];
+  const tokens = expression.match(/'[^']*'|[A-Za-z_][\w.-]*\(?|!=|==|&&|\|\||[()!]|\)/g) ?? [];
   assert.equal(tokens.join(""), expression.replace(/\s+/g, ""), `unsupported guard: ${guard}`);
   // Actions wraps an `if:` that names no status function in an implicit success().
   const implicitSuccess = !tokens.some((token) =>
