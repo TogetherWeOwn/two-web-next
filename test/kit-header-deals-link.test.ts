@@ -39,7 +39,8 @@ afterAll(() => {
   for (const cleanup of cleanups) cleanup();
 });
 
-const markup = (html: string) => html.replace(/<!--[\s\S]*?-->/g, "");
+// Split on whole comments (rather than replacing) so no partial "<!--" can survive.
+const markup = (html: string) => html.split(/<!--[\s\S]*?-->/).join("");
 
 type Link = { href: string; text: string; current: string | null };
 
@@ -49,7 +50,10 @@ function primaryNav(html: string): { markup: string; links: Link[] } {
   const links = [...nav.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map(
     ([, attrs = "", inner = ""]) => ({
       href: attrs.match(/\bhref="([^"]*)"/)?.[1] ?? "",
-      text: inner.replace(/<[^>]*>/g, "").trim(),
+      text: inner
+        .split(/<[^>]*>/)
+        .join("")
+        .trim(),
       current: attrs.match(/\baria-current="([^"]*)"/)?.[1] ?? null,
     }),
   );
