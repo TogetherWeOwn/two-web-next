@@ -54,7 +54,7 @@ it.each(["default-off", "flag-off", "no-token", "invalid-token"])(
   "serves cacheable HTML without a beacon for %s",
   async (name) => {
     const fixture = await worker.getWorker(name);
-    const response = await fixture.fetch(`${origin}/?case=${name}`);
+    const response = await fixture.fetch(`https://${name}.status.example.test/`);
     expect(response.status).toBe(200);
     expect(response.headers.get("X-Fixture-Shared-Stored")).toBe("true");
     expect(response.headers.get("ETag")).toBe('"status-html"');
@@ -66,8 +66,9 @@ it.each([false, true])(
   "keeps both variants out of the shared cache (GPC first: %s)",
   async (gpcFirst) => {
     const fixture = await worker.getWorker("enabled");
+    const url = `https://gpc-first-${gpcFirst}.status.example.test/`;
     for (const [index, gpc] of [gpcFirst, !gpcFirst].entries()) {
-      const response = await fixture.fetch(`${origin}/?gpc-first=${gpcFirst}`, {
+      const response = await fixture.fetch(url, {
         headers: gpc ? { "Sec-GPC": "1" } : {},
       });
       const body = await response.text();
@@ -97,7 +98,7 @@ it.each([false, true])(
 
 it("honors GPC when intermediaries coalesce header values", async () => {
   const fixture = await worker.getWorker("enabled");
-  const response = await fixture.fetch(`${origin}/?case=combined-gpc`, {
+  const response = await fixture.fetch("https://combined-gpc.status.example.test/", {
     headers: { "Sec-GPC": "0, 1" },
   });
   expect(response.status).toBe(200);
@@ -105,14 +106,23 @@ it("honors GPC when intermediaries coalesce header values", async () => {
 });
 
 it.each([
-  ["GET", "/health.json", 200],
-  ["GET", "/redirect", 302],
-  ["GET", "/error", 500],
-  ["HEAD", "/", 200],
-  ["POST", "/", 200],
-])("passes through %s %s without a beacon", async (method, path, status) => {
+  ["GET", "/private/synthetic-marker", 200, "html"],
+  ["GET", "/?key=synthetic-marker", 200, "html"],
+  ["GET", "/", 200, "json"],
+  ["GET", "/", 302, "redirect"],
+  ["GET", "/", 500, "error"],
+  ["HEAD", "/", 200, "html"],
+  ["POST", "/", 200, "html"],
+])("passes through %s %s with status %i (%s)", async (method, path, status, responseFixture) => {
   const fixture = await worker.getWorker("enabled");
-  const response = await fixture.fetch(`${origin}${path}`, { method, redirect: "manual" });
+  // Keep the alternate homepage representations on separate cache keys.
+  const url = new URL(path, origin);
+  if (responseFixture !== "html") url.hostname = `${responseFixture}.${url.hostname}`;
+  const response = await fixture.fetch(url.href, {
+    method,
+    redirect: "manual",
+    headers: { "X-Fixture-Response": responseFixture },
+  });
   expect(response.status).toBe(status);
   expect(response.headers.get("Cache-Control") ?? "").not.toContain("no-store");
   expect(await response.text()).not.toMatch(rumMarker);

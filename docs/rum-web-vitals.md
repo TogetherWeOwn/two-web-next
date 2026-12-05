@@ -126,12 +126,13 @@ event.respondWith(
 
 For a module Worker, pass the `env` argument to `withStatusRum`. Bundle the
 hook with the existing Worker and preserve its bindings, triggers and routes.
-Start with beacon-free source HTML and keep automatic injection and Zaraz off
-for the status hostname. The hook appends the official script to successful
-HTML GETs. When the flag and token are configured, both the ordinary and
-`Sec-GPC: 1` HTML response bypass browser and shared caches. The renderer can
-continue to cache the original page. Remove any downstream cache override
-that forces storage or ignores `no-store` on status HTML.
+Start with beacon-free renderer HTML and keep automatic injection and Zaraz
+off. The hook instruments successful HTML GETs to the public homepage (`/`)
+without a query string. Both the instrumented and GPC responses send
+`no-store`. Renderer cache hits still pass through the hook. A downstream
+cache hit can bypass the Worker entirely. Before enabling the flag, remove
+cache overrides for status HTML, configure any downstream shared cache to
+bypass status HTML, and purge existing HTML entries for the status hostname.
 
 The script loads from `https://static.cloudflareinsights.com/beacon.min.js`
 and the manual collector is `https://cloudflareinsights.com/cdn-cgi/rum`.
@@ -149,11 +150,12 @@ isolated Worker using a status test site token for that hostname. Use GET for
 browser smoke. Verify one script and a successful POST to the manual
 collector on a normal visit. Verify zero scripts and collector POSTs with
 `Sec-GPC: 1`, including both visit orders at the same URL. Also check the
-flag-off and non-HTML responses. Inspect the collector request and configured
-logs with synthetic URL and referrer markers. Confirm no request cookies,
-credentials, secrets or message content are collected, and keep sensitive
-values out of status URLs and resources. Capture the previous Worker version
-before enabling the flag through the protected release. Repeat the smoke on
+flag-off and non-HTML responses. Verify the served homepage and its LCP
+resource URLs are credential-free, including images and CSS URLs. Inspect
+the collector request and configured logs with synthetic URL and referrer
+markers. Confirm no request cookies, credentials, secrets or message content
+are collected. Capture the previous Worker version before enabling the flag
+through the protected release. Repeat the smoke on
 the live hostname and watch status health and errors for 30 minutes.
 
 **Rollback.** Redeploy with `STATUS_RUM_ENABLED=false` or restore the captured

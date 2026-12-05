@@ -24,6 +24,10 @@ export function withStatusRum(
     return response;
   }
 
+  // The beacon can report the page path. Admit only the public status homepage.
+  const { pathname, search } = new URL(request.url);
+  if (pathname !== "/" || search) return response;
+
   // Neither variant may be reused by an intermediary or the browser. The
   // renderer can still share its original HTML before this boundary.
   const outgoing = new Response(response.body, response);
