@@ -23,6 +23,7 @@ let repo: string;
 function git(...args: string[]) {
   const result = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
   expect(result.status, result.stderr).toBe(0);
+  return result.stdout.trim();
 }
 
 function scope(rows: string[][], expected = rows.length, cwd = repo) {
@@ -768,9 +769,21 @@ describe("ci heavy-job scope gates", () => {
     }
   });
 
+  it("records a tested tree only after a full, undeferred, green PR run", () => {
+    const receipt = jobBlock("ci-ok").split("\n      - name: Tested PR ")[1] ?? "";
+    for (const guard of [
+      "github.event_name == 'pull_request' && github.base_ref == 'main'",
+      "needs.scope.outputs.full == 'true'",
+      "needs.scope.outputs.draft == 'false' && needs.scope.outputs.queued != 'true'",
+      "needs.coverage-merge.result == 'success'",
+    ])
+      expect(receipt).toContain(guard);
+  });
+
   it("ci-ok rejects scope outputs that are not exactly true or false", () => {
     const aggregate = jobBlock("ci-ok").split("- name: Aggregate change-gated conclusions\n")[1];
-    const body = aggregate?.split("\n        run: |\n")[1] ?? "";
+    // Stop at the next step-level line (comment or "- name:"), not the end of the job.
+    const body = aggregate?.split("\n        run: |\n")[1]?.split(/\n {6}\S/)[0] ?? "";
     const script = body
       .split("\n")
       .map((line) => line.replace(/^ {10}/, ""))
@@ -1232,6 +1245,7 @@ describe("scope token boundary and verdict validation", () => {
     git("config", "user.name", "Scope Fixture");
     git("config", "user.email", "scope@example.test");
     git("commit", "-qm", "base");
+    const reportedBase = git("rev-parse", "HEAD");
     git("branch", "base");
     git("switch", "-qc", "topic");
     git("mv", "src/app.ts", "docs/moved.md");
@@ -1246,25 +1260,39 @@ describe("scope token boundary and verdict validation", () => {
     const fetch = stepsOf(scopeJob(file)).find((step) => step.includes("GH_TOKEN:"));
     const diff = fetch?.split("        run: |\n")[1]?.split("          mkdir -p")[0];
     expect(diff).toBeDefined();
-    const parents = spawnSync("git", ["show", "-s", "--format=%P", "HEAD"], {
-      cwd: repo,
-      encoding: "utf8",
-    });
-    expect(parents.status, parents.stderr).toBe(0);
-    const [base, head] = parents.stdout.trim().split(" ");
+    const merge = git("rev-parse", "HEAD");
+    const [base, head] = git("show", "-s", "--format=%P", "HEAD").split(" ");
     const rows = join(runnerTemp, "pr-files.tsv");
-    for (const [headSha, expected] of [
-      [head, "docs/moved.md\tsrc/app.ts\n"],
-      [base, ""],
+    for (const [headSha, eventSha, expectedBase, expectedRows] of [
+      [head, merge, base, "docs/moved.md\tsrc/app.ts\n"],
+      [base, merge, reportedBase, ""],
+      [head, base, reportedBase, ""],
     ]) {
-      const result = spawnSync("bash", ["-c", diff ?? ""], {
+      const result = spawnSync("bash", ["-c", `${diff ?? ""}\nprintf '%s' "$BASE_SHA"`], {
         cwd: repo,
-        env: { PATH: process.env.PATH, RUNNER_TEMP: runnerTemp, BASE_SHA: base, HEAD_SHA: headSha },
+        env: {
+          PATH: process.env.PATH,
+          RUNNER_TEMP: runnerTemp,
+          BASE_SHA: reportedBase,
+          HEAD_SHA: headSha,
+          GITHUB_SHA: eventSha,
+        },
         encoding: "utf8",
       });
       expect(result.status, result.stderr).toBe(0);
-      expect(readFileSync(rows, "utf8")).toBe(expected);
+      expect(result.stdout).toBe(expectedBase);
+      expect(readFileSync(rows, "utf8")).toBe(expectedRows);
     }
+
+    const scope = runClassify({
+      file,
+      scriptName: "change-scope.sh",
+      rows: [["docs/moved.md", "src/app.ts"]],
+      githubSha: merge,
+    });
+    expect(scope.status, scope.stderr).toBe(0);
+    expect(scope.outputs).toContain(`tree=${git("rev-parse", "HEAD^{tree}")}\n`);
+    if (file === "ci.yml") expect(scope.outputs).toContain(`base=${base}\n`);
   });
 
   it.each(workflows)(
@@ -1320,6 +1348,7 @@ describe("scope token boundary and verdict validation", () => {
     sameRepo?: boolean;
     queued?: string;
     reused?: string;
+    githubSha?: string;
   }) {
     const root = dirname(repo);
     const runnerTemp = join(root, "runner-temp");
@@ -1353,6 +1382,7 @@ describe("scope token boundary and verdict validation", () => {
       REUSED: opts.reused ?? "false",
       RUNNER_TEMP: runnerTemp,
       GITHUB_OUTPUT: output,
+      GITHUB_SHA: opts.githubSha ?? "",
     };
     const result = spawnSync("bash", ["-c", classifyScript(opts.file)], {
       cwd: repo,

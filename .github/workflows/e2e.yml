@@ -79,6 +79,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
       skip_e2e: ${{ steps.scope.outputs.skip_e2e }}
+      tree: ${{ steps.scope.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -99,9 +100,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
-            git diff --no-ext-diff --no-textconv --name-status -M "$BASE_SHA" HEAD |
-              awk -F'\t' '{if ($1 ~ /^R/) print $3 "\t" $2; else print $2 "\t"}' > "$RUNNER_TEMP/pr-files.tsv"
+          # GitHub can leave the event's base SHA behind the synthetic merge commit.
+          read -r merge_base merge_head extra <<< "$(git show -s --format=%P HEAD)"
+          if [[ -n "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
+                "$merge_base" =~ ^[0-9a-f]{40}$ && "$merge_head" == "$HEAD_SHA" && -z "$extra" ]]; then
+            BASE_SHA=$merge_base
+            if ! git diff --no-ext-diff --no-textconv --name-status -M "$BASE_SHA" HEAD |
+              awk -F'\t' '{if ($1 ~ /^R/) print $3 "\t" $2; else print $2 "\t"}' > "$RUNNER_TEMP/pr-files.tsv"; then
+              echo "::warning::Changed-file diff failed; running browser smoke."
+              : > "$RUNNER_TEMP/pr-files.tsv"
+            fi
           else
             : > "$RUNNER_TEMP/pr-files.tsv"
           fi
@@ -125,6 +133,10 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             echo "skip_e2e=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ -s "$RUNNER_TEMP/pr-files.tsv" ] && [ -n "${GITHUB_SHA:-}" ] &&
+             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]; then
+            echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
           fi
           PR_SUITE_SCOPE=true bash "$RUNNER_TEMP/trusted-scope/change-scope.sh" "$RUNNER_TEMP/pr-files.tsv" "$CHANGED_FILES" > "$RUNNER_TEMP/scope-verdict.txt"
           keys="docs_only skip_e2e app worker db full draft"
@@ -560,3 +572,8 @@ jobs:
               else echo "browser-smoke skipped without a scope verdict"; exit 1; fi ;;
             *) echo "browser-smoke result: $SMOKE"; exit 1 ;;
           esac
+      - name: Tested PR ${{ github.event.pull_request.number }} tree ${{ needs.scope.outputs.tree }}
+        if: >-
+          github.event_name == 'pull_request' && github.base_ref == 'main' &&
+          needs.scope.outputs.tree != '' && needs.browser-smoke.result == 'success'
+        run: "true"

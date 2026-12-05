@@ -171,7 +171,7 @@ const jobBlock = (text: string, id: string) =>
   text.split(new RegExp(`\\n  ${id}:\\n`))[1]?.split(/\n  [A-Za-z0-9_-]+:\n/)[0] ?? "";
 // The job's own `run: |` script, dedented.
 const runScript = (block: string) =>
-  (block.split("\n        run: |\n")[1] ?? "exit 99")
+  (block.split("\n        run: |\n")[1]?.split(/\n(?= {0,9}\S)/, 1)[0] ?? "exit 99")
     .split("\n")
     .map((line) => line.replace(/^ {10}/, ""))
     .join("\n");
