@@ -1909,6 +1909,8 @@ describe("Kit games browse anonymous payloads", () => {
     expect(execute).toHaveBeenCalledOnce();
     const { sql: statement, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
     expect(params).toEqual(expect.arrayContaining(["global", "rank_steam_peak_players"]));
+    expect(statement).toContain("stat.value AS rank");
+    expect(statement).toContain("ranked.rank::text AS rank");
     expect(params).not.toContain("community");
     expect(statement).not.toMatch(/'community'|rank_community|played_this_month/);
 
