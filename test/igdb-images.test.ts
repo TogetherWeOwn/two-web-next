@@ -130,6 +130,26 @@ it("returns a bodyless HEAD on a miss without storing it as a GET", async () => 
   expect(cache.put).not.toHaveBeenCalled();
 });
 
+it("redirects unavailable compact covers to the large image without caching the redirect", async () => {
+  const { serve, cache, fetcher } = fixture();
+  fetcher
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockRejectedValueOnce(new Error("compact variant unavailable"))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+  for (const method of ["GET", "HEAD"]) {
+    const response = await serve(new Request(site + retinaCardCover, { method }));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe(cover);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.body).toBeNull();
+  }
+  const large = await serve(new Request(site + cover));
+  expect(large.status).toBe(404);
+  expect(large.headers.has("Location")).toBe(false);
+  expect(cache.put).not.toHaveBeenCalled();
+});
+
 it("refuses and never stores redirects, non-images, partial responses and origin failures", async () => {
   const { serve, cache, fetcher, work } = fixture();
   for (const [upstream, status] of [
@@ -195,7 +215,9 @@ it("offers a compact Games cover and keeps its large fallback and coverless card
       ],
     });
     expect(html.match(/<picture>/g)).toHaveLength(1);
-    expect(html).toContain('<source media="(max-width: 28rem) and (max-resolution: 1dppx)"');
+    expect(html).toContain(
+      '<source media="(max-width: 448px) and (max-width: 28rem) and (max-resolution: 1dppx)"',
+    );
     expect(html).toContain(`srcset="${retinaCardCover}"`);
     expect(html).toContain(
       `src="${cover}" alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer"`,
