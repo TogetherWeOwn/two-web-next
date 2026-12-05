@@ -165,13 +165,19 @@ export function verifyEmberUndoVersion(version, { undo, undoDigest }, commit) {
 
 export function verifyAuthVersion(
   version,
-  { id, commit, digest, auth, catalogMap, allowCatalog, gameReviews, gameExtras },
+  { id, commit, digest, auth, catalogMap, allowCatalog, gameReviews, gameExtras, steamLinking },
 ) {
   const lookup = kitVersionBindings(version, id, commit, digest);
   assert.equal(lookup("KIT_ROUTE_ADMIN"), "true", "Auth cutover requires Kit Admin");
   assert.equal(lookup("KIT_ROUTE_AUTH"), String(auth), "unexpected Auth rollout flag");
   if (gameExtras !== undefined)
     assert.equal(lookup("GAME_EXTRAS_ENABLED"), gameExtras, "unexpected Steam store rollout flag");
+  if (steamLinking !== undefined)
+    assert.equal(
+      lookup("STEAM_LINKING_ENABLED"),
+      steamLinking,
+      "unexpected Steam linking rollout flag",
+    );
   const active = new Set(["KIT_ROUTE_EMBER_PAGES", "KIT_ROUTE_ADMIN", "KIT_ROUTE_AUTH"]);
   const catalogEnabled =
     catalogMap !== undefined || (allowCatalog && lookup("KIT_ROUTE_SEO") === "true");
@@ -245,6 +251,11 @@ export function verifyReissuePromotion(candidate, serving, pin) {
     catalogMap,
     gameReviews,
   });
+  assert.equal(
+    versionBindings(candidate).get("STEAM_LINKING_ENABLED")?.text,
+    versionBindings(serving).get("STEAM_LINKING_ENABLED")?.text,
+    "reissue changed the Steam linking rollout flag",
+  );
   return gameReviews;
 }
 
@@ -363,10 +374,11 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
       return version;
     };
     const gameReviews = gameReviewsEnabled(previous);
+    const steamLinking = versionBindings(previous).get("STEAM_LINKING_ENABLED")?.text;
     return await uploadCutover(
       dir,
       profile,
-      { ...pin, gameReviews },
+      { ...pin, gameReviews, steamLinking },
       inputs,
       env,
       uploadVersion,
@@ -568,6 +580,7 @@ async function main() {
     verifyStagingProof(JSON.parse(await readFile(proofPath, "utf8")), {
       ...pin,
       catalogLedgerState: catalog ? state : undefined,
+      communityRanking: catalog && !pin.reissue,
     });
     if (refreshModes.includes(pin.mode)) {
       const live = await verifyPrivacyPolicy(PRODUCTION_ORIGIN);
@@ -613,6 +626,10 @@ export async function uploadCutover(
           ? pin.mode
           : "all-off";
   const config = productionUploadConfig(profile, inputs, mode, pin.gameReviews);
+  if (pin.reissue) {
+    if (pin.steamLinking === undefined) delete config.vars.STEAM_LINKING_ENABLED;
+    else config.vars.STEAM_LINKING_ENABLED = pin.steamLinking;
+  }
   const directory = join(dir, profile);
   await writeFile(join(directory, "wrangler.json"), JSON.stringify(config), { flag: "wx" });
   const uploaded = upload(profile, directory, config, `${pin.sourceSha}-${runId}-${attempt}`, {
@@ -629,6 +646,7 @@ export async function uploadCutover(
       catalogMap: mode === "catalog" ? config.vars.DEALS_PRODUCT_MAP : undefined,
       gameReviews: pin.gameReviews ?? false,
       gameExtras: config.vars.GAME_EXTRAS_ENABLED,
+      steamLinking: config.vars.STEAM_LINKING_ENABLED,
     });
   }
   await appendFile(env.GITHUB_OUTPUT, `version_id=${uploaded}\n`);
