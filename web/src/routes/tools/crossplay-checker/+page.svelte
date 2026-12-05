@@ -83,3 +83,21 @@ let { data }: PageProps = $props();
     <JsonLd testid="crossplay-jsonld" json={data.jsonLd} />
   </div>
 </Shell>
+
+<style>
+  .crossplay-form,
+  .crossplay-results > li,
+  .crossplay-cta {
+    background: var(--color-g2) linear-gradient(var(--color-g2), var(--color-g1));
+    border-color: var(--color-border);
+  }
+
+  .crossplay :is(input, select) {
+    background: var(--color-g1);
+    border-color: var(--color-border);
+  }
+
+  .crossplay input::placeholder {
+    color: var(--color-t2);
+  }
+</style>
