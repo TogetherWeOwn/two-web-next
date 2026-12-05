@@ -1823,7 +1823,7 @@ describe("Kit games browse anonymous payloads", () => {
       nextHref: `${href}&sort=name&page=3`,
       filters: { deckVerified: true, active: true },
       sorts: expect.arrayContaining([
-        { value: "release", href: `${href}&sort=release`, current: false },
+        { value: "release", label: "Newest", href: `${href}&sort=release`, current: false },
       ]),
     });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
