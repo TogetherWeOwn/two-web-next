@@ -25,7 +25,10 @@ test("Hono fallback actions keep Ember contrast", async ({ page }, testInfo) => 
       const response = await page.goto(path);
       expect(response?.status()).toBe(status);
       await expect(action).toBeVisible();
-      await expect(action).toHaveCSS("background-image", /^linear-gradient/);
+      await expect(action).toHaveCSS(
+        "background-image",
+        "linear-gradient(135deg, rgb(255, 170, 71), rgb(255, 156, 54))",
+      );
       await expect(action).toHaveCSS("background-color", "rgb(255, 156, 54)");
       await expect(action).toHaveCSS("color", "rgb(29, 11, 0)");
       const label = `hono-review-fallback-${name}-${viewport.width}`;

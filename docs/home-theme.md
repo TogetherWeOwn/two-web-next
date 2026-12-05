@@ -106,12 +106,15 @@ order and insert the measured local Mona fallback once. Body text consumes
 `--font-ui`; headings and existing display rules retain `--font-display`. Equal
 pinned stacks share an alias to save bytes, but generation keeps the UI role
 independent if the upstream stacks diverge. Kit's `font-sans` consumes the UI
-role. The migration preserves existing layouts, body sizes and the system-font content leaves;
-it does not add a serif phrase, state badge or gradient to existing content.
-Future surfaces consume the generated roles rather than inventing styles.
-The gradient remains restricted to logo/Now/bot marks; echo violet must
-never be used as text on `g3`. Legacy light/admin shells do not inherit the
-scoped Hono roles. Unthemed global focus and error-search rules stay as-is.
+role. The migration preserves existing layouts, body sizes and the system-font
+content leaves. The multicolor brand ramp is reserved for logo, Now and bot
+marks. Selected primary actions in Hono recovery, event detail, the event
+archive, Hotzones, crossplay and the timezone planner use a 135° amber gradient
+from `--accent-hi` to `--brand` with `--on-accent` text. Check the text
+contrast against both stops. Future surfaces consume the generated roles.
+Echo violet must never be used as text on `g3`. Legacy light/admin shells do
+not inherit the scoped Hono roles. Unthemed global focus and error-search
+rules stay as-is.
 
 ## Assets
 
