@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { FONT_PINS } from "./helpers/font-pins";
 
 const source = readFileSync("assets/theme.css", "utf8");
 const served = readFileSync("public/theme.css", "utf8");
@@ -38,12 +39,7 @@ describe("optional content font registration", () => {
       readdirSync("public/fonts")
         .filter((file) => file.endsWith(".woff2"))
         .sort(),
-    ).toEqual([
-      "fragment-mono-latin-400.woff2",
-      "instrument-serif-latin-400-italic.woff2",
-      "mona-sans-latin-var.woff2",
-      "mona-sans-latin-wght.woff2",
-    ]);
+    ).toEqual(Object.keys(FONT_PINS).sort());
     expect(readFileSync("public/fonts/mona-sans-latin-wght.woff2").length).toBeGreaterThan(0);
   });
 });

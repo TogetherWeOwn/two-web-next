@@ -424,7 +424,7 @@ for (const defaultBranch of ["main", "master"]) {
     assert.deepEqual(checkMigrations(clone, f.base), { total: 5, historical: 4 });
     // Dispatch needs the candidate's ancestry, not only the fetched base object.
     git(clone, "fetch", "--unshallow", "origin");
-    // The nightly schedule has no event base either (the full-run cron in ci.yml).
+    // The full-run schedule in ci.yml has no event base either.
     for (const name of ["workflow_dispatch", "schedule"]) {
       assert.equal(resolveBaseline(clone, { ...env, GITHUB_EVENT_NAME: name }), f.base);
     }

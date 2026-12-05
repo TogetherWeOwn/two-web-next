@@ -165,11 +165,13 @@ export function verifyEmberUndoVersion(version, { undo, undoDigest }, commit) {
 
 export function verifyAuthVersion(
   version,
-  { id, commit, digest, auth, catalogMap, allowCatalog, gameReviews },
+  { id, commit, digest, auth, catalogMap, allowCatalog, gameReviews, gameExtras },
 ) {
   const lookup = kitVersionBindings(version, id, commit, digest);
   assert.equal(lookup("KIT_ROUTE_ADMIN"), "true", "Auth cutover requires Kit Admin");
   assert.equal(lookup("KIT_ROUTE_AUTH"), String(auth), "unexpected Auth rollout flag");
+  if (gameExtras !== undefined)
+    assert.equal(lookup("GAME_EXTRAS_ENABLED"), gameExtras, "unexpected Steam store rollout flag");
   const active = new Set(["KIT_ROUTE_EMBER_PAGES", "KIT_ROUTE_ADMIN", "KIT_ROUTE_AUTH"]);
   const catalogEnabled =
     catalogMap !== undefined || (allowCatalog && lookup("KIT_ROUTE_SEO") === "true");
@@ -267,6 +269,8 @@ const productionWorker = "two-web-next-production";
 const metadata = (...args) =>
   JSON.parse(wrangler("hono", [...args, "--name", productionWorker, "--json"]));
 const productionVersion = (id) => metadata("versions", "view", id);
+// Wrangler returns versions in ascending creation order.
+const latestVersionId = () => metadata("versions", "list").at(-1)?.id;
 
 export function verifyReissueSource(reference, live, pin) {
   verifyCutoverUndo(reference, pin, pin.sourceSha);
@@ -352,8 +356,7 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
     if (secretsFile)
       await writeFile(secretsFile, JSON.stringify(secrets), { mode: 0o600, flag: "wx" });
     assertStillServing(pin.reissue);
-    const latest = metadata("versions", "list").at(-1); // Ascending creation order.
-    assert.equal(latest?.id, pin.reissue, "Latest secret source is not serving");
+    assert.equal(latestVersionId(), pin.reissue, "Latest secret source is not serving");
     const view = (id) => {
       const version = productionVersion(id);
       verifyEquivalentVersion(previous, version, { addedSecrets: names });
@@ -375,11 +378,81 @@ async function uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
   }
 }
 
-function requireInheritedSecrets(previous, candidate) {
-  const bindings = versionBindings(candidate);
-  const preserved = ([name, { type }]) =>
-    type !== "secret_text" || bindings.get(name)?.type === type;
-  assert.ok([...versionBindings(previous)].every(preserved), "An existing secret binding was lost");
+function secretBindings(version) {
+  return [...versionBindings(version)]
+    .filter(([, { type }]) => type === "secret_text" || type === "secret_key")
+    .map(([name, { type }]) => [name, type]);
+}
+
+export function requireInheritedSecrets(previous, candidate) {
+  assert.deepEqual(
+    Object.fromEntries(secretBindings(candidate)),
+    Object.fromEntries(secretBindings(previous)),
+    "Worker secret bindings differ from the serving version",
+  );
+}
+
+// Wrangler inherits secrets from the newest upload. After a rollback, clone the
+// newest version without deploying it and take its secrets from the serving UUID.
+export async function restoreCutoverSecretSource(
+  serving,
+  {
+    latest = latestVersionId,
+    view = productionVersion,
+    requireServing = assertStillServing,
+    env = process.env,
+    fetchImpl = fetch,
+  } = {},
+) {
+  assertRollbackVersionId(serving.id);
+  requireServing(serving.id);
+  const uploaded = latest();
+  assertRollbackVersionId(uploaded);
+  if (uploaded === serving.id) return;
+
+  const previous = view(uploaded);
+  assert.equal(previous?.id, uploaded, "Unexpected latest Worker version");
+  const { CLOUDFLARE_ACCOUNT_ID: account, CLOUDFLARE_API_TOKEN: token } = env;
+  assert.match(account ?? "", /^[0-9a-f]{32}$/, "Invalid Cloudflare account id");
+  assert.ok(token, "Missing Cloudflare token");
+  const secrets = Object.fromEntries([
+    ...secretBindings(previous).map(([name]) => [name, null]),
+    ...secretBindings(serving).map(([name]) => [name, { type: "inherit", version_id: serving.id }]),
+  ]);
+  const response = await fetchImpl(
+    `https://api.cloudflare.com/client/v4/accounts/${account}/workers/workers/${productionWorker}/versions/latest`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/merge-patch+json",
+      },
+      body: JSON.stringify({
+        env: secrets,
+        annotations: {
+          "workers/tag": `rollback-secrets-${serving.id}-${uploaded}`,
+          "workers/message": "Restore secret inheritance from the serving rollback version",
+        },
+      }),
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  assert.ok(response.ok, `Secret source update failed (HTTP ${response.status})`);
+  const { success, result } = await response.json();
+  assert.equal(success, true, "Secret source update failed");
+  const restored = result?.id;
+  assertRollbackVersionId(restored);
+  assert.ok(
+    restored !== uploaded && restored !== serving.id,
+    "Expected a new secret source version",
+  );
+  const restoredVersion = view(restored);
+  assert.equal(restoredVersion?.id, restored, "Unexpected restored Worker version");
+  requireInheritedSecrets(serving, restoredVersion);
+  requireServing(serving.id);
+  assert.equal(latest(), restored, "Latest secret source changed");
+  console.info(`Verified non-serving secret source ${restored} from ${serving.id}`);
 }
 
 async function main() {
@@ -472,10 +545,11 @@ async function main() {
   await verifyPackage(dir, pin, inputs);
   const ledger = await readReady(PRODUCTION_ORIGIN, prefixes, { ...expected, state });
   console.info(`Readiness verified at the canonical ${ledger} ledger`);
+  let previous;
   if (pin.reissue) {
     verifyReissueSource(productionVersion(pin.undo), productionVersion(pin.reissue), pin);
   } else if (profile === "kit") {
-    const previous = productionVersion(pin.undo);
+    previous = productionVersion(pin.undo);
     verifyCutoverUndo(previous, pin, expected.commit);
     if (catalog) {
       assert.ok(
@@ -506,12 +580,13 @@ async function main() {
     return;
   }
   assert.equal(command, "upload");
+  const preserveSecrets = !pin.reissue && refreshModes.includes(pin.mode);
+  if (preserveSecrets) await restoreCutoverSecretSource(previous);
   const uploaded = pin.reissue
     ? await uploadPreservingSecrets(dir, profile, pin, inputs, secretUpdates)
     : await uploadCutover(dir, profile, pin, inputs, process.env, uploadVersion, (id) => {
         const candidate = productionVersion(id);
-        if (refreshModes.includes(pin.mode))
-          requireInheritedSecrets(productionVersion(version), candidate);
+        if (preserveSecrets) requireInheritedSecrets(previous, candidate);
         return candidate;
       });
   console.info(`Uploaded staged ${pin.mode} version ${uploaded}, manifest ${pin.digest}`);
@@ -553,6 +628,7 @@ export async function uploadCutover(
       auth: true,
       catalogMap: mode === "catalog" ? config.vars.DEALS_PRODUCT_MAP : undefined,
       gameReviews: pin.gameReviews ?? false,
+      gameExtras: config.vars.GAME_EXTRAS_ENABLED,
     });
   }
   await appendFile(env.GITHUB_OUTPUT, `version_id=${uploaded}\n`);

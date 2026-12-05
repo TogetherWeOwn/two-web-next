@@ -173,7 +173,7 @@ rerun failed CI and E2E jobs. Forks run full suites and keep the separate requir
 gates because Actions omits their run-to-PR association.
 Standalone join-state evidence and Kit CSS evidence changes skip the Vitest
 shards and browser suites. Static checks and dedicated fixtures still run.
-Shared or uncertain changes, main pushes and nightly runs keep full coverage.
+Shared or uncertain changes, main pushes and scheduled runs keep full coverage.
 
 ## Patch coverage CLI
 

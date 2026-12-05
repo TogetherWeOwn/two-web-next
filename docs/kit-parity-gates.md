@@ -317,7 +317,7 @@ take no exceptions.
 
 ### Installed Worker teardown evidence
 
-On nightly runs and ordinary manual dispatches, the installed live socket
+On ordinary manual dispatches, the installed live socket
 and fan-out proof has its own job, XFS mount, and loopback Postgres service.
 A ready pull request runs it when it changes the live socket inputs that the
 workflow's scope job lists. Draft pull requests run no XFS proof.
@@ -329,6 +329,7 @@ installed proof. Cutover qualification runs the full installed proof there.
 
 [XFS qualification](../.github/workflows/xfs-qualification.yml) replays the exact head and production origin on pure Hono and the installed Kit facade, using local assets, disposable Postgres and outbound stubs.
 It retains both recordings, config/output hashes, the comparison and logs. Fixture admission failures and unapproved drift fail the run.
+For apex HTML served by the Kit Worker, the comparison requires the two Cloudflare beacon paths in `script-src` alongside the original Hono policy. It compares all other directives and headers against the recorded baseline.
 
 Kit-only `/_app` assets have separate status, validator, cookie and header checks. `public/` files are edge-served on Kit. Their reads must match Hono byte for byte (raw body digest) and header for header, without a request id, Worker route or Tail label. Other methods must return the asset layer's 405 with the reviewed security headers. The separate fatal proof does not fault-inject the all-off configuration.
 

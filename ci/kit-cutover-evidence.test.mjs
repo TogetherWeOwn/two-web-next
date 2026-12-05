@@ -1489,6 +1489,30 @@ test("isolated Ember bindings reject duplicate names without exposing binding co
   );
 });
 
+test("the isolated catalog packet carries the production browse flags", () => {
+  const collectionsEnabled = inputs.kit.vars.GAMES_COLLECTIONS_ENABLED;
+  assert.equal(collectionsEnabled, "true");
+  const browseFlags = {
+    GAMES_INDEX_ENABLED: "true",
+    GAMES_FILTERS_ENABLED: "true",
+    GAMES_COLLECTIONS_ENABLED: collectionsEnabled,
+  };
+  const catalogInputs = {
+    ...inputs,
+    kit: { ...inputs.kit, vars: { ...inputs.kit.vars, ...browseFlags } },
+    catalogProductMap: '{"steam":{"1091500":1877}}',
+  };
+  const origin = "https://cutover.example.invalid";
+  const production = productionUploadConfig("kit", catalogInputs, "catalog");
+  const staged = stagingConfig("kit", catalogInputs, STAGING_WORKER, origin, "catalog");
+  const auth = stagingConfig("kit", catalogInputs, STAGING_WORKER, origin, "auth");
+  for (const [flag, value] of Object.entries(browseFlags)) {
+    assert.equal(production.vars[flag], value);
+    assert.equal(staged.vars[flag], value);
+    assert.equal(auth.vars[flag], undefined);
+  }
+});
+
 test("isolated cutover repeats readiness and smoke when rollback is still propagating", async () => {
   const origin = "https://cutover.example.invalid";
   const prefixes = ledgerPrefixes(ledgerJournal);
@@ -1858,6 +1882,47 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   assert.throws(() => verifyStagingProof(auth, catalogPin));
 });
 
+test("the web and scheduled Workers both receive the game ranks flag", async () => {
+  const catalogInputs = await sourceInputs(".", { catalog: true });
+  const productionWeb = productionUploadConfig("kit", catalogInputs, "catalog");
+  const isolatedWeb = stagingConfig(
+    "kit",
+    catalogInputs,
+    STAGING_WORKER,
+    "https://cutover.example.invalid",
+    "catalog",
+  );
+  const stagingWeb = readWranglerConfig(await readFile("web/wrangler.staging.jsonc", "utf8"));
+  const jobs = readWranglerConfig(await readFile("wrangler.jobs.jsonc", "utf8"));
+
+  assert.equal(stagingWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(jobs.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(productionWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(isolatedWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(jobs.env.production.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(
+    productionUploadConfig("kit", catalogInputs, "auth").vars.GAME_RANKS_ENABLED,
+    undefined,
+  );
+
+  const oldCatalog = productionUploadConfig(
+    "kit",
+    { ...catalogInputs, catalogGameRanks: undefined },
+    "catalog",
+  );
+  assert.equal(oldCatalog.vars.GAME_RANKS_ENABLED, undefined);
+  const pausedCatalog = productionUploadConfig(
+    "kit",
+    { ...catalogInputs, catalogGameRanks: "false" },
+    "catalog",
+  );
+  assert.equal(pausedCatalog.vars.GAME_RANKS_ENABLED, "false");
+  assert.throws(
+    () => productionUploadConfig("kit", { ...catalogInputs, catalogGameRanks: true }, "catalog"),
+    /invalid catalog game ranks flag/,
+  );
+});
+
 test("Ember cutover configuration opts in only the Ember documents", () => {
   const allOff = productionUploadConfig("kit", inputs);
   assert.equal(allOff.vars.KIT_ROUTE_EMBER_PAGES, "false");
@@ -1900,6 +1965,27 @@ test("shared staging and the production catalog packet enable browse filters", a
       assert.equal(vars[flag], "true", `${name} must enable ${flag}`);
     }
   }
+});
+
+test("Steam store extras turn on only in the catalog packet and its isolated rehearsal", () => {
+  const origin = "https://cutover.example.invalid";
+  const source = { ...inputs, catalogProductMap: '{"steam":{"1091500":1877}}' };
+  assert.equal(source.kit.vars.GAME_EXTRAS_ENABLED, "true");
+  assert.equal(source.root.env.production.vars.GAME_EXTRAS_ENABLED, "true");
+  for (const [profile, mode, expected] of [
+    ["kit", "catalog", "true"],
+    ["kit", "auth", "false"],
+    ["kit", "all-off", "false"],
+    ["hono", "all-off", "false"],
+  ]) {
+    assert.equal(productionUploadConfig(profile, source, mode).vars.GAME_EXTRAS_ENABLED, expected);
+    const staged = stagingConfig(profile, source, STAGING_WORKER, origin, mode);
+    assert.equal(staged.vars.GAME_EXTRAS_ENABLED, expected);
+    assert.equal(staged.triggers, undefined);
+  }
+  const withReviews = stagingConfig("kit", source, STAGING_WORKER, origin, "catalog", true);
+  assert.equal(withReviews.vars.GAME_EXTRAS_ENABLED, "true");
+  assert.equal(withReviews.vars.GAME_REVIEWS_ENABLED, "true");
 });
 
 test("all-off Hono fallback retains session settings and restores Hono route ownership", () => {

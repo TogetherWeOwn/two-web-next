@@ -113,7 +113,7 @@ export function gameJsonLd(
   canonical: string,
   game: CatalogGame,
   offers: CatalogDeal[],
-  dealsEnabled: boolean,
+  gamesPath: string | null,
   priceOffers: SeoOffer[] = [],
 ) {
   const allOffers = mergeGameOffers(offers, priceOffers);
@@ -121,7 +121,7 @@ export function gameJsonLd(
     "@context": context,
     "@graph": [
       breadcrumbs(canonical, [
-        ...(dealsEnabled ? [{ name: "Games", path: "/deals?view=games" }] : []),
+        ...(gamesPath ? [{ name: "Games", path: gamesPath }] : []),
         { name: game.name, path: canonical },
       ]),
       {

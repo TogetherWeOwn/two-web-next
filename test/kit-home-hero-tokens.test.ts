@@ -49,7 +49,12 @@ describe("Kit home hero theme adapter", () => {
     expect(css).toContain(".kit-home .hero-action");
     const page = readFileSync("web/src/routes/+page.svelte", "utf8");
     expect(page).toContain('class="hero kit-home"');
-    expect(page).not.toContain("<style>");
+    // The font face lives in Svelte CSS so Node SSR does not bundle its asset URL.
+    const pageWithoutFontFace = page.replace(
+      /<style>\s*@font-face\s*\{\s*font-family: "Ember Home Sans";[^{}]*\}\s*<\/style>/,
+      "",
+    );
+    expect(pageWithoutFontFace).not.toMatch(/<style\b/);
     expect(readFileSync("public/styles.css", "utf8")).toBe(css);
     expect(readFileSync("public/theme.css", "utf8")).not.toContain(".hero.kit-home");
   });

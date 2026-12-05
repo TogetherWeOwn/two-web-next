@@ -1,7 +1,7 @@
 // Runtime for the installed Kit Worker response facade.
 // Design credit: Rick7C2, draft #2092 at eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3
 // (web/scripts/install-worker-facade.mjs and src/kit-worker-response.ts).
-import { protectKitWorkerResponse } from "./kit-worker-response";
+import { allowWebAnalytics, protectKitWorkerResponse } from "./kit-worker-response";
 
 export const KIT_WORKER_FACADE = Symbol.for("two-web-next.kit-worker-facade");
 
@@ -43,9 +43,9 @@ type Facade<T> = {
 // Wraps a generated adapter default export. Own properties and the prototype are
 // copied as written. Every function handler, fetch included, runs with the real
 // adapter as receiver and unchanged arguments, so the adapter never sees the
-// facade. Only fetch's returned Response is protected, except for a completed
-// Hono handoff. Accessors use the adapter as receiver. The adapter is delegated
-// to exactly once per call, and a rejection propagates without a replay.
+// facade. Only fetch's returned Response is protected. A completed Hono
+// handoff receives only the apex HTML beacon policy. Accessors use the adapter
+// as receiver. The adapter runs once per call, and a rejection propagates.
 export function createKitWorkerFacade<T extends object>(
   adapter: T,
   protect: KitWorkerProtector = protectKitWorkerResponse,
@@ -115,7 +115,9 @@ export function createKitWorkerFacade<T extends object>(
           throw new TypeError("kit worker facade: env.APP_URL is required");
 
         // A Kit error or asset response never matches the placeholder.
-        if (slot.result?.placeholder === response) return slot.result.original;
+        if (slot.result?.placeholder === response) {
+          return allowWebAnalytics(slot.result.original, new URL(request.url).hostname);
+        }
         return protect(request, response, env as Env);
       } finally {
         if (honoDataSlots.get(request) === slot) honoDataSlots.delete(request);
