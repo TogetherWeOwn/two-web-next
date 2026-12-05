@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -940,9 +940,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  // All seven jobs use hosted runners in either visibility.
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 7);
-  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 7);
+  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 8);
+  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 8);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(
@@ -964,8 +963,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 9,
-    CLOUDFLARE_ACCOUNT_ID: 10,
+    CLOUDFLARE_API_TOKEN: 10,
+    CLOUDFLARE_ACCOUNT_ID: 11,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,
@@ -1571,8 +1570,7 @@ test("production promotion and rollback mutations share one static non-cancellin
     ["rollback-production.yml (production)", production],
   ]) {
     const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 1 : 0);
-    // Exactly one job-level mutation lock per workflow after the Alerts lock.
-    assert.equal(blocks.length, 1, `${label} must hold exactly one job-level mutation lock`);
+    assert.equal(blocks.length, workflow === deploy ? 2 : 1, `${label} mutation lock count`);
     assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
     // A cancelling lock would let a queued run kill the active Worker mutation.
     assert.equal(blocks[0].cancel, "false", `${label} mutation lock must not cancel`);
@@ -1588,6 +1586,9 @@ test("production promotion and rollback mutations share one static non-cancellin
   const deployGroup = jobConcurrencyBlocks(deploy)[0].group;
   const rollbackGroup = jobConcurrencyBlocks(production)[0].group;
   assert.equal(deployGroup, rollbackGroup, "promotion and rollback locks must match exactly");
+  const { jobs } = parse(deploy);
+  assert.equal(jobs["deploy-production"].concurrency.queue, "max");
+  assert.deepEqual(jobs["events-edge"].concurrency, jobs["deploy-production"].concurrency);
 });
 
 test("shared production mutation lock never nests at workflow level nor leaks into release", () => {
@@ -1603,7 +1604,11 @@ test("shared production mutation lock never nests at workflow level nor leaks in
   // nests the shared job-level group. Only the trusted main staging drill gets
   // a run-unique caller group; rollback-target.test.mjs covers each selector leg.
   for (const [label, workflow, expected] of [
-    ["deploy-production.yml", deploy, "deploy-production"],
+    [
+      "deploy-production.yml",
+      deploy,
+      "${{ (inputs.cutover_mode == 'events-edge-enable' || inputs.cutover_mode == 'events-edge-disable') && 'deploy-production-events-edge' || 'deploy-production' }}",
+    ],
     [
       "rollback-production.yml",
       rollback,
@@ -1626,9 +1631,8 @@ test("shared production mutation lock never nests at workflow level nor leaks in
     deploy.indexOf("\n  deploy-production:\n"),
     deploy.indexOf("\n  release:\n"),
   );
-  const release = deploy.slice(deploy.indexOf("\n  release:\n"));
   assert.ok(deployMutation.includes(sharedMutationGroup), "promotion job must hold the lock");
-  assert.ok(!release.includes(sharedMutationGroup), "release notes must not hold the lock");
+  assert.ok(!parse(deploy).jobs.release.concurrency, "release notes must not hold the lock");
   const rollbackMutation = rollback.slice(rollback.indexOf("\n  rollback-production:\n"));
   assert.ok(rollbackMutation.includes(sharedMutationGroup), "rollback job must hold the lock");
   for (const [label, workflow, next] of [
@@ -2041,23 +2045,28 @@ test("auto-approve still requires the main-only branch policy", async () => {
 });
 
 test("auto-approve's staging quality job and steps are the ones the workflows run", () => {
-  const quality = readFileSync(
-    new URL("../.github/workflows/web-quality-origin.yml", import.meta.url),
-    "utf8",
+  const workflow = ".github/workflows/web-quality-origin.yml";
+  const revision = "38581ef492f5c972969f5dfada396a9f0e2ee989";
+  const e2e = parse(
+    readFileSync(new URL("../.github/workflows/e2e-staging.yml", import.meta.url), "utf8"),
   );
-  const e2e = readFileSync(
-    new URL("../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
+  const { name, uses } = e2e.jobs["staging-quality"];
+  assert.deepEqual(
+    { name, uses },
+    {
+      name: "staging-quality",
+      uses: `TogetherWeOwn/two-web-next/${workflow}@${revision}`,
+    },
   );
-  assert.match(
-    e2e,
-    /\n {2}staging-quality:\n {4}name: staging-quality\n[\s\S]*?uses: TogetherWeOwn\/two-web-next\/\.github\/workflows\/web-quality-origin\.yml@38581ef492f5c972969f5dfada396a9f0e2ee989\n/,
-  );
-  // The caller runs the pinned definition, not necessarily this checkout's copy.
+  // Inspect the Git object resolved by the caller's pin.
+  const quality = execFileSync("git", ["show", `${revision}:${workflow}`], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+  });
   assert.equal(
     createHash("sha256").update(quality).digest("hex"),
     "ee636905e04598b8280f68626570a6f731a090814ff6fef0b09835b2eb097031",
-    "local quality workflow must match the pinned definition before checking its steps",
+    "pinned quality workflow must match its expected digest before checking its steps",
   );
   assert.match(quality, /\n {2}quality:\n {4}name: quality\n/);
   assert.equal(stagingQualityJob, "staging-quality / quality");

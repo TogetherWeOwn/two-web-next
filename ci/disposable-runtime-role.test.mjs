@@ -76,7 +76,7 @@ test("installed XFS socket and route proofs each migrate and stop their own Post
   );
   assert.equal(
     sockets.if,
-    "${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.draft == false && (needs.scope.result != 'success' || needs.scope.outputs.live_socket != 'false')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only)) }}",
+    "${{ !cancelled() && (!inputs.about_edge_build || inputs.qualify_cutover) && ((github.event_name == 'pull_request' && github.event.pull_request.draft == false && (needs.scope.result != 'success' || needs.scope.outputs.live_socket != 'false')) || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.qualify_cutover && !inputs.moderator_rsvp_only)) }}",
   );
   assert.equal(sockets.needs, "scope", "only the cheap scope job precedes the socket proof");
   assert.deepEqual(sockets.services, routes.services);

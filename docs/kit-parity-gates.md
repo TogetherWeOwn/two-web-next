@@ -280,7 +280,7 @@ take no exceptions.
 
 ### Installed Worker teardown evidence
 
-On nightly runs and ordinary manual dispatches, the installed live socket
+On ordinary manual dispatches, the installed live socket
 and fan-out proof has its own job, XFS mount, and loopback Postgres service.
 A ready pull request runs it when it changes the live socket inputs that the
 workflow's scope job lists. Draft pull requests run no XFS proof.
@@ -467,7 +467,7 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
   Worker at desktop (1280×800) and mobile (390×844), before mutable journeys:
   exactly three seeded upcoming rows and the zero-RSVP count must be present.
   The imported viewer suite uses offline Hono/Kit SSR fixtures with served CSS,
-  aborts every browser request, and needs no live login or DB. Its 16 cases
+  aborts every browser request, and needs no live login or DB. Its 16 snapshot cases
   cross Hono/Kit × overall/relative × both widths × forced colors none/active.
   `member-board-viewer-<twin>-<scope>-<viewport>-<forcedColors>.png` is a
   viewport-only capture after scrolling, not a full-page capture. Assertions
@@ -475,6 +475,10 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
   readable sticky headers, opaque headers in normal colors, viewer visibility
   and no document overflow. These are fixture visual proofs, not authenticated
   deployed-board acceptance.
+- Four additional fixture cases cover Events and Rooms Sparked at both widths.
+  They check the visible `(you)` label in normal and forced colors, sticky
+  header position after scrolling, and AA contrast for the header, viewer row,
+  and empty and unavailable panels in the Ember palette.
 - Separately, [`parity.spec.ts`](../e2e/kit-parity/parity.spec.ts) captures
   full-page `member-board-<view>-<viewport>.png` images against the built Kit
   Worker for default/relative (populated QA member) and season/activity (empty)

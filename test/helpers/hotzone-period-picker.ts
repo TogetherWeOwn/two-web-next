@@ -6,6 +6,8 @@ import { fileURLToPath, URL } from "node:url";
 import { build } from "esbuild";
 import { Hono } from "hono";
 import type { Env } from "../../src/env";
+import { emptyGrid } from "../../src/hotzones/aggregates";
+import { renderHotzoneGrid, renderPeriodPicker } from "../../src/hotzones/pages";
 import { registerHotzoneRoutes } from "../../src/hotzones/routes";
 import { collectImportedCss } from "./kit-imported-css";
 
@@ -109,6 +111,45 @@ export const error = (status) => { page.status = status; return render(ErrorPage
 
 function documentHtml({ head, body }: Rendered) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${head}</head><body>${body}</body></html>`;
+}
+
+// Render both data states without relying on a database or the estimate seed.
+export function renderKitHotzoneStyleFixture(kit: PeriodKit, path: string, populated: boolean) {
+  const url = new URL(path, periodOrigin);
+  const signal = url.pathname.split("/")[2];
+  const season = url.searchParams.get("season") ?? "all";
+  const cells = emptyGrid();
+  const total = populated ? 12 : 0;
+  cells[1]![9] = total;
+  const grid = (name: string) =>
+    renderHotzoneGrid(
+      cells,
+      name === "joins"
+        ? `Join activity for season ${season}`
+        : `Season-independent seeded estimate of ${name} activity`,
+    );
+  const common = {
+    appUrl: periodOrigin,
+    season,
+    eventCount: Number(populated),
+    periodPickerHtml: renderPeriodPicker(url.pathname, season),
+  };
+  const rendered = signal
+    ? kit.signal({
+        ...common,
+        signal,
+        gridHtml: grid(signal),
+        total,
+        estimated: signal !== "joins",
+      })
+    : kit.index({
+        ...common,
+        joinsHtml: grid("joins"),
+        joinsTotal: total,
+        voiceHtml: grid("voice"),
+        gamesHtml: grid("games"),
+      });
+  return { status: 200, html: documentHtml(rendered) };
 }
 
 // Request-local injectable clock: replace Date only, never timers. This works

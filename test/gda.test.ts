@@ -218,6 +218,44 @@ describe("Game Data API client", () => {
       expect(JSON.stringify([...(result?.ok ? result.data : [])])).not.toContain(KEY);
     });
 
+    it("rejects inverted Steam amounts in single and batch replies", async () => {
+      const inverted: GdaSteamPrices = {
+        ...prices,
+        productId: "620",
+        prices: [{ region: "us", status: "priced", price: { ...usd, finalMinor: 2500 } }],
+      };
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(inverted))
+        .mockResolvedValueOnce(batch([prices, inverted]));
+      const client = gdaClient(env, { fetcher });
+      const invalid = { ok: false, reason: "invalid" };
+      expect(await client?.steamPrices("620", "us")).toEqual(invalid);
+      expect(await client?.steamPricesBatch(["1145360", "620"], "us")).toEqual(invalid);
+    });
+
+    it.each([
+      { initialMinor: 2499, finalMinor: 1249 },
+      { initialMinor: 2499, finalMinor: 2499 },
+      { initialMinor: 2499, finalMinor: 0 },
+      { initialMinor: 0, finalMinor: 0 },
+    ])("accepts Steam amounts $initialMinor → $finalMinor in both lookups", async (amount) => {
+      const reply: GdaSteamPrices = {
+        ...prices,
+        prices: [{ region: "us", status: "priced", price: { ...usd, ...amount } }],
+      };
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(reply))
+        .mockResolvedValueOnce(batch([reply]));
+      const client = gdaClient(env, { fetcher });
+      expect(await client?.steamPrices(reply.productId, "us")).toEqual({ ok: true, data: reply });
+      expect(await client?.steamPricesBatch([reply.productId], "us")).toEqual({
+        ok: true,
+        data: new Map([[reply.productId, reply]]),
+      });
+    });
+
     it("accepts 100 distinct ids and refuses more, none, or a bad id without a request", async () => {
       const ids = Array.from({ length: GDA_BATCH_MAX + 1 }, (_, i) => String(i + 1));
       const fetcher = vi

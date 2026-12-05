@@ -14,9 +14,10 @@ private runner fleet separately.
   `CI_BLACKSMITH_2VCPU` switch for same-repository `pull_request` events. If
   it is unset or the spending guard resets it to `ubuntu-latest`, newly
   scheduled jobs use GitHub-hosted runners. The PR size labeller and weekly
-  tally are advisory and use GitHub capacity. The two prerequisite polling
-  jobs in `pr-ci-admission.yml` stay on GitHub while they await lint, scan
-  and size evidence.
+  tally are advisory and use GitHub capacity. The two prerequisite jobs in
+  `pr-ci-admission.yml` share a concurrency lane for each PR. One job can
+  poll on a GitHub runner for up to 24 minutes while the other queues.
+  Each job independently verifies the current lint, scan and size evidence.
 - `ci.yml` can select `boat` for `kit-browser-calendar` when `CI_HEAVY_RUNNER`
   is `boat`, the pull request head belongs to this repository, and both the
   original and triggering actors match the Boat allowlist. Fork pull requests,

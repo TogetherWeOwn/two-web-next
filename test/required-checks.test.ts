@@ -244,12 +244,14 @@ describe("required checks always report", () => {
   // jobs alone ship the 22 range to developers unverified. The compat leg
   // pins the exact engines floor and ci-ok fails unless it succeeded, so
   // the leg cannot silently drift to a newer 22.x or report skipped. The
-  // matrix runs nightly and on changes that can move the floor.
+  // matrix runs weekly and on changes that can move the floor.
   it("node22-compat runs lint, typecheck and unit tests on the exact Node 22.23.0 floor", () => {
     const ci = readFileSync(join(dir, "ci.yml"), "utf8");
     const leg = job(ci, "node22-compat");
     expect(leg).toContain("name: node22-compat");
-    expect(leg).toMatch(/\n    needs: \[scope, node22-shard\]\n/);
+    expect(leg).toMatch(
+      /\n    needs: \[scope, node22-boat, node22-shard, node22-boat-after-cancel\]\n/,
+    );
     expect(leg).toMatch(/\n    if: \$\{\{ !cancelled\(\) \}\}\n/);
     expect(leg).toContain("image: node:22.23.0-bookworm");
     const shard = job(ci, "node22-shard");
@@ -272,7 +274,7 @@ describe("required checks always report", () => {
 
   // The Node 22 replay is selected, not dropped: an unselected run must leave
   // the matrix skipped, and any doubt about the changed files selects it.
-  it("selects the Node 22 matrix nightly and on changes that can move the floor", () => {
+  it("selects the Node 22 matrix on scheduled runs and on changes that can move the floor", () => {
     const ci = readFileSync(join(dir, "ci.yml"), "utf8");
     const scope = job(ci, "scope");
     expect(scope).toContain("node22: ${{ steps.node22.outputs.node22 }}");

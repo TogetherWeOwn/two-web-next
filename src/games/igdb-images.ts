@@ -1,8 +1,13 @@
 export const IGDB_IMAGE_PATH = "/igdb-images";
 const upstreamBase = "https://images.igdb.com/igdb/image/upload";
 const filename =
-  /^\/(?:t_cover_(?:big|small(?:_2x)?)|t_screenshot_med|t_1080p)\/[a-z0-9]{1,32}\.(jpg|webp|png)$/;
-const types = { jpg: "image/jpeg", webp: "image/webp", png: "image/png" } as const;
+  /^\/(t_cover_(?:big|small(?:_2x)?)|t_logo_med|t_screenshot_med|t_1080p)\/[a-z0-9]{1,32}\.(jpg|webp|png|avif)$/;
+const types = {
+  jpg: "image/jpeg",
+  webp: "image/webp",
+  png: "image/png",
+  avif: "image/avif",
+} as const;
 const cacheControl = "public, max-age=2592000, immutable";
 
 function parseImagePath(path: string) {
@@ -10,7 +15,9 @@ function parseImagePath(path: string) {
   const suffix = path.slice(IGDB_IMAGE_PATH.length);
   const match = filename.exec(suffix);
   if (match?.[0] !== suffix) return;
-  return { suffix, type: types[match[1] as keyof typeof types] };
+  const [, size, extension] = match;
+  if (extension === "avif" && size !== "t_logo_med" && size !== "t_screenshot_med") return;
+  return { suffix, type: types[extension as keyof typeof types] };
 }
 
 export const KIT_IGDB_IMAGE_ROUTE = {
@@ -32,6 +39,18 @@ export function cachedIgdbCover(value: string | null): string | null {
 
 function imageError(status: 404 | 502) {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+function unavailableImage(suffix: string, status: 404 | 502) {
+  if (!suffix.startsWith("/t_cover_small_2x/")) return imageError(status);
+  // A selected picture source does not fall back when its request fails.
+  return new Response(null, {
+    status: 307,
+    headers: {
+      "Cache-Control": "no-store",
+      Location: IGDB_IMAGE_PATH + suffix.replace("/t_cover_small_2x/", "/t_cover_big/"),
+    },
+  });
 }
 
 function cacheFailure(error: unknown) {
@@ -68,14 +87,14 @@ export async function serveIgdbImage(
     redirect: "manual",
     signal: AbortSignal.timeout(8_000),
   }).catch(() => null);
-  if (!upstream) return imageError(502);
+  if (!upstream) return unavailableImage(image.suffix, 502);
   if (
     upstream.status !== 200 ||
     upstream.headers.get("Content-Type") !== image.type ||
     (method === "GET" && !upstream.body)
   ) {
     if (upstream.body) waitUntil(upstream.body.cancel());
-    return imageError(upstream.status === 404 ? 404 : 502);
+    return unavailableImage(image.suffix, upstream.status === 404 ? 404 : 502);
   }
 
   const response = new Response(method === "HEAD" ? null : upstream.body, { headers });

@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
+export const GAMES_FILTER_LIST_LIMIT = 8;
 
 export type GamesFilters = {
   priceMinCents?: number;
@@ -47,7 +48,30 @@ const label = (value: string) =>
   value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value) ? value : undefined;
 const ages = (value: string) => (/^(3|7|12|16|18)$/.test(value) ? Number(value) : undefined);
 const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
-const dollars = (value: string) => ((n) => (n === undefined ? n : n * 100))(int(0, 1000)(value));
+
+/** Reads HTML number-input syntax as exact USD cents within the $0–$1000 range. */
+export function parseGamesPriceInput(value: string): number | undefined {
+  const match = /^(\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(value);
+  if (!match) return undefined;
+  const [, whole = "", fraction = "", exponent = "0"] = match;
+  if (!whole && !fraction) return undefined;
+  const digits = (whole + fraction).replace(/^0+/, "");
+  if (!digits) return 0;
+  const significant = digits.replace(/^(\d*[1-9])0*$/, "$1");
+  // Shift the decimal point in base ten so a fractional cent can never round into range.
+  const zeros = Number(exponent) - fraction.length + (digits.length - significant.length) + 2;
+  if (zeros < 0 || significant.length + zeros > 6) return undefined;
+  const cents = Number(significant) * 10 ** zeros;
+  return cents <= 100_000 ? cents : undefined;
+}
+
+export const formatGamesPrice = (cents: number | undefined) =>
+  cents === undefined ? "" : String(cents / 100);
+
+const dollars = (value: string) => {
+  const cents = parseGamesPriceInput(value);
+  return value === formatGamesPrice(cents) ? cents : undefined;
+};
 
 // URL name, filter key, parser; list params repeat, deals params need live prices.
 const PARAMS = [
@@ -79,7 +103,7 @@ export function parseGamesQuery(search: URLSearchParams, deals: boolean): GamesQ
   for (const [name, key, parse, list, needsDeals] of PARAMS) {
     const raw = search.getAll(name);
     if (!raw.length) continue;
-    if ((needsDeals && !deals) || (!list && raw.length > 1) || raw.length > 8) return null;
+    if ((needsDeals && !deals) || raw.length > (list ? GAMES_FILTER_LIST_LIMIT : 1)) return null;
     const values = [...new Set(raw)].sort();
     const parsed = values.map((value) => parse(value));
     if (parsed.includes(undefined)) return null;
@@ -108,13 +132,10 @@ const textArray = (values: readonly string[]) =>
     sql`, `,
   )}]::text[]`;
 
-/** SQL predicates over `game` and the `offer` lateral (usd_price, paid). */
+/** SQL predicates over the catalog game fields. */
 export function gamesFilterSql(filters: GamesFilters): SQL[] {
   const where: SQL[] = [];
-  const { priceMinCents, priceMaxCents, releasedFrom, releasedTo } = filters;
-  if (priceMinCents !== undefined) where.push(sql`offer.usd_price >= ${priceMinCents}`);
-  if (priceMaxCents !== undefined) where.push(sql`offer.usd_price <= ${priceMaxCents}`);
-  if (filters.historicalLow) where.push(sql`offer.usd_price IS NOT NULL`);
+  const { releasedFrom, releasedTo } = filters;
   if (releasedFrom !== undefined)
     where.push(sql`game.release_date >= make_date(${releasedFrom}, 1, 1)`);
   if (releasedTo !== undefined)
@@ -124,8 +145,6 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   }
   if (filters.when === "upcoming" || filters.preorder)
     where.push(sql`game.release_date > current_date`);
-  // A pre-order is an upcoming game with a paid live store listing.
-  if (filters.preorder) where.push(sql`offer.paid`);
   if (filters.platform) where.push(sql`game.platforms && ${textArray(filters.platform)}`);
   if (filters.genre) where.push(sql`game.genres && ${textArray(filters.genre)}`);
   if (filters.tag)

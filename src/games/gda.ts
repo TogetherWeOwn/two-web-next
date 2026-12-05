@@ -62,7 +62,8 @@ const isStrings = (value: unknown) =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
-const isMinor = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+const isMinor = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 // Checks every field the return type promises, and that the game is the one
 // requested, so a malformed or mismatched 200 is `invalid`.
@@ -102,7 +103,8 @@ const isAmount = (value: unknown) =>
   (value.exponent as number) >= 0 &&
   (value.exponent as number) <= 4 &&
   isMinor(value.initialMinor) &&
-  isMinor(value.finalMinor);
+  isMinor(value.finalMinor) &&
+  value.finalMinor <= value.initialMinor;
 
 const isPriceFor = (region: GdaRegion) => (value: unknown) =>
   isObject(value) &&

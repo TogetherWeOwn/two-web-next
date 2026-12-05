@@ -82,10 +82,12 @@ Pick a `link_method`:
 The PATCH builds a long sample link with the row's tag and UTM values and
 refuses any configuration that would not render one. Any method other than
 `none`, and every Humble offer, is sponsored: `rel="sponsored"`, the counted
-`/deals?out=` redirect and the affiliate disclosure. A Humble feed's own Impact
-link takes precedence over the row's method; Humble offers without one need a
-tag or a template. Confirm each program's parameters
-against its contract before enabling it. Example:
+`/deals?out=` redirect and the affiliate disclosure. A live offer returns a 302
+to the approved destination and counts only user-activated GET navigations.
+An expired offer or a paused merchant returns an uncached, noindexed 404 with
+a link back to `/deals`. A Humble feed's own Impact link takes precedence over
+the row's method. Humble offers without one need a tag or a template. Confirm
+each program's parameters against its contract before enabling it. Example:
 
 ```json
 { "link_method": "network_template", "enabled": true,
@@ -110,28 +112,29 @@ Awin has no store programs yet; its click host is already allowlisted.
 
 ## Open the public hub
 
-The catalog and price jobs run on the Worker that owns the crons. On staging
-that is the jobs Worker. Production crons still run on the web Worker until the
-[production jobs handoff](production-jobs-handoff.md), and the Kit production
-packet runs the jobs Worker's scheduled handlers. Set the flags and product map
-in Worker config, never only in the dashboard.
+The jobs Worker owns the catalog and price crons in staging, and in production
+after the [production jobs handoff](production-jobs-handoff.md). Release the
+flags and product map through the protected Jobs workflow using Worker config.
+A handoff that deploys a commit with these flags enables them at the handoff,
+so complete step 1 first and run the step 3 checks after the handoff.
+`IGDB_GAMES_ENABLED` also starts the member game stats and Steam popularity
+jobs. A failing catalog job only logs `Catalog job failed.`, so check the
+Worker logs as well as the pages.
 
-1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the cron owner.
-   Use a protected `auth-refresh` or `catalog` reissue, matching the live packet, for the production web Worker. Verify the IGDB token and query.
+1. Provision `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on the cron owner
+   as described in [Least-required secrets](production-jobs-handoff.md#least-required-secrets-operator-step-names-only).
+   `node ci/check-jobs-secrets.mjs --env=production` must pass. Verify the
+   IGDB token and query.
 2. Apply every web migration to the target database. The Kit packet built with
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet
    built without that define.
-3. Where a separate jobs Worker owns the crons, as on staging, enable both
-   flags and the product map there first, and enable the web flags only after
-   a scheduled refresh has populated the launch catalog with IGDB data and
-   current Steam offers. Staging rehearses with both enabled in one deploy
-   because it is not member-facing. The job runs every ten minutes and fetches
-   20 games per run, so the 27 launch games take two runs. They are queued
-   ahead of the 1,000 games from migration `1051`, which take about 8.5 hours. Where the web
-   Worker owns the crons, as in production today, one release enables both.
-   Game pages return 404 and `/deals` shows no offers until their refresh, so
-   verify 30 minutes after the release.
+3. Use `production-jobs-release.yml` to release the Jobs config with both flags
+   and the verified Steam map. Verify a successful scheduled refresh and a fresh
+   Steam offer before enabling the Web price integration. The job runs every
+   ten minutes and fetches 20 games per run, so the 27 launch games take two
+   runs. They are queued ahead of the 1,000 games from migration `1051`, which
+   take about 8.5 hours.
    Qualify the staging Steam map with `xfs-qualification` using `qualify_cutover=true` and
    `cutover_profile=catalog`. After the [release gate](../CONTRIBUTING.md#production-release-gate),
    dispatch `deploy-production` in `catalog` mode with the candidate SHA,

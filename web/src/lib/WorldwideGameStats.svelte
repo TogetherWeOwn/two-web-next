@@ -7,7 +7,11 @@ let {
   steam,
   igdb,
   ranks = [],
-}: { steam: SteamPopularity | null; igdb: GameDetails | null; ranks?: GlobalRank[] } = $props();
+}: {
+  steam: SteamPopularity | null;
+  igdb: GameDetails | null;
+  ranks?: (GlobalRank & { sortHref?: string })[];
+} = $props();
 const numbers = new Intl.NumberFormat("en");
 const scores = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const indices = new Intl.NumberFormat("en", { maximumSignificantDigits: 4 });
@@ -35,7 +39,7 @@ const peaks = $derived([
       <dl class="global-facts">
         {#each ranks as rank (rank.key)}
           <div>
-            <dt>{rank.label}</dt>
+            <dt>{#if rank.sortHref}<a href={rank.sortHref}>{rank.label}</a>{:else}{rank.label}{/if}</dt>
             <dd>#{numbers.format(rank.rank)} · <a href={rank.url} rel="noreferrer">{rank.source}</a></dd>
           </div>
         {/each}
@@ -63,13 +67,15 @@ const peaks = $derived([
       {#if played}
         <p>Latest sample <time datetime={played.checkedAt}>{checked.format(new Date(played.checkedAt))} UTC</time></p>
         {#if played.trend.length > 1}
-          <h4>Daily sampled peaks</h4>
+          <h4>Daily sampled peaks (UTC)</h4>
           <ul class="trend" role="list">
             {#each played.trend as day (day.date)}
               <li>
                 <time datetime={day.date}>{days.format(new Date(day.date))}</time>
-                <meter aria-hidden="true" min="0" max={Math.max(1, played.peak7d ?? 0)} value={day.peak}></meter>
-                {numbers.format(day.peak)}
+                {#if day.peak !== null}
+                  <meter aria-hidden="true" min="0" max={Math.max(1, played.peak7d ?? 0)} value={day.peak}></meter>
+                {/if}
+                <span class="trend-value">{day.peak === null ? "No data" : numbers.format(day.peak)}</span>
               </li>
             {/each}
           </ul>
@@ -130,5 +136,9 @@ const peaks = $derived([
 
   meter {
     width: 100%;
+  }
+
+  .trend-value {
+    grid-column: 3;
   }
 </style>
