@@ -951,6 +951,78 @@ describe("Kit GET /events anonymous payload", () => {
 });
 
 describe("Kit catalog anonymous payloads", () => {
+  it.each([
+    ["HEAD", 0],
+    ["GET", 1],
+  ])(
+    "%s /games/:slug serves a stale allowlisted game with %i hydration writes",
+    async (method, writes) => {
+      const [game] = catalogPayloads;
+      const url = `https://next.example.test${game.path}`;
+      const community = { owned: 10 };
+      const execute = vi
+        .fn<(query: SQL) => Promise<unknown[]>>()
+        .mockResolvedValueOnce([{ ...game.row, stale: true, steam_app_id: 620, community }])
+        .mockResolvedValue([]);
+      const upstream = vi.fn(async () => new Response(null, { status: 404 }));
+      vi.stubGlobal("fetch", upstream);
+      useEnv(
+        baseEnv({
+          IGDB_GAMES_ENABLED: "true",
+          STEAM_LINKING_ENABLED: "true",
+          GAME_EXTRAS_ENABLED: "true",
+          GDA_ENABLED: "true",
+          GDA_API_URL: "https://game-data.example.test",
+          GDA_API_KEY: "fixture-key",
+          ADMIN_DB: { execute },
+        }),
+      );
+      const setHeaders = vi.fn();
+      const data = await loads.gameLoad({
+        ...guestArgs(url),
+        request: new Request(url, { method }),
+        params: { slug: "example-game" },
+        setHeaders,
+      });
+      expect(data).toMatchObject({ name: game.row.name, canonical: url, community });
+      expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
+
+      const dialect = new PgDialect();
+      const statements = execute.mock.calls.map(([query]) => dialect.sqlToQuery(query).sql);
+      expect(
+        statements.filter((query) => query.includes("INSERT INTO igdb_sync_queue")),
+      ).toHaveLength(writes);
+      expect(
+        statements.filter((query) => query.includes("INSERT INTO game_page_views")),
+      ).toHaveLength(writes);
+      expect(shared().pending).toHaveLength(writes * 2);
+      expect(upstream).toHaveBeenCalledTimes(writes);
+      if (method === "HEAD") expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    ["HEAD", true, 1],
+    ["GET", true, 1],
+    ["HEAD", false, 0],
+  ])(
+    "%s /games/:slug refuses an unapproved game or a disabled catalog (enabled=%s)",
+    async (method, enabled, reads) => {
+      const url = "https://next.example.test/games/unapproved-game";
+      const execute = vi.fn().mockResolvedValue([]);
+      useEnv(baseEnv({ IGDB_GAMES_ENABLED: String(enabled), ADMIN_DB: { execute } }));
+      await expect(
+        loads.gameLoad({
+          ...guestArgs(url),
+          request: new Request(url, { method }),
+          params: { slug: "unapproved-game" },
+        }),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(execute).toHaveBeenCalledTimes(reads);
+      expect(shared().pending).toHaveLength(0);
+    },
+  );
+
   for (const { load, path, flag, row, expected } of catalogPayloads) {
     it(`GET ${path} exposes only the public catalog projection`, async () => {
       const canonical = `https://next.example.test${path}`;

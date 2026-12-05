@@ -50,6 +50,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     },
     dealsEnabled,
     request.method === "GET",
+    { enqueueHydration: request.method === "GET" },
   );
   if (!found) error(404, "Game not found");
   // The IGDB id joins the Game Data API only; it stays out of the page data.

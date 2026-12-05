@@ -33,6 +33,7 @@ export async function loadCatalogGame(
   background: (work: Promise<unknown>) => void,
   includeOffers = false,
   countView = false,
+  { enqueueHydration = true }: { enqueueHydration?: boolean } = {},
 ) {
   const [game] = await db.execute<{
     igdb_id: number;
@@ -57,7 +58,7 @@ export async function loadCatalogGame(
       ${relatedGames} AS related
     FROM games game WHERE slug = ${slug} AND allowlisted`);
   if (!game) return null;
-  if (game.stale) {
+  if (enqueueHydration && game.stale) {
     // Recheck eligibility in the write so revocation and refresh can race safely.
     background(
       db.execute(sql`INSERT INTO igdb_sync_queue (igdb_id)
