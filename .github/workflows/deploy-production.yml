@@ -822,48 +822,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  events-edge:
-    needs: [preflight, deploy-production]
-    if: >-
-      !cancelled() && github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/main' && github.ref_protected &&
-      (inputs.events_edge == 'disable' || (inputs.events_edge == 'enable' &&
-        inputs.cutover_mode == 'catalog' && inputs.reissue_version == '' &&
-        needs.deploy-production.result == 'success'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: production-worker-mutation
-      cancel-in-progress: false
-      queue: max
-    environment: production
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.preflight.outputs.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - if: inputs.events_edge == 'enable'
-        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
-      - env:
-          EDGE_ACTION: ${{ inputs.events_edge }}
-          APP_VERSION: ${{ needs.deploy-production.outputs.promoted_version_id }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          node ci/production-deploy-gate.mjs --credentials
-          if [[ "$EDGE_ACTION" == disable ]]; then
-            node ci/events-edge-route.mjs
-            exec bash ci/check-events-edge.sh disabled
-          fi
-          curl -qfsS --max-time 10 https://togetherweown.com/up | jq -e --arg version "${APP_VERSION:?}" '.revision.version_id == $version'
-          if ! { npx --no-install wrangler deploy --config edge/wrangler.events.jsonc && bash ci/check-events-edge.sh; }; then
-            node ci/events-edge-route.mjs
-            exit 1
-          fi
   post-deploy-watch:
     name: post-deploy-watch
     # For 30 minutes after 100%, probe readiness every minute and judge the
@@ -1041,3 +999,46 @@ jobs:
           ROLLBACK_SMOKE: ${{ needs.auto-rollback.outputs.smoke }}
           PAPERCLIP_DEPLOY_WEBHOOK_URL: ${{ vars.PAPERCLIP_DEPLOY_WEBHOOK_URL }}
           PAPERCLIP_DEPLOY_WEBHOOK_SECRET: ${{ secrets.PAPERCLIP_DEPLOY_WEBHOOK_SECRET }}
+
+  events-edge:
+    needs: [preflight, deploy-production]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (inputs.events_edge == 'disable' || (inputs.events_edge == 'enable' &&
+        inputs.cutover_mode == 'catalog' && inputs.reissue_version == '' &&
+        needs.deploy-production.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: production-worker-mutation
+      cancel-in-progress: false
+      queue: max
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - if: inputs.events_edge == 'enable'
+        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+      - env:
+          EDGE_ACTION: ${{ inputs.events_edge }}
+          APP_VERSION: ${{ needs.deploy-production.outputs.promoted_version_id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          node ci/production-deploy-gate.mjs --credentials
+          if [[ "$EDGE_ACTION" == disable ]]; then
+            node ci/events-edge-route.mjs
+            exec bash ci/check-events-edge.sh disabled
+          fi
+          curl -qfsS --max-time 10 https://togetherweown.com/up | jq -e --arg version "${APP_VERSION:?}" '.revision.version_id == $version'
+          if ! { npx --no-install wrangler deploy --config edge/wrangler.events.jsonc && bash ci/check-events-edge.sh; }; then
+            node ci/events-edge-route.mjs
+            exit 1
+          fi

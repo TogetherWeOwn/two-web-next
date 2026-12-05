@@ -20,7 +20,6 @@ function freshSeconds(response: Response, now = Date.now()): number {
   const remaining = Number(raw) - now;
   return remaining > 0 && remaining <= 60_000 ? Math.floor(remaining / 1000) : 0;
 }
-
 function canReuse(response: Response): boolean {
   return (
     response.status === 200 &&
