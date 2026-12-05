@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
-import { request as send } from "undici";
 import { readLiveProductionCommit } from "./production-deploy-gate.mjs";
 import { APEX_ORIGIN } from "./operator-constants.mjs";
 
@@ -11,6 +10,7 @@ if (mode === "serving-sha") {
   assert.equal(await readLiveProductionCommit(), expected);
 } else {
   assert.ok(["attached", "detached"].includes(mode));
+  const { request: send } = await import("undici");
   const path = `${APEX_ORIGIN}/privacy`;
   // Node's fetch sets Sec-Fetch-Mode to cors. Send the document navigation headers directly.
   const request = (url, headers) =>
