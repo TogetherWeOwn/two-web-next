@@ -149,6 +149,9 @@ with the fields below.
 A hit has only the cache field. A miss shows whether the wait was in cache
 lookup or upstream response time. Background cache writes and response body
 transfer are outside these timings. Validation refusals omit `igdb_image`.
+A failed compact cover (`t_cover_small_2x`) is logged with status 307,
+because it redirects to the large cover, and `error_class` null. Find it by
+`igdb_image.upstream` `not_found` or `error`, not by a 4xx or 5xx status.
 The fields carry fixed outcomes and elapsed milliseconds. Use the existing
 `request_id`, `colo` and `release` to correlate events.
 

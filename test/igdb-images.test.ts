@@ -141,23 +141,33 @@ it("returns a bodyless HEAD on a miss without storing it as a GET", async () => 
 });
 
 it("redirects unavailable compact covers to the large image without caching the redirect", async () => {
-  const { serve, cache, fetcher } = fixture();
-  fetcher
-    .mockResolvedValueOnce(new Response(null, { status: 404 }))
-    .mockRejectedValueOnce(new Error("compact variant unavailable"))
-    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const { serve, cache, fetcher } = fixture();
+    const observe = (req: Request) => observeHttpRequest(req, undefined, () => serve(req));
+    fetcher
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockRejectedValueOnce(new Error("compact variant unavailable"))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
 
-  for (const method of ["GET", "HEAD"]) {
-    const response = await serve(new Request(site + retinaCardCover, { method }));
-    expect(response.status).toBe(307);
-    expect(response.headers.get("Location")).toBe(cover);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.body).toBeNull();
+    for (const method of ["GET", "HEAD"]) {
+      const response = await observe(new Request(site + retinaCardCover, { method }));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("Location")).toBe(cover);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.body).toBeNull();
+    }
+    const large = await serve(new Request(site + cover));
+    expect(large.status).toBe(404);
+    expect(large.headers.has("Location")).toBe(false);
+    expect(cache.put).not.toHaveBeenCalled();
+    expect(log.mock.calls.map(([line]) => JSON.parse(line).igdb_image.upstream.outcome)).toEqual([
+      "not_found",
+      "error",
+    ]);
+  } finally {
+    log.mockRestore();
   }
-  const large = await serve(new Request(site + cover));
-  expect(large.status).toBe(404);
-  expect(large.headers.has("Location")).toBe(false);
-  expect(cache.put).not.toHaveBeenCalled();
 });
 
 it("refuses and never stores redirects, non-images, partial responses and origin failures", async () => {
