@@ -252,6 +252,11 @@ const OUT_OF_SCOPE = [
     reason: "bot-owned, DELETION_SLA_HOURS in two-bot-cutover::retention",
   },
   {
+    anchor: "The server's recent plays",
+    claim: "90 days",
+    reason: "bot-owned, recent music plays retention in two-bot-next",
+  },
+  {
     anchor: "Depending on where you live",
     claim: "one month",
     reason: "statutory deadline for EU and UK privacy requests",
@@ -315,6 +320,11 @@ const OUT_OF_SCOPE = [
     anchor: "Version 12 extends Cloudflare's cookieless measurement script",
     claim: "7 days",
     reason: "external Cloudflare Workers Logs retention",
+  },
+  {
+    anchor: "Version 15 adds TWO Bot's music feature",
+    claim: "90 days",
+    reason: "bot-owned, recent music plays retention in two-bot-next",
   },
 ];
 
