@@ -10,8 +10,8 @@ import {
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
 import { readDealsHub } from "../../../../src/games/deals-hub";
-import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
 import { gamesBrowseHref } from "../../../../src/games/routes";
+import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
 
