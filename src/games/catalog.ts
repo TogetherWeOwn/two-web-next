@@ -25,13 +25,20 @@ type CatalogGameOptions = {
   countView?: boolean;
   includeSteamStore?: boolean;
   rankScope?: "global" | "community";
+  enqueueHydration?: boolean;
 };
 
 export async function loadCatalogGame(
   db: Db,
   slug: string,
   background: (work: Promise<unknown>) => void,
-  { includeOffers, countView, includeSteamStore = false, rankScope }: CatalogGameOptions = {},
+  {
+    includeOffers,
+    countView,
+    includeSteamStore = false,
+    rankScope,
+    enqueueHydration = true,
+  }: CatalogGameOptions = {},
 ) {
   const read = async (steam: boolean) =>
     db.execute<{
@@ -67,7 +74,7 @@ export async function loadCatalogGame(
     return read(false);
   });
   if (!game) return null;
-  if (game.stale) {
+  if (enqueueHydration && game.stale) {
     // Recheck eligibility in the write so revocation and refresh can race safely.
     background(
       db.execute(sql`INSERT INTO igdb_sync_queue (igdb_id)

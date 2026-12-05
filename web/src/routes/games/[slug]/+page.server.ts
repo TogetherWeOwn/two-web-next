@@ -53,6 +53,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     {
       includeOffers: dealsEnabled,
       countView: isGet,
+      enqueueHydration: isGet,
       includeSteamStore: isGet && gameExtrasEnabled(env),
       rankScope:
         env.GAME_RANKS_ENABLED === "true" ? (membersVisible ? "community" : "global") : undefined,
