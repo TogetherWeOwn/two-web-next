@@ -10,6 +10,7 @@ import {
   registerFont,
 } from "pureimage";
 import type { Env } from "../../../../src/env";
+import { exceedsByteLimit } from "../../../../src/http/length-limit";
 import { twoAccent, twoRaised, twoText } from "../../../../vendor/design-kit/tokens";
 
 const width = 1200;
@@ -19,8 +20,12 @@ const titleWidth = width - 2 * inset;
 const titleRows = 3;
 const fontFamily = "GameShareMona";
 const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+const maxCachedImages = 16;
+const maxCachedImageBytes = 128 * 1024;
 
 let mark: Bitmap | undefined;
+// Both brand assets are fixed for the isolate. The fresh published title selects the artwork.
+const shareImages = new Map<string, Uint8Array<ArrayBuffer>>();
 
 async function loadMark(
   assets: NonNullable<Env["ASSETS"]>,
@@ -79,6 +84,13 @@ export async function renderGameShareImage(
   origin: string,
   loadFont: () => Promise<ArrayBuffer>,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const cached = shareImages.get(title);
+  if (cached) {
+    shareImages.delete(title);
+    shareImages.set(title, cached);
+    return cached.slice();
+  }
+
   const icon = await loadMark(assets, origin, loadFont);
   const bitmap = make(width, height);
   const ctx = bitmap.getContext("2d");
@@ -113,5 +125,14 @@ export async function renderGameShareImage(
     }),
     { deflateLevel: 3 },
   );
-  return new Uint8Array(Buffer.concat(chunks));
+  const png = new Uint8Array(Buffer.concat(chunks));
+  // Keep completed bytes only so concurrent requests own their asset and stream work.
+  if (!exceedsByteLimit(png.byteLength, maxCachedImageBytes) && !shareImages.has(title)) {
+    shareImages.set(title, png.slice());
+    if (shareImages.size > maxCachedImages) {
+      const oldest = shareImages.keys().next();
+      if (!oldest.done) shareImages.delete(oldest.value);
+    }
+  }
+  return png;
 }
