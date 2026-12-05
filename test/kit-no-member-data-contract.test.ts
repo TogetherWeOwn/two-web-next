@@ -1499,13 +1499,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
 describe("Kit games browse anonymous payloads", () => {
   const origin = "https://next.example.test";
   const card = { slug: "game-0", name: "Game 0", coverUrl: null, genres: [], platforms: [] };
-  const row = {
-    ...card,
-    cover_url: null,
-    release_date: null,
-    release_upcoming: null,
-    poisonedMember: PROBE_USERNAME,
-  };
+  const row = { ...card, cover_url: null, release_date: null, poisonedMember: PROBE_USERNAME };
   const rows = Array.from({ length: 25 }, () => ({ ...row, community: { owned: 10 } }));
   const enable = (execute = vi.fn().mockResolvedValue(rows), steam = "true") =>
     useEnv(
@@ -1532,12 +1526,7 @@ describe("Kit games browse anonymous payloads", () => {
       nextHref: "/games?sort=release&page=3",
     });
     expect(data.games).toHaveLength(24);
-    expect(data.games[0]).toEqual({
-      ...card,
-      releaseDate: null,
-      releaseUpcoming: false,
-      community,
-    });
+    expect(data.games[0]).toEqual({ ...card, releaseDate: null, community });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
     expect(setHeaders.mock.calls.some(([h]) => "cache-control" in h)).toBe(community !== null);
     assertNoMemberBytes(serializePayload(data), "/games");
@@ -1578,13 +1567,14 @@ describe("Kit games browse anonymous payloads", () => {
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
 
-  it("renders release dates on shared filter URLs", async () => {
+  it("renders release dates on shared filter URLs across UTC midnight", async () => {
     const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
     try {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-05T23:59:59Z"));
       const fixtureRows = [
-        { ...row, slug: "future", release_date: "2026-12-06", release_upcoming: true },
-        { ...row, slug: "today", release_date: "2026-12-05", release_upcoming: false },
-        { ...row, slug: "past", release_date: "2026-12-04", release_upcoming: false },
+        { ...row, slug: "future", release_date: "2026-12-06" },
+        { ...row, slug: "today", release_date: "2026-12-05" },
+        { ...row, slug: "past", release_date: "2026-12-04" },
         { ...row, slug: "unknown" },
       ];
       const render = async (search: string, results: typeof fixtureRows) => {
@@ -1610,11 +1600,17 @@ describe("Kit games browse anonymous payloads", () => {
       ]) {
         expect(await render(search, fixtureRows.slice(0, 1))).toEqual([upcoming]);
       }
-      expect(await render("genre=RPG", fixtureRows)).toEqual([
-        upcoming,
+      const existing = [
         { href: "/games/today", date: "2026-12-05", label: "Released Dec 5, 2026" },
         { href: "/games/past", date: "2026-12-04", label: "Released Dec 4, 2026" },
         { href: "/games/unknown", date: undefined, label: undefined },
+      ];
+      expect(await render("genre=RPG", fixtureRows)).toEqual([upcoming, ...existing]);
+
+      clock.mockReturnValue(Date.parse("2026-12-06T00:00:00Z"));
+      expect(await render("genre=RPG", fixtureRows)).toEqual([
+        { ...upcoming, label: "Released Dec 6, 2026" },
+        ...existing,
       ]);
     } finally {
       cleanup();

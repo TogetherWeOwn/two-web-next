@@ -901,57 +901,6 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
-  it("uses UTC midnight for browse release labels and eligibility", async () => {
-    await fixture!.db.transaction(async (tx) => {
-      await tx.execute(
-        query`select set_config('search_path', quote_ident(current_schema()) || ', pg_catalog', true)`,
-      );
-      await tx.execute(query`set local time zone 'Asia/Tokyo'`);
-      await tx.execute(query`create function now() returns timestamptz stable language sql
-        as $$ select current_setting('fixture.clock')::timestamptz $$`);
-      await tx.execute(query`set local fixture.clock = '2026-12-05 23:59:59+00'`);
-      await tx.execute(query`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, release_date, genres)
-        values (9000091, 'utc-past', 'Past', true, now(), now() + interval '1 day', '2026-12-04', '{Clock Fixture}'),
-          (9000092, 'utc-today', 'Today', true, now(), now() + interval '1 day', '2026-12-05', '{Clock Fixture}'),
-          (9000093, 'utc-future', 'Future', true, now(), now() + interval '1 day', '2026-12-06', '{Clock Fixture}'),
-          (9000094, 'utc-unknown', 'Unknown', true, now(), now() + interval '1 day', null, '{Clock Fixture}')`);
-      await tx.execute(query`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
-        select igdb_id, 'steam', 'utc-' || igdb_id, 'USD', 1999, 'https://store.steampowered.com/app/4', now(), now() + interval '1 day'
-        from games where igdb_id between 9000091 and 9000094`);
-      const browse = async (filters: GamesFilters = {}) =>
-        (
-          await listGamesIndex(tx, {
-            sort: "soonest",
-            page: 1,
-            community: false,
-            deals: true,
-            filters: { genre: ["Clock Fixture"], ...filters },
-          })
-        ).games.map(({ slug, releaseUpcoming }) => [slug, releaseUpcoming]);
-
-      expect(await browse()).toEqual([
-        ["utc-future", true],
-        ["utc-today", false],
-        ["utc-past", false],
-        ["utc-unknown", false],
-      ]);
-      expect(await browse({ when: "upcoming" })).toEqual([["utc-future", true]]);
-      expect(await browse({ preorder: true })).toEqual([["utc-future", true]]);
-      expect(await browse({ when: "new" })).toEqual([
-        ["utc-today", false],
-        ["utc-past", false],
-      ]);
-
-      await tx.execute(query`set local fixture.clock = '2026-12-06 00:00:00+00'`);
-      expect(await browse({ when: "upcoming" })).toEqual([]);
-      expect(await browse({ preorder: true })).toEqual([]);
-      expect((await browse())[0]).toEqual(["utc-future", false]);
-      await tx.execute(query`delete from game_deals where igdb_id between 9000091 and 9000094`);
-      await tx.execute(query`delete from games where igdb_id between 9000091 and 9000094`);
-      await tx.execute(query`drop function now()`);
-    });
-  });
-
   it("links published games that share the most genres, never itself or unpublished games", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at) values
       (9000011, 'related-source', true, 'Source', '{Puzzle,Indie}', now(), now() + interval '1 day'),

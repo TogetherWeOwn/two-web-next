@@ -10,6 +10,8 @@ let { data }: PageProps = $props();
 
 const count = new Intl.NumberFormat("en");
 const releaseDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+// Catalog release dates are YYYY-MM-DD, so they can be compared as calendar dates.
+const todayUtc = new Date(Date.now()).toISOString().slice(0, 10);
 </script>
 
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
@@ -47,7 +49,7 @@ const releaseDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZon
             {/if}
             <h2><a href={`/games/${game.slug}`}>{game.name}</a></h2>
             {#if game.releaseDate}
-              <p class="meta">{game.releaseUpcoming ? "Upcoming" : "Released"} <time datetime={game.releaseDate}>{releaseDate.format(new Date(game.releaseDate))}</time></p>
+              <p class="meta">{game.releaseDate > todayUtc ? "Upcoming" : "Released"} <time datetime={game.releaseDate}>{releaseDate.format(new Date(game.releaseDate))}</time></p>
             {/if}
             {#if game.genres.length}<p class="meta">{game.genres.slice(0, 3).join(", ")}</p>{/if}
             {#if game.platforms.length}<p class="meta">{game.platforms.slice(0, 3).join(", ")}</p>{/if}
