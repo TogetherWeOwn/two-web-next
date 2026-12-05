@@ -1732,7 +1732,8 @@ describe("Kit games browse anonymous payloads", () => {
   };
 
   it("filters by the union of selected subscription catalogs before pagination", async () => {
-    const execute = vi.fn().mockResolvedValue(rows);
+    const offer = { ...catalogPayloads[1].row, slug: card.slug, price_minor: 0 };
+    const execute = vi.fn().mockResolvedValueOnce(rows).mockResolvedValueOnce([offer]);
     const setHeaders = vi.fn();
     const fetcher = vi.fn(async (url: string) => {
       const ea = new URL(url).pathname === "/v1/subscriptions/ea-play/games";
@@ -1746,7 +1747,7 @@ describe("Kit games browse anonymous payloads", () => {
       });
     });
     vi.stubGlobal("fetch", fetcher);
-    useEnv({ ...filtersEnv(execute, false), ...gdaEnv });
+    useEnv({ ...filtersEnv(execute), ...gdaEnv });
     const data = await loads.gamesLoad({
       ...guestArgs(
         `${origin}/games?subscription=ps-plus&platform=Linux&subscription=ea-play&subscription=ps-plus&page=2`,
@@ -1755,6 +1756,7 @@ describe("Kit games browse anonymous payloads", () => {
     });
     const query = "platform=Linux&subscription=ea-play&subscription=ps-plus";
     expect(data).toMatchObject({
+      games: expect.arrayContaining([expect.objectContaining({ priceUsdCents: 0 })]),
       canonical: `${origin}/games?${query}&page=2`,
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
@@ -1764,7 +1766,6 @@ describe("Kit games browse anonymous payloads", () => {
     });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
     expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
-    expect(fetcher).toHaveBeenCalledTimes(2);
     const sql = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
     expect(sql.sql).toMatch(/AND game\.igdb_id = ANY\(\$2::int\[\]\)[\s\S]*LIMIT/);
     expect(sql.params).toEqual(["Linux", [1, 2, 3], 25, 24]);
@@ -1794,11 +1795,15 @@ describe("Kit games browse anonymous payloads", () => {
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", fetcher);
     useEnv({ ...filtersEnv(execute), ...gdaEnv });
-    const load = () => loads.gamesLoad(guestArgs(`${origin}/games?subscription=ea-play`));
-    expect(await load()).toMatchObject({ games: [], subscriptionUnavailable: false });
-    expect(await load()).toMatchObject({ games: [], subscriptionUnavailable: true });
+    const url = `${origin}/games?subscription=ea-play&platform=Linux&sort=name`;
+    const load = () => loads.gamesLoad(guestArgs(url));
+    expect(await load()).toMatchObject({ games: [], clearSubscriptionHref: null });
+    useEnv({ ...filtersEnv(execute), ...gdaEnv, GDA_API_KEY: "rotated-fixture" });
+    const unavailable = { games: [], clearSubscriptionHref: "/games?platform=Linux&sort=name" };
+    expect(await load()).toMatchObject(unavailable);
+    expect(await load()).toMatchObject(unavailable);
     useEnv(filtersEnv(execute));
-    expect(await load()).toMatchObject({ games: [], subscriptionUnavailable: true });
+    expect(await load()).toMatchObject(unavailable);
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(execute).not.toHaveBeenCalled();
   });

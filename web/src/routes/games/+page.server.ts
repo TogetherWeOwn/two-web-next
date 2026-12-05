@@ -101,29 +101,23 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     gda && services
       ? await Promise.all(services.map((service) => gda.subscriptionGameIds(service)))
       : undefined;
-  const failures = memberships?.flatMap((result) => (result.ok ? [] : [result.reason]));
-  if (failures?.length) console.warn({ event: "gda_subscription_read", failures });
-  const subscriptionUnavailable = !!services && (!memberships || !!failures?.length);
+  const subscriptionUnavailable =
+    !!services && (!memberships || memberships.some((result) => !result.ok));
   const db = subscriptionUnavailable ? null : await catalogDb(env);
-  const { games, hasNext } = db
-    ? await listGamesIndex(db, {
-        sort,
-        page,
-        community,
-        filters: query?.filters,
-        deals,
-        subscriptionIds: memberships && [
-          ...new Set(memberships.flatMap((result) => (result.ok ? result.data : []))),
-        ],
-      })
-    : { games: [], hasNext: false };
+  const options = {
+    sort,
+    page,
+    community,
+    filters: query?.filters,
+    deals,
+    subscriptionIds: memberships && [
+      ...new Set(memberships.flatMap((result) => (result.ok ? result.data : []))),
+    ],
+  };
+  const { games, hasNext } = db ? await listGamesIndex(db, options) : { games: [], hasNext: false };
   if (!games.length && page > 1 && !subscriptionUnavailable) error(404, "Games page not found");
-  const prices = deals && db
-    ? await lowestGamePrices(
-        db,
-        games.map(({ slug }) => slug),
-      )
-    : null;
+  const slugs = games.map(({ slug }) => slug);
+  const prices = deals && db ? await lowestGamePrices(db, slugs) : null;
   if (community || services) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
@@ -149,7 +143,13 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
     filters: query ? gamesFilterForm(query, deals, sort, !!gda || !!services) : null,
-    subscriptionUnavailable,
+    clearSubscriptionHref:
+      subscriptionUnavailable && query
+        ? gamesIndexHref(sort, 1, {
+            ...query,
+            params: query.params.filter(([name]) => name !== "subscription"),
+          })
+        : null,
     collection: collection && {
       ...collection,
       jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),
