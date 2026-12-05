@@ -14,7 +14,11 @@ import {
   parseGamesQuery,
 } from "../../../../src/games/browse-filters";
 import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
-import { catalogDb, listPublishedGameThemes, lowestGamePrices } from "../../../../src/games/catalog";
+import {
+  catalogDb,
+  listPublishedGameThemes,
+  lowestGamePrices,
+} from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
