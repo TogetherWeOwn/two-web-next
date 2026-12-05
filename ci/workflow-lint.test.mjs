@@ -36,7 +36,9 @@ test("Boat requires trusted same-repository provenance for the whole merge group
     done
     cat
   }`;
-  for (const [label, nodes, expected] of [
+  for (const [label, nodes, expected, trusted = "true", event = "merge_group"] of [
+    ["untrusted run skips the query", prefix, false, "false"],
+    ["trusted main push", [], true, "true", "push"],
     ["complete same-repository prefix", prefix, true],
     ["earlier entry is a fork", [entry(main, first, "Rick7C2", "User", true), prefix[1]], false],
     [
@@ -60,13 +62,15 @@ test("Boat requires trusted same-repository provenance for the whole merge group
           GITHUB_OUTPUT: output,
           MERGE_SHA: last,
           GITHUB_REPOSITORY: repo,
+          GITHUB_EVENT_NAME: event,
+          TRUSTED: trusted,
         },
         input: JSON.stringify(response),
         encoding: "utf8",
       },
     );
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(readFileSync(output, "utf8"), expected ? "eligible=true\n" : "", label);
+    assert.equal(readFileSync(output, "utf8"), `eligible=${expected}\n`, label);
   }
 });
 

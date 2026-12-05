@@ -9,7 +9,13 @@ type Job = {
   if?: string;
   uses?: string;
   with?: RunnerInputs;
-  steps?: { id?: string; if?: string; run?: string; with?: RunnerInputs }[];
+  steps?: {
+    id?: string;
+    if?: string;
+    run?: string;
+    env?: Record<string, string>;
+    with?: RunnerInputs;
+  }[];
 };
 type Workflow = { jobs: Record<string, Job>; on: string | string[] | Record<string, unknown> };
 
@@ -44,14 +50,6 @@ const metadataGateRunner = eligibleRunner(
 const actors =
   '["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]';
 const actorGuards = `contains(fromJSON('${actors}'), github.actor) && contains(fromJSON('${actors}'), github.triggering_actor)`;
-const repoGuard = "github.repository == 'TogetherWeOwn/two-web-next'";
-const main = "github.ref == 'refs/heads/main'";
-const boat = "vars.CI_HEAVY_RUNNER == 'boat'";
-const deployRunner = (event: string) =>
-  `\${{ ${repoGuard} && ${main} && ${boat} && (${event}) && ${actorGuards} && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}`;
-const dispatch = "github.event_name == 'workflow_dispatch'";
-const followMain =
-  "(github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)";
 const sizeGateRunner = `\${{ format('["{0}"]', ${blacksmithSelection}) }}`;
 const calendarRunner = [
   "${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'",
@@ -107,13 +105,6 @@ const blacksmithJobs = new Map([
 const releaseJobs: Record<string, string> = {
   "ci.yml:queue-mode": eligibleRunner("'ubuntu-latest'"),
   "pr-size-queue.yml:pr-size-queue": eligibleRunner("'ubuntu-latest'"),
-  "release-runner.yml:provenance":
-    "${{ github.event_name == 'push' && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}",
-  "deploy-production.yml:preflight": deployRunner(
-    `${dispatch} || github.event_name == 'schedule' || ${followMain}`,
-  ),
-  "e2e-staging.yml:scope": deployRunner(`${dispatch} || ${followMain}`),
-  "e2e-staging.yml:staging-passive": inheritedRunner("scope"),
 };
 const localCall = /^\.\/\.github\/workflows\/([\w.-]+\.ya?ml)$/;
 const frozenLocalCall =
@@ -226,9 +217,13 @@ function events(on: Workflow["on"] | undefined) {
 
 describe("workflow runner labels", () => {
   it("limits the release runner to trusted main pushes and exact main merge groups", () => {
-    const job = workflows.find(({ name }) => name === "release-runner.yml")!.source.jobs.provenance;
-    expect(job?.if).toBe(
-      `\${{ ${repoGuard} && ${boat} && ((github.event_name == 'push' && ${main}) ` +
+    const job = workflows.find(({ name }) => name === "release-runner.yml")!.source.jobs
+      .provenance!;
+    // Provenance always runs hosted and reports, so CI evidence never sees a skip.
+    expect([job.if, job["runs-on"]]).toEqual([undefined, hosted]);
+    expect(job.steps?.[0]?.env?.TRUSTED).toBe(
+      "${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat' " +
+        "&& ((github.event_name == 'push' && github.ref == 'refs/heads/main') " +
         "|| (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main' " +
         `&& github.event.merge_group.head_sha == github.sha)) && ${actorGuards} }}`,
     );
@@ -309,6 +304,7 @@ describe("workflow runner labels", () => {
         ),
       ],
       ["deploy.yml", ["deploy-staging"]],
+      ["e2e-staging.yml", ["scope", "staging-passive", "staging-journeys"]],
       ["gradual-promote-proof.yml", ["proof"]],
       ["pr-ci-admission.yml", ["evidence"]],
       ["staging-rollback-drill.yml", ["plan", "verdict"]],
