@@ -769,7 +769,8 @@ describe("ci heavy-job scope gates", () => {
   it("ci-ok rejects scope outputs that are not exactly true or false", () => {
     const body = jobBlock("ci-ok").split("\n        run: |\n")[1] ?? "";
     const script = body
-      .split("\n      - ")[0]!
+      .split("\n      - ", 1)
+      .join("")
       .split("\n")
       .map((line) => line.replace(/^ {10}/, ""))
       .join("\n");
@@ -801,16 +802,19 @@ describe("ci heavy-job scope gates", () => {
     expect(status({ ...ok, SCOPE_RESULT: "failure" })).toBe(1);
     // A selected area whose job was skipped must not read green.
     expect(status({ ...ok, APP: "true" })).toBe(1);
-    const reused = { ...ok, FULL: "true", REUSED: "true", DRAFT: "true", GITHUB_EVENT_NAME: "push" };
-    expect(status(reused)).toBe(0);
+    const reused = { ...ok, FULL: "true", REUSED: "true", DRAFT: "true" };
+    expect(status({ ...reused, GITHUB_EVENT_NAME: "push" })).toBe(0);
     expect(status({ ...reused, GITHUB_EVENT_NAME: "merge_group" })).toBe(0);
     for (const bad of [
-      { ...reused, A11Y_RESULT: "failure" },
-      { ...reused, REUSED: "false" },
-      { ...reused, DRAFT: "false" },
-      { ...reused, GITHUB_EVENT_NAME: "pull_request" },
+      { A11Y_RESULT: "failure" },
+      { REUSED: "false" },
+      { DRAFT: "false" },
+      { GITHUB_EVENT_NAME: "pull_request" },
     ]) {
-      expect(status(bad), JSON.stringify(bad)).toBe(1);
+      expect(
+        status({ ...reused, GITHUB_EVENT_NAME: "merge_group", ...bad }),
+        JSON.stringify(bad),
+      ).toBe(1);
     }
   });
 
@@ -1446,7 +1450,9 @@ describe("scope token boundary and verdict validation", () => {
       const reused = runClassify({ ...base, eventName, reused: "true" });
       expect(reused.outputs).toMatch(/draft=true\n[\s\S]*reused=true\n/);
     }
-    expect(runClassify({ ...base, eventName: "merge_group", reused: "invalid" }).status).not.toBe(0);
+    expect(runClassify({ ...base, eventName: "merge_group", reused: "invalid" }).status).not.toBe(
+      0,
+    );
     expect(classifyStep("ci.yml")).toContain(
       "REUSED: ${{ github.event_name != 'pull_request' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}",
     );

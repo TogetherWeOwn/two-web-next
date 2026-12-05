@@ -394,7 +394,9 @@ describe("required checks always report", () => {
     const mode = job(ci, "queue-mode");
     expect(mode).toContain("if: github.event_name == 'push'");
     expect(mode).toContain("run: node ci/merge-queue-reuse.mjs");
-    expect(mode).toContain("if: github.event_name == 'merge_group' && vars.CI_MERGE_QUEUE_REUSE != 'off'");
+    expect(mode).toContain(
+      "if: github.event_name == 'merge_group' && vars.CI_MERGE_QUEUE_REUSE != 'off'",
+    );
     expect(mode).toContain("run: python3 -B ci/pr-tree-evidence.py");
     expect(job(ci, "scope")).toContain("needs: [pr-admission, queue-mode]\n");
     expect(job(ci, "ci-ok")).toContain("name: Tested PR");
