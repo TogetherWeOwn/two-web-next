@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from release import FIXTURE_BINDINGS, LIVE_DB, change, fixture_config, verify_fixture
+from release import FIXTURE_BINDINGS, LIVE_DB, change, fixture_config, production, verify_fixture
 
 
 class FixtureBoundary(unittest.TestCase):
@@ -17,9 +17,13 @@ class FixtureBoundary(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             verify_fixture(rows | {"INBOUND_QUEUE": {"type": "queue"}}, db)
 
-    def test_rollback_accepts_recorded_version_behind_failed_promotion(self):
-        good, live, failed = (f"aaaaaaaa-aaaa-aaaa-aaaa-{n:012d}" for n in (1, 2, 3))
-        with patch("release.allocations", side_effect=[[live, failed, live, good], [good], [good]]), \
-             patch("release.sleep"), patch("release.cloudflare") as api:
+    def test_rollback_to_earlier_version_does_not_restore_promotion_approval(self):
+        good, live, failed, old, current, restored = (f"aaaaaaaa-aaaa-aaaa-aaaa-{n:012d}" for n in range(1, 7))
+        digest = "a" * 64
+        history = [(current, live, [failed, live, good]), *[(restored, good, [])] * 3]
+        with patch.dict("release.ENV", MAILFLARE_ACCEPTED_OPERATION=f"promote:{old}:{digest}"), \
+             patch("release.allocations", side_effect=history), patch("release.sleep"), patch("release.cloudflare") as api:
             change("fixture", live, good, lambda _version: None, rollback=True)
+            with self.assertRaisesRegex(RuntimeError, "lack approval"):
+                production("promote", good, digest=digest)
         self.assertEqual(api.call_args.args[2]["versions"], [{"version_id": good, "percentage": 100}])

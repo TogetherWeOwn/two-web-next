@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from contextlib import closing
+from contextlib import closing, suppress
 from http.client import HTTPSConnection
 from os import environ as ENV
 from pathlib import Path
@@ -68,9 +68,8 @@ def production_config(source):
 def wrangler(config, *args, receipt=""):
     env = {**ENV, "CI": "true", "WRANGLER_SEND_METRICS": "false", "WRANGLER_WRITE_LOGS": "false",
            "WRANGLER_OUTPUT_FILE_PATH": str(receipt)}
-    result = subprocess.run(["node_modules/.bin/wrangler", *args, "--config", str(config)],
-                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=240)
-    require(result.returncode == 0, f"Wrangler {' '.join(args[:2])} failed ({result.returncode})")
+    subprocess.run(["node_modules/.bin/wrangler", *args, "--config", str(config)],
+                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=240, check=True)
 
 
 def bindings(path, version, digest=None):
@@ -99,34 +98,35 @@ def upload(config, digest, secret_source):
 
 
 def allocations(path):
-    versions = [row["versions"] for row in cloudflare(f"{path}/deployments")["deployments"]]
-    return [entries[0]["version_id"] if len(entries) == 1 and entries[0]["percentage"] == 100 else None
-            for entries in versions]
+    rows = cloudflare(f"{path}/deployments")["deployments"]
+    versions = [entries[0]["version_id"] if len(entries) == 1 and entries[0]["percentage"] == 100 else None
+                for entries in (row["versions"] for row in rows)]
+    return rows[0]["id"], versions[0], versions[1:]
 
 
-def change(path, previous, candidate, smoke, *, rollback=False):
-    active, *history = allocations(path)
+def change(path, previous, candidate, smoke, *, rollback=False, approved_deployment=None):
+    deployment, active, history = allocations(path)
     require(candidate != previous and UUID.fullmatch(previous) and UUID.fullmatch(candidate) and
-            active == previous, "Active version differs from the expected full allocation")
+            active == previous and approved_deployment in (None, deployment), "Expected allocation changed")
     require(not rollback or candidate in history, "Rollback target must be an earlier full allocation")
 
     def allocate(version):
         cloudflare(f"{path}/deployments", "POST", {"strategy": "percentage", "versions": [{"version_id": version, "percentage": 100}]})
         sleep(20)  # The deployment API can update before edge traffic switches.
-        require(allocations(path)[0] == version, f"Allocation readback differs from {version}")
+        require(allocations(path)[1] == version, f"Allocation readback differs from {version}")
 
-    print(f"Allocating {candidate}; previous {previous}", flush=True)
+    print(f"Allocating {candidate}; previous {previous}, deployment {deployment}", flush=True)
     try:
         allocate(candidate)
         smoke(candidate)
-        require(allocations(path)[0] == candidate, "Deployment changed during smoke")
+        require(allocations(path)[1] == candidate, "Deployment changed during smoke")
     except Exception:
-        serving = allocations(path)[0]
+        serving = allocations(path)[1]
         require(serving in (previous, candidate), "Refusing to overwrite an intervening deployment")
         if serving == candidate:
             allocate(previous)
         smoke(previous)
-        require(allocations(path)[0] == previous, "Deployment changed during recovery smoke")
+        require(allocations(path)[1] == previous, "Deployment changed during recovery smoke")
         print(f"Restored and smoked {previous}", flush=True)
         raise
 
@@ -163,29 +163,26 @@ def rehearse(source, config, digest):
             result, = cloudflare(f"{db_path}/query", "POST", {"sql": sql})
             require(result["success"], "Fixture seeding failed")
         wrangler(config, "deploy", "--no-bundle")
-        previous = allocations(path)[0]
+        _, previous, _ = allocations(path)
         verify_fixture(bindings(path, previous), db)
         require(not cloudflare(f"workers/domains?service={name}") and not cloudflare(f"{path}/schedules")["schedules"],
                 "Unexpected rehearsal custom domain or schedule")
         config.write_text(json.dumps(fixture))
         candidate = upload(config, digest, f"mailflare-secrets:{previous}")
         verify_fixture(bindings(path, candidate, digest), db)
-        failure = RuntimeError("Deliberately failed candidate smoke")
-        check = lambda _version: smoke([origin])
 
-        def fail_smoke(version):
-            check(version)
-            if version == candidate:
-                raise failure
+        class DeliberateSmokeFailure(RuntimeError):
+            pass
 
-        try:
-            change(path, previous, candidate, fail_smoke)
-        except RuntimeError as error:
-            if error is not failure:
-                raise
+        def check(version, deliberate_failure=False):
+            if deliberate_failure and version == candidate:
+                raise DeliberateSmokeFailure("Deliberately failed candidate smoke")
+            smoke([origin])
+
+        with suppress(DeliberateSmokeFailure):
+            change(path, previous, candidate, lambda version: check(version, deliberate_failure=True))
         change(path, previous, candidate, check)
         change(path, candidate, previous, check, rollback=True)
-        print(f"Qualified {digest} at {candidate} after recovery and rollback to {previous}")
     finally:
         try:
             cloudflare(path, "DELETE", missing=True)
@@ -193,27 +190,28 @@ def rehearse(source, config, digest):
         finally:
             cloudflare(db_path, "DELETE", missing=True)
             require(cloudflare(db_path, missing=True) is None, "Fixture D1 persists")
-        print("Worker and D1 delete readbacks confirmed both absent")
+    print(f"Qualified {digest} at {candidate} after recovery, rollback to {previous}, and verified fixture cleanup")
 
 
 def production(operation, expected, config=None, digest=None):
     path = f"workers/scripts/{WORKER}"
+    deployment, live, _ = allocations(path)
+    target = ENV["MAILFLARE_ROLLBACK_VERSION"] if operation == "rollback" else digest
+    require(live == expected and UUID.fullmatch(deployment) and
+            ENV.get("MAILFLARE_ACCEPTED_OPERATION") == f"{operation}:{deployment}:{target}",
+            "Active deployment and target lack approval")
 
     def check(version):
         routes = cloudflare(f"workers/domains?service={WORKER}")
         require(sorted(row["hostname"] for row in routes) == HOSTS, "Production domains changed")
         subdomain = cloudflare(f"{path}/subdomain")
         require(subdomain["enabled"] is False and subdomain["previews_enabled"] is False, "Production subdomain drift")
-        schedules = cloudflare(f"{path}/schedules")["schedules"]
-        require([row["cron"] for row in schedules] == ["*/5 * * * *"], "Production cron drift")
+        require([row["cron"] for row in cloudflare(f"{path}/schedules")["schedules"]] == ["*/5 * * * *"], "Production cron drift")
         off = bindings(path, version).get("MAILFLARE_RUM_ENABLED", {}).get("text") != "true"
         smoke([f"https://{host}" for host in HOSTS], off)
 
     if operation == "rollback":
-        target = ENV["MAILFLARE_ROLLBACK_VERSION"]
-        require(ENV.get("MAILFLARE_ACCEPTED_ROLLBACK") == f"{expected}:{target}", "Rollback pair lacks approval")
-        return change(path, expected, target, check, rollback=True)
-    require(allocations(path)[0] == expected, "Live version changed")
+        return change(path, expected, target, check, rollback=True, approved_deployment=deployment)
     baseline = bindings(path, expected)
     require(baseline["DB"]["id"] == LIVE_DB and baseline["TURNSTILE_SECRET_KEY"]["type"] == "secret_text",
             "Live database or Turnstile verification binding differs")
@@ -230,7 +228,7 @@ def production(operation, expected, config=None, digest=None):
     for rows in (baseline, proposed):
         rows["ASSETS"] = rows["ASSETS"]["type"]
     require(baseline == proposed, "Candidate changed live bindings")
-    change(path, expected, candidate, check)
+    change(path, expected, candidate, check, approved_deployment=deployment)
 
 
 def main(operation, archive):
@@ -248,7 +246,6 @@ def main(operation, archive):
         return production(operation, expected)
     with open(archive, "rb") as stream, tempfile.TemporaryDirectory() as work:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        require(operation == "rehearse" or digest == ENV["MAILFLARE_ARCHIVE_SHA256"], "Archive SHA-256 differs")
         stream.seek(0)
         with tarfile.open(fileobj=stream, mode="r:gz") as artifact:
             artifact.extractall(work, filter="data")
