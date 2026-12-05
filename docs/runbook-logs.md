@@ -47,6 +47,14 @@ may have no originating HTTP request ID. Do not interpret a missing ID as a
 successful job. The W8 event-sync carrier and W13 queue-ledger carrier both
 propagate it; it is not a deduplication key and does not change job execution.
 
+## Game Data API reads
+
+In production Web Worker logs, search for the response's `x-request-id` and
+the `gda_read` event. Its `route` is `/games/:slug`, `/deals`, or `/deals.md`.
+Read `game` for the metadata mismatch labels or failure reason, and `deals`
+for the counts by Steam price label or failure reason. A request that skips
+the Game Data API, including when `GDA_ENABLED` is off, has no `gda_read` event.
+
 ## Kit readiness span
 
 Each Kit `GET` or `HEAD` to `/up` that runs readiness adds one `health.span`

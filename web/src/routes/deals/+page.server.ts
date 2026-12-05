@@ -15,7 +15,7 @@ import type { PageServerLoad } from "./$types";
 
 export const csr = false;
 
-export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
+export const load: PageServerLoad = async ({ request, url, setHeaders, locals }) => {
   if (env.DEALS_HUB_ENABLED !== "true") error(404, "Deals not found");
   const [storeParam, repeatStore] = url.searchParams.getAll("store");
   const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
@@ -61,7 +61,13 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   }
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
-  const deals = await readDealsHub(env, store, request.method === "GET", freeOnly);
+  const deals = await readDealsHub(env, {
+    route: "/deals",
+    requestId: locals.requestId,
+    store,
+    withGda: request.method === "GET",
+    freeOnly,
+  });
   // Filtered views and empty store pages stay out of the index.
   if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
