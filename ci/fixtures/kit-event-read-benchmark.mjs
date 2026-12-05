@@ -212,7 +212,13 @@ function summarize(samples, phase) {
     (highMin.elapsedMs - lowMin.elapsedMs) / (highMin.injectedRttMs - lowMin.injectedRttMs);
   const noDbWork = lowMin.sqlStatements === 0 && lowMin.dbConnections === 0;
   const estimatedDbRoundTrips = noDbWork ? 0 : estimate > 0 ? estimate : null;
-  return { sqlStatements: lowMin.sqlStatements, estimatedDbRoundTrips, lowMin, highMin };
+  return {
+    sqlStatements: lowMin.sqlStatements,
+    dbConnections: lowMin.dbConnections,
+    estimatedDbRoundTrips,
+    lowMin,
+    highMin,
+  };
 }
 
 export async function benchmarkKitEventRead({ databaseUrl, startKit, waitForKit, stopKit }) {
@@ -280,6 +286,7 @@ export async function benchmarkKitEventRead({ databaseUrl, startKit, waitForKit,
     renderer: "kit",
     route: "/e/:key",
     viewer: "anonymous",
+    roundTripScope: "fixture PostgreSQL protocol including startup and authentication",
     injectedRttsMs,
     cold: summarize(samples, "cold"),
     warm: summarize(samples, "warm"),

@@ -23,6 +23,17 @@ const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta
 const job = workflow.split("\n  check:\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
 const e2eWorkflow = readFileSync(new URL("../.github/workflows/e2e.yml", import.meta.url), "utf8");
 
+test("the hosted check runs the focused event benchmark after parity and uploads the receipt", () => {
+  const steps = job.split(/\n      - /);
+  const parity = steps.findIndex((step) => step.startsWith("name: Kit Worker runtime fixture "));
+  const benchmark = steps.findIndex((step) =>
+    step.startsWith("name: Native Kit event read benchmark "),
+  );
+  assert.ok(parity >= 0 && parity < benchmark);
+  assert.match(steps[benchmark], /run: node ci\/kit-worker-e2e\.mjs --event-read-benchmark\n/);
+  assert.match(steps[benchmark + 1], /path: artifacts\/kit-event-read-benchmark\.json\n/);
+});
+
 test("event benchmark accepts only the job service and the named local fixture", () => {
   const hosted = {
     CI: "true",

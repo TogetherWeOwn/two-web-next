@@ -130,25 +130,31 @@ native Kit dispatcher using its existing loopback detail flag. It seeds a
 published event in disposable Postgres and requires a Kit-marked 200 with the
 seeded title for every sample. Each trial starts a fresh Worker at each latency
 level. Cold is its first event request after static readiness, and warm is the
-immediate repeat to that Worker. Postgres stays running across trials.
+immediate repeat to that Worker with a warm isolate. Postgres stays running
+across trials. Either request can open new database connections.
 
 The receipt counts PostgreSQL `CommandComplete` frames per request, including
 transaction control. Separately, it estimates critical-path DB round trips by
 dividing the difference in minimum full-response latency at 0 and 16 ms of
-added TCP round-trip latency by 16 ms. Pipelined and concurrent commands can
-share a round trip. The receipt includes three samples per phase and latency,
-the fastest pair used for each estimate, and elapsed time to response headers
-and full body. A phase with no SQL statements or connections reports zero
-round trips. If DB work occurred and latency did not increase, the receipt
-reports an inconclusive estimate (`null`) and retains the samples. The
-estimate describes the disposable PostgreSQL fixture.
+added TCP round-trip latency by 16 ms. The estimate includes PostgreSQL
+startup and authentication exchanges for each new connection on the critical
+path. It reflects the fixture's direct Postgres connection behavior. Use the
+reported connection counts when comparing runs, since Hyperdrive pools
+upstream connections. Pipelined and concurrent commands can share a round
+trip. The receipt includes three samples per phase and latency, the fastest
+pair used for each estimate, and elapsed time to response headers and full
+body. A selected pair with neither SQL statements nor connections reports
+zero round trips. If DB work occurred and latency did not increase, the
+receipt reports an inconclusive estimate (`null`) and retains the samples.
 
-CI records the JSON receipt in the job summary and logs. `sourceSha` identifies
-the Git checkout, and `pullRequestHeadSha` identifies the head on PR runs. A
-revision field is `null` when its source is unavailable. CI connects directly
-to the `check` job's Postgres service. To run locally, use a built Kit Worker
-and a dedicated, migrated disposable `kit_event_benchmark` database owned by
-the `kit_event_benchmark` role with the fixture password `ci`.
+CI runs the benchmark in a dedicated `check` step after Worker parity and
+stores the JSON receipt in the job summary, logs, and `kit-event-read-benchmark`
+artifact. `sourceSha` identifies the Git checkout, and `pullRequestHeadSha`
+identifies the head on PR runs. A revision field is `null` when its source is
+unavailable. CI connects directly to the `check` job's Postgres service. To
+run locally, use a built Kit Worker and a dedicated, migrated disposable
+`kit_event_benchmark` database owned by the `kit_event_benchmark` role with
+the fixture password `ci`.
 Set `KIT_WORKER_TEST_DATABASE_URL` to that database on `127.0.0.1` with an
 explicit port, then run `node ci/kit-worker-e2e.mjs --event-read-benchmark`.
 The runner writes `artifacts/kit-event-read-benchmark.json`.

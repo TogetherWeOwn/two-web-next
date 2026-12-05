@@ -346,7 +346,6 @@ async function runEventReadBenchmark() {
 }
 
 async function runWorkerParity() {
-  if (args.length === 0 && process.env.GITHUB_ACTIONS === "true") await runEventReadBenchmark();
   if (installedBrowser) {
     // Run the cutover proof before the broader parity suite starts its Workers.
     const secret = FIXTURE_SECRETS.SESSION_SECRET;
