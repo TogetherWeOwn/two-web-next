@@ -8,7 +8,7 @@
   "main": ".svelte-kit/cloudflare/_worker.js",
   "compatibility_date": "2026-09-29",
   "compatibility_flags": ["nodejs_compat"],
-  // Keep production trace collection off while privacy policy v11 is live.
+  // Match the root production observability profile.
   "observability": {
     "enabled": true,
     "redact_query_string": true,
@@ -18,7 +18,7 @@
       "invocation_logs": true,
       "persist": true
     },
-    "traces": { "enabled": false }
+    "traces": { "enabled": true, "head_sampling_rate": 0.1, "persist": true }
   },
   "workers_dev": false,
   "preview_urls": false,

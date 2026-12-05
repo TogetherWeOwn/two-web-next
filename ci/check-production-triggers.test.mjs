@@ -57,7 +57,7 @@ test("inert Kit production config mirrors the production web Worker without depl
   assert.equal(kit.name, WEB_SCRIPT);
 });
 
-test("production Workers keep redacted logs and leave automatic traces off", () => {
+test("the production apex persists redacted logs and samples automatic traces", () => {
   for (const observability of [
     readConfig("../wrangler.jsonc").env.production.observability,
     readConfig("../web/wrangler.production.jsonc").observability,
@@ -66,7 +66,7 @@ test("production Workers keep redacted logs and leave automatic traces off", () 
       enabled: true,
       redact_query_string: true,
       logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true, persist: true },
-      traces: { enabled: false },
+      traces: { enabled: true, head_sampling_rate: 0.1, persist: true },
     });
   }
 });

@@ -55,8 +55,10 @@ event to Workers Logs. Search for the response's `x-request-id` to find both
 route `/up`, the request ID, elapsed readiness time in `duration_ms`, and one of
 three outcomes: `ok` for HTTP 200, `unavailable` for HTTP 503, or `error` for an
 unexpected throw. Use the paired HTTP record for the response status and build.
-The span contains only those fields and the event name. Automatic production
-tracing stays disabled, so look up this span in Logs.
+The span contains only those fields and the event name. Look up `health.span`
+in Logs. The production apex also samples native Cloudflare Traces at 10% with
+query strings removed. When a trace was sampled, use the response's `CF-Ray`
+to find it.
 
 Verify a healthy request on production and exercise the 503 path against an
 isolated fixture. Check one UTC day of ingestion through Cloudflare
