@@ -4,6 +4,9 @@ on:
     paths:
       - integrations/mailflare/**
       - .github/workflows/mailflare-rum-build.yml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
