@@ -452,7 +452,7 @@ test("deploy-production watches for 30 minutes and rolls back on a breach or fai
   // Tip checkout: an older candidate cannot skip the watch with a script
   // that lacks this mode.
   assert.match(watch, /ref: \$\{\{ github\.sha \}\}/);
-  const rollback = job("auto-rollback", "release");
+  const rollback = job("auto-rollback", "restore-observability-after-watch");
   assert.match(
     rollback,
     /uses: TogetherWeOwn\/two-web-next\/\.github\/workflows\/rollback-production\.yml@38581ef492f5c972969f5dfada396a9f0e2ee989\n/,
@@ -467,6 +467,17 @@ test("deploy-production watches for 30 minutes and rolls back on a breach or fai
   assert.match(rollback, /needs\.deploy-production\.outputs\.verify_outcome == 'failure'/);
   assert.match(rollback, /needs\.deploy-production\.outputs\.reissue_outcome == 'failure'/);
   assert.match(rollback, /needs\.post-deploy-watch\.outputs\.breach == 'true'/);
+  assert.match(deploy, /run: node workflow-tip\/ci\/production-observability\.mjs capture/);
+  assert.match(deploy, /run: node workflow-tip\/ci\/production-observability\.mjs restore\n/);
+  const restore = job("restore-observability-after-watch", "release");
+  assert.match(
+    restore,
+    /needs: \[preflight, deploy-production, post-deploy-watch, auto-rollback\]/,
+  );
+  assert.match(restore, /needs\.post-deploy-watch\.outputs\.breach == 'true'/);
+  assert.match(restore, /\n {4}environment: production\n/);
+  assert.match(restore, /group: production-worker-mutation/);
+  assert.match(restore, /run: node ci\/production-observability\.mjs restore-after-rollback/);
   assert.match(rollback, /!cancelled\(\)/);
   // Explicit least-privilege map, never `secrets: inherit`: the two
   // production Environment secrets this leg needs, plus the webhook key

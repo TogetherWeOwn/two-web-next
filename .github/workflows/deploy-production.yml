@@ -456,6 +456,7 @@ jobs:
       promoted_version_id: ${{ steps.reissue.outputs.version_id || steps.gradual.outputs.promoted-version-id }}
       verify_outcome: ${{ steps.verify.outcome }}
       reissue_outcome: ${{ steps.reissue.outcome }}
+      observability_baseline: ${{ steps.observability-baseline.outputs.profile }}
     runs-on: ubuntu-latest
     # 30 minutes: the gradual stages now also soak and judge the new
     # version's live error rate (worst case about 4 extra minutes a stage).
@@ -641,6 +642,12 @@ jobs:
       - name: Recheck the ordinary renderer under the production mutation lock
         if: env.CUTOVER_MODE == 'ordinary'
         run: node workflow-tip/ci/production-deploy-gate.mjs --ordinary-renderer
+      - name: Verify the trace topology and capture the observability profile
+        id: observability-baseline
+        run: node workflow-tip/ci/production-observability.mjs capture
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify the production alert Tail Worker exists
         if: inputs.reissue_version == ''
         # The binding needs a consumer. The protected Alerts release owns its version.
@@ -814,6 +821,19 @@ jobs:
           path: ${{ runner.temp }}/promotion.json
           if-no-files-found: error
           retention-days: 30
+      - name: Restore observability after a failed production promotion
+        # Version rollback cannot restore Worker-level settings. Do this while
+        # still holding the deployment lock, even if traffic rollback failed.
+        if: >-
+          always() && steps.observability-baseline.outcome == 'success' &&
+          (steps.gradual.outcome == 'failure' || steps.gradual.outcome == 'cancelled' ||
+           steps.reissue.outcome == 'failure' || steps.reissue.outcome == 'cancelled' ||
+           steps.verify.outcome == 'failure' || steps.verify.outcome == 'cancelled')
+        run: node workflow-tip/ci/production-observability.mjs restore
+        env:
+          OBSERVABILITY_BASELINE: ${{ steps.observability-baseline.outputs.profile }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       - name: Bind bundle evidence to the smoke-verified promoted version
         if: env.CUTOVER_MODE == 'ordinary'
         # Evidence failures must not suppress the successful promotion record.
@@ -923,6 +943,38 @@ jobs:
       PRODUCTION_CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
       PRODUCTION_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       PAPERCLIP_DEPLOY_WEBHOOK_SECRET: ${{ secrets.PAPERCLIP_DEPLOY_WEBHOOK_SECRET }}
+
+  restore-observability-after-watch:
+    name: Restore observability after a production watch breach
+    needs: [preflight, deploy-production, post-deploy-watch, auto-rollback]
+    if: >-
+      !cancelled() && needs.post-deploy-watch.outputs.breach == 'true' &&
+      needs.auto-rollback.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: production-worker-mutation
+      cancel-in-progress: false
+      queue: max
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: /ci/
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Restore and verify the captured Worker settings
+        run: node ci/production-observability.mjs restore-after-rollback
+        env:
+          OBSERVABILITY_BASELINE: ${{ needs.deploy-production.outputs.observability_baseline }}
+          OBSERVABILITY_UNDO_VERSION: ${{ needs.preflight.outputs.rollback_version_id }}
+          OBSERVABILITY_FAILED_VERSION: ${{ needs.deploy-production.outputs.promoted_version_id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
 
   events-edge:
     needs: [preflight, deploy-production, post-deploy-watch]

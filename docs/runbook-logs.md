@@ -55,8 +55,10 @@ event to Workers Logs. Search for the response's `x-request-id` to find both
 route `/up`, the request ID, elapsed readiness time in `duration_ms`, and one of
 three outcomes: `ok` for HTTP 200, `unavailable` for HTTP 503, or `error` for an
 unexpected throw. Use the paired HTTP record for the response status and build.
-The span contains only those fields and the event name. Automatic production
-tracing stays disabled, so look up this span in Logs.
+The span contains only those fields and the event name. Look up `health.span`
+in Logs. The production apex also samples native Cloudflare Traces at 10% with
+query strings removed. When a trace was sampled, use the response's `CF-Ray`
+to find it.
 
 Verify a healthy request on production and exercise the 503 path against an
 isolated fixture. Check one UTC day of ingestion through Cloudflare
@@ -88,6 +90,22 @@ pacing state, so it leaves `deferred` at zero.
 The result carries only the event, outcome and three counts. Errors that
 prevent a drain from settling still use the Jobs Worker's class-only catalog
 warning. An invocation with the IGDB flag off emits no drain result.
+
+## Apex trace promotion and rollback
+
+The protected production workflow requires `ci/check-production-triggers.mjs`
+to pass before promoting a build that enables apex Traces. Both crons and both
+queue consumers must belong to `two-web-jobs-production`. Jobs keeps automatic
+Traces disabled because Discord delivery uses identifiers in fetch URL paths.
+Sampled apex spans can include the signed-in member's Discord ID from guild
+joins or role lookups, as disclosed in the [privacy policy](https://togetherweown.com/privacy).
+
+The workflow captures the observability profile under the production mutation
+lock before promotion. Cloudflare stores that profile outside Worker versions.
+If promotion fails or the post-deploy watch detects a regression, the workflow
+restores the captured profile and checks it against Cloudflare's settings API.
+During a manual traffic rollback, read back the apex observability profile
+separately before declaring recovery complete.
 
 ## Staging calendar phase attribution
 

@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { ENTRY_NAME } from "../web/scripts/kit-facade-transaction.mjs";
 import { KIT_RUN_WORKER_FIRST } from "./kit-asset-routing.mjs";
 import { kitRouteFlagsForFamily } from "./kit-route-flags.mjs";
+import { restoreProfile } from "./production-observability.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 // Executed CLI contract for the production trigger drift probe: the header
@@ -57,7 +58,7 @@ test("inert Kit production config mirrors the production web Worker without depl
   assert.equal(kit.name, WEB_SCRIPT);
 });
 
-test("production Workers keep redacted logs and leave automatic traces off", () => {
+test("the production apex persists redacted logs and samples automatic traces", () => {
   for (const observability of [
     readConfig("../wrangler.jsonc").env.production.observability,
     readConfig("../web/wrangler.production.jsonc").observability,
@@ -66,12 +67,12 @@ test("production Workers keep redacted logs and leave automatic traces off", () 
       enabled: true,
       redact_query_string: true,
       logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true, persist: true },
-      traces: { enabled: false },
+      traces: { enabled: true, head_sampling_rate: 0.1, persist: true },
     });
   }
 });
 
-test("jobs Workers never persist Discord URL spans and staging keeps delivery logs", () => {
+test("jobs Workers keep redacted delivery logs and disable automatic traces", () => {
   const jobs = readConfig("../wrangler.jobs.jsonc");
   assert.deepEqual(jobs.env.production.observability, {
     enabled: true,
@@ -83,17 +84,64 @@ test("jobs Workers never persist Discord URL spans and staging keeps delivery lo
     // Explicit either way: Cloudflare may change the tracing default.
     assert.deepEqual(observability.traces, { enabled: false });
   }
-  assert.equal(jobs.observability.enabled, true);
-  assert.equal(jobs.observability.redact_query_string, true);
-  assert.deepEqual(jobs.observability.logs, {
+  assert.deepEqual(jobs.observability, {
     enabled: true,
-    head_sampling_rate: 1,
-    invocation_logs: true,
-    persist: true,
+    redact_query_string: true,
+    logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true, persist: true },
+    traces: { enabled: false },
   });
-  assert.deepEqual(jobs.observability.traces, {
-    enabled: false,
-  });
+});
+
+const apexProfileBefore = {
+  enabled: true,
+  head_sampling_rate: 1,
+  redact_query_string: true,
+  logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true, persist: true },
+  traces: { enabled: false, head_sampling_rate: 1, persist: true },
+};
+const apexProfileAfter = {
+  ...apexProfileBefore,
+  traces: { enabled: true, head_sampling_rate: 0.1, persist: true },
+};
+const undoVersion = "11111111-1111-4111-8111-111111111111";
+const failedVersion = "22222222-2222-4222-8222-222222222222";
+const deployment = (version_id) => ({ versions: [{ version_id, percentage: 100 }] });
+
+test("a failed apex promotion restores and reads back the complete pre-promotion profile", async () => {
+  let observability = apexProfileAfter;
+  const calls = [];
+  const request = async (path, body) => {
+    calls.push(path);
+    if (path === "deployments") {
+      return { deployments: [deployment(undoVersion), deployment(failedVersion)] };
+    }
+    if (path === "script-settings") {
+      assert.deepEqual(body, { observability: apexProfileBefore });
+      observability = body.observability;
+    }
+    return { observability };
+  };
+  await restoreProfile({ request, before: apexProfileBefore, undoVersion, failedVersion });
+  assert.deepEqual(calls, ["deployments", "settings", "script-settings", "settings"]);
+});
+
+test("observability restoration refuses a superseded deployment before writing", async () => {
+  const request = async (path) => {
+    assert.equal(path, "deployments");
+    return { deployments: [deployment(undoVersion), deployment(undoVersion)] };
+  };
+  await assert.rejects(
+    restoreProfile({ request, before: apexProfileBefore, undoVersion, failedVersion }),
+    /no longer serves the failed promotion/,
+  );
+});
+
+test("observability restoration fails if the provider retained the failed profile", async () => {
+  const request = async () => ({ observability: apexProfileAfter });
+  await assert.rejects(
+    restoreProfile({ request, before: apexProfileBefore }),
+    /observability restoration readback differs/,
+  );
 });
 
 test("inert Kit production vars allow only reviewed public values and disabled route flags", () => {
