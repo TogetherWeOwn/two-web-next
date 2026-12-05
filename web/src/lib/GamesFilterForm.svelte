@@ -7,6 +7,22 @@ let { form }: { form: GamesFilterFormModel } = $props();
 <form class="filters" method="get" action="/games" aria-label="Filter games">
   {#if form.sort}<input type="hidden" name="sort" value={form.sort} />{/if}
   {#each form.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
+  <fieldset class="critic-score">
+    <legend>IGDB critic score</legend>
+    <label for="games-critic">Minimum (1–100)</label>
+    <input
+      id="games-critic"
+      type="number"
+      name="critic"
+      min="1"
+      max="100"
+      step="1"
+      inputmode="numeric"
+      value={form.critic}
+      aria-describedby="games-critic-hint"
+    />
+    <span id="games-critic-hint" class="score-hint">Leave blank to include unrated games.</span>
+  </fieldset>
   {#if form.deals}
     <fieldset>
       <legend>Price (USD)</legend>
@@ -37,7 +53,7 @@ let { form }: { form: GamesFilterFormModel } = $props();
 </form>
 
 <style>
-  .filters { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; }
+  .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; }
   .filters fieldset {
     display: flex;
     flex-wrap: wrap;
@@ -52,5 +68,8 @@ let { form }: { form: GamesFilterFormModel } = $props();
   .filters legend { padding-inline: 0.25rem; font-weight: 700; }
   .filters label { display: inline-flex; align-items: center; gap: 0.375rem; }
   .filters input[type="number"] { width: 5.5rem; }
+  .filters .critic-score { display: grid; justify-items: start; gap: 0.375rem; }
+  .critic-score input { font: inherit; min-block-size: 3rem; padding-inline: 0.5rem; }
+  .score-hint { color: var(--color-lobby-muted); font-size: 0.875rem; }
   .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
 </style>
