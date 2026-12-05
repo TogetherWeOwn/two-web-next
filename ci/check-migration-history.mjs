@@ -205,7 +205,7 @@ export function resolveBaseline(root, env = process.env) {
     // A queue commit is unmerged: baseline it against the exact parent the
     // queue will merge onto, same role as the PR base SHA above.
     else if (env.GITHUB_EVENT_NAME === "merge_group") base = event.merge_group?.base_sha;
-    // Dispatch and the nightly schedule have no event base: use the main tip.
+    // Dispatch and scheduled runs have no event base: use the main tip.
     else if (env.GITHUB_EVENT_NAME !== "workflow_dispatch" && env.GITHUB_EVENT_NAME !== "schedule")
       throw new Error("unsupported CI event for historical baseline");
     if (base !== "origin/main" && !/^[0-9a-f]{40}$/.test(base ?? ""))

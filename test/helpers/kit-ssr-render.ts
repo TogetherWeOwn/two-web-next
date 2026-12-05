@@ -14,10 +14,14 @@ const { compile } = webRequire("svelte/compiler") as {
 
 export type RenderPage = (data: Record<string, unknown>, props?: Record<string, unknown>) => string;
 
-export async function createKitSsrRenderer(componentPath: string): Promise<{
+export async function createKitSsrRenderer(
+  componentPath: string,
+  options: { source?: string; css?: "injected" } = {},
+): Promise<{
   renderPage: RenderPage;
   cleanup: () => void;
 }> {
+  const component = resolve(root, componentPath);
   const scratch = mkdtempSync(join(tmpdir(), "kit-ssr-render-"));
   const cleanup = () => rmSync(scratch, { recursive: true, force: true });
   try {
@@ -26,7 +30,7 @@ export async function createKitSsrRenderer(componentPath: string): Promise<{
       entry,
       `
 import { render } from "svelte/server";
-import Page from ${JSON.stringify(resolve(root, componentPath))};
+import Page from ${JSON.stringify(component)};
 export function renderPage(data, props) {
   const { head, body } = render(Page, { props: { ...props, data } });
   return "<head>" + head + "</head><body>" + body + "</body>";
@@ -50,11 +54,14 @@ export function renderPage(data, props) {
           name: "kit-render-svelte-ssr",
           setup(plugin) {
             plugin.onLoad({ filter: /\.svelte$/ }, (args) => {
-              const source = readFileSync(args.path, "utf8");
+              const source =
+                (args.path === component ? options.source : undefined) ??
+                readFileSync(args.path, "utf8");
               const { js } = compile(source, {
                 generate: "server",
                 dev: false,
                 filename: args.path,
+                css: options.css,
               });
               return { contents: js.code, loader: "js", resolveDir: dirname(args.path) };
             });

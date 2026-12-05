@@ -12,7 +12,7 @@ const workflow = parse(
 );
 const { steps } = workflow.jobs["kit-fatal-proof"];
 
-test("ready PRs keep the route proof, nightly and release dispatch keep every proof", () => {
+test("ready PRs keep the route proof and release qualification requires dispatch", () => {
   const { on, jobs } = workflow;
   assert.deepEqual(on.pull_request.types, [
     "opened",
@@ -23,8 +23,8 @@ test("ready PRs keep the route proof, nightly and release dispatch keep every pr
   for (const path of ["web/**", "src/**", "ci/parity/**", "ci/fixtures/kit-*"]) {
     assert.ok(on.pull_request.paths.includes(path), `${path} still starts the route proof`);
   }
-  assert.equal(on.schedule.length, 1);
-  assert.match(on.schedule[0].cron, /^\d+ \d+ \* \* \*$/);
+  assert.equal(on.schedule, undefined);
+  assert.equal(on.workflow_dispatch.inputs.qualify_cutover.default, false);
   assert.equal(on.workflow_dispatch.inputs.qualify_cutover.type, "boolean");
   assert.deepEqual(on.workflow_dispatch.inputs.cutover_profile.options, [
     "all-off",
@@ -216,7 +216,6 @@ bash() {
   for (const [event, cleanup, proofStatus, expected] of [
     ["pull_request", "yes", "0", 0],
     ["workflow_dispatch", "yes", "0", 0],
-    ["schedule", "yes", "0", 0],
     ["pull_request", "yes", "42", 42],
     ["pull_request", "no", "0", 1],
   ]) {

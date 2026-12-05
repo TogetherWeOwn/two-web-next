@@ -280,7 +280,7 @@ take no exceptions.
 
 ### Installed Worker teardown evidence
 
-On nightly runs and ordinary manual dispatches, the installed live socket
+On ordinary manual dispatches, the installed live socket
 and fan-out proof has its own job, XFS mount, and loopback Postgres service.
 A ready pull request runs it when it changes the live socket inputs that the
 workflow's scope job lists. Draft pull requests run no XFS proof.
