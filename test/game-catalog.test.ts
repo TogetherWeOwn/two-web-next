@@ -5,7 +5,7 @@ import type { Db } from "../src/db";
 import type { Env } from "../src/env";
 import { affiliateProductUrl } from "../src/games/affiliate";
 import { loadCatalogDeals, publishedGameTitle } from "../src/games/catalog";
-import { dealsHubLinked } from "../src/games/routes";
+import { dealsHubLinked, gamesIndexLinked } from "../src/games/routes";
 import { resolveSponsoredOffer } from "../src/games/sponsored-deal";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
@@ -376,11 +376,12 @@ describe("deals hub chrome link", () => {
       expect(dealsHubLinked(flag)).toBe(false);
   });
 
-  it("never links /deals from the 1033 compat packet, which 404s the catalog", () => {
+  it("never links /deals or /games from the 1033 compat packet, which 404s the catalog", () => {
     const global = globalThis as { __TWO_WEB_1033_COMPAT__?: boolean };
     global.__TWO_WEB_1033_COMPAT__ = true;
     try {
       expect(dealsHubLinked("true")).toBe(false);
+      expect(gamesIndexLinked("true", "true")).toBe(false);
     } finally {
       delete global.__TWO_WEB_1033_COMPAT__;
     }
