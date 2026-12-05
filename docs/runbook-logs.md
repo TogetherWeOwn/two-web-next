@@ -92,6 +92,14 @@ sampling gap. If an invocation is present without a summary, check the
 catalog warning for a setup or store-selection failure and confirm the flag.
 The next scheduled run uses the existing cadence and retry behavior.
 
+## Game Data API reads
+
+In production Web Worker logs, search for the response's `x-request-id` and
+the `gda_read` event. Its `route` is `/games/:slug`, `/deals`, or `/deals.md`.
+Read `game` for the metadata mismatch labels or failure reason, and `deals`
+for the counts by Steam price label or failure reason. A request that skips
+the Game Data API, including when `GDA_ENABLED` is off, has no `gda_read` event.
+
 ## Kit readiness span
 
 Each Kit `GET` or `HEAD` to `/up` that runs readiness adds one `health.span`

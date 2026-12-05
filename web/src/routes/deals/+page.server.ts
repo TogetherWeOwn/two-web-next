@@ -62,7 +62,13 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   }
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
-  const deals = await readDealsHub(env, store, request, freeOnly);
+  const deals = await readDealsHub(
+    env,
+    { route: "/deals", requestId: locals.requestId },
+    store,
+    request,
+    freeOnly,
+  );
   // Filtered views and empty store pages stay out of the index.
   if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   // Only the edge fill for the bare hub or one store page is stored; the edge

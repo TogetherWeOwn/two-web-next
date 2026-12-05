@@ -62,6 +62,7 @@ import { renderEventsHtml } from "../src/kit-events-html";
 import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
+import { dispatchHookRequest } from "../src/route-ownership";
 import type { PublicEvent } from "../src/events/reads";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
@@ -379,7 +380,7 @@ type BundleLoads = {
   gameShare: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
-  dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
+  dealsMarkdown: (args: Pick<AnyLoadArgs, "request" | "locals">) => Promise<Response>;
   observeHttpRequest: typeof import("../src/http/request-observation").observeHttpRequest;
   dispatchHookRequest: typeof import("../src/route-ownership").dispatchHookRequest;
   aboutLoad: AnyLoad;
@@ -1933,6 +1934,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
   const markdown = (method: string, search = "", headers?: HeadersInit) =>
     loads.dealsMarkdown({
       request: new Request(`${origin}/deals.md${search}`, { method, headers }),
+      locals: {},
     });
 
   it("mirrors public hub offers with disclosure, canonical, staging noindex and a bodyless HEAD", async () => {
@@ -2139,6 +2141,127 @@ describe("Kit Deals Markdown anonymous payload", () => {
     expect(body).not.toContain("Ended Sale");
     expect((await markdown("HEAD")).headers.get("etag")).toBe(get.headers.get("etag"));
   });
+});
+
+describe("Kit GDA read request correlation", () => {
+  it.each([
+    [
+      "/games/example-game",
+      "/games/:slug",
+      "Example Game",
+      { slug: "example-game", game: "upstream", deals: {} },
+    ],
+    ["/deals", "/deals", "12.49", { slug: null, game: null, deals: { finalMinor: 1 } }],
+    ["/deals.md", "/deals.md", "19.99", { slug: null, game: null, deals: { upstream: 1 } }],
+  ])(
+    "GET %s records one safe event using the response's support reference",
+    async (path, route, served, outcome) => {
+      const [game, deal] = catalogPayloads;
+      const offer = {
+        ...deal.row,
+        name: "Steam",
+        storeKey: "steam",
+        network: "steam",
+        linkMethod: "none",
+        product_url: "https://store.steampowered.com/app/620/",
+        productHosts: ["store.steampowered.com"],
+      };
+      const checkedAt = "2026-11-29T12:15:00.000Z";
+      vi.spyOn(Date, "now").mockReturnValue(Date.parse(checkedAt));
+      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+      const fetcher = vi.fn(async () =>
+        route === "/deals"
+          ? Response.json({
+              store: "steam",
+              productId: "620",
+              prices: [
+                {
+                  region: "us",
+                  checkedAt,
+                  status: "priced",
+                  price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
+                },
+              ],
+            })
+          : new Response("private provider error", { status: 503 }),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      const appUrl = "https://next.example.test";
+      const url = new URL(`${path}?ref=private-query`, appUrl);
+      const gameDetail = route === "/games/:slug";
+      const ray = "0123456789abcdef-LHR";
+      const request = async (enabled: string) => {
+        useEnv(
+          baseEnv({
+            IGDB_GAMES_ENABLED: "true",
+            DEALS_HUB_ENABLED: gameDetail ? "false" : "true",
+            GDA_ENABLED: enabled,
+            GDA_API_URL: "https://gda.example.test",
+            GDA_API_KEY: "fixture-gda-key",
+            ADMIN_DB: { execute: async () => [gameDetail ? game.row : offer] },
+          }),
+        );
+        return dispatchHookRequest(
+          {
+            url,
+            request: new Request(url, {
+              headers: {
+                "cf-ray": ray,
+                "x-request-id": "fedcba9876543210-LHR",
+                authorization: "Bearer fixture-request-header",
+              },
+            }),
+            route: null,
+            locals: {},
+          },
+          {
+            appUrl,
+            catalog: { games: "true", deals: "true" },
+            honoFetch: async () => {
+              throw new Error("Expected the Kit route");
+            },
+            resolve: async ({ request, locals }) => {
+              const args = {
+                ...guestArgs(url.href),
+                request,
+                locals: locals as AnyLoadArgs["locals"],
+              };
+              if (route === "/deals.md") return loads.dealsMarkdown(args);
+              return Response.json(
+                gameDetail
+                  ? await loads.gameLoad({ ...args, params: { slug: "example-game" } })
+                  : await loads.dealsLoad(args),
+              );
+            },
+          },
+        );
+      };
+
+      const enabled = await request("true");
+      expect(enabled.status).toBe(200);
+      expect(await enabled.text()).toContain(served);
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(enabled.headers.get("x-request-id")).toBe(ray);
+      expect(info.mock.calls).toEqual([
+        [
+          {
+            event: "gda_read",
+            route,
+            request_id: enabled.headers.get("x-request-id"),
+            ...outcome,
+          },
+        ],
+      ]);
+
+      info.mockClear();
+      fetcher.mockClear();
+      const disabled = await request("false");
+      expect(disabled.status).toBe(200);
+      expect(await disabled.text()).toContain(gameDetail ? "Example Game" : "19.99");
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("Kit games browse anonymous payloads", () => {

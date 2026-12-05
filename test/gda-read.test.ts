@@ -67,6 +67,7 @@ describe("GDA read path", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(lastLog()).toEqual({
       event: "gda_read",
+      route: "/games/:slug",
       slug: "hades",
       game: ["genres", "platforms", "releaseDate"],
       deals: { finalMinor: 1 },
@@ -88,11 +89,17 @@ describe("GDA read path", () => {
     const { gda } = client(() => priced({ finalMinor: 2500 }));
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
 
-    expect(await gdaDeals(gda, [offer])).toEqual({
+    expect(await gdaDeals(gda, [offer], "/deals", "https://example.test/private")).toEqual({
       deals: [offer],
       outcome: "upstream_fallback",
     });
-    expect(lastLog()).toMatchObject({ deals: { invalid: 1 } });
+    expect(lastLog()).toEqual({
+      event: "gda_read",
+      route: "/deals",
+      slug: null,
+      game: null,
+      deals: { invalid: 1 },
+    });
     const served = await gdaGamePage(gda, { ...page, deals: [offer] }, 113112, "hades");
     expect(served.deals).toEqual([offer]);
     expect(lastLog()).toMatchObject({ deals: { invalid: 1 } });
@@ -110,12 +117,12 @@ describe("GDA read path", () => {
     const deals = ["2", "3", "4", "5", "6", "7"].map((id) => steam(id, id === "3" ? 0 : 19.99));
     const { gda } = client((id) => replies[id]);
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
-    const served = await gdaDeals(gda, deals.slice(0, 5));
+    const served = await gdaDeals(gda, deals.slice(0, 5), "/deals");
     expect(served).toEqual({ deals: deals.slice(0, 5), outcome: "upstream_fallback" });
     expect(lastLog()).toMatchObject({
       deals: { upstream: 1, free_no_price: 1, currency: 1, exponent: 1, checkedAt: 1 },
     });
-    expect(await gdaDeals(gda, deals.slice(5))).toEqual({
+    expect(await gdaDeals(gda, deals.slice(5), "/deals")).toEqual({
       deals: [],
       outcome: "upstream_success",
     });
@@ -127,7 +134,7 @@ describe("GDA read path", () => {
     );
     expect(game.deals[0]).toMatchObject({ amount: 19.99, isHistoricalLow: true });
     const hung = client(() => "hang", remote, 5).gda;
-    expect(await gdaDeals(hung, deals.slice(0, 1))).toEqual({
+    expect(await gdaDeals(hung, deals.slice(0, 1), "/deals")).toEqual({
       deals: deals.slice(0, 1),
       outcome: "upstream_fallback",
     });
@@ -136,7 +143,7 @@ describe("GDA read path", () => {
   it("keeps a valid zero-price Steam offer on /deals", async () => {
     const { gda } = client(() => priced({ initialMinor: 0, finalMinor: 0 }));
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
-    expect(await gdaDeals(gda, [steam("1145360")])).toMatchObject({
+    expect(await gdaDeals(gda, [steam("1145360")], "/deals")).toMatchObject({
       deals: [{ amount: 0, price: "USD 0.00", observedAt: NOW }],
       outcome: "upstream_success",
     });
@@ -146,7 +153,7 @@ describe("GDA read path", () => {
     const { gda, fetcher } = client();
     const aud = Array.from({ length: 8 }, (_, i) => ({ ...steam(String(i + 1)), currency: "AUD" }));
     const usd = Array.from({ length: GDA_READ_DEAL_LIMIT + 2 }, (_, i) => steam(String(i + 20)));
-    const { deals: served } = await gdaDeals(gda, [...aud, ...usd]);
+    const { deals: served } = await gdaDeals(gda, [...aud, ...usd], "/deals");
     expect(fetcher).toHaveBeenCalledTimes(GDA_READ_DEAL_LIMIT);
     expect(served.filter((deal) => deal.amount === 12.49)).toHaveLength(GDA_READ_DEAL_LIMIT);
     expect(served.at(-1)).toBe(usd.at(-1));

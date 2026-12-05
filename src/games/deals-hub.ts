@@ -3,10 +3,11 @@ import { observeDealsRead } from "../http/request-observation";
 import { canonicalUrl } from "../seo";
 import { type CatalogDeal, catalogDb, type DealStoreSlug, loadCatalogDeals } from "./catalog";
 import { gdaClient } from "./gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals } from "./gda-read";
+import { GDA_READ_TIMEOUT_MS, type GdaDealsRoute, gdaDeals } from "./gda-read";
 
 export async function readDealsHub(
   env: Env,
+  correlation: { route: GdaDealsRoute; requestId: string | undefined },
   store?: DealStoreSlug,
   request?: Request,
   freeOnly = false,
@@ -17,7 +18,7 @@ export async function readDealsHub(
     (local) => {
       const withGda = !request || request.method === "GET";
       const gda = withGda && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-      if (gda) return gdaDeals(gda, local);
+      if (gda) return gdaDeals(gda, local, correlation.route, correlation.requestId);
     },
   );
   // Any offer can expire while the read waits on the Game Data API, including a local fallback.
