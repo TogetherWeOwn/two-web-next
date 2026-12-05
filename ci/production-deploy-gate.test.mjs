@@ -940,9 +940,9 @@ test("production workflow uses hosted runners and production-only secrets", () =
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  // All seven jobs use hosted runners in either visibility.
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 7);
-  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 7);
+  // All eight jobs use hosted runners in either visibility.
+  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 8);
+  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 8);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(
@@ -959,13 +959,14 @@ test("production workflow uses hosted runners and production-only secrets", () =
   assert.match(soak, /run: node ci\/production-deploy-gate\.mjs --staging-soak\n/);
   // Credentials check, required-secrets preflight, rollback-target check,
   // production Tail deploy, version upload, promotion and the auto-rollback
-  // explicit secret map: all production-only. The regression check keeps
+  // explicit secret map, plus observability capture, failed-promotion restore
+  // and post-watch restore: all production-only. The regression check keeps
   // the production account id for its baseline query but reads analytics
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 9,
-    CLOUDFLARE_ACCOUNT_ID: 10,
+    CLOUDFLARE_API_TOKEN: 12,
+    CLOUDFLARE_ACCOUNT_ID: 13,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,
@@ -1566,23 +1567,30 @@ test("production promotion and rollback mutations share one static non-cancellin
     group: sharedMutationGroup,
     "cancel-in-progress": false,
   });
-  for (const [label, workflow] of [
-    ["deploy-production.yml", deploy],
-    ["rollback-production.yml (production)", production],
+  // After the Alerts lock, deploy-production.yml holds the promotion lock and
+  // the post-watch observability restore lock; rollback holds one.
+  for (const [label, workflow, expected] of [
+    ["deploy-production.yml", deploy, 2],
+    ["rollback-production.yml (production)", production, 1],
   ]) {
     const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 1 : 0);
-    // Exactly one job-level mutation lock per workflow after the Alerts lock.
-    assert.equal(blocks.length, 1, `${label} must hold exactly one job-level mutation lock`);
-    assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
-    // A cancelling lock would let a queued run kill the active Worker mutation.
-    assert.equal(blocks[0].cancel, "false", `${label} mutation lock must not cancel`);
-    // The lock is independent of run/ref: no expression and no run-specific suffix.
-    assert.ok(!blocks[0].group.includes("${{"), `${label} mutation lock must be static`);
-    for (const suffix of ["github.", "run_id", "run_number", "run_attempt", "ref", "sha"]) {
-      assert.ok(
-        !blocks[0].group.toLowerCase().includes(suffix),
-        `${label} mutation lock must not carry a run-specific suffix (${suffix})`,
-      );
+    assert.equal(
+      blocks.length,
+      expected,
+      `${label} must hold exactly ${expected} job-level mutation lock(s)`,
+    );
+    for (const block of blocks) {
+      assert.equal(block.group, sharedMutationGroup, `${label} mutation lock diverged`);
+      // A cancelling lock would let a queued run kill the active Worker mutation.
+      assert.equal(block.cancel, "false", `${label} mutation lock must not cancel`);
+      // The lock is independent of run/ref: no expression and no run-specific suffix.
+      assert.ok(!block.group.includes("${{"), `${label} mutation lock must be static`);
+      for (const suffix of ["github.", "run_id", "run_number", "run_attempt", "ref", "sha"]) {
+        assert.ok(
+          !block.group.toLowerCase().includes(suffix),
+          `${label} mutation lock must not carry a run-specific suffix (${suffix})`,
+        );
+      }
     }
   }
   const deployGroup = jobConcurrencyBlocks(deploy)[0].group;
