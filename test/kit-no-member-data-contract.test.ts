@@ -1143,7 +1143,7 @@ describe("Kit catalog anonymous payloads", () => {
   });
 
   it.each(["GET", "HEAD"])(
-    "correlates %s game-detail timing with the HTTP response",
+    "GET /games/:slug and HEAD keep the catalog payload public with correlated timing (%s)",
     async (method) => {
       const [game] = catalogPayloads;
       const slug = "fixture-timing-game";
@@ -1179,7 +1179,14 @@ describe("Kit catalog anonymous payloads", () => {
         const { sql } = new PgDialect().sqlToQuery(query);
         if (sql.includes("FROM games game WHERE")) {
           now += 65_000;
-          return [{ ...game.row, igdb_id: igdbId, steam_app_id: steamAppId }];
+          return [
+            {
+              ...game.row,
+              igdb_id: igdbId,
+              steam_app_id: steamAppId,
+              member_id: PROBE_SNOWFLAKE,
+            },
+          ];
         }
         if (sql.includes("from game_steam_store_details")) {
           now += 12;
@@ -1220,6 +1227,7 @@ describe("Kit catalog anonymous payloads", () => {
                 expect(data.steamStore).toEqual(
                   withProvider ? { appId: steamAppId, ...steamDetails } : undefined,
                 );
+                assertNoMemberBytes(serializePayload(data), url.pathname);
                 return new Response("game detail fixture");
               },
             },
