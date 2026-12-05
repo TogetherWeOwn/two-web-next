@@ -97,7 +97,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
         AND stat.metric = ${rankSort.metric} AND stat.valid_until > now()
         AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`
       : sql`(SELECT NULL::bigint AS rank)`;
-  const matchingGames = sql`WHERE ${sql.join(where, sql` AND `)}`;
+  const whereClause = sql`WHERE ${sql.join(where, sql` AND `)}`;
   const order = sql`ORDER BY ${orderBy[sort]}`;
   const pagination = sql`${order}
     LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`;
@@ -111,7 +111,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
         SELECT ${card}, game.release_date, game.igdb_id, game.steam_app_id
         FROM games game
         ${offer}
-        ${matchingGames}
+        ${whereClause}
         ${pagination}
       )
       SELECT ${card}, ${releaseDate},
@@ -126,7 +126,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
       ${offer}
       CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
       CROSS JOIN LATERAL ${ranked} ranked
-      ${matchingGames}
+      ${whereClause}
       ${pagination}`;
   const rows = await db.execute<{
     slug: string;

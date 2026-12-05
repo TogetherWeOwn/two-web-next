@@ -1012,6 +1012,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
             case when igdb_id % 4 = 2 then now() - interval '1 day' else now() + interval '1 day' end)
         ) stat(metric, value, source_app_id, valid_until)
         where igdb_id between 9900001 and 9900099`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        select igdb_id, 'steam', igdb_id::text, 'USD', price_minor,
+          'https://store.steampowered.com/app/' || igdb_id, now(), now() + interval '1 day'
+        from (values (9900001, 299), (9900002, 599)) offers(igdb_id, price_minor)`;
       await client`analyze games`;
       await client`analyze game_member_stats`;
 
@@ -1061,6 +1066,20 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         expect(hidden.games.map(({ slug, community }) => [slug, community])).toEqual(
           ordered.slice(24, 48).map((n) => [`browse-plan-${String(n).padStart(3, "0")}`, null]),
         );
+
+        for (const priceFilters of [{ priceMaxCents: 499 }, { ...filters, priceMaxCents: 499 }]) {
+          const priced = await listGamesIndex(isolated.db, {
+            sort,
+            page: 1,
+            community: true,
+            deals: true,
+            filters: priceFilters,
+          });
+          expect(priced.games.map(({ slug, community }) => [slug, community])).toEqual([
+            ["browse-plan-001", { owned: 25 }],
+          ]);
+          expect(priced.hasNext).toBe(false);
+        }
       }
     } finally {
       execute.mockRestore();
