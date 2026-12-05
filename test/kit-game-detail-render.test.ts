@@ -14,6 +14,7 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
     const html = renderPage({
       ...game.expected,
       canonical: `https://example.test${game.path}`,
+      catalogTitle: "Published & Catalog Game",
       jsonLd: "{}",
       details: {
         ...cachedGame.details,
@@ -29,6 +30,20 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
       },
     });
     expect(html).toContain("Time to beat");
+    const metadata = elements(parse(html)).filter((element) => element.tagName === "meta");
+    const image = "https://example.test/games/example-game/share.png";
+    for (const [attribute, name, content] of [
+      ["property", "og:image", image],
+      ["name", "twitter:image", image],
+      ["property", "og:image:alt", "Published & Catalog Game on Together We Own"],
+      ["name", "twitter:image:alt", "Published & Catalog Game on Together We Own"],
+    ] as const) {
+      expect(
+        metadata
+          .filter((meta) => attr(meta, attribute) === name)
+          .map((meta) => attr(meta, "content")),
+      ).toEqual([content]);
+    }
     expect(html).toContain("1.5 hours");
     expect(html).toContain("10 IGDB submissions");
     expect(html).toContain("Fantasy Violence");
@@ -112,10 +127,19 @@ it("renders the review section with the member's own review and report controls"
       "Waiting for a moderator",
       'role="img" aria-label="5 out of 5"',
       'name="review" value="r1"',
-      '<select id="reason-r1" name="reason" required=""><option value="">Choose a reason</option>',
       "Delete permanently",
     ])
       expect(html).toContain(part);
+    const reason = elements(parse(html)).find(
+      (el) => el.tagName === "select" && attr(el, "id") === "reason-r1",
+    );
+    if (!reason) throw new Error("no review report reason rendered");
+    expect(attr(reason, "name")).toBe("reason");
+    expect(attr(reason, "required")).toBeDefined();
+    const firstOption = elements(reason).find((el) => el.tagName === "option");
+    if (!firstOption) throw new Error("no review report reason option rendered");
+    expect(attr(firstOption, "value")).toBe("");
+    expect(textOf(firstOption)).toBe("Choose a reason");
     // Every form posts to the review form route (save, delete, one report).
     const posts = html.match(/<form method="post" action="\/game-reviews\/example-game\/form"/g);
     expect([posts?.length, html.match(/<form/g)?.length]).toEqual([3, 3]);

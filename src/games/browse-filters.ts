@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
+export const GAMES_FILTER_LIST_LIMIT = 8;
 
 export type GamesFilters = {
   priceMinCents?: number;
@@ -81,7 +82,7 @@ export function parseGamesQuery(search: URLSearchParams, deals: boolean): GamesQ
   for (const [name, key, parse, list, needsDeals] of PARAMS) {
     const raw = search.getAll(name);
     if (!raw.length) continue;
-    if ((needsDeals && !deals) || (!list && raw.length > 1) || raw.length > 8) return null;
+    if ((needsDeals && !deals) || raw.length > (list ? GAMES_FILTER_LIST_LIMIT : 1)) return null;
     const values = [...new Set(raw)].sort();
     const parsed = values.map((value) => parse(value));
     if (parsed.includes(undefined)) return null;

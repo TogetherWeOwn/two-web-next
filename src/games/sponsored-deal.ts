@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import { catalogDb, loadSponsoredDeal } from "./catalog";
 
-export async function sponsoredDealLocation(request: Request, env: Env) {
+export async function resolveSponsoredOffer(request: Request, env: Env) {
   const params = new URL(request.url).searchParams;
   const [id, repeat] = params.getAll("out");
   const [source, repeatSource] = params.getAll("source");
@@ -16,7 +16,7 @@ export async function sponsoredDealLocation(request: Request, env: Env) {
     return null;
 
   const deal = await loadSponsoredDeal(await catalogDb(env), id);
-  if (!deal) return null;
+  if (!deal) return { location: null };
 
   // Fetches, prefetches, and HEAD still resolve without inflating the count.
   if (
@@ -31,5 +31,5 @@ export async function sponsoredDealLocation(request: Request, env: Env) {
       source,
     });
   }
-  return deal.href;
+  return { location: deal.href };
 }

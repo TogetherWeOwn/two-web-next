@@ -12,6 +12,7 @@ import {
   steamStoreExtras,
   viaDb,
 } from "../src/games/store-extras";
+import { STEAM_CALLS_PER_UTC_HOUR } from "../src/steam/provider";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 type Route = [RegExp, () => Response];
@@ -146,7 +147,7 @@ describe("Postgres extras cache", () => {
       refreshSteamStoreExtras(sql, 10, fetcher),
       refreshSteamStoreExtras(sql, 10, fetcher),
     ]);
-    expect(claims.filter(Boolean)).toHaveLength(1);
+    expect(claims.sort()).toEqual(["lost_claim", "written"]);
     expect(calls.filter((url) => url.includes("appdetails"))).toHaveLength(1);
     const extras = await steamStoreExtras(sql, on, 10);
     expect(extras).toMatchObject({ deck: "verified", achievements: 42, dlc: [20, 30] });
@@ -160,26 +161,27 @@ describe("Postgres extras cache", () => {
     const { fetcher } = fakeFetch([
       [/appdetails\?appids=12&/, json({ 12: { success: true, data: APP } })],
     ]);
-    expect(await refreshSteamStoreExtras(sql, 12, fetcher)).toBe(true);
+    expect(await refreshSteamStoreExtras(sql, 12, fetcher)).toBe("written");
     expect(await steamStoreExtras(sql, on, 12)).toEqual(await fetchSteamStoreExtras(12, fetcher));
   });
 
   it("backs off after a failed fetch without storing details", async () => {
     const sql = fixture.client;
     const down = fakeFetch([[/appdetails/, json({}, 503)]]);
-    expect(await refreshSteamStoreExtras(sql, 11, down.fetcher)).toBe(true);
+    expect(await refreshSteamStoreExtras(sql, 11, down.fetcher)).toBe("retryable_failure");
     expect(await steamStoreExtras(sql, on, 11)).toBeNull();
     const [row] =
       await sql`select details, fetched_at, refresh_after > now() + interval '59 minutes' as backoff
       from game_steam_store_details where app_id = 11`;
     expect(row).toEqual({ details: null, fetched_at: null, backoff: true });
-    expect(await refreshSteamStoreExtras(sql, 11, down.fetcher)).toBe(false);
+    expect(await refreshSteamStoreExtras(sql, 11, down.fetcher)).toBe("lost_claim");
   });
 
   it("drops a late completion after its claim expired", async () => {
     const sql = fixture.client;
     const expire = () =>
-      sql`update game_steam_store_details set refresh_after = now() - interval '1 second'`;
+      sql`update game_steam_store_details set refresh_after = now() - interval '1 second'
+        where app_id = 10`;
     let release!: () => void;
     let entered!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -193,9 +195,9 @@ describe("Postgres extras cache", () => {
     const late = refreshSteamStoreExtras(sql, 10, slow);
     await started;
     await expire();
-    expect(await refreshSteamStoreExtras(sql, 10, fakeFetch([]).fetcher)).toBe(true);
+    expect(await refreshSteamStoreExtras(sql, 10, fakeFetch([]).fetcher)).toBe("retryable_failure");
     release();
-    expect(await late).toBe(true);
+    expect(await late).toBe("lost_claim");
     const [row] = await sql`select refresh_after < now() + interval '2 hours' as backoff
       from game_steam_store_details where app_id = 10`;
     expect(row?.backoff).toBe(true);
@@ -233,13 +235,71 @@ describe("Postgres extras cache", () => {
       (900502, 'five-oh-one-dup', true, 501), (900503, 'hidden', false, 503)`;
     const wait = vi.fn(async () => {});
     const steam = steamFor();
-    expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, wait)).toBe(2);
+    expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, wait)).toEqual({
+      status: "completed",
+      due: 2,
+      written: 2,
+      lost_claim: 0,
+      retryable_failure: 0,
+      rate_limited: 0,
+    });
     expect([steam.apps, wait.mock.calls]).toEqual([[500, 501], [[1_000]]]);
     expect(await budget()).toEqual({ calls: 4, blocked: false });
     expect(await steamStoreExtras(sql, on, 501)).toMatchObject({ achievements: 42 });
     // Fresh rows spend no calls and no budget on the next run.
-    expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, wait)).toBe(0);
+    expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, wait)).toMatchObject({
+      status: "no_due_work",
+      due: 0,
+      written: 0,
+    });
     expect([steam.apps.length, await budget()]).toEqual([2, { calls: 4, blocked: false }]);
+  });
+
+  it("counts negative-cache writes, retry backoff and displaced leases separately", async () => {
+    const sql = fixture.client;
+    await resetBudget();
+    await sql`insert into games (igdb_id, slug, allowlisted, steam_app_id) values
+      (900510, 'missing-store-page', true, 510), (900511, 'upstream-failure', true, 511),
+      (900512, 'lost-lease', true, 512)`;
+    const fetcher: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      const id = url.searchParams.get("appids");
+      if (id === "510") return Response.json({ 510: { success: false } });
+      if (id === "512") {
+        await sql`update game_steam_store_details set refresh_after = now() + interval '1 day'
+          where app_id = 512`;
+      }
+      return Response.json({}, { status: 503 });
+    };
+    expect(await refreshDueSteamStoreExtras(sql, fetcher, async () => {})).toEqual({
+      status: "completed",
+      due: 3,
+      written: 1,
+      lost_claim: 1,
+      retryable_failure: 1,
+      rate_limited: 0,
+    });
+    const [row] = await sql`select details, fetched_at is not null as cached
+      from game_steam_store_details where app_id = 510`;
+    expect(row).toEqual({ details: null, cached: true });
+  });
+
+  it("reports due work held by an exhausted budget", async () => {
+    const sql = fixture.client;
+    await resetBudget();
+    await sql`insert into games (igdb_id, slug, allowlisted, steam_app_id)
+      values (900520, 'over-budget', true, 520)`;
+    // Keep the reservation in the current budget hour even across a clock boundary.
+    await sql`insert into steam_api_budget (hour, calls)
+      values (floor(extract(epoch from now()) / 3600)::int + 1, ${STEAM_CALLS_PER_UTC_HOUR})`;
+    const steam = steamFor();
+    expect(await refreshDueSteamStoreExtras(sql, steam.fetcher)).toMatchObject({
+      status: "budget_denied",
+      due: 1,
+      written: 0,
+      rate_limited: 0,
+    });
+    expect(steam.apps).toEqual([]);
   });
 
   it("caps each run and stops every Steam caller on a 429", async () => {
@@ -250,7 +310,12 @@ describe("Postgres extras cache", () => {
       await sql`insert into games (igdb_id, slug, allowlisted, steam_app_id)
         values (${900_000 + id}, ${`app-${id}`}, true, ${id})`;
     const limited = steamFor([601]);
-    expect(await refreshDueSteamStoreExtras(sql, limited.fetcher, async () => {})).toBe(1);
+    expect(await refreshDueSteamStoreExtras(sql, limited.fetcher, async () => {})).toMatchObject({
+      status: "rate_limited",
+      due: STORE_APPS_PER_RUN,
+      written: 1,
+      rate_limited: 1,
+    });
     expect(limited.apps).toEqual([600, 601]);
     expect(await budget()).toEqual({ calls: 2 * STORE_APPS_PER_RUN, blocked: true });
     // The 429 writes nothing to the row; its claim lapses on its own.
@@ -259,12 +324,18 @@ describe("Postgres extras cache", () => {
     expect(row?.released).toBe(true);
     // Blocked: no claim, no call, no budget.
     const steam = steamFor();
-    expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, async () => {})).toBe(0);
+    expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, async () => {})).toMatchObject({
+      status: "rate_limited",
+      due: STORE_APPS_PER_RUN,
+      written: 0,
+      rate_limited: 0,
+    });
     expect(steam.apps).toEqual([]);
     await sql`update steam_api_budget set blocked_until = null`;
-    expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, async () => {})).toBe(
-      STORE_APPS_PER_RUN,
-    );
+    expect(await refreshDueSteamStoreExtras(sql, steam.fetcher, async () => {})).toMatchObject({
+      status: "completed",
+      written: STORE_APPS_PER_RUN,
+    });
     expect(steam.apps).toEqual(Array.from({ length: STORE_APPS_PER_RUN }, (_, i) => 602 + i));
   });
 
@@ -282,7 +353,12 @@ describe("Postgres extras cache", () => {
       const id = Number(/appids=(\d+)/.exec(url)?.[1]);
       return Response.json({ [id]: { success: true, data: APP } });
     }) as typeof fetch;
-    expect(await refreshDueSteamStoreExtras(sql, fetcher, async () => {})).toBe(0);
+    expect(await refreshDueSteamStoreExtras(sql, fetcher, async () => {})).toMatchObject({
+      status: "rate_limited",
+      due: 2,
+      written: 0,
+      rate_limited: 1,
+    });
     // No Deck call after the block, no later app, and no hour-long delay for the refused app.
     expect(calls).toEqual([expect.stringContaining("appdetails?appids=700&")]);
     const [row] = await sql`select details is null and refresh_after < now() + interval '2 minutes'

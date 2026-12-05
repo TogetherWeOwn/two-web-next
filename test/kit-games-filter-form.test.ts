@@ -9,11 +9,12 @@ import { build } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 import { GAMES_PRESETS, type GamesPreset, parseGamesQuery } from "../src/games/browse-filters";
 import {
-  GAMES_FORM_PLATFORMS,
   type GamesFilterFormModel,
   gamesFilterForm,
   normalizeGamesSearch,
 } from "../src/games/browse-form";
+import { eightUnlistedPlatforms, mixedPlatforms } from "./fixtures/catalog";
+import { attr, disabled, elements, firstForm } from "./helpers/kit-edit-controls";
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -59,25 +60,40 @@ export const renderForm = (form) => render(Form, { props: { form } }).body;`,
   rmSync(scratch, { recursive: true, force: true });
 }, 120000);
 
-const unescape = (value: string) =>
-  value
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, "<")
-    .replace(/&amp;/g, "&");
+/** Read the Games form's nested inputs, including repeated platform names. */
+function gamesInputs(html: string) {
+  const form = firstForm(html);
+  expect(attr(form, "method")).toBe("get");
+  expect(attr(form, "action")).toBe("/games");
+  return elements(form).flatMap((element) => {
+    const name = attr(element, "name");
+    if (element.tagName === "select" && name && !disabled(element)) {
+      // A browser submits the selected option, or the first one when none is marked.
+      const options = elements(element).filter((option) => option.tagName === "option");
+      const chosen = options.find((option) => attr(option, "selected") !== undefined) ?? options[0];
+      const value = chosen ? (attr(chosen, "value") ?? "") : "";
+      return [{ name, type: "select", value, choice: false, checked: false }];
+    }
+    const type = attr(element, "type") ?? "text";
+    if (
+      element.tagName !== "input" ||
+      !name ||
+      !["hidden", "number", "checkbox", "radio"].includes(type) ||
+      disabled(element) ||
+      attr(element, "form") !== undefined
+    ) {
+      return [];
+    }
+    const choice = type === "checkbox" || type === "radio";
+    const value = attr(element, "value") ?? (choice ? "on" : "");
+    return [{ name, type, value, choice, checked: attr(element, "checked") !== undefined }];
+  });
+}
 
-/** What a browser submits for the rendered form: selected options and checked boxes only. */
-function submitted(html: string): [string, string][] {
-  const fields: [string, string][] = [];
-  for (const [, attrs = ""] of html.matchAll(/<input\b((?:[^>"]|"[^"]*")*)>/g)) {
-    const attr = (name: string) => attrs.match(new RegExp(`\\b${name}(?:="([^"]*)")?`));
-    const type = attr("type")?.[1];
-    if ((type === "checkbox" || type === "radio") && !attr("checked")) continue;
-    fields.push([unescape(attr("name")?.[1] ?? ""), unescape(attr("value")?.[1] ?? "")]);
-  }
-  const themes = html.match(/<select name="tag"[^>]*>(.*?)<\/select>/s)?.[1];
-  const selected = themes?.match(/<option value="([^"]*)" selected(?:="")?>/);
-  if (selected) fields.push(["tag", unescape(selected[1] ?? "")]);
-  return fields;
+function submitted(inputs: ReturnType<typeof gamesInputs>): [string, string][] {
+  return inputs
+    .filter((input) => !input.choice || input.checked)
+    .map(({ name, value }) => [name, value]);
 }
 
 function load(search: string, deals = true, themes: string[] = []) {
@@ -102,8 +118,19 @@ const edit = (fields: [string, string][], name: string, values: string[]) => [
 ];
 
 describe("Kit games filter form round trip", () => {
+  it("includes only enabled inputs that belong to the filter form", () => {
+    const html = `<form method="get" action="/games">
+      <label><input type="checkbox" name="platform" value="Game &amp; Watch" checked> Game &amp; Watch</label>
+      <label><input type="checkbox" name="platform" value="Mac" checked disabled> Mac</label>
+      <fieldset disabled><input type="checkbox" name="platform" value="Linux" checked></fieldset>
+      <input type="checkbox" name="platform" value="Amiga" form="elsewhere" checked>
+    </form>
+    <form id="elsewhere"><input type="checkbox" name="platform" value="Dreamcast" checked></form>`;
+    expect(submitted(gamesInputs(html))).toEqual([["platform", "Game & Watch"]]);
+  });
+
   it.each(Object.keys(GAMES_PRESETS) as GamesPreset[])("resubmits %s unchanged", (preset) => {
-    const fields = submitted(renderForm(load(`preset=${preset}`)));
+    const fields = submitted(gamesInputs(renderForm(load(`preset=${preset}`))));
     const { query } = resubmit(fields);
     expect(query).not.toBeNull();
     expect(fields.some(([key]) => key === "preset")).toBe(false);
@@ -117,11 +144,13 @@ describe("Kit games filter form round trip", () => {
 
   it("keeps selected themes, hidden filters, the sort and the release on resubmit", () => {
     const fields = submitted(
-      renderForm(
-        load(
-          "preset=upcoming&genre=RPG&tag=Fantasy&tag=Old+theme&age=12&critic=70&ttb=20&sort=name",
-          true,
-          ["Horror", "Fantasy"],
+      gamesInputs(
+        renderForm(
+          load(
+            "preset=upcoming&genre=RPG&tag=Fantasy&tag=Old+theme&age=12&critic=70&ttb=20&sort=name",
+            true,
+            ["Horror", "Fantasy"],
+          ),
         ),
       ),
     );
@@ -144,7 +173,7 @@ describe("Kit games filter form round trip", () => {
     expect(html).toMatch(/<option value="" selected(?:="")?>Any theme<\/option>/);
     expect(html.match(/<option value="Fantasy">/g)).toHaveLength(1);
     expect(html).toMatch(/<option value="Science fiction">/);
-    const fields = submitted(html);
+    const fields = submitted(gamesInputs(html));
     expect(resubmit(edit(fields, "tag", ["Science fiction"]), false).query?.filters).toEqual({
       platform: ["Mac"],
       tag: ["Science fiction"],
@@ -153,14 +182,44 @@ describe("Kit games filter form round trip", () => {
     expect(renderForm(load("", false))).not.toContain('name="tag"');
   });
 
-  it("accepts every platform, inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
-    const fields = submitted(renderForm(load("preset=under-10")));
-    // Three unlisted URL platforms: the form keeps two, so checking every box fits the cap.
-    const html = renderForm(load("platform=Amiga&platform=Dreamcast&platform=Wii+U"));
-    const every = [...html.matchAll(/name="platform" value="([^"]*)"/g)].map(([, v = ""]) => v);
-    const all = [...GAMES_FORM_PLATFORMS.map(([name]) => name), "Amiga", "Dreamcast"];
-    const boxes = resubmit(edit(submitted(html), "platform", every.map(unescape)));
-    expect(boxes.query?.filters.platform).toEqual(all.sort());
+  it.each([
+    { selection: "eight unlisted platforms", platforms: eightUnlistedPlatforms },
+    { selection: "listed and unlisted platforms", platforms: mixedPlatforms },
+  ])("resubmits and can remove each of $selection", ({ platforms }) => {
+    const search = new URLSearchParams({ sort: "name", page: "2" });
+    for (const platform of platforms) search.append("platform", platform);
+    const inputs = gamesInputs(renderForm(load(search.toString())));
+    const checkboxes = inputs.filter(
+      ({ name, type }) => name === "platform" && type === "checkbox",
+    );
+    const fields = submitted(inputs);
+    const edited = edit(fields, "from", ["2020"]);
+    expect(resubmit(edited).query?.filters).toEqual({ platform: platforms, releasedFrom: 2020 });
+    expect(edited).toContainEqual(["sort", "name"]);
+    expect(new URLSearchParams(edited).has("page")).toBe(false);
+
+    for (const platform of platforms) {
+      const checkbox = checkboxes.find(({ value }) => value === platform);
+      const unchecked = inputs.map((input) =>
+        input === checkbox ? { ...input, checked: false } : input,
+      );
+      expect(
+        resubmit(edit(submitted(unchecked), "from", ["2020"])).query?.filters.platform,
+      ).toEqual(platforms.filter((name) => name !== platform));
+    }
+
+    const checked = inputs.map((input) =>
+      checkboxes.includes(input) ? { ...input, checked: true } : input,
+    );
+    const checkedFields = submitted(checked);
+    const allChecked = resubmit(checkedFields);
+    expect(allChecked.query?.filters.platform).toHaveLength(8);
+    expect(allChecked.query?.filters.platform).toEqual(expect.arrayContaining(platforms));
+    expect(resubmit([...checkedFields, ["platform", "Game Boy"]]).query).toBeNull();
+  });
+
+  it("accepts inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
+    const fields = submitted(gamesInputs(renderForm(load("preset=under-10"))));
     // Number inputs accept "2025.0" or "2e3"; the redirect canonicalises, then orders the range.
     const years = resubmit(edit(edit(fields, "from", ["2025.0"]), "to", ["2e3"]));
     expect(years.query?.filters).toMatchObject({ releasedFrom: 2000, releasedTo: 2025 });
@@ -175,6 +234,6 @@ describe("Kit games filter form round trip", () => {
     for (const name of ["price_min", "price_max", "low", "preorder"]) {
       expect(html).not.toContain(`name="${name}"`);
     }
-    expect(resubmit(submitted(html), false).query).not.toBeNull();
+    expect(resubmit(submitted(gamesInputs(html)), false).query).not.toBeNull();
   });
 });
