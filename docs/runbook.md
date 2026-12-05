@@ -1154,11 +1154,13 @@ Before the deploy job, `deploy-production` runs two more gates
   replaced before it fails.
   Analytics cover that version ID from E2E start to the window end. No traffic,
   unreadable analytics, an unidentifiable version or history that no longer
-  reaches the E2E start fail closed. A still serving candidate also has
-  `/version` and `/up` checked around the sample.
-  Regression uses that run's ledger and judges the error rate. After the
-  rollback drill, run fresh E2E and soak. Exact main SHA manual E2E can qualify
-  explicit selection. Re-run all jobs after failure.
+  reaches the E2E start fail closed. A replacement must be a newer upload (a
+  forward deploy) or be followed by a restore of the candidate; an unrestored
+  rollback fails. A still serving candidate also has `/version` and `/up`
+  checked around the sample.
+  Regression uses that run's ledger and judges the error rate. After a deploy
+  or rollback before the soak floor, run fresh E2E and soak. Exact main SHA
+  manual E2E can qualify explicit selection. Re-run all jobs after failure.
 - `production-regression` (production Environment as the reviewer
   checkpoint, analytics via its own copy of the read-only token) downloads the
   `staging-passive-ledger-<run>` artifact that `e2e-staging` recorded for the

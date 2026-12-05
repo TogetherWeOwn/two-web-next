@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { STAGING_ORIGIN } from "../ci/operator-constants.mjs";
+import { evaluateSoakErrorRate } from "../ci/production-deploy-gate.mjs";
 import { captureAllocationSoak } from "../ci/staging-soak-receipt.mjs";
 import {
   first,
@@ -37,6 +38,7 @@ function capture({
   analytics = graph(analyticsRow()),
   analyticsStatus = 200,
   versionTag = sha,
+  replacementUpload = "2026-01-01T10:40:00.000Z",
 }) {
   const urls = [];
   const queries = [];
@@ -56,7 +58,11 @@ function capture({
         );
       },
     },
-    { deployments: () => deployments, run: preRollback },
+    {
+      deployments: () => deployments,
+      run: preRollback,
+      uploads: { [rollback.versions[0].version_id]: replacementUpload },
+    },
   );
   const result = captureAllocationSoak(
     { sha, e2e },
@@ -196,4 +202,31 @@ test("a window without usable version-tagged signals is refused", async () => {
       message: "Version-tagged staging analytics could not be verified",
     });
   }
+});
+
+test("a rollback that staging never restored does not qualify the candidate", async () => {
+  const replacementUpload = "2026-01-01T09:00:00.000Z";
+  const run = capture({ deployments: [rollback, first], nowMs: afterFloor, replacementUpload });
+  await assert.rejects(run.result, {
+    message: "Staging rolled the candidate back instead of deploying forward",
+  });
+  assert.deepEqual(run.queries, []);
+  const drill = capture({
+    deployments: [restored, rollback, first],
+    nowMs: afterFloor,
+    replacementUpload,
+  });
+  assert.equal((await drill.result).replacementId, rollback.id);
+});
+
+test("an unhealthy replaced window is judged by the regression error-rate rule", async () => {
+  const analytics = graph(analyticsRow(100, 3));
+  const { sample } = await capture({ deployments: [rollback, first], nowMs: afterFloor, analytics })
+    .result;
+  const verdict = (errors) =>
+    evaluateSoakErrorRate({
+      staging: { ...sample, errors },
+      production: { requests: 10_000, errors: 100 },
+    }).verdict;
+  assert.deepEqual([verdict(3), verdict(0)], ["fail", "pass"]);
 });

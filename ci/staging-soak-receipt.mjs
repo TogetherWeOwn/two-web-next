@@ -96,9 +96,8 @@ function sampleReceipt(base, sample, nowMs) {
   if (
     workerVersion !== base.workerVersion ||
     !Number.isSafeInteger(requests) ||
-    // staging-soak/2 (archived) accepted an empty sample. v1 and v3 need traffic
-    // tagged with the candidate's Worker version: no sample is no signal.
-    requests < (base.schema === "staging-soak/2" ? 0 : 1) ||
+    // No traffic tagged with the candidate's Worker version is no signal.
+    requests < 1 ||
     !Number.isSafeInteger(errors) ||
     errors < 0 ||
     errors > requests
@@ -112,7 +111,7 @@ function sampleReceipt(base, sample, nowMs) {
   };
 }
 
-// Validate archived v1 records only. Promotion requires a live v2 sample.
+// Validate archived v1 records only. Promotion captures a v3 sample.
 // Known supersession takes precedence even if the earlier sample is retained.
 export function validateStagingSoakReceipt(evidence, receipt, { nowMs = Date.now() } = {}) {
   const base = receiptBase(evidence, nowMs);
@@ -259,12 +258,22 @@ function servedWindow(rows, e2eStartedAt) {
   if (index === -1) throw new Error("Staging deployment history has no allocation before the E2E");
   const allocation = rows[index];
   const replacement = index > 0 ? rows[index - 1] : null;
+  const full = (row) => {
+    try {
+      return liveVersion([row]);
+    } catch {
+      return null;
+    }
+  };
+  const workerVersion = assertExpectedVersionId(liveVersion([allocation]));
   return {
     allocationId: assertExpectedVersionId(allocation.id),
     allocationStartedAt: allocation.created_on,
-    workerVersion: assertExpectedVersionId(liveVersion([allocation])),
+    workerVersion,
     replacedAt: replacement?.created_on ?? null,
     replacementId: replacement ? assertExpectedVersionId(replacement.id) : null,
+    replacementVersion: replacement ? full(replacement) : null,
+    restored: index > 1 && full(rows[index - 2]) === workerVersion,
   };
 }
 
@@ -327,7 +336,8 @@ export async function captureAllocationSoak(
     }
     return servedWindow(rows, e2e.startedAt);
   }
-  const window = await served();
+  const observedWindow = await served();
+  const { replacementVersion, restored, ...window } = observedWindow;
   const version = await provider(`versions/${window.workerVersion}`);
   const upload = orderedDeploymentTime(version.metadata?.created_on);
   if (
@@ -342,6 +352,16 @@ export async function captureAllocationSoak(
     window.replacedAt < orderedDeploymentTime(new Date(floor).toISOString())
   ) {
     throw new Error("Staging replaced the candidate before its soak floor");
+  }
+  if (window.replacedAt !== null && !restored) {
+    // Only a newer upload deploys forward; an unrestored older Worker withdrew it.
+    const next = replacementVersion && (await provider(`versions/${replacementVersion}`));
+    if (
+      next?.id !== replacementVersion ||
+      orderedDeploymentTime(next.metadata?.created_on) <= upload
+    ) {
+      throw new Error("Staging rolled the candidate back instead of deploying forward");
+    }
   }
   const base = {
     schema: "staging-soak/3",
@@ -361,7 +381,7 @@ export async function captureAllocationSoak(
   const until = stillServing ? observed : Math.min(observed, orderedMs(window.replacedAt));
   const counts = await versionTaggedCounts(base, until, { accountId, token, fetchImpl });
   if (stillServing) await observeServing(base, fetchImpl, now());
-  if (!isDeepStrictEqual(window, await served())) {
+  if (!isDeepStrictEqual(observedWindow, await served())) {
     throw new Error("Staging allocation changed during sampling");
   }
   return sampleReceipt(base, counts, now());
