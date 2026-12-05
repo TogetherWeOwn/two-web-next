@@ -62,7 +62,10 @@ def select_runs(api, pr):
     runs = pages(api, f'/actions/runs?head_sha={head["sha"]}', "workflow_runs")
     latest = {}
     for source in SOURCES:
-        matches = [run for run in runs if run["path"] == f".github/workflows/{source}.yml"
+        matches = [run for run in runs if (run["path"] == f".github/workflows/{source}.yml" or
+                       (source == "pr-size" and run["path"] == ".github/workflows/pr-gates.yml"))
+                   and (source != "pr-size" or not run.get("display_title", "").endswith(" (metadata)"))
+                   and (source != "pr-gates" or not run.get("display_title", "").endswith(" (size)"))
                    and (run["event"] == "pull_request" or
                         (source == "pr-size" and run["event"] == "pull_request_review"))
                    and run["head_sha"] == head["sha"] and run["head_branch"] == head["ref"]

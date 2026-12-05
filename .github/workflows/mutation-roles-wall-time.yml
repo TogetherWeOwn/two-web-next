@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: mutation-roles-wall-time-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (contains(fromJSON('["merge_group","push"]'), github.event_name) && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   focused-mutation:

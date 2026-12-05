@@ -22,7 +22,7 @@ jobs:
       cancel-in-progress: false
       queue: max
     steps:
-      - name: Require current lint, scan and size
+      - name: Require current lint, scan, size and standards
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -35,10 +35,12 @@ jobs:
           import time
           from pathlib import Path
 
-          GATES = {"pr-gates": {"pr-lint", "gitleaks"}, "pr-size": {"pr-size-gate / gate"}}
+          GATES = {"pr-gates": {"pr-lint", "gitleaks", "pr-size-gate / gate"},
+                   "pr-standards-required": {"pr-standards"}}
           IGNORED = {
-              "pr-lint": "pr-gates ignored edit (lint)",
-              "gitleaks": "pr-gates ignored edit (scan)",
+              "pr-lint": {"pr-lint (inactive)"},
+              "gitleaks": {"gitleaks (inactive)"},
+              "pr-size-gate / gate": {"pr-size (inactive)", "pr-size (inactive) / gate"},
           }
 
           def current_identity(pr):
@@ -59,9 +61,14 @@ jobs:
           def evidence(api, pr):
               head = pr["head"]
               proof = {}
-              for workflow, names in GATES.items():
-                  runs = collection(api, f"actions/workflows/{workflow}.yml/runs?head_sha={head['sha']}", "workflow_runs")
-                  events = {"pull_request", "pull_request_review"} if workflow == "pr-size" else {"pull_request"}
+              gates = {key: jobs for key, jobs in GATES.items()
+                       if key == "pr-gates" or pr["base"]["ref"] == "main"}
+              for workflow, names in gates.items():
+                  org = workflow == "pr-standards-required"
+                  # Org ruleset workflows are visible in the repository run list only.
+                  path = "actions/runs" if org else f"actions/workflows/{workflow}.yml/runs"
+                  runs = collection(api, f"{path}?head_sha={head['sha']}", "workflow_runs")
+                  events = {"pull_request"} if org else {"pull_request", "pull_request_review"}
                   pending = names.copy()
                   for run in sorted(runs, key=lambda row: row["run_number"], reverse=True):
                       if (run["path"] != f".github/workflows/{workflow}.yml" or run["event"] not in events
@@ -69,22 +76,27 @@ jobs:
                               or (run["head_repository"] or {}).get("id") != head["repo"]["id"]):
                           continue
                       associations = run["pull_requests"]
-                      if len(associations) != 1:
-                          raise ValueError("Unbound or ambiguous Actions run")
-                      if associations[0]["number"] != pr["number"]:
+                      base = pr["base"]
+                      binding = f"Gates for PR {pr['number']} on {base['repo']['id']}:{base['ref']}"
+                      if len(associations) > 1:
+                          raise ValueError("Ambiguous Actions run")
+                      if associations:
+                          if associations[0]["number"] != pr["number"]:
+                              continue
+                          if current_identity(associations[0]) != current_identity(pr):
+                              return None
+                      elif org:
+                          # One open PR per head branch to the ruleset's target (main).
+                          if run["created_at"] < pr["created_at"]:
+                              continue
+                      elif not run.get("display_title", "").startswith(binding + " ("):
                           continue
-                      if current_identity(associations[0]) != current_identity(pr):
-                          return None
-                      # The advisory labeler may outlive the size gate. On the first
-                      # attempt there are no earlier job verdicts to confuse with it.
-                      first_size_attempt = workflow == "pr-size" and run["run_attempt"] == 1
-                      if run["conclusion"] == "cancelled" or (
-                              run["status"] != "completed" and not first_size_attempt):
+                      if run["status"] != "completed" or run["conclusion"] == "cancelled":
                           return None
                       run_id = run["id"]
                       jobs = collection(api, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
                       for name in tuple(pending):
-                          named = [job for job in jobs if job["name"] in (name, IGNORED.get(name))]
+                          named = [job for job in jobs if job["name"] == name or job["name"] in IGNORED.get(name, ())]
                           if not named:
                               return None
                           attempt = max(job["run_attempt"] for job in named)
@@ -94,11 +106,10 @@ jobs:
                           job = latest[0]
                           if (job["head_sha"], job["run_id"]) != (head["sha"], run_id):
                               raise ValueError("Actions job identity mismatch")
-                          if (job["name"] == IGNORED.get(name) and job["status"] == "completed"
+                          if (job["name"] in IGNORED.get(name, ()) and job["status"] == "completed"
                                   and job["conclusion"] == "skipped"):
                               continue
-                          if (job["status"] != "completed" or job["conclusion"] == "cancelled"
-                                  or (run["status"] != "completed" and job["conclusion"] != "success")):
+                          if job["status"] != "completed" or job["conclusion"] == "cancelled":
                               return None
                           if job["conclusion"] != "success":
                               raise ValueError(f"{name} concluded {job['conclusion']}: {job['html_url']}")
@@ -106,7 +117,7 @@ jobs:
                           pending.remove(name)
                       if not pending:
                           break
-              return proof if set(proof) == set().union(*GATES.values()) else None
+              return proof if set(proof) == set().union(*gates.values()) else None
 
           def verify_current(api, pr):
               live = api(f"pulls/{pr['number']}")
@@ -131,7 +142,7 @@ jobs:
                                 f"https://github.com/{repository}/actions/runs/{run}/job/{job}")
                       return
                   time.sleep(45)
-              raise ValueError("Timed out waiting for current lint, scan and size evidence")
+              raise ValueError("Timed out waiting for current lint, scan, size and standards evidence")
 
           if __name__ == "__main__":
               main()

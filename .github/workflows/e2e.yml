@@ -55,7 +55,7 @@ concurrency:
 
 jobs:
   pr-admission:
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
+    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
     permissions: { actions: read, contents: read, pull-requests: read }
     uses: ./.github/workflows/pr-ci-admission.yml
 
@@ -68,7 +68,7 @@ jobs:
   scope:
     name: scope
     needs: pr-admission
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id || needs.pr-admission.result == 'success') }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || needs.pr-admission.result == 'success') }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository

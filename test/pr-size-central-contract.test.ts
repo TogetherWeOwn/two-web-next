@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // The org gate carries the advisory labeller and its exclusions.
-const workflow = readFileSync(".github/workflows/pr-size.yml", "utf8").replace(
+const workflow = readFileSync(".github/workflows/pr-gates.yml", "utf8").replace(
   /^(      (?:issues|pull-requests): (?:read|write))[ \t]+#[^\n]*$/gm,
   "$1",
 );
