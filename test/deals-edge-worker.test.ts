@@ -164,8 +164,8 @@ it("grants an origin TTL only to the edge fill and never past the soonest offer 
   const now = Date.parse("2026-12-05T12:00:00Z");
   const at = (seconds: number) => ({ validUntil: new Date(now + seconds * 1000).toISOString() });
   expect(dealsEdgeTtlSeconds([], now)).toBe(60);
-  expect(dealsEdgeTtlSeconds([at(3600), at(25.9)], now)).toBe(25);
-  expect(dealsEdgeTtlSeconds([at(3600), at(0.5)], now)).toBe(0);
+  expect(dealsEdgeTtlSeconds([at(3600), at(25.9)], now)).toBe(24);
+  expect(dealsEdgeTtlSeconds([at(3600), at(1.5)], now)).toBe(0);
   expect(dealsEdgeTtlSeconds([{ validUntil: "not a date" }], now)).toBe(0);
 
   const fill = (target: string, headers: HeadersInit = {}) =>

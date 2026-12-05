@@ -2687,8 +2687,10 @@ that coordinate the Kit version with the edge cache namespace.
 hub and `/deals?store=<slug>` pages. Cache API entries are local to each
 location, keyed by URL and edge version, and live at most 60 seconds. The origin
 grants the TTL in `x-two-deals-edge-document` only to the fixed-header fill. The
-grant shrinks to the soonest offer `valid_until` and is withheld once an offer
-has expired, so a cached page never shows an expired offer. Responses carry
+grant shrinks to one second before the soonest offer `valid_until` and is withheld
+near expiry, so a cached page does not show an expired offer. A page rendered
+while the price service was unavailable can stay cached for up to 60 seconds, and
+a Kit-only deploy or flag change does not clear entries before they expire. Responses carry
 `Cache-Control: private, no-store` and `x-two-deals-cache: HIT|MISS`.
 
 The Worker bypasses the cache for any cookie, authorization, GPC, conditional,

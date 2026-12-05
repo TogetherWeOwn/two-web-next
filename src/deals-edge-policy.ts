@@ -19,7 +19,7 @@ export function isDealsEdgeRequest(request: Request, appUrl: string): boolean {
 /**
  * Edge TTL for a rendered document, or 0 when it must not be stored. An offer
  * never stays in the edge past its own valid_until: the TTL shrinks to the
- * soonest expiry and an already-expired or unparseable offer disables storing.
+ * soonest expiry less a second for the render-to-store gap, and an already-expired or unparseable offer disables storing.
  */
 export function dealsEdgeTtlSeconds(
   deals: readonly { validUntil: string }[],
@@ -27,7 +27,7 @@ export function dealsEdgeTtlSeconds(
 ): number {
   let ttl = DEALS_EDGE_MAX_TTL_SECONDS;
   for (const { validUntil } of deals) {
-    ttl = Math.min(ttl, Math.floor((Date.parse(validUntil) - now) / 1000));
+    ttl = Math.min(ttl, Math.floor((Date.parse(validUntil) - now) / 1000) - 1);
   }
   return ttl > 0 ? ttl : 0;
 }
