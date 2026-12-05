@@ -141,9 +141,7 @@ const hasFacts = $derived(
   {/if}
 
   <div class="game-layout">
-    {#if hasFacts || data.igdbUrl || details?.websites.length}
-      {@render gameInformation()}
-    {/if}
+    {@render gameInformation()}
 
     <div class="game-main">
       {#if data.about || data.summary}
@@ -255,7 +253,10 @@ const hasFacts = $derived(
       </section>
     </div>
   </div>
-  {#snippet gameInformation()}
+</Shell>
+
+{#snippet gameInformation()}
+  {#if hasFacts || data.igdbUrl || details?.websites.length}
     <aside class="game-sidebar" aria-label="Game information">
       {#if hasFacts}
         <section aria-labelledby="game-facts">
@@ -314,8 +315,8 @@ const hasFacts = $derived(
         </section>
       {/if}
     </aside>
-  {/snippet}
-</Shell>
+  {/if}
+{/snippet}
 
 <style>
   .game-hero, .game-sidebar section {
