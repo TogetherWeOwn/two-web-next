@@ -988,12 +988,18 @@ describe("Kit game share anonymous payload", () => {
   it("serves a published title as PNG without member fields and renders only for GET", async () => {
     const slug = "example-game";
     const path = `/games/${slug}/share.png`;
+    let game: { name: string; allowlisted: boolean } | undefined = {
+      name: "Published Game",
+      allowlisted: true,
+    };
     const execute = vi.fn(async (query: SQL) => {
       expect(new PgDialect().sqlToQuery(query)).toMatchObject({
         sql: "SELECT name FROM games WHERE slug = $1 AND allowlisted AND fetched_at IS NOT NULL",
         params: [slug],
       });
-      return [{ name: "Published Game", memberId: PROBE_SNOWFLAKE, username: PROBE_USERNAME }];
+      return game?.allowlisted
+        ? [{ name: game.name, memberId: PROBE_SNOWFLAKE, username: PROBE_USERNAME }]
+        : [];
     });
     const icon = new Uint8Array(readFileSync(join(root, "public/icons/icon-192.png")));
     const fetch = vi.fn(async () => new Response(icon));
@@ -1003,13 +1009,15 @@ describe("Kit game share anonymous payload", () => {
         method,
         headers: { cookie: `__Host-two_session=${PROBE_SESSION}` },
       });
+    const share = (method: string) =>
+      loads.gameShare({ request: request(method), params: { slug } });
 
-    const head = await loads.gameShare({ request: request("HEAD"), params: { slug } });
+    const head = await share("HEAD");
     expect(head.status).toBe(200);
     expect(head.body).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
 
-    const png = await loads.gameShare({ request: request("GET"), params: { slug } });
+    const png = await share("GET");
     const bytes = Buffer.from(await png.arrayBuffer());
     expect(png.status).toBe(200);
     expect(png.headers.get("content-type")).toBe("image/png");
@@ -1018,6 +1026,30 @@ describe("Kit game share anonymous payload", () => {
     expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
     expect(execute).toHaveBeenCalledTimes(2);
     assertNoMemberBytes(bytes.toString("latin1"), path);
+
+    const warm = await share("GET");
+    expect(warm.headers.get("cache-control")).toBe("no-store");
+    expect(Buffer.from(await warm.arrayBuffer())).toEqual(bytes);
+    expect(execute).toHaveBeenCalledTimes(3);
+
+    game.name = "Renamed Game";
+    const renamed = await share("GET");
+    const renamedBytes = Buffer.from(await renamed.arrayBuffer());
+    expect(renamed.status).toBe(200);
+    expect(renamedBytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect(renamedBytes.equals(bytes)).toBe(false);
+    expect(execute).toHaveBeenCalledTimes(4);
+
+    for (const unavailable of [{ name: game.name, allowlisted: false }, undefined]) {
+      game = unavailable;
+      for (const method of ["GET", "GET", "HEAD"]) {
+        const reads = execute.mock.calls.length;
+        const response = await share(method);
+        expect(response.status).toBe(404);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(execute).toHaveBeenCalledTimes(reads + 1);
+      }
+    }
   });
 });
 
