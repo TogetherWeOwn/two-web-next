@@ -507,10 +507,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   it("cuts Deals hub window input from 1007 to 107 rows with the same ordered top 100", async () => {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
     const client = isolated.client;
+    const gameIdBase = 9_300_000;
     try {
       await client`
         insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at)
-        select n, 'hub-rank-' || n,
+        select ${gameIdBase} + n, 'hub-rank-' || n,
           case when n <= 20 then 'Published ' || lpad(n::text, 2, '0')
             when n < 23 then 'A Early Game' end,
           n <> 22, case when n < 23 then now() end,
@@ -519,15 +520,15 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await client`
         insert into game_deals (id, igdb_id, store_key, offer_key, currency,
           price_minor, product_url, observed_at, valid_until, is_discounted)
-        select md5('steam-live-' || n)::uuid, 1 + (n - 1) % 20, 'steam', 'live-' || n, 'USD',
+        select md5('steam-live-' || n)::uuid, ${gameIdBase} + 1 + (n - 1) % 20, 'steam', 'live-' || n, 'USD',
           1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 day', true
         from generate_series(1, 1000) n
         union all
-        select md5('humble-live-' || n)::uuid, n, 'humble-bundle', 'live-' || n, 'USD',
+        select md5('humble-live-' || n)::uuid, ${gameIdBase} + n, 'humble-bundle', 'live-' || n, 'USD',
           0, 'https://www.humblebundle.com/store/example-game', now(), now() + interval '1 day', false
         from generate_series(1, 7) n
         union all
-        select md5('steam-expired-' || n)::uuid, 21, 'steam', 'expired-' || n, 'USD',
+        select md5('steam-expired-' || n)::uuid, ${gameIdBase + 21}::int, 'steam', 'expired-' || n, 'USD',
           1999, 'https://store.steampowered.com/app/1', now() - interval '1 day', now(), true
         from generate_series(1, 105) n`;
       await client`update store_affiliate_configs set enabled = true where store_key = 'gog'`;
@@ -535,17 +536,17 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url,
           observed_at, valid_until, is_discounted)
         values
-          (21, 'steam', 'future', 'USD', 1999, 'https://store.steampowered.com/app/1',
+          (${gameIdBase + 21}, 'steam', 'future', 'USD', 1999, 'https://store.steampowered.com/app/1',
             now() + interval '1 hour', now() + interval '1 day', true),
-          (21, 'steam', 'full-price', 'USD', 1999, 'https://store.steampowered.com/app/1',
+          (${gameIdBase + 21}, 'steam', 'full-price', 'USD', 1999, 'https://store.steampowered.com/app/1',
             now(), now() + interval '1 day', false),
-          (22, 'steam', 'unlisted', 'USD', 0, 'https://store.steampowered.com/app/1',
+          (${gameIdBase + 22}, 'steam', 'unlisted', 'USD', 0, 'https://store.steampowered.com/app/1',
             now(), now() + interval '1 day', false),
-          (23, 'steam', 'unfetched', 'USD', 0, 'https://store.steampowered.com/app/1',
+          (${gameIdBase + 23}, 'steam', 'unfetched', 'USD', 0, 'https://store.steampowered.com/app/1',
             now(), now() + interval '1 day', false),
-          (21, '2game', 'disabled', 'USD', 0, 'https://2game.com/example-game',
+          (${gameIdBase + 21}, '2game', 'disabled', 'USD', 0, 'https://2game.com/example-game',
             now(), now() + interval '1 day', false),
-          (21, 'gog', 'unsupported', 'USD', 0, 'https://www.gog.com/game/example_game',
+          (${gameIdBase + 21}, 'gog', 'unsupported', 'USD', 0, 'https://www.gog.com/game/example_game',
             now(), now() + interval '1 day', false)`;
       await client`analyze game_deals`;
       await client`analyze games`;
