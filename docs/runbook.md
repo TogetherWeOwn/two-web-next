@@ -67,7 +67,8 @@ Not an incident entry: [Final import and reconcile](#final-import-and-reconcile)
 (scheduled quarterly review, not incident response) and
 [security.txt expiry review and renewal](#securitytxt-expiry-review-and-renewal) and
 [Enable game reviews on the catalog](#enable-game-reviews-on-the-catalog) and
-[About edge cache](#about-edge-cache) (isolated qualification)
+[About edge cache](#about-edge-cache) (isolated qualification) and
+[Deals edge cache](#deals-edge-cache) (isolated qualification)
 are not incident entries; read those sections directly when that work is authorized.
 
 ## Safety and escalation
@@ -2679,3 +2680,27 @@ a cold miss and warm hit with the same hash in a previously warm location. A
 new edge version makes every old key unreachable across all locations.
 A production rollout requires protected deploy, route and rollback workflows
 that coordinate the Kit version with the edge cache namespace.
+
+## Deals edge cache
+
+`edge/deals-worker.ts` reuses the About edge pattern for the signed-out `/deals`
+hub and `/deals?store=<slug>` pages. Cache API entries are local to each
+location, keyed by URL and edge version, and live at most 60 seconds. The origin
+grants the TTL in `x-two-deals-edge-document` only to the fixed-header fill. The
+grant shrinks to the soonest offer `valid_until` and is withheld once an offer
+has expired, so a cached page never shows an expired offer. Responses carry
+`Cache-Control: private, no-store` and `x-two-deals-cache: HIT|MISS`.
+
+The Worker bypasses the cache for any cookie, authorization, GPC, conditional,
+range or prefetch header, any method but GET, and any query other than one
+`store` slug: the `?out=` redirect, `?view=games` and `?price=free` all go
+straight to the origin. It never stores a `Set-Cookie`, `Location`, nonce-CSP,
+unexpected-`Vary`, non-host-robots or non-200 response.
+
+Qualify as in [About edge cache](#about-edge-cache), bundling with
+`npx wrangler deploy --dry-run --config edge/wrangler.deals.jsonc`. Compare MISS and
+HIT bodies and headers against a cookie-bearing request.
+
+Rollback is one step: remove the `togetherweown.com/deals*` route from the edge
+Worker. Traffic reaches the Kit Worker directly with the same document; cached
+entries expire within 60 seconds and need no purge.
