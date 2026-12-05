@@ -73,10 +73,12 @@ any other host.
   matches a time generated for the URL's date and regions or its fixed example.
   The default date calculation accounts for the scan time and cache lifetime.
   Plugin 10099 (Source Code Disclosure) has no exception. Third-party game
-  summaries such as "players select from a roster" used to trip its SQL
-  patterns, so `loadCatalogGame` puts a word joiner (U+2060) after each SQL
-  verb. The text reads the same, no SQL pattern matches it, and any other
-  10099 hit still fails the gate.
+  summaries such as "players select from a roster" and Steam requirement
+  notes such as "select About This Mac from the Apple menu" used to trip its
+  SQL patterns, so `breakSqlVerbs` (`src/games/sql-verbs.ts`) puts a word
+  joiner (U+2060) after each SQL verb in the summary and in every Steam store
+  detail line. The text reads the same, no SQL pattern matches it, and any
+  other 10099 hit still fails the gate.
   Medium and Low budgets remain zero. High is still non-exemptible.
   Structurally valid empty scans, including `site: []`, still pass.
 

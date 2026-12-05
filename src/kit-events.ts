@@ -18,6 +18,7 @@ import {
 } from "./events/page-models.server";
 import { fetchPublicReadGuard } from "./events/routes-shared";
 import type { DiscordEventsSource } from "./events/discord-transients-types";
+import { catalogBuildEnabled } from "./games/routes";
 import { inviteDestination } from "./invite";
 import type { JoinResult } from "./return-journey";
 import { canonicalUrl } from "./seo";
@@ -217,6 +218,7 @@ export type KitEventsModelFor = (args: {
   db: Db;
   input: CalendarPageInput;
   includeDrafts: boolean;
+  linkCatalogGame: boolean;
   discord: DiscordEventsSource;
   now: Date;
 }) => Promise<CalendarPageModel>;
@@ -343,6 +345,7 @@ export async function loadEventsPage(
       db,
       input,
       includeDrafts: session?.moderator ?? false,
+      linkCatalogGame: catalogBuildEnabled() && env.IGDB_GAMES_ENABLED === "true",
       discord: discordForFn(env),
       now,
     });

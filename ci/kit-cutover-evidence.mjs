@@ -10,7 +10,7 @@ import { readWranglerOutput, sha256 } from "./worker-bundle-evidence.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 export const STAGING_WORKER = "two-web-kit-cutover-proof";
-const CATALOG_LEDGER_STATES = ["1055", "1054", "1053"];
+const CATALOG_LEDGER_STATES = ["1056", "1055", "1054", "1053"];
 export const CATALOG_LEDGER_STATE = CATALOG_LEDGER_STATES[0];
 export const LEDGER_STATES = ["1033", "1037"];
 export const PROFILES = ["hono", "kit"];
@@ -223,6 +223,7 @@ export function ledgerPrefixes(journal, mode) {
     "1053_affiliate-accounts",
     "1054_game-review-decision-retention",
     "1055_member-alert-emails",
+    "1056_games-published-genres-index",
   ];
   const start = journal.findIndex((entry) => entry?.tag === expectedTail[0]);
   assert.ok(start > 0, "cutover prefix missing");
@@ -243,7 +244,7 @@ export function ledgerPrefixes(journal, mode) {
     timestamps.every((when, i) => Number.isSafeInteger(when) && when > (timestamps[i - 1] ?? 0)),
     "invalid canonical ledger timestamps",
   );
-  // Pin the ordered Drizzle entries through 1055. The rehearsal and the
+  // Pin the ordered Drizzle entries through 1056. The rehearsal and the
   // readiness contract otherwise both take their history from the same input.
   const canonicalEntries = journal.map(({ idx, version, when, tag, breakpoints }) => ({
     idx,
@@ -253,6 +254,7 @@ export function ledgerPrefixes(journal, mode) {
     breakpoints,
   }));
   const digests = [
+    "debe663e2cd86c4d269e234de25ef7e1486261003d717c6b28d4ce630386aa19",
     "2ba9ddf0688981afcb7a6f3ad55abd1bb2f99afdcee8d68d90bde1321d1bccaf",
     "ffc1cc76b3931241909db5e47ee557e186c1ca2767b27be5eff92fc879a397bf",
     "314cea761dd4d9cf670471f7dc7defb35607c615e4b0ab24deef4a1815799deb",

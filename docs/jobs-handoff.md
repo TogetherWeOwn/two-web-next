@@ -171,11 +171,13 @@ the same environment. Issue the new key while the old one stays valid, and
 put it on both Workers. Production Kit takes it only through the protected
 production procedure in
 [runbook.md](./runbook.md#secret-rotation-pointer-procedure-only), never a
-direct `secret put`. Worker logs cannot prove which key a request used, and
-production jobs has no logs. Revoke the old key only when GDA's own per-key
-request records show requests from each Worker on the new key, and no requests
-on the old key since both writes. If GDA cannot attribute requests to a key,
-leave the old key valid and hand the revocation to the GDA custodian. After
+direct `secret put`. Production Jobs persists sampled logs. Use the
+[Workers Logs readback](./production-jobs-handoff.md#workers-logs-readback)
+for handler outcomes and GDA's per-key records to identify the key. Revoke
+the old key only when GDA's records show requests from each Worker on the
+new key and no requests on the old key since both writes. If GDA cannot
+attribute requests to a key, leave the old key valid and hand the revocation
+to the GDA custodian. After
 revocation, GDA's records must show each Worker still making requests on the
 new key.
 
