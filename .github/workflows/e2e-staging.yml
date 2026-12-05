@@ -59,7 +59,7 @@ jobs:
       && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
-      release_runner: ${{ runner.environment == 'self-hosted' && 'boat' || 'ubuntu-latest' }}
+      release_runner: ${{ runner.environment != 'github-hosted' && 'boat' || 'ubuntu-latest' }}
       sha: ${{ steps.candidate.outputs.sha }}
       superseded: ${{ steps.identity.outputs.superseded }}
       docs_only: ${{ steps.scope.outputs.docs_only }}

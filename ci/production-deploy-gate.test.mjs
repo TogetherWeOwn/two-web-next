@@ -945,7 +945,7 @@ test("production workflow falls back to hosted runners and uses production-only 
   assert.match(preflight["runs-on"], /&& vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
   assert.equal(
     preflight.outputs.release_runner,
-    "${{ runner.environment == 'self-hosted' && 'boat' || 'ubuntu-latest' }}",
+    "${{ runner.environment != 'github-hosted' && 'boat' || 'ubuntu-latest' }}",
   );
   const releaseRunner =
     /^    runs-on: \$\{\{ needs\.preflight\.outputs\.release_runner \|\| 'ubuntu-latest' \}\}$/gm;
