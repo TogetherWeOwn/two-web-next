@@ -160,6 +160,29 @@ route `/deals`, the deployed release and a `deals_read` outcome with its
 expected timings. Use offline fixtures to exercise the other outcomes and
 check the event for sensitive bytes.
 
+## Community game-stat snapshot refresh
+
+When the catalog is enabled, the ten-minute cron emits one
+`game_stats.refresh` record for the Community owned and played-this-month
+snapshot transaction. In Workers Logs, select the Worker that owns the
+cron. Use `two-web-jobs` in staging and the [production jobs handoff runbook](production-jobs-handoff.md)
+to identify the current production owner. Search the log message for
+`"event":"game_stats.refresh"`. Match a cron slot by `scheduled_time_ms`
+(UTC epoch milliseconds) and distinguish repeated invocations by the generated
+`run_id`. The logged `duration_ms` covers setup, the transaction and client
+cleanup.
+
+| Outcome | Meaning |
+| --- | --- |
+| `committed` | Postgres acknowledged a transaction that wrote snapshot rows. A privacy-suppressed value can still be committed. |
+| `empty` | Postgres acknowledged the transaction with zero rows written. This covers an empty eligible catalog and upserts skipped in favor of a newer snapshot. |
+| `failed` | The run ended before a commit acknowledgment. Check `failure_phase` for `configuration` or `transaction`. |
+
+`failure_phase` is null on ordinary completion. A `cleanup` warning
+preserves the acknowledged outcome if closing the client fails. The record
+contains only the six named fields. Expect it only for enabled jobs on the
+ten-minute schedule. Check adjacent cron slots when investigating stale blocks.
+
 ## Staging calendar phase attribution
 
 Anonymous Hono `GET /events` requests with the exact configured staging

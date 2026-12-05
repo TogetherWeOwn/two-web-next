@@ -11,9 +11,9 @@ const MIN_PUBLIC_MEMBERS = 10;
 const COUNT_INCREMENT = 5;
 
 export async function refreshGameStats(sql: postgres.Sql) {
-  await sql.begin(async (tx) => {
+  return sql.begin(async (tx) => {
     await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
-    await tx`
+    const result = await tx`
       WITH accounts AS (
         SELECT library.app_id, library.last_played_at, link.last_synced_at
         FROM member_steam_games library JOIN member_steam_links link USING (member_id)
@@ -43,17 +43,45 @@ export async function refreshGameStats(sql: postgres.Sql) {
         source_app_id = excluded.source_app_id,
         observed_at = excluded.observed_at, valid_until = excluded.valid_until
       WHERE game_member_stats.observed_at < excluded.observed_at`;
+    // The INSERT command tag includes updates but excludes conflicts skipped by WHERE.
+    return (result.count ?? 0) > 0;
   });
 }
 
 export async function handleGameStatsScheduled(controller: ScheduledController, env: JobsEnv) {
   if (controller.cron !== RECONCILE_CRON || env.IGDB_GAMES_ENABLED !== "true") return;
-  const url = databaseUrl(env) || env.HYPERDRIVE?.connectionString;
-  if (!url) throw new Error("Game stats sync is missing DB configuration");
-  const sql = postgres(url, databaseOptions);
+
+  const started = performance.now();
+  const runId = crypto.randomUUID();
+  const scheduledTime = controller.scheduledTime;
+  let outcome: "committed" | "empty" | "failed" = "failed";
+  let failurePhase: "configuration" | "transaction" | "cleanup" | null = "configuration";
   try {
-    await refreshGameStats(sql);
+    const url = databaseUrl(env) || env.HYPERDRIVE?.connectionString;
+    if (!url) throw new Error("Game stats sync is missing DB configuration");
+    const sql = postgres(url, databaseOptions);
+    failurePhase = "transaction";
+    try {
+      outcome = (await refreshGameStats(sql)) ? "committed" : "empty";
+      failurePhase = "cleanup";
+    } finally {
+      await sql.end({ timeout: 1 });
+    }
+    failurePhase = null;
   } finally {
-    await sql.end({ timeout: 1 });
+    try {
+      const record = JSON.stringify({
+        event: "game_stats.refresh",
+        run_id: runId,
+        scheduled_time_ms: Number.isSafeInteger(scheduledTime) ? scheduledTime : null,
+        outcome,
+        duration_ms: Math.round(performance.now() - started),
+        failure_phase: failurePhase,
+      });
+      if (failurePhase === null) console.info(record);
+      else console.warn(record);
+    } catch {
+      // Logging must preserve the refresh result or rejection.
+    }
   }
 }
