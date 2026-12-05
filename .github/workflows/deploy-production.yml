@@ -15,7 +15,18 @@ on:
       cutover_mode:
         description: "Select a staged artifact. Catalog keeps Kit Auth and adds deals, game pages and Kit SEO after the full migration ledger."
         type: choice
-        options: [ordinary, hono, kit, ember, admin, auth, auth-refresh, catalog, alerts, events-edge-enable, events-edge-disable]
+        options:
+          - ordinary
+          - hono
+          - kit
+          - ember
+          - admin
+          - auth
+          - auth-refresh
+          - catalog
+          - alerts
+          - events-edge-enable
+          - events-edge-disable
         default: ordinary
       cutover_pin:
         description: "Successful isolated staging run:attempt:manifest SHA-256 from its proof"

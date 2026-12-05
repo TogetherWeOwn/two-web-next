@@ -14,30 +14,22 @@ function fixture() {
     }),
   };
   vi.stubGlobal("caches", { open: async () => cache });
-  const fetch = vi.fn(
-    async (_request: Request) =>
-      new Response("<!doctype html><title>Events</title>", {
-        headers: {
-          "content-type": "text/html",
-          "x-two-renderer": "kit",
-          vary: "Cookie, X-Two-Island",
-          [EVENTS_EDGE_EXPIRY]: String(now + 60_000),
-        },
-      }),
-  );
+  const headers = {
+    "content-type": "text/html",
+    "x-two-renderer": "kit",
+    vary: "Cookie, X-Two-Island",
+    [EVENTS_EDGE_EXPIRY]: String(now + 60_000),
+  };
+  const html = "<!doctype html><title>Events</title>";
+  const fetch = vi.fn(async (_request: Request) => new Response(html, { headers }));
   const env = {
     APP_URL: origin,
     CF_VERSION_METADATA: { id: "403e6592-3793-47e1-a17d-dc806c953479" },
     ORIGIN: { fetch } as unknown as Fetcher,
   };
-  return {
-    cache,
-    fetch,
-    visit: (init?: RequestInit) =>
-      edge.fetch(new Request(url, init), env, {
-        waitUntil: (work) => void work,
-      }),
-  };
+  const visit = (init?: RequestInit) =>
+    edge.fetch(new Request(url, init), env, { waitUntil: (work) => void work });
+  return { cache, fetch, visit };
 }
 afterEach(() => {
   vi.restoreAllMocks();
@@ -51,15 +43,10 @@ it("keeps warm entries guest-only, bounded by expiry and free of response cookie
   expect(hit.headers.get("x-two-events-cache")).toBe("HIT");
   expect(hit.headers.get("x-request-id")).toBe("bbbbbbbbbbbbbbbb-AMS");
   expect(hit.headers.has(EVENTS_EDGE_EXPIRY)).toBe(false);
-  for (const header of [
-    "cookie",
-    "authorization",
-    "x-two-island",
-    "cloudflare-workers-version-overrides",
-  ]) {
-    expect(
-      (await visit({ headers: { [header]: "fixture" } })).headers.has("x-two-events-cache"),
-    ).toBe(false);
+  const versionOverride = "cloudflare-workers-version-overrides";
+  for (const header of ["cookie", "authorization", "x-two-island", versionOverride]) {
+    const response = await visit({ headers: { [header]: "fixture" } });
+    expect(response.headers.has("x-two-events-cache")).toBe(false);
   }
   vi.mocked(Date.now).mockReturnValue(now + 60_000);
   expect((await visit()).headers.has("x-two-events-cache")).toBe(false);
