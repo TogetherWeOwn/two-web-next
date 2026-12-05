@@ -36,6 +36,17 @@ index be882854b419b086819b753e7215e7d8f1daa411..90d00e0671ee5e1702e8d48c9cedd7a9
 +	const signedOut = !adding && !user && !cookieStore.has(SESSION_COOKIE) && !cookieStore.has(ACCOUNTS_COOKIE);
 @@ -23,0 +26 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 +			{env.MAILFLARE_RUM_ENABLED === "true" && signedOut && <template data-mailflare-signed-out="" />}
+diff --git a/src/app/home-header-actions.tsx b/src/app/home-header-actions.tsx
+index 40a91e9..181e907 100644
+--- a/src/app/home-header-actions.tsx
++++ b/src/app/home-header-actions.tsx
+@@ -20 +20,5 @@ export function HomeHeaderActions() {
+-					<Link href={action.href}>{t(action.labelKey)}</Link>
++					{action.href === "/login" ? (
++						<a href={action.href}>{t(action.labelKey)}</a>
++					) : (
++						<Link href={action.href}>{t(action.labelKey)}</Link>
++					)}
 diff --git a/src/app/home-hero-actions.tsx b/src/app/home-hero-actions.tsx
 index 06a18a0a5f5866f8477e009e98e34c81a6a96ca1..8e780db20b57bb1bb6abd74b4d176da48976f63c 100644
 --- a/src/app/home-hero-actions.tsx

@@ -1,22 +1,12 @@
 # Mailflare sign-in analytics
 
-Run `bash integrations/mailflare/apply.sh /path/to/mailflare` on a clean checkout
-of [Mailflare `dd5df0d`](https://github.com/hieunc229/mailflare/tree/dd5df0d148b90f8a46995ca5d8ef98a3a49c04b1).
-Apply the serving Worker's overlay, install from the upstream lockfile and build.
-Verify `MAILFLARE_RUM_ENABLED="false"` in `dist/server/wrangler.json` before upload.
-
-The SSR session check supplies the signed-out marker. The Worker restricts CSP and
-insertion to eligible `/login` documents and sets `private, no-store`. The loader
-checks the URL, referrer, GPC and browser session store. `spa: false` and full-document
-navigation keep the beacon out of signed-in and password-reset views.
+Run `bash integrations/mailflare/apply.sh /path/to/mailflare` on clean [Mailflare `dd5df0d`](https://github.com/hieunc229/mailflare/tree/dd5df0d148b90f8a46995ca5d8ef98a3a49c04b1).
+Apply the serving overlay and build from the upstream lockfile. Verify `MAILFLARE_RUM_ENABLED="false"` in `dist/server/wrangler.json` before upload.
 
 ## Isolated acceptance
 
-Use the exact-head `mailflare-rum-build` artifact. Set `APP_URL` to
-`https://ts-two-web-next-<key>-mailflare.<account-subdomain>.workers.dev` and bind a
-manual analytics site for that hostname. Use disposable storage, synthetic mail,
-Cloudflare's all-pass Turnstile test secret and the artifact's test site key.
-Omit live routes, queues, cron and external bindings.
+Use the exact-head `mailflare-rum-build` artifact. Set `APP_URL` to `https://ts-two-web-next-<key>-mailflare.<account-subdomain>.workers.dev` and bind a manual analytics site for that hostname.
+Use disposable storage, synthetic mail, Cloudflare's all-pass Turnstile test secret and the artifact's test site key. Omit live routes, queues, cron and external bindings.
 
 Set `MAILFLARE_SMOKE_ORIGIN`, `MAILFLARE_SMOKE_EMAIL` (at `example.invalid`) and
 `MAILFLARE_SMOKE_PASSWORD`. Run `node integrations/mailflare/smoke.mjs uninitialized`

@@ -22,7 +22,7 @@ try {
   async function visit(
     name,
     path,
-    { allowBeacon = false, fromHome = false, headers, init, signIn = false, urlOptions } = {},
+    { allowBeacon = false, homeLink, headers, init, signIn = false, urlOptions } = {},
   ) {
     const context = await browser.newContext({
       extraHTTPHeaders: headers,
@@ -48,30 +48,37 @@ try {
       if (init) await page.addInitScript(init);
       const received =
         allowBeacon &&
-        page.waitForResponse(
-          (response) => response.url() === collector && response.request().method() === "POST",
-        );
+        page
+          .waitForResponse(
+            (reply) => reply.url() === collector && reply.request().method() === "POST",
+          )
+          .catch(() => null);
       let response;
-      if (fromHome) {
+      if (homeLink) {
         await page.goto(origin + "/");
-        const loginDocument = page.waitForResponse(
-          (reply) => reply.url() === origin + path && reply.request().isNavigationRequest(),
-        );
-        await page.getByRole("link", { name: "Log in", exact: true }).click();
-        response = await loginDocument;
+        assert.equal(calls.length, 0, "Landing page contacted Cloudflare Insights");
+        [response] = await Promise.all([
+          page.waitForResponse(
+            (reply) => reply.url() === origin + path && reply.request().isNavigationRequest(),
+          ),
+          page.getByRole(homeLink).getByRole("link", { name: "Log in", exact: true }).click(),
+        ]);
         await page.waitForLoadState("load");
       } else {
         response = await page.goto(origin + path, urlOptions);
       }
       assert.equal(response.status(), 200);
+      if (mode === "uninitialized") assert.equal(page.url(), origin + "/setup");
       if (allowBeacon) {
         assert.match((await response.allHeaders())["cache-control"], /(?:^|,\s*)no-store(?:,|$)/);
         assert.equal(await page.locator(beacon).count(), 1);
-        assert.ok((await received).ok(), "Isolated Cloudflare collector rejected the POST");
-        const pageLoad = calls.find(({ url, method }) => url === collector && method === "POST");
+        assert.ok((await received)?.ok(), "Expected an accepted POST to the isolated collector");
+        const [pageLoad, duplicate] = calls.filter(
+          ({ url, method }) => url === collector && method === "POST",
+        );
         assert.ok(
-          pageLoad && JSON.parse(pageLoad.body).location === origin + "/login",
-          "Collector payload should identify the canonical login URL",
+          pageLoad && !duplicate && JSON.parse(pageLoad.body).location === origin + "/login",
+          "Expected one collector POST for the canonical login URL",
         );
       }
       if (signIn) {
@@ -81,22 +88,21 @@ try {
         await page.evaluate(() => {
           window.mailflareSmokeOldDocument = true;
         });
-        const document = page.waitForResponse(
-          (reply) =>
-            reply.url() === origin + "/inbox" &&
-            reply.request().isNavigationRequest() &&
-            reply.request().resourceType() === "document",
-        );
+        allowBeacon = false;
+        calls.length = 0;
         await page.getByLabel("Email", { exact: true }).fill(email);
         await page.getByLabel("Password", { exact: true }).fill(password);
-        await page.getByRole("button", { name: "Sign in", exact: true }).click();
-        assert.ok((await document).ok(), "Sign-in should navigate to an inbox document");
+        const [inbox] = await Promise.all([
+          page.waitForResponse(
+            (reply) => reply.url() === origin + "/inbox" && reply.request().isNavigationRequest(),
+          ),
+          page.locator("form button[type=submit]").click(),
+        ]);
+        assert.ok(inbox.ok(), "Sign-in should navigate to an inbox document");
         await page.waitForURL(origin + "/inbox");
         assert.equal(await page.evaluate(() => window.mailflareSmokeOldDocument), undefined);
         assert.equal(await page.locator(beacon).count(), 0);
         assert.equal((await context.request.get(origin + "/api/auth/me")).status(), 200);
-        allowBeacon = false;
-        calls.length = 0;
         for (const signedInPath of ["/login", "/login?add=1", "/inbox", "/compose", "/settings"]) {
           await page.goto(origin + signedInPath);
           assert.equal(await page.locator(beacon).count(), 0);
@@ -117,9 +123,10 @@ try {
   if (mode === "on") {
     await visit("GPC before eligible navigation", "/login", { headers: { "Sec-GPC": "1" } });
     await visit("direct canonical signed-out login", "/login", { allowBeacon: true });
-    await visit("landing link and full-document sign-in", "/login", {
+    await visit("header login link", "/login", { allowBeacon: true, homeLink: "banner" });
+    await visit("hero login link and full-document sign-in", "/login", {
       allowBeacon: true,
-      fromHome: true,
+      homeLink: "main",
       signIn: true,
     });
     await visit("GPC after eligible navigation", "/login", { headers: { "Sec-GPC": "1" } });
