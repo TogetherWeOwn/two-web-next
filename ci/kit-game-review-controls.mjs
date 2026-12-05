@@ -93,7 +93,9 @@ export async function checkMobileReviewKeyboard() {
       const capture = async (state) => {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         if (directory)
-          await page.screenshot({ path: join(directory, `keyboard-${state}-${viewport.width}.png`) });
+          await page.screenshot({
+            path: join(directory, `keyboard-${state}-${viewport.width}.png`),
+          });
       };
       const submit = async () => {
         await Promise.all([page.waitForURL(formUrl, { timeout: 5000 }), press("Enter")]);
@@ -131,7 +133,9 @@ export async function checkMobileReviewKeyboard() {
       ]);
 
       await showResult("saved", "Review saved. It appears here once a moderator approves it.");
-      await expect(section.getByText("Waiting for a moderator. It is not public yet.")).toBeVisible();
+      await expect(
+        section.getByText("Waiting for a moderator. It is not public yet."),
+      ).toBeVisible();
       await expect(reviewText).toHaveValue(body);
       await capture("review-saved");
 
