@@ -150,8 +150,8 @@ describe("GDA read path", () => {
         .deals[0];
 
     expect(await serve({})).toMatchObject({
-      price: "USD 12.49",
-      regularPrice: "USD 24.99",
+      price: "USD\u00a012.49",
+      regularPrice: "USD\u00a024.99",
       percentOff: 50,
     });
     expect(await serve({ initialMinor: 1249 })).toMatchObject({
@@ -170,5 +170,25 @@ describe("GDA read path", () => {
     expect(kept.deals[0]).not.toHaveProperty("regularPrice");
     const other = await serve({ currency: "EUR" });
     expect(other).toBe(offer);
+    // Stale and exponent-mismatched quotes also keep the same object.
+    const old = await gdaDeals(client(() => priced({}, "2026-12-01T00:00:00.000Z")).gda, [offer]);
+    expect(old[0]).toBe(offer);
+    const wrong = await gdaDeals(client(() => priced({ exponent: 3 })).gda, [offer]);
+    expect(wrong[0]).toBe(offer);
+  });
+
+  it("rounds the percent off and never shows 100% for a paid offer", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
+    const serve = async (amount: Amount) =>
+      (await gdaDeals(client(() => priced(amount)).gda, [steam("1145360")]))[0];
+
+    expect(await serve({ initialMinor: 1000, finalMinor: 995 })).toMatchObject({ percentOff: 1 });
+    expect(await serve({ initialMinor: 299, finalMinor: 1 })).toMatchObject({
+      price: "USD\u00a00.01",
+      regularPrice: "USD\u00a02.99",
+      percentOff: 99,
+    });
+    // The hub path serves the same fields as the game page.
+    expect(await serve({})).toMatchObject({ regularPrice: "USD\u00a024.99", percentOff: 50 });
   });
 });
