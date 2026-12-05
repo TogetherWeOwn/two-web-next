@@ -69,9 +69,13 @@ describe.each(variants)("$name deals link", ({ header, board }) => {
       { href: "/deals", text: "Game deals", current: null },
     ]);
     expect(html.match(/href="\/deals"/g)).toHaveLength(1);
-    const sheet = html.match(/<div class="menu-sheet"[\s\S]*<\/div>/)?.[0] ?? "";
-    expect(sheet).toContain('href="/deals"');
-    expect(html.indexOf('class="menu-toggle"')).toBeLessThan(html.indexOf('href="/deals"'));
+    // Inside the menu sheet: after the toggle and the sheet's opening tag, before its close link.
+    const at = html.indexOf('href="/deals"');
+    expect(html.indexOf('class="menu-toggle"')).toBeLessThan(
+      html.indexOf('<div class="menu-sheet"'),
+    );
+    expect(html.indexOf('<div class="menu-sheet"')).toBeLessThan(at);
+    expect(at).toBeLessThan(html.indexOf('class="menu-close"'));
   });
 
   it("keeps keyboard order: Home, Events, member board, Game deals, About (ember only)", () => {
@@ -236,5 +240,9 @@ describe("events document header", () => {
     expect(labels(off)).toEqual(["Home", "Events", "About"]);
     expect(off).not.toContain('href="/deals"');
     expect(markup(await events())).toBe(markup(off));
+    // EmberShell's footer reads the same bit, so the document footer follows it too.
+    const footer = (html: string) => html.match(/<footer\b[\s\S]*?<\/footer>/)?.[0] ?? "";
+    expect(footer(await events(true))).toContain('href="/deals"');
+    expect(footer(off)).not.toContain('href="/deals"');
   });
 });
