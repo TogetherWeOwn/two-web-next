@@ -252,7 +252,7 @@ export async function handleScheduled(
   setReleaseMetadata(env.CF_VERSION_METADATA);
   const startedAt = Date.now();
   const pruneStarted = controller.cron === PRUNE_CRON ? performance.now() : undefined;
-  let pruneOutcome: PruneOutcome = "failed";
+  let pruneOutcome: PruneOutcome | undefined;
   let pruneDispatchCommittedWork = false;
   let runningSteam = false;
   // Acquire inside the failure boundary: a setup throw (missing DB config or
@@ -399,7 +399,8 @@ export async function handleScheduled(
       }
     }
   } catch (err) {
-    pruneOutcome = pruneDispatchCommittedWork ? "partial" : "failed";
+    // Keep an outcome already classified after the flight settled.
+    pruneOutcome ??= pruneDispatchCommittedWork ? "partial" : "failed";
     if (runningSteam) throw new Error("Scheduled Steam sync failed");
     // Direct paging signal for a failed scheduled run: one redacted line per
     // failed invocation, no source-side mute. The handler still rejects with
@@ -416,7 +417,7 @@ export async function handleScheduled(
     throw err;
   } finally {
     if (pruneStarted !== undefined)
-      logPruneOutcome(pruneOutcome, pruneStarted, env.CF_VERSION_METADATA);
+      logPruneOutcome(pruneOutcome ?? "failed", pruneStarted, env.CF_VERSION_METADATA);
     // Close only what was acquired, exactly once each. Cleanup failures are
     // swallowed so they never replace the original rejection.
     if (dispatchSql !== undefined) {
