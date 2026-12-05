@@ -132,6 +132,32 @@ The result carries only the event, outcome and three counts. Errors that
 prevent a drain from settling still use the Jobs Worker's class-only catalog
 warning. An invocation with the IGDB flag off emits no drain result.
 
+## Deals read timing
+
+The Kit offer listing at `/deals`, including store listings, adds a
+`deals_read` object to its existing `http.request` record after a completed
+catalog read.
+
+| Key | Meaning |
+| --- | --- |
+| `local_ms` | Wall time to open the catalog handle, read offers and project them for the page |
+| `upstream_ms` | Wall time for the optional Game Data API price lookup and its offer selection, including fallback handling |
+| `outcome` | `local_only` when no lookup ran, `upstream_success` when every attempted lookup supplied a usable quote or ended-sale decision, or `upstream_fallback` when any attempted lookup kept the local offer or the upstream read failed |
+
+The phases are in milliseconds, rounded to hundredths and capped at 60,000.
+A missing timing means the phase was skipped or its clock reading was unusable.
+The directory view and outgoing offer redirects use separate read paths. The
+outer `duration_ms` still covers the full request. The payload is limited to the
+outcome and the two timings, with the existing Workers Logs sampling.
+
+After deployment, make one ordinary anonymous `GET /deals` on
+`https://togetherweown.com`. Record the UTC time, HTTP status and
+`x-request-id`. Search saved Workers Logs for that exact ID on
+`two-web-next-production` and confirm the `http.request` row has status 200,
+route `/deals`, the deployed release and a `deals_read` outcome with its
+expected timings. Use offline fixtures to exercise the other outcomes and
+check the event for sensitive bytes.
+
 ## Staging calendar phase attribution
 
 Anonymous Hono `GET /events` requests with the exact configured staging
