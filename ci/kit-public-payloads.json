@@ -134,6 +134,12 @@
       "tests": ["Kit catalog anonymous payloads"]
     },
     {
+      "id": "kit-payload-game-share",
+      "route": "GET /games/:slug/share.png",
+      "binding": "web/src/routes/games/[slug]/share.png/+server.ts",
+      "tests": ["Kit game share anonymous payload"]
+    },
+    {
       "id": "kit-payload-games-index",
       "route": "GET /games",
       "binding": "web/src/routes/games/+page.server.ts",
@@ -532,6 +538,16 @@
     {
       "route": "GET /terms.md",
       "binding": "web/src/routes/terms.md/+server.ts",
+      "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
+    },
+    {
+      "route": "GET /tools/crossplay-checker.md",
+      "binding": "web/src/routes/tools/crossplay-checker.md/+server.ts",
+      "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
+    },
+    {
+      "route": "GET /tools/timezone-planner.md",
+      "binding": "web/src/routes/tools/timezone-planner.md/+server.ts",
       "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
     },
     {

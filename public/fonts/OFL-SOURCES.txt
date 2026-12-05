@@ -25,6 +25,10 @@ Reproduce: bash bin/fetch-ember-fonts.sh (needs fonttools 4.68.0 + brotli 1.2.1)
    Derived by matching average advance widths over printable ASCII at
    wght 400 / wdth 100 against Arimo (Arial-metric-compatible), then
    scaling hhea ascent/descent by the same factor. See bin/fetch-ember-fonts.sh.
+   The game share renderer uses the unmodified static MonaSans-SemiBold.ttf
+   from github/mona-sans v2.0.27 (0f7dc66ddd766605eb0e75c3f47bf9d1dd38ceca),
+   fonts/static/ttf/. Kit imports web/src/lib/server/mona-sans-semibold.ttf (142900 B).
+   sha256: 67636cd715fc8637df3d0f215f478af37924fa3f2c9ee0d3ed8f3147211811f2
 
    Ember Home Sans (ember-home-sans-v1.woff2, 17244 B) is the renamed
    Kit homepage subset of those same source bytes. It covers printable

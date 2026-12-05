@@ -11,6 +11,7 @@ import WorldwideGameStats from "#lib/WorldwideGameStats.svelte";
 import type { CommunityCounts, GameCountMetric } from "../../../../../src/games/community-counts";
 import type { GameDetails } from "../../../../../src/games/igdb-details";
 import { IGDB_IMAGE_PATH } from "../../../../../src/games/igdb-images";
+import { GAME_SHARE_IMAGE_SUFFIX } from "../../../../../src/games/routes";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
@@ -135,7 +136,8 @@ const playtimes = $derived([
 
 <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
 <Shell title={data.search.title} canonical={data.canonical} theme="schedule" mainClass="events-page"
-  description={data.search.description}>
+  description={data.search.description}
+  shareImage={{ url: data.canonical + GAME_SHARE_IMAGE_SUFFIX, alt: `${data.catalogTitle} on Together We Own` }}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   {#if data.dealsEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
   {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}

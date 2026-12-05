@@ -652,6 +652,7 @@ describe("ci heavy-job scope gates", () => {
     expect(block).toContain("needs.scope.outputs.draft != 'true'");
     expect(block).toContain("needs.scope.outputs.app == 'true'");
     expect(block).toContain("needs.scope.outputs.db == 'true'");
+    expect(block).toContain("needs.scope.outputs.skip_ui_audits != 'true'");
   });
 
   it.each(["lighthouse", "bundle-budget"])("%s runs on app inputs, never on drafts", (id) => {
@@ -660,6 +661,7 @@ describe("ci heavy-job scope gates", () => {
     expect(block).toMatch(/(^|\n)    needs: scope\n/);
     expect(block).toContain("needs.scope.outputs.draft != 'true'");
     expect(block).toContain("needs.scope.outputs.app == 'true'");
+    expect(block.includes("needs.scope.outputs.skip_ui_audits")).toBe(id === "lighthouse");
   });
 
   it("check still runs on every verdict and waits only for scope and dependency admission", () => {
@@ -779,7 +781,8 @@ describe("ci heavy-job scope gates", () => {
   });
 
   it("ci-ok rejects scope outputs that are not exactly true or false", () => {
-    const body = jobBlock("ci-ok").split("\n        run: |\n")[1]?.split("\n      - ")[0] ?? "";
+    const aggregate = jobBlock("ci-ok").split("- name: Aggregate change-gated conclusions\n")[1];
+    const body = aggregate?.split("\n        run: |\n")[1] ?? "";
     const script = body
       .split("\n")
       .map((line) => line.replace(/^ {10}/, ""))
@@ -792,6 +795,7 @@ describe("ci heavy-job scope gates", () => {
       DB: "false",
       DRAFT: "false",
       DOCS_ONLY: "false",
+      SKIP_UI_AUDITS: "false",
       CHECK_RESULT: "success",
       KIT_BROWSER_RESULT: "skipped",
       KIT_CALENDAR_RESULT: "skipped",
@@ -804,7 +808,7 @@ describe("ci heavy-job scope gates", () => {
     const status = (env: Record<string, string>) =>
       spawnSync("bash", ["-c", script], { env, encoding: "utf8" }).status;
     expect(status(ok)).toBe(0);
-    for (const key of ["FULL", "APP", "WORKER", "DB", "DRAFT", "DOCS_ONLY"]) {
+    for (const key of ["FULL", "APP", "WORKER", "DB", "DRAFT", "DOCS_ONLY", "SKIP_UI_AUDITS"]) {
       expect(status({ ...ok, [key]: "" }), `${key} empty`).toBe(1);
       expect(status({ ...ok, [key]: "maybe" }), `${key} not a boolean`).toBe(1);
     }
@@ -815,12 +819,32 @@ describe("ci heavy-job scope gates", () => {
     const queued = { ...ok, FULL: "true", QUEUED: "true", GITHUB_EVENT_NAME: "pull_request" };
     const reused = { ...ok, REUSED: "true", DRAFT: "true", GITHUB_EVENT_NAME: "push" };
     expect([status(queued), status(reused)]).toEqual([0, 0]);
+    const auditSkip = {
+      ...ok,
+      GITHUB_EVENT_NAME: "pull_request",
+      FULL: "true",
+      SKIP_UI_AUDITS: "true",
+      BUDGET_RESULT: "success",
+      KIT_BROWSER_RESULT: "success",
+      KIT_CALENDAR_RESULT: "success",
+      KIT_LIFELINE_RESULT: "success",
+      KIT_LIFELINE_ARTIFACT_ID: "42",
+    };
+    expect(status(auditSkip)).toBe(0);
     for (const bad of [
       { ...queued, A11Y_RESULT: "failure" },
       { ...queued, GITHUB_EVENT_NAME: "merge_group" },
       { ...queued, DEFER: "off" },
       { ...reused, DRAFT: "false" },
       { ...reused, GITHUB_EVENT_NAME: "pull_request" },
+      { ...auditSkip, SKIP_UI_AUDITS: "false" },
+      { ...auditSkip, GITHUB_EVENT_NAME: "merge_group" },
+      { ...auditSkip, GITHUB_EVENT_NAME: "push" },
+      { ...auditSkip, GITHUB_EVENT_NAME: "schedule" },
+      { ...auditSkip, A11Y_RESULT: "failure" },
+      { ...auditSkip, LIGHTHOUSE_RESULT: "cancelled" },
+      { ...auditSkip, BUDGET_RESULT: "skipped" },
+      { ...auditSkip, KIT_BROWSER_RESULT: "skipped" },
     ]) {
       expect(status(bad), JSON.stringify(bad)).toBe(1);
     }
@@ -1318,6 +1342,9 @@ describe("scope token boundary and verdict validation", () => {
     rows: string[][];
     stub?: string;
     eventName?: string;
+    baseSha?: string;
+    changedFiles?: number;
+    sameRepo?: boolean;
     queued?: string;
     reused?: string;
     githubSha?: string;
@@ -1346,7 +1373,9 @@ describe("scope token boundary and verdict validation", () => {
       HOME: process.env.HOME ?? "",
       GIT_CEILING_DIRECTORIES: root,
       EVENT_NAME: opts.eventName ?? "pull_request",
-      CHANGED_FILES: String(opts.rows.length),
+      BASE_SHA: opts.baseSha ?? "",
+      CHANGED_FILES: String(opts.changedFiles ?? opts.rows.length),
+      SAME_REPO: String(opts.sameRepo ?? true),
       DRAFT: "false",
       QUEUED: opts.queued ?? "false",
       REUSED: opts.reused ?? "false",
@@ -1379,9 +1408,10 @@ describe("scope token boundary and verdict validation", () => {
     });
     expect(result.status, result.stderr).toBe(0);
     const lines = result.outputs.trim().split("\n");
-    expect(lines).toHaveLength(10);
+    expect(lines).toHaveLength(11);
     for (const line of lines) expect(line).toMatch(/^[a-z0-9_]+=(true|false)$/);
     expect(lines).toContain("docs_only=true");
+    expect(lines).toContain("skip_ui_audits=false");
   });
 
   it("publishes run-everything verdicts for a code PR", () => {
@@ -1395,9 +1425,62 @@ describe("scope token boundary and verdict validation", () => {
     expect(result.outputs).toContain("app=true");
   });
 
+  it("only exempts exact, same-repo edits to standalone release-tool selftests", () => {
+    const path = "ci/kit-cutover-evidence.test.mjs";
+    git("config", "user.name", "Scope Fixture");
+    git("config", "user.email", "scope@example.test");
+    writeFileSync(join(repo, path), "// base\n");
+    git("add", path);
+    git("commit", "-qm", "base");
+    git("tag", "scope-base");
+    writeFileSync(join(repo, path), "// changed test\n");
+    git("commit", "-qam", "edit test");
+    const options = { file: "ci.yml", scriptName: "change-scope.sh", baseSha: "scope-base" };
+    const eligible = [[path, ""]];
+    const allowed = runClassify({ ...options, rows: eligible });
+    expect(allowed.status, allowed.stderr).toBe(0);
+    expect(allowed.outputs).toContain("skip_ui_audits=true");
+    expect(allowed.outputs).toContain("full=true");
+    expect(allowed.outputs).toContain("isolated=false");
+
+    for (const other of [
+      "src/app.ts",
+      "web/src/routes/+page.svelte",
+      "public/styles.css",
+      "test/helpers/fixture.ts",
+      "ci/kit-cutover-deploy.mjs",
+      "drizzle/0000.sql",
+      "package-lock.json",
+      ".github/workflows/ci.yml",
+      "test/unknown.test.ts",
+    ]) {
+      const mixed = runClassify({ ...options, rows: [...eligible, [other, ""]] });
+      expect(mixed.status, mixed.stderr).toBe(0);
+      expect(mixed.outputs).toContain("skip_ui_audits=false");
+    }
+    for (const result of [
+      runClassify({ ...options, rows: [[path, "src/app.ts"]] }),
+      runClassify({ ...options, rows: eligible, changedFiles: 2 }),
+      runClassify({ ...options, rows: [...eligible, ...eligible] }),
+      runClassify({ ...options, rows: eligible, sameRepo: false }),
+      runClassify({ ...options, rows: eligible, baseSha: "missing-base" }),
+      runClassify({ ...options, rows: eligible, stub: wellFormedAllSkipping }),
+    ]) {
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.outputs).toContain("skip_ui_audits=false");
+    }
+
+    git("rm", path);
+    git("commit", "-qm", "delete test");
+    const deleted = runClassify({ ...options, rows: eligible });
+    expect(deleted.status, deleted.stderr).toBe(0);
+    expect(deleted.outputs).toContain("skip_ui_audits=false");
+  });
+
   it("fails closed and publishes nothing on extra or malformed verdict lines", () => {
     for (const stub of [
       `${wellFormedAllSkipping}printf 'extra=true\\n'\n`,
+      `${wellFormedAllSkipping}printf 'skip_ui_audits=maybe\\n'\n`,
       "#!/usr/bin/env bash\nprintf 'docs_only=maybe\\nskip_e2e=true\\napp=false\\nworker=false\\ndb=false\\nfull=false\\ndraft=false\\n'\n",
       "#!/usr/bin/env bash\nprintf 'docs_only=true\\ndocs_only=false\\n'\n",
     ]) {
@@ -1459,16 +1542,19 @@ describe("scope token boundary and verdict validation", () => {
   });
 
   it("keeps non-PR events on the constant run-everything verdicts", () => {
-    const result = runClassify({
-      file: "ci.yml",
-      scriptName: "change-scope.sh",
-      rows: [],
-      eventName: "push",
-    });
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.outputs).toContain("docs_only=false");
-    expect(result.outputs).toContain("full=true");
-    expect(result.outputs).toContain("draft=false\nisolated=false\nqueued=false\nreused=false\n");
+    for (const eventName of ["merge_group", "push", "schedule", "workflow_dispatch"]) {
+      const result = runClassify({
+        file: "ci.yml",
+        scriptName: "change-scope.sh",
+        rows: [],
+        eventName,
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.outputs).toContain("docs_only=false");
+      expect(result.outputs).toContain("full=true");
+      expect(result.outputs).toContain("skip_ui_audits=false");
+      expect(result.outputs).toContain("draft=false\nisolated=false\nqueued=false\nreused=false\n");
+    }
   });
 
   it("maps queue mode onto the draft fast pass and refuses mixed verdicts", () => {

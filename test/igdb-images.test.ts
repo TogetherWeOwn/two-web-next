@@ -137,6 +137,26 @@ it("returns a bodyless HEAD on a miss without storing it as a GET", async () => 
   expect(cache.put).not.toHaveBeenCalled();
 });
 
+it("redirects unavailable compact covers to the large image without caching the redirect", async () => {
+  const { serve, cache, fetcher } = fixture();
+  fetcher
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockRejectedValueOnce(new Error("compact variant unavailable"))
+    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+  for (const method of ["GET", "HEAD"]) {
+    const response = await serve(new Request(site + retinaCardCover, { method }));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe(cover);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.body).toBeNull();
+  }
+  const large = await serve(new Request(site + cover));
+  expect(large.status).toBe(404);
+  expect(large.headers.has("Location")).toBe(false);
+  expect(cache.put).not.toHaveBeenCalled();
+});
+
 it("refuses and never stores redirects, non-images, partial responses and origin failures", async () => {
   const { serve, cache, fetcher, work } = fixture();
   for (const [upstream, status] of [
@@ -189,6 +209,33 @@ const [game, deals] = catalogPayloads;
 const credit = /<a href="https:\/\/www\.igdb\.com"[^>]*>Game data by IGDB\.com<\/a>/g;
 const gameLink =
   /<a href="https:\/\/www\.igdb\.com\/games\/example-game--1"[^>]*>View on IGDB\.com<\/a>/;
+
+it("offers a compact Games cover and keeps its large fallback and coverless card", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+  try {
+    const html = renderPage({
+      page: 1,
+      sorts: [],
+      games: [
+        game.expected,
+        { ...game.expected, slug: "coverless-game", name: "Coverless Game", coverUrl: null },
+      ],
+    });
+    expect(html.match(/<picture>/g)).toHaveLength(1);
+    expect(html).toContain(
+      '<source media="(max-width: 448px) and (max-width: 28rem) and (max-resolution: 1dppx)"',
+    );
+    expect(html).toContain(`srcset="${retinaCardCover}"`);
+    expect(html).toContain(
+      `src="${cover}" alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer"`,
+    );
+    expect(html).toMatch(/<div class="cover [^"]+" aria-hidden="true"><\/div>/);
+    expect(html).toContain('href="/games/example-game">Example Game</a>');
+    expect(html).toContain('href="/games/coverless-game">Coverless Game</a>');
+  } finally {
+    cleanup();
+  }
+});
 
 it.each([
   ["games", { page: 1, sorts: [], games: [game.expected] }, game.expected.coverUrl],
