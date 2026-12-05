@@ -67,7 +67,9 @@ test("games and member profile consume the shared Ember palette", async ({}, tes
         await expect(shell).toHaveCSS("background-color", charcoal);
         await expect(shell).toHaveCSS("background-image", /^radial-gradient\(/);
         if (route === "games") {
-          await expect(page.getByRole("link", { name: "Fixture Night", exact: true })).toBeVisible();
+          await expect(
+            page.getByRole("link", { name: "Fixture Night", exact: true }),
+          ).toBeVisible();
           await expect(page.locator(".game-card")).toHaveCSS(
             "background-image",
             "linear-gradient(rgb(36, 28, 25), rgb(28, 22, 20))",
