@@ -31,6 +31,8 @@ import {
   verifyPrivacyPolicy,
   PRODUCTION_GDA_ORIGIN,
   reissueDeployArgs,
+  requireInheritedSecrets,
+  restoreCutoverSecretSource,
   verifyProducer,
   verifyReissuePromotion,
   verifySecretUpdates,
@@ -48,6 +50,62 @@ const undoDigest = "c".repeat(64);
 const hono = "11111111-1111-1111-1111-111111111111";
 const kit = "22222222-2222-2222-2222-222222222222";
 const identity = { sourceSha, runId: "21", runAttempt: "3", digest };
+
+test("cutover restores only the serving version's secrets after rollback", async (t) => {
+  const restored = "33333333-3333-3333-3333-333333333333";
+  const baseline = { name: "BASELINE", type: "secret_text" };
+  const extra = { name: "REVERTED_FLAG", type: "secret_text" };
+  const version = (id, bindings) => ({ id, resources: { bindings } });
+  const serving = version(hono, [baseline]);
+  const inactive = version(kit, [baseline, extra]);
+  const repaired = version(restored, [baseline]);
+  const versions = new Map([
+    [kit, inactive],
+    [restored, repaired],
+  ]);
+  let latest = hono;
+  const requireServing = t.mock.fn((id) => assert.equal(id, hono));
+  const fetchImpl = t.mock.fn(async (url, options) => {
+    assert.equal(
+      url,
+      `https://api.cloudflare.com/client/v4/accounts/${"a".repeat(32)}/workers/workers/two-web-next-production/versions/latest`,
+    );
+    assert.equal(options.method, "PATCH");
+    assert.equal(options.redirect, "error");
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body.env, {
+      BASELINE: { type: "inherit", version_id: hono },
+      REVERTED_FLAG: null,
+    });
+    assert.equal(body.annotations["workers/tag"], `rollback-secrets-${hono}-${kit}`);
+    latest = restored;
+    return Response.json({ success: true, result: { id: restored } });
+  });
+  const deps = {
+    latest: () => latest,
+    view: (id) => versions.get(id),
+    requireServing,
+    env: { CLOUDFLARE_ACCOUNT_ID: "a".repeat(32), CLOUDFLARE_API_TOKEN: "fixture" },
+    fetchImpl,
+  };
+  await restoreCutoverSecretSource(serving, deps);
+  assert.equal(fetchImpl.mock.callCount(), 0);
+
+  latest = kit;
+  await restoreCutoverSecretSource(serving, deps);
+  assert.equal(fetchImpl.mock.callCount(), 1);
+  assert.equal(requireServing.mock.callCount(), 3);
+
+  latest = kit;
+  versions.set(restored, version(restored, [baseline, extra]));
+  await assert.rejects(restoreCutoverSecretSource(serving, deps), /secret bindings differ/);
+  requireInheritedSecrets(serving, repaired);
+  assert.throws(() => requireInheritedSecrets(serving, inactive), /secret bindings differ/);
+  assert.throws(
+    () => requireInheritedSecrets(serving, version(kit, [{ ...baseline, type: "plain_text" }])),
+    /secret bindings differ/,
+  );
+});
 const proofUpload = {
   name: "Retain successful isolated cutover proof",
   status: "completed",

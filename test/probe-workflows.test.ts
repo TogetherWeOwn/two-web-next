@@ -703,12 +703,10 @@ describe("deployed revision marker is bound per environment", () => {
         "        if: hashFiles('bin/version-check.mjs') != ''\n",
     );
     // The tag and the verified commit come from the same CI-verified expression.
-    // Both staging deploys (web and jobs Workers) share that one tag, so the
-    // expression appears four times: web deploy, jobs deploy, and the /up and
-    // /version verify steps.
+    // The three staging deploys and both revision checks use the same SHA.
     const expr =
       "DEPLOY_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}";
-    expect(deploy.split(expr)).toHaveLength(5);
+    expect(deploy.split(expr)).toHaveLength(6);
   });
 });
 
