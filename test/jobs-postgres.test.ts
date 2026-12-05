@@ -913,8 +913,10 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         (9000083, 'steam', 'f-c', 'GBP', 99, 'https://store.steampowered.com/app/3', now(), now() + interval '1 day', null, false),
         (9000082, 'steam', 'f-b', 'USD', 0, 'https://store.steampowered.com/app/2', now(), now() + interval '1 day', null, false),
         (9000083, 'steam', 'f-c', 'USD', 199, 'https://store.steampowered.com/app/3', now() - interval '2 days', now() - interval '1 day', null, false),
+        (9000083, 'steam', 'f-c-future', 'USD', 99, 'https://store.steampowered.com/app/3', now() + interval '1 day', now() + interval '2 days', null, false),
         (9000083, '2game', 'f-c', 'USD', 100, 'https://2game.com/c', now(), now() + interval '1 day', null, false),
-        (9000084, 'steam', 'f-d', 'USD', 1999, 'https://store.steampowered.com/app/4', now(), now() + interval '1 day', null, false)`;
+        (9000084, 'steam', 'f-d', 'USD', 0, 'https://store.steampowered.com/app/4', now(), now() + interval '1 day', null, false),
+        (9000084, 'steam', 'f-d', 'GBP', 1999, 'https://store.steampowered.com/app/4', now(), now() + interval '1 day', null, false)`;
     try {
       const slugs = async (filters: GamesFilters, sort: GamesIndexSort = "name", deals = true) =>
         (
@@ -922,13 +924,24 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ).games
           .map(({ slug }) => slug)
           .filter((slug) => slug.startsWith("filter-"));
-      // C has only a disabled-store USD offer and a GBP offer; A's $3.99 offer is above its low.
-      expect(await slugs({ priceMaxCents: 499 }, "price")).toEqual(["filter-b", "filter-a"]);
+      // C has no eligible USD offer, and A's $3.99 offer is above its recorded low.
+      expect(await slugs({}, "price")).toEqual(["filter-b", "filter-d", "filter-a", "filter-c"]);
+      expect(await slugs({ priceMaxCents: 499 }, "price")).toEqual([
+        "filter-b",
+        "filter-d",
+        "filter-a",
+      ]);
       expect(await slugs({ priceMaxCents: 499 }, "price", false)).toEqual([]);
+      expect(await slugs({ priceMinCents: 500, priceMaxCents: 1500 }, "price")).toEqual([]);
+      expect(await slugs({ priceMinCents: 500, priceMaxCents: 1500, historicalLow: true })).toEqual(
+        ["filter-a"],
+      );
+      expect(await slugs({ genre: ["RPG"], priceMaxCents: 499 }, "price")).toEqual(["filter-a"]);
       expect(await slugs({ priceMinCents: 100, historicalLow: true })).toEqual(["filter-a"]);
       expect(await slugs({ priceMaxCents: 499, historicalLow: true })).toEqual([]);
       expect(await slugs({ when: "new" })).toEqual(["filter-a"]);
       expect(await slugs({ preorder: true }, "soonest")).toEqual(["filter-d"]);
+      expect(await slugs({ preorder: true, priceMaxCents: 0 }, "price")).toEqual(["filter-d"]);
       const all = ["filter-a", "filter-b", "filter-c", "filter-d"];
       expect(await slugs({}, "soonest")).toEqual(["filter-b", "filter-d", "filter-a", "filter-c"]);
       expect(await slugs({ releasedFrom: 2019, releasedTo: 2019 })).toEqual(["filter-c"]);
