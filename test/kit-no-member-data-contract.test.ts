@@ -1388,7 +1388,9 @@ describe("Kit catalog anonymous payloads", () => {
       for (const [, init] of fetcher.mock.calls) {
         expect(init?.headers).toMatchObject({ authorization: `Bearer ${gdaKey}` });
       }
-      expect(execute).toHaveBeenCalledTimes(1 + Number(method === "GET") + Number(ranksEnabled) * 2);
+      expect(execute).toHaveBeenCalledTimes(
+        1 + Number(method === "GET") + Number(ranksEnabled) * 2,
+      );
       if (ranksEnabled) {
         const steam = expect.objectContaining({
           key: "rank_steam_most_played",
