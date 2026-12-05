@@ -195,7 +195,7 @@ test("workflow retains the exact suite, scope gate, GitHub fallback, timeout and
   assert.match(job, /run: node --test ci\/node22-progress\.test\.mjs/);
   assert.match(job, /shard: \[1, 2, 3\]/);
   assert.match(step, /SHARDS: \$\{\{ strategy\.job-total \}\}/);
-  assert.match(merge, /needs: \[scope, node22-boat, node22-shard\]/);
+  assert.match(merge, /needs: \[scope, node22-boat, node22-shard, node22-boat-after-cancel\]/);
   assert.match(
     merge,
     /SHARD_RESULT: \$\{\{ needs\.node22-shard\.result \}\}\n          BOAT_CHECK_ID: \$\{\{ needs\.node22-boat\.outputs\.check_id \}\}/,
@@ -206,6 +206,19 @@ test("workflow retains the exact suite, scope gate, GitHub fallback, timeout and
 
 test("Boat evidence suppresses the duplicate and a real shard failure stays red", async (t) => {
   const dir = await scratch(t);
+  assert.match(workflow, /steps: &node22-boat-lookup\n/);
+  const retry = workflow.split("\n  node22-boat-after-cancel:\n")[1].split("\n\n")[0];
+  assert.match(
+    retry,
+    /!cancelled\(\) && needs\.node22-boat\.result != 'skipped' && needs\.node22-shard\.result == 'cancelled'/,
+  );
+  assert.match(retry, /steps: \*node22-boat-lookup\n?$/);
+  assert.match(
+    merge,
+    /CANCELLED_BOAT_CHECK_ID: \$\{\{ needs\.node22-boat-after-cancel\.outputs\.check_id \}\}/,
+  );
+  const mergeReports = merge.split("\n      - name: Merge Node 22 Vitest reports\n")[1];
+  assert.match(mergeReports, /if: .*needs\.node22-shard\.result == 'success'/);
   const lookup = workflow
     .split("\n      - id: node22-boat\n")[1]
     .split(/\n      - |\n\n/)[0]
@@ -268,9 +281,14 @@ test("Boat evidence suppresses the duplicate and a real shard failure stays red"
     assert.equal(result.status, 0, result.stderr);
     return /^check_id=(\d+)$/m.exec(await readFile(output, "utf8"))?.[1] ?? "";
   };
-  const compat = (shard, checkId) =>
+  const compat = (shard, checkId, cancelledCheckId = "") =>
     spawnSync("sh", ["-ec", verdict], {
-      env: { ...process.env, SHARD_RESULT: shard, BOAT_CHECK_ID: checkId },
+      env: {
+        ...process.env,
+        SHARD_RESULT: shard,
+        BOAT_CHECK_ID: checkId,
+        CANCELLED_BOAT_CHECK_ID: cancelledCheckId,
+      },
     }).status;
   const checkId = await findCheck(previous);
   assert.equal(checkId, "42");
@@ -278,7 +296,10 @@ test("Boat evidence suppresses the duplicate and a real shard failure stays red"
   assert.equal(compat("skipped", checkId), 0, "the already covered matrix stays skipped");
   assert.equal(compat("success", ""), 0, "the native matrix can still pass");
   assert.equal(compat("cancelled", ""), 1, "cancellation alone is insufficient");
+  assert.equal(compat("cancelled", "", checkId), 0, "a late exact receipt covers cancellation");
   assert.equal(compat("failure", checkId), 1, "reuse cannot mask a matrix failure");
+  assert.equal(compat("failure", "", checkId), 1, "late reuse cannot mask a matrix failure");
+  assert.equal(compat("skipped", "", checkId), 1, "an unexpected skip still fails");
 
   const updatedReceipt = {
     ...previous,
@@ -305,6 +326,7 @@ test("Boat evidence suppresses the duplicate and a real shard failure stays red"
     const denied = await findCheck(record, parents);
     assert.equal(denied, "", label);
     assert.equal(compat("failure", denied), 1, label);
+    assert.equal(compat("cancelled", "", denied), 1, label);
   }
 });
 

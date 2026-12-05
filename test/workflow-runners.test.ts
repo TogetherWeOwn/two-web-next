@@ -224,6 +224,7 @@ describe("workflow runner labels", () => {
       "coverage-merge",
       "node22-boat",
       "node22-shard",
+      "node22-boat-after-cancel",
       "node22-compat",
       "bundle-budget",
       "lighthouse",
@@ -235,6 +236,7 @@ describe("workflow runner labels", () => {
     for (const { id, runsOn } of ciJobs) {
       const runners: Record<string, string> = {
         "kit-browser-calendar": calendarRunner,
+        "node22-boat-after-cancel": hosted,
         "queue-mode": hosted,
       };
       const expected = runners[id] ?? blacksmithRunner;

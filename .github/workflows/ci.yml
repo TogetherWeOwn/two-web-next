@@ -1616,7 +1616,7 @@ jobs:
       contents: read
     outputs:
       check_id: ${{ steps.node22-boat.outputs.check_id }}
-    steps:
+    steps: &node22-boat-lookup
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -1759,9 +1759,23 @@ jobs:
           overwrite: true
           retention-days: 30 # Matches GitHub Actions rerun eligibility.
 
+  # A receipt can arrive after the initial lookup, while hosted shards run.
+  # Recheck only after cancellation and only where the original job was eligible.
+  node22-boat-after-cancel:
+    needs: [node22-boat, node22-shard]
+    if: ${{ !cancelled() && needs.node22-boat.result != 'skipped' && needs.node22-shard.result == 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      checks: read
+      contents: read
+    outputs:
+      check_id: ${{ steps.node22-boat.outputs.check_id }}
+    steps: *node22-boat-lookup
+
   node22-compat:
     name: node22-compat
-    needs: [scope, node22-boat, node22-shard]
+    needs: [scope, node22-boat, node22-shard, node22-boat-after-cancel]
     # Always report a verdict unless the workflow itself was cancelled.
     if: ${{ !cancelled() }}
     runs-on: >-
@@ -1797,26 +1811,31 @@ jobs:
         env:
           SHARD_RESULT: ${{ needs.node22-shard.result }}
           BOAT_CHECK_ID: ${{ needs.node22-boat.outputs.check_id }}
+          CANCELLED_BOAT_CHECK_ID: ${{ needs.node22-boat-after-cancel.outputs.check_id }}
         run: |
-          if [ -n "$BOAT_CHECK_ID" ]; then
-            test "$SHARD_RESULT" = skipped
-          else
-            test "$SHARD_RESULT" = success
-          fi
+          case "$SHARD_RESULT" in
+            success) test -z "$BOAT_CHECK_ID" ;;
+            skipped) test -n "$BOAT_CHECK_ID" ;;
+            cancelled)
+              test -n "$CANCELLED_BOAT_CHECK_ID" &&
+                echo "Boat check $CANCELLED_BOAT_CHECK_ID covered the cancelled Node 22 matrix."
+              ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-boat.outputs.check_id == '' && needs.scope.outputs.node22 == 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-shard.result == 'success' && needs.scope.outputs.node22 == 'true'
         with:
           persist-credentials: false
       - run: npm ci --no-audit --no-fund
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-boat.outputs.check_id == '' && needs.scope.outputs.node22 == 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-shard.result == 'success' && needs.scope.outputs.node22 == 'true'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-boat.outputs.check_id == '' && needs.scope.outputs.node22 == 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-shard.result == 'success' && needs.scope.outputs.node22 == 'true'
         with:
           pattern: node22-vitest-*
           path: vitest-blob
           merge-multiple: true
       - name: Merge Node 22 Vitest reports
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-boat.outputs.check_id == '' && needs.scope.outputs.node22 == 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-shard.result == 'success' && needs.scope.outputs.node22 == 'true'
         run: |
           # Vitest can replay valid blobs that omit test files.
           set -- vitest-blob/*
