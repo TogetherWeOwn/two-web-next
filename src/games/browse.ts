@@ -53,20 +53,38 @@ type GamesIndexOptions = {
 
 export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
   const { sort, page, community, filters = {}, deals = false } = options;
-  // Prices are live USD offers from enabled stores at any price, not only the hub's discounts.
-  // With low=1 the price is the cheapest offer that is itself at its historical low.
   const { priceMinCents, priceMaxCents, historicalLow, preorder } = filters;
-  const priced = [priceMinCents, priceMaxCents, historicalLow, preorder].some(
-    (v) => v !== undefined,
-  );
+  const gameFilters = gamesFilterSql(filters);
+  const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gameFilters];
+  const needsUsdPrice =
+    sort === "price" || priceMinCents !== undefined || priceMaxCents !== undefined || historicalLow;
+  if (priceMinCents !== undefined) where.push(sql`offer.usd_price >= ${priceMinCents}`);
+  if (priceMaxCents !== undefined || historicalLow) where.push(sql`offer.usd_price IS NOT NULL`);
+  // A pre-order can be in any currency and can be a different offer from the USD minimum.
+  if (preorder) {
+    where.push(
+      deals
+        ? sql`(SELECT true FROM game_deals d JOIN store_affiliate_configs s USING (store_key)
+            WHERE d.igdb_id = game.igdb_id AND d.price_minor > 0 AND ${liveOffer} LIMIT 1)`
+        : sql`false`,
+    );
+  }
+  // The maximum can narrow the offer scan before taking the minimum. The
+  // floor needs the true minimum, including any cheaper offer that disqualifies the game.
+  const usdOffers = sql`FROM game_deals d JOIN store_affiliate_configs s USING (store_key)
+    WHERE d.currency = 'USD' AND ${liveOffer}
+      ${historicalLow ? sql`AND d.is_historical_low` : sql``}
+      ${priceMaxCents !== undefined ? sql`AND d.price_minor <= ${priceMaxCents}` : sql``}`;
+  // Browse the full catalog with one grouped scan. For requests that filter
+  // games first, keep the offer lookup keyed by each matching title.
   const offer =
-    deals && (priced || sort === "price")
-      ? sql`(SELECT min(d.price_minor) FILTER (WHERE d.currency = 'USD'
-          AND (d.is_historical_low OR ${!historicalLow})) AS usd_price,
-        coalesce(bool_or(d.price_minor > 0), false) AS paid
-      FROM game_deals d JOIN store_affiliate_configs s USING (store_key)
-      WHERE d.igdb_id = game.igdb_id AND ${liveOffer})`
-      : sql`(SELECT NULL::int AS usd_price, false AS paid)`;
+    !deals || !needsUsdPrice
+      ? sql`CROSS JOIN LATERAL (SELECT NULL::int AS usd_price) offer`
+      : gameFilters.length > 0
+        ? sql`CROSS JOIN LATERAL (SELECT min(d.price_minor) AS usd_price
+          ${usdOffers} AND d.igdb_id = game.igdb_id) offer`
+        : sql`LEFT JOIN (SELECT d.igdb_id, min(d.price_minor) AS usd_price
+          ${usdOffers} GROUP BY d.igdb_id) offer ON offer.igdb_id = game.igdb_id`;
   const rankSort = Object.hasOwn(GAMES_RANK_SORTS, sort)
     ? GAMES_RANK_SORTS[sort as GamesRankSort]
     : null;
@@ -79,7 +97,6 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
         AND stat.metric = ${rankSort.metric} AND stat.valid_until > now()
         AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`
       : sql`(SELECT NULL::bigint AS rank)`;
-  const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gamesFilterSql(filters)];
   const rows = await db.execute<{
     slug: string;
     name: string;
@@ -92,10 +109,10 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
   }>(sql`
     SELECT slug, name, cover_url, genres, platforms,
       to_char(release_date, 'YYYY-MM-DD') AS release_date, community, ranked.rank::text AS rank
-    FROM games game,
-      LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts,
-      LATERAL ${offer} offer,
-      LATERAL ${ranked} ranked
+    FROM games game
+      ${offer}
+      CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
+      CROSS JOIN LATERAL ${ranked} ranked
     WHERE ${sql.join(where, sql` AND `)}
     ORDER BY ${orderBy[sort]}
     LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`);

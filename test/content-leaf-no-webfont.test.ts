@@ -3,6 +3,7 @@ import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { LEAF_CRITICAL_CSS } from "../src/leaf-critical-css";
 import { Layout } from "../src/pages";
+import { FONT_PINS } from "./helpers/font-pins";
 
 // Content leaves use the existing brand font without a preload or late swap.
 const stripComments = (css: string): string => css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -187,12 +188,7 @@ describe("content leaves use the optional display face", () => {
     const files = readdirSync(new URL("../public/fonts/", import.meta.url))
       .filter((file) => file.endsWith(".woff2"))
       .sort();
-    expect(files).toEqual([
-      "fragment-mono-latin-400.woff2",
-      "instrument-serif-latin-400-italic.woff2",
-      "mona-sans-latin-var.woff2",
-      "mona-sans-latin-wght.woff2",
-    ]);
+    expect(files).toEqual(Object.keys(FONT_PINS).sort());
   });
 
   it("preloads no font for the content shell but keeps it elsewhere", () => {
