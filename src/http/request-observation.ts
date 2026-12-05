@@ -12,12 +12,7 @@ export type HttpResult = ReleaseFields & {
 };
 
 const GAME_DETAIL_ROUTE = "/games/[slug]";
-const GAME_DETAIL_PHASES = [
-  "catalog",
-  "game_data",
-  "prices",
-  "reviews",
-] as const;
+const GAME_DETAIL_PHASES = ["catalog", "game_data", "prices", "reviews"] as const;
 const MAX_GAME_DETAIL_PHASE_MS = 60_000;
 type GameDetailPhase = (typeof GAME_DETAIL_PHASES)[number];
 
