@@ -33,8 +33,10 @@ class T(unittest.TestCase):
             {"queue_name": f"{site}-actions", "queue_id": "actions"},
             {"queue_name": f"{site}-sync", "queue_id": "sync"},
         ]
-        cf.data["queues/actions/consumers"] = [{"consumer_id": "one", "script_name": jobs, "type": "worker"}]
-        cf.data["queues/sync/consumers"] = [{"consumer_id": "two", "script_name": jobs, "type": "worker"}]
+        cf.data["queues/actions/consumers"] = [{"consumer_id": "one", "script": jobs, "type": "worker"}]
+        cf.data["queues/sync/consumers"] = [
+            {"consumer_id": "two", "service": jobs, "environment": "production", "type": "worker"},
+        ]
 
         rc, _ = run(cf, "--apply", "--only", site, "--max-hours", "-1")
 
@@ -52,10 +54,10 @@ class T(unittest.TestCase):
             {"queue_name": f"{site}-sync", "queue_id": "sync"},
         ]
         cf.data["queues/actions/consumers"] = [
-            {"consumer_id": "one", "script_name": f"{site}-jobs", "type": "worker"},
+            {"consumer_id": "one", "script": f"{site}-jobs", "type": "worker"},
         ]
         cf.data["queues/sync/consumers"] = [{
-            "consumer_id": "other", "script_name": "ts-two-web-next-pr43-jobs", "type": "worker",
+            "consumer_id": "other", "script": "ts-two-web-next-pr43-jobs", "type": "worker",
         }]
 
         rc, out = run(cf, "--apply", "--only", site, prs={42: "closed"})
