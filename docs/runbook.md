@@ -513,7 +513,8 @@ route ownership.
 
 After the reviewed Kit candidate containing the edge route config has passed
 staging and reached 100% in production, dispatch `deploy-production.yml` on `main` with
-`privacy_edge=attach` and `sha=<serving SHA>`. The protected job checks that SHA
+`privacy_edge=attach` and `sha=<serving SHA>`. Keep `cutover_mode` at its default
+for both attach and detach. The protected job checks that SHA
 and verifies a warm Kit hit against the policy version in `/privacy.md`, the
 canonical, security headers and bypasses. A failed or cancelled attach triggers
 the detach step. If the run ends before cleanup succeeds, dispatch
