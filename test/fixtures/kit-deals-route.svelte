@@ -1,7 +1,8 @@
 <script lang="ts">
+import type { DealStoreSlug } from "../../src/games/catalog";
 import DealsPage from "../../web/src/routes/deals/+page.svelte";
 
-let { data }: { data: { store: string | null } } = $props();
+let { data }: { data: { store: DealStoreSlug | null } } = $props();
 
 const stores = [
   { slug: "steam", name: "Steam" },
@@ -44,15 +45,18 @@ const offers = [
 
 const store = $derived(stores.find(({ slug }) => slug === data.store)?.name ?? null);
 const deals = $derived(store ? offers.filter((offer) => offer.store === store) : offers);
-</script>
-
-<DealsPage data={{
+const _pageData = $derived({
   directory: null,
   deals,
   store,
+  storeSlug: data.store,
   stores,
+  freeOnly: false,
   gamesEnabled: true,
   hasAffiliateLinks: deals.some((offer) => offer.sponsored),
   canonical: `https://example.test/deals${store ? `?store=${data.store}` : ""}`,
   jsonLd: "{}",
-}} />
+});
+</script>
+
+<DealsPage data={_pageData} />
