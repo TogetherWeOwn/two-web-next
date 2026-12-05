@@ -636,7 +636,12 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
   } else if (contract === "faq") {
     failures.push(...assertFaqContract(label, html, get, expected));
   } else if (contract === "picker") {
-    if (!html.includes(">Game Picker</h1>") || !html.includes('name="platforms"'))
+    const page = parseRenderedPage(html);
+    const [heading] = renderedElements(page, { tag: "h1" });
+    const hasPlatforms = [...renderedElements(page, { tag: "input" })].some(({ attrs }) =>
+      attrs.some(({ name, value }) => name === "name" && value === "platforms"),
+    );
+    if (!heading || renderedText(heading).trim() !== "Game Picker" || !hasPlatforms)
       failures.push(`${label}: game picker heading and platform controls present`);
     if (get("set-cookie") !== null || get("cache-control") !== "no-store")
       failures.push(`${label}: game picker must be cookieless and no-store`);
@@ -656,10 +661,11 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
     failures.push(`${label}: bare Kit CSRF text (must be the hardened gate)`);
   const emberHeader = expected.marker === "kit" && (contract === "join" || contract === "events");
   const signInHref = contract === "events" ? "/auth/discord?next=%2Fevents" : "/auth/discord";
-  const guestChrome = emberHeader
-    ? hasKitGuestChrome(html, signInHref)
-    : html.includes("Welcome, guest");
-  if (contract !== "picker" && !guestChrome) failures.push(`${label}: guest account chrome`);
+  if (
+    contract !== "picker" &&
+    !(emberHeader ? hasKitGuestChrome(html, signInHref) : html.includes("Welcome, guest"))
+  )
+    failures.push(`${label}: guest account chrome`);
   // Check the logout control, not copy that may appear in guest content.
   if (/<form\b[^>]*\saction="\/logout(?:\/everywhere)?"/i.test(html))
     failures.push(`${label}: guest page must not show Sign out`);

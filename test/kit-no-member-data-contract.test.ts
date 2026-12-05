@@ -2100,11 +2100,8 @@ describe("Kit static-leaf anonymous payloads", () => {
     const url = new URL("/tools/game-picker?platforms=crossplay&size=4", "https://example.test");
     url.searchParams.set("game", PROBE_EMAIL);
     const setHeaders = vi.fn();
-    const data = await loads.gamePickerLoad({
-      url,
-      locals: { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } },
-      setHeaders,
-    });
+    const locals = { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } };
+    const data = await loads.gamePickerLoad({ url, locals, setHeaders });
     expect(data).toMatchObject({ submitted: true, pick: null });
     expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
     assertNoMemberBytes(serializePayload(data), `GET ${url.pathname}`);
