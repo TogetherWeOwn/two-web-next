@@ -22,7 +22,7 @@ const dealsLinked = dealsLink();
 </footer>
 
 <style>
-  @import "../../../vendor/design-kit/tokens.css";
+  /* The Ember homepage and shell already load the design tokens. */
 
   footer.ember-footer {
     background: var(--two-color-bg-canvas);

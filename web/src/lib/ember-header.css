@@ -40,7 +40,9 @@
   background: var(--two-color-bg-raised);
   text-decoration: underline;
 }
-.base-theme .ember-header .ember-header-action:active { text-decoration: underline double; }
+.base-theme .ember-header .ember-header-action:active {
+  text-decoration: underline double;
+}
 .base-theme .ember-header .ember-header-join {
   background: var(--two-color-accent-default);
   border-color: transparent;
@@ -81,7 +83,9 @@
     color: var(--two-color-text-primary);
     background: var(--two-color-bg-raised);
   }
-  .base-theme .ember-header .main-nav a:hover { text-decoration-line: underline; }
+  .base-theme .ember-header .main-nav a:hover {
+    text-decoration-line: underline;
+  }
   .base-theme .ember-header .main-nav .ember-menu-home,
   .base-theme .ember-header > .ember-compact-join {
     display: none;
@@ -126,9 +130,6 @@
   .base-theme .ember-header .menu-brand img {
     forced-color-adjust: none;
     background-color: var(--two-color-bg-canvas);
-  }
-  .base-theme .ember-header .main-nav a[aria-current] {
-    text-decoration-line: underline;
   }
   .base-theme .ember-header .ember-header-join {
     border-color: ButtonText;

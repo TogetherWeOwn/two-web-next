@@ -38,9 +38,13 @@
     color: var(--t1);
     text-decoration: underline;
   }
-  .segments > a[aria-current="page"]:hover { color: var(--on-accent); }
+  .segments > a[aria-current="page"]:hover {
+    color: var(--on-accent);
+  }
 }
-.segments > a:active { text-decoration: underline double; }
+.segments > a:active {
+  text-decoration: underline double;
+}
 @media (max-width: 390px) {
   .segments {
     display: flex;

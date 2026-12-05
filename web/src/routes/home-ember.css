@@ -58,11 +58,18 @@
   color: var(--on-accent);
 }
 @media (hover: hover) {
-  .ember-home-menu summary:hover { text-decoration: underline; }
+  .ember-home-menu summary:hover {
+    text-decoration: underline;
+  }
 }
-.ember-home-menu summary:active { text-decoration: underline double; }
+.ember-home-menu summary:active {
+  text-decoration: underline double;
+}
 @media (forced-colors: active) {
-  .ember-home-menu[open] summary { border-color: Highlight; text-decoration-line: underline; }
+  .ember-home-menu[open] summary {
+    border-color: Highlight;
+    text-decoration-line: underline;
+  }
 }
 .base-theme .ember-home-main .hero.kit-home {
   display: grid;

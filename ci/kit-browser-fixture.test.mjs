@@ -1069,8 +1069,12 @@ const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', scena
           const isList = ["filtered", "list", "gap"].includes(scenario);
           const selected = page.getByTestId(isList ? "events-view-list" : "events-view-calendar");
           assert.equal(await selected.getAttribute("aria-current"), "page");
-          const background = await selected.evaluate((el) => getComputedStyle(el).backgroundColor);
-          assert.equal(background, "rgb(46, 36, 32)");
+          const { backgroundColor, color } = await selected.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { backgroundColor: style.backgroundColor, color: style.color };
+          });
+          assert.equal(backgroundColor, "rgb(255, 156, 54)");
+          assert.equal(color, "rgb(29, 11, 0)");
           await page.getByTestId("events-view-list").focus();
           await page.keyboard.press("Tab");
           const focused = page

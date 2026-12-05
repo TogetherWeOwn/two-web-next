@@ -27,6 +27,46 @@
         text-decoration-line: underline;
       }
     }
-    &:active { text-decoration: underline double; }
+    &:active {
+      text-decoration: underline double;
+    }
+  }
+}
+
+/* Apply the Ember controls to Kit headers without changing the shared leaf sheet. */
+.base-theme [data-kit-site-header][id="menu-sheet"] {
+  .main-nav a[aria-current] {
+    text-decoration: underline 2px var(--ember);
+  }
+  :is(.main-nav a, .menu-toggle):active {
+    text-decoration: underline double;
+  }
+  @media (max-width: 820px) {
+    .menu-toggle {
+      border-color: var(--t3);
+      color: var(--t1);
+    }
+    .menu-toggle[aria-expanded="true"],
+    &:target:not([data-menu-ready]) .menu-toggle {
+      background: var(--ember);
+      color: var(--on-accent);
+      border-color: transparent;
+      @media (forced-colors: active) {
+        border: 2px solid Highlight;
+      }
+    }
+    @media (hover: hover) {
+      .menu-sheet :is(a, button):hover {
+        text-decoration-line: underline;
+      }
+      @media (forced-colors: none) {
+        .menu-toggle:hover {
+          border-color: currentColor;
+        }
+      }
+    }
+    .menu-toggle:active {
+      border-width: 2px;
+    }
   }
 }
