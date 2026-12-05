@@ -14,6 +14,5 @@ const worker = {
   queue: handleQueue,
   scheduled: handleScheduled,
 } satisfies ExportedHandler<JobsEnv>;
-
 export const PlannerEdge = createPlannerEntrypoint(worker);
 export default worker;

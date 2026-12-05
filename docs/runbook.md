@@ -516,7 +516,7 @@ migration holds the shared window for the migration step only.
 ### Timezone planner edge cache
 
 Build the isolated test packet with `xfs-qualification.yml` and `planner_edge_build=true`. Deploy with IAD placement, version metadata and the gateway's workers.dev origin for both Workers. Prove miss, hit, bypass, invalidation and rollback, then delete the test site.
-With the approved app SHA serving, use `deploy-production.yml` with that SHA and `planner_edge=attach`. The workflow attempts cleanup on attach or smoke failure. Run `planner_edge=detach` after runner loss or to restore direct routing. Watch health for 30 minutes.
+With the approved app SHA serving, dispatch `deploy-timezone-planner-edge.yml` with that SHA and `planner_edge=attach`. The workflow attempts cleanup on attach or smoke failure. Run `planner_edge=detach` after runner loss or to restore direct routing. Watch health for 30 minutes.
 
 ### Diagnose a queued shared staging deploy
 

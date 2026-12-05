@@ -935,12 +935,11 @@ test("preflight checkouts materialize ci and wrangler.jsonc for the production g
   }
 });
 
-const plannerEdgeJob = /^  planner-edge:\n(?:^ {4}.*\n)*/m;
 test("production workflow uses hosted runners and production-only secrets", () => {
   const workflow = readFileSync(
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
-  ).replace(plannerEdgeJob, "");
+  );
   // All seven jobs use hosted runners in either visibility.
   assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 7);
   assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 7);
@@ -1557,7 +1556,8 @@ test("production promotion and rollback mutations share one static non-cancellin
     [rollbackSelector],
   );
   const production = rollback.replace(rollbackSelector, sharedMutationGroup);
-  const [planner] = deploy.match(plannerEdgeJob) ?? [];
+  const planner = repoText("../.github/workflows/deploy-timezone-planner-edge.yml");
+  assert.deepEqual(Object.keys(parse(planner).on), ["workflow_dispatch"]);
   assert.match(planner, /^    environment: production$/m);
   assert.doesNotMatch(planner, /secrets\.CLOUDFLARE_/);
   assert.deepEqual(jobConcurrencyBlocks(planner), jobConcurrencyBlocks(production));
@@ -1572,10 +1572,10 @@ test("production promotion and rollback mutations share one static non-cancellin
     "cancel-in-progress": false,
   });
   for (const [label, workflow] of [
-    ["deploy-production.yml", deploy.replace(planner, "")],
+    ["deploy-production.yml", deploy],
     ["rollback-production.yml (production)", production],
   ]) {
-    const blocks = jobConcurrencyBlocks(workflow).slice(label === "deploy-production.yml" ? 1 : 0);
+    const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 1 : 0);
     // Exactly one job-level mutation lock per workflow after the Alerts lock.
     assert.equal(blocks.length, 1, `${label} must hold exactly one job-level mutation lock`);
     assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
