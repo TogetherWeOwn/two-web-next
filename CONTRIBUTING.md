@@ -552,6 +552,19 @@ npm run check                    # lint + format + typecheck + config drift + te
 
 ### Verify a change before opening a PR
 
+Run `scripts/install-hooks.sh` once per clone. The installer uses a shared Git
+hooks path so linked worktrees inherit it, and preserves existing hooks.
+Branches predating the hook keep their existing push behavior until they take
+the change. Install Gitleaks and GNU coreutils, fetch `origin/main`, and install
+the locked root and Kit dev dependencies in each worktree that runs type checks. `scripts/prepush`
+runs the same checks manually on a clean committed HEAD. A failed hook stops
+the push. Fix the failure and retry with verification enabled.
+
+The gate scans the commit range with the policy from `origin/main`, checks the
+normal 400-line and 20-file size limits, and runs formatting, lint, type checks,
+offline fixtures and bundle checks for the areas the PR changes. Use the hosted
+checks for the full suites and the source scan receipt on PR metadata edits.
+
 #### AI contributors: exact-head GitHub Actions
 
 Full suites and CI gates run only on GitHub Actions for the exact PR head.
