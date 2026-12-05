@@ -10,6 +10,7 @@ import {
   type HotzoneSignal,
 } from "./hotzones/aggregates";
 import { recordBoardView } from "./hotzones/board-log";
+import { observeHotzonesRead } from "./hotzones/read-observation";
 import { parseSeasonParam, type SeasonWindow } from "./hotzones/season";
 import { kitPublicReadGuard, type KitPublicReadGuard } from "./kit-past-events";
 
@@ -145,13 +146,20 @@ export async function loadHotzonesIndexData(args: HotzonesLoadArgs): Promise<{
   appUrl: string;
 }> {
   const { window, label } = seasonOrThrow(args.seasonParam, args.setHeaders);
-  const { db } = await dbOrUnavailable(args, "/hotzones");
-  const joins = await joinsOrUnavailable(args, db, window, "/hotzones");
-  await record(args, db, {
-    boardKey: "hotzones",
-    scope: "overall",
-    season: label,
-    resultCount: joins.total,
+  const joins = await observeHotzonesRead(async (measure) => {
+    const { db } = await measure("db_handle", () => dbOrUnavailable(args, "/hotzones"));
+    const joins = await measure("joins_grid", () =>
+      joinsOrUnavailable(args, db, window, "/hotzones"),
+    );
+    await measure("board_view", () =>
+      record(args, db, {
+        boardKey: "hotzones",
+        scope: "overall",
+        season: label,
+        resultCount: joins.total,
+      }),
+    );
+    return joins;
   });
   args.setHeaders({ "cache-control": "public, max-age=300", vary: "Cookie" });
   return {
