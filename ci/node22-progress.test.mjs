@@ -190,7 +190,10 @@ test("workflow retains the exact suite, scope gate, GitHub fallback, timeout and
   );
   assert.doesNotMatch(step, /continue-on-error|timeout-minutes/);
   assert.match(job, /timeout-minutes: 45\n/);
-  assert.match(job, /^      && vars\.CI_BLACKSMITH_2VCPU \|\| 'ubuntu-latest' }}$/m);
+  assert.match(
+    job,
+    /^      && vars\.CI_HEAVY_RUNNER == 'boat' && 'boat' \|\| 'ubuntu-latest' }}$/m,
+  );
   assert.match(job, /image: node:22\.23\.0-bookworm/);
   assert.match(job, /run: node --test ci\/node22-progress\.test\.mjs/);
   assert.match(job, /shard: \[1, 2, 3\]/);

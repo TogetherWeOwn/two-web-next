@@ -72,8 +72,9 @@ jobs:
         ${{ format('["{0}"]', github.event_name == 'pull_request'
         && github.repository
         && github.event.pull_request.head.repo.full_name == github.repository
-        && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
-        && vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest') }}
+        && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]"]'), github.actor)
+        && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]"]'), github.triggering_actor)
+        && vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-latest') }}
       pr-number: ${{ inputs.pr_number || '' }}
       exclude-extra: "public/islands/**,public/styles.css,drizzle/meta/**,e2e/visual/__screenshots__/**,e2e/visual/__screenshots-kit__/**,docs/evidence/**"
       advisory-label: true

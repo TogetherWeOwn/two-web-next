@@ -6,9 +6,9 @@ jobs. Each job has its own Postgres service and runs test files serially
 shard reports and enforces the repository's coverage thresholds. The separate
 `check` job runs focused suites and other CI gates, including Tier-0 tests.
 
-`check`, `coverage-shard`, and `coverage-merge` use the included 2-vCPU
-Blacksmith runner on same-repository pull requests when `CI_BLACKSMITH_2VCPU`
-is set to `blacksmith-2vcpu-ubuntu-2404`. Fork pull requests, other events,
+`check`, `coverage-shard`, and `coverage-merge` run on Boat
+(`runs-on: boat`, 4 vCPU) for same-repository pull requests from Boat-listed
+users while `CI_HEAVY_RUNNER` is `boat`. Fork pull requests, other events,
 and runs with the variable unset or set to another value use GitHub-hosted
 `ubuntu-latest`. See [`test/workflow-runners.test.ts`](../test/workflow-runners.test.ts).
 
