@@ -10,6 +10,7 @@ import {
   registerFont,
 } from "pureimage";
 import type { Env } from "../../../../src/env";
+import { exceedsByteLimit } from "../../../../src/http/length-limit";
 import { twoAccent, twoRaised, twoText } from "../../../../vendor/design-kit/tokens";
 
 const width = 1200;
@@ -126,7 +127,7 @@ export async function renderGameShareImage(
   );
   const png = new Uint8Array(Buffer.concat(chunks));
   // Keep completed bytes only so concurrent requests own their asset and stream work.
-  if (png.byteLength <= maxCachedImageBytes && !shareImages.has(title)) {
+  if (!exceedsByteLimit(png.byteLength, maxCachedImageBytes) && !shareImages.has(title)) {
     shareImages.set(title, png.slice());
     if (shareImages.size > maxCachedImages) {
       const oldest = shareImages.keys().next();
