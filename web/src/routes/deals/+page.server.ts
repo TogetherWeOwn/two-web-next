@@ -61,9 +61,11 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   }
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
-  const deals = await readDealsHub(env, store, request.method === "GET", freeOnly);
+  const lowOnly = price === "low" && repeatPrice === undefined;
+  const deals = await readDealsHub(env, store, request.method === "GET", freeOnly, lowOnly);
   // Filtered views and empty store pages stay out of the index.
-  if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  if (freeOnly || lowOnly || (store && !deals.length))
+    setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
   const storeName = store && DEAL_STORES[store].name;
   return {
@@ -73,9 +75,10 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     storeSlug: store ?? null,
     stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
     freeOnly,
+    lowOnly,
     gamesEnabled,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: freeOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
+    jsonLd: freeOnly || lowOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
   };
 };
