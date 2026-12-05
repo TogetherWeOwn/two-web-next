@@ -14,7 +14,11 @@ import {
   parseGamesQuery,
 } from "../../../../src/games/browse-filters";
 import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
-import { catalogDb, lowestGamePrices } from "../../../../src/games/catalog";
+import {
+  catalogDb,
+  listPublishedGameThemes,
+  lowestGamePrices,
+} from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
@@ -95,13 +99,10 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   }
   const page = Number(pageParam ?? "1");
   const db = await catalogDb(env);
-  const { games, hasNext } = await listGamesIndex(db, {
-    sort,
-    page,
-    community,
-    filters: query?.filters,
-    deals,
-  });
+  const [{ games, hasNext }, themes] = await Promise.all([
+    listGamesIndex(db, { sort, page, community, filters: query?.filters, deals }),
+    query ? listPublishedGameThemes(db) : [],
+  ]);
   if (!games.length && page > 1) error(404, "Games page not found");
   const prices = deals
     ? await lowestGamePrices(
@@ -133,7 +134,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
-    filters: query ? gamesFilterForm(query, deals, sort) : null,
+    filters: query ? gamesFilterForm(query, deals, sort, themes) : null,
     collection: collection && {
       ...collection,
       jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),

@@ -5,6 +5,7 @@ import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
 import type { GamesFilters } from "../src/games/browse-filters";
 import {
+  listPublishedGameThemes,
   loadCatalogDeals,
   loadCatalogGame,
   lowestGamePrices,
@@ -1276,6 +1277,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await slugs({ releasedFrom: 2019, releasedTo: 2019 })).toEqual(["filter-c"]);
       expect(await slugs({ platform: ["PS5"], genre: ["RPG", "Indie"] })).toEqual(all.slice(1, 3));
       expect(await slugs({ tag: ["Horror", "Sci-fi"] })).toEqual(["filter-c"]);
+      expect(await slugs({ tag: ["Fantasy"], platform: ["PS5"] })).toEqual([]);
+      expect(await slugs({ tag: ["Fantasy"], platform: ["PC"] })).toEqual(["filter-a"]);
       expect(await slugs({ age: 12 })).toEqual(["filter-a"]);
       expect(await slugs({ age: 3 })).toEqual(["filter-a"]);
       expect(await slugs({ critic: 85 }, "critic")).toEqual(["filter-a"]);
@@ -1294,6 +1297,27 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     } finally {
       await sql`delete from game_deals where igdb_id between 9000081 and 9000084`;
       await sql`delete from games where igdb_id between 9000081 and 9000084`;
+    }
+  });
+
+  it("reads distinct filterable themes only from published catalog games", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, details)
+      values (9000091, 'themes-first', true, 'First', now(), now() + interval '1 day', '{"themes":["Test Theme", 3, " padded"]}'),
+        (9000092, 'themes-second', true, 'Second', now(), now() + interval '1 day', '{"themes":["Test Theme", "Another Theme"]}'),
+        (9000093, 'themes-hidden', false, 'Hidden', now(), now() + interval '1 day', '{"themes":["Hidden Theme"]}'),
+        (9000094, 'themes-unfetched', true, null, null, null, '{"themes":["Unfetched Theme"]}'),
+        (9000095, 'themes-old-shape', true, 'Old shape', now(), now() + interval '1 day', '{"themes":{"Old Theme":true}}')`;
+    try {
+      const themes = await listPublishedGameThemes(fixture!.db);
+      expect(themes.filter((theme) => theme.endsWith(" Theme")).sort()).toEqual([
+        "Another Theme",
+        "Test Theme",
+      ]);
+      expect(themes).not.toContain(" padded");
+      expect(themes).not.toContain("padded");
+      expect(themes).not.toContain("3");
+    } finally {
+      await sql`delete from games where igdb_id between 9000091 and 9000095`;
     }
   });
 
