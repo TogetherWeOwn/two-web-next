@@ -255,7 +255,9 @@ describe("workflow runner labels", () => {
     for (const [name, ids] of [
       [
         "deploy-production.yml",
-        "preflight staging-soak regression deploy-production post-deploy-watch notify".split(" "),
+        "alerts preflight staging-soak regression deploy-production post-deploy-watch notify".split(
+          " ",
+        ),
       ],
       ["deploy.yml", ["deploy-staging"]],
       ["gradual-promote-proof.yml", ["proof"]],

@@ -1,0 +1,89 @@
+name: deploy-test-site
+on:
+  workflow_dispatch:
+    inputs:
+      lane: { description: "PR key or row slug", required: true, type: string }
+      pr: { description: "Source PR number", required: true, type: string }
+      sha: { description: "Exact same-repository PR head SHA", required: true, type: string }
+      lane_reset: { description: "Clear this site before deploying", type: boolean, default: false }
+      lane_delete: { description: "Delete this site after proof", type: boolean, default: false }
+permissions: { contents: read, pull-requests: read }
+concurrency:
+  group: deploy-ts-${{ inputs.lane }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == 1 && !inputs.lane_delete
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          SOURCE: ${{ inputs.sha }}
+          SITE_KEY: ${{ inputs.lane }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[1-9][0-9]{0,8}$ && "$SOURCE" =~ ^[a-f0-9]{40}$ && "$SITE_KEY" =~ ^[a-z0-9]{1,32}$ ]]
+          if [[ "$SITE_KEY" =~ ^pr[0-9]+$ ]]; then test "$SITE_KEY" = "pr$PR"; fi
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
+            jq -e --arg sha "$SOURCE" --arg repo "$GITHUB_REPOSITORY" \
+              '.state == "open" and .base.ref == "main" and .head.sha == $sha and .head.repo.full_name == $repo' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$SOURCE" > "$RUNNER_TEMP/test-site-source.tar.gz"
+      - run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          marker=$(cat /proc/sys/kernel/random/uuid)
+          echo "::stop-commands::$marker"
+          trap 'echo "::$marker::"' EXIT
+          image=node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496
+          isolated=(--rm --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 512
+            --user "$(id -u):$(id -g)" --tmpfs "/tmp:rw,exec,nosuid,nodev,size=2g" -v "$work:/src" -w /src
+            -e HOME=/tmp -e CI=true -e WRANGLER_SEND_METRICS=false)
+          docker run "${isolated[@]}" -v "$RUNNER_TEMP/test-site-source.tar.gz:/source.tgz:ro" "$image" sh -euc '
+            tar -xz --strip-components=1 -f /source.tgz
+            npm ci --ignore-scripts
+            npm ci --prefix web --include=dev --ignore-scripts'
+          docker run "${isolated[@]}" --network none "$image" npm run build --prefix web
+          docker run "${isolated[@]}" --network none "$image" sh -euc '
+            npx --no-install wrangler deploy --dry-run --config web/wrangler.staging.jsonc --outdir out/web-code
+            cp -a web/.svelte-kit/cloudflare out/web
+            cp -a drizzle out/
+            npx --no-install wrangler deploy --dry-run --config wrangler.jobs.jsonc --outdir out/jobs
+            npx --no-install wrangler deploy --dry-run --config tail/wrangler.jsonc --outdir out/tail'
+          find "$work/out" ! -type f ! -type d -print -exec false {} +
+          mkdir "$RUNNER_TEMP/site"
+          cp -a "$work/out/"{web,drizzle,web-code,jobs,tail} "$RUNNER_TEMP/site/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { path: "${{ runner.temp }}/site", include-hidden-files: true, retention-days: 1 }
+  deploy:
+    needs: build
+    if: >-
+      ${{ always() && github.ref == 'refs/heads/main' && github.ref_protected && github.workflow_sha == github.sha &&
+          github.run_attempt == 1 && (inputs.lane_delete || needs.build.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: "!inputs.lane_delete"
+        with: { name: artifact, path: "${{ runner.temp }}/site" }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, package-manager-cache: false }
+      - run: npm ci --include=dev --ignore-scripts
+      - env: &site
+          CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_SITE_SWEEP_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TEST_SITE_DATABASE_ADMIN_URL: ${{ secrets.TEST_SITE_DATABASE_ADMIN_URL }}
+          TEST_SITE_KEY_SEED: ${{ secrets.TEST_SITE_KEY_SEED }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SITE_KEY: ${{ inputs.lane }}
+          SOURCE: ${{ inputs.sha }}
+          SITE_MODE: ${{ inputs.lane_delete && 'delete' || inputs.lane_reset && 'reset' || 'deploy' }}
+        run: python3 .github/scripts/deploy_test_site.py "$RUNNER_TEMP/site"
+      - if: failure() || cancelled()
+        env: *site
+        run: if [[ -f "$RUNNER_TEMP/test-site-provisioning" ]]; then SITE_MODE=delete python3 .github/scripts/deploy_test_site.py; fi

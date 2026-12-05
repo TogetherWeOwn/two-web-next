@@ -4,7 +4,7 @@ import { SQL, sql as query } from "drizzle-orm";
 import { type GamesIndexSort, hasGamesIndexMatch, listGamesIndex } from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
 import { GAMES_PRESETS, type GamesFilters } from "../src/games/browse-filters";
-import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
+import { loadCatalogDeals, loadCatalogGame, lowestGamePrices } from "../src/games/catalog";
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
 import { refreshGameStats } from "../src/games/game-stats-job";
 import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
@@ -895,6 +895,16 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await slugs({ critic: 85 }, "critic")).toEqual(["filter-a"]);
       expect(await slugs({}, "critic")).toEqual(all);
       expect(await slugs({ ttbHours: 10 })).toEqual(["filter-a"]);
+
+      await sql`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        values (9000081, 'steam', 'f-bad-link', 'USD', 1, 'https://invalid.example/app/1', now(), now() + interval '1 day'),
+          (9000083, 'steam', 'f-future', 'USD', 1, 'https://store.steampowered.com/app/3', now() + interval '1 hour', now() + interval '1 day')`;
+      expect(await lowestGamePrices(fixture!.db, all.slice(0, 3))).toEqual(
+        new Map([
+          ["filter-a", 399],
+          ["filter-b", 0],
+        ]),
+      );
     } finally {
       await sql`delete from game_deals where igdb_id between 9000081 and 9000084`;
       await sql`delete from games where igdb_id between 9000081 and 9000084`;
@@ -977,6 +987,31 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     const expected = tied.sort((a, b) => md5(a).localeCompare(md5(b))).slice(0, 5);
     expect(game!.related.map(({ slug }) => slug)).toEqual(["related-both", ...expected]);
     expect(game!.related[0]).toEqual({ slug: "related-both", name: "Both" });
+
+    const hashOrder = await sql<{ slug: string; name: string }[]>`
+      select slug, name from games
+      where allowlisted and fetched_at is not null and slug <> 'related-source'
+      order by md5('related-source/' || slug)`;
+    const fallbacks = hashOrder.filter(({ slug }) => slug !== "related-both");
+    await sql`update games set genres = '{Puzzle}' where slug = 'related-source'`;
+    const sparse = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
+    expect(sparse!.related).toEqual([
+      { slug: "related-both", name: "Both" },
+      ...fallbacks.slice(0, 5),
+    ]);
+
+    await sql`update games set genres = '{Puzzle,NULL,NULL}' where slug in ('related-source', 'related-both')`;
+    await sql`update games set genres = '{NULL,NULL}' where slug = 'related-one-0'`;
+    const withNull = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
+    expect(withNull!.related).toEqual([
+      { slug: "related-both", name: "Both" },
+      { slug: "related-one-0", name: "One 0" },
+      ...fallbacks.filter(({ slug }) => slug !== "related-one-0").slice(0, 4),
+    ]);
+
+    await sql`update games set genres = '{}' where slug = 'related-source'`;
+    const missing = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
+    expect(missing!.related).toEqual(hashOrder.slice(0, 6));
   });
 
   it("serializes concurrent announcement claims and counts only acquired sends", async () => {

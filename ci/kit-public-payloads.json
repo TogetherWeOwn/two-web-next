@@ -146,6 +146,12 @@
       "tests": ["Kit catalog anonymous payloads"]
     },
     {
+      "id": "kit-payload-deals-markdown",
+      "route": "GET /deals.md",
+      "binding": "web/src/routes/deals.md/+server.ts",
+      "tests": ["Kit Deals Markdown anonymous payload"]
+    },
+    {
       "id": "kit-payload-about",
       "route": "GET /about",
       "binding": "web/src/routes/about/+page.server.ts",

@@ -1,6 +1,7 @@
 import postgres from "postgres";
 import { databaseUrl } from "./db/connection";
 import type { Env } from "./env";
+import { durationSince, requestReference } from "./http/request-observation";
 import { pgQueueDepth } from "./jobs/postgres";
 import {
   configReadiness,
@@ -67,5 +68,31 @@ export async function readinessResponse(
         void closed;
       }
     }
+  }
+}
+
+/** Record one readiness span in Workers Logs, where the request log already lives. */
+export async function kitReadinessResponse(
+  request: Request,
+  env: Env,
+  waitUntil: (work: Promise<void>) => void,
+): Promise<Response> {
+  const started = performance.now();
+  const requestId = requestReference(request);
+  let outcome: "ok" | "unavailable" | "error" = "error";
+  try {
+    const response = await readinessResponse(env, waitUntil);
+    outcome = response.ok ? "ok" : "unavailable";
+    return response;
+  } finally {
+    console.log(
+      JSON.stringify({
+        event: "health.span",
+        route: KIT_UP_ROUTE.path,
+        request_id: requestId,
+        duration_ms: durationSince(started),
+        outcome,
+      }),
+    );
   }
 }

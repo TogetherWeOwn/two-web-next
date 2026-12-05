@@ -501,7 +501,7 @@ workflow or change repository scanning settings as part of the dependency gate.
 
 ## Releases
 
-Each successful production promote tags the deployed commit `vYYYY.MDD.P` and
+Each successful Web production promotion tags the deployed commit `vYYYY.MDD.P` and
 publishes a GitHub Release from the Conventional Commit subjects since the
 previous stable tag (`release.yml`, called by `deploy-production`, through the
 shared CalVer releaser in `TogetherWeOwn/.github`). There is no release PR and
