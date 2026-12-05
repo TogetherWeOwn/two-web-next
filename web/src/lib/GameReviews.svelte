@@ -23,9 +23,9 @@ const day = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC"
 const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers", other: "Other" };
 </script>
 
-<section id="reviews" class="game-reviews" aria-labelledby="game-reviews">
+<section id={notice ? undefined : "reviews"} class="game-reviews" aria-labelledby="game-reviews">
   <h2 id="game-reviews">Member reviews</h2>
-  {#if notice}<p role="status" class="review-notice">{notice}</p>{/if}
+  {#if notice}<p role="status" class="review-notice" id="reviews" tabindex="-1">{notice}</p>{/if}
   <p class="score">{scoreSummary(reviews.score)}</p>
 
   {#if reviews.writer}
@@ -106,11 +106,40 @@ const reasons = { spam: "Spam", abuse: "Abuse or harassment", spoiler: "Spoilers
   .rating {
     display: flex;
     flex-wrap: wrap;
-    gap: 1rem;
+    gap: 0.5rem;
+  }
+
+  .rating label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    cursor: pointer;
   }
 
   .review-consent {
     overflow-wrap: anywhere;
+  }
+
+  button, select {
+    min-block-size: 44px;
+    padding-inline: 0.75rem;
+    font: inherit;
+  }
+
+  summary {
+    box-sizing: border-box;
+    min-block-size: 44px;
+    padding-block: 0.5rem;
+    cursor: pointer;
+  }
+
+  details form {
+    display: grid;
+    justify-items: start;
+    gap: 0.5rem;
+    padding-block: 0.5rem;
   }
 
   input[type="radio"], input[type="checkbox"] {

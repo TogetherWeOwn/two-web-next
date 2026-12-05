@@ -31,6 +31,7 @@ import app from "./app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
+import * as gamesBrowse from "../src/games/browse";
 import { GAMES_GENRE_PAGES } from "../src/games/collection-pages";
 import { fetchKitSeo } from "../src/kit-seo-fetch";
 import { KIT_SEO_ROUTES } from "../src/kit-seo-routes";
@@ -194,17 +195,29 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(queryGames).toHaveBeenCalledTimes(1);
   });
 
-  it("lists /games and its non-empty collection pages only behind the collections flag", async () => {
-    const dialect = new PgDialect();
+  it("lists /games and its non-empty collection pages only behind the collections flag", async ({
+    onTestFinished,
+  }) => {
     // A live catalog with no free offer: every listing read returns a game except `free`.
-    const gameRow = { name: "Game Night", cover_url: null, genres: [], platforms: [] };
-    let empty = ({ sql, params }: { sql: string; params: unknown[] }) => {
-      const max = /usd_price <= \$(\d+)/.exec(sql)?.[1];
-      return max !== undefined && params[Number(max) - 1] === 0;
+    const game = {
+      slug: "game-night",
+      name: "Game Night",
+      coverUrl: null,
+      genres: [],
+      platforms: [],
+      releaseDate: null,
+      community: null,
     };
-    const execute = vi.fn(async (q: SQL) =>
-      empty(dialect.sqlToQuery(q)) ? [] : [{ ...gameRow, slug: "game-night" }],
-    );
+    const listGames = vi
+      .spyOn(gamesBrowse, "listGamesIndex")
+      .mockImplementation(async (_db, { filters }) => ({
+        games: filters?.priceMaxCents === 0 ? [] : [game],
+        hasNext: false,
+      }));
+    onTestFinished(() => {
+      listGames.mockRestore();
+    });
+    const execute = vi.fn(async () => [{ slug: game.slug }]);
     const db = Object.assign(
       drizzle(async () => ({ rows: [] })),
       { execute },
@@ -239,8 +252,9 @@ describe("Kit sitemap catalog and read admission", () => {
       const xml = await xmlFor({ DEALS_HUB_ENABLED: "true", [off]: "false" });
       expect(xml).not.toMatch(/\/games(?:<|\?preset)/);
     }
-    empty = () => true;
+    listGames.mockResolvedValue({ games: [], hasNext: false });
     expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
+    listGames.mockRejectedValue(new Error("browse read failed"));
     execute.mockRejectedValue(new Error("read failed"));
     expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
   });

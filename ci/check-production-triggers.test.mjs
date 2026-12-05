@@ -61,7 +61,6 @@ test("production Workers keep redacted logs and leave automatic traces off", () 
   for (const observability of [
     readConfig("../wrangler.jsonc").env.production.observability,
     readConfig("../web/wrangler.production.jsonc").observability,
-    readConfig("../wrangler.jobs.jsonc").env.production.observability,
   ]) {
     assert.deepEqual(observability, {
       enabled: true,
@@ -74,6 +73,12 @@ test("production Workers keep redacted logs and leave automatic traces off", () 
 
 test("jobs Workers never persist Discord URL spans and staging keeps delivery logs", () => {
   const jobs = readConfig("../wrangler.jobs.jsonc");
+  assert.deepEqual(jobs.env.production.observability, {
+    enabled: true,
+    redact_query_string: true,
+    logs: { enabled: true, head_sampling_rate: 0.5, invocation_logs: true, persist: true },
+    traces: { enabled: false },
+  });
   for (const { observability } of Object.values(jobs.env)) {
     // Explicit either way: Cloudflare may change the tracing default.
     assert.deepEqual(observability.traces, { enabled: false });
@@ -99,6 +104,7 @@ test("inert Kit production vars allow only reviewed public values and disabled r
     "GAMES_INDEX_ENABLED",
     "GAMES_FILTERS_ENABLED",
     "STEAM_LINKING_ENABLED",
+    "GAMES_COLLECTIONS_ENABLED",
     "FEATURED_IMAGE_HOSTS",
     "GAME_EXTRAS_ENABLED",
     "DISCORD_CLIENT_ID",

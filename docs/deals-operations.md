@@ -82,10 +82,12 @@ Pick a `link_method`:
 The PATCH builds a long sample link with the row's tag and UTM values and
 refuses any configuration that would not render one. Any method other than
 `none`, and every Humble offer, is sponsored: `rel="sponsored"`, the counted
-`/deals?out=` redirect and the affiliate disclosure. A Humble feed's own Impact
-link takes precedence over the row's method; Humble offers without one need a
-tag or a template. Confirm each program's parameters
-against its contract before enabling it. Example:
+`/deals?out=` redirect and the affiliate disclosure. A live offer returns a 302
+to the approved destination and counts only user-activated GET navigations.
+An expired offer or a paused merchant returns an uncached, noindexed 404 with
+a link back to `/deals`. A Humble feed's own Impact link takes precedence over
+the row's method. Humble offers without one need a tag or a template. Confirm
+each program's parameters against its contract before enabling it. Example:
 
 ```json
 { "link_method": "network_template", "enabled": true,

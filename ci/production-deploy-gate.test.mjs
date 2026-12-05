@@ -9,12 +9,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { parse, parseDocument } from "yaml";
+import { invalidTargets, mutationCases, wranglerFixture } from "./fixtures/alerts-release.mjs";
+import { assertAlertsTarget, updateAlerts } from "./production-alerts-release.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 import {
   AUTOMATIC_PROMOTION_EVENTS,
@@ -938,10 +940,9 @@ test("production workflow uses hosted runners and production-only secrets", () =
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  // preflight, staging-soak, regression, deploy-production,
-  // post-deploy-watch and notify use hosted runners in either visibility.
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 6);
-  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 6);
+  // All seven jobs use hosted runners in either visibility.
+  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 7);
+  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 7);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(
@@ -963,8 +964,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 8,
-    CLOUDFLARE_ACCOUNT_ID: 9,
+    CLOUDFLARE_API_TOKEN: 9,
+    CLOUDFLARE_ACCOUNT_ID: 10,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,
@@ -977,7 +978,7 @@ test("production workflow uses hosted runners and production-only secrets", () =
     "- name: Confirm the recorded rollback target still exists with its secrets",
   );
   const tailDeploy = workflow.indexOf(
-    "run: npx wrangler deploy --config tail/wrangler.jsonc --env production",
+    "run: npx wrangler deployments list --name two-web-next-alerts-production --json > /dev/null",
   );
   const upload = workflow.indexOf("npx wrangler versions upload --env production --tag ");
   const gradual = workflow.indexOf(
@@ -1508,6 +1509,25 @@ test("production gates import from every actual sparse checkout shape", () => {
   }
 });
 
+test("the release admits a route-free Alerts Worker with logging and no automatic tracing", () => {
+  const config = readWranglerConfig(repoText("../tail/wrangler.jsonc"));
+  assert.doesNotThrow(() => assertAlertsTarget(config));
+  for (const change of invalidTargets(config.name)) {
+    const production = { ...config.env.production, ...change };
+    assert.throws(() => assertAlertsTarget({ ...config, env: { production } }), /route-free/);
+  }
+});
+
+test("Alerts mutation verifies the serving pin, pager, candidate tag and previous rollback version", () => {
+  for (const { fixture, pins, error, calls } of mutationCases) {
+    const { run, calls: observed } = wranglerFixture(fixture);
+    const mutate = () => updateAlerts(pins, run, () => {});
+    if (error) assert.throws(mutate, error);
+    else assert.doesNotThrow(mutate);
+    assert.deepEqual(observed, calls);
+  }
+});
+
 const sharedMutationGroup = "production-worker-mutation";
 
 function jobConcurrencyBlocks(workflow) {
@@ -1542,12 +1562,16 @@ test("production promotion and rollback mutations share one static non-cancellin
     ["deploy-staging"],
     "the staging rollback lock must match deploy.yml's job-level lock",
   );
+  assert.deepEqual(parse(deploy).jobs.alerts.concurrency, {
+    group: sharedMutationGroup,
+    "cancel-in-progress": false,
+  });
   for (const [label, workflow] of [
     ["deploy-production.yml", deploy],
     ["rollback-production.yml (production)", production],
   ]) {
-    const blocks = jobConcurrencyBlocks(workflow);
-    // Exactly one job-level mutation lock per workflow: deleting it fails here.
+    const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 1 : 0);
+    // Exactly one job-level mutation lock per workflow after the Alerts lock.
     assert.equal(blocks.length, 1, `${label} must hold exactly one job-level mutation lock`);
     assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
     // A cancelling lock would let a queued run kill the active Worker mutation.
@@ -2017,23 +2041,28 @@ test("auto-approve still requires the main-only branch policy", async () => {
 });
 
 test("auto-approve's staging quality job and steps are the ones the workflows run", () => {
-  const quality = readFileSync(
-    new URL("../.github/workflows/web-quality-origin.yml", import.meta.url),
-    "utf8",
+  const workflow = ".github/workflows/web-quality-origin.yml";
+  const revision = "38581ef492f5c972969f5dfada396a9f0e2ee989";
+  const e2e = parse(
+    readFileSync(new URL("../.github/workflows/e2e-staging.yml", import.meta.url), "utf8"),
   );
-  const e2e = readFileSync(
-    new URL("../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
+  const { name, uses } = e2e.jobs["staging-quality"];
+  assert.deepEqual(
+    { name, uses },
+    {
+      name: "staging-quality",
+      uses: `TogetherWeOwn/two-web-next/${workflow}@${revision}`,
+    },
   );
-  assert.match(
-    e2e,
-    /\n {2}staging-quality:\n {4}name: staging-quality\n[\s\S]*?uses: TogetherWeOwn\/two-web-next\/\.github\/workflows\/web-quality-origin\.yml@38581ef492f5c972969f5dfada396a9f0e2ee989\n/,
-  );
-  // The caller runs the pinned definition, not necessarily this checkout's copy.
+  // Inspect the Git object resolved by the caller's pin.
+  const quality = execFileSync("git", ["show", `${revision}:${workflow}`], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+  });
   assert.equal(
     createHash("sha256").update(quality).digest("hex"),
     "ee636905e04598b8280f68626570a6f731a090814ff6fef0b09835b2eb097031",
-    "local quality workflow must match the pinned definition before checking its steps",
+    "pinned quality workflow must match its expected digest before checking its steps",
   );
   assert.match(quality, /\n {2}quality:\n {4}name: quality\n/);
   assert.equal(stagingQualityJob, "staging-quality / quality");
@@ -2870,7 +2899,9 @@ test("ordinary renderer guard runs from workflow policy before preflight checkou
   assert.ok(!deploy.steps[recheck]["continue-on-error"]);
   assert.ok(
     recheck <
-      deploy.steps.findIndex((step) => step.name === "Deploy production alert Tail Worker first"),
+      deploy.steps.findIndex(
+        (step) => step.name === "Verify the production alert Tail Worker exists",
+      ),
   );
   assert.ok(recheck < deploy.steps.findIndex((step) => step.id === "cutover-upload"));
 });

@@ -1,5 +1,7 @@
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 
+export const DEALS_MARKDOWN_PATH = "/deals.md";
+
 // The 1033 compat packet forces the catalog off regardless of the flags.
 export function catalogBuildEnabled(): boolean {
   return !(typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__);
@@ -26,6 +28,17 @@ export function gameSlugFromPath(path: string): string | undefined {
   if (!path.startsWith("/games/")) return;
   const slug = path.slice("/games/".length);
   if (slug.length <= 55 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return slug;
+}
+
+export const GAME_SHARE_IMAGE_SUFFIX = "/share.png";
+
+export function gameShareSlugFromPath(path: string): string | undefined {
+  if (path.endsWith(GAME_SHARE_IMAGE_SUFFIX))
+    return gameSlugFromPath(path.slice(0, -GAME_SHARE_IMAGE_SUFFIX.length));
+}
+
+export function gameDetailOrShareSlugFromPath(path: string): string | undefined {
+  return gameSlugFromPath(path) ?? gameShareSlugFromPath(path);
 }
 
 export function catalogNotFound(request: Request): Response {

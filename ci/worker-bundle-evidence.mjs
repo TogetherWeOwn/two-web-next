@@ -293,15 +293,19 @@ export function readWranglerOutput(path) {
   });
 }
 
-export function uploadReceipt(verified, records) {
-  const { inventory, inventorySha256 } = verified;
+export function uploadedWorkerVersion(records, { target, environment }) {
   const uploads = records.filter((record) => record.type === "version-upload");
   assert.equal(uploads.length, 1, "expected exactly one native Wrangler version-upload record");
   const uploaded = uploads[0];
   assert.equal(uploaded.version, 1, "unknown Wrangler upload schema");
-  assert.equal(uploaded.worker_name, inventory.target, "wrong uploaded Worker");
-  assert.equal(uploaded.wrangler_environment, inventory.environment, "wrong uploaded environment");
+  assert.equal(uploaded.worker_name, target, "wrong uploaded Worker");
+  assert.equal(uploaded.wrangler_environment, environment, "wrong uploaded environment");
   assert.match(uploaded.version_id, uuidPattern, "upload version ID missing");
+  return uploaded.version_id;
+}
+
+export function uploadReceipt(verified, records) {
+  const { inventory, inventorySha256 } = verified;
   return {
     schema: "two.worker-bundle-upload.v1",
     sourceSha: inventory.sourceSha,
@@ -311,7 +315,7 @@ export function uploadReceipt(verified, records) {
     environment: inventory.environment,
     inventorySha256,
     bundleSha256: inventory.bundle.sha256,
-    versionId: uploaded.version_id,
+    versionId: uploadedWorkerVersion(records, inventory),
   };
 }
 

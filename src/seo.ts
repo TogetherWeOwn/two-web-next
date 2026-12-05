@@ -65,13 +65,11 @@ export const PAGE_DESCRIPTIONS = {
     "Check which games let PS5, Xbox Series X|S and PC players squad up. Search by game, platform pair, squad size and co-op mode before your next session.",
 } as const;
 
-// Brand share image (rich unfurls): one approved static asset reused as the
-// og:image on every canonical page — no new artwork, no per-event covers.
+// Default share image for canonical pages, including event pages.
 // PNG, not the SVG logo: Discord and X crawlers unfurl PNG reliably while
 // SVG support is spotty. The 1200x630 card carries the Logo/Icon 1 lockup.
 // Shared by the Hono Layout (page-shell.tsx) and the
-// Kit heads (SiteMetadata.svelte, ProfileView.svelte) so both renderers emit
-// identical share image tags.
+// Kit heads (SiteMetadata.svelte, ProfileView.svelte).
 export const SHARE_IMAGE_PATH = "/og-1200x630.png";
 
 // Absolute share-image URL from the page canonical's origin (og:image must be
