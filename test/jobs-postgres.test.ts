@@ -1076,9 +1076,15 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           statements.length = 0;
           const result = await listGamesIndex(db, { ...options, includeCardPrices: true });
           expect(statements).toHaveLength(1);
-          // Offers are read after paging, so skipped rows never run the card subquery.
+          // Offers are read outside the paged derived table, so skipped rows never run them.
           const [statement = ""] = statements;
-          expect(statement.indexOf("game_deals")).toBeGreaterThan(statement.lastIndexOf("OFFSET"));
+          const paged = statement.slice(
+            statement.indexOf("SELECT game.igdb_id"),
+            statement.lastIndexOf(") page"),
+          );
+          expect(paged).toContain("OFFSET");
+          expect(paged).not.toContain("game_deals");
+          expect(statement).toContain("g.igdb_id = page.igdb_id");
           expect(result).toEqual({
             games: baseline.games.map((game) => ({
               ...game,
