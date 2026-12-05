@@ -136,15 +136,18 @@ across trials. Either request can open new database connections.
 The receipt counts PostgreSQL `CommandComplete` frames per request, including
 transaction control. Separately, it estimates critical-path DB round trips by
 dividing the difference in minimum full-response latency at 0 and 16 ms of
-added TCP round-trip latency by 16 ms. The estimate includes PostgreSQL
+added TCP round-trip latency by the measured added delay. Each Worker's
+proxy is calibrated with five sequential `select 1` exchanges, and the receipt
+records `calibratedRttDeltaMs`. The estimate includes PostgreSQL
 startup and authentication exchanges for each new connection on the critical
 path. It reflects the fixture's direct Postgres connection behavior. Use the
 reported connection counts when comparing runs, since Hyperdrive pools
 upstream connections. Pipelined and concurrent commands can share a round
 trip. The receipt includes three samples per phase and latency, the fastest
-pair used for each estimate, and elapsed time to response headers and full
-body. A selected pair with neither SQL statements nor connections reports
-zero round trips. If DB work occurred and latency did not increase, the
+sample at each latency used for the estimate, and elapsed time to response
+headers and full body. Fastest samples with neither SQL statements nor
+connections report zero round trips. If those samples did different DB work
+(`comparable: false`), or DB work occurred and latency did not increase, the
 receipt reports an inconclusive estimate (`null`) and retains the samples.
 
 CI runs the benchmark in a dedicated `check` step after Worker parity and

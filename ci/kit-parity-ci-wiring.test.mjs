@@ -9,7 +9,11 @@ import {
   KIT_VIEWER_ROW_NAME,
   normalizeKitViewerRow,
 } from "../e2e/kit-parity/member-board-viewer-row.mjs";
-import { benchmarkDatabase, countBackendFrames } from "./fixtures/kit-event-read-benchmark.mjs";
+import {
+  benchmarkDatabase,
+  countBackendFrames,
+  summarize,
+} from "./fixtures/kit-event-read-benchmark.mjs";
 import {
   stopCompletedWorkers,
   withPublicVoiceBrowserWorkers,
@@ -32,6 +36,29 @@ test("the hosted check runs the focused event benchmark after parity and uploads
   assert.ok(parity >= 0 && parity < benchmark);
   assert.match(steps[benchmark], /run: node ci\/kit-worker-e2e\.mjs --event-read-benchmark\n/);
   assert.match(steps[benchmark + 1], /path: artifacts\/kit-event-read-benchmark\.json\n/);
+});
+
+test("event benchmark estimates round trips from calibrated delay and flags unequal DB work", () => {
+  const row = (injectedRttMs, calibratedRttMs, elapsedMs, sqlStatements = 4) => ({
+    phase: "cold",
+    injectedRttMs,
+    calibratedRttMs,
+    elapsedMs,
+    sqlStatements,
+    dbConnections: 1,
+  });
+  const low = [row(0, 1, 30), row(0, 1, 20), row(0, 1, 25)];
+  const high = [row(16, 21, 200), row(16, 21, 220), row(16, 21, 210)];
+  const ok = summarize([...low, ...high], "cold");
+  assert.equal(ok.calibratedRttDeltaMs, 20);
+  assert.equal(ok.estimatedDbRoundTrips, 9);
+  assert.equal(ok.comparable, true);
+  high[0].sqlStatements = 5;
+  const mixed = summarize([...low, ...high], "cold");
+  assert.equal(mixed.comparable, false);
+  assert.equal(mixed.estimatedDbRoundTrips, null);
+  const flat = summarize([...low, ...low.map((r) => ({ ...r, injectedRttMs: 16 }))], "cold");
+  assert.equal(flat.estimatedDbRoundTrips, null);
 });
 
 test("event benchmark accepts only the job service and the named local fixture", () => {

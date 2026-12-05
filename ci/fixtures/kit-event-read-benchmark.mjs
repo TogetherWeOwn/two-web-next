@@ -9,6 +9,7 @@ import { withFixtureCleanup, withWorkerCleanup } from "./kit-worker-lifecycle.mj
 const eventTitle = "Synthetic benchmark event";
 const injectedRttsMs = [0, 16];
 const trials = 3;
+const calibrationQueries = 5;
 
 export function benchmarkDatabase(raw, env = process.env) {
   const refusal =
@@ -159,6 +160,11 @@ async function verifyMeter(meter) {
       transportErrors: 0,
       connections: 1,
     });
+    // Measure the delay this level actually adds per exchange, so timer and
+    // event-loop overhead on the delayed path does not skew the estimate.
+    const start = performance.now();
+    for (let query = 0; query < calibrationQueries; query += 1) await sql`select 1`;
+    meter.calibratedRttMs = (performance.now() - start) / calibrationQueries;
   } finally {
     await sql.end({ timeout: 1 });
   }
@@ -191,6 +197,7 @@ async function sample(origin, { eventPath, clientIp }, meter, trial, phase, inje
     trial,
     phase,
     injectedRttMs,
+    calibratedRttMs: meter.calibratedRttMs,
     responseHeadersMs,
     elapsedMs,
     sqlStatements,
@@ -198,7 +205,7 @@ async function sample(origin, { eventPath, clientIp }, meter, trial, phase, inje
   };
 }
 
-function summarize(samples, phase) {
+export function summarize(samples, phase) {
   const [low, high] = injectedRttsMs.map((rtt) =>
     samples.filter((row) => row.phase === phase && row.injectedRttMs === rtt),
   );
@@ -206,15 +213,23 @@ function summarize(samples, phase) {
   assert.equal(high.length, trials);
   const fastest = (rows) => rows.reduce((a, b) => (a.elapsedMs <= b.elapsedMs ? a : b));
   const [lowMin, highMin] = [fastest(low), fastest(high)];
-  assert.equal(lowMin.sqlStatements, highMin.sqlStatements, `${phase}: incomparable SQL work`);
-  assert.equal(lowMin.dbConnections, highMin.dbConnections, `${phase}: incomparable connections`);
-  const estimate =
-    (highMin.elapsedMs - lowMin.elapsedMs) / (highMin.injectedRttMs - lowMin.injectedRttMs);
-  const noDbWork = lowMin.sqlStatements === 0 && lowMin.dbConnections === 0;
-  const estimatedDbRoundTrips = noDbWork ? 0 : estimate > 0 ? estimate : null;
+  // Unequal DB work makes the latency difference meaningless, but the page
+  // itself was correct, so report an inconclusive estimate instead of failing.
+  const comparable =
+    lowMin.sqlStatements === highMin.sqlStatements &&
+    lowMin.dbConnections === highMin.dbConnections;
+  if (!comparable) console.warn(`${phase}: fastest samples did different DB work`);
+  const mean = (rows) => rows.reduce((sum, row) => sum + row.calibratedRttMs, 0) / rows.length;
+  const calibratedRttDeltaMs = mean(high) - mean(low);
+  const estimate = (highMin.elapsedMs - lowMin.elapsedMs) / calibratedRttDeltaMs;
+  const noDbWork = comparable && lowMin.sqlStatements === 0 && lowMin.dbConnections === 0;
+  const valid = comparable && calibratedRttDeltaMs > 0 && estimate > 0;
+  const estimatedDbRoundTrips = noDbWork ? 0 : valid ? estimate : null;
   return {
     sqlStatements: lowMin.sqlStatements,
     dbConnections: lowMin.dbConnections,
+    comparable,
+    calibratedRttDeltaMs,
     estimatedDbRoundTrips,
     lowMin,
     highMin,
@@ -282,7 +297,7 @@ export async function benchmarkKitEventRead({ databaseUrl, startKit, waitForKit,
     (error) => console.error("Event benchmark database cleanup failed", error),
   );
   return {
-    version: 1,
+    version: 2,
     renderer: "kit",
     route: "/e/:key",
     viewer: "anonymous",

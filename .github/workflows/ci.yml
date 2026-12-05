@@ -1226,8 +1226,11 @@ jobs:
           path: artifacts/kit-profile-write/
           if-no-files-found: ignore
           retention-days: 14
+      # Also runs after a parity failure so a broken fixture still leaves a
+      # timing log; the receipt upload below needs the benchmark to pass.
       - name: Native Kit event read benchmark (disposable Postgres)
         id: kit-event-read-benchmark
+        timeout-minutes: 10
         if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (steps.kit-worker-runtime-fixture.outcome == 'success' || steps.kit-worker-runtime-fixture.outcome == 'failure') }}
         run: node ci/kit-worker-e2e.mjs --event-read-benchmark
         env:
