@@ -53,16 +53,18 @@ def fixture_config(source, name, origin, db):
             "no_bundle": True, "assets": {"directory": "../client", "binding": "ASSETS"},
             "durable_objects": {"bindings": [{"name": "REALTIME", "class_name": "RealtimeHub"}]},
             "vars": {**OFF, "APP_URL": origin, "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA"},
-            "d1_databases": [{"binding": "DB", "database_name": f"{name}-d1", "database_id": db}]}
+            "d1_databases": [{"binding": "DB", "database_name": f"{name}db", "database_id": db}]}
 
 
 def production_config(source):
-    config = {key: value for key, value in source.items() if key not in {"configPath", "userConfigPath", "migrations"}}
+    keys = ("main", "no_bundle", "compatibility_date", "compatibility_flags", "rules", "assets", "durable_objects",
+            "d1_databases", "queues", "send_email", "r2_buckets", "services", "ai", "images", "ratelimits", "logfwdr",
+            "observability", "upload_source_maps")
+    config = {key: source[key] for key in keys}
     inbound, = (row for row in config["queues"]["consumers"] if row["queue"] == "mailflare-inbound")
     inbound.update(max_retries=100, dead_letter_queue="mailflare-inbound-dlq")
     config["d1_databases"][0]["database_id"] = LIVE_DB
-    return dict(config, name=WORKER, workers_dev=False, preview_urls=False, keep_vars=True, vars=OFF,
-                triggers={"crons": ["*/5 * * * *"]})
+    return dict(config, name=WORKER, workers_dev=False, preview_urls=False, keep_vars=True, vars=OFF)
 
 
 def wrangler(config, *args, receipt=""):
@@ -105,29 +107,28 @@ def allocations(path):
             for entries in versions]
 
 
-def change(path, previous, candidate, smoke, recover=None):
-    deploy = f"{path}/deployments"
+def change(path, previous, candidate, smoke, *, rollback=False):
+    active, *history = allocations(path)
     require(candidate != previous and UUID.fullmatch(previous) and UUID.fullmatch(candidate) and
-            allocations(path)[0] == previous, "Active version differs from the expected full allocation")
+            active == previous, "Active version differs from the expected full allocation")
+    require(not rollback or candidate in history, "Rollback target must be an earlier full allocation")
 
     def allocate(version):
-        cloudflare(deploy, "POST", {"strategy": "percentage", "versions": [{"version_id": version, "percentage": 100}]})
+        cloudflare(f"{path}/deployments", "POST", {"strategy": "percentage", "versions": [{"version_id": version, "percentage": 100}]})
         sleep(20)  # The deployment API can update before edge traffic switches.
         require(allocations(path)[0] == version, f"Allocation readback differs from {version}")
 
     print(f"Allocating {candidate}; previous {previous}", flush=True)
     try:
         allocate(candidate)
-        smoke()
+        smoke(candidate)
         require(allocations(path)[0] == candidate, "Deployment changed during smoke")
     except Exception:
-        if recover is None:
-            raise
         serving = allocations(path)[0]
         require(serving in (previous, candidate), "Refusing to overwrite an intervening deployment")
         if serving == candidate:
             allocate(previous)
-        recover()
+        smoke(previous)
         require(allocations(path)[0] == previous, "Deployment changed during recovery smoke")
         print(f"Restored and smoked {previous}", flush=True)
         raise
@@ -149,7 +150,7 @@ def rehearse(source, config, digest):
     key = ENV["MAILFLARE_FIXTURE_KEY"]
     require(re.fullmatch(r"[a-z0-9]{1,24}", key), "Invalid fixture key")
     name = f"ts-two-web-next-{key}-mailflare"
-    path, db_name = f"workers/scripts/{name}", f"{name}-d1"
+    path, db_name = f"workers/scripts/{name}", f"{name}db"
     origin = f"https://{name}.{cloudflare('workers/subdomain')['subdomain']}.workers.dev"
     require(cloudflare(f"{path}/settings", missing=True) is None and
             not cloudflare(f"d1/database?name={db_name}"), "Fixture already exists")
@@ -157,7 +158,6 @@ def rehearse(source, config, digest):
     db = created["uuid"]
     require(UUID.fullmatch(db) and db != LIVE_DB, "Unsafe D1 identifier")
     db_path = f"d1/database/{db}"
-    check = lambda: smoke([origin])
     try:
         require(created["name"] == db_name, "Unexpected fixture database name")
         fixture = fixture_config(source, name, origin, db)
@@ -174,18 +174,21 @@ def rehearse(source, config, digest):
         candidate = upload(config, digest)
         verify_fixture(bindings(path, candidate, digest), db)
         failure = RuntimeError("Deliberately failed candidate smoke")
+        check = lambda _version: smoke([origin])
 
-        def fail_smoke():
-            check()
-            raise failure
+        def fail_smoke(version):
+            check(version)
+            if version == candidate:
+                raise failure
 
         try:
-            change(path, previous, candidate, fail_smoke, check)
+            change(path, previous, candidate, fail_smoke)
         except RuntimeError as error:
             if error is not failure:
                 raise
-        change(path, previous, candidate, check, check)
-        print(f"Qualified {digest} at {candidate} after exercising recovery to {previous}")
+        change(path, previous, candidate, check)
+        change(path, candidate, previous, check, rollback=True)
+        print(f"Qualified {digest} at {candidate} after recovery and rollback to {previous}")
     finally:
         try:
             cloudflare(path, "DELETE", missing=True)
@@ -198,29 +201,26 @@ def rehearse(source, config, digest):
 
 def production(operation, expected, config=None, digest=None):
     path = f"workers/scripts/{WORKER}"
-    live, *history = allocations(path)
-    require(live == expected, "Live version changed")
 
-    def check(off=True):
+    def check(version):
         routes = cloudflare(f"workers/domains?service={WORKER}")
         require(sorted(row["hostname"] for row in routes) == HOSTS, "Production domains changed")
         subdomain = cloudflare(f"{path}/subdomain")
         require(subdomain["enabled"] is False and subdomain["previews_enabled"] is False, "Production subdomain drift")
         schedules = cloudflare(f"{path}/schedules")["schedules"]
         require([row["cron"] for row in schedules] == ["*/5 * * * *"], "Production cron drift")
+        off = bindings(path, version).get("MAILFLARE_RUM_ENABLED", {}).get("text") != "true"
         smoke([f"https://{host}" for host in HOSTS], off)
 
-    off = lambda rows: rows.get("MAILFLARE_RUM_ENABLED", {}).get("text") != "true"
     if operation == "rollback":
         target = ENV["MAILFLARE_ROLLBACK_VERSION"]
-        require(target != live and target in history, "Rollback target must be an earlier full allocation")
-        target_off = off(bindings(path, target))
-        change(path, live, target, lambda: check(target_off))
-        return
-    baseline = bindings(path, live)
+        require(ENV.get("MAILFLARE_ACCEPTED_ROLLBACK") == f"{expected}:{target}", "Rollback pair lacks approval")
+        return change(path, expected, target, check, rollback=True)
+    require(allocations(path)[0] == expected, "Live version changed")
+    baseline = bindings(path, expected)
     require(baseline["DB"]["id"] == LIVE_DB and baseline["TURNSTILE_SECRET_KEY"]["type"] == "secret_text",
             "Live database or Turnstile verification binding differs")
-    check(off(baseline))
+    check(expected)
     candidate = upload(config, digest)
     proposed = bindings(path, candidate, digest)
     require(proposed.pop("MAILFLARE_RUM_ENABLED")["text"] == "false", "Candidate must be RUM-off")
@@ -228,7 +228,7 @@ def production(operation, expected, config=None, digest=None):
     for rows in (baseline, proposed):
         rows["ASSETS"] = rows["ASSETS"]["type"]
     require(baseline == proposed, "Candidate changed live bindings")
-    change(path, live, candidate, check, lambda: check(off(bindings(path, live))))
+    change(path, expected, candidate, check)
 
 
 def main(operation, archive):

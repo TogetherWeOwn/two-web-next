@@ -87,4 +87,5 @@ jobs:
           PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
           PRODUCTION_HOLD_UNTIL: ${{ vars.PRODUCTION_HOLD_UNTIL }}
           MAILFLARE_ARCHIVE_SHA256: ${{ vars.MAILFLARE_ACCEPTED_SHA256 }}
+          MAILFLARE_ACCEPTED_ROLLBACK: ${{ vars.MAILFLARE_ACCEPTED_ROLLBACK }}
         run: python3 -B integrations/mailflare/release.py "$MAILFLARE_OPERATION" "$RUNNER_TEMP/mailflare/mailflare.tar.gz"
