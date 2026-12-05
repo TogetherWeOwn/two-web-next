@@ -2028,6 +2028,10 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       edit.text.includes('href="/featured-editor.css"'),
       "Kit serves the Featured editor sheet",
     );
+    const sheet = await fetch(`${kit.origin}/featured-editor.css`, { headers: kit.headers });
+    assert.equal(sheet.status, 200, "the Kit Worker serves /featured-editor.css");
+    assert.match(sheet.headers.get("content-type") ?? "", /^text\/css/);
+    assert.match(await sheet.text(), /\.featured-editor/);
     assert.match(edit.text, /Saved window \(UTC\)/);
     assert.match(edit.text, /aria-describedby="featured-delete-hint"/);
     moderator = renewedModerator(edit.headers);
