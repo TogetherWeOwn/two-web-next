@@ -83,6 +83,18 @@ describe("GDA read path", () => {
     expect(served).toMatchObject({ releaseDate: null, deals: [{ amount: 12.49 }, humble] });
   });
 
+  it("keeps the displayed catalog offer when GDA returns inverted Steam amounts", async () => {
+    const offer = { ...steam("1145360"), price: "USD 19.99" };
+    const { gda } = client(() => priced({ finalMinor: 2500 }));
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
+
+    expect(await gdaDeals(gda, [offer])).toEqual([offer]);
+    expect(lastLog()).toMatchObject({ deals: { invalid: 1 } });
+    const served = await gdaGamePage(gda, { ...page, deals: [offer] }, 113112, "hades");
+    expect(served.deals).toEqual([offer]);
+    expect(lastLog()).toMatchObject({ deals: { invalid: 1 } });
+  });
+
   it("falls back per offer and drops sales GDA has seen end from /deals", async () => {
     const replies: Record<string, unknown> = {
       2: "down",
@@ -110,6 +122,14 @@ describe("GDA read path", () => {
     expect(game.deals[0]).toMatchObject({ amount: 19.99, isHistoricalLow: true });
     const hung = client(() => "hang", remote, 5).gda;
     expect(await gdaDeals(hung, deals.slice(0, 1))).toEqual(deals.slice(0, 1));
+  });
+
+  it("keeps a valid zero-price Steam offer on /deals", async () => {
+    const { gda } = client(() => priced({ initialMinor: 0, finalMinor: 0 }));
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
+    expect(await gdaDeals(gda, [steam("1145360")])).toMatchObject([
+      { amount: 0, price: "USD 0.00", observedAt: NOW },
+    ]);
   });
 
   it("spends the lookup budget only on offers it can price", async () => {

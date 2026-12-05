@@ -45,13 +45,20 @@ jobs:
             npm ci --ignore-scripts
             npm ci --prefix web --include=dev --ignore-scripts'
           docker run "${isolated[@]}" --network none "$image" npm run build --prefix web
+          # Wrangler resolves relative bundle destinations from each config directory.
           docker run "${isolated[@]}" --network none "$image" sh -euc '
-            npx --no-install wrangler deploy --dry-run --config web/wrangler.staging.jsonc --outdir out/web-code
+            npx --no-install wrangler deploy --dry-run --config web/wrangler.staging.jsonc --outdir /src/out/web-code
             cp -a web/.svelte-kit/cloudflare out/web
             cp -a drizzle out/
-            npx --no-install wrangler deploy --dry-run --config wrangler.jobs.jsonc --outdir out/jobs
-            npx --no-install wrangler deploy --dry-run --config tail/wrangler.jsonc --outdir out/tail'
+            npx --no-install wrangler deploy --dry-run --config wrangler.jobs.jsonc --outdir /src/out/jobs
+            npx --no-install wrangler deploy --dry-run --config tail/wrangler.jsonc --outdir /src/out/tail'
           find "$work/out" ! -type f ! -type d -print -exec false {} +
+          for entry in web-code/_worker.js jobs/jobs-worker.js tail/worker.js; do
+            if [[ ! -s "$work/out/$entry" ]]; then
+              echo "Missing or empty test-site bundle: $entry" >&2
+              exit 1
+            fi
+          done
           mkdir "$RUNNER_TEMP/site"
           cp -a "$work/out/"{web,drizzle,web-code,jobs,tail} "$RUNNER_TEMP/site/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

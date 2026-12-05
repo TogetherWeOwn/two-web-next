@@ -83,29 +83,97 @@ const destination = (
   {:else}
     {@render eventControls()}
   {/if}
-  {#if !available}
-    <p role="status">Rankings are temporarily unavailable.</p>
-  {:else if rows.length === 0}
-    {#if sparks}
-      <p role="status">Nobody is ranked for Rooms Sparked yet.</p>
-    {:else if scope === "relative"}
-      <p role="status">You are not ranked for this season and game yet. See the <a href={destination("overall")}>overall board</a>, or answer going to get ranked at an upcoming <a href="/events">event</a>.</p>
-    {:else if activity === null}
-      <p role="status">Nobody is ranked for this season and game yet. Browse <a href="/events">events</a> to get ranked.</p>
+  <div class="board-results">
+    {#if !available}
+      <p class="board-status unavailable" role="status">Rankings are temporarily unavailable.</p>
+    {:else if rows.length === 0}
+      <p class="board-status" role="status">
+        {#if sparks}
+          Nobody is ranked for Rooms Sparked yet.
+        {:else if scope === "relative"}
+          You are not ranked for this season and game yet. See the <a href={destination("overall")}>overall board</a>, or answer going to get ranked at an upcoming <a href="/events">event</a>.
+        {:else if activity === null}
+          Nobody is ranked for this season and game yet. Browse <a href="/events">events</a> to get ranked.
+        {:else}
+          Nobody is ranked for this season and game yet. Browse <a href="/events">events</a> to get ranked, or <a href={destination("overall", season, null)}>show every game</a>.
+        {/if}
+      </p>
     {:else}
-      <p role="status">Nobody is ranked for this season and game yet. Browse <a href="/events">events</a> to get ranked, or <a href={destination("overall", season, null)}>show every game</a>.</p>
+      <table class="member-board-table">
+        <caption>{sparks ? "All-time Rooms Sparked rankings" : boardCaption({ season, scope, activity })}</caption>
+        <thead><tr><th scope="col">Rank</th><th scope="col">Member</th><th scope="col">{sparks ? "Rooms Sparked" : "Going"}</th></tr></thead>
+        <tbody>
+          {#each rows as row}
+            <tr aria-current={row.isViewer ? "true" : undefined}>
+              <td>{row.rank}</td><th scope="row">{row.username}{row.isViewer ? " (you)" : ""}</th><td>{row.count}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
     {/if}
-  {:else}
-    <table class="member-board-table">
-      <caption>{sparks ? "All-time Rooms Sparked rankings" : boardCaption({ season, scope, activity })}</caption>
-      <thead><tr><th scope="col">Rank</th><th scope="col">Member</th><th scope="col">{sparks ? "Rooms Sparked" : "Going"}</th></tr></thead>
-      <tbody>
-        {#each rows as row}
-          <tr aria-current={row.isViewer ? "true" : undefined}>
-            <td>{row.rank}</td><th scope="row">{row.username}</th><td>{row.count}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  {/if}
+  </div>
 </Shell>
+
+<style>
+  .board-results :global(.member-board-table) {
+    /* A collapsed border can stay with the scrolling rows and expose a seam. */
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .board-results :global(.member-board-table tbody :is(th, td)) {
+    border-block-start: 0;
+  }
+
+  .board-results :global(.member-board-table :is(th, td):not(:last-child)) {
+    border-inline-end: 0;
+  }
+
+  .board-results :global(.member-board-table thead th) {
+    color: var(--color-lobby-ink);
+    background-color: var(--color-g3);
+    border-block-color: var(--color-border);
+    box-shadow: none;
+  }
+
+  .board-results :global(.member-board-table tbody tr[aria-current="true"]) {
+    color: var(--color-lobby-ink);
+    background-color: var(--color-g4);
+    outline-color: var(--color-lobby-accent);
+  }
+
+  .board-results :global(.member-board-table tbody tr[aria-current="true"] > th) {
+    color: inherit;
+  }
+
+  .board-status {
+    padding: var(--space-3) var(--space-4);
+    color: var(--color-lobby-ink);
+    background-color: var(--color-lobby-raised);
+    border: 1px solid var(--color-border);
+    border-inline-start-width: 3px;
+    border-radius: var(--radius-s);
+  }
+
+  .board-status.unavailable {
+    color: var(--color-warn);
+    background-color: var(--color-warn-bg);
+    border-inline-start-color: var(--color-warn);
+  }
+
+  .board-results .board-status a {
+    display: inline;
+    color: var(--color-lobby-accent);
+    text-decoration: underline;
+  }
+
+  .board-results .board-status a:hover {
+    color: var(--color-lobby-ink);
+  }
+
+  @media (forced-colors: active) {
+    .board-results :global(.member-board-table tbody tr[aria-current="true"]) {
+      outline-color: Highlight;
+    }
+  }
+</style>

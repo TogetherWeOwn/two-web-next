@@ -111,6 +111,11 @@ const CHECK_MATCHERS = [
     testContains: null,
   },
   {
+    id: "kit-payload-game-share",
+    describe: "Kit game share anonymous payload",
+    testContains: null,
+  },
+  {
     id: "kit-payload-games-index",
     describe: "Kit games browse anonymous payloads",
     testContains: null,

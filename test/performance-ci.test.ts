@@ -886,8 +886,7 @@ describe("performance CI", () => {
     const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
     const check = workflow.split("\n  check:\n")[1]!.split("\n  bundle-budget:\n")[0]!;
     const ciOk = workflow.split("\n  ci-ok:\n")[1]!;
-    const performanceGateMarker =
-      "\n      - name: Performance gate (lighthouse + bundle-budget must succeed)\n";
+    const performanceGateMarker = "\n      - name: Performance gate\n";
     const performanceGateIndex = ciOk.indexOf(performanceGateMarker);
     const ciOkBeforePerformanceGate = ciOk.slice(0, performanceGateIndex);
     const performanceGate =
@@ -913,9 +912,14 @@ describe("performance CI", () => {
       "env:\n          LIGHTHOUSE_RESULT: ${{ needs.lighthouse.result }}\n          BUDGET_RESULT: ${{ needs.bundle-budget.result }}",
     );
     expect(performanceGate).toContain(
-      'run: node ci/require-performance.mjs "$LIGHTHOUSE_RESULT" "$BUDGET_RESULT"',
+      'node ci/require-performance.mjs "$LIGHTHOUSE_RESULT" "$BUDGET_RESULT"',
     );
-    expect(performanceGate.match(/^        run:.*$/m)?.[0]).not.toContain("${{");
+    expect(performanceGate).toContain("SKIP_UI_AUDITS: ${{ needs.scope.outputs.skip_ui_audits }}");
+    expect(performanceGate).toContain(
+      'if [ "$SKIP_UI_AUDITS" = true ] && [ "$LIGHTHOUSE_RESULT" = skipped ]; then\n            test "$BUDGET_RESULT" = success',
+    );
+    const gateScript = performanceGate.split("        run: |\n")[1] ?? "";
+    expect(gateScript).not.toContain("${{");
     expect(checkoutStep).toContain(`\n        if: ${performanceGateCondition}\n`);
     expect(setupNodeStep).toContain(`\n        if: ${performanceGateCondition}\n`);
     // check does not wait on performance jobs and keeps their gate selftest.
