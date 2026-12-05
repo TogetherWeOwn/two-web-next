@@ -68,7 +68,7 @@ concurrency:
 
 jobs:
   alerts:
-    if: inputs.cutover_mode == 'alerts' && github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next'
+    if: inputs.cutover_mode == 'alerts' && inputs.events_edge == 'unchanged' && github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: production
