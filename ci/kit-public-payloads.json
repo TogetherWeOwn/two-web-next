@@ -194,6 +194,12 @@
       "tests": ["Kit static-leaf anonymous payloads"]
     },
     {
+      "id": "kit-payload-game-picker",
+      "route": "GET /tools/game-picker",
+      "binding": "web/src/routes/tools/game-picker/+page.server.ts",
+      "tests": ["Kit static-leaf anonymous payloads"]
+    },
+    {
       "id": "kit-payload-timezone-planner",
       "route": "GET /tools/timezone-planner",
       "binding": "web/src/routes/tools/timezone-planner/+page.server.ts",

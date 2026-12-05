@@ -88,7 +88,7 @@ async function dealsSitemapUrls(env: Env): Promise<SitemapUrl[]> {
     const stores = await loadCatalogStoreDeals(db);
     const gda = gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
     for (const { store, deals } of stores) {
-      if (!deals.length || (gda && !(await gdaDeals(gda, deals, "sitemap")).length)) continue;
+      if (!deals.length || (gda && !(await gdaDeals(gda, deals, "sitemap")).deals.length)) continue;
       urls.push({
         loc: canonicalUrl(env.APP_URL, `/deals?store=${store}`),
         changefreq: "daily",
