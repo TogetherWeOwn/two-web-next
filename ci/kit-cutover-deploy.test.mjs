@@ -654,6 +654,21 @@ test("Auth refresh requires protected selection and an Auth-on undo and upload",
     /requires a serving catalog rollback version/,
   );
   assert.equal(verifyReissuePromotion(catalogVersion, catalogVersion, reissuePin), false);
+  const communityOn = structuredClone(catalogVersion);
+  communityOn.resources.bindings.push({
+    name: "STEAM_LINKING_ENABLED",
+    type: "plain_text",
+    text: "true",
+  });
+  verifyAuthVersion(communityOn, { ...catalog, steamLinking: "true" });
+  assert.throws(
+    () => verifyAuthVersion(catalogVersion, { ...catalog, steamLinking: "true" }),
+    /unexpected Steam linking rollout flag/,
+  );
+  assert.throws(
+    () => verifyReissuePromotion(communityOn, catalogVersion, reissuePin),
+    /reissue changed the Steam linking rollout flag/,
+  );
   const reviewsOn = structuredClone(catalogVersion);
   reviewsOn.resources.bindings.push({
     name: "GAME_REVIEWS_ENABLED",
