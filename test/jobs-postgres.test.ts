@@ -1053,7 +1053,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           const options = { sort: "popular", page, community, deals: true } as const;
           statements.length = 0;
           const baseline = await listGamesIndex(db, options);
-          // Recreate the old loader's second statement over visible slugs.
+          // The two-statement shape: page, then card offers for the visible slugs.
           const prices = await db.execute<{ slug: string; card_offers: CardOffer[] | null }>(query`
             SELECT slug, ${gameCardOffers(query`game.igdb_id`)} AS card_offers FROM games game
             WHERE slug IN (${query.join(
@@ -1064,6 +1064,14 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           const pricesBySlug = new Map(
             prices.map(({ slug, card_offers }) => [slug, lowestVerifiedUsdPrice(card_offers)]),
           );
+          // Check against an independent path: the cheapest USD offer each detail page shows.
+          for (const { slug } of baseline.games) {
+            const usd = (await loadCatalogDeals(db, slug)).filter((d) => d.currency === "USD");
+            const shown = usd.length
+              ? Math.min(...usd.map((d) => Math.round(d.amount * 100)))
+              : null;
+            expect([slug, pricesBySlug.get(slug)]).toEqual([slug, shown]);
+          }
 
           statements.length = 0;
           const result = await listGamesIndex(db, { ...options, includeCardPrices: true });
