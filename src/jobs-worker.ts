@@ -7,6 +7,7 @@ import { handleGlobalRanksScheduled } from "./games/global-ranks";
 import { handleIgdbScheduled } from "./games/igdb-job";
 import { handleSteamPopularityScheduled } from "./games/steam-popularity-job";
 import { handleSteamStoreExtrasScheduled } from "./games/store-extras-job";
+import { observeJobsHandler } from "./jobs/observation";
 import { handleQueue, handleScheduled } from "./jobs/worker";
 
 // A catalog job failure must not fail the shared cron invocation or reach the
@@ -33,7 +34,9 @@ const catalogJob = (
 // staging consumes here after the handoff (docs/jobs-handoff.md); src/worker.ts
 // only produces and owns no cron.
 export default {
-  queue: handleQueue,
+  queue(batch, env, ctx) {
+    return observeJobsHandler("queue", env.CF_VERSION_METADATA, () => handleQueue(batch, env, ctx));
+  },
   scheduled(controller, env, ctx) {
     // An IGDB outage must not cancel reconciliation or enter its paging path.
     ctx.waitUntil(catalogJob("igdb", handleIgdbScheduled(controller, env)));
@@ -43,6 +46,8 @@ export default {
     ctx.waitUntil(catalogJob("steam-store", handleSteamStoreExtrasScheduled(controller, env)));
     ctx.waitUntil(catalogJob("global-ranks", handleGlobalRanksScheduled(controller, env)));
     ctx.waitUntil(catalogJob("community-ranks", handleCommunityRanksScheduled(controller, env)));
-    return handleScheduled(controller, env);
+    return observeJobsHandler("scheduled", env.CF_VERSION_METADATA, () =>
+      handleScheduled(controller, env),
+    );
   },
 } satisfies ExportedHandler<JobsEnv>;
