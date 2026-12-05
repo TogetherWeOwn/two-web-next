@@ -83,6 +83,8 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     .join(" ");
   const priceOffers = priceBlockOffers(prices);
   const canonical = canonicalUrl(env.APP_URL, url.pathname);
+  const gamesPath =
+    env.GAMES_INDEX_ENABLED === "true" ? "/games" : dealsEnabled ? "/deals?view=games" : null;
   const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
   const community = membersVisible ? game.community : null;
   if (community || ranks?.community.length) setHeaders({ "cache-control": "no-store" });
@@ -109,6 +111,6 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     reviews: await gameReviewsFor(request, slug),
     reviewNotice: reviewNotice(url.searchParams.get("review")),
     search: gameSearchMeta(game, mergeGameOffers(deals, priceOffers)),
-    jsonLd: gameJsonLd(canonical, game, deals, dealsEnabled, priceOffers),
+    jsonLd: gameJsonLd(canonical, game, deals, gamesPath, priceOffers),
   };
 };

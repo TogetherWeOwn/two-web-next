@@ -1,5 +1,7 @@
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 
+export const DEALS_MARKDOWN_PATH = "/deals.md";
+
 // The 1033 compat packet forces the catalog off regardless of the flags.
 export function catalogBuildEnabled(): boolean {
   return !(typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__);
