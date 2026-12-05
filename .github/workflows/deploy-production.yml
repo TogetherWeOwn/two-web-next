@@ -122,7 +122,7 @@ jobs:
         run: node ../policy/ci/production-alerts-release.mjs
 
   privacy-edge:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.cutover_mode != 'alerts' && contains(fromJSON('["attach","detach"]'), inputs.privacy_edge)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next' && inputs.cutover_mode == 'ordinary' && contains(fromJSON('["attach","detach"]'), inputs.privacy_edge)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
