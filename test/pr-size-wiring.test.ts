@@ -113,7 +113,15 @@ describe("pr-size advisory wiring", () => {
     const { on, concurrency, jobs } = parse(workflowSource);
     expect(on).toEqual({
       pull_request: {
-        types: ["opened", "synchronize", "reopened", "ready_for_review", "labeled", "unlabeled"],
+        types: [
+          "opened",
+          "synchronize",
+          "reopened",
+          "ready_for_review",
+          "labeled",
+          "unlabeled",
+          "edited",
+        ],
       },
       pull_request_review: { types: ["submitted", "dismissed"] },
       schedule: [{ cron: "17 7 * * 1" }],
@@ -169,15 +177,18 @@ describe("pr-size advisory wiring", () => {
       { action: "ready_for_review", labels: ["size/M"], launch: true },
       { action: "labeled", labels: ["size/L", "size-exception"], launch: true },
       { action: "unlabeled", labels: ["size/L"], launch: true },
+      { action: "edited", labels: ["size/S"], retarget: true, launch: true },
+      { action: "edited", labels: ["size/S"], launch: false },
     ];
     let launched = 0;
     for (const fixture of cases) {
-      const { action, state, labels, stale, noCommit, launch } = fixture;
+      const { action, state, labels, stale, noCommit, retarget, launch } = fixture;
       const event_name = ["submitted", "dismissed"].includes(action)
         ? "pull_request_review"
         : "pull_request";
       const event = {
         action,
+        changes: retarget ? { base: { ref: { from: "release" } } } : {},
         review: { state, commit_id: stale ? "b".repeat(40) : head },
         pull_request: { head: { sha: head }, labels: labels?.map((name) => ({ name })) },
       };
@@ -190,25 +201,38 @@ describe("pr-size advisory wiring", () => {
         contains: (values: string[] | undefined, value: string) =>
           values?.some((entry) => entry.toLowerCase() === value?.toLowerCase()) ?? false,
       });
-      expect(selected, JSON.stringify(fixture)).toBe(launch);
-      launched += Number(selected);
+      expect(Boolean(selected), JSON.stringify(fixture)).toBe(launch);
+      launched += Number(Boolean(selected));
     }
-    // The old caller launched one size runner on every event in this replay.
-    expect({ before: cases.length, after: launched, avoided: cases.length - launched }).toEqual({
+    // The old caller launched one size runner per event and ignored edits.
+    const before = cases.filter(({ action }) => action !== "edited").length;
+    expect({ before, after: launched, avoided: before - launched }).toEqual({
       before: 16,
-      after: 13,
-      avoided: 3,
+      after: 14,
+      avoided: 2,
     });
   });
 
   it("isolates concurrency groups across events for the same PR", () => {
     const { name, concurrency, jobs } = parse(workflowSource);
-    const groupOf = (group: string, event_name: string, run_id: number) =>
+    const groupOf = (
+      group: string,
+      event_name: string,
+      run_id: number,
+      number = 42,
+      changes?: { base?: object },
+    ) =>
       group.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, expression: string) =>
         String(
           runInNewContext(expression, {
-            github: { workflow: name, event_name, event: { pull_request: { number: 42 } }, run_id },
+            github: {
+              workflow: name,
+              event_name,
+              event: { pull_request: { number }, action: changes && "edited", changes },
+              run_id,
+            },
             inputs: { pr_number: "42" },
+            format: (pattern: string, value: number) => pattern.replace("{0}", String(value)),
           }),
         ),
       );
@@ -218,10 +242,13 @@ describe("pr-size advisory wiring", () => {
     const nextReviewGroup = groupOf(concurrency.group, "pull_request_review", 4);
     const dispatchGroup = groupOf(concurrency.group, "workflow_dispatch", 5);
     expect(new Set([prGroup, reviewGroup, nextReviewGroup, dispatchGroup]).size).toBe(4);
+    expect(groupOf(concurrency.group, "pull_request", 6, 42, {})).not.toBe(prGroup);
+    expect(groupOf(concurrency.group, "pull_request", 7, 42, { base: {} })).toBe(prGroup);
 
     const measure = jobs["pr-size-gate"].concurrency.group;
     const gateGroup = groupOf(measure, "pull_request_review", 3);
     expect(groupOf(measure, "pull_request_review", 4)).toBe(gateGroup);
+    expect(groupOf(measure, "pull_request_review", 8, 43)).not.toBe(gateGroup);
     expect(groupOf(measure, "pull_request", 1)).not.toBe(prGroup);
     expect(groupOf(measure, "workflow_dispatch", 5)).not.toBe(dispatchGroup);
   });

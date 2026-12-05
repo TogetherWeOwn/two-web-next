@@ -233,7 +233,8 @@ An ordinary submitted review can skip the repeat runner when it targets the
 event's PR head, the PR carries `size/S` or `size/M`, and `size-exception` is
 absent. The advisory labels only control scheduling. Branch protection and CI
 admission still require a measured result for the current head. Dismissals,
-exception reviews, label changes, pushes and ready events run the size gate.
+exception reviews, label changes, base retargets, pushes and ready events run
+the size gate. Ordinary PR text edits skip it.
 
 ### Change-gated CI and `ci-ok`
 

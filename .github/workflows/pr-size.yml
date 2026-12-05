@@ -6,8 +6,8 @@
 # size limit. A label failure only warns, including on forks with read-only
 # tokens. The required context is `pr-size-gate / gate`.
 #
-# The gate fails closed on measurement. Label changes and dismissals
-# re-evaluate an exception without a manual re-run.
+# The gate fails closed on measurement. Base changes, label changes and
+# dismissals trigger re-evaluation without a manual re-run.
 #
 # The weekly tally's schedule lives here, in the caller, because the tally
 # is per-repository. It calls a SEPARATE reusable file so this job can stay
@@ -19,7 +19,7 @@ name: pr-size
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
   pull_request_review:
     types: [submitted, dismissed]
   schedule:
@@ -31,10 +31,10 @@ on:
         required: false
         type: string
 
-# Review runs may skip their only gate job. Keep them out of each other's
-# workflow queue so a skipped submission cannot displace a pending verdict.
+# Review and metadata-only runs may skip their gate job. Isolate their
+# workflow queues so skipped callers cannot displace pending measurements.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request_review' && github.run_id || github.event.pull_request.number || inputs.pr_number || github.event_name }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request_review' && github.run_id || github.event.action == 'edited' && !github.event.changes.base && format('metadata-{0}', github.run_id) || github.event.pull_request.number || inputs.pr_number || github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -48,7 +48,7 @@ jobs:
     # omitting the repeat work. Labels are hints only: a skipped reusable caller
     # reports `pr-size-gate`, leaving `pr-size-gate / gate` to measured runs.
     if: >-
-      github.event_name == 'pull_request' ||
+      (github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)) ||
       (github.event_name == 'workflow_dispatch' && inputs.pr_number != '') ||
       (github.event_name == 'pull_request_review' && !(
         github.event.action == 'submitted' &&

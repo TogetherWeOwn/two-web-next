@@ -48,6 +48,14 @@ def pages(api, path, key=None):
     return rows
 
 
+def run_jobs(api, run_id, attempt, head_sha):
+    jobs = pages(api, f"/actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
+    require(all(positive(job["id"]) and job["head_sha"] == head_sha
+                and job["run_id"] == run_id and job["run_attempt"] == attempt for job in jobs),
+            "Job differs from selected head or attempt")
+    return jobs
+
+
 def select_runs(api, pr):
     head, base = pr["head"], pr["base"]
     timeline = pages(api, f'/issues/{pr["number"]}/timeline')
@@ -64,17 +72,20 @@ def select_runs(api, pr):
     for source in SOURCES:
         matches = [run for run in runs if run["path"] == f".github/workflows/{source}.yml"
                    and (run["event"] == "pull_request" or
-                        (source == "pr-size" and run["event"] == "pull_request_review"
-                         and result(run) != "skipped"))
+                        (source == "pr-size" and run["event"] == "pull_request_review"))
                    and run["head_sha"] == head["sha"] and run["head_branch"] == head["ref"]
                    and (run["head_repository"] or {}).get("id") == head["repo"]["id"]
                    and (not run["pull_requests"] or any(
                        assoc["number"] == pr["number"] and assoc["base"]["ref"] == base["ref"]
                        and assoc["base"]["repo"]["id"] == base["repo"]["id"] for assoc in run["pull_requests"]))]
-        if matches:
-            require(all(positive(run[k]) for run in matches for k in ("id", "run_number", "run_attempt")),
-                    "Invalid Actions run identity")
-            run = max(matches, key=lambda item: (item["run_number"], item["id"]))
+        require(all(positive(run[k]) for run in matches for k in ("id", "run_number", "run_attempt")),
+                "Invalid Actions run identity")
+        for run in sorted(matches, key=lambda item: (item["run_number"], item["id"]), reverse=True):
+            if source == "pr-size" and result(run) in ("success", "skipped"):
+                jobs = run_jobs(api, run["id"], run["run_attempt"], head["sha"])
+                size_jobs = [job for job in jobs if job["name"] in ("pr-size-gate", *SOURCES["pr-size"])]
+                if len(size_jobs) == 1 and size_jobs[0]["name"] == "pr-size-gate" and result(size_jobs[0]) == "skipped":
+                    continue
             created = run["created_at"]
             cutoff = max(pr["created_at"], retarget, ready if source in READY_JOBS else "")
             outcome = "superseded" if created < cutoff else result(run)
@@ -83,6 +94,7 @@ def select_runs(api, pr):
             witness = READY_JOBS.get(source) if created == ready else None
             verdict = {0: "unbound", 1: "ambiguous" if overlaps else outcome}.get(len(run["pull_requests"]), "ambiguous")
             latest[source] = (run["id"], run["run_attempt"], verdict, witness)
+            break
     return latest
 
 
@@ -93,10 +105,7 @@ def collect(api, pr, web):
         run_id, attempt, outcome, witness = selected.get(source, (None, None, "missing", None))
         run_path = f"/actions/runs/{run_id}"
         run_link = f"[{outcome}]({web}{run_path}/attempts/{attempt})" if run_id else outcome
-        jobs = pages(api, f"{run_path}/attempts/{attempt}/jobs", "jobs") if outcome in CONCLUSIONS else []
-        require(all(positive(job["id"]) and job["head_sha"] == pr["head"]["sha"]
-                    and job["run_id"] == run_id and job["run_attempt"] == attempt for job in jobs),
-                "Job differs from selected head or attempt")
+        jobs = run_jobs(api, run_id, attempt, pr["head"]["sha"]) if outcome in CONCLUSIONS else []
         proven = witness is None or any(job["name"] == witness and result(job) == "success" for job in jobs)
         for name in names:
             matching = [job for job in jobs if job["name"] == name]

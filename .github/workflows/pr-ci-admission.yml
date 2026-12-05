@@ -68,10 +68,19 @@ jobs:
                               or run["head_sha"] != head["sha"] or run["head_branch"] != head["ref"]
                               or (run["head_repository"] or {}).get("id") != head["repo"]["id"]):
                           continue
-                      # An ignored review skips the caller, so it has no size verdict.
-                      if (workflow == "pr-size" and run["event"] == "pull_request_review"
-                              and run["status"] == "completed" and run["conclusion"] == "skipped"):
-                          continue
+                      run_id = run["id"]
+                      jobs = None
+                      if (workflow == "pr-size" and run["status"] == "completed"
+                              and run["conclusion"] in ("success", "skipped")):
+                          jobs = collection(api, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
+                          size_jobs = [job for job in jobs if job["run_attempt"] == run["run_attempt"]
+                                       and job["name"] in ("pr-size-gate", "pr-size-gate / gate")]
+                          # GitHub can report a skipped caller's workflow as successful.
+                          if len(size_jobs) == 1:
+                              job = size_jobs[0]
+                              if (job["name"], job["status"], job["conclusion"], job["head_sha"], job["run_id"]) == (
+                                      "pr-size-gate", "completed", "skipped", head["sha"], run_id):
+                                  continue
                       associations = run["pull_requests"]
                       if len(associations) != 1:
                           raise ValueError("Unbound or ambiguous Actions run")
@@ -85,8 +94,8 @@ jobs:
                       if run["conclusion"] == "cancelled" or (
                               run["status"] != "completed" and not first_size_attempt):
                           return None
-                      run_id = run["id"]
-                      jobs = collection(api, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
+                      if jobs is None:
+                          jobs = collection(api, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
                       for name in tuple(pending):
                           named = [job for job in jobs if job["name"] in (name, IGNORED.get(name))]
                           if not named:

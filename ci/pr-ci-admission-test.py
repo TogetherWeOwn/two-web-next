@@ -127,15 +127,22 @@ class AdmissionTest(TestCase):
         })
 
     def test_skipped_reviews_never_supply_or_supersede_size_evidence(self):
-        pr, runs, add, api = self.actions_fixture()
-        add("pr-gates", "pr-lint", "gitleaks")
-        measured = add("pr-size", "pr-size-gate / gate")[0]
-        ignored = add("pr-size", "pr-size-gate")[0]
-        runs[-1].update(event="pull_request_review", conclusion="skipped")
-        ignored["conclusion"] = "skipped"
-        self.assertEqual(scope["evidence"](api, pr)["pr-size-gate / gate"], (2, 1, 20))
-        measured["head_sha"] = runs[1]["head_sha"] = "d" * 40
-        self.assertIsNone(scope["evidence"](api, pr))
+        for event, conclusion in (("pull_request_review", "skipped"),
+                                  ("pull_request_review", "success"), ("pull_request", "success")):
+            with self.subTest(event=event, conclusion=conclusion):
+                pr, runs, add, api = self.actions_fixture()
+                add("pr-gates", "pr-lint", "gitleaks")
+                measured = add("pr-size", "pr-size-gate / gate")[0]
+                ignored = add("pr-size", "pr-size-gate")
+                runs[-1].update(event=event, conclusion=conclusion)
+                ignored[0]["conclusion"] = "skipped"
+                self.assertEqual(scope["evidence"](api, pr)["pr-size-gate / gate"], (2, 1, 20))
+                ignored.append(ignored[0] | dict(id=31, name="pr-size-gate / gate", conclusion="failure"))
+                with self.assertRaisesRegex(ValueError, "concluded failure"):
+                    scope["evidence"](api, pr)
+                ignored.pop()
+                measured["head_sha"] = runs[1]["head_sha"] = "d" * 40
+                self.assertIsNone(scope["evidence"](api, pr))
 
     def test_metadata_checks_use_the_latest_source_scan(self):
         pr, runs, add, api = self.actions_fixture()
