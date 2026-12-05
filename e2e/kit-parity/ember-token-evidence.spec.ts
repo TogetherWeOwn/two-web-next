@@ -123,8 +123,16 @@ test("Kit recovery uses Ember actions with visible keyboard focus and no scripts
                 expect(outline).toBe(amber);
                 expect(textContrast(outline, backdropBound)).toBeGreaterThanOrEqual(3);
               } else {
-                expect(outline).not.toBe(amber);
-                expect(outline).not.toBe("rgba(0, 0, 0, 0)");
+                // The shared forced-colors focus rule must resolve to the system Highlight.
+                const highlight = await page.evaluate(() => {
+                  const probe = document.createElement("span");
+                  probe.style.outlineColor = "Highlight";
+                  document.body.appendChild(probe);
+                  const color = getComputedStyle(probe).outlineColor;
+                  probe.remove();
+                  return color;
+                });
+                expect(outline).toBe(highlight);
               }
               focusColors[action] = outline;
               await page.screenshot({ path: testInfo.outputPath(`${name}-${action}.png`) });
