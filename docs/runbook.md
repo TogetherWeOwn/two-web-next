@@ -2187,16 +2187,14 @@ staging consumers, crons, owner and Tail Worker; `env.production` queues,
 consumers, crons, owner and Tail Worker) and `wrangler.jsonc` (top-level
 staging producers, `env.production` producers, Tail Worker and origin). The
 web `env.production` only produces: both production consumers and both crons
-are declared on the jobs Worker, and readiness still reads the web Worker's
-`/up` (jobs has no fetch handler). They are expectations only: confirm
-every target with authorized live readback before containment — `queues info`,
+are on the jobs Worker after the
+[2026-12-04 handoff](production-jobs-handoff.md#production-handoff-record).
+Readiness still reads the web Worker's `/up` (jobs has no fetch handler).
+Confirm every target with authorized live readback before containment — `queues info`,
 `consumer list`, `deployments status` and `GET /up` on the environment's
-readiness origin. Never assume the live transfer has completed: a Worker
-Version promotion never applies triggers, so live consumers and crons can
-still sit on `two-web-next-production` until the sequenced Operator transfer
-in [production-jobs-handoff.md](production-jobs-handoff.md) completes. If
-readback shows the web Worker as the live consumer owner, stop and reconcile
-per [Production trigger reconciliation](#production-trigger-reconciliation-manual-domain-safe)
+readiness origin. Worker Version promotions leave triggers as configured in
+Cloudflare. If readback shows the web Worker as the live consumer owner, stop
+and reconcile per [Production trigger reconciliation](#production-trigger-reconciliation-manual-domain-safe)
 before any owner-sensitive step.
 Production incident guidance never silently defaults to staging targets.
 
