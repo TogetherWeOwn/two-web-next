@@ -40,7 +40,7 @@ These fictional fixtures were supplied and attributed to **product head** `582d5
 
 ## Evidence and acceptance
 
-Artifact `featured-offline-proof-<run-id>-<attempt>` (kept 14 days after a failed run, 1 day after a passing run; open the PNGs from the run the same day) contains six full-page PNGs: edit/list/scheduled at 1280×900 and 390×844, plus `report.json` and `execution.json`. The browser report records actual browser version, states, containment settings, layout metrics and attempted requests. Execution metadata records the run URL, workflow SHA, checkout SHA, frozen fixture source attribution, input hashes and image/module pin.
+Artifact `featured-offline-proof-<run-id>-<attempt>` contains six full-page PNGs: edit/list/scheduled at 1280×900 and 390×844, plus `report.json` and `execution.json`. The browser report records actual browser version, states, containment settings, layout metrics and attempted requests. Execution metadata records the run URL, workflow SHA, checkout SHA, frozen fixture source attribution, input hashes and image/module pin.
 
 The author uploads actual captures as attachment-backed work products on [TOG-11003](/TOG/issues/TOG-11003). QA independently opens **all six** against the matrix on [TOG-10954](/TOG/issues/TOG-10954): clipping, overlap, wrapping, form usability, table overflow and label readability. Automated success is **not** a visual PASS. No browser outputs or visual verdict existed at implementation time.
 
