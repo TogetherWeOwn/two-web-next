@@ -285,8 +285,8 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
   it.each([true, false])(
     "fences %s completion after waiting on an unchanged row across expiry",
     async (success) => {
-      // Whole-scenario retry: a transient 55P03 means this attempt never
-      // exercised a completion waiting across expiry, so re-issuing only the
+      // Whole-scenario retry: a missed holder window or a transient 55P03
+      // means this attempt never exercised a completion waiting across expiry, so re-issuing only the
       // completion would assert the expiry-alone path (covered above) and
       // launder a deterministic lock-timeout regression. Re-running the full
       // claim/hold/wait/complete scenario once tolerates the flake
@@ -357,6 +357,13 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
           ) as holding`;
             holding = activity!.holding;
             if (!holding) await new Promise((r) => setTimeout(r, 5));
+          }
+          if (!holding && !lastAttempt) {
+            // Under CI load the poll can miss the holder's ~275ms window, so
+            // this attempt never set up a wait across expiry. Retry the whole
+            // scenario once; a deterministic readiness failure still fails.
+            await released;
+            continue;
           }
           expect(holding).toBe(true);
           const pending = pgDiscordSnapshotStore(() => completionClient).complete(
