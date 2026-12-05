@@ -1261,6 +1261,7 @@ describe("Kit catalog anonymous payloads", () => {
           ? [
               rank("global", "rank_steam_most_played", "3"),
               rank("global", "rank_steam_peak_players", "7"),
+              rank("global", "rank_steam_top_sellers", "5"),
             ]
           : [];
         if (params.includes("rank_community_most_wanted")) {
@@ -1297,6 +1298,12 @@ describe("Kit catalog anonymous payloads", () => {
             key: "rank_steam_peak_players",
             rank: 7,
             sortHref: indexEnabled ? "/games?sort=most-played" : undefined,
+          }),
+          expect.objectContaining({
+            key: "rank_steam_top_sellers",
+            rank: 5,
+            source: "Steam Charts",
+            sortHref: indexEnabled ? "/games?sort=top-sellers" : undefined,
           }),
         ]);
         expect(data.ranks?.community).toEqual(
@@ -1732,6 +1739,7 @@ describe("Kit games browse anonymous payloads", () => {
       "page=1000",
       "sort=price",
       "sort=most-played",
+      "sort=top-sellers",
       "sort=most-wanted",
       "sort=name&sort=name",
       "page=1&page=2",
@@ -2037,7 +2045,21 @@ describe("Kit games browse anonymous payloads", () => {
       games: { rank?: string | null }[];
     };
     expect(played.games.map((game) => game.rank)).toEqual(["Global #7", "Global #1500", null]);
+    // Global Top sellers needs no Community origin.
     const mirror = "https://mirror.example.test";
+    const sellers = (await loads.gamesLoad(guestArgs(`${mirror}/games?sort=top-sellers`))) as {
+      games: { rank?: string | null }[];
+      rank: unknown;
+    };
+    expect(sellers.games.map((game) => game.rank)).toEqual(["Global #7", "Global #1500", null]);
+    expect(sellers.rank).toMatchObject({
+      label: "Top sellers",
+      scope: "global",
+      detail: "Steam Top Sellers",
+      source: "Steam Charts",
+      url: "https://store.steampowered.com/charts/topselling/global",
+    });
+    assertNoMemberBytes(serializePayload(sellers), "/games");
     const listed = (await loads.gamesLoad(guestArgs(`${mirror}/games`))) as {
       sorts: { value: string }[];
       games: object[];
@@ -2047,6 +2069,7 @@ describe("Kit games browse anonymous payloads", () => {
       "release",
       "name",
       "most-played",
+      "top-sellers",
     ]);
     expect(listed.games[0]).not.toHaveProperty("rank");
     execute.mockClear();
@@ -2056,18 +2079,22 @@ describe("Kit games browse anonymous payloads", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("keeps a rank sort on preset, canonical and page links", async () => {
-    const execute = vi.fn().mockResolvedValue(rows);
-    useEnv(baseEnv({ ...on, GAME_RANKS_ENABLED: "true", ADMIN_DB: { execute } }));
-    const query = "preset=acclaimed&sort=most-played";
-    const data = await loads.gamesLoad(guestArgs(`${origin}/games?${query}&page=2`));
-    expect(data).toMatchObject({
-      sort: "most-played",
-      canonical: `${origin}/games?${query}&page=2`,
-      prevHref: `/games?${query}`,
-      nextHref: `/games?${query}&page=3`,
-    });
-  });
+  it.each(["most-played", "top-sellers"])(
+    "keeps the %s rank sort on preset, filter form, canonical and page links",
+    async (sort) => {
+      const execute = vi.fn().mockResolvedValue(rows);
+      useEnv(baseEnv({ ...on, GAME_RANKS_ENABLED: "true", ADMIN_DB: { execute } }));
+      const query = `preset=acclaimed&sort=${sort}`;
+      const data = await loads.gamesLoad(guestArgs(`${origin}/games?${query}&page=2`));
+      expect(data).toMatchObject({
+        sort,
+        canonical: `${origin}/games?${query}&page=2`,
+        prevHref: `/games?${query}`,
+        nextHref: `/games?${query}&page=3`,
+        filters: { sort },
+      });
+    },
+  );
 
   it("ignores filter parameters while the filters flag is off", async () => {
     const execute = vi.fn().mockResolvedValue(rows);
