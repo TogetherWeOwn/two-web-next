@@ -44,7 +44,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 //   `/hotzones`, `/hotzones/joins`, `/hotzones/voice`, `/hotzones/games`:
 //   no leak on the base head; the pins guard the boundary.
 // - PASS all negative controls (detector positive + audited reads preserved).
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -61,7 +61,7 @@ import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
-import { catalogPayloads } from "./fixtures/catalog";
+import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -372,6 +372,7 @@ type BundleLoads = {
   pastLoad: AnyLoad;
   joinLoad: AnyLoad;
   gameLoad: AnyLoad;
+  gameShare: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
@@ -392,6 +393,7 @@ type SharedStub = {
   waitUntil: (work: Promise<unknown>) => void;
   kitError: (status: number, message: string) => never;
   kitRedirect: (status: number, location: string) => never;
+  kitRead: (file: string) => Response;
 };
 
 let loads: BundleLoads;
@@ -440,6 +442,7 @@ beforeAll(async () => {
     kitRedirect: (status: number, location: string): never => {
       throw Object.assign(new Error("redirect"), { status, location });
     },
+    kitRead: (file: string) => new Response(new Uint8Array(readFileSync(file))),
   } satisfies SharedStub;
   const route = (rel: string): string => join(root, rel);
   scratch = mkdtempSync(join(tmpdir(), "kit-no-member-data-contract-"));
@@ -454,6 +457,7 @@ beforeAll(async () => {
         `export { load as pastLoad } from ${JSON.stringify(route("web/src/routes/events/past/+page.server.ts"))};`,
         `export { load as joinLoad } from ${JSON.stringify(route("web/src/routes/join/+page.server.ts"))};`,
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
+        `export { GET as gameShare } from ${JSON.stringify(route("web/src/routes/games/[slug]/share.png/+server.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
@@ -478,6 +482,9 @@ beforeAll(async () => {
     logLevel: "warning",
     absWorkingDir: root,
     nodePaths: [join(root, "node_modules")],
+    banner: {
+      js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+    },
     plugins: [
       {
         name: "kit-no-member-data-contract-env",
@@ -494,7 +501,7 @@ beforeAll(async () => {
             ].join("\n"),
             loader: "js",
           }));
-          plugin.onResolve({ filter: /^@sveltejs\/kit$/ }, () => ({
+          plugin.onResolve({ filter: /^(?:@sveltejs\/kit|\$app\/server)$/ }, () => ({
             path: "kit-no-member-data-contract-kit",
             namespace: "kit-no-member-data-contract-kit",
           }));
@@ -502,10 +509,22 @@ beforeAll(async () => {
             contents: [
               `export const error = globalThis[${JSON.stringify(ENV_KEY)}].kitError;`,
               `export const redirect = globalThis[${JSON.stringify(ENV_KEY)}].kitRedirect;`,
+              `export const read = globalThis[${JSON.stringify(ENV_KEY)}].kitRead;`,
               ``,
             ].join("\n"),
             loader: "js",
           }));
+          plugin.onResolve({ filter: /\/mona-sans-semibold\.ttf\?url&no-inline$/ }, () => ({
+            path: route("web/src/lib/server/mona-sans-semibold.ttf"),
+            namespace: "kit-no-member-data-contract-font",
+          }));
+          plugin.onLoad(
+            { filter: /.*/, namespace: "kit-no-member-data-contract-font" },
+            ({ path }) => ({
+              contents: path,
+              loader: "text",
+            }),
+          );
         },
       },
     ],
@@ -947,6 +966,43 @@ describe("Kit GET /events anonymous payload", () => {
       "utf8",
     );
     expect(source).toContain("new Response(rendered.body");
+  });
+});
+
+describe("Kit game share anonymous payload", () => {
+  it("serves a published title as PNG without member fields and renders only for GET", async () => {
+    const slug = "example-game";
+    const path = `/games/${slug}/share.png`;
+    const execute = vi.fn(async (query: SQL) => {
+      expect(new PgDialect().sqlToQuery(query)).toMatchObject({
+        sql: "SELECT name FROM games WHERE slug = $1 AND allowlisted AND fetched_at IS NOT NULL",
+        params: [slug],
+      });
+      return [{ name: "Published Game", memberId: PROBE_SNOWFLAKE, username: PROBE_USERNAME }];
+    });
+    const icon = new Uint8Array(readFileSync(join(root, "public/icons/icon-192.png")));
+    const fetch = vi.fn(async () => new Response(icon));
+    useEnv(baseEnv({ IGDB_GAMES_ENABLED: "true", ADMIN_DB: { execute }, ASSETS: { fetch } }));
+    const request = (method: string) =>
+      new Request(`${baseEnv().APP_URL}${path}`, {
+        method,
+        headers: { cookie: `__Host-two_session=${PROBE_SESSION}` },
+      });
+
+    const head = await loads.gameShare({ request: request("HEAD"), params: { slug } });
+    expect(head.status).toBe(200);
+    expect(head.body).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+
+    const png = await loads.gameShare({ request: request("GET"), params: { slug } });
+    const bytes = Buffer.from(await png.arrayBuffer());
+    expect(png.status).toBe(200);
+    expect(png.headers.get("content-type")).toBe("image/png");
+    expect(png.headers.get("cache-control")).toBe("no-store");
+    expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
+    expect(execute).toHaveBeenCalledTimes(2);
+    assertNoMemberBytes(bytes.toString("latin1"), path);
   });
 });
 
@@ -1727,6 +1783,31 @@ describe("Kit games browse anonymous payloads", () => {
     expect(firstPage).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 
+  it("keeps the edited platform selection on sort and page links and out of the index", async () => {
+    useEnv(filtersEnv(vi.fn().mockResolvedValue(rows)));
+    const setHeaders = vi.fn();
+    const search = new URLSearchParams({ sort: "name", from: "2020" });
+    for (const platform of mixedPlatforms) {
+      if (platform !== "Dreamcast") search.append("platform", platform);
+    }
+    const data = await loads.gamesLoad({
+      ...guestArgs(`${origin}/games?${search}`),
+      setHeaders,
+    });
+    const href =
+      "/games?from=2020&platform=Game+%26+Watch&platform=Nintendo+Switch&platform=Wii+U&platform=Xbox+Series+X%7CS";
+    expect(data).toMatchObject({
+      sort: "name",
+      canonical: `${origin}${href}&sort=name`,
+      prevHref: null,
+      nextHref: `${href}&sort=name&page=2`,
+      sorts: expect.arrayContaining([
+        { value: "release", label: "Newest", href: `${href}&sort=release`, current: false },
+      ]),
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+  });
+
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [
@@ -1996,7 +2077,7 @@ describe("Kit games browse anonymous payloads", () => {
 describe("Kit static-leaf anonymous payloads", () => {
   it("GET /about serves its leaf with no member bytes", async () => {
     useEnv(baseEnv());
-    const data = await loads.aboutLoad({ setHeaders: () => {} });
+    const data = await loads.aboutLoad(guestArgs("https://next.example.test/about"));
     expect(serializePayload(data)).toContain("next.example.test");
     assertNoMemberBytes(serializePayload(data), "GET /about");
   });

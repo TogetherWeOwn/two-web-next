@@ -7,19 +7,13 @@ import { handleGlobalRanksScheduled } from "./games/global-ranks";
 import { handleIgdbScheduled } from "./games/igdb-job";
 import { handleSteamPopularityScheduled } from "./games/steam-popularity-job";
 import { handleSteamStoreExtrasScheduled } from "./games/store-extras-job";
+import { observeJobsHandler } from "./jobs/observation";
 import { handleQueue, handleScheduled } from "./jobs/worker";
 
 // A catalog job failure must not fail the shared cron invocation or reach the
 // reconcile paging path. Log a fixed job label and the exception class only.
 const catalogJob = (
-  job:
-    | "igdb"
-    | "deals"
-    | "game-stats"
-    | "steam-popularity"
-    | "steam-store"
-    | "global-ranks"
-    | "community-ranks",
+  job: "igdb" | "deals" | "game-stats" | "steam-popularity" | "global-ranks" | "community-ranks",
   work: Promise<unknown>,
 ) =>
   work.catch((error: unknown) => {
@@ -33,16 +27,21 @@ const catalogJob = (
 // staging consumes here after the handoff (docs/jobs-handoff.md); src/worker.ts
 // only produces and owns no cron.
 export default {
-  queue: handleQueue,
+  queue(batch, env, ctx) {
+    return observeJobsHandler("queue", env.CF_VERSION_METADATA, () => handleQueue(batch, env, ctx));
+  },
   scheduled(controller, env, ctx) {
     // An IGDB outage must not cancel reconciliation or enter its paging path.
     ctx.waitUntil(catalogJob("igdb", handleIgdbScheduled(controller, env)));
     ctx.waitUntil(catalogJob("deals", handleDealsScheduled(controller, env)));
     ctx.waitUntil(catalogJob("game-stats", handleGameStatsScheduled(controller, env)));
     ctx.waitUntil(catalogJob("steam-popularity", handleSteamPopularityScheduled(controller, env)));
-    ctx.waitUntil(catalogJob("steam-store", handleSteamStoreExtrasScheduled(controller, env)));
+    // The Steam store handler includes failures in its own run summary.
+    ctx.waitUntil(handleSteamStoreExtrasScheduled(controller, env).catch(() => undefined));
     ctx.waitUntil(catalogJob("global-ranks", handleGlobalRanksScheduled(controller, env)));
     ctx.waitUntil(catalogJob("community-ranks", handleCommunityRanksScheduled(controller, env)));
-    return handleScheduled(controller, env);
+    return observeJobsHandler("scheduled", env.CF_VERSION_METADATA, () =>
+      handleScheduled(controller, env),
+    );
   },
 } satisfies ExportedHandler<JobsEnv>;

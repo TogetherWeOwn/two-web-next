@@ -7,6 +7,7 @@ let {
   inviteUrl,
   supportReference,
   adminBack,
+  offerUnavailable = false,
 }: {
   code: KitErrorStatus;
   inviteUrl: string;
@@ -14,9 +15,19 @@ let {
   // omits the reference block blank-safe, exactly as before.
   supportReference?: string;
   adminBack?: { href: string; label: string } | null;
+  offerUnavailable?: boolean;
 } = $props();
 
-const copy = $derived(kitErrorCopy(code));
+const recoverOffer = $derived(code === 404 && offerUnavailable);
+const copy = $derived(
+  recoverOffer
+    ? {
+        code: "404",
+        title: "This offer is no longer available",
+        lead: "Browse current game deals for other verified offers.",
+      }
+    : kitErrorCopy(code),
+);
 
 // Outage headers point at the Discord invite, never the OAuth start:
 // during a store outage or throttle the sign-in round trip is dead, so the
@@ -73,7 +84,11 @@ const isOutage = $derived(OUTAGE_CODES.includes(code));
     <p class="recovery-code" aria-hidden="true">{copy.code}</p>
     <h1 id="error-heading">{copy.title}</h1>
     <p class="lead">{copy.lead}</p>
-    {#if code === 404}
+    {#if recoverOffer}
+      <p class="recovery-actions">
+        <a class="btn" href="/deals">Browse current deals</a>
+      </p>
+    {:else if code === 404}
       <!-- 404 -->
       <p class="recovery-actions">
         <a class="btn" href="/auth/discord" data-testid="error-join">Join with Discord</a>
