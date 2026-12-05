@@ -236,6 +236,16 @@ describe("workflow runner labels", () => {
     expect(events(workflow!.source.on)).toContain("workflow_dispatch");
   });
 
+  it("limits both Node 22 Boat receipt jobs to read-only checks and contents", () => {
+    const workflow = workflows.find(({ name }) => name === "ci.yml");
+    for (const id of ["node22-boat", "node22-boat-after-cancel"]) {
+      expect(workflow?.source.jobs[id], `ci.yml job ${id}`).toHaveProperty("permissions", {
+        checks: "read",
+        contents: "read",
+      });
+    }
+  });
+
   it("runs the Join capture matrix only on explicit manual dispatch", () => {
     const workflow = workflows.find(({ name }) => name === "kit-browser-fixture.yml");
     expect(workflow?.source).toMatchObject({
