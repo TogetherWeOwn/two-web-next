@@ -147,8 +147,8 @@ const playtimes = $derived([
       {@const cover = data.coverUrl.replace("/t_cover_big/", "/t_cover_small/")}
       {@const retinaCover = data.coverUrl.replace("/t_cover_big/", "/t_cover_small_2x/")}
       <picture class="game-cover">
-        <!-- At 33rem the 17vw cover track is just under 90px at the default font size. -->
-        <source media="(max-width: 33rem) and (max-resolution: 2dppx)" srcset={`${cover} 1x, ${retinaCover} 2x`} />
+        <!-- Both 17vw and the 5rem minimum track must fit within 90px. The second width check compares 5rem with 90px. -->
+        <source media="(max-width: 528px) and (max-width: calc(100vw + 90px - 5rem)) and (max-resolution: 2dppx)" srcset={`${cover} 1x, ${retinaCover} 2x`} />
         <img src={data.coverUrl} alt="" width="264" height="374" fetchpriority="high" referrerpolicy="no-referrer" />
       </picture>
     {/if}

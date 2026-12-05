@@ -41,6 +41,15 @@ function imageError(status: 404 | 502) {
   return new Response(null, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+function upstreamImageError(status: 404 | 502, suffix: string) {
+  const fallback = suffix.replace(/^\/t_cover_small(?:_2x)?\//, "/t_cover_big/");
+  if (fallback === suffix) return imageError(status);
+  return new Response(null, {
+    status: 302,
+    headers: { "Cache-Control": "no-store", Location: IGDB_IMAGE_PATH + fallback },
+  });
+}
+
 function cacheFailure(error: unknown) {
   console.warn("IGDB image cache unavailable", {
     exception: error instanceof Error ? error.name : "unknown",
@@ -75,14 +84,14 @@ export async function serveIgdbImage(
     redirect: "manual",
     signal: AbortSignal.timeout(8_000),
   }).catch(() => null);
-  if (!upstream) return imageError(502);
+  if (!upstream) return upstreamImageError(502, image.suffix);
   if (
     upstream.status !== 200 ||
     upstream.headers.get("Content-Type") !== image.type ||
     (method === "GET" && !upstream.body)
   ) {
     if (upstream.body) waitUntil(upstream.body.cancel());
-    return imageError(upstream.status === 404 ? 404 : 502);
+    return upstreamImageError(upstream.status === 404 ? 404 : 502, image.suffix);
   }
 
   const response = new Response(method === "HEAD" ? null : upstream.body, { headers });

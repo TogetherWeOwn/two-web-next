@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { defaultTreeAdapter, parseFragment, serialize } from "parse5";
 import { afterEach, expect, it, vi } from "vitest";
 import { cachedIgdbCover, KIT_IGDB_IMAGE_ROUTE, serveIgdbImage } from "../src/games/igdb-images";
@@ -158,6 +159,27 @@ it("refuses and never stores redirects, non-images, partial responses and origin
   expect(cache.put).not.toHaveBeenCalled();
 });
 
+it.each([
+  [cardCover, "GET"],
+  [retinaCardCover, "HEAD"],
+])("redirects a failed compact cover %s (%s) to the large variant", async (path, method) => {
+  const { serve, cache, fetcher, work } = fixture();
+  fetcher.mockResolvedValueOnce(Response.redirect("https://example.com/image.jpg"));
+  fetcher.mockRejectedValueOnce(new Error("origin offline"));
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const response = await serve(new Request(site + path, { method }));
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe(cover);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.body).toBeNull();
+  }
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  await Promise.all(work);
+  expect(cache.put).not.toHaveBeenCalled();
+});
+
 it.each([cover, cardCover, retinaCardCover])(
   "serves %s through Kit without reading a session",
   async (path) => {
@@ -222,8 +244,11 @@ it.each([
       if (cover) {
         expect(picture?.tagName).toBe("picture");
         const [source, image] = picture?.childNodes.filter(defaultTreeAdapter.isElementNode) ?? [];
+        assert.ok(source && image, "Expected a compact source and a fallback image");
         expect(source.tagName).toBe("source");
-        expect(attr(source, "media")).toBe("(max-width: 33rem) and (max-resolution: 2dppx)");
+        expect(attr(source, "media")).toBe(
+          "(max-width: 528px) and (max-width: calc(100vw + 90px - 5rem)) and (max-resolution: 2dppx)",
+        );
         expect(attr(source, "srcset")).toBe(`${cardCover} 1x, ${retinaCardCover} 2x`);
         expect(image.tagName).toBe("img");
         expect(attr(image, "src")).toBe(cover);
