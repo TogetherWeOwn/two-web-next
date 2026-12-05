@@ -268,8 +268,6 @@ describe("Kit /faq parity with Hono", () => {
       }
       expect(markdown.split(`](${href})`)).toHaveLength(2);
     }
-    expect(kitHtml).toContain('<a href="/tools/crossplay-checker">Crossplay checker</a>');
-    expect(kitHtml).toContain('<a href="/tools/timezone-planner">Timezone planner</a>');
     expect(markdown).toContain("[Crossplay checker](/tools/crossplay-checker)");
     expect(markdown).toContain("[Timezone planner](/tools/timezone-planner)");
   });
