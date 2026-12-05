@@ -51,6 +51,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { build } from "esbuild";
+import { parse } from "parse5";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
@@ -62,6 +63,8 @@ import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
 import { catalogPayloads } from "./fixtures/catalog";
+import { attr, elements, textOf } from "./helpers/kit-edit-controls";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -1496,7 +1499,13 @@ describe("Kit Deals Markdown anonymous payload", () => {
 describe("Kit games browse anonymous payloads", () => {
   const origin = "https://next.example.test";
   const card = { slug: "game-0", name: "Game 0", coverUrl: null, genres: [], platforms: [] };
-  const row = { ...card, cover_url: null, release_date: null, poisonedMember: PROBE_USERNAME };
+  const row = {
+    ...card,
+    cover_url: null,
+    release_date: null,
+    release_upcoming: null,
+    poisonedMember: PROBE_USERNAME,
+  };
   const rows = Array.from({ length: 25 }, () => ({ ...row, community: { owned: 10 } }));
   const enable = (execute = vi.fn().mockResolvedValue(rows), steam = "true") =>
     useEnv(
@@ -1523,7 +1532,12 @@ describe("Kit games browse anonymous payloads", () => {
       nextHref: "/games?sort=release&page=3",
     });
     expect(data.games).toHaveLength(24);
-    expect(data.games[0]).toEqual({ ...card, releaseDate: null, community });
+    expect(data.games[0]).toEqual({
+      ...card,
+      releaseDate: null,
+      releaseUpcoming: false,
+      community,
+    });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
     expect(setHeaders.mock.calls.some(([h]) => "cache-control" in h)).toBe(community !== null);
     assertNoMemberBytes(serializePayload(data), "/games");
@@ -1563,6 +1577,49 @@ describe("Kit games browse anonymous payloads", () => {
   };
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
+
+  it("renders release dates on shared filter URLs", async () => {
+    const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+    try {
+      const fixtureRows = [
+        { ...row, slug: "future", release_date: "2026-12-06", release_upcoming: true },
+        { ...row, slug: "today", release_date: "2026-12-05", release_upcoming: false },
+        { ...row, slug: "past", release_date: "2026-12-04", release_upcoming: false },
+        { ...row, slug: "unknown" },
+      ];
+      const render = async (search: string, results: typeof fixtureRows) => {
+        useEnv(filtersEnv(vi.fn().mockResolvedValue(results)));
+        const data = await loads.gamesLoad(guestArgs(`${origin}/games?${search}`));
+        return elements(parse(renderPage(data)))
+          .filter((el) => el.tagName === "article")
+          .map((article) => {
+            const nodes = elements(article);
+            const time = nodes.find((el) => el.tagName === "time");
+            return {
+              href: attr(nodes.find((el) => el.tagName === "a")!, "href"),
+              date: time && attr(time, "datetime"),
+              label: time?.parentNode && textOf(time.parentNode),
+            };
+          });
+      };
+      const upcoming = { href: "/games/future", date: "2026-12-06", label: "Upcoming Dec 6, 2026" };
+      for (const search of [
+        "preset=upcoming",
+        "when=upcoming&sort=name",
+        "preorder=1&sort=soonest",
+      ]) {
+        expect(await render(search, fixtureRows.slice(0, 1))).toEqual([upcoming]);
+      }
+      expect(await render("genre=RPG", fixtureRows)).toEqual([
+        upcoming,
+        { href: "/games/today", date: "2026-12-05", label: "Released Dec 5, 2026" },
+        { href: "/games/past", date: "2026-12-04", label: "Released Dec 4, 2026" },
+        { href: "/games/unknown", date: undefined, label: undefined },
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
 
   it("canonicalises presets and filters and keeps them on sort and page links", async () => {
     const setHeaders = vi.fn();

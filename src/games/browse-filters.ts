@@ -108,6 +108,9 @@ const textArray = (values: readonly string[]) =>
     sql`, `,
   )}]::text[]`;
 
+export const gamesBrowseDay = sql`(now() AT TIME ZONE 'UTC')::date`;
+export const upcomingGameRelease = sql`game.release_date > ${gamesBrowseDay}`;
+
 /** SQL predicates over `game` and the `offer` lateral (usd_price, paid). */
 export function gamesFilterSql(filters: GamesFilters): SQL[] {
   const where: SQL[] = [];
@@ -120,10 +123,9 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   if (releasedTo !== undefined)
     where.push(sql`game.release_date < make_date(${releasedTo + 1}, 1, 1)`);
   if (filters.when === "new") {
-    where.push(sql`game.release_date BETWEEN current_date - 90 AND current_date`);
+    where.push(sql`game.release_date BETWEEN ${gamesBrowseDay} - 90 AND ${gamesBrowseDay}`);
   }
-  if (filters.when === "upcoming" || filters.preorder)
-    where.push(sql`game.release_date > current_date`);
+  if (filters.when === "upcoming" || filters.preorder) where.push(upcomingGameRelease);
   // A pre-order is an upcoming game with a paid live store listing.
   if (filters.preorder) where.push(sql`offer.paid`);
   if (filters.platform) where.push(sql`game.platforms && ${textArray(filters.platform)}`);

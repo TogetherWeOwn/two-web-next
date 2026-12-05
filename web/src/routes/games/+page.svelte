@@ -9,7 +9,7 @@ import type { PageProps } from "./$types";
 let { data }: PageProps = $props();
 
 const count = new Intl.NumberFormat("en");
-const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+const releaseDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
 </script>
 
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
@@ -47,7 +47,7 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
             {/if}
             <h2><a href={`/games/${game.slug}`}>{game.name}</a></h2>
             {#if game.releaseDate}
-              <p class="meta">Released <time datetime={game.releaseDate}>{released.format(new Date(game.releaseDate))}</time></p>
+              <p class="meta">{game.releaseUpcoming ? "Upcoming" : "Released"} <time datetime={game.releaseDate}>{releaseDate.format(new Date(game.releaseDate))}</time></p>
             {/if}
             {#if game.genres.length}<p class="meta">{game.genres.slice(0, 3).join(", ")}</p>{/if}
             {#if game.platforms.length}<p class="meta">{game.platforms.slice(0, 3).join(", ")}</p>{/if}

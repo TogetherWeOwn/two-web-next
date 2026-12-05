@@ -4,7 +4,9 @@ import {
   criticScore,
   GAMES_FILTER_SORTS,
   type GamesFilters,
+  gamesBrowseDay,
   gamesFilterSql,
+  upcomingGameRelease,
 } from "./browse-filters";
 import { liveOffer } from "./catalog";
 import { type CommunityCounts, communityCounts } from "./community-counts";
@@ -37,7 +39,7 @@ const orderBy = {
   name: sql`game.name, game.slug`,
   critic: sql`${criticScore} DESC NULLS LAST, game.name, game.slug`,
   // Upcoming releases first, soonest first, then past releases, newest first.
-  soonest: sql`game.release_date <= current_date, abs(game.release_date - current_date), game.name, game.slug`,
+  soonest: sql`game.release_date <= ${gamesBrowseDay}, abs(game.release_date - ${gamesBrowseDay}), game.name, game.slug`,
   price: sql`offer.usd_price ASC NULLS LAST, game.name, game.slug`,
   "most-played": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
   "most-wanted": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
@@ -51,7 +53,7 @@ type GamesIndexOptions = {
   deals?: boolean;
 };
 
-export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
+export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesIndexOptions) {
   const { sort, page, community, filters = {}, deals = false } = options;
   // Prices are live USD offers from enabled stores at any price, not only the hub's discounts.
   // With low=1 the price is the cheapest offer that is itself at its historical low.
@@ -87,11 +89,13 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
     genres: string[];
     platforms: string[];
     release_date: string | null;
+    release_upcoming: boolean | null;
     community: CommunityCounts | null;
     rank: string | null;
   }>(sql`
     SELECT slug, name, cover_url, genres, platforms,
-      to_char(release_date, 'YYYY-MM-DD') AS release_date, community, ranked.rank::text AS rank
+      to_char(release_date, 'YYYY-MM-DD') AS release_date,
+      ${upcomingGameRelease} AS release_upcoming, community, ranked.rank::text AS rank
     FROM games game,
       LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts,
       LATERAL ${offer} offer,
@@ -107,6 +111,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
       genres: row.genres,
       platforms: row.platforms,
       releaseDate: row.release_date,
+      releaseUpcoming: row.release_upcoming === true,
       community: community ? (row.community ?? null) : null,
       ...(rankSort && {
         rank: rankText(rankSort.scope, row.rank == null ? null : Number(row.rank)),
