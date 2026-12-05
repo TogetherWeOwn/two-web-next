@@ -55,13 +55,15 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   // The IGDB id joins the Game Data API only; it stays out of the page data.
   const { igdbId, steamAppId, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
-  const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+  const gda =
+    request.method === "GET" &&
+    gdaClient(env, { deadline: performance.now() + GDA_READ_TIMEOUT_MS });
   // Publish snapshots only where members can manage their opt-out.
   const membersVisible = steamLinkingOrigin(env) === url.origin;
-  const ranksRead =
-    env.GAME_RANKS_ENABLED === "true" ? readGameRankDisplay(db, igdbId, membersVisible) : null;
-  const [game, prices, steamStore, ranks] = await Promise.all([
-    gda ? gdaGamePage(gda, local, igdbId, slug) : local,
+  const ranksEnabled = env.GAME_RANKS_ENABLED === "true";
+  const ranksRead = ranksEnabled ? readGameRankDisplay(db, igdbId, membersVisible) : null;
+  const [{ game, blended }, prices, steamStore, ranks] = await Promise.all([
+    gda ? gdaGamePage(gda, local, igdbId, slug, ranksEnabled) : { game: local, blended: null },
     env.GAME_PRICES_ENABLED === "true"
       ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
       : null,
@@ -102,8 +104,11 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     community,
     ...(ranks && {
       ranks: {
-        global: ranks.global.map(withSortHref),
+        global: ranks.global
+          .filter((rank) => !blended || rank.key !== "rank_igdb_popularity")
+          .map(withSortHref),
         community: ranks.community.map(withSortHref),
+        ...(blended && { blended }),
       },
     }),
     ...(steamStore && { steamStore }),

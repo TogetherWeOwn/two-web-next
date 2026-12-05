@@ -27,6 +27,7 @@ const priced = (finalMinor: number, currency = "USD", checkedAt = "2026-12-03T11
   }) as GdaPrice;
 const gdaWith = (byApp: Record<string, GdaPrice>): GdaClient => ({
   gameByIgdbId: vi.fn(),
+  gameGlobalRank: vi.fn(),
   steamPrices: vi.fn(async (appId: string) => {
     const entry = byApp[appId];
     if (!entry) return { ok: false as const, reason: "upstream" as const };

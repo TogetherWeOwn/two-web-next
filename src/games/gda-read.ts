@@ -1,6 +1,6 @@
 import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
-import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
+import type { GdaClient, GdaGame, GdaGlobalRank, GdaRegion, GdaSteamPrices } from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
 
 // Flag-gated read path: /games/<slug> and /deals serve GDA's game fields and Steam
@@ -97,8 +97,12 @@ async function readDeals<D extends Deal>(
   return [served.filter((deal) => deal !== null), tally] as const;
 }
 
-const log = (slug: string | null, game: string[] | string | null, deals: Record<string, number>) =>
-  console.info({ event: "gda_read", slug, game, deals });
+const log = (
+  slug: string | null,
+  game: string[] | string | null,
+  deals: Record<string, number>,
+  rank?: string,
+) => console.info({ event: "gda_read", slug, game, deals, ...(rank && { rank }) });
 
 /** /deals: Steam offers priced by GDA where it can, minus sales GDA has seen end. Never throws. */
 export async function gdaDeals<D extends Deal>(client: GdaClient, deals: readonly D[]) {
@@ -117,15 +121,29 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   local: G,
   igdbId: number,
   slug: string,
-): Promise<Served<G, Game>> {
+  ranksEnabled: boolean,
+): Promise<{ game: Served<G, Game>; blended: GdaGlobalRank | null }> {
   try {
-    const [remote, [deals, tally]] = await Promise.all([
-      client.gameByIgdbId(igdbId),
+    const lookup = client.gameByIgdbId(igdbId);
+    // The rank reuses the lookup's freed connection, while Steam prices are still in flight.
+    const rank = ranksEnabled
+      ? lookup.then((result) => (result.ok ? client.gameGlobalRank(result.data.id) : null))
+      : null;
+    const [remote, [deals, tally], ranked] = await Promise.all([
+      lookup,
       readDeals(client, local.deals),
+      rank,
     ]);
-    log(slug, remote.ok ? compareGame(local, remote.data) : remote.reason, tally);
-    return { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals };
+    const blended = ranked?.ok ? ranked.data : null;
+    const label = ranked && (ranked.ok ? (blended ? "served" : "unranked") : ranked.reason);
+    log(
+      slug,
+      remote.ok ? compareGame(local, remote.data) : remote.reason,
+      tally,
+      label ?? undefined,
+    );
+    return { game: { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals }, blended };
   } catch {
-    return local;
+    return { game: local, blended: null };
   }
 }

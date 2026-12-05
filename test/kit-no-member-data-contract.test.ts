@@ -62,6 +62,7 @@ import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
+import { gdaGameId, gdaRankCredit, gdaRankResponse } from "./fixtures/gda-rank";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -1314,6 +1315,122 @@ describe("Kit catalog anonymous payloads", () => {
       // A Community tier alone, with no Community counts, still keeps the page out of caches.
       expect(setHeaders.mock.calls).toEqual(members ? [[{ "cache-control": "no-store" }]] : []);
       assertNoMemberBytes(serializePayload(data), "/games/example-game");
+    },
+  );
+
+  it.each([
+    ["credited rank", "GET", true, true, 2],
+    ["GDA off", "GET", false, true, 0],
+    ["ranks off", "GET", true, false, 1],
+    ["HEAD", "HEAD", true, true, 0],
+    ["lookup mismatch", "GET", true, true, 1],
+    ["rank mismatch", "GET", true, true, 2],
+    ["rank unavailable", "GET", true, true, 2],
+  ] as const)(
+    "/games/:slug keeps local rank behavior around GDA (%s)",
+    async (state, method, gdaEnabled, ranksEnabled, calls) => {
+      const [game] = catalogPayloads;
+      const at = new Date(Date.now() - 3_600_000).toISOString();
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce([{ ...game.row, offers: [] }])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          { metric: "rank_igdb_popularity", rank: "8", observed_at: at },
+          { metric: "rank_steam_most_played", rank: "3", observed_at: at },
+          { metric: "rank_steam_peak_players", rank: "7", observed_at: at },
+        ])
+        .mockResolvedValueOnce([
+          { metric: "rank_community_most_wanted", rank: "42", observed_at: at },
+        ]);
+      const gdaKey = "fixture-customer-key";
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          data: {
+            id: gdaGameId,
+            slug: "example-game",
+            external_ids: { igdb: [state === "lookup mismatch" ? "17" : "42"] },
+          },
+        }),
+      );
+      const body = gdaRankResponse(at);
+      if (state === "rank mismatch") body.data.global.game_id = "other-game";
+      fetcher.mockResolvedValueOnce(
+        state === "rank unavailable" ? new Response(null, { status: 503 }) : Response.json(body),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      useEnv(
+        baseEnv({
+          IGDB_GAMES_ENABLED: "true",
+          GAMES_INDEX_ENABLED: "true",
+          GAME_RANKS_ENABLED: String(ranksEnabled),
+          STEAM_LINKING_ENABLED: "true",
+          GDA_ENABLED: String(gdaEnabled),
+          GDA_API_URL: "https://gda.example.test",
+          GDA_API_KEY: gdaKey,
+          ADMIN_DB: { execute },
+        }),
+      );
+      const url = "https://next.example.test/games/example-game";
+      const setHeaders = vi.fn();
+      const data = (await loads.gameLoad({
+        ...guestArgs(url),
+        request: new Request(url, { method }),
+        params: { slug: "example-game" },
+        setHeaders,
+      })) as { ranks?: { blended?: object; global: object[]; community: object[] } };
+
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual(
+        [
+          "https://gda.example.test/v1/games/external/igdb/42?view=display",
+          `https://gda.example.test/v1/games/${gdaGameId}/rank`,
+        ].slice(0, calls),
+      );
+      for (const [, init] of fetcher.mock.calls) {
+        expect(init?.headers).toMatchObject({ authorization: `Bearer ${gdaKey}` });
+      }
+      if (ranksEnabled) {
+        const steam = expect.objectContaining({
+          key: "rank_steam_most_played",
+          label: "Steam Most Played",
+          rank: 3,
+          url: "https://store.steampowered.com/charts/mostplayed",
+        });
+        const peak = expect.objectContaining({
+          key: "rank_steam_peak_players",
+          rank: 7,
+          sortHref: "/games?sort=most-played",
+        });
+        expect(data.ranks?.global).toEqual(
+          state === "credited rank"
+            ? [steam, peak]
+            : [expect.objectContaining({ key: "rank_igdb_popularity", rank: 8 }), steam, peak],
+        );
+        expect(data.ranks?.community).toEqual([
+          expect.objectContaining({
+            key: "rank_community_most_wanted",
+            tier: 100,
+            sortHref: "/games?sort=most-wanted",
+          }),
+        ]);
+        expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
+      } else {
+        expect(data).not.toHaveProperty("ranks");
+      }
+      expect(data.ranks?.blended).toEqual(
+        state === "credited rank"
+          ? {
+              rank: 12,
+              source: "Game Data API",
+              notice: gdaRankCredit.notice,
+            }
+          : undefined,
+      );
+      expect(data).not.toHaveProperty("igdbId");
+      const payload = serializePayload(data);
+      expect(payload).not.toContain(gdaGameId);
+      expect(payload).not.toContain(gdaKey);
+      assertNoMemberBytes(payload, "/games/example-game");
     },
   );
 
