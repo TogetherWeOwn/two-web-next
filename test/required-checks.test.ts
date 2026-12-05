@@ -249,7 +249,7 @@ describe("required checks always report", () => {
     const ci = readFileSync(join(dir, "ci.yml"), "utf8");
     const leg = job(ci, "node22-compat");
     expect(leg).toContain("name: node22-compat");
-    expect(leg).toMatch(/\n    needs: \[scope, node22-shard\]\n/);
+    expect(leg).toMatch(/\n    needs: \[scope, node22-boat, node22-shard\]\n/);
     expect(leg).toMatch(/\n    if: \$\{\{ !cancelled\(\) \}\}\n/);
     expect(leg).toContain("image: node:22.23.0-bookworm");
     const shard = job(ci, "node22-shard");
