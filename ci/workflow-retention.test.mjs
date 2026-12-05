@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { parse } from "yaml";
 
+// job.status is read when the upload step starts, so an upload that runs before a later failing
+// step of the same job keeps one day. Evidence of the failing step itself is uploaded after it.
 // Artifact storage is billed per GB-hour. A passing run keeps an artifact for one day;
 // a failing or cancelled run keeps it for the retention the evidence needs.
 const SUCCESS_AWARE = /^\$\{\{ job\.status == 'success' && 1 \|\| (7|14) \}\}$/;
@@ -18,15 +20,20 @@ const RETAINED_ON_SUCCESS = {
   "ci.yml:kit-lifeline-":
     "ci-ok admission downloads it by artifact id; default retention, tracked separately",
   "client-budget-ratchet.yml:client-measurement": "publish job downloads it with download-artifact",
-  "deploy-production.yml:": "deploy proof and release bundles for rollback and promotion proof",
+  "deploy-production.yml:staging-soak-": "soak proof kept for the release record",
+  "deploy-production.yml:worker-bundle-production": "release bundles kept for rollback",
+  "deploy-production.yml:production-promotion-":
+    "promotion proof read by ci/release-promotion-proof.cjs",
   "e2e-staging.yml:e2e-staging-ledger-": "staging soak receipt and the production gate download it",
   "e2e-staging.yml:staging-passive-ledger-":
     "production gate reads the passive ledger of the exact candidate",
-  "gradual-promote-proof.yml:": "gradual promotion proof is release evidence",
-  "mailflare-release.yml:":
+  "gradual-promote-proof.yml:gradual-promote-proof-": "gradual promotion proof is release evidence",
+  "mailflare-release.yml:mailflare-":
     "the release job downloads the build and the rehearsal-qualified archive",
-  "staging-catalog-preflight.yml:": "manual catalog preflight report kept for the release decision",
-  "staging-soak-receipt.yml:": "soak receipt is an input of the production gate",
+  "staging-catalog-preflight.yml:staging-catalog-preflight":
+    "manual catalog preflight report kept for the release decision",
+  "staging-soak-receipt.yml:staging-soak-receipt-":
+    "soak receipt is an input of the production gate",
   "xfs-qualification.yml:kit-cutover-":
     "cutover packet and proof are downloaded by the production deploy",
 };
@@ -57,7 +64,7 @@ const PENDING_FILES = new Set([
 const dir = new URL("../.github/workflows/", import.meta.url);
 const uploads = [];
 for (const file of readdirSync(dir).filter(
-  (name) => name.endsWith(".yml") && !PENDING_FILES.has(name),
+  (name) => /\.ya?ml$/.test(name) && !PENDING_FILES.has(name),
 )) {
   const workflow = parse(readFileSync(new URL(file, dir), "utf8"));
   for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
@@ -137,7 +144,7 @@ test("every pending file still exists and still needs conversion", () => {
 });
 
 test("download-artifact readers only name retained artifacts", () => {
-  for (const file of readdirSync(dir).filter((name) => name.endsWith(".yml"))) {
+  for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
     const workflow = parse(readFileSync(new URL(file, dir), "utf8"));
     for (const job of Object.values(workflow.jobs ?? {})) {
       for (const step of job.steps ?? []) {
@@ -152,6 +159,20 @@ test("download-artifact readers only name retained artifacts", () => {
           );
         }
       }
+    }
+  }
+});
+
+test("composite actions do not upload artifacts", () => {
+  const actions = new URL("../.github/actions/", import.meta.url);
+  const stack = [actions];
+  while (stack.length) {
+    const current = stack.pop();
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const next = new URL(entry.name + (entry.isDirectory() ? "/" : ""), current);
+      if (entry.isDirectory()) stack.push(next);
+      else if (/\.ya?ml$/.test(entry.name))
+        assert.doesNotMatch(readFileSync(next, "utf8"), /actions\/upload-artifact@/, entry.name);
     }
   }
 });
