@@ -3,7 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { llmsTxt } from "../src/ai-friendly/md";
 import type { Db } from "../src/db";
 import type { Env } from "../src/env";
-import { affiliateProductUrl } from "../src/games/affiliate";
+import { type AffiliateConfig, affiliateProductUrl } from "../src/games/affiliate";
 import { loadCatalogDeals, publishedGameTitle } from "../src/games/catalog";
 import { dealsHubLinked, gamesIndexLinked } from "../src/games/routes";
 import { resolveSponsoredOffer } from "../src/games/sponsored-deal";
@@ -240,7 +240,7 @@ describe("catalog route and affiliate boundaries", () => {
 
   it("serves IndieGala product links only with the approved ref method", () => {
     const url = "https://www.indiegala.com/store/game/example-game/123";
-    const config = {
+    const config: AffiliateConfig = {
       ...catalogFixtures.humbleAffiliateConfig,
       storeKey: "indiegala",
       network: "direct",
