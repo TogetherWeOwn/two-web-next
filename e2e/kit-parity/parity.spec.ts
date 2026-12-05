@@ -3923,15 +3923,12 @@ test("isolated Kit season board shows the named viewer at both widths", async ({
         );
         if ("viewer" in view) {
           const table = page.getByRole("table");
-          const label = twin === "season" ? `${VIEWER} (you)` : VIEWER;
           const viewer = table.getByRole("row").filter({
-            has: page.getByRole("rowheader", { name: label, exact: true }),
+            has: page.getByRole("rowheader", { name: `${VIEWER} (you)`, exact: true }),
           });
           await expect(viewer).toHaveAttribute("aria-current", "true");
           await expect(viewer.getByRole("cell")).toHaveText([...view.viewer]);
-          await expect(table.getByRole("rowheader", { name: /\(you\)$/ })).toHaveCount(
-            twin === "season" ? 1 : 0,
-          );
+          await expect(table.getByRole("rowheader", { name: /\(you\)$/ })).toHaveCount(1);
           await viewer.scrollIntoViewIfNeeded();
           await expect(viewer).toBeInViewport({ ratio: 1 });
           if (name === "mobile") {
