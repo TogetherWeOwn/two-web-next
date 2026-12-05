@@ -34,7 +34,13 @@ const checkedTime = new Intl.DateTimeFormat("en", {
   {:else}
     <h3>{deal.store}</h3>
   {/if}
-  <p class="price">{deal.price}</p>
+  <p class="price">
+    {deal.price}
+    {#if deal.regularPrice && deal.percentOff}
+      <s class="regular"><span class="sr-only">Regular price </span>{deal.regularPrice}</s>
+      <span class="off">−{deal.percentOff}%<span class="sr-only"> off</span></span>
+    {/if}
+  </p>
   {#if deal.historicalLow}
     <p>{deal.isHistoricalLow ? "At its recorded low" : `Recorded low: ${deal.historicalLow}`}</p>
   {/if}
@@ -70,6 +76,16 @@ const checkedTime = new Intl.DateTimeFormat("en", {
   .price {
     font-size: 1.25rem;
     font-weight: 700;
+  }
+
+  .regular {
+    color: var(--color-lobby-muted);
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+
+  .off {
+    font-size: 0.875rem;
   }
 
   .deal-actions {
