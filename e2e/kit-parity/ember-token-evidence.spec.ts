@@ -47,7 +47,7 @@ test("games and member profile consume the shared Ember palette", async ({}, tes
           page: 1,
           canonical: "https://example.test/games",
           sorts: [{ href: "/games", label: "Popular", value: "popular", current: true }],
-          games: [{ slug: "fixture-night", name: "Fixture Night", genres: ["Strategy"], platforms: ["PC"] }],
+          games: [{ slug: "fixture-night", name: "Fixture Night", genres: ["Strategy"], platforms: ["PC"], priceUsdCents: 1999 }],
         };
         const member = {
           id: "900000000000009802", username: "Ember Fixture", avatar: null,
@@ -67,7 +67,7 @@ test("games and member profile consume the shared Ember palette", async ({}, tes
         await expect(shell).toHaveCSS("background-color", charcoal);
         await expect(shell).toHaveCSS("background-image", /^radial-gradient\(/);
         if (route === "games") {
-          await expect(page.getByRole("link", { name: "Fixture Night" })).toBeVisible();
+          await expect(page.getByRole("link", { name: "Fixture Night", exact: true })).toBeVisible();
           await expect(page.locator(".game-card")).toHaveCSS(
             "background-image",
             "linear-gradient(rgb(36, 28, 25), rgb(28, 22, 20))",
