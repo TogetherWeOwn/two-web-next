@@ -394,7 +394,7 @@ type SharedStub = {
   env: Record<string, unknown>;
   pending: Promise<unknown>[];
   waitUntil: (work: Promise<unknown>) => void;
-  kitError: (status: number, message: string) => never;
+  kitError: (status: number, body: string | { message: string }) => never;
   kitRedirect: (status: number, location: string) => never;
   kitRead: (file: string) => Response;
 };
@@ -439,8 +439,9 @@ beforeAll(async () => {
     waitUntil: (work: Promise<unknown>) => {
       pending.push(work);
     },
-    kitError: (status: number, message: string): never => {
-      throw Object.assign(new Error(message), { status });
+    kitError: (status: number, input: string | { message: string }): never => {
+      const body = typeof input === "string" ? { message: input } : input;
+      throw Object.assign(new Error(body.message), { status, body });
     },
     kitRedirect: (status: number, location: string): never => {
       throw Object.assign(new Error("redirect"), { status, location });
