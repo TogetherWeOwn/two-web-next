@@ -11,4 +11,4 @@ python3 -I tools/optloop/deploy.py apply --root "$OPTLOOP_ROOT" --lock-file "$OP
 
 Run the collector with `--no-queue --json` under the scheduler lock. In the `two-web-next` snapshot, verify the `metrics.endpoints` entries have separate status counts, attempt counts and TTFB samples. Verify the homepage entry still agrees with the project TTFB and error rate. A route may have fewer than five TTFB samples when an attempt fails.
 
-To roll back, use `rollback` with the same approved checkout, root and lock. It removes the two route entries and reverses the collector patch when no other route probes depend on it. If the collector has changed around the patch, the installer exits before writing either file.
+To roll back, use `rollback` with the same approved checkout, root and lock. It removes the two route entries and reverses the collector patches when no other route probes depend on them. Writing the configuration can normalize its JSON formatting. If the collector has changed around the patches, the installer exits before writing either file.

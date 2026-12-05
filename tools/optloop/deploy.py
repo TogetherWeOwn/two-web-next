@@ -14,6 +14,7 @@ RELEASE = Path(__file__).resolve().parent
 COLLECTOR = Path("bin/t3-optloop")
 CONFIG = Path("progress/optloop/config.json")
 PROJECT = "two-web-next"
+PATCHES = ("catalog-probes.patch", "catalog-alert-attribution.patch")
 
 
 def collector_candidate(source, rollback):
@@ -22,18 +23,19 @@ def collector_candidate(source, rollback):
         target = root / COLLECTOR
         target.parent.mkdir()
         target.write_bytes(source)
-        patch = RELEASE / "catalog-probes.patch"
         direction = ["--reverse"] if rollback else []
         opposite = [] if rollback else ["--reverse"]
         command = ["git", "apply", "--no-index"]
-        if subprocess.run(
-            [*command, "--check", *opposite, patch], cwd=root, capture_output=True
-        ).returncode == 0:
-            return source
+        for name in reversed(PATCHES) if rollback else PATCHES:
+            patch = RELEASE / name
+            if subprocess.run(
+                [*command, "--check", *opposite, patch], cwd=root, capture_output=True
+            ).returncode == 0:
+                continue
 
-        result = subprocess.run([*command, *direction, patch], cwd=root, capture_output=True)
-        if result.returncode:
-            raise ValueError(f"collector patch does not match installed source\n{result.stderr.decode()}")
+            result = subprocess.run([*command, *direction, patch], cwd=root, capture_output=True)
+            if result.returncode:
+                raise ValueError(f"collector patch does not match installed source: {name}\n{result.stderr.decode()}")
         candidate = target.read_bytes()
         compile(candidate, str(COLLECTOR), "exec")
         return candidate

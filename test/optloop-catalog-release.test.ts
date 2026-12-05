@@ -16,8 +16,9 @@ test("preflights, installs and rolls back a collector release without changing t
     const collector = join(root, "bin", "t3-optloop");
     const config = join(root, "progress", "optloop", "config.json");
     const baseline = { products: { "two-web-next": { endpoints: [homepage] } } };
-    const source = 'print("original")\n';
-    const patched = 'print("patched")\n';
+    const source = 'print("original")\npass\npass\nprint("shared alert")\n';
+    const alreadyLive = source.replace("original", "catalog probes");
+    const patched = alreadyLive.replace("shared alert", "separate alerts");
     mkdirSync(packageDir);
     mkdirSync(join(root, "bin"));
     mkdirSync(join(root, "progress", "optloop"), { recursive: true });
@@ -25,7 +26,11 @@ test("preflights, installs and rolls back a collector release without changing t
     copyFileSync(join(release, "catalog-routes.json"), join(packageDir, "catalog-routes.json"));
     writeFileSync(
       join(packageDir, "catalog-probes.patch"),
-      `--- a/bin/t3-optloop\n+++ b/bin/t3-optloop\n@@ -1 +1 @@\n-${source}+${patched}`,
+      '--- a/bin/t3-optloop\n+++ b/bin/t3-optloop\n@@ -1,2 +1,2 @@\n-print("original")\n+print("catalog probes")\n pass\n',
+    );
+    writeFileSync(
+      join(packageDir, "catalog-alert-attribution.patch"),
+      '--- a/bin/t3-optloop\n+++ b/bin/t3-optloop\n@@ -3,2 +3,2 @@\n pass\n-print("shared alert")\n+print("separate alerts")\n',
     );
     writeFileSync(collector, source, { mode: 0o755 });
     writeFileSync(config, JSON.stringify(baseline));
@@ -65,6 +70,12 @@ test("preflights, installs and rolls back a collector release without changing t
     expect(rollback.status, rollback.stderr).toBe(0);
     expect(readFileSync(collector, "utf8")).toBe(source);
     expect(JSON.parse(readFileSync(config, "utf8"))).toEqual(baseline);
+
+    writeFileSync(collector, alreadyLive);
+    const updateLive = run("apply");
+    expect(updateLive.status, updateLive.stderr).toBe(0);
+    expect(readFileSync(collector, "utf8")).toBe(patched);
+    expect(run("rollback").status).toBe(0);
 
     const drift = 'print("changed elsewhere")\n';
     writeFileSync(collector, drift);
