@@ -170,6 +170,10 @@
       "vars": {
         "STEAM_LINKING_ENABLED": "false",
         "APP_URL": "https://togetherweown.com",
+        // The cron owner refreshes the same verified Steam products as staging.
+        "IGDB_GAMES_ENABLED": "true",
+        "DEALS_HUB_ENABLED": "true",
+        "DEALS_PRODUCT_MAP": "{\"steam\":{\"1091500\":1877,\"292030\":1942,\"1174180\":25076,\"413150\":17000,\"105600\":1879,\"892970\":104967,\"548430\":27134,\"632360\":28512,\"294100\":9789,\"1172620\":11137,\"374320\":11133,\"632470\":141540}}",
         "GAME_EXTRAS_ENABLED": "true",
         // Price alert delivery: the production guild, as in the web
         // env.production (wrangler.jsonc). GDA stays off until the production
