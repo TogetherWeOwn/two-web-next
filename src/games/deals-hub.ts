@@ -13,7 +13,13 @@ export async function readDealsHub(
     maxUsdCents,
   }: { store?: DealStoreSlug; withGda?: boolean; freeOnly?: boolean; maxUsdCents?: number } = {},
 ) {
-  const local = await loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly, maxUsdCents);
+  const local = await loadCatalogDeals(
+    await catalogDb(env),
+    undefined,
+    store,
+    freeOnly,
+    maxUsdCents,
+  );
   // The budget applies to locally verified prices. A later refresh could change the price.
   const gda =
     maxUsdCents === undefined && withGda && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });

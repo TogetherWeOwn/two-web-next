@@ -242,6 +242,9 @@ export async function loadCatalogDeals(
   freeOnly = false,
   maxUsdCents?: number,
 ) {
+  if (maxUsdCents !== undefined && (slug !== undefined || store !== undefined)) {
+    throw new TypeError("A USD price ceiling requires an all-store deals query");
+  }
   const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
   const filter =
     store || maxUsdCents === undefined
