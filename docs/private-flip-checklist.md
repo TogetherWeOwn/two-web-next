@@ -13,14 +13,18 @@ private runner fleet separately.
 - The required PR gates and their CI dependencies use the organization
   `CI_HEAVY_RUNNER` switch. They select `boat` only when the switch is
   `boat`, the event is a `pull_request` from this repository, and both the
-  original and triggering actors are on the Boat user list. Fork pull
-  requests, push and merge-group runs use `ubuntu-latest`, as do runs where
-  the switch is unset or set to `ubuntu-latest`. The PR size labeller and weekly
+  original and triggering actors are on the Boat user list. All other
+  events, fork pull requests and runs with the switch unset or set to
+  `ubuntu-latest` use `ubuntu-latest`. A pull request can edit its own
+  workflow, so the selector is not the boundary: keep Boat's public user list
+  on (never `--anyone`) and keep approval required for outside collaborators.
+  The required size gate holds a write token and keeps its
+  `CI_BLACKSMITH_2VCPU` selector. The PR size labeller and weekly
   tally are advisory and use GitHub capacity. The two prerequisite jobs in
   `pr-ci-admission.yml` share a concurrency lane for each PR. One job can
   poll on a GitHub runner for up to 24 minutes while the other queues.
   Each job independently verifies the current lint, scan and size evidence.
-  `browser-smoke` keeps its Ubuntu 24.04 route for the visual baseline.
+  `browser-smoke` keeps its 2-vCPU selector and Ubuntu 24.04 fallback.
 - The platform capacity switch updates `CI_HEAVY_RUNNER` for newly queued
   runs. If Boat pauses a job after GitHub has assigned its label, wait for the
   switch to show `ubuntu-latest` before requeuing CI. Contact the CI platform

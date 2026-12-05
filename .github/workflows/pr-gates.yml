@@ -6,7 +6,7 @@ name: pr-gates
 # workflow with sequential jobs, so a PR push occupies one runner slot at a
 # time instead of two parallel `pr-lint` + `secret-scan` runs.
 #
-# Same-repository pull requests use included 2-vCPU capacity when enabled.
+# Same-repository pull requests use Boat when CI_HEAVY_RUNNER is boat.
 # The GitHub-hosted fallback is ubuntu-latest.
 
 on:

@@ -1,8 +1,8 @@
 name: e2e
 
 # Browser smoke for the critical journeys (docs/critical-journeys.md).
-# Scope and verdict use included 2-vCPU capacity on same-repository PRs.
-# Browser smoke also uses that capacity on its existing non-PR events.
+# Scope, queue-mode and verdict use Boat on same-repository PRs when
+# CI_HEAVY_RUNNER is boat. Browser smoke keeps its 2-vCPU selector.
 # Browser smoke falls back to GitHub-hosted Ubuntu 24.04 and gets a
 # disposable Postgres service. The guard in e2e/ci-only.mjs permits
 # only that target, never staging or production. Browsers run here in CI

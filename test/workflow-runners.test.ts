@@ -36,7 +36,15 @@ const boatSelection = [
 ].join(" ");
 const boatRunner = `\${{ ${boatSelection} }}`;
 const metadataGateRunner = `\${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' || ${boatSelection} }}`;
-const sizeGateRunner = `\${{ format('["{0}"]', ${boatSelection}) }}`;
+// The size gate holds a write token, so it stays off Boat.
+const sizeGateSelection = [
+  "github.event_name == 'pull_request'",
+  "&& github.repository",
+  "&& github.event.pull_request.head.repo.full_name == github.repository",
+  "&& vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'",
+  "&& vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest'",
+].join(" ");
+const sizeGateRunner = `\${{ format('["{0}"]', ${sizeGateSelection}) }}`;
 const calendarRunner = [
   "${{ github.event_name == 'pull_request'",
   "&& github.event.pull_request.head.repo.full_name == github.repository",
@@ -434,7 +442,7 @@ describe("workflow runner labels", () => {
     );
   });
 
-  it("allows the JSON Boat selector on the required size gate only", () => {
+  it("allows the JSON 2-vCPU selector on the required size gate only", () => {
     const gate = workflows.find(({ name }) => name === "pr-size.yml")!.source.jobs["pr-size-gate"]!;
     expect(() => expectHostedJob("pr-size.yml", "pr-size-gate", gate)).not.toThrow();
     expect(() => expectHostedJob("pr-size.yml", "pr-size-gate", { ...gate, with: {} })).toThrow(
