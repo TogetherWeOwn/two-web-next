@@ -14,7 +14,7 @@ import {
   parseGamesQuery,
 } from "../../../../src/games/browse-filters";
 import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
-import { catalogDb, lowestGamePrices } from "../../../../src/games/catalog";
+import { catalogDb } from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
@@ -101,14 +101,9 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     community,
     filters: query?.filters,
     deals,
+    includeCardPrices: true,
   });
   if (!games.length && page > 1) error(404, "Games page not found");
-  const prices = deals
-    ? await lowestGamePrices(
-        db,
-        games.map(({ slug }) => slug),
-      )
-    : null;
   if (community) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
@@ -119,7 +114,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   }
   const canonical = canonicalUrl(env.APP_URL, href);
   return {
-    games: games.map((game) => ({ ...game, priceUsdCents: prices?.get(game.slug) ?? null })),
+    games,
     sort,
     page,
     preset: query?.preset ?? null,

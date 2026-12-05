@@ -6,7 +6,7 @@ import {
   type GamesFilters,
   gamesFilterSql,
 } from "./browse-filters";
-import { liveOffer } from "./catalog";
+import { type CardOffer, gameCardOffers, liveOffer, lowestVerifiedUsdPrice } from "./catalog";
 import { type CommunityCounts, communityCounts } from "./community-counts";
 import { cachedIgdbCover } from "./igdb-images";
 import { COMMUNITY_TIERS, rankText } from "./rank-display";
@@ -49,10 +49,12 @@ type GamesIndexOptions = {
   community: boolean;
   filters?: GamesFilters;
   deals?: boolean;
+  includeCardPrices?: boolean;
 };
 
 export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
   const { sort, page, community, filters = {}, deals = false } = options;
+  const includeCardPrices = deals && options.includeCardPrices;
   const { priceMinCents, priceMaxCents, historicalLow, preorder } = filters;
   const gameFilters = gamesFilterSql(filters);
   const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gameFilters];
@@ -97,6 +99,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
         AND stat.metric = ${rankSort.metric} AND stat.valid_until > now()
         AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`
       : sql`(SELECT NULL::bigint AS rank)`;
+  // PostgreSQL evaluates the card projection after ORDER BY and LIMIT/OFFSET.
   const rows = await db.execute<{
     slug: string;
     name: string;
@@ -106,9 +109,11 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
     release_date: string | null;
     community: CommunityCounts | null;
     rank: string | null;
+    card_offers: CardOffer[] | null;
   }>(sql`
     SELECT slug, name, cover_url, genres, platforms,
-      to_char(release_date, 'YYYY-MM-DD') AS release_date, community, ranked.rank::text AS rank
+      to_char(release_date, 'YYYY-MM-DD') AS release_date, community, ranked.rank::text AS rank,
+      ${includeCardPrices ? gameCardOffers(sql`game.igdb_id`) : sql`NULL::json`} AS card_offers
     FROM games game
       ${offer}
       CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
@@ -128,6 +133,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
       ...(rankSort && {
         rank: rankText(rankSort.scope, row.rank == null ? null : Number(row.rank)),
       }),
+      priceUsdCents: includeCardPrices ? lowestVerifiedUsdPrice(row.card_offers) : null,
     })),
     hasNext: rows.length > GAMES_INDEX_PAGE_SIZE,
   };
