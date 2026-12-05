@@ -6,8 +6,7 @@ import { GAMES_RANK_SORTS } from "../../../../../src/games/browse";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
-import { gdaClient } from "../../../../../src/games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaGamePage } from "../../../../../src/games/gda-read";
+import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
 import {
   gamePriceBlock,
   loadGamePriceInputs,
@@ -62,7 +61,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   // The IGDB id joins the Game Data API only; it stays out of the page data.
   const { igdbId, steamAppId: _steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
-  const gda = isGet && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+  const gda = isGet && gdaReadClient(env);
   const [game, prices] = await Promise.all([
     gda ? gdaGamePage(gda, local, igdbId, slug) : local,
     env.GAME_PRICES_ENABLED === "true"

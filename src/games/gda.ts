@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { parseHttpDateMs } from "../http-date";
 
 // Read-only client for the Game Data API (TogetherWeOwn/game-data-api). TWO web
 // is an ordinary keyed customer: no code imports and no shared database. Types
@@ -11,6 +12,8 @@ export const GDA_TIMEOUT_MS = 1_500;
 // `GET /v1/prices/{store}?ids=` takes at most this many distinct ids per call.
 export const GDA_BATCH_MAX = 100;
 const MAX_BODY_BYTES = 256 * 1024;
+const DEFAULT_COOLDOWN_MS = 5_000;
+const MAX_COOLDOWN_MS = 60_000;
 const STEAM_APP_ID = /^[1-9][0-9]{0,9}$/;
 
 export const GDA_REGIONS = ["us", "gb", "de", "jp", "br", "ca"] as const;
@@ -51,7 +54,7 @@ export type GdaClient = {
 };
 
 type GdaEnv = Pick<Env, "GDA_ENABLED" | "GDA_API_URL" | "GDA_API_KEY">;
-type Options = { fetcher?: typeof fetch; timeoutMs?: number };
+type Options = { fetcher?: typeof fetch; timeoutMs?: number; cooldown?: { until: number } };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -152,6 +155,12 @@ const FAILURES: Record<number, GdaFailure> = {
 const failure = (status: number): GdaFailure =>
   status >= 300 && status < 400 ? "moved" : (FAILURES[status] ?? "upstream");
 
+function cooldownDelayMs(header: string | null, now: number): number {
+  if (!header) return DEFAULT_COOLDOWN_MS;
+  const delay = /^\d+$/.test(header) ? Number(header) * 1_000 : parseHttpDateMs(header, now) - now;
+  return delay > 0 ? Math.min(delay, MAX_COOLDOWN_MS) : DEFAULT_COOLDOWN_MS;
+}
+
 // Counts bytes as they arrive; cancellation is started, never awaited.
 async function readCapped(response: Response): Promise<string | null> {
   const reader = response.body?.getReader();
@@ -188,6 +197,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
   const authorization = `Bearer ${env.GDA_API_KEY}`;
   const fetcher = options.fetcher ?? fetch;
   const timeoutMs = options.timeoutMs ?? GDA_TIMEOUT_MS;
+  const cooldown = options.cooldown;
 
   async function request<T>(
     url: string,
@@ -203,6 +213,12 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
         signal,
       });
       if (response.status !== 200) {
+        if (response.status === 429 && cooldown) {
+          const now = Date.now();
+          const until = now + cooldownDelayMs(response.headers.get("retry-after"), now);
+          // A shorter concurrent 429 must leave a longer hold in place.
+          cooldown.until = Math.max(cooldown.until, until);
+        }
         response.body?.cancel().catch(() => {});
         return { ok: false, reason: failure(response.status), status: response.status };
       }
@@ -221,7 +237,15 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
   }
 
   // One deadline bounds the caller's whole wait, even if the transport ignores the signal.
-  function get<T>(path: string, valid: (value: unknown) => value is T, field?: string) {
+  async function get<T>(
+    path: string,
+    valid: (value: unknown) => value is T,
+    field?: string,
+  ): Promise<GdaResult<T>> {
+    if (cooldown?.until) {
+      if (Date.now() < cooldown.until) return { ok: false, reason: "limited" };
+      cooldown.until = 0;
+    }
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<GdaResult<T>>((resolve) => {

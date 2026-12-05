@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
-import { GDA_READ_DEAL_LIMIT, gdaDeals, gdaGamePage } from "../src/games/gda-read";
+import { GDA_READ_DEAL_LIMIT, gdaDeals, gdaGamePage, gdaReadClient } from "../src/games/gda-read";
 
 const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
 const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
@@ -27,7 +27,11 @@ const local = { name: "Hades", genres: ["Action"], platforms: ["PC"], releaseDat
 const page = { ...local, community: { members: 3 }, deals: [steam("1145360"), humble] };
 
 let info: ReturnType<typeof vi.spyOn>;
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 function client(reply: (appId: string) => unknown = () => priced(), game = remote, ms?: number) {
   info = vi.spyOn(console, "info").mockImplementation(() => {});
   const fetcher = vi.fn<typeof fetch>(async (url) => {
@@ -46,6 +50,50 @@ function client(reply: (appId: string) => unknown = () => priced(), game = remot
 const lastLog = () => info.mock.calls.at(-1)?.[0];
 
 describe("GDA read path", () => {
+  it("serves verified local offers on both pages until the cooldown expires", async () => {
+    vi.useFakeTimers({ now: new Date(NOW) });
+    const { fetcher } = client();
+    fetcher.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "retry-after": "2" } }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const dealsClient = gdaReadClient(env);
+    const gamesClient = gdaReadClient(env);
+    if (!dealsClient || !gamesClient) throw new Error("SSR clients expected");
+
+    expect(await gdaDeals(dealsClient, page.deals)).toEqual(page.deals);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(await gdaGamePage(gamesClient, page, 113112, "hades")).toEqual(page);
+    expect(lastLog()).toMatchObject({ game: "limited", deals: { limited: 1 } });
+    expect(await gdaDeals(dealsClient, page.deals)).toEqual(page.deals);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await gdaGamePage(gamesClient, page, 113112, "hades")).toMatchObject({
+      genres: ["Roguelike"],
+      deals: [{ amount: 12.49 }, humble],
+    });
+    expect(await gdaDeals(dealsClient, page.deals)).toMatchObject([{ amount: 12.49 }, humble]);
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the 800 ms page deadline when the upstream transport stalls", async () => {
+    vi.useFakeTimers({ now: new Date(NOW) });
+    const fetcher = vi.fn<typeof fetch>(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", fetcher);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const gda = gdaReadClient(env);
+    if (!gda) throw new Error("SSR client expected");
+    const settled = vi.fn();
+    const served = gdaGamePage(gda, page, 113112, "hades").then(settled);
+    await vi.advanceTimersByTimeAsync(799);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledWith(page);
+    await served;
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it("serves GDA fields and a fresher Steam quote, keeping what GDA lacks", async () => {
     const { gda, fetcher } = client();
     const served = await gdaGamePage(gda, page, 113112, "hades");
