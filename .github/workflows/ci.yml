@@ -1611,7 +1611,7 @@ jobs:
       contents: read
     outputs:
       check_id: ${{ steps.node22-boat.outputs.check_id }}
-    steps: &node22-boat-lookup
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -1758,6 +1758,7 @@ jobs:
 
   # A receipt can arrive after the initial lookup, while hosted shards run.
   # Recheck only after cancellation and only where the original job was eligible.
+  # The pinned actionlint requires explicit steps. The receipt fixture checks parity.
   node22-boat-after-cancel:
     needs: [node22-boat, node22-shard]
     if: ${{ !cancelled() && needs.node22-boat.result != 'skipped' && needs.node22-shard.result == 'cancelled' }}
@@ -1768,7 +1769,45 @@ jobs:
       contents: read
     outputs:
       check_id: ${{ steps.node22-boat.outputs.check_id }}
-    steps: *node22-boat-lookup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: node22-boat
+        name: Find a completed Boat Node 22 replay
+        # GitHub runners set runner.environment. The detached overflow
+        # executor must produce its own shard reports each time.
+        if: runner.environment != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # A retry can check out a newer base than the PR event reports.
+          read -r base head extra <<< "$(git show -s --format=%P HEAD)"
+          if [[ ! "$base" =~ ^[0-9a-f]{40}$ || ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+            [ "$head" != "$HEAD_SHA" ] || [ -n "$extra" ] ||
+            [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            exit 0
+          fi
+          # Boat tests a synthetic merge of these same parents. The app ID
+          # authenticates the receipt; a check name alone proves nothing.
+          if checks=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=ci-ok&app_id=4685085&filter=latest") &&
+            check_id=$(jq -er --arg head "$HEAD_SHA" --arg base "$base" '
+              .check_runs[]
+              | select(.app.id == 4685085 and .name == "ci-ok" and .head_sha == $head)
+              | select(.status == "completed" and .conclusion == "success")
+              | select(.external_id == ("boat-overflow:" + $head[:12] + ":ci-ok"))
+              | select(.output.summary | startswith("Executed `.github/workflows/ci.yml` on Boat sandbox ("))
+              | select(.output.summary | split("\n") | index("- Base SHA: `" + $base + "`"))
+              | select(.output.text | (try fromjson catch null) | .["node22-shard"].result == "success" and
+                 .["node22-compat"].result == "success" and .["ci-ok"].result == "success")
+              | .id | select(type == "number")
+            ' <<< "$checks") && [[ "$check_id" =~ ^[0-9]+$ ]]; then
+            echo "Boat check $check_id passed Node 22 for $base + $HEAD_SHA."
+            echo "check_id=$check_id" >> "$GITHUB_OUTPUT"
+          fi
 
   node22-compat:
     name: node22-compat

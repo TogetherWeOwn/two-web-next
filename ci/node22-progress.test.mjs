@@ -209,22 +209,24 @@ test("workflow retains the exact suite, scope gate, GitHub fallback, timeout and
 
 test("Boat evidence suppresses the duplicate and a real shard failure stays red", async (t) => {
   const dir = await scratch(t);
-  assert.match(workflow, /steps: &node22-boat-lookup\n/);
+  const early = workflow.split("\n  node22-boat:\n")[1].split("\n\n")[0];
   const retry = workflow.split("\n  node22-boat-after-cancel:\n")[1].split("\n\n")[0];
   assert.match(
     retry,
     /!cancelled\(\) && needs\.node22-boat\.result != 'skipped' && needs\.node22-shard\.result == 'cancelled'/,
   );
-  assert.match(retry, /steps: \*node22-boat-lookup\n?$/);
+  const lookupSteps = early.split("\n    steps:\n")[1];
+  assert.ok(lookupSteps);
+  assert.equal(retry.split("\n    steps:\n")[1], lookupSteps);
   assert.match(
     merge,
     /CANCELLED_BOAT_CHECK_ID: \$\{\{ needs\.node22-boat-after-cancel\.outputs\.check_id \}\}/,
   );
   const mergeReports = merge.split("\n      - name: Merge Node 22 Vitest reports\n")[1];
   assert.match(mergeReports, /if: .*needs\.node22-shard\.result == 'success'/);
-  const lookup = workflow
+  const lookup = lookupSteps
     .split("\n      - id: node22-boat\n")[1]
-    .split(/\n      - |\n\n/)[0]
+    .split("\n      - ")[0]
     .split("\n        run: |\n")[1]
     .replace(/^          /gm, "");
   const verdict = merge
