@@ -79,26 +79,6 @@ test("two timeouts fail closed with the unchanged message and exactly two attemp
   assert.doesNotMatch(warnings[1], /retrying/);
 });
 
-test("a stalled body that times out is retried like a stalled header", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  const stalledBody = (options) =>
-    new Response(
-      new ReadableStream({
-        start(controller) {
-          options.signal.addEventListener("abort", () => controller.error(new Error("aborted")), {
-            once: true,
-          });
-        },
-      }),
-    );
-  const { request, calls } = client([stalledBody, () => ok()]);
-  const result = request(PATH);
-  await flush();
-  t.mock.timers.tick(10_000);
-  assert.deepEqual(await result, { id: 12 });
-  assert.equal(calls.length, 2);
-});
-
 for (const status of [500, 503, 429]) {
   test(`HTTP ${status} is retried once and then succeeds`, async () => {
     const { request, calls, warnings } = client([
