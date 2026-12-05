@@ -1331,10 +1331,9 @@ describe("Kit catalog anonymous payloads", () => {
     async (state, method, gdaEnabled, ranksEnabled, calls) => {
       const [game] = catalogPayloads;
       const at = new Date(Date.now() - 3_600_000).toISOString();
-      const execute = vi
-        .fn()
-        .mockResolvedValueOnce([{ ...game.row, offers: [] }])
-        .mockResolvedValueOnce([])
+      const execute = vi.fn().mockResolvedValueOnce([{ ...game.row, offers: [] }]);
+      if (method === "GET") execute.mockResolvedValueOnce([]); // Record the page view.
+      execute
         .mockResolvedValueOnce([
           { metric: "rank_igdb_popularity", rank: "8", observed_at: at },
           { metric: "rank_steam_most_played", rank: "3", observed_at: at },
@@ -1389,6 +1388,7 @@ describe("Kit catalog anonymous payloads", () => {
       for (const [, init] of fetcher.mock.calls) {
         expect(init?.headers).toMatchObject({ authorization: `Bearer ${gdaKey}` });
       }
+      expect(execute).toHaveBeenCalledTimes(1 + Number(method === "GET") + Number(ranksEnabled) * 2);
       if (ranksEnabled) {
         const steam = expect.objectContaining({
           key: "rank_steam_most_played",
