@@ -13,6 +13,7 @@
 import type postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobsEnv } from "../src/env";
+import jobsWorker from "../src/jobs-worker";
 import {
   PRUNE_DELETE_BATCH_SIZE,
   PRUNE_DELETE_MAX_BATCHES,
@@ -42,12 +43,17 @@ const state = vi.hoisted(() => {
   return {
     CommitFailedError,
     throwOnCommit: false,
+    flightCommitError: undefined as Error | undefined,
+    gotLock: true,
+    batches: undefined as Record<string, (number | Error)[]> | undefined,
+    flightResult: "not started" as "committed" | "rejected" | "not started",
     clients: [] as { ended: boolean }[],
   };
 });
 
 vi.mock("postgres", () => {
   const makeClient = () => {
+    const isFlight = state.clients.length === 0;
     const record = { ended: false };
     state.clients.push(record);
     const fullBatch = Array.from({ length: PRUNE_DELETE_BATCH_SIZE }, () => ({}));
@@ -59,7 +65,7 @@ vi.mock("postgres", () => {
         ...values: unknown[]
       ): Promise<Record<string, unknown>[]> => {
         const text = parts.join(" ").toLowerCase();
-        if (text.includes("pg_try_advisory_xact_lock")) return [{ got: true }];
+        if (text.includes("pg_try_advisory_xact_lock")) return [{ got: state.gotLock }];
         if (text.includes("current_setting(")) return [{ ...settings }];
         if (text.includes("set_config(")) {
           settings.lock = values[0] as string;
@@ -67,7 +73,12 @@ vi.mock("postgres", () => {
           return [{ set_config: settings.statement }];
         }
         // Only deletes fill a batch; settings reads are not prune results.
-        return text.trimStart().startsWith("delete from ") ? fullBatch : [];
+        const table = /^\s*delete from (\w+)/.exec(text)?.[1];
+        if (!table) return [];
+        if (!state.batches) return fullBatch;
+        const batch = state.batches[table]?.shift() ?? 0;
+        if (batch instanceof Error) throw batch;
+        return fullBatch.slice(0, batch);
       };
     // Table savepoints are not commits. Give each scope its own function and
     // roll back its local settings on failure without poisoning the flight.
@@ -92,7 +103,13 @@ vi.mock("postgres", () => {
         const out = await run(makeTransaction({ ...settings }));
         // Commit happens after the body resolves: a capped drain followed by
         // a failing commit is exactly the masking scenario under test.
-        if (state.throwOnCommit) throw new state.CommitFailedError();
+        const failure = state.throwOnCommit
+          ? new state.CommitFailedError()
+          : isFlight
+            ? state.flightCommitError
+            : undefined;
+        if (isFlight) state.flightResult = failure ? "rejected" : "committed";
+        if (failure) throw failure;
         return out;
       },
       end: async () => {
@@ -114,8 +131,36 @@ const envFor = (): JobsEnv =>
     CF_VERSION_METADATA: { tag: SHA },
   }) as unknown as JobsEnv;
 
+const runPrune = (env = envFor()) =>
+  jobsWorker.scheduled(controller(PRUNE_CRON), env, {
+    waitUntil() {},
+  } as unknown as ExecutionContext);
+
 let errorCalls: unknown[][] = [];
+let infoCalls: { args: unknown[]; flightResult: typeof state.flightResult }[] = [];
 let spies: { mockRestore(): void }[] = [];
+
+function expectOutcome(outcome: string, flightResult: typeof state.flightResult = "committed") {
+  const records = infoCalls.filter(({ args }) =>
+    String(args[0]).includes('"event":"jobs.prune.outcome"'),
+  );
+  expect(records).toHaveLength(1);
+  const [record] = records;
+  expect(record!.flightResult).toBe(flightResult);
+  expect(record!.args).toHaveLength(1);
+  const line = JSON.parse(String(record!.args[0]));
+  expect(line).toEqual({
+    event: "jobs.prune.outcome",
+    job: "model:prune",
+    outcome,
+    duration_ms: expect.any(Number),
+    build_sha: SHA,
+    release: SHA,
+  });
+  expect(Number.isFinite(line.duration_ms)).toBe(true);
+  expect(line.duration_ms).toBeGreaterThanOrEqual(0);
+  expect(state.clients.every(({ ended }) => ended)).toBe(true);
+}
 
 function scheduledLines(): { raw: string; line: Record<string, unknown> }[] {
   const { parsed, skipped } = parseJsonLines(errorCalls);
@@ -163,14 +208,21 @@ async function deliveredExceptions(rawLines: string[]): Promise<Record<string, u
 
 beforeEach(() => {
   errorCalls = [];
+  infoCalls = [];
   state.throwOnCommit = false;
+  state.flightCommitError = undefined;
+  state.gotLock = true;
+  state.batches = undefined;
+  state.flightResult = "not started";
   state.clients = [];
   __resetReleaseForTests();
   spies = [
     vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
       errorCalls.push(args);
     }),
-    vi.spyOn(console, "info").mockImplementation(() => {}),
+    vi.spyOn(console, "info").mockImplementation((...args: unknown[]) => {
+      infoCalls.push({ args, flightResult: state.flightResult });
+    }),
     vi.spyOn(console, "warn").mockImplementation(() => {}),
   ];
 });
@@ -241,7 +293,12 @@ describe("prune cap report seam (no DB)", () => {
 
 describe("scheduled prune cap paging across commit outcomes (fake driver)", () => {
   it("a capped pass that commits pages PruneBatchCapError once", async () => {
-    await expect(handleScheduled(controller(PRUNE_CRON), envFor())).resolves.toBeUndefined();
+    await expect(runPrune()).resolves.toBeUndefined();
+    expectOutcome("capped");
+    // The existing lock-table cap warn still fires beside the outcome record.
+    expect(vi.mocked(console.warn).mock.calls.map(([message]) => message)).toEqual([
+      "Model prune pass hit per-table batch cap with rows possibly pending.",
+    ]);
 
     const lines = scheduledLines();
     expect(errorCalls).toHaveLength(1);
@@ -271,6 +328,7 @@ describe("scheduled prune cap paging across commit outcomes (fake driver)", () =
     await expect(handleScheduled(controller(PRUNE_CRON), envFor())).rejects.toBeInstanceOf(
       state.CommitFailedError,
     );
+    expectOutcome("failed", "rejected");
 
     // Exactly one source line, and it is the commit failure: no cap page may
     // precede it and mute it in the Tail window.
@@ -295,5 +353,78 @@ describe("scheduled prune cap paging across commit outcomes (fake driver)", () =
     });
     expect(state.clients.length).toBeGreaterThanOrEqual(2);
     expect(state.clients.every((client) => client.ended)).toBe(true);
+  });
+});
+
+describe("scheduled prune outcome (fake driver)", () => {
+  it.each([
+    ["completed", true, [1]],
+    ["empty", true, []],
+    ["skipped", false, [1]],
+  ] as const)("reports %s after the flight settles without paging", async (outcome, lock, rows) => {
+    const batches = [...rows];
+    state.gotLock = lock;
+    state.batches = { join_attempts: batches };
+
+    await expect(runPrune()).resolves.toBeUndefined();
+
+    expectOutcome(outcome);
+    expect(batches).toEqual(lock ? [] : rows);
+    expect(errorCalls).toEqual([]);
+  });
+
+  it("reports an isolated failure ahead of a cap when healthy work commits", async () => {
+    state.batches = {
+      join_attempts: Array(PRUNE_DELETE_MAX_BATCHES).fill(PRUNE_DELETE_BATCH_SIZE),
+      event_search_logs: [new TypeError("fixture SQL failure")],
+    };
+
+    await expect(runPrune()).resolves.toBeUndefined();
+
+    expectOutcome("partial");
+    expect(scheduledLines().map(({ line }) => line.error_class)).toEqual(["TypeError"]);
+  });
+
+  it("reports failed when an isolated failure leaves zero committed work", async () => {
+    state.batches = { join_attempts: [1, new TypeError("fixture savepoint rollback")] };
+
+    await expect(runPrune()).resolves.toBeUndefined();
+
+    expectOutcome("failed");
+    expect(scheduledLines().map(({ line }) => line.error_class)).toEqual(["TypeError"]);
+  });
+
+  it("reports partial when a committed batch survives both a drain and a flight failure", async () => {
+    const failure = new state.CommitFailedError();
+    state.flightCommitError = failure;
+    state.batches = {
+      job_unique_locks: [1, new TypeError("fixture batch failure")],
+    };
+
+    await expect(runPrune()).rejects.toBe(failure);
+
+    expectOutcome("partial", "rejected");
+    expect(scheduledLines().map(({ line }) => line.error_class)).toEqual(["CommitFailedError"]);
+  });
+
+  it("reports failed when pool setup rejects before the flight", async () => {
+    await expect(runPrune({ ...envFor(), DATABASE_URL: undefined })).rejects.toThrow(
+      "no database configured",
+    );
+
+    expectOutcome("failed", "not started");
+    expect(state.clients).toEqual([]);
+    expect(scheduledLines()).toHaveLength(1);
+  });
+
+  it("preserves paging and pool cleanup when the outcome sink throws", async () => {
+    vi.mocked(console.info).mockImplementation(() => {
+      throw new Error("fixture sink failure");
+    });
+
+    await expect(runPrune()).resolves.toBeUndefined();
+
+    expect(scheduledLines().map(({ line }) => line.error_class)).toEqual(["PruneBatchCapError"]);
+    expect(state.clients.map(({ ended }) => ended)).toEqual([true, true]);
   });
 });
