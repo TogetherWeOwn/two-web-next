@@ -271,10 +271,16 @@ selection and merge-queue reuse rules.
 `check` runs unless its run was
 cancelled and waits for `scope` and `dependency-admission`, not the independent
 accessibility or performance jobs. It skips heavy steps on docs-only and draft PRs.
-For non-draft code changes, static checks and coverage shards run in parallel after dependency admission.
+For non-draft code changes, coverage shards and coverage replay wait for lint and
+type checks to pass after dependency admission. Failed static checks still fail
+`ci-ok`.
 `ci-ok` requires static checks and coverage replay, which verifies shard inputs before enforcing unchanged floors.
 Each coverage and Node 22 shard uses two Vitest workers. Each worker gets its
 own job-private Postgres cluster and runs the files assigned to it serially.
+The `check` job on `main` publishes the shared npm tarball and Playwright
+Chromium caches. CI, browser smoke and PR evidence jobs restore those caches
+using lockfile hashes and runner platform prefixes. A miss still runs the
+locked installs.
 Three independent Kit browser jobs run alongside `check` for non-draft,
 non-docs-only full, app or worker scopes. `kit-browser-calendar` runs the
 shared fixture cases named `calendar …`; `kit-browser-fixture` runs the rest
@@ -288,9 +294,16 @@ The Node 22.23.0 `engines` floor is asserted in each of three `node22-shard`
 jobs. The first shard also runs lint and typecheck. For a selected run,
 `node22-compat` requires the matrix to succeed and checks that each Vitest
 report lists exactly the files assigned by the configured sequencer before
-replaying all three reports. The scope job selects the Node 22 matrix on the
-Sunday schedule and on manual dispatch. On a non-draft PR, a merge-queue group
-or a main push, it also selects the matrix when the change touches any of:
+replaying all three reports. GitHub Actions can skip a same-repository PR's
+selected matrix when the Together We Own GitHub App certifies that Boat already
+passed the matrix and report replay for both parents of the checked-out merge
+commit. If the hosted matrix is cancelled, `node22-compat` can use a matching
+receipt that arrived after the matrix started. This includes timeouts that
+GitHub reports as cancellations. A failed matrix, or a cancelled matrix
+without a matching receipt, fails compatibility. The scope job selects
+the Node 22 matrix on the Sunday schedule and on manual dispatch. On a non-draft
+PR, a merge-queue group or a main push, it also selects the matrix when the
+change touches any of:
 
 - `package.json`, `package-lock.json` or `npm-shrinkwrap.json`, at the root or
   under `web/`

@@ -4609,10 +4609,51 @@ test("native Kit crossplay checker shares and restores a party selection without
     await expect(
       page.getByRole("heading", { name: "PS5, Xbox & PC Crossplay Checker" }),
     ).toBeVisible();
+    const form = page.getByRole("form", { name: "Find compatible games" });
+    const query = page.getByLabel("Game title");
+    const platforms = page.getByLabel("Platforms playing together");
+    for (const panel of [
+      form,
+      page.locator(".crossplay-results > li").first(),
+      page.getByRole("region", { name: "Find your next squad" }),
+    ]) {
+      await expect(panel).toHaveCSS("background-image", /^linear-gradient\(/);
+      await expect(panel).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+    }
+    for (const field of [query, platforms]) {
+      await expect(field).toHaveCSS("background-color", "rgb(28, 22, 20)");
+      await expect(field).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+      await expect(field).toHaveCSS("border-top-style", "solid");
+      await expect(field).toHaveCSS("border-top-width", "1px");
+    }
     await capture("catalog");
 
-    await page.getByLabel("Game title").fill("galactic");
-    await page.getByLabel("Platforms playing together").selectOption("xbox-pc");
+    await query.focus();
+    await page.keyboard.press("Tab");
+    await expect(platforms).toBeFocused();
+    await expect(platforms).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("keyboard-focus");
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(form).toHaveCSS("background-image", "none");
+    await expect(form).toHaveCSS("border-top-style", "solid");
+    const highlight = await page.evaluate(() => {
+      const sample = document.createElement("span");
+      sample.style.forcedColorAdjust = "none";
+      sample.style.color = "Highlight";
+      document.body.appendChild(sample);
+      const color = getComputedStyle(sample).color;
+      sample.remove();
+      return color;
+    });
+    await expect(platforms).toHaveCSS("outline-color", highlight);
+    await expect(platforms).toHaveCSS("outline-style", "solid");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("forced-colors");
+    await page.emulateMedia({ forcedColors: "none" });
+
+    await query.fill("galactic");
+    await platforms.selectOption("xbox-pc");
     await page.getByLabel("Squad size").selectOption("4");
     await page.getByLabel("Play mode").selectOption("coop");
     await page.getByRole("button", { name: "Check crossplay" }).click();
@@ -4651,6 +4692,42 @@ test("native Kit crossplay checker shares and restores a party selection without
   } finally {
     await context.close();
   }
+});
+
+test.describe("Kit game picker", () => {
+  test.use({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
+  test("supports keyboard use and restores shared picks", async ({ page, context }) => {
+    await page.goto("/tools/game-picker");
+    await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Group size")).toBeFocused();
+    await page.getByLabel("Group size").selectOption("3");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Pick a game" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/[?&]game=deep-rock-galactic(?:[&#]|$)/);
+    const recipient = await context.newPage();
+    await recipient.goto(page.url());
+    await expect(recipient.getByRole("heading", { name: "Deep Rock Galactic" })).toBeVisible();
+    await expect(recipient.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
+    await expect(recipient.getByLabel("Group size")).toHaveValue("3");
+
+    await page.getByRole("link", { name: "Pick another game" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Fortnite" })).toBeVisible();
+    await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).check();
+    await page.getByRole("button", { name: "Pick a game" }).press("Enter");
+    await expect(page.getByText("Party platforms · PC + PS5 + Xbox Series X|S")).toBeVisible();
+
+    await page.getByLabel("Group size").selectOption("8");
+    await page.getByRole("button", { name: "Pick a game" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "No matching game" })).toBeVisible();
+    await page.getByRole("link", { name: "Change group" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Your group" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" })).toBeFocused();
+  });
 });
 
 test("crossplay Markdown is available through the Kit origin and Hono serves the same compatibility answer", async ({
