@@ -98,31 +98,54 @@ const headerBackgroundProbe = `(() => {
   return headers.map((header) => getComputedStyle(header).backgroundColor);
 })()`;
 
+// Flatten the solid CSS background layers behind the text into opaque sRGB.
+const contrastProbeSetup = `
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  canvas.style.colorScheme = getComputedStyle(document.documentElement).colorScheme;
+  const pixel = canvas.getContext("2d", { willReadFrequently: true });
+  const backgroundBehind = (element) => {
+    pixel.clearRect(0, 0, 1, 1);
+    pixel.globalCompositeOperation = "destination-over";
+    for (let layer = element; layer; layer = layer.parentElement) {
+      pixel.fillStyle = getComputedStyle(layer).backgroundColor;
+      pixel.fillRect(0, 0, 1, 1);
+    }
+    pixel.fillStyle = "Canvas";
+    pixel.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = pixel.getImageData(0, 0, 1, 1).data;
+    return "rgb(" + [red, green, blue].join(", ") + ")";
+  };
+  const textColors = (element) => ({
+    ink: getComputedStyle(element).color,
+    ground: backgroundBehind(element),
+  });
+`;
+
 const rankedContrastProbe = `(() => {
+  ${contrastProbeSetup}
   const table = document.querySelector("main table");
   const row = table.querySelector('tbody tr[aria-current="true"]');
-  const rowStyle = getComputedStyle(row);
   return {
-    headers: [...table.querySelectorAll("thead th")].map((cell) => {
-      const { color, backgroundColor } = getComputedStyle(cell);
-      return { ink: color, ground: backgroundColor };
-    }),
-    viewerInk: [...row.cells].map((cell) => getComputedStyle(cell).color),
-    viewerGround: rowStyle.backgroundColor,
-    viewerOutline: rowStyle.outlineColor,
-    tableGround: getComputedStyle(table).backgroundColor,
+    headers: [...table.querySelectorAll("thead th")].map(textColors),
+    viewer: [...row.cells].map(textColors),
+    viewerGround: backgroundBehind(row),
+    viewerOutline: getComputedStyle(row).outlineColor,
+    tableGround: backgroundBehind(table),
   };
 })()`;
 
 const statusContrastProbe = `(() => {
+  ${contrastProbeSetup}
   const status = document.querySelector('main p[role="status"]');
-  const { color, backgroundColor, borderInlineStartColor } = getComputedStyle(status);
   return {
-    ink: [color, ...[...status.querySelectorAll("a")].map((link) => getComputedStyle(link).color)],
-    ground: backgroundColor,
-    edge: borderInlineStartColor,
+    text: [status, ...status.querySelectorAll("a")].map(textColors),
+    ground: backgroundBehind(status),
+    edge: getComputedStyle(status).borderInlineStartColor,
   };
 })()`;
+
+type TextColors = { ink: string; ground: string };
 
 type ScrolledBoard = {
   moved: number;
@@ -266,8 +289,8 @@ for (const { name, ...viewport } of viewports) {
       await expect(viewer).toBeInViewport();
 
       const colors = await page.evaluate<{
-        headers: Array<{ ink: string; ground: string }>;
-        viewerInk: string[];
+        headers: TextColors[];
+        viewer: TextColors[];
         viewerGround: string;
         viewerOutline: string;
         tableGround: string;
@@ -276,8 +299,8 @@ for (const { name, ...viewport } of viewports) {
         expect(ground).not.toBe(colors.tableGround);
         expect(textContrast(ink, ground)).toBeGreaterThanOrEqual(4.5);
       }
-      for (const ink of colors.viewerInk) {
-        expect(textContrast(ink, colors.viewerGround)).toBeGreaterThanOrEqual(4.5);
+      for (const { ink, ground } of colors.viewer) {
+        expect(textContrast(ink, ground)).toBeGreaterThanOrEqual(4.5);
       }
       for (const ground of [colors.viewerGround, colors.tableGround]) {
         expect(textContrast(colors.viewerOutline, ground)).toBeGreaterThanOrEqual(3);
@@ -301,12 +324,12 @@ for (const { name, ...viewport } of viewports) {
             : "Rankings are temporarily unavailable.",
         );
         await expect(table).toHaveCount(0);
-        const colors = await page.evaluate<{ ink: string[]; ground: string; edge: string }>(
+        const colors = await page.evaluate<{ text: TextColors[]; ground: string; edge: string }>(
           statusContrastProbe,
         );
         expect(textContrast(colors.edge, colors.ground)).toBeGreaterThanOrEqual(3);
-        for (const ink of colors.ink) {
-          expect(textContrast(ink, colors.ground)).toBeGreaterThanOrEqual(4.5);
+        for (const { ink, ground } of colors.text) {
+          expect(textContrast(ink, ground)).toBeGreaterThanOrEqual(4.5);
         }
         expect(
           await page.locator("html").evaluate((element) => element.scrollWidth),
