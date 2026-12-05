@@ -63,6 +63,90 @@ test("candidate A survives deploy metadata B and workflow main tip C", () => {
   assert.equal(candidate(), A);
 });
 
+test("main pushes cancel only unstarted automatic staging qualifications on strict ancestors", async () => {
+  const workflow = parse(
+    readFileSync(
+      new URL("../.github/workflows/staging-e2e-supersession.yml", import.meta.url),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(workflow.on, { push: { branches: ["main"] } });
+  assert.deepEqual(workflow.permissions, {});
+  const { prune } = workflow.jobs;
+  assert.deepEqual(prune.permissions, { actions: "write", contents: "read" });
+  assert.match(
+    prune.if,
+    /github\.ref_protected && !github\.event\.deleted && !github\.event\.forced/,
+  );
+  assert.equal(prune.steps.length, 1);
+  const script = prune.steps[0].with.script;
+  const run = {
+    display_title: `e2e-staging deploy ${A}`,
+    head_sha: B,
+    head_branch: "main",
+    head_repository: { full_name: repository },
+    event: "workflow_run",
+    status: "queued",
+    run_attempt: 1,
+  };
+  const runs = [
+    { ...run, id: 1 },
+    { ...run, id: 2, display_title: `e2e-staging deploy ${B}`, head_sha: A },
+    { ...run, id: 3, event: "workflow_dispatch" },
+    { ...run, id: 4, run_attempt: 2 },
+    { ...run, id: 5, head_repository: { full_name: "fork/site" } },
+    { ...run, id: 6, display_title: "e2e-staging staging deploy not admitted" },
+    { ...run, id: 7, display_title: `e2e-staging deploy ${C}` },
+    { ...run, id: 8, display_title: `${run.display_title}\n` },
+    { ...run, id: 9 },
+    { ...run, id: 10 },
+    { ...run, id: 11 },
+  ];
+  const requested = [];
+  const compared = [];
+  const actions = "/repos/{owner}/{repo}/actions";
+  const request = async (route, args) => {
+    assert.equal(args.owner, "example");
+    assert.equal(args.repo, "site");
+    assert.ok(args.request.signal instanceof AbortSignal);
+    if (route === `GET ${actions}/workflows/{workflow_id}/runs`) {
+      assert.equal(args.workflow_id, "e2e-staging.yml");
+      assert.equal(args.branch, "main");
+      assert.equal(args.event, "workflow_run");
+      assert.ok(["queued", "pending", "requested"].includes(args.status));
+      return { data: { workflow_runs: args.status === "queued" ? runs : [runs[0]] } };
+    }
+    if (route === "GET /repos/{owner}/{repo}/compare/{basehead}") {
+      compared.push(args.basehead);
+      return {
+        data:
+          args.basehead === `${A}...${B}`
+            ? { status: "ahead", merge_base_commit: { sha: A } }
+            : { status: "diverged", merge_base_commit: { sha: A } },
+      };
+    }
+    const { run_id: id } = args;
+    if (route === `GET ${actions}/runs/{run_id}`) {
+      return { data: id === 10 ? { ...run, status: "in_progress" } : run };
+    }
+    if (route === `GET ${actions}/runs/{run_id}/jobs`) {
+      const jobs = [{ status: id === 9 ? "completed" : "queued" }];
+      return { data: { total_count: jobs.length, jobs } };
+    }
+    assert.match(route, /^POST .*\/runs\/\{run_id\}\/cancel$/);
+    requested.push(id);
+    if (id === 11) throw Object.assign(new Error("Run already completed"), { status: 409 });
+    return { status: 202 };
+  };
+  const execute = new Function("github", "context", "core", `return (async () => {${script}})()`);
+  const info = mock.fn();
+  await execute({ request }, { repo: { owner: "example", repo: "site" }, sha: B }, { info });
+  assert.deepEqual(compared, [`${A}...${B}`, `${C}...${B}`, ...Array(3).fill(`${A}...${B}`)]);
+  assert.deepEqual(requested, [1, 11]);
+  assert.match(info.mock.calls[0].arguments[0], /Requested cancellation of queued staging E2E 1/);
+  assert.match(info.mock.calls[1].arguments[0], /changed state before cancellation \(HTTP 409\)/);
+});
+
 test("preflight stands down superseded automatic runs before any qualification job", (t) => {
   const workflow = parse(
     readFileSync(new URL("../.github/workflows/e2e-staging.yml", import.meta.url), "utf8"),
@@ -79,6 +163,12 @@ test("preflight stands down superseded automatic runs before any qualification j
   assert.equal(preflight.id, "identity");
   assert.equal(preflight.if, undefined);
   assert.equal(preflight.env.CANDIDATE_SHA, "${{ steps.candidate.outputs.sha }}");
+  assert.equal(preflight.env.MAIN_SHA, "${{ steps.ancestry.outputs.main_sha }}");
+  assert.match(scope.steps[ancestry].run, /git rev-parse --verify refs\/remotes\/origin\/main/);
+  assert.match(
+    scope.steps[ancestry].run,
+    /git merge-base --is-ancestor "\$CANDIDATE_SHA" "\$main_sha"/,
+  );
   assert.equal(preflight.run, 'node ci/staging-provenance.mjs preflight "$CANDIDATE_SHA"');
   assert.equal(
     scope.steps.find(({ id }) => id === "scope").if,
@@ -129,14 +219,24 @@ globalThis.fetch = async (url, options) => {
   const cases = [
     ["superseded", "workflow_run", "200", version(B), B],
     ["matching", "workflow_run", "200", version(A), ""],
-    ["manual", "workflow_dispatch", "200", version(B), ""],
+    ["manual", "workflow_dispatch", "200", version(B), "", false, B],
+    ["newer main tip", "workflow_run", "200", version(A), "", false, B, B],
     ["timeout", "workflow_run", "", "", "", true],
     ["HTTP failure", "workflow_run", "503", version(B), "", true],
     ["malformed JSON", "workflow_run", "200", "{", "", true],
     ["invalid identity", "workflow_run", "200", JSON.stringify({ sha: B }), "", true],
     ["oversized response", "workflow_run", "200", version(B).padEnd(2049), "", true],
   ];
-  for (const [label, event, status, body, supersedingSha, unavailable] of cases) {
+  for (const [
+    label,
+    event,
+    status,
+    body,
+    supersedingSha,
+    unavailable,
+    mainSha = A,
+    supersedingMainSha = "",
+  ] of cases) {
     writeFileSync(output, "");
     const result = spawnSync(
       process.execPath,
@@ -146,6 +246,7 @@ globalThis.fetch = async (url, options) => {
         env: {
           GITHUB_OUTPUT: output,
           GITHUB_EVENT_NAME: event,
+          MAIN_SHA: mainSha,
           FIXTURE_STATUS: status,
           FIXTURE_BODY: body,
         },
@@ -154,7 +255,11 @@ globalThis.fetch = async (url, options) => {
     );
     assert.equal(result.error, undefined, label);
     assert.equal(result.status, 0, label);
-    assert.equal(result.stdout, event === "workflow_run" ? "Read staging identity\n" : "", label);
+    assert.equal(
+      result.stdout,
+      event === "workflow_run" && !supersedingMainSha ? "Read staging identity\n" : "",
+      label,
+    );
     assert.equal(
       result.stderr,
       unavailable
@@ -164,7 +269,7 @@ globalThis.fetch = async (url, options) => {
     );
     assert.equal(
       readFileSync(output, "utf8"),
-      `superseded=${Boolean(supersedingSha)}\nsuperseding_sha=${supersedingSha}\n`,
+      `superseded=${Boolean(supersedingSha || supersedingMainSha)}\nsuperseding_sha=${supersedingSha}\nsuperseding_main_sha=${supersedingMainSha}\n`,
       label,
     );
   }
@@ -191,6 +296,19 @@ test("superseded preflight reports ineligible using the observed SHA", async () 
   assert.doesNotMatch(summary, /Pending successful qualification/);
   const rerun = await stagingReceipt("e2e", { ...env, GITHUB_RUN_ATTEMPT: "2" }, event, options);
   assert.match(rerun, /E2E rerun disqualifies the commit/);
+  const newerMain = await stagingReceipt(
+    "e2e",
+    {
+      ...env,
+      STAGING_SUPERSEDING_SHA: "",
+      STAGING_SUPERSEDING_MAIN_SHA: C,
+    },
+    event,
+    options,
+  );
+  assert.ok(newerMain.includes(`- Superseding main SHA \`${C}\``));
+  assert.match(newerMain, /E2E run is ineligible \(a newer commit is on main\)/);
+  assert.match(newerMain, /Live \/version source unavailable/);
   assert.equal(fetchImpl.mock.callCount(), 0);
 });
 

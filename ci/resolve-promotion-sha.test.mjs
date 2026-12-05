@@ -689,8 +689,9 @@ test("a newer red run for a different commit blocks the older green", async () =
   assert.equal(await resolve([run(4, C, "failure"), run(3, B)], { 3: "success" }), null);
 });
 
-test("a newer cancelled run does not block the older green", async () => {
+test("a newer cancelled run only blocks older greens of the same candidate", async () => {
   assert.equal(await resolve([run(3, A, "cancelled"), run(2, B)], { 2: "success" }), B);
+  assert.equal(await resolve([run(3, A, "cancelled"), run(2, A)], { 2: "success" }), null);
 });
 
 // Fix forward, never re-run: a red staging verdict is answered by a new
