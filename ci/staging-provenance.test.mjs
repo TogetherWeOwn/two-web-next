@@ -124,15 +124,15 @@ globalThis.fetch = async (url, options) => {
     ["superseded", "workflow_run", "200", version(B), B],
     ["matching", "workflow_run", "200", version(A), ""],
     ["manual", "workflow_dispatch", "200", version(B), ""],
-    ["timeout", "workflow_run", "", "", ""],
-    ["HTTP failure", "workflow_run", "503", version(B), ""],
-    ["malformed JSON", "workflow_run", "200", "{", ""],
-    ["invalid identity", "workflow_run", "200", JSON.stringify({ sha: B }), ""],
-    ["oversized response", "workflow_run", "200", version(B).padEnd(2049), ""],
+    ["timeout", "workflow_run", "", "", "", true],
+    ["HTTP failure", "workflow_run", "503", version(B), "", true],
+    ["malformed JSON", "workflow_run", "200", "{", "", true],
+    ["invalid identity", "workflow_run", "200", JSON.stringify({ sha: B }), "", true],
+    ["oversized response", "workflow_run", "200", version(B).padEnd(2049), "", true],
   ];
-  for (const [label, event, status, body, supersedingSha] of cases) {
+  for (const [label, event, status, body, supersedingSha, unavailable] of cases) {
     writeFileSync(output, "");
-    const stdout = execFileSync(
+    const result = spawnSync(
       process.execPath,
       ["--import", preload, provenanceScript, "preflight", A],
       {
@@ -146,7 +146,16 @@ globalThis.fetch = async (url, options) => {
         timeout: 10_000,
       },
     );
-    assert.equal(stdout, event === "workflow_run" ? "Read staging identity\n" : "", label);
+    assert.equal(result.error, undefined, label);
+    assert.equal(result.status, 0, label);
+    assert.equal(result.stdout, event === "workflow_run" ? "Read staging identity\n" : "", label);
+    assert.equal(
+      result.stderr,
+      unavailable
+        ? "::warning::Staging identity unavailable in preflight. Continuing with qualification checks.\n"
+        : "",
+      label,
+    );
     assert.equal(
       readFileSync(output, "utf8"),
       `superseded=${Boolean(supersedingSha)}\nsuperseding_sha=${supersedingSha}\n`,

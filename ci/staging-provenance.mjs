@@ -208,7 +208,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // Only a valid mismatch can skip automatic qualification. Manual runs
       // and failed observations still require the checker jobs' own evidence.
       const identity =
-        eventName === "workflow_run" ? await readStagingIdentity().catch(() => null) : null;
+        eventName === "workflow_run"
+          ? await readStagingIdentity().catch(() => {
+              console.warn(
+                "::warning::Staging identity unavailable in preflight. Continuing with qualification checks.",
+              );
+              return null;
+            })
+          : null;
       const supersedingSha = identity && identity.sha !== expected ? identity.sha : "";
       appendFileSync(
         process.env.GITHUB_OUTPUT,
