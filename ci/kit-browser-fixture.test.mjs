@@ -530,6 +530,9 @@ const data = {
           await open("");
           await tab(page.getByRole("link", { name: "Skip to content" }));
           await key("Enter");
+          // Reviews follow the game details and similar games in reading order.
+          await tab(page.getByRole("link", { name: "View on IGDB.com" }));
+          await tab(page.getByRole("link", { name: "Other Game", exact: true }));
           await tab(radio("1"));
           await key("ArrowRight");
           await focused(radio("2"));
