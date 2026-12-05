@@ -232,16 +232,22 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
   return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
 }
 
-function storeDealsQuery(storeKey: ReturnType<typeof sql>) {
-  return offerQuery(sql`s.store_key = ${storeKey} AND ${saleOffer}`, storeOfferOrder);
+function storeDealsQuery(storeKey: ReturnType<typeof sql>, deals = saleOffer) {
+  return offerQuery(sql`s.store_key = ${storeKey} AND ${deals}`, storeOfferOrder);
 }
 
-export async function loadCatalogDeals(db: Db, slug?: string, store?: DealStoreSlug) {
+export async function loadCatalogDeals(
+  db: Db,
+  slug?: string,
+  store?: DealStoreSlug,
+  freeOnly = false,
+) {
+  const deals = freeOnly ? sql`d.price_minor = 0` : saleOffer;
   const query = slug
     ? offerQuery(sql`g.slug = ${slug}`)
     : store
-      ? storeDealsQuery(sql`${DEAL_STORES[store].key}`)
-      : offerQuery(saleOffer);
+      ? storeDealsQuery(sql`${DEAL_STORES[store].key}`, deals)
+      : offerQuery(deals);
   return (await db.execute<Offer>(query)).flatMap(renderOffer);
 }
 
