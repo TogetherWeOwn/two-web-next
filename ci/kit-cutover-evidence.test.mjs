@@ -1180,15 +1180,23 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1037: timestamps.slice(0, 38),
   });
   const catalog = ledgerPrefixes(ledgerJournal, "catalog");
-  assert.deepEqual(catalog, { 1056: timestamps });
+  assert.deepEqual(catalog, { 1057: timestamps });
   assert.deepEqual(ledgerPrefixes(ledgerJournal.slice(0, -1), "catalog"), {
-    1055: timestamps.slice(0, -1),
+    1056: timestamps.slice(0, -1),
   });
+  const withGenresIndex = inputs.journal.slice(
+    0,
+    inputs.journal.findIndex(({ tag }) => tag === "1056_games-published-genres-index") + 1,
+  );
+  assert.deepEqual(ledgerPrefixes(withGenresIndex, "catalog"), {
+    1056: withGenresIndex.map(({ when }) => when),
+  });
+  assert.deepEqual(ledgerPrefixes(withGenresIndex), ledgerPrefixes(ledgerJournal));
   const ready = { db: "ok", pending_migrations: 0, migration_ledger: timestamps };
-  assert.equal(verifyReady(200, ready, catalog), "1056");
+  assert.equal(verifyReady(200, ready, catalog), "1057");
   assert.throws(
     () => verifyReady(200, { ...ready, migration_ledger: timestamps.slice(0, -1) }, catalog),
-    /1056/,
+    /1057/,
   );
   for (const [mode, lastTag] of [
     ["reissue", "1038_announcement-send-claims"],
@@ -1200,7 +1208,7 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
   }
   const last = ledgerJournal.at(-1);
   assert.throws(
-    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1057_later", when: last.when + 1 }]),
+    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1058_later", when: last.when + 1 }]),
     /approved cutover window/,
   );
   const unorderedTail = structuredClone(ledgerJournal);
@@ -1876,6 +1884,47 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     /review flag differs/,
   );
   assert.throws(() => verifyStagingProof(auth, catalogPin));
+});
+
+test("the web and scheduled Workers both receive the game ranks flag", async () => {
+  const catalogInputs = await sourceInputs(".", { catalog: true });
+  const productionWeb = productionUploadConfig("kit", catalogInputs, "catalog");
+  const isolatedWeb = stagingConfig(
+    "kit",
+    catalogInputs,
+    STAGING_WORKER,
+    "https://cutover.example.invalid",
+    "catalog",
+  );
+  const stagingWeb = readWranglerConfig(await readFile("web/wrangler.staging.jsonc", "utf8"));
+  const jobs = readWranglerConfig(await readFile("wrangler.jobs.jsonc", "utf8"));
+
+  assert.equal(stagingWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(jobs.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(productionWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(isolatedWeb.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(jobs.env.production.vars.GAME_RANKS_ENABLED, "true");
+  assert.equal(
+    productionUploadConfig("kit", catalogInputs, "auth").vars.GAME_RANKS_ENABLED,
+    undefined,
+  );
+
+  const oldCatalog = productionUploadConfig(
+    "kit",
+    { ...catalogInputs, catalogGameRanks: undefined },
+    "catalog",
+  );
+  assert.equal(oldCatalog.vars.GAME_RANKS_ENABLED, undefined);
+  const pausedCatalog = productionUploadConfig(
+    "kit",
+    { ...catalogInputs, catalogGameRanks: "false" },
+    "catalog",
+  );
+  assert.equal(pausedCatalog.vars.GAME_RANKS_ENABLED, "false");
+  assert.throws(
+    () => productionUploadConfig("kit", { ...catalogInputs, catalogGameRanks: true }, "catalog"),
+    /invalid catalog game ranks flag/,
+  );
 });
 
 test("Ember cutover configuration opts in only the Ember documents", () => {

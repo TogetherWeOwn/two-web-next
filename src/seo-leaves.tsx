@@ -10,8 +10,6 @@
 // keeps its funnel posture (same placement as the Worker entry had it:
 // before the session-touching join/auth handlers).
 import type { Hono } from "hono";
-import { STATIC_MD_CACHE } from "./ai-friendly/md";
-import { markdownOk } from "./ai-friendly/response";
 import type { Env } from "./env";
 import { cspReportsRoute } from "./csp-reports";
 import { Leaf } from "./page-shell";
@@ -20,8 +18,8 @@ import { POLICY_VERSION, renderPolicyMarkdown } from "./privacy";
 import { POLICY_MARKDOWN } from "./privacy-content";
 import { canonicalUrl } from "./seo";
 import { robotsResponse, sitemapResponse } from "./seo-responses";
+import { staticMarkdown } from "./static-public";
 import {
-  mdTerms,
   TERMS_DESCRIPTION,
   TERMS_EFFECTIVE_DATE_UTC,
   TERMS_HTML,
@@ -64,8 +62,7 @@ export function registerSeoLeaves(app: Hono<{ Bindings: Env }>): void {
     );
   });
   app.get("/terms.md", async (c) => {
-    const appUrl = c.env.APP_URL;
-    const response = await markdownOk(c.req.raw, appUrl, mdTerms(appUrl), STATIC_MD_CACHE);
+    const response = await staticMarkdown["/terms.md"](c.req.raw, c.env);
     return c.newResponse(response.body, response);
   });
 

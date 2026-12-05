@@ -397,8 +397,15 @@
     {
       "idx": 56,
       "version": "7",
-      "when": 1796443578850,
-      "tag": "1056_game-steam-chart-state",
+      "when": 1796412794761,
+      "tag": "1056_games-published-genres-index",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796484745107,
+      "tag": "1057_game-steam-chart-state",
       "breakpoints": true
     }
   ]

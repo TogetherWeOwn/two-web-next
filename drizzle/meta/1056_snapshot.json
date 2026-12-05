@@ -1,5 +1,5 @@
 {
-  "id": "791aed56-8d22-438f-a6f9-965585d6d18c",
+  "id": "5059f9d8-36f1-4211-88cf-c827b0b15393",
   "prevId": "4beeaa93-d89c-4a7d-ad96-c6ad14541b82",
   "version": "7",
   "dialect": "postgresql",
@@ -4106,31 +4106,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.game_steam_chart_state": {
-      "name": "game_steam_chart_state",
-      "schema": "",
-      "columns": {
-        "metric": {
-          "name": "metric",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "requested_at": {
-          "name": "requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.game_steam_player_samples": {
       "name": "game_steam_player_samples",
       "schema": "",
@@ -4297,7 +4272,24 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "games_published_genres_idx": {
+          "name": "games_published_genres_idx",
+          "columns": [
+            {
+              "expression": "genres",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"games\".\"allowlisted\" AND \"games\".\"fetched_at\" IS NOT NULL",
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {

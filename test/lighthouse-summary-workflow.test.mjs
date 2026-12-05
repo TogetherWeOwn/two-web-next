@@ -37,18 +37,18 @@ it("queues same-origin calls and standalone runs without taking the caller's loc
   expect(workflow.on.workflow_call.inputs.origin).toEqual({ type: "string", required: true });
   expect(workflow.on.workflow_dispatch.inputs.origin.default).toBe(ORIGIN);
   expect(workflow.on.workflow_dispatch.inputs.origin.options).toEqual([ORIGIN]);
-  expect(workflow.on.schedule).toBeDefined();
+  expect(workflow.on.schedule).toBeUndefined();
   expect(workflow.jobs.quality.env.ORIGIN).toBe(originExpression);
 });
 
-it("shares the queue across accepted aliases and the scheduled default", () => {
+it("shares the queue across accepted aliases and the manual dispatch default", () => {
   const workflow = parse(readFileSync(workflowPath, "utf8"));
   const { requireAllowedOrigin } = originLib;
-  const scheduledOrigin = workflow.on.workflow_dispatch.inputs.origin.default;
+  const dispatchOrigin = workflow.on.workflow_dispatch.inputs.origin.default;
 
-  for (const origin of [ORIGIN, `${ORIGIN}/`, scheduledOrigin]) {
+  for (const origin of [ORIGIN, `${ORIGIN}/`, dispatchOrigin]) {
     expect(requireAllowedOrigin(origin)).toBe(ORIGIN);
-    // A literal group cannot vary with workflow_call, dispatch, or schedule inputs.
+    // A literal group cannot vary with workflow_call or workflow_dispatch inputs.
     expect(workflow.concurrency.group).toBe("web-quality-origin-all");
   }
   expect(() => requireAllowedOrigin(`${ORIGIN}/unexpected`)).toThrow();

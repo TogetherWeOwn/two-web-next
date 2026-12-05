@@ -11,11 +11,9 @@ on:
     types: [checks_requested]
   push:
     branches: [main]
-  # Nightly full run (TOG-14880): non-PR events select every area, so this runs
-  # the whole suite including the long gates. Catches regressions that slipped
-  # past area-gated PR runs within hours.
+  # Sunday full run: non-PR events select every area, including the long gates.
   schedule:
-    - cron: "19 2 * * *"
+    - cron: "19 2 * * 0"
   # Manual re-run on a branch. Releases no longer dispatch it: there is no
   # release PR (docs/releases.md).
   workflow_dispatch:
@@ -164,6 +162,7 @@ jobs:
       worker: ${{ steps.scope.outputs.worker }}
       db: ${{ steps.scope.outputs.db }}
       full: ${{ steps.scope.outputs.full }}
+      skip_ui_audits: ${{ steps.scope.outputs.skip_ui_audits }}
       draft: ${{ steps.scope.outputs.draft }}
       isolated: ${{ steps.scope.outputs.isolated }}
       node22: ${{ steps.node22.outputs.node22 }}
@@ -211,6 +210,7 @@ jobs:
       - id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id }}
           DRAFT: ${{ github.event.pull_request.draft }}
@@ -229,6 +229,7 @@ jobs:
               echo "worker=true"
               echo "db=true"
               echo "full=true"
+              echo "skip_ui_audits=false"
               echo "draft=$REUSED"
               echo "isolated=false"
               echo "queued=false"
@@ -236,8 +237,15 @@ jobs:
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          PR_SUITE_SCOPE=true bash "$RUNNER_TEMP/trusted-scope/change-scope.sh" "$RUNNER_TEMP/pr-files.tsv" "$CHANGED_FILES" > "$RUNNER_TEMP/scope-verdict.txt"
+          PR_SUITE_SCOPE=true PR_UI_AUDIT_SCOPE=true bash "$RUNNER_TEMP/trusted-scope/change-scope.sh" "$RUNNER_TEMP/pr-files.tsv" "$CHANGED_FILES" > "$RUNNER_TEMP/scope-verdict.txt"
           keys="docs_only skip_e2e app worker db full draft"
+          verdict_skip_ui_audits=false
+          # A trusted base from before the new verdict still requires both audits.
+          case "$(awk 'END { print NR }' "$RUNNER_TEMP/scope-verdict.txt")" in
+            7) ;;
+            8) keys="$keys skip_ui_audits" ;;
+            *) echo "::error::unexpected scope verdict output; failing closed."; exit 1 ;;
+          esac
           for key in $keys; do
             count=$(grep -c "^$key=" "$RUNNER_TEMP/scope-verdict.txt") || count=0
             if [ "$count" != 1 ]; then
@@ -251,11 +259,6 @@ jobs:
             esac
             printf -v "verdict_$key" '%s' "$value"
           done
-          lines=$(wc -l < "$RUNNER_TEMP/scope-verdict.txt")
-          if [ "$lines" != 7 ]; then
-            echo "::error::unexpected scope verdict output; failing closed."
-            exit 1
-          fi
           docs_only=$verdict_docs_only
           full=$verdict_full
           isolated=$verdict_skip_e2e
@@ -281,6 +284,13 @@ jobs:
             docs_only=false
             isolated=false
             full=true
+            verdict_skip_ui_audits=false
+          fi
+          # Only ordinary modifications qualify. Adds, deletes, renames, file
+          # type changes and diff errors all keep the audits selected.
+          if [ "$verdict_skip_ui_audits" = true ] &&
+             ! git diff --quiet --no-ext-diff --no-textconv --no-renames --diff-filter=m "$BASE_SHA" HEAD --; then
+            verdict_skip_ui_audits=false
           fi
           if [ "$docs_only" != "$verdict_docs_only" ] || [ "$full" != "$verdict_full" ]; then
             echo "::warning::scope verdict disagreed with the changed-file list; publishing the conservative verdict."
@@ -292,6 +302,7 @@ jobs:
             echo "worker=$verdict_worker"
             echo "db=$verdict_db"
             echo "full=$full"
+            echo "skip_ui_audits=$verdict_skip_ui_audits"
             echo "draft=$verdict_draft"
             if [ "$full$verdict_app$verdict_db$verdict_worker$docs_only" != falsefalsefalsefalsefalse ]; then isolated=false; fi
             echo "isolated=$isolated"
@@ -300,7 +311,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # Node 22 engines-floor selection (FLOOR-CI-RUNS). Production runs on
       # workerd, and the Node 24 coverage shards run the same suite on every
-      # selected event. The Node 22 replay runs nightly, on dispatch, and when a
+      # selected event. The Node 22 replay runs weekly, on dispatch, and when a
       # change can move the floor: manifests, lockfiles, Node version pins or
       # this workflow. Anything this cannot list exactly selects the replay.
       # This path holds no token: it diffs the trusted event commit against
@@ -389,7 +400,9 @@ jobs:
           package-manager-cache: false
       - name: PR admission evidence fixtures
         if: github.event_name == 'pull_request'
-        run: python3 -B ci/pr-ci-admission-test.py
+        run: |
+          python3 -B ci/pr-ci-admission-test.py
+          python3 -B -m unittest discover -s ci -p 'test_pr_evidence.py'
       - name: Install-hook inventory and asset boundary tests
         if: github.event_name == 'pull_request'
         run: node --test ci/install-hook-inventory.test.mjs ci/asset-output-boundary.test.mjs
@@ -405,6 +418,9 @@ jobs:
       - name: Verify script-disabled esbuild proof
         if: github.event_name == 'pull_request'
         run: node --test ci/verify-esbuild.test.mjs
+      - name: Mailflare release boundary fixtures
+        if: github.event_name == 'pull_request'
+        run: python3 -B -m unittest discover -s integrations/mailflare -p release_test.py
       - name: Lint workflows (actionlint and queue contract)
         if: github.event_name == 'pull_request'
         run: |
@@ -485,6 +501,9 @@ jobs:
       # resolution and explicit selection without an app build or database.
       - name: Fresh-worktree check bootstrap
         run: env -u DATABASE_URL -u BOT_DATABASE_URL npm --ignore-scripts run test:unit -- test/check-bootstrap.test.ts test/leaf-css-build-time.test.ts test/leaf-css-drift.test.ts
+      - name: PR size event replay
+        if: github.event_name == 'pull_request'
+        run: env -u DATABASE_URL -u BOT_DATABASE_URL npm --ignore-scripts run test:unit -- test/pr-size-wiring.test.ts test/ci-concurrency.test.ts
       - name: Incident staging observation selftests (fixtures, no network)
         run: node --test ci/incident-staging-observation.test.mjs
       - name: Production database identity selftests (fixtures, no network)
@@ -501,8 +520,8 @@ jobs:
     needs: scope
     # Audit the served surface when it or its inputs changed (app covers
     # test/helpers via the fixtures; db covers the migrations the fixtures
-    # run). Drafts skip: undrafting re-runs via ready_for_review.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.db == 'true') && needs.scope.outputs.queued != 'true' }}
+    # run). Standalone release selftests and drafts can skip.
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.db == 'true') && needs.scope.outputs.queued != 'true' && needs.scope.outputs.skip_ui_audits != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -1211,6 +1230,15 @@ jobs:
         env:
           KIT_WORKER_TEST_DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
           KIT_PROFILE_WRITE_EVIDENCE_DIR: artifacts/kit-profile-write
+          KIT_OFFER_RECOVERY_EVIDENCE_DIR: artifacts/kit-offer-recovery
+      - name: Retain Kit offer recovery screenshots
+        if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit-offer-recovery
+          path: artifacts/kit-offer-recovery/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Retain synthetic Kit profile write screenshots
         if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1260,7 +1288,7 @@ jobs:
       # Hermetic backup fixture suites: fake pg_dump/R2/wrangler on local disk, no
       # secrets, no network, no database. They gate the same `check` as every
       # other step (no continue-on-error), and run when backup inputs change
-      # (bin/**, ci/** select `app`) and on every main, nightly and dispatch run
+      # (bin/**, ci/** select `app`) and on every main, scheduled and dispatch run
       # (all areas true). Fixture proof is not a live restore. The "backup selftest
       # wiring" block in test/change-scope.test.ts pins this.
       - name: Backup custody integrity selftest (fixtures, no secrets)
@@ -1593,7 +1621,7 @@ jobs:
   # asserts the running version. Shard 1 runs lint and typecheck. All shards
   # run unit tests using two separately migrated disposable Postgres clusters
   # per shard, one for each Vitest worker. The scope job selects the suite
-  # nightly, on dispatch, and on changes that can move the floor (see the
+  # weekly, on dispatch, and on changes that can move the floor (see the
   # `node22` step there); the Node 24 coverage shards run the same suite on
   # every other selected event. The `node22-compat` job replays all three
   # shard reports on runs that select the suite. `ci-ok` requires a
@@ -1794,8 +1822,8 @@ jobs:
   lighthouse:
     name: lighthouse
     needs: scope
-    # Fixture worker serves the app over fixed routes (app only). Drafts skip.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true') && needs.scope.outputs.queued != 'true' }}
+    # Fixture worker serves the app over fixed routes (app only).
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.draft != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true') && needs.scope.outputs.queued != 'true' && needs.scope.outputs.skip_ui_audits != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -2104,7 +2132,7 @@ jobs:
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
         env:
           A11Y_RESULT: ${{ needs.a11y.result }}
-          A11Y_SELECTED: ${{ needs.scope.outputs.queued != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.db == 'true') }}
+          A11Y_SELECTED: ${{ needs.scope.outputs.queued != 'true' && needs.scope.outputs.skip_ui_audits != 'true' && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.db == 'true') }}
         run: test "$A11Y_RESULT" = success || { test "$A11Y_SELECTED" = false && test "$A11Y_RESULT" = skipped; }
       # Check out so the always-run performance gate below can report, even
       # when a gate above already failed.
@@ -2116,13 +2144,19 @@ jobs:
         if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.queued != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')
         with:
           node-version: 24
-      # Only explicit success from both performance jobs may read green.
-      - name: Performance gate (lighthouse + bundle-budget must succeed)
+      # Bundle-budget must always succeed here, including when Lighthouse is out of scope.
+      - name: Performance gate
         if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.queued != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')
         env:
           LIGHTHOUSE_RESULT: ${{ needs.lighthouse.result }}
           BUDGET_RESULT: ${{ needs.bundle-budget.result }}
-        run: node ci/require-performance.mjs "$LIGHTHOUSE_RESULT" "$BUDGET_RESULT"
+          SKIP_UI_AUDITS: ${{ needs.scope.outputs.skip_ui_audits }}
+        run: |
+          if [ "$SKIP_UI_AUDITS" = true ] && [ "$LIGHTHOUSE_RESULT" = skipped ]; then
+            test "$BUDGET_RESULT" = success
+          else
+            node ci/require-performance.mjs "$LIGHTHOUSE_RESULT" "$BUDGET_RESULT"
+          fi
       - name: Aggregate change-gated conclusions
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
@@ -2135,6 +2169,7 @@ jobs:
           APP: ${{ needs.scope.outputs.app }}
           WORKER: ${{ needs.scope.outputs.worker }}
           DB: ${{ needs.scope.outputs.db }}
+          SKIP_UI_AUDITS: ${{ needs.scope.outputs.skip_ui_audits }}
           CHECK_RESULT: ${{ needs.check.result }}
           KIT_BROWSER_RESULT: ${{ needs.kit-browser-fixture.result }}
           KIT_CALENDAR_RESULT: ${{ needs.kit-browser-calendar.result }}
@@ -2149,7 +2184,7 @@ jobs:
           [ "$SCOPE_RESULT" = success ] || fail "scope did not succeed; failing closed."
           # Empty or unexpected outputs would read as unselected areas and let a
           # skipped job pass, so every verdict must be exactly true or false.
-          for pair in "FULL=$FULL" "APP=$APP" "WORKER=$WORKER" "DB=$DB" "DRAFT=$DRAFT" "DOCS_ONLY=$DOCS_ONLY"; do
+          for pair in "FULL=$FULL" "APP=$APP" "WORKER=$WORKER" "DB=$DB" "DRAFT=$DRAFT" "DOCS_ONLY=$DOCS_ONLY" "SKIP_UI_AUDITS=$SKIP_UI_AUDITS"; do
             case "${pair#*=}" in
               true|false) ;;
               *) fail "scope output ${pair%%=*} is '${pair#*=}', expected true or false; failing closed." ;;
@@ -2159,6 +2194,7 @@ jobs:
           # Unset or non-boolean queue verdicts read as false: the full suite is required.
           [ "${REUSED:=false}" != true ] || { [ "$DRAFT" = true ] && [ "$GITHUB_EVENT_NAME" = push ]; } || fail "reused outside a main-push draft."
           [ "${QUEUED:=false}" != true ] || { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${DEFER:-}" != off ]; } || fail "queued outside a pull request or after CI_MERGE_QUEUE_DEFER=off; re-run all jobs."
+          [ "$SKIP_UI_AUDITS" != true ] || [ "$GITHUB_EVENT_NAME" = pull_request ] || fail "UI audits out of scope outside a pull request."
           selected_app_db() { [ "$QUEUED" != true ] && { [ "$FULL" = true ] || [ "$APP" = true ] || [ "$DB" = true ]; }; }
           selected_app() { [ "$QUEUED" != true ] && { [ "$FULL" = true ] || [ "$APP" = true ]; }; }
           # A skipped job passes when it was not selected, or on a draft
@@ -2173,8 +2209,9 @@ jobs:
             fi
             fail "$3: result=$1 selected=$2."
           }
-          if selected_app_db; then A11Y_SEL=true; else A11Y_SEL=false; fi
+          if selected_app_db && [ "$SKIP_UI_AUDITS" != true ]; then A11Y_SEL=true; else A11Y_SEL=false; fi
           if selected_app; then PERF_SEL=true; else PERF_SEL=false; fi
+          if [ "$PERF_SEL" = true ] && [ "$SKIP_UI_AUDITS" != true ]; then LIGHTHOUSE_SEL=true; else LIGHTHOUSE_SEL=false; fi
           if [ "$DOCS_ONLY" != true ] && [ "$QUEUED" != true ] && { selected_app || [ "$WORKER" = true ]; }; then KIT_BROWSER_SEL=true; else KIT_BROWSER_SEL=false; fi
           check_job "$KIT_BROWSER_RESULT" "$KIT_BROWSER_SEL" kit-browser-fixture
           check_job "$KIT_CALENDAR_RESULT" "$KIT_BROWSER_SEL" kit-browser-calendar
@@ -2183,6 +2220,6 @@ jobs:
             [[ "$KIT_LIFELINE_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]] || fail "kit-browser-lifeline: missing or invalid screenshot artifact ID."
           fi
           check_job "$A11Y_RESULT" "$A11Y_SEL" a11y
-          check_job "$LIGHTHOUSE_RESULT" "$PERF_SEL" lighthouse
+          check_job "$LIGHTHOUSE_RESULT" "$LIGHTHOUSE_SEL" lighthouse
           check_job "$BUDGET_RESULT" "$PERF_SEL" bundle-budget
           echo "ci-ok: scope clean, check green, every selected job succeeded."

@@ -10,7 +10,7 @@ import { readWranglerOutput, sha256 } from "./worker-bundle-evidence.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 export const STAGING_WORKER = "two-web-kit-cutover-proof";
-const CATALOG_LEDGER_STATES = ["1056", "1055", "1054", "1053"];
+const CATALOG_LEDGER_STATES = ["1057", "1056", "1055", "1054", "1053"];
 export const CATALOG_LEDGER_STATE = CATALOG_LEDGER_STATES[0];
 export const LEDGER_STATES = ["1033", "1037"];
 export const PROFILES = ["hono", "kit"];
@@ -65,6 +65,7 @@ export async function sourceInputs(root = ".", { catalog = false } = {}) {
   const rootConfig = readWranglerConfig(rootBytes.toString());
   const kit = readWranglerConfig(kitBytes.toString());
   const jobsBytes = catalog ? await readFile(path("wrangler.jobs.jsonc")) : undefined;
+  const jobs = jobsBytes && readWranglerConfig(jobsBytes.toString());
   const production = { ...rootConfig, ...rootConfig.env.production };
   for (const key of [
     "compatibility_date",
@@ -87,8 +88,9 @@ export async function sourceInputs(root = ".", { catalog = false } = {}) {
     honoBuild,
     root: rootConfig,
     kit,
-    ...(jobsBytes && {
-      catalogProductMap: readWranglerConfig(jobsBytes.toString()).vars?.DEALS_PRODUCT_MAP,
+    ...(jobs && {
+      catalogProductMap: jobs.vars?.DEALS_PRODUCT_MAP,
+      catalogGameRanks: jobs.env?.production?.vars?.GAME_RANKS_ENABLED,
     }),
     journal: JSON.parse(journalBytes).entries,
     digests: {
@@ -221,7 +223,8 @@ export function ledgerPrefixes(journal, mode) {
     "1053_affiliate-accounts",
     "1054_game-review-decision-retention",
     "1055_member-alert-emails",
-    "1056_game-steam-chart-state",
+    "1056_games-published-genres-index",
+    "1057_game-steam-chart-state",
   ];
   const start = journal.findIndex((entry) => entry?.tag === expectedTail[0]);
   assert.ok(start > 0, "cutover prefix missing");
@@ -242,7 +245,7 @@ export function ledgerPrefixes(journal, mode) {
     timestamps.every((when, i) => Number.isSafeInteger(when) && when > (timestamps[i - 1] ?? 0)),
     "invalid canonical ledger timestamps",
   );
-  // Pin the ordered Drizzle entries through 1056. The rehearsal and the
+  // Pin the ordered Drizzle entries through 1057. The rehearsal and the
   // readiness contract otherwise both take their history from the same input.
   const canonicalEntries = journal.map(({ idx, version, when, tag, breakpoints }) => ({
     idx,
@@ -252,7 +255,8 @@ export function ledgerPrefixes(journal, mode) {
     breakpoints,
   }));
   const digests = [
-    "0c7f8057b14e9f769bd0feb54300108f1b3443dfd42e0e55b254fca4f7d9d520",
+    "0d3c522597d129b244b91d2d334a3556ca807edb46533d07ae897bccf825f5b1",
+    "debe663e2cd86c4d269e234de25ef7e1486261003d717c6b28d4ce630386aa19",
     "2ba9ddf0688981afcb7a6f3ad55abd1bb2f99afdcee8d68d90bde1321d1bccaf",
     "ffc1cc76b3931241909db5e47ee557e186c1ca2767b27be5eff92fc879a397bf",
     "314cea761dd4d9cf670471f7dc7defb35607c615e4b0ab24deef4a1815799deb",
@@ -417,7 +421,7 @@ export function verifyStagingProof(proof, pin) {
 
 export function productionUploadConfig(
   profile,
-  { root, kit, catalogProductMap },
+  { root, kit, catalogProductMap, catalogGameRanks },
   mode = "all-off",
   gameReviews = false,
 ) {
@@ -447,6 +451,12 @@ export function productionUploadConfig(
     assert.ok(count > 0 && count <= 12, "invalid Steam product count");
     Object.assign(config.vars, CATALOG_CUTOVER_VARS, { DEALS_PRODUCT_MAP: catalogProductMap });
     if (gameReviews) config.vars[GAME_REVIEWS_BINDING] = "true";
+    // The catalog packet owns the crons until the Jobs handoff. Bind the flag
+    // from the pinned candidate's Jobs config so older packets keep their inputs.
+    if (catalogGameRanks !== undefined) {
+      assert.ok(["true", "false"].includes(catalogGameRanks), "invalid catalog game ranks flag");
+      config.vars.GAME_RANKS_ENABLED = catalogGameRanks;
+    }
   }
   return {
     ...config,

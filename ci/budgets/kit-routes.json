@@ -530,6 +530,10 @@
       "js": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 },
       "css": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 }
     },
+    "/terms.md": {
+      "js": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 },
+      "css": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 }
+    },
     "/up": {
       "js": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 },
       "css": { "maxRawBytes": 0, "maxGzipBytes": 0, "maxFiles": 0 }

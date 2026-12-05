@@ -6,6 +6,7 @@ import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./a
 import { type CommunityCounts, communityCounts } from "./community-counts";
 import { type GameDetails, igdbSlug } from "./igdb-details";
 import { cachedIgdbCover } from "./igdb-images";
+import { breakSqlVerbs } from "./sql-verbs";
 import { type SteamPopularity, steamPopularity } from "./worldwide-popularity";
 
 export const CATALOG_SITEMAP_SIZE = 1000;
@@ -15,16 +16,6 @@ export async function catalogDb(env: Env): Promise<Db> {
   const db = await dbFor({ env });
   if (!db) throw new Error("Game catalog DB unavailable");
   return db;
-}
-
-// ZAP rule 10099 reports third-party summaries such as "players select from a
-// roster" as SQL source. Each of its SQL patterns starts with one of these verbs
-// followed by whitespace, so a word joiner (U+2060) after the verb keeps the
-// text unchanged on screen and for assistive tech while no pattern can match.
-const SQL_VERB = /(select|insert|update|delete|truncate|create|drop|grant|revoke)(?=\s)/gi;
-
-export function breakSqlVerbs(text: string): string {
-  return text.replace(SQL_VERB, "$1\u2060");
 }
 
 export async function loadCatalogGame(
@@ -100,13 +91,33 @@ export const CATALOG_RELATED_SIZE = 6;
 
 // Published games that share the most genres, then a per-page hash order so
 // ties spread links across the catalog instead of favouring the alphabet.
-const relatedGames = sql`(SELECT coalesce(json_agg(json_build_object('slug', r.slug, 'name', r.name) ORDER BY r.rank), '[]'::json)
-  FROM (SELECT other.slug, other.name, row_number() OVER (ORDER BY
-      cardinality(ARRAY(SELECT unnest(other.genres) INTERSECT SELECT unnest(game.genres))) DESC,
-      md5(game.slug || '/' || other.slug)) AS rank
+const relatedCandidate = sql`other.allowlisted AND other.fetched_at IS NOT NULL AND other.igdb_id <> game.igdb_id`;
+const sharedGenres = sql`cardinality(ARRAY(SELECT unnest(other.genres) INTERSECT SELECT unnest(game.genres)))`;
+// INTERSECT counts a shared NULL, while the GIN-backed overlap operator ignores it.
+const hasNullGenre = sql`EXISTS (SELECT 1 FROM unnest(game.genres) AS genre(value) WHERE value IS NULL)`;
+// The fill runs only when matches contains fewer than six rows. It then
+// contains every positive match, or none when NULLs require exact scoring.
+export const relatedGames = sql`(
+  WITH matches AS MATERIALIZED (
+    SELECT other.igdb_id, other.slug, other.name, ${sharedGenres} AS score, md5(game.slug || '/' || other.slug) AS tie
     FROM games other
-    WHERE other.allowlisted AND other.fetched_at IS NOT NULL AND other.igdb_id <> game.igdb_id
-    ORDER BY rank LIMIT ${CATALOG_RELATED_SIZE}) r)`;
+    WHERE ${relatedCandidate}
+      AND cardinality(game.genres) > 0 AND NOT ${hasNullGenre}
+      AND other.genres && game.genres
+    ORDER BY score DESC, tie LIMIT ${CATALOG_RELATED_SIZE}
+  )
+  SELECT coalesce(json_agg(json_build_object('slug', r.slug, 'name', r.name) ORDER BY r.score DESC, r.tie), '[]'::json)
+  FROM (
+    SELECT slug, name, score, tie FROM matches
+    UNION ALL
+    (SELECT other.slug, other.name,
+        CASE WHEN ${hasNullGenre} THEN ${sharedGenres} ELSE 0 END AS score,
+        md5(game.slug || '/' || other.slug) AS tie
+      FROM games other
+      WHERE ${relatedCandidate} AND other.igdb_id NOT IN (SELECT igdb_id FROM matches)
+      ORDER BY score DESC, tie
+      LIMIT (${CATALOG_RELATED_SIZE} - (SELECT count(*) FROM matches)))
+  ) r)`;
 
 type Offer = AffiliateConfig & {
   name: string;
@@ -153,6 +164,30 @@ function offerQuery(filter: ReturnType<typeof sql>) {
     LIMIT 100`;
 }
 
+/** Lowest USD price among the verified offers on each requested game detail page. */
+export async function lowestGamePrices(db: Db, slugs: readonly string[]) {
+  const prices = new Map<string, number>();
+  if (!slugs.length) return prices;
+
+  // Use the detail page's bounded candidate set so a card only advertises an
+  // offer its destination can show. Currency is applied after that bound.
+  const offers = await db.execute<Offer>(sql`
+    SELECT offer.* FROM games page_game
+    CROSS JOIN LATERAL (${offerQuery(sql`g.igdb_id = page_game.igdb_id`)}) offer
+    WHERE page_game.slug IN (${sql.join(
+      slugs.map((slug) => sql`${slug}`),
+      sql`, `,
+    )})
+      AND offer.currency = 'USD'`);
+  for (const offer of offers) {
+    const previous = prices.get(offer.slug);
+    if ((previous === undefined || offer.price_minor < previous) && offerLink(offer)) {
+      prices.set(offer.slug, offer.price_minor);
+    }
+  }
+  return prices;
+}
+
 function renderOffer(offer: Offer) {
   const link = offerLink(offer);
   if (!link) return [];
@@ -196,8 +231,13 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
   return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
 }
 
-export async function loadCatalogDeals(db: Db, slug?: string, store?: DealStoreSlug) {
-  const deals = sql`(d.is_discounted OR d.price_minor = 0)`;
+export async function loadCatalogDeals(
+  db: Db,
+  slug?: string,
+  store?: DealStoreSlug,
+  freeOnly = false,
+) {
+  const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
   const filter = slug
     ? sql`g.slug = ${slug}`
     : store
@@ -216,6 +256,13 @@ export async function loadSponsoredDeal(db: Db, id: string) {
 export type CatalogDeal = Awaited<ReturnType<typeof loadCatalogDeals>>[number];
 
 const publishedGames = sql`allowlisted AND fetched_at IS NOT NULL`;
+
+export async function publishedGameTitle(db: Db, slug: string): Promise<string | null> {
+  const [game] = await db.execute<{ name: string }>(
+    sql`SELECT name FROM games WHERE slug = ${slug} AND ${publishedGames}`,
+  );
+  return game?.name ?? null;
+}
 
 export async function countCatalogGames(db: Db) {
   const [result] = await db.execute<{ total: number }>(
