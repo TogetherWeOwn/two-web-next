@@ -13,6 +13,8 @@ import { type SteamPopularity, steamPopularity } from "./worldwide-popularity";
 
 export const CATALOG_SITEMAP_SIZE = 1000;
 export const CATALOG_DIRECTORY_SIZE = 100;
+// Rendered as a literal so the planner sees the bound, not a bind parameter.
+const CATALOG_OFFER_LIMIT = sql.raw("100");
 
 export async function catalogDb(env: Env): Promise<Db> {
   const db = await dbFor({ env });
@@ -168,12 +170,25 @@ function offerLink(offer: Offer) {
   return href ? { href, sponsored } : null;
 }
 
-// An offer from game_deals d and store_affiliate_configs s that the site may show now.
-export const liveOffer = sql`s.enabled
-  AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'))
+const liveStore = sql`s.enabled
+  AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'))`;
+
+const currentOffer = sql`d.observed_at <= now() AND d.valid_until > now()
   AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL
-    OR s.link_method = 'network_template')
-  AND d.observed_at <= now() AND d.valid_until > now()`;
+    OR s.link_method = 'network_template')`;
+
+// An offer from game_deals d and store_affiliate_configs s that the site may show now.
+export const liveOffer = sql`${liveStore} AND ${currentOffer}`;
+
+const offerColumns = sql`d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
+      d.affiliate_url,
+      d.historical_low_cents, d.is_historical_low, d.observed_at, d.valid_until,
+      s.name, s.store_key AS "storeKey", s.network, s.enabled,
+      s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate",
+      s.link_method AS "linkMethod", s.param_name AS "paramName",
+      s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"`;
+
+const publishedOfferGame = sql`g.allowlisted AND g.fetched_at IS NOT NULL`;
 
 function offerQuery(filter: ReturnType<typeof sql>, store?: DealStoreSlug) {
   // Within a single store, rank order is already title and offer ID order.
@@ -181,17 +196,29 @@ function offerQuery(filter: ReturnType<typeof sql>, store?: DealStoreSlug) {
     ? sql`AND s.store_key = ${DEAL_STORES[store].key} ORDER BY g.name, d.id`
     : sql`ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key`;
   return sql`
-    SELECT d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
-      d.affiliate_url,
-      d.historical_low_cents, d.is_historical_low, d.observed_at, d.valid_until,
-      s.name, s.store_key AS "storeKey", s.network, s.enabled,
-      s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate",
-      s.link_method AS "linkMethod", s.param_name AS "paramName",
-      s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"
+    SELECT ${offerColumns}
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
-    WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND ${liveOffer} AND ${filter}
+    WHERE ${publishedOfferGame} AND ${liveOffer} AND ${filter}
     ${storeScope}
-    LIMIT 100`;
+    LIMIT ${CATALOG_OFFER_LIMIT}`;
+}
+
+function hubOfferQuery(filter: ReturnType<typeof sql>) {
+  // An offer past a store's first 100 already has 100 offers ahead of it in
+  // the interleave. Apply the same eligibility and ordering before both limits.
+  return sql`
+    SELECT offer.*
+    FROM store_affiliate_configs s
+    CROSS JOIN LATERAL (
+      SELECT ${offerColumns}
+      FROM game_deals d JOIN games g USING (igdb_id)
+      WHERE d.store_key = s.store_key AND ${publishedOfferGame} AND ${currentOffer} AND ${filter}
+      ORDER BY g.name, d.id
+      LIMIT ${CATALOG_OFFER_LIMIT}
+    ) offer
+    WHERE ${liveStore}
+    ORDER BY row_number() OVER (PARTITION BY offer."storeKey" ORDER BY offer.game, offer.id), offer."storeKey"
+    LIMIT ${CATALOG_OFFER_LIMIT}`;
 }
 
 /** Lowest USD price among the verified offers on each requested game detail page. */
@@ -268,8 +295,12 @@ export async function loadCatalogDeals(
   freeOnly = false,
 ) {
   const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
-  const query = slug ? offerQuery(sql`g.slug = ${slug}`) : offerQuery(deals, store);
-  return (await db.execute<Offer>(query)).flatMap(renderOffer);
+  const statement = slug
+    ? offerQuery(sql`g.slug = ${slug}`)
+    : store
+      ? offerQuery(deals, store)
+      : hubOfferQuery(deals);
+  return (await db.execute<Offer>(statement)).flatMap(renderOffer);
 }
 
 export async function loadSponsoredDeal(db: Db, id: string) {
