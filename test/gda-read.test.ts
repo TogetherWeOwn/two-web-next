@@ -141,4 +141,34 @@ describe("GDA read path", () => {
     expect(served.filter((deal) => deal.amount === 12.49)).toHaveLength(GDA_READ_DEAL_LIMIT);
     expect(served.at(-1)).toBe(usd.at(-1));
   });
+
+  it("adds the quote's regular price and percent off only for a real sale", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
+    const offer = steam("1145360");
+    const serve = async (amount: Amount, deals = [offer]) =>
+      (await gdaGamePage(client(() => priced(amount)).gda, { ...page, deals }, 113112, "hades"))
+        .deals[0];
+
+    expect(await serve({})).toMatchObject({
+      price: "USD 12.49",
+      regularPrice: "USD 24.99",
+      percentOff: 50,
+    });
+    expect(await serve({ initialMinor: 1249 })).toMatchObject({
+      regularPrice: null,
+      percentOff: null,
+    });
+    // Free offers keep their text; a sub-half-percent gap is not a usable discount.
+    expect(await serve({ finalMinor: 0 })).toMatchObject({ regularPrice: null, percentOff: null });
+    expect(await serve({ initialMinor: 1250, finalMinor: 1249 })).toMatchObject({
+      percentOff: null,
+    });
+    // Without a usable quote the offer is served untouched, with no new fields.
+    const stale = steam("1145360");
+    const kept = await gdaGamePage(client(() => "down").gda, { ...page, deals: [stale] }, 1, "h");
+    expect(kept.deals[0]).toBe(stale);
+    expect(kept.deals[0]).not.toHaveProperty("regularPrice");
+    const other = await serve({ currency: "EUR" });
+    expect(other).toBe(offer);
+  });
 });
