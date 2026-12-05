@@ -36,7 +36,7 @@ ENV = os.environ
 
 def cloudflare(path, method="GET", body=None, missing=False):
     account = ENV["CLOUDFLARE_ACCOUNT_ID"]
-    require(re.fullmatch(r"[a-f0-9]{32}", account), "Invalid Cloudflare account")
+    require(re.fullmatch(r"[a-f0-9]{32}", account) and ENV["CLOUDFLARE_API_TOKEN"], "Cloudflare account and token required")
     request = Request(f"https://api.cloudflare.com/client/v4/accounts/{account}/{path}",
                       data=None if body is None else json.dumps(body).encode(), method=method,
                       headers={"Authorization": f"Bearer {ENV['CLOUDFLARE_API_TOKEN']}",
