@@ -10,6 +10,7 @@ import { publicReadGuard, type App, type Ctx } from "../events/routes-shared";
 import { HotzoneSignalPage, HotzonesIndexPage } from "./pages";
 import { isHotzoneSignal, joinsRetentionNote, loadJoinsGrid, priorGrid } from "./aggregates";
 import { recordBoardView } from "./board-log";
+import { observeHotzonesRead } from "./read-observation";
 import { refuseHotzone } from "./refusal";
 import { parseSeasonParam, seasonLabel } from "./season";
 
@@ -20,24 +21,29 @@ async function renderIndex(c: Ctx) {
   const limited = await publicReadGuard(c);
   if (limited) return limited;
   const label = window.kind === "all" ? "all" : window.label;
-  const db = await dbFor(c);
-  const joins = await loadJoinsGrid(db, window);
-  const voice = priorGrid("voice");
-  const games = priorGrid("games");
-  // Anonymous view log (fail-open, never blocks the board).
-  if (db) {
-    await recordBoardView(
-      db,
-      {
-        boardKey: "hotzones",
-        scope: "overall",
-        season: label,
-        resultCount: joins.total,
-      },
-      undefined,
-      c.get("requestId"),
-    ).catch(() => {});
-  }
+  const { joins, voice, games } = await observeHotzonesRead(async (measure) => {
+    const db = await measure("db_handle", () => dbFor(c));
+    const joins = await measure("joins_grid", () => loadJoinsGrid(db, window));
+    const voice = priorGrid("voice");
+    const games = priorGrid("games");
+    // Anonymous view log (fail-open, never blocks the board).
+    if (db) {
+      await measure("board_view", () =>
+        recordBoardView(
+          db,
+          {
+            boardKey: "hotzones",
+            scope: "overall",
+            season: label,
+            resultCount: joins.total,
+          },
+          undefined,
+          c.get("requestId"),
+        ).catch(() => {}),
+      );
+    }
+    return { joins, voice, games };
+  });
   c.header("cache-control", "public, max-age=300");
   c.header("vary", "Cookie");
   return c.html(

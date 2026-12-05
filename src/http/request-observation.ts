@@ -11,11 +11,17 @@ export type HttpResult = ReleaseFields & {
   error_class: string | null;
 };
 
+export type HotzonesReadObservation = {
+  outcome: "completed" | "failed";
+  phase_ms: Partial<Record<"db_handle" | "joins_grid" | "board_view", number>>;
+};
+
 type Observation = {
   request: Request;
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  hotzonesRead?: HotzonesReadObservation;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
@@ -56,6 +62,11 @@ export function setObservedRoute(request: Request, route: string, phases?: objec
   active.route = route;
   if (phases) active.phases = phases;
   return true;
+}
+
+export function setObservedHotzonesRead(read: HotzonesReadObservation): void {
+  const active = observations.getStore();
+  if (active) active.hotzonesRead = read;
 }
 
 // Keep only known Worker bundle filenames and numeric source positions. Never
@@ -135,6 +146,7 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {
