@@ -1413,6 +1413,7 @@ describe("Kit games browse anonymous payloads", () => {
       sorts: expect.arrayContaining([
         {
           value: "release",
+          label: "Newest",
           href: `/games?${applied.replace("sort=name", "sort=release")}`,
           current: false,
         },
