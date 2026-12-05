@@ -129,8 +129,8 @@ async function readGamePriceBlock(
     deals.some(
       (deal) =>
         deal.currency === "USD" &&
-        Date.parse(deal.observedAt) > checkedAt &&
-        dealSteamId(deal) === mapped.appId,
+        dealSteamId(deal) === mapped.appId &&
+        (entry.status === "no_price" || Date.parse(deal.observedAt) > checkedAt),
     )
   )
     return null;

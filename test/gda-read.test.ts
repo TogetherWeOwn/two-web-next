@@ -171,6 +171,8 @@ function pricePage(
 }
 
 describe("US Steam price history on game pages", () => {
+  const noPrice = { ...latest, status: "no_price", price: null };
+
   it("shares the mapped quote and charts the same eight observations as the caption", async () => {
     const { gda, fetcher } = pricePage();
     const { game, prices } = await gdaGamePage(gda, page, 113112, "hades", APP_ID);
@@ -190,7 +192,6 @@ describe("US Steam price history on game pages", () => {
   });
 
   it("charts a trailing no-price gap on a mapped game without catalog offers", async () => {
-    const noPrice = { ...latest, status: "no_price", price: null };
     const changes = [change(CHANGED, null), ...history.changes.slice(2)];
     const { gda, fetcher } = pricePage(() => Response.json({ ...history, changes }), noPrice);
     const { prices } = await gdaGamePage(gda, { ...page, deals: [] }, 113112, "hades", APP_ID);
@@ -245,10 +246,11 @@ describe("US Steam price history on game pages", () => {
 
   it.each([
     [null, latest, page.deals, 12.49],
+    [APP_ID, noPrice, page.deals, 19.99],
     [APP_ID, { ...latest, checkedAt: "2026-11-26T00:00:00.000Z" }, page.deals, 19.99],
     [APP_ID, latest, [{ ...steam(String(APP_ID)), observedAt: "2026-12-03T00:01:00.000Z" }], 19.99],
   ] as const)(
-    "skips history without a mapping or a current quote (%s)",
+    "skips history without a mapping or a usable quote (%s)",
     async (id, quote, deals, amount) => {
       const { gda, fetcher } = pricePage(undefined, quote);
       const { game, prices } = await gdaGamePage(gda, { ...page, deals }, 113112, "hades", id);

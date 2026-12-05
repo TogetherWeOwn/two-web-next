@@ -59,14 +59,9 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+  const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
   const { game, prices } = gda
-    ? await gdaGamePage(
-        gda,
-        local,
-        igdbId,
-        slug,
-        env.GAME_PRICES_ENABLED === "true" ? steamAppId : null,
-      )
+    ? await gdaGamePage(gda, local, igdbId, slug, priceAppId)
     : { game: local, prices: null };
   const { deals, genres, details, name, platforms } = game;
   const about = [
