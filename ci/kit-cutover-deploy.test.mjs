@@ -1181,7 +1181,10 @@ test("a newer main tip and a newer staging allocation have different effects on 
     created_on: new Date(floor - 1000).toISOString(),
     versions: [{ version_id: "88888888-8888-8888-8888-888888888888", percentage: 100 }],
   };
-  await assert.rejects(sample(floor, [first, replacement]), /fresh E2E is required/);
+  await assert.rejects(
+    sample(floor, [first, replacement]),
+    /replaced the candidate before its soak floor/,
+  );
   await assert.rejects(sample(floor - 1, [first]), /has not soaked 30 minutes/);
   assert.equal(analyticsReads, 0);
 
