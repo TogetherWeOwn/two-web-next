@@ -940,9 +940,13 @@ test("production workflow falls back to hosted runners and uses production-only 
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  const [runner] = workflow.match(/^    runs-on: &release_runner >-\n(?:      .+\n)+/gm) ?? [];
-  assert.match(runner, /github\.repository == 'TogetherWeOwn\/two-web-next'/);
-  assert.match(runner, /&& vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
+  const preflight = parse(workflow).jobs.preflight;
+  assert.match(preflight["runs-on"], /github\.repository == 'TogetherWeOwn\/two-web-next'/);
+  assert.match(preflight["runs-on"], /&& vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
+  assert.equal(
+    preflight.outputs.release_runner,
+    "${{ runner.environment == 'self-hosted' && 'boat' || 'ubuntu-latest' }}",
+  );
   const releaseRunner =
     /^    runs-on: \$\{\{ needs\.preflight\.outputs\.release_runner \|\| 'ubuntu-latest' \}\}$/gm;
   assert.equal((workflow.match(releaseRunner) ?? []).length, 5);
