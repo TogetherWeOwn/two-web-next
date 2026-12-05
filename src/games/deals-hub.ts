@@ -9,10 +9,13 @@ export async function readDealsHub(
   store?: DealStoreSlug,
   withGda = true,
   freeOnly = false,
+  lowOnly = false,
 ) {
   const local = await loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly);
   const gda = withGda && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
   const deals = gda ? await gdaDeals(gda, local) : local;
+  // Read-only filter over the loaded offers; a newer quote may have cleared the flag.
+  if (lowOnly && !freeOnly) return deals.filter((deal) => deal.isHistoricalLow);
   if (!freeOnly) return deals;
 
   // A newer quote can make a catalog offer paid. A quote can also expire during the read.

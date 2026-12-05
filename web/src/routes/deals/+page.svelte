@@ -9,16 +9,20 @@ import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
 
-function dealsHref(store: string | null, freeOnly: boolean) {
+type Price = "free" | "low" | null;
+
+const price = $derived<Price>(data.freeOnly ? "free" : data.lowOnly ? "low" : null);
+
+function dealsHref(store: string | null, price: Price) {
   const params = new URLSearchParams();
   if (store) params.set("store", store);
-  if (freeOnly) params.set("price", "free");
+  if (price) params.set("price", price);
   return params.size ? `/deals?${params}` : "/deals";
 }
 </script>
 
 <svelte:head>
-  {#if !data.directory && !data.store && !data.freeOnly}
+  {#if !data.directory && !data.store && !price}
     <link rel="alternate" type="text/markdown" title="Markdown version" href={DEALS_MARKDOWN_PATH} />
   {/if}
 </svelte:head>
@@ -56,14 +60,15 @@ function dealsHref(store: string | null, freeOnly: boolean) {
     <h1>{data.store ? `${data.store} game deals` : "Game deals"}</h1>
     {#if data.gamesEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
     <nav aria-label="Deals by store">
-      {#if data.store}<a href={dealsHref(null, data.freeOnly)}>All game deals</a>{/if}
+      {#if data.store}<a href={dealsHref(null, price)}>All game deals</a>{/if}
       {#each data.stores as store (store.slug)}
-        {#if store.slug !== data.storeSlug}<a href={dealsHref(store.slug, data.freeOnly)}>{store.name} deals</a>{/if}
+        {#if store.slug !== data.storeSlug}<a href={dealsHref(store.slug, price)}>{store.name} deals</a>{/if}
       {/each}
     </nav>
     <search class="price-filter" aria-label="Deals by price">
-      <a href={dealsHref(data.storeSlug, false)} aria-current={data.freeOnly ? undefined : "true"}>All prices</a>
-      <a href={dealsHref(data.storeSlug, true)} aria-current={data.freeOnly ? "true" : undefined}>Free only</a>
+      <a href={dealsHref(data.storeSlug, null)} aria-current={price ? undefined : "true"}>All prices</a>
+      <a href={dealsHref(data.storeSlug, "free")} aria-current={price === "free" ? "true" : undefined}>Free only</a>
+      <a href={dealsHref(data.storeSlug, "low")} aria-current={price === "low" ? "true" : undefined}>At recorded low</a>
     </search>
     {#if data.deals.length}
       {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
@@ -72,8 +77,8 @@ function dealsHref(store: string | null, freeOnly: boolean) {
           <li><DealCard {deal} showGame linkGame={data.gamesEnabled} source={data.store ? "store" : "hub"} /></li>
         {/each}
       </ul>
-    {:else if data.freeOnly}
-      <p>There are no verified free {data.store ? `${data.store} ` : ""}offers right now. <a href={dealsHref(data.storeSlug, false)}>Show all prices</a>.</p>
+    {:else if price}
+      <p>There are no verified {price === "free" ? "free" : "recorded-low"} {data.store ? `${data.store} ` : ""}offers right now. <a href={dealsHref(data.storeSlug, null)}>Show all prices</a>.</p>
     {:else}
       <p>There are no verified {data.store ? `${data.store} ` : ""}deals available right now.</p>
     {/if}
