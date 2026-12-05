@@ -47,14 +47,17 @@ const RANGE_INPUTS = {
   to: yearInput,
   price_min: priceInput,
   price_max: priceInput,
+  review_min: yearInput,
 };
 
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const blankable: string[] = [...RANGES.flat(), "when"];
+  // Keep repeated thresholds intact so the parser can reject them, even with a blank value.
+  if (search.getAll("review_min").length === 1) blankable.push("review_min");
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
-  for (const name of RANGES.flat()) {
+  for (const name of [...RANGES.flat(), "review_min"] as const) {
     const [value, repeat] = kept.getAll(name);
     if (value === undefined || repeat !== undefined) continue;
     const canonical = RANGE_INPUTS[name](value);
@@ -103,6 +106,7 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
     from: f.releasedFrom === undefined ? "" : String(f.releasedFrom),
     to: f.releasedTo === undefined ? "" : String(f.releasedTo),
     when: f.when ?? "",
+    reviewMin: f.reviewBand === undefined ? "" : String(f.reviewBand),
     preorder: f.preorder === true,
     platforms: [
       ...GAMES_FORM_PLATFORMS.filter(
