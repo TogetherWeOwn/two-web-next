@@ -16,8 +16,7 @@ import AdminShell, { adminReadRetryHref } from "#lib/AdminShell.svelte";
 // failure above the layout, so the root boundary keeps serving those
 // unchanged. noindex travels via AdminShell. The root layout forwards the
 // dispatch's validated request id as page.data.requestId, rendered below in
-// the shared support-reference block; without one the page stays blank-safe,
-// exactly like the join-attempts boundary.
+// the support-reference block when present.
 const routeId = $derived(page.route.id ?? "");
 const eventFamily = $derived(routeId.startsWith("/admin/events/"));
 const featuredFamily = $derived(routeId.startsWith("/admin/featured/"));
@@ -48,53 +47,97 @@ const title = $derived(
 </script>
 
 <AdminShell {title}>
-<section aria-labelledby="admin-error-heading" class:reconciliation-error={reconciliationDetail || routeId === "/admin/reconciliation"}>
-  <p>
-    {#if eventFamily}
-      <a href="/admin/events">Back to events</a>
-      {" · "}
-    {:else if featuredFamily}
-      <a href="/admin/featured">Back to featured</a>
-      {" · "}
-    {:else if reconciliationDetail}
-      <a href="/admin/reconciliation">Back to reconciliation</a>
-      {" · "}
-    {/if}
-    <a href="/admin">Back to the dashboard</a>
-  </p>
-  {#if eventMissing}
-    <h1 id="admin-error-heading">Event not found</h1>
-    <p class="hint">There is no event with that key. It may have been deleted.</p>
-  {:else if featuredMissing}
-    <h1 id="admin-error-heading">Featured content not found</h1>
-    <p class="hint">There is no featured item with that id. It may have been deleted.</p>
-  {:else if reconciliationMissing}
-    <h1 id="admin-error-heading">Reconciliation record not found</h1>
-    <p class="hint">The key does not match a recorded reconciliation intent.</p>
-  {:else if resolutionError}
-    <h1 id="admin-error-heading">Resolution not recorded</h1>
-    {#if page.status === 409}
-      <p class="hint">The record may already be resolved or no longer exist. Review it before trying again.</p>
-    {:else}
-      <p class="hint">Choose one of the listed resolutions and try again.</p>
-    {/if}
-  {:else if outage}
-    <h1 id="admin-error-heading">Admin temporarily unavailable</h1>
-    <p class="hint">The admin panel is temporarily unavailable. Try again shortly.</p>
-  {:else}
-    <h1 id="admin-error-heading">Something went wrong</h1>
-    <p class="hint">The request could not be completed. Try again shortly.</p>
-  {/if}
-  {#if reference}
-    <!-- Hono SupportReference conventions (src/error-pages.tsx), the same
-      block the join-attempts boundary renders: the moderator guide promises
-      a support reference on admin pages, and this boundary is one. -->
-    <p class="support-reference">
-      Support reference: <code data-testid="error-support-reference">{reference}</code>
+  <section aria-labelledby="admin-error-heading">
+    <h1 id="admin-error-heading">{resolutionError ? "Resolution not recorded" : title}</h1>
+    <p>
+      {#if eventMissing}
+        There is no event with that key. It may have been deleted.
+      {:else if featuredMissing}
+        There is no featured item with that id. It may have been deleted.
+      {:else if reconciliationMissing}
+        The key does not match a recorded reconciliation intent.
+      {:else if resolutionError && page.status === 409}
+        The record may already be resolved or no longer exist. Review it before trying again.
+      {:else if resolutionError}
+        Choose one of the listed resolutions and try again.
+      {:else if outage}
+        The admin panel is temporarily unavailable. Try again shortly.
+      {:else}
+        The request could not be completed. Try again shortly.
+      {/if}
     </p>
-  {/if}
-  {#if retryHref}
-    <p><a href={retryHref} style="outline-color: var(--color-lobby-focus)">{resolutionError ? "Review the record" : "Retry loading"}</a></p>
-  {/if}
-</section>
+    <nav aria-label="Error recovery">
+      {#if retryHref}
+        <a href={retryHref}>{resolutionError ? "Review the record" : "Retry loading"}</a>
+      {/if}
+      {#if eventFamily}
+        <a href="/admin/events">Back to events</a>
+      {:else if featuredFamily}
+        <a href="/admin/featured">Back to featured</a>
+      {:else if reconciliationDetail}
+        <a href="/admin/reconciliation">Back to reconciliation</a>
+      {/if}
+      <a href="/admin">Back to the dashboard</a>
+    </nav>
+    {#if reference}
+      <p class="support-reference">
+        Support reference: <code data-testid="error-support-reference">{reference}</code>
+      </p>
+    {/if}
+  </section>
 </AdminShell>
+
+<style>
+  section {
+    max-inline-size: 40rem;
+    padding: clamp(1rem, 3vw, 1.5rem);
+    border: 1px solid var(--color-lobby-line);
+    border-radius: var(--radius-m);
+    background: var(--color-lobby-raised);
+    color: var(--color-lobby-ink);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: var(--text-h3);
+    line-height: var(--leading-heading);
+  }
+
+  p {
+    color: var(--color-lobby-muted);
+  }
+
+  nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-5);
+  }
+
+  a {
+    padding-block: var(--space-1);
+    color: var(--color-lobby-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  a:first-child {
+    font-weight: var(--font-weight-semibold);
+  }
+
+  a:focus-visible {
+    outline: var(--focus-width) solid var(--color-lobby-focus);
+    outline-offset: var(--focus-offset);
+  }
+
+  .support-reference {
+    margin-block-end: 0;
+  }
+
+  code {
+    display: block;
+    inline-size: fit-content;
+    color: var(--color-lobby-ink);
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+</style>
