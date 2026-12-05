@@ -1057,6 +1057,44 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it("matches published games with a positive main-story estimate within the playtime budget", async () => {
+    await sql`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, genres, details)
+      select id, slug, slug, published, now(), now() + interval '1 day', '{Playtime fixture}', detail::jsonb
+      from (values
+        (9000085, 'playtime-at-cap', true, '{"timeToBeat":{"main":3600,"extras":7200}}'),
+        (9000086, 'playtime-over-cap', true, '{"timeToBeat":{"main":3601}}'),
+        (9000087, 'playtime-zero', true, '{"timeToBeat":{"main":0}}'),
+        (9000088, 'playtime-extras-only', true, '{"timeToBeat":{"extras":900}}'),
+        (9000089, 'playtime-missing', true, '{}'),
+        (9000090, 'playtime-no-estimate', true, '{"timeToBeat":null}'),
+        (9000091, 'playtime-unpublished', false, '{"timeToBeat":{"main":900}}'),
+        (9000092, 'playtime-under-cap', true, '{"timeToBeat":{"main":900}}')
+      ) as sample(id, slug, published, detail)`;
+    try {
+      const slugs = async (filters: GamesFilters) => {
+        const { games } = await listGamesIndex(fixture!.db, {
+          sort: "name",
+          page: 1,
+          community: false,
+          filters: { genre: ["Playtime fixture"], ...filters },
+        });
+        return games.map(({ slug }) => slug);
+      };
+      expect(await slugs({ ttbHours: 1 })).toEqual(["playtime-at-cap", "playtime-under-cap"]);
+      expect(await slugs({})).toEqual([
+        "playtime-at-cap",
+        "playtime-extras-only",
+        "playtime-missing",
+        "playtime-no-estimate",
+        "playtime-over-cap",
+        "playtime-under-cap",
+        "playtime-zero",
+      ]);
+    } finally {
+      await sql`delete from games where igdb_id between 9000085 and 9000092`;
+    }
+  });
+
   it("links published games that share the most genres, never itself or unpublished games", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at) values
       (9000011, 'related-source', true, 'Source', '{Puzzle,Indie}', now(), now() + interval '1 day'),

@@ -186,6 +186,39 @@ describe("Kit games filter form round trip", () => {
     expect(resubmit([...checkedFields, ["platform", "Game Boy"]]).query).toBeNull();
   });
 
+  it("renders one optional main-story budget and clears it without clearing other filters", () => {
+    const html = renderForm(load("platform=Mac&genre=RPG&ttb=20&sort=name&page=2", false));
+    const input = html.match(/<input\b[^>]*\bname="ttb"[^>]*>/)?.[0];
+    expect(input).toContain('type="number"');
+    expect(input).toContain('min="1"');
+    expect(input).toContain('max="500"');
+    expect(input).toContain('step="1"');
+    expect(input).not.toContain("required");
+    expect(html).toContain('for="games-ttb"');
+    expect(input).toContain('aria-describedby="games-ttb-hint"');
+    const fields = submitted(gamesInputs(html));
+    expect(fields.filter(([name]) => name === "ttb")).toEqual([["ttb", "20"]]);
+    expect(fields).toContainEqual(["sort", "name"]);
+    expect(fields.some(([name]) => name === "page")).toBe(false);
+
+    const cleared = resubmit(edit(fields, "ttb", [""]), false);
+    expect(cleared.query?.filters).toEqual({ platform: ["Mac"], genre: ["RPG"] });
+    expect(cleared.query?.params).not.toContainEqual(["ttb", ""]);
+  });
+
+  it.each([
+    ["1", 1],
+    ["500", 500],
+    ["15.0", 15],
+    ["2e2", 200],
+  ])("submits the whole-hour playtime budget %s", (value, hours) => {
+    const fields = submitted(gamesInputs(renderForm(load("", false))));
+    expect(fields).toContainEqual(["ttb", ""]);
+    expect(resubmit(edit(fields, "ttb", [value]), false).query?.filters).toEqual({
+      ttbHours: hours,
+    });
+  });
+
   it("accepts inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
     const fields = submitted(gamesInputs(renderForm(load("preset=under-10"))));
     // Number inputs accept "2025.0" or "2e3"; the redirect canonicalises, then orders the range.
