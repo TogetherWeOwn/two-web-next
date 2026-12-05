@@ -5,15 +5,14 @@ on:
       operation: {type: choice, options: [rehearse, promote, rollback], default: rehearse}
       rehearsal_run: {type: string, description: Successful rehearsal run ID for promotion}
       expected_version: {type: string, description: Current single 100% Worker version UUID}
-      rollback_version: {type: string, description: Previous single 100% Worker version UUID}
+      rollback_version: {type: string, description: Recorded good UUID from an earlier 100% allocation}
 
 permissions: {contents: read}
 env:
   MAILFLARE_OPERATION: ${{ inputs.operation }}
   MAILFLARE_EXPECTED_VERSION: ${{ inputs.expected_version }}
   MAILFLARE_ROLLBACK_VERSION: ${{ inputs.rollback_version }}
-concurrency:
-  group: mailflare-${{ inputs.operation == 'rehearse' && github.run_id || 'production' }}
+concurrency: mailflare-${{ inputs.operation == 'rehearse' && github.run_id || 'production' }}
 
 jobs:
   build:

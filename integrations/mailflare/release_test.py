@@ -1,6 +1,7 @@
 import unittest
+from unittest.mock import patch
 
-from release import FIXTURE_BINDINGS, LIVE_DB, fixture_config, verify_fixture
+from release import FIXTURE_BINDINGS, LIVE_DB, fixture_config, production, verify_fixture
 
 
 class FixtureBoundary(unittest.TestCase):
@@ -15,3 +16,11 @@ class FixtureBoundary(unittest.TestCase):
         verify_fixture(rows, db)
         with self.assertRaises(RuntimeError):
             verify_fixture(rows | {"INBOUND_QUEUE": {"type": "queue"}}, db)
+
+    def test_rollback_accepts_recorded_version_behind_failed_promotion(self):
+        good, live, failed = (f"aaaaaaaa-aaaa-aaaa-aaaa-{n:012d}" for n in (1, 2, 3))
+        with patch.dict("release.ENV", MAILFLARE_ROLLBACK_VERSION=good), \
+             patch("release.allocations", return_value=[live, failed, live, good]), \
+             patch("release.bindings", return_value={}), patch("release.change") as change:
+            production("rollback", live)
+        self.assertEqual(change.call_args.args[1:3], (live, good))

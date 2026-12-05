@@ -7,10 +7,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from contextlib import closing
+from http.client import HTTPSConnection
 from os import environ as ENV
 from pathlib import Path
-from urllib.error import HTTPError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from time import sleep
 
 WORKER = "mailflare"
 HOSTS = ["webmail.channelx.xyz", "webmail.two.gg"]
@@ -25,32 +26,22 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
-
-HTTP = build_opener(NoRedirect())
-
-
 def cloudflare(path, method="GET", body=None, missing=False):
     account = ENV["CLOUDFLARE_ACCOUNT_ID"]
     require(re.fullmatch(r"[a-f0-9]{32}", account) and ENV["CLOUDFLARE_API_TOKEN"], "Cloudflare account and token required")
-    request = Request(f"https://api.cloudflare.com/client/v4/accounts/{account}/{path}",
-                      data=None if body is None else json.dumps(body).encode(), method=method,
-                      headers={"Authorization": f"Bearer {ENV['CLOUDFLARE_API_TOKEN']}",
-                               "Content-Type": "application/json"})
-    try:
-        with HTTP.open(request, timeout=20) as response:
-            if response.status == 204:
-                return True
-            data = json.load(response)
-    except HTTPError as error:
-        if missing and error.code == 404:
+    headers = {"Authorization": f"Bearer {ENV['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json"}
+    payload = None if body is None else json.dumps(body).encode()
+    with closing(HTTPSConnection("api.cloudflare.com", timeout=20)) as connection:
+        connection.request(method, f"/client/v4/accounts/{account}/{path}", payload, headers)
+        response = connection.getresponse()
+        if missing and response.status == 404:
             return None
-        raise RuntimeError(f"Cloudflare {method} {path}: HTTP {error.code}") from None
-    require(data.get("success") is True, f"Cloudflare {method} {path} failed")
-    return data["result"]
+        require(200 <= response.status < 300, f"Cloudflare {method} {path}: HTTP {response.status}")
+        if response.status == 204:
+            return True
+        data = json.load(response)
+        require(data.get("success") is True, f"Cloudflare {method} {path} failed")
+        return data["result"]
 
 
 def fixture_config(source, name, origin, db):
@@ -121,6 +112,7 @@ def change(path, previous, candidate, smoke, recover=None):
 
     def allocate(version):
         cloudflare(deploy, "POST", {"strategy": "percentage", "versions": [{"version_id": version, "percentage": 100}]})
+        sleep(20)  # The deployment API can update before edge traffic switches.
         require(allocations(path)[0] == version, f"Allocation readback differs from {version}")
 
     print(f"Allocating {candidate}; previous {previous}", flush=True)
@@ -136,6 +128,7 @@ def change(path, previous, candidate, smoke, recover=None):
         if serving == candidate:
             allocate(previous)
         recover()
+        require(allocations(path)[0] == previous, "Deployment changed during recovery smoke")
         print(f"Restored and smoked {previous}", flush=True)
         raise
 
@@ -207,7 +200,6 @@ def production(operation, expected, config=None, digest=None):
     path = f"workers/scripts/{WORKER}"
     live, *history = allocations(path)
     require(live == expected, "Live version changed")
-    baseline = bindings(path, live)
 
     def check(off=True):
         routes = cloudflare(f"workers/domains?service={WORKER}")
@@ -221,10 +213,11 @@ def production(operation, expected, config=None, digest=None):
     off = lambda rows: rows.get("MAILFLARE_RUM_ENABLED", {}).get("text") != "true"
     if operation == "rollback":
         target = ENV["MAILFLARE_ROLLBACK_VERSION"]
-        require(target == next((version for version in history if version and version != live), None),
-                "Rollback is restricted to the previous full allocation")
-        change(path, live, target, lambda: check(off(bindings(path, target))))
+        require(target != live and target in history, "Rollback target must be an earlier full allocation")
+        target_off = off(bindings(path, target))
+        change(path, live, target, lambda: check(target_off))
         return
+    baseline = bindings(path, live)
     require(baseline["DB"]["id"] == LIVE_DB and baseline["TURNSTILE_SECRET_KEY"]["type"] == "secret_text",
             "Live database or Turnstile verification binding differs")
     check(off(baseline))
@@ -261,10 +254,9 @@ def main(operation, archive):
         source = json.loads((server / "wrangler.json").read_text())
         config = server / "mailflare-release.json"
         if operation == "rehearse":
-            rehearse(source, config, digest)
-        else:
-            config.write_text(json.dumps(production_config(source)))
-            production(operation, expected, config, digest)
+            return rehearse(source, config, digest)
+        config.write_text(json.dumps(production_config(source)))
+        production(operation, expected, config, digest)
 
 
 if __name__ == "__main__":
