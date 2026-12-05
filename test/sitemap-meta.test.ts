@@ -207,6 +207,7 @@ describe("Kit sitemap catalog and read admission", () => {
       platforms: [],
       releaseDate: null,
       community: null,
+      priceUsdCents: null,
     };
     const listGames = vi
       .spyOn(gamesBrowse, "listGamesIndex")
