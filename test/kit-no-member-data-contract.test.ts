@@ -1936,8 +1936,8 @@ describe("Kit static-leaf anonymous payloads", () => {
         () => {},
         async () => new Response("planner", { headers }),
         async () => ({
-          match: async (key) => entries.get(key.url)?.clone(),
-          put: async (key, response) => void entries.set(key.url, response),
+          match: async (key) => entries.get(new Request(key).url)?.clone(),
+          put: async (key, response) => void entries.set(new Request(key).url, response),
         }),
         () => now,
       );
