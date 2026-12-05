@@ -1,8 +1,7 @@
 # Games index structure
 
-The Games index helps members and visitors find games and check official-store
-offers. The primary action opens a game page. Search, filters and sort produce
-shareable, server-rendered results.
+Members and visitors use the Games index to find games and check official-store offers.
+Game cards open the individual game pages. Search, filters and sort produce shareable results.
 
 On December 4, 2026, `page-read` retrieved the [GG.deals home](https://gg.deals/),
 [Games index](https://gg.deals/games/), and [Deals index](https://gg.deals/deals/)
@@ -24,11 +23,8 @@ releases, upcoming games, gifts and subscriptions. Free games had a browse link.
 | Numbered results pages | Previous and next catalog pages | Adapted. Preserve canonical query parameters across server-rendered links. Filtered, sorted and later pages go directly to results. |
 | News, keyshops, gift cards and extension promotions | — | Skipped. The index is for games and official-store offers. |
 
-Ember sections wrap on narrow screens. The catalog keeps its mobile columns and
-empty states. Omit empty sections. Keep the IGDB footer credit and per-game link.
-Discount order covers the first 100 eligible Steam offers. The landing page adds
-two release lookups and, when GDA is enabled, one offer lookup and one GDA batch
-with an 800 ms deadline. Account and affiliate flows are out of scope.
+Ember sections wrap on narrow screens. The catalog keeps its mobile columns, empty states and IGDB credit. Empty sections are omitted.
+Discount order covers the first 100 eligible Steam offers. The landing page adds two release lookups and, when GDA is enabled, one offer lookup and one GDA batch with an 800 ms deadline. Account and affiliate flows are out of scope.
 
 ## Production routing readback
 
