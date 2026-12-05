@@ -34,7 +34,7 @@ export async function proveEventsEdge({ proof, origin, configPath, api, owner, s
     wrangler("kit", ["deploy", "--config", configPath, "--tag", tag]);
     await verifyEdgeServing(edgeOrigin, owner, sessionSecret);
   } finally {
-    if ((await api(settings)) !== null) await api(`scripts/${edgeName}`, "DELETE");
+    await api(`scripts/${edgeName}`, "DELETE");
     assert.equal(await api(settings), null, "isolated edge Worker cleanup failed");
   }
 }

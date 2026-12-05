@@ -22,11 +22,10 @@ const zones = await api(`zones?name=${name}&account.id=${account}`);
 assert.ok(zones.length === 1 && zones[0].name === name && id.test(zones[0].id));
 const path = `zones/${zones[0].id}/workers/routes`;
 const exact = async () => (await api(path)).filter((route) => route.pattern === `${name}/events`);
-const routes = await exact();
-if (routes.length) {
-  const [route] = routes;
+const [route, duplicate] = await exact();
+if (route) {
   assert.ok(
-    routes.length === 1 && route.script === "two-web-events-cache-production" && id.test(route.id),
+    !duplicate && route.script === "two-web-events-cache-production" && id.test(route.id),
     "Unexpected worker on exact events route",
   );
   await api(`${path}/${route.id}`, "DELETE");

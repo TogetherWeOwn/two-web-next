@@ -9,7 +9,6 @@ type Env = {
   ORIGIN: Fetcher;
   CF_VERSION_METADATA?: { id?: string };
 };
-const CACHE_STATUS = "x-two-events-cache";
 const VERSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const allowedVary =
   "cookie x-two-island sec-fetch-dest sec-fetch-mode sec-fetch-site purpose sec-purpose x-moz";
@@ -35,7 +34,6 @@ function canReuse(response: Response): boolean {
       .every((name) => VARIANTS.has(name.trim().toLowerCase()))
   );
 }
-
 function edgeResponse(response: Response, status?: "HIT" | "MISS", request?: Request): Response {
   const outgoing = new Response(response.body, response);
   const { headers } = outgoing;
@@ -45,12 +43,11 @@ function edgeResponse(response: Response, status?: "HIT" | "MISS", request?: Req
     headers.delete("cdn-cache-control");
     headers.delete("cloudflare-cdn-cache-control");
     headers.set("cache-control", "private, no-store");
-    headers.set(CACHE_STATUS, status);
+    headers.set("x-two-events-cache", status);
   }
   if (request) headers.set("x-request-id", selectRequestId(request.headers.get("cf-ray")));
   return outgoing;
 }
-
 export default {
   async fetch(request: Request, env: Env, ctx: Pick<ExecutionContext, "waitUntil">) {
     const version = env.CF_VERSION_METADATA?.id;

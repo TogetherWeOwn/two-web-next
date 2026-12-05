@@ -43,7 +43,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-
 it("keeps warm entries guest-only, bounded by expiry and free of response cookies", async () => {
   const { visit, fetch, cache } = fixture();
   expect((await visit()).headers.get("x-two-events-cache")).toBe("MISS");

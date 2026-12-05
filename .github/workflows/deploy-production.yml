@@ -62,8 +62,9 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && inputs.events_edge == 'disable' && 'deploy-production-events-disable' || 'deploy-production' }}
+  group: ${{ (inputs.events_edge == 'enable' || inputs.events_edge == 'disable') && 'deploy-production-events-edge' || 'deploy-production' }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   alerts:
@@ -1001,13 +1002,13 @@ jobs:
           PAPERCLIP_DEPLOY_WEBHOOK_SECRET: ${{ secrets.PAPERCLIP_DEPLOY_WEBHOOK_SECRET }}
 
   events-edge:
-    needs: [preflight, deploy-production]
+    needs: [preflight, deploy-production, post-deploy-watch]
     if: >-
       !cancelled() && github.event_name == 'workflow_dispatch' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
       (inputs.events_edge == 'disable' || (inputs.events_edge == 'enable' &&
         inputs.cutover_mode == 'catalog' && inputs.reissue_version == '' &&
-        needs.deploy-production.result == 'success'))
+        needs.deploy-production.result == 'success' && needs.post-deploy-watch.outputs.verdict == 'pass'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -1024,6 +1025,7 @@ jobs:
         with:
           node-version: 24
       - if: inputs.events_edge == 'enable'
+        timeout-minutes: 3
         run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
       - env:
           EDGE_ACTION: ${{ inputs.events_edge }}
@@ -1038,7 +1040,8 @@ jobs:
             exec bash ci/check-events-edge.sh disabled
           fi
           curl -qfsS --max-time 10 https://togetherweown.com/up | jq -e --arg version "${APP_VERSION:?}" '.revision.version_id == $version'
-          if ! { npx --no-install wrangler deploy --config edge/wrangler.events.jsonc && bash ci/check-events-edge.sh; }; then
-            node ci/events-edge-route.mjs
-            exit 1
-          fi
+          trap 'node ci/events-edge-route.mjs' EXIT
+          trap 'exit 1' INT TERM
+          timeout --kill-after=5s 120s npx --no-install wrangler deploy --config edge/wrangler.events.jsonc
+          bash ci/check-events-edge.sh
+          trap - EXIT

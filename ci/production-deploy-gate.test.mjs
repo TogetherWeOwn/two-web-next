@@ -1609,7 +1609,7 @@ test("shared production mutation lock never nests at workflow level nor leaks in
     [
       "deploy-production.yml",
       deploy,
-      "${{ github.event_name == 'workflow_dispatch' && inputs.events_edge == 'disable' && 'deploy-production-events-disable' || 'deploy-production' }}",
+      "${{ (inputs.events_edge == 'enable' || inputs.events_edge == 'disable') && 'deploy-production-events-edge' || 'deploy-production' }}",
     ],
     [
       "rollback-production.yml",
