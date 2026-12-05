@@ -87,6 +87,25 @@ describe("warm-cache freshness boundary", () => {
     expect(state.ranksQueries).toBe(2);
   });
 
+  it("logs one live-counts query per cold fill for a valid request id only", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    await counts.readKitHomeCounts(env, "0123456789abcdef-CDG");
+    await counts.readKitHomeCounts(env, "0123456789abcdef-CDG");
+    expect(state.liveQueries).toBe(1);
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(info.mock.calls[0]?.[0]))).toMatchObject({
+      event: "home_live_counts_query",
+      route: "/",
+      request_id: "0123456789abcdef-CDG",
+    });
+
+    info.mockClear();
+    const other = { ...env, BOT_DATABASE_URL: "postgres://fixture.test/other" };
+    await counts.readKitHomeCounts(other, "not a safe id\n");
+    expect(state.liveQueries).toBe(2);
+    expect(info).not.toHaveBeenCalled();
+  });
+
   it("pins a fresh classification past the age threshold until TTL expiry", async () => {
     // Fill when the snapshot is 9m59s old: fresh by one second.
     state.live[0]!.counts_updated_at = new Date(NOW - 599_000);
