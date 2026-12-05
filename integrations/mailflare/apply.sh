@@ -9,6 +9,8 @@ if [[ $(git rev-parse HEAD) != "$pin" || -n $(git status --porcelain) ]]; then
   exit 1
 fi
 
-git apply --unidiff-zero --check "$bundle/pinned.patch"
-git apply --unidiff-zero "$bundle/pinned.patch"
-cp -- "$bundle/login-rum.ts" src/lib/login-rum.ts
+{
+  cat "$bundle/pinned.patch"
+  printf '%s\n' 'diff --git a/src/lib/login-rum.ts b/src/lib/login-rum.ts' 'new file mode 100644' '--- /dev/null' '+++ b/src/lib/login-rum.ts' "@@ -0,0 +1,$(wc -l < "$bundle/login-rum.ts") @@"
+  sed 's/^/+/' "$bundle/login-rum.ts"
+} | git apply --unidiff-zero

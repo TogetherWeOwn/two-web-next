@@ -7,8 +7,7 @@ interface RumBindings {
 const productionOrigin = "https://webmail.two.gg";
 const testSiteOrigin =
   /^https:\/\/ts-two-web-next-[a-z0-9]{1,32}-mailflare\.[a-z0-9-]+\.workers\.dev$/;
-const scriptOrigin = "https://static.cloudflareinsights.com";
-const collectorOrigin = "https://cloudflareinsights.com";
+const beaconUrl = "https://static.cloudflareinsights.com/beacon.min.js";
 
 function loader(token: string): string {
   return `<script>
@@ -23,8 +22,8 @@ function loader(token: string): string {
     return; // A blocked storage read leaves auth state uncertain.
   }
   const script = document.createElement("script");
-  script.src = "${scriptOrigin}/beacon.min.js";
-  script.type = "module";
+  script.src = "${beaconUrl}";
+  script.integrity = "sha384-DSBfgE0somecFTMgit0M4sNXN8O0JQ/LGM3DGGPVvgXIPZvW+H1zSYjc6O83LLBv";
   script.crossOrigin = "anonymous";
   script.referrerPolicy = "no-referrer";
   script.setAttribute("data-cf-beacon", '${JSON.stringify({ token, spa: false })}');
@@ -60,11 +59,14 @@ export function withLoginRum(request: Request, response: Response, env: RumBindi
   const csp = headers.get("Content-Security-Policy");
   if (!csp || csp.includes(",")) return response;
   const directives = csp.split(";").map((directive) => directive.trim());
-  const script = directives.findIndex((directive) => directive.startsWith("script-src "));
+  const script = directives.indexOf(
+    "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
+  );
   const connect = directives.findIndex((directive) => directive.startsWith("connect-src "));
-  if (script < 0 || connect < 0) return response;
-  directives[script] += ` ${scriptOrigin}`;
-  directives[connect] += ` ${collectorOrigin}`;
+  const elementPolicy = directives.some((directive) => /^script-src-elem(?:\s|$)/i.test(directive));
+  if (script < 0 || connect < 0 || elementPolicy) return response;
+  directives[script] += ` ${beaconUrl}`;
+  directives[connect] += " https://cloudflareinsights.com/cdn-cgi/rum";
   headers.set("Content-Security-Policy", directives.join("; "));
   headers.set("Cache-Control", "private, no-store");
   headers.delete("ETag");
