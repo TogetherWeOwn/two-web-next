@@ -31,6 +31,7 @@ const RETAINED_ON_SUCCESS = {
 
 // Converted by the follow-up change that stays within the PR file limit; remove with it.
 const PENDING_FILES = new Set([
+  "state-glyph-evidence.yml",
   "admin-stale-save-proof.yml",
   "admin-stale-save-ubuntu24-proof.yml",
   "backup-restore-proof.yml",
