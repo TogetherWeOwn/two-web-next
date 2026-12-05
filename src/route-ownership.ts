@@ -1,11 +1,8 @@
 import {
-  catalogBuildEnabled,
   catalogNamespace,
   catalogNotFound,
   DEALS_MARKDOWN_PATH,
-  dealsHubLinked,
   gameDetailOrShareSlugFromPath,
-  gamesIndexLinked,
 } from "./games/routes";
 // Exact route ownership for the SvelteKit strangler.
 //
@@ -744,6 +741,8 @@ export interface KitResolveOptions {
   transformPageChunk?: (input: { html: string }) => string;
 }
 
+declare const __TWO_WEB_1033_COMPAT__: boolean;
+
 export interface HookDispatchDeps {
   catalog?: { games?: string; deals?: string; index?: string };
   appUrl: string;
@@ -1136,15 +1135,17 @@ async function dispatchOwnedRequest(
   const path = new URL(event.request.url).pathname;
   if (catalogNamespace(path)) {
     const method = event.request.method;
-    const catalog = deps.catalog;
+    const catalog =
+      typeof __TWO_WEB_1033_COMPAT__ !== "undefined" && __TWO_WEB_1033_COMPAT__
+        ? undefined
+        : deps.catalog;
     const enabled =
       path === "/deals" || path === DEALS_MARKDOWN_PATH
-        ? dealsHubLinked(catalog?.deals)
-        : path === "/games"
-          ? method === "GET" && gamesIndexLinked(catalog?.games, catalog?.index)
-          : catalogBuildEnabled() &&
-            catalog?.games === "true" &&
-            gameDetailOrShareSlugFromPath(path);
+        ? catalog?.deals === "true"
+        : catalog?.games === "true" &&
+          (path === "/games"
+            ? catalog.index === "true" && method === "GET"
+            : gameDetailOrShareSlugFromPath(path));
     const requestId = requestReference(event.request);
     if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
       return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);
