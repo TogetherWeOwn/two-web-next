@@ -1222,12 +1222,12 @@ jobs:
           retention-days: 14
       - name: Native Kit event read benchmark (disposable Postgres)
         id: kit-event-read-benchmark
-        if: ${{ !cancelled() && (steps.kit-worker-runtime-fixture.outcome == 'success' || steps.kit-worker-runtime-fixture.outcome == 'failure') }}
+        if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (steps.kit-worker-runtime-fixture.outcome == 'success' || steps.kit-worker-runtime-fixture.outcome == 'failure') }}
         run: node ci/kit-worker-e2e.mjs --event-read-benchmark
         env:
           KIT_WORKER_TEST_DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
       - name: Retain native Kit event read benchmark receipt
-        if: ${{ !cancelled() && steps.kit-event-read-benchmark.outcome == 'success' }}
+        if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && steps.kit-event-read-benchmark.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kit-event-read-benchmark
