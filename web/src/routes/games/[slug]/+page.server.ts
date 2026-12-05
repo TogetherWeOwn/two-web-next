@@ -13,6 +13,7 @@ import {
   loadGamePriceInputs,
   priceBlockOffers,
 } from "../../../../../src/games/price-block";
+import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
 import { gameExtrasEnabled } from "../../../../../src/games/store-extras";
@@ -121,7 +122,9 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     canonical,
     catalogTitle: local.name,
     prices,
-    reviews: await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug)),
+    reviews: gameReviewsEnabled(env)
+      ? await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug))
+      : null,
     reviewNotice: reviewNotice(url.searchParams.get("review")),
     search: gameSearchMeta(game, mergeGameOffers(deals, priceOffers)),
     jsonLd: gameJsonLd(canonical, game, deals, gamesPath, priceOffers),

@@ -1306,7 +1306,7 @@ describe("Kit catalog anonymous payloads", () => {
         status: 200,
       });
       expect(record.game_detail_phase_ms).toEqual(
-        withProvider ? { catalog: 60_000, game_data: 37 } : { catalog: 60_000 },
+        withProvider ? { catalog: 60_000, game_data: 25 } : { catalog: 60_000 },
       );
       for (const needle of [
         slug,
