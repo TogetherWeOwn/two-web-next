@@ -1920,7 +1920,7 @@ describe("Kit static-leaf anonymous payloads", () => {
     assertNoMemberBytes(payload, `GET ${url.pathname}`);
   });
 
-  it("shares the planner only within the active build and default Central Saturday", async () => {
+  it("GET /tools/timezone-planner caches by build and Central Saturday", async () => {
     const entries = new Map<string, Response>();
     let now = Date.parse("2027-07-11T04:59:58Z");
     const headers = {
