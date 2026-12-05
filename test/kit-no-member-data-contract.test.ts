@@ -1623,7 +1623,7 @@ describe("Kit catalog anonymous payloads", () => {
     ["true", "false", "false", null],
     ["false", "true", "true", null],
   ])(
-    "Kit browse link follows the games=%s index=%s deals=%s flags",
+    "GET /games/:slug and /deals choose the browse link with games=%s index=%s deals=%s",
     async (games, index, deals, href) => {
       const [game] = catalogPayloads;
       const origin = "https://next.example.test";
