@@ -1813,6 +1813,7 @@ describe("Kit games browse anonymous payloads", () => {
     const invalid = [
       "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
       "price_min=1.5|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
+      "review_min=-1|review_min=101|review_min=79.5|review_min=0x50|review_min=80&review_min=80|review_min=&review_min=80",
     ];
     const cases = [
       ...["preset=free", "sort=price", "low=1"].map((query) => [query, false] as const),
@@ -2002,6 +2003,41 @@ describe("Kit games browse anonymous payloads", () => {
     });
   });
 
+  it("keeps the minimum Steam rating on sort and page links without exposing Community data", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    useEnv(baseEnv({ ...on, STEAM_LINKING_ENABLED: "true", ADMIN_DB: { execute } }));
+    const mirror = "https://mirror.example.test";
+    const search = "review_min=80&sort=name&page=2";
+    const setHeaders = vi.fn();
+    const data = (await loads.gamesLoad({
+      ...guestArgs(`${mirror}/games?${search}`),
+      setHeaders,
+    })) as { games: unknown[] };
+    expect(data).toMatchObject({
+      canonical: `${origin}/games?${search}`,
+      filters: { reviewMin: "80", sort: "name", active: true },
+      prevHref: "/games?review_min=80&sort=name",
+      nextHref: "/games?review_min=80&sort=name&page=3",
+      sorts: expect.arrayContaining([
+        {
+          value: "release",
+          label: "Newest",
+          href: "/games?review_min=80&sort=release",
+          current: false,
+        },
+      ]),
+    });
+    expect(data.games).toHaveLength(24);
+    expect(data.games[0]).toEqual({
+      ...card,
+      releaseDate: null,
+      community: null,
+      priceUsdCents: null,
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    assertNoMemberBytes(serializePayload(data), "/games");
+  });
+
   it("ignores filter parameters while the filters flag is off", async () => {
     const execute = vi.fn().mockResolvedValue(rows);
     useEnv(
@@ -2013,7 +2049,9 @@ describe("Kit games browse anonymous payloads", () => {
       status: 404,
     });
     expect(data).toMatchObject({ filters: null });
-    const blank = await loads.gamesLoad(guestArgs(`${origin}/games?price_max=&when=`));
+    const blank = await loads.gamesLoad(
+      guestArgs(`${origin}/games?price_max=&when=&review_min=bad`),
+    );
     expect(blank).toMatchObject({ filters: null });
   });
 

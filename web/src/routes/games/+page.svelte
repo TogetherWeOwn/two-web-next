@@ -38,7 +38,7 @@ const usd = new Intl.NumberFormat("en", {
         <a href={item.href} aria-current={item.current ? "true" : undefined}>{item.label}</a>
       {/each}
     </nav>
-    <GamesFilterForm form={f} />
+    <search><GamesFilterForm form={f} /></search>
   {/if}
   {#if data.games.length}
     <ul class="games" role="list">
