@@ -210,7 +210,8 @@ export async function refreshGlobalRanks(sql: postgres.Sql, fetcher: typeof fetc
     return dueCharts(tx);
   });
 
-  // The catalog ranks commit and the connection is released before Steam I/O.
+  // Steam requests can overlap across jobs after the catalog commit. Only
+  // publication takes the lock again, where request timestamps order writes.
   const charts: ChartSnapshot[] = [];
   for (const { metric } of due) {
     const requested_at = await chartRequestTime(sql);
