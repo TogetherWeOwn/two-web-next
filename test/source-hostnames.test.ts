@@ -146,7 +146,9 @@ describe("hard-coded hostnames under src/", () => {
 
   it("pins the active policy's opening domain to the production apex", () => {
     const opening = policyMarkdown.split("\n\n", 2)[1];
-    expect(opening).toContain(`Together We Own is an adult gaming community at ${PRODUCTION_APEX} (`);
+    expect(opening).toContain(
+      `Together We Own is an adult gaming community at ${PRODUCTION_APEX} (`,
+    );
   });
 });
 
