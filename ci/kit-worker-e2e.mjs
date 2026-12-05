@@ -322,7 +322,8 @@ async function runEventReadBenchmark() {
   const receipt = await benchmarkKitEventRead({
     databaseUrl,
     // The guest session decision still requires the Worker to have a signing key.
-    startKit: (name, vars) => startWorker(name, worker, assets, FIXTURE_SECRETS.SESSION_SECRET, vars),
+    startKit: (name, vars) =>
+      startWorker(name, worker, assets, FIXTURE_SECRETS.SESSION_SECRET, vars),
     waitForKit: (kit) => listen(kit.child, kit.origin, () => kit.log),
     stopKit: stopWorker,
   });
