@@ -10,7 +10,7 @@ the focus outline is `Highlight`.
 | --- | --- | --- | --- |
 | Seat card / record (`--color-g2`) | 1.49:1 | 3.83:1 | 8.02:1 |
 | Hover (`--color-g3`) | n/a | 3.46:1 | 7.24:1 |
-| Mobile seat bar (`--color-g1`) | n/a | 4.09:1 | 8.57:1 |
+| Mobile seat bar (`--color-g1` at 94%) | n/a | 4.09:1 (3.49:1 over white) | 8.57:1 |
 
 The captures render the real SSR-compiled components with
 `ci/kit-hydration-harness.mjs`, the built Tailwind `app.css` and the real

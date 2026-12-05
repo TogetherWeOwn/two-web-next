@@ -628,24 +628,42 @@ describe("Kit event seat action palette", () => {
   };
 
   it("keeps the control line and focus ring at 3:1 on every seat surface", () => {
+    // Themed pages resolve --color-border through --color-lobby-line unless a
+    // theme overrides --theme-border; no Kit stylesheet sets that override.
+    expect(theme).toContain("--color-border:var(--theme-border,var(--color-lobby-line))");
+    expect(theme).not.toMatch(/--theme-border:/);
     for (const surface of ["color-g1", "color-g2", "color-g3"]) {
       expect(contrast(token("color-border"), token(surface))).toBeGreaterThanOrEqual(3);
+      expect(contrast(token("color-lobby-line"), token(surface))).toBeGreaterThanOrEqual(3);
       expect(contrast(token("color-focus-ring"), token(surface))).toBeGreaterThanOrEqual(3);
     }
   });
 
   it.each([
-    ["../web/src/lib/EventDetail.svelte", ".seat-action"],
-    ["../web/src/lib/EventGone.svelte", ".next-date-link"],
-  ])("outlines %s actions with the Ember control and focus roles", (path, selector) => {
+    [
+      "../web/src/lib/EventDetail.svelte",
+      ".seat-action",
+      ".seat-action:not(.seat-action-primary):hover { background: var(--color-g3); }",
+    ],
+    [
+      "../web/src/lib/EventGone.svelte",
+      ".next-date-link",
+      ".next-date-link:hover { background: var(--color-g3); }",
+    ],
+  ])("outlines %s actions with the Ember control and focus roles", (path, selector, hover) => {
     const style = read(path).split("<style>")[1] ?? "";
     const rule = style.slice(style.indexOf(`${selector} {`)).split("}")[0];
     expect(rule).toContain("box-shadow: inset 0 0 0 1px var(--color-border)");
     expect(rule).not.toContain("--color-hair2");
     const focus = `${selector}:focus-visible { outline: var(--focus-width) solid`;
-    expect(style).toContain(`${focus} var(--color-focus-ring);`);
-    const forced = style.slice(style.lastIndexOf("@media (forced-colors: active)"));
+    const focusAt = style.indexOf(`${focus} var(--color-focus-ring);`);
+    expect(focusAt).toBeGreaterThan(-1);
+    // The forced-colors focus colour must follow the base focus rule to win.
+    const forcedAt = style.lastIndexOf("@media (forced-colors: active)");
+    expect(forcedAt).toBeGreaterThan(focusAt);
+    const forced = style.slice(forcedAt, style.indexOf("\n  }", forcedAt));
     expect(forced).toContain(`${selector} { border: 1px solid ButtonText; }`);
     expect(forced).toContain(`${selector}:focus-visible { outline-color: Highlight; }`);
+    expect(style).toContain(hover);
   });
 });
