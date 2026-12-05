@@ -1432,7 +1432,7 @@ describe("Kit catalog anonymous payloads", () => {
     ["HEAD", "priced", "local_only", 0, 19.99, 12.5],
     ["GET", "priced", "upstream_success", 1, 12.49, 12.5],
     ["GET", "down", "upstream_fallback", 1, 19.99, 12.5],
-    ["GET", "mixed", "upstream_fallback", 2, 12.49, 12.5],
+    ["GET", "mixed", "upstream_fallback", 1, 12.49, 12.5],
     ["GET", "off", "local_only", 0, 19.99, 80_000],
     ["GET", "off", "local_only", 0, 19.99, -10],
   ] as const)(
@@ -1472,22 +1472,27 @@ describe("Kit catalog anonymous payloads", () => {
       vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:15:00Z"));
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       vi.spyOn(console, "info").mockImplementation(() => {});
-      const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
         now = 100 + localMs + 76.25;
-        const appId = new URL(url).pathname.split("/").at(-1);
         expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${apiKey}`);
-        if (upstream === "down" || appId === "234234") {
+        if (upstream === "down") {
           return new Response(`failure at ${gdaUrl} for ${apiKey}`, { status: 503 });
         }
+        // The batch omits the second app, which the page keeps at its catalog offer.
         return Response.json({
-          store: "steam",
-          productId: appId,
-          prices: [
+          region: "us",
+          items: [
             {
-              region: "us",
-              status: "priced",
-              checkedAt: "2026-11-29T12:10:00Z",
-              price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
+              store: "steam",
+              productId: "481516",
+              prices: [
+                {
+                  region: "us",
+                  status: "priced",
+                  checkedAt: "2026-11-29T12:10:00Z",
+                  price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
+                },
+              ],
             },
           ],
         });
