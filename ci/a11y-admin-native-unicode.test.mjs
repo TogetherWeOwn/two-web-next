@@ -93,12 +93,12 @@ test("the a11y job runs the native admin browser suite with the opt-in and the e
 test("the a11y job runs for every input of the native admin suite and for main", () => {
   assert.match(
     job,
-    /\n    if: \$\{\{ !cancelled\(\) && needs\.scope\.result == 'success' && needs\.scope\.outputs\.draft != 'true' && \(needs\.scope\.outputs\.full == 'true' \|\| needs\.scope\.outputs\.app == 'true' \|\| needs\.scope\.outputs\.db == 'true'\) && needs\.scope\.outputs\.queued != 'true' \}\}\n/,
+    /\n    if: \$\{\{ !cancelled\(\) && needs\.scope\.result == 'success' && needs\.scope\.outputs\.draft != 'true' && \(needs\.scope\.outputs\.full == 'true' \|\| needs\.scope\.outputs\.app == 'true' \|\| needs\.scope\.outputs\.db == 'true'\) && needs\.scope\.outputs\.queued != 'true' && needs\.scope\.outputs\.skip_ui_audits != 'true' \}\}\n/,
   );
   // Non-PR events (main pushes, nightly, dispatch) hardcode app and full.
   assert.match(
     workflow,
-    /echo "app=true"\n\s+echo "worker=true"\n\s+echo "db=true"\n\s+echo "full=true"/,
+    /echo "app=true"\n\s+echo "worker=true"\n\s+echo "db=true"\n\s+echo "full=true"\n\s+echo "skip_ui_audits=false"/,
   );
   const dir = mkdtempSync(join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "native-scope-"));
   for (const path of [
@@ -110,9 +110,13 @@ test("the a11y job runs for every input of the native admin suite and for main",
   ]) {
     const list = join(dir, "files.tsv");
     writeFileSync(list, `${path}\t\n`);
-    const result = spawnSync("bash", ["ci/change-scope.sh", list, "1"], { encoding: "utf8" });
+    const result = spawnSync("bash", ["ci/change-scope.sh", list, "1"], {
+      encoding: "utf8",
+      env: { ...process.env, PR_UI_AUDIT_SCOPE: "true" },
+    });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /^app=true$/m, path);
+    assert.match(result.stdout, /^skip_ui_audits=false$/m, path);
   }
 });
 
