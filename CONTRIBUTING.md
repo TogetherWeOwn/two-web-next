@@ -170,7 +170,11 @@ failing post-merge qualification holds production promotion, not a request to
 stage the unmerged PR first.
 
 The automatic path is not a promise that every merged SHA becomes eligible.
-Currently `e2e-staging.yml` scope-skips `staging-journeys` and `staging-passive`
+On automatic runs, `e2e-staging.yml` checks the serving SHA under the staging
+deploy lock. A valid mismatch marks the run ineligible and skips all four
+qualification jobs. A missing or unreadable identity leaves their own identity
+checks in charge. Manual dispatch follows the regular qualification path.
+The workflow also scope-skips `staging-journeys` and `staging-passive`
 for docs/test-only deploys. Those skips are not passing qualification evidence;
 `ci/resolve-promotion-sha.mjs` requires successful journeys and executed quality
 checks in a post-deploy `workflow_run`, plus soak, for automatic selection.
@@ -229,6 +233,13 @@ Branch protection and required checks above). A Monday run of the same workflow
 prints the weekly tally of merged pull requests per size; the labels are the
 durable record behind it.
 
+An ordinary submitted review can skip the repeat runner when it targets the
+event's PR head, the PR carries `size/S` or `size/M`, and `size-exception` is
+absent. The advisory labels only control scheduling. Branch protection and CI
+admission still require a measured result for the current head. Dismissals,
+exception reviews, label changes, base retargets, pushes and ready events run
+the size gate. Ordinary PR text edits skip it.
+
 ### Change-gated CI and `ci-ok`
 
 In Verification, record the observed outcomes and direct run or job
@@ -248,7 +259,16 @@ from the file list and only ever downgraded toward running more. The
 worker, the Kit spike), `db` (migrations) — plus `full` (lockfiles,
 `.github/**`, shared config, or anything unknown: run everything) and `draft`.
 `a11y` runs on app/db, `lighthouse` and `bundle-budget` on app, and `docs-links`
-checks relative links and anchors on every PR. `check` runs unless its run was
+checks relative links and anchors on every PR. The trusted base classifier can
+exempt only `a11y` and `lighthouse` on a same-repo PR whose complete diff
+consists of edits to the named standalone release-tool selftests in
+[`ci/change-scope.sh`](ci/change-scope.sh). Adds, deletes, renames, file type
+changes, uncertain diffs and older classifiers use the usual audit selection.
+`ci-ok` still requires the bundle budget and every other selected job. Merge
+groups, main qualification, nightly runs and dispatches use the existing full
+selection and merge-queue reuse rules.
+
+`check` runs unless its run was
 cancelled and waits for `scope` and `dependency-admission`, not the independent
 accessibility or performance jobs. It skips heavy steps on docs-only and draft PRs.
 For non-draft code changes, static checks and coverage shards run in parallel after dependency admission.
@@ -269,7 +289,7 @@ jobs. The first shard also runs lint and typecheck. For a selected run,
 `node22-compat` requires the matrix to succeed and checks that each Vitest
 report lists exactly the files assigned by the configured sequencer before
 replaying all three reports. The scope job selects the Node 22 matrix on the
-nightly schedule and on manual dispatch. On a non-draft PR, a merge-queue group
+Sunday schedule and on manual dispatch. On a non-draft PR, a merge-queue group
 or a main push, it also selects the matrix when the change touches any of:
 
 - `package.json`, `package-lock.json` or `npm-shrinkwrap.json`, at the root or
@@ -290,7 +310,7 @@ draft and isolated PRs, which skip both matrices.
 The `ci-ok` aggregator requires `docs-links`, `node22-compat` and every
 selected job's result, and reports the overall conclusion. In a run
 cancelled by a newer run on the same PR, both conclude cancelled rather than
-failed, and the newer run's `ci-ok` decides the merge. Main pushes and the nightly schedule
+failed, and the newer run's `ci-ok` decides the merge. Main pushes and the Sunday schedule
 run the full suite, with the Node 22 replay selected as above. The `ci-ok`-as-required-check ruleset cutover is an
 OPERATOR step after merge plus green probes — never part of a PR.
 
@@ -382,10 +402,13 @@ merge SHA. Use commit-scoped ignore fingerprints to limit an exception to one
 occurrence. A fingerprint scoped to the original commit does not also exempt
 the merge occurrence.
 
-Base retargets rerun both gates. Title and body edits rerun lint and verify
-`gitleaks` for the exact merge commit. A missing receipt requires a fresh source
-scan. Record post-open review approvals and CI links as PR comments to avoid
-triggering metadata validation.
+Base retargets rerun both gates. Title and body edits rerun lint and reuse a
+verified `gitleaks` receipt for the exact merge commit when available. When no
+receipt is available, including while the source scan is queued or after it's
+cancelled before it starts, the same job scans the full history and confirms the
+scanned revision is still current. An unsuccessful source scan remains a failure.
+Record post-open review approvals and CI links as PR comments to avoid triggering
+metadata validation.
 
 On a pull request the job applies the merge commit's first parent's
 `.gitleaks.toml` and `.gitleaksignore` and ignores inline `gitleaks:allow`
@@ -501,7 +524,7 @@ workflow or change repository scanning settings as part of the dependency gate.
 
 ## Releases
 
-Each successful production promote tags the deployed commit `vYYYY.MDD.P` and
+Each successful Web production promotion tags the deployed commit `vYYYY.MDD.P` and
 publishes a GitHub Release from the Conventional Commit subjects since the
 previous stable tag (`release.yml`, called by `deploy-production`, through the
 shared CalVer releaser in `TogetherWeOwn/.github`). There is no release PR and
@@ -533,6 +556,19 @@ npm run check                    # lint + format + typecheck + config drift + te
 ```
 
 ### Verify a change before opening a PR
+
+Run `scripts/install-hooks.sh` once per clone. The installer uses a shared Git
+hooks path so linked worktrees inherit it, and preserves existing hooks.
+Branches predating the hook keep their existing push behavior until they take
+the change. Install Gitleaks and GNU coreutils, fetch `origin/main`, and install
+the locked root and Kit dev dependencies in each worktree that runs type checks. `scripts/prepush`
+runs the same checks manually on a clean committed HEAD. A failed hook stops
+the push. Fix the failure and retry with verification enabled.
+
+The gate scans the commit range with the policy from `origin/main`, checks the
+normal 400-line and 20-file size limits, and runs formatting, lint, type checks,
+offline fixtures and bundle checks for the areas the PR changes. Use the hosted
+checks for the full suites and the source scan receipt on PR metadata edits.
 
 #### AI contributors: exact-head GitHub Actions
 

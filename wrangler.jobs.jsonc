@@ -59,6 +59,7 @@
     // store at 12 products.
     "IGDB_GAMES_ENABLED": "true",
     "GAME_EXTRAS_ENABLED": "true",
+    "GAME_RANKS_ENABLED": "true",
     "DEALS_HUB_ENABLED": "true",
     "DEALS_PRODUCT_MAP": "{\"steam\":{\"1091500\":1877,\"292030\":1942,\"1174180\":25076,\"413150\":17000,\"105600\":1879,\"892970\":104967,\"548430\":27134,\"632360\":28512,\"294100\":9789,\"1172620\":11137,\"374320\":11133,\"632470\":141540}}",
     // Price alert delivery (src/games/alert-send.ts) runs here, on the 10-minute
@@ -171,19 +172,21 @@
         "STEAM_LINKING_ENABLED": "false",
         "APP_URL": "https://togetherweown.com",
         "GAME_EXTRAS_ENABLED": "true",
+        "GAME_RANKS_ENABLED": "true",
         // Price alert delivery: the production guild, as in the web
         // env.production (wrangler.jsonc). GDA stays off until the production
         // TWO web GDA key exists (docs/production-jobs-handoff.md).
         "DISCORD_GUILD_ID": "326474832151838730",
         "GDA_ENABLED": "false"
       },
-      // Discord subrequest URLs contain member and DM channel IDs.
+      // Sample at invocation level so jobs.span and invocation diagnostics
+      // can be read together. Discord URLs contain member and DM channel IDs.
       "observability": {
         "enabled": true,
         "redact_query_string": true,
         "logs": {
           "enabled": true,
-          "head_sampling_rate": 1.0,
+          "head_sampling_rate": 0.5,
           "invocation_logs": true,
           "persist": true
         },

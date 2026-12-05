@@ -17,13 +17,25 @@ Reproduce: bash bin/fetch-ember-fonts.sh (needs fonttools 4.68.0 + brotli 1.2.1)
    removed in a follow-up change once cached pages have expired.
    Copyright: 2022 The Mona Sans Project Authors
    (https://github.com/github/mona-sans), Reserved Font Name "Mona".
-   Served with font-display: swap, preloaded once on themed pages.
+   Served with font-display: swap. Preloaded on themed pages except the
+   Kit homepage, where it is fetched for glyphs outside the critical subset.
    Metric-matched fallback 'Mona Sans Fallback' (local Liberation Sans /
    Arimo / Arial): size-adjust 103.33%, ascent-override 105.49%,
    descent-override 30.97%, line-gap-override 0%, unicode-range U+0000-00FF.
    Derived by matching average advance widths over printable ASCII at
    wght 400 / wdth 100 against Arimo (Arial-metric-compatible), then
    scaling hhea ascent/descent by the same factor. See bin/fetch-ember-fonts.sh.
+   The game share renderer uses the unmodified static MonaSans-SemiBold.ttf
+   from github/mona-sans v2.0.27 (0f7dc66ddd766605eb0e75c3f47bf9d1dd38ceca),
+   fonts/static/ttf/. Kit imports web/src/lib/server/mona-sans-semibold.ttf (142900 B).
+   sha256: 67636cd715fc8637df3d0f215f478af37924fa3f2c9ee0d3ed8f3147211811f2
+
+   Ember Home Sans (ember-home-sans-v1.woff2, 17244 B) is the renamed
+   Kit homepage subset of those same source bytes. It covers printable
+   ASCII, NBSP, copyright, middle dot, en/em dashes and smart apostrophes.
+   It preserves variable weights 400–900 and tabular digits, with kerning
+   taken at wght 560. The upstream Mona Sans copyright and OFL apply.
+   sha256: 0cf78eae67fe4dc569f428a70f64320cb8453343a51faf4f36ca2b7fc125a60c
 
 2. Instrument Serif Italic 400 (font.accent: one accent phrase per heading)
    Upstream: Google Fonts css2 family "Instrument Serif" italic

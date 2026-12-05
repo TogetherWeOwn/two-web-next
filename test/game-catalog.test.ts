@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { llmsTxt } from "../src/ai-friendly/md";
 import type { Db } from "../src/db";
 import { affiliateProductUrl } from "../src/games/affiliate";
-import { loadCatalogDeals } from "../src/games/catalog";
+import { loadCatalogDeals, publishedGameTitle } from "../src/games/catalog";
 import { dealsHubLinked } from "../src/games/routes";
-import { sponsoredDealLocation } from "../src/games/sponsored-deal";
+import { resolveSponsoredOffer } from "../src/games/sponsored-deal";
 import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { securityHeadersFor } from "../src/http/secure-headers";
 import { buildSitemapUrls } from "../src/seo";
+import { fetchKitStaticText, kitStaticTextFamily } from "../src/static-public";
 import * as catalogFixtures from "./fixtures/catalog";
 import { env } from "./helpers/member-data";
 
@@ -62,10 +64,10 @@ describe("catalog route and affiliate boundaries", () => {
   it("admits HEAD for game and deal documents and allows IGDB covers on catalog pages", async () => {
     resolve.mockClear().mockImplementation(() => new Response(null));
     const flags = { games: "true", deals: "true", index: "true" };
-    for (const path of ["/games/known-game", "/deals"]) {
+    for (const path of ["/games/known-game", "/deals", "/deals.md"]) {
       expect((await request(path, flags, "HEAD")).status).toBe(200);
     }
-    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(resolve).toHaveBeenCalledTimes(3);
     const csp = (path: string) =>
       new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy");
     for (const path of ["/games", "/games/known-game", "/deals"]) {
@@ -74,9 +76,70 @@ describe("catalog route and affiliate boundaries", () => {
     expect(csp("/games/")).not.toContain("images.igdb.com");
   });
 
+  it("admits only canonical share images while the game catalog is enabled", async () => {
+    resolve.mockClear().mockImplementation(() => new Response(null));
+    const flags = { games: "true" };
+    const path = "/games/known-game/share.png";
+    expect((await request(path, flags)).status).toBe(200);
+    expect((await request(path, flags, "HEAD")).status).toBe(200);
+    for (const [invalidPath, catalog, method] of [
+      [path, undefined, "GET"],
+      [path, flags, "POST"],
+      [`${path}/`, flags, "GET"],
+      ["/games/known%2Dgame/share.png", flags, "GET"],
+      ["/games/known-game/share.svg", flags, "GET"],
+    ] as const) {
+      const response = await request(invalidPath, catalog, method);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(resolve).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads just the name from an allowlisted, hydrated row by its exact slug", async () => {
+    const execute = vi
+      .fn<(query: Parameters<PgDialect["sqlToQuery"]>[0]) => Promise<unknown[]>>()
+      .mockResolvedValueOnce([{ name: "Published Game" }])
+      .mockResolvedValueOnce([]);
+    const db = { execute } as unknown as Db;
+    await expect(publishedGameTitle(db, "published-game")).resolves.toBe("Published Game");
+    await expect(publishedGameTitle(db, "unpublished-game")).resolves.toBeNull();
+    const dialect = new PgDialect();
+    expect(execute.mock.calls.map(([query]) => dialect.sqlToQuery(query))).toEqual([
+      {
+        sql: "SELECT name FROM games WHERE slug = $1 AND allowlisted AND fetched_at IS NOT NULL",
+        params: ["published-game"],
+        typings: ["none"],
+      },
+      {
+        sql: "SELECT name FROM games WHERE slug = $1 AND allowlisted AND fetched_at IS NOT NULL",
+        params: ["unpublished-game"],
+        typings: ["none"],
+      },
+    ]);
+  });
+
   it("keeps the catalog off discovery documents", () => {
     const docs = [llmsTxt(appUrl), ...buildSitemapUrls(appUrl, []).map(({ loc }) => loc)].join();
     expect(docs).not.toMatch(/https:\/\/togetherweown\.com\/(games|deals)/);
+  });
+
+  it("publishes the enabled Deals link through Kit's llms.txt even when other static routes fall back", async () => {
+    const config = { ...env, APP_URL: appUrl, DEALS_HUB_ENABLED: "true" };
+    const request = new Request(`${appUrl}/llms.txt`);
+    expect(kitStaticTextFamily(config)).toMatchObject({
+      flag: "true",
+      routes: [{ path: "/llms.txt", method: "GET" }],
+    });
+    const get = await fetchKitStaticText(request, config);
+    expect(await get?.text()).toContain(`[Markdown](${appUrl}/deals.md)`);
+    const head = await fetchKitStaticText(new Request(request, { method: "HEAD" }), config);
+    expect(head?.headers.get("etag")).toBe(get?.headers.get("etag"));
+    expect(await head?.text()).toBe("");
+    expect(await (await app.fetch(request, config)).text()).not.toContain("/deals.md");
+    const disabled = { ...config, DEALS_HUB_ENABLED: "false" };
+    expect(kitStaticTextFamily(disabled).flag).toBeUndefined();
+    expect(await (await fetchKitStaticText(request, disabled))?.text()).not.toContain("/deals.md");
   });
 
   it("rebuilds the approved product link with only configured affiliate and UTM parameters", () => {
@@ -180,10 +243,14 @@ describe("catalog route and affiliate boundaries", () => {
         Cookie: "session=private",
       };
       const url = `${appUrl}/deals?out=${offer.id}&source=hub&url=https://example.com/`;
-      const clicked = await sponsoredDealLocation(new Request(url, { headers }), activeEnv);
-      expect(clicked).toBe(catalogFixtures.catalogPayloads[1].expected.deals[0].href);
-      await sponsoredDealLocation(new Request(url, { method: "HEAD", headers }), activeEnv);
-      await sponsoredDealLocation(new Request(url), activeEnv);
+      const location = { location: catalogFixtures.catalogPayloads[1].expected.deals[0].href };
+      expect(await resolveSponsoredOffer(new Request(url, { headers }), activeEnv)).toEqual(
+        location,
+      );
+      expect(
+        await resolveSponsoredOffer(new Request(url, { method: "HEAD", headers }), activeEnv),
+      ).toEqual(location);
+      expect(await resolveSponsoredOffer(new Request(url), activeEnv)).toEqual(location);
       expect(telemetry).toHaveBeenCalledExactlyOnceWith({
         event: "catalog_affiliate_click",
         slug: offer.slug,
@@ -192,12 +259,23 @@ describe("catalog route and affiliate boundaries", () => {
       });
 
       execute.mockResolvedValueOnce([]);
-      expect(await sponsoredDealLocation(new Request(url, { headers }), activeEnv)).toBeNull();
+      expect(await resolveSponsoredOffer(new Request(url, { headers }), activeEnv)).toEqual({
+        location: null,
+      });
       expect(telemetry).toHaveBeenCalledTimes(1);
 
-      const fromStore = url.replace("source=hub", "source=store");
-      await sponsoredDealLocation(new Request(fromStore, { headers }), activeEnv);
-      expect(telemetry).toHaveBeenLastCalledWith(expect.objectContaining({ source: "store" }));
+      for (const source of ["store", "game"]) {
+        const from = url.replace("source=hub", `source=${source}`);
+        await resolveSponsoredOffer(new Request(from, { headers }), activeEnv);
+        expect(telemetry).toHaveBeenLastCalledWith(expect.objectContaining({ source }));
+      }
+      expect(telemetry).toHaveBeenCalledTimes(3);
+
+      execute.mockClear();
+      const repeated = new Request(`${url}&source=store`, { headers });
+      expect(await resolveSponsoredOffer(repeated, activeEnv)).toBeNull();
+      expect(execute).not.toHaveBeenCalled();
+      expect(telemetry).toHaveBeenCalledTimes(3);
     } finally {
       telemetry.mockRestore();
     }

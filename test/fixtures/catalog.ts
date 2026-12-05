@@ -1,5 +1,24 @@
 import { cachedGame } from "./igdb";
 
+export const eightUnlistedPlatforms = [
+  "Amiga",
+  "Atari 2600",
+  "Dreamcast",
+  "Game & Watch",
+  "Nintendo 64",
+  "PlayStation Vita",
+  "Sega Saturn",
+  "Wii U",
+];
+
+export const mixedPlatforms = [
+  "Dreamcast",
+  "Game & Watch",
+  "Nintendo Switch",
+  "Wii U",
+  "Xbox Series X|S",
+];
+
 const bothFlags = { games: "true", deals: "true" };
 
 export const catalogRefusals = [
@@ -13,6 +32,10 @@ export const catalogRefusals = [
   ["/deals", { deals: "TRUE" }, "GET"],
   ["/deals", bothFlags, "POST"],
   ["/deals.md", undefined, "GET"],
+  ["/deals.md/", bothFlags, "GET"],
+  ["/deals.md/__data.json", bothFlags, "HEAD"],
+  ["/deals%2emd", bothFlags, "GET"],
+  ["/deals.md", bothFlags, "POST"],
   ["/games/known.md", bothFlags, "HEAD"],
   ["/games", bothFlags, "GET"],
   ["/games", { index: "true" }, "GET"],
@@ -26,6 +49,7 @@ export const catalogRefusals = [
 export const enabledCatalogDocuments = [
   ["/games/known-game", { games: "true" }],
   ["/deals", { deals: "true" }],
+  ["/deals.md", { deals: "true" }],
   ["/games", { games: "true", index: "true" }],
 ] as const;
 
@@ -86,6 +110,7 @@ export const catalogPayloads = [
     },
     expected: {
       name: "Example Game",
+      catalogTitle: "Example Game",
       slug: "example-game",
       dealsEnabled: false,
       deals: [],
@@ -133,6 +158,8 @@ export const catalogPayloads = [
       gamesEnabled: false,
       directory: null,
       store: null,
+      storeSlug: null,
+      freeOnly: false,
       stores: [
         { slug: "humble", name: "Humble Bundle" },
         { slug: "steam", name: "Steam" },

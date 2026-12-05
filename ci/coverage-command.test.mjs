@@ -173,6 +173,7 @@ for (const name of ${JSON.stringify(names)}) {
     APP: "false",
     WORKER: "false",
     DB: "false",
+    SKIP_UI_AUDITS: "false",
     CHECK_RESULT: "success",
     A11Y_RESULT: "success",
     LIGHTHOUSE_RESULT: "success",

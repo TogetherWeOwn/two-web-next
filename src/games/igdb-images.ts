@@ -1,7 +1,13 @@
 export const IGDB_IMAGE_PATH = "/igdb-images";
 const upstreamBase = "https://images.igdb.com/igdb/image/upload";
-const filename = /^\/(?:t_cover_big|t_screenshot_med|t_1080p)\/[a-z0-9]{1,32}\.(jpg|webp|png)$/;
-const types = { jpg: "image/jpeg", webp: "image/webp", png: "image/png" } as const;
+const filename =
+  /^\/(t_cover_(?:big|small(?:_2x)?)|t_logo_med|t_screenshot_med|t_1080p)\/[a-z0-9]{1,32}\.(jpg|webp|png|avif)$/;
+const types = {
+  jpg: "image/jpeg",
+  webp: "image/webp",
+  png: "image/png",
+  avif: "image/avif",
+} as const;
 const cacheControl = "public, max-age=2592000, immutable";
 
 function parseImagePath(path: string) {
@@ -9,7 +15,9 @@ function parseImagePath(path: string) {
   const suffix = path.slice(IGDB_IMAGE_PATH.length);
   const match = filename.exec(suffix);
   if (match?.[0] !== suffix) return;
-  return { suffix, type: types[match[1] as keyof typeof types] };
+  const [, size, extension] = match;
+  if (extension === "avif" && size !== "t_logo_med" && size !== "t_screenshot_med") return;
+  return { suffix, type: types[extension as keyof typeof types] };
 }
 
 export const KIT_IGDB_IMAGE_ROUTE = {
