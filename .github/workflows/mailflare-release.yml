@@ -1,0 +1,93 @@
+name: mailflare-release
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [rehearse, promote, rollback]
+        default: rehearse
+      rehearsal_run: {type: string, description: Successful rehearsal run ID for promotion}
+      expected_version: {type: string, description: Current single 100% Worker version UUID}
+      rollback_version: {type: string, description: Previous single 100% Worker version UUID}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mailflare-${{ inputs.operation == 'rehearse' && github.run_id || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == 1 && inputs.operation == 'rehearse'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: {node-version: 24, package-manager-cache: false}
+      - run: bash integrations/mailflare/build-release.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/mailflare.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: mailflare-build, path: "${{ runner.temp }}/mailflare.tar.gz", if-no-files-found: error, retention-days: 7}
+
+  release:
+    needs: build
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.ref_protected && github.workflow_sha == github.sha &&
+          github.run_attempt == 1 && (inputs.operation != 'rehearse' || needs.build.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ inputs.operation == 'rehearse' && 'staging' || 'production' }}
+    permissions: {contents: read, actions: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: {node-version: 24, package-manager-cache: false}
+      - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        if: inputs.operation == 'rehearse'
+        with: {name: mailflare-build, path: "${{ runner.temp }}/mailflare"}
+      - name: Fetch the archive from a successful protected rehearsal
+        if: inputs.operation == 'promote'
+        env: {GH_TOKEN: "${{ github.token }}", REHEARSAL_RUN: "${{ inputs.rehearsal_run }}"}
+        run: |
+          set -euo pipefail
+          [[ "$REHEARSAL_RUN" =~ ^[1-9][0-9]{0,17}$ ]]
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$REHEARSAL_RUN" |
+            jq -er --arg repo "$GITHUB_REPOSITORY" '
+              select(.path == ".github/workflows/mailflare-release.yml" and .head_branch == "main" and
+                .head_repository.full_name == $repo and .event == "workflow_dispatch" and
+                .run_attempt == 1 and .conclusion == "success") |
+              .head_sha | select(test("^[a-f0-9]{40}$"))')
+          gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$GITHUB_SHA" |
+            jq -e --arg sha "$sha" '.merge_base_commit.sha == $sha and (.status == "ahead" or .status == "identical")' >/dev/null
+          node --input-type=module -e '
+            import { requireSuccessfulMainPushCi } from "./ci/staging-deploy-gate.mjs";
+            await requireSuccessfulMainPushCi({ repository: process.env.GITHUB_REPOSITORY, sha: process.argv[1] },
+              { token: process.env.GH_TOKEN });
+          ' "$sha"
+          gh run download "$REHEARSAL_RUN" -R "$GITHUB_REPOSITORY" -n mailflare-qualified -D "$RUNNER_TEMP/mailflare"
+      - name: Change and smoke-test the serving Mailflare version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets[inputs.operation == 'rehearse' && 'TEST_SITE_SWEEP_API_TOKEN' || 'PRODUCTION_CLOUDFLARE_API_TOKEN'] }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets[inputs.operation == 'rehearse' && 'CLOUDFLARE_ACCOUNT_ID' || 'PRODUCTION_CLOUDFLARE_ACCOUNT_ID'] }}
+          PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+          PRODUCTION_HOLD_UNTIL: ${{ vars.PRODUCTION_HOLD_UNTIL }}
+          MAILFLARE_ARCHIVE_SHA256: ${{ vars.MAILFLARE_ACCEPTED_SHA256 }}
+          MAILFLARE_EXPECTED_VERSION: ${{ inputs.expected_version }}
+          MAILFLARE_ROLLBACK_VERSION: ${{ inputs.rollback_version }}
+          MAILFLARE_FIXTURE_KEY: mf${{ github.run_id }}
+          MAILFLARE_OPERATION: ${{ inputs.operation }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/mailflare/mailflare.tar.gz"
+          if [[ "$MAILFLARE_OPERATION" == rehearse ]]; then
+            MAILFLARE_ARCHIVE_SHA256=$(sha256sum "$archive" | cut -d ' ' -f1)
+          fi
+          node integrations/mailflare/release.mjs "$MAILFLARE_OPERATION" "$archive"
+          echo "Mailflare $MAILFLARE_OPERATION complete on $GITHUB_SHA. Archive SHA-256: $MAILFLARE_ARCHIVE_SHA256" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.operation == 'rehearse'
+        with: {name: mailflare-qualified, path: "${{ runner.temp }}/mailflare/mailflare.tar.gz", if-no-files-found: error, retention-days: 7}

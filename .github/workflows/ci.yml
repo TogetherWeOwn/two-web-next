@@ -405,6 +405,27 @@ jobs:
       - name: Verify script-disabled esbuild proof
         if: github.event_name == 'pull_request'
         run: node --test ci/verify-esbuild.test.mjs
+      - name: Mailflare release boundary fixtures
+        if: github.event_name == 'pull_request'
+        run: node --test integrations/mailflare/release.test.mjs
+      - name: Build the pinned Mailflare release archive for fixture qualification
+        id: mailflare-build
+        if: github.event_name == 'pull_request'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if grep -Eq '(^|[[:blank:]])(integrations/mailflare/|\.github/workflows/mailflare-release\.yml)' "$RUNNER_TEMP/pr-files.tsv"; then
+            packet="$RUNNER_TEMP/mailflare-pr"
+            mkdir "$packet"
+            git archive "$PR_HEAD" integrations/mailflare | tar -x -C "$packet"
+            cd "$packet"
+            bash integrations/mailflare/build-release.sh "$RUNNER_TEMP/mailflare-upstream" "$RUNNER_TEMP/mailflare.tar.gz"
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.mailflare-build.outputs.built == 'true'
+        with: {name: mailflare-pr-build, path: "${{ runner.temp }}/mailflare.tar.gz", if-no-files-found: error, retention-days: 7}
       - name: Lint workflows (actionlint and queue contract)
         if: github.event_name == 'pull_request'
         run: |
