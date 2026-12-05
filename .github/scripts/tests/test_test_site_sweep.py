@@ -10,7 +10,8 @@ class FakeCF:
                      "queues": [], "storage/kv/namespaces": [], "hyperdrive/configs": [], "workers/domains": list(domains)}
         self.deleted, self.r2_full, self.a, self.t = [], set(r2_full), "acct", "tok"
         self.http = lambda *a, **k: (200, {})
-    def get_all(self, path, key=None): return self.data[path]
+    def get_all(self, path, key=None, *, missing_ok=False):
+        return self.data.get(path, []) if missing_ok else self.data[path]
     def delete(self, path):
         self.deleted.append(path)
         if path.startswith("r2/buckets/") and path.split("/")[-1] in self.r2_full:
@@ -24,6 +25,64 @@ def run(cf, *args, prs=None):
     return rc, out.getvalue()
 
 class T(unittest.TestCase):
+    def test_detaches_queue_consumers_before_deleting_worker(self):
+        site = "ts-two-web-next-pr42"
+        jobs = f"{site}-jobs"
+        cf = FakeCF(scripts=[{"id": jobs, "created_on": iso(1)}])
+        cf.data["queues"] = [
+            {"queue_name": f"{site}-actions", "queue_id": "actions"},
+            {"queue_name": f"{site}-sync", "queue_id": "sync"},
+            {"queue_name": f"{site}-archive", "queue_id": "archive"},
+        ]
+        cf.data["queues/actions/consumers"] = [{"consumer_id": "one", "script": jobs, "type": "worker"}]
+        cf.data["queues/sync/consumers"] = [
+            {"consumer_id": "two", "service": jobs, "environment": "production", "type": "worker"},
+        ]
+        cf.data["queues/archive/consumers"] = [{"consumer_id": "three", "script_name": jobs, "type": "worker"}]
+
+        rc, _ = run(cf, "--apply", "--only", site, "--max-hours", "-1")
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(cf.deleted, [
+            "queues/actions/consumers/one", "queues/sync/consumers/two", "queues/archive/consumers/three",
+            f"workers/scripts/{jobs}", "queues/actions", "queues/sync", "queues/archive",
+        ])
+
+    def test_refuses_to_detach_a_worker_outside_the_selected_site(self):
+        site = "ts-two-web-next-pr42"
+        cf = FakeCF(scripts=[{"id": f"{site}-jobs", "created_on": iso(1)}])
+        cf.data["queues"] = [
+            {"queue_name": f"{site}-actions", "queue_id": "actions"},
+            {"queue_name": f"{site}-sync", "queue_id": "sync"},
+        ]
+        cf.data["queues/actions/consumers"] = [
+            {"consumer_id": "one", "script": f"{site}-jobs", "type": "worker"},
+        ]
+        cf.data["queues/sync/consumers"] = [{
+            "consumer_id": "other", "script": "ts-two-web-next-pr43-jobs", "type": "worker",
+        }]
+
+        rc, out = run(cf, "--apply", "--only", site, prs={42: "closed"})
+
+        self.assertEqual(rc, 1)
+        self.assertIn("consumer outside the selected test site", out)
+        self.assertEqual(cf.deleted, [])
+
+    def test_cloudflare_delete_error_keeps_provider_diagnosis_without_token(self):
+        jobs = "ts-two-web-next-pr42-jobs"
+        cf = FakeCF(scripts=[{"id": jobs, "created_on": iso(1)}])
+        cf.delete = lambda path: (False, 403, {"errors": [{
+            "code": 10064, "message": f"Cannot delete this Worker as it is a consumer for a Queue.\n::warning::{cf.t}",
+        }]})
+
+        rc, out = run(cf, "--apply", prs={42: "closed"})
+
+        self.assertEqual(rc, 1)
+        self.assertIn("10064", out)
+        self.assertIn("Cannot delete this Worker as it is a consumer for a Queue.", out)
+        self.assertNotIn("\n::warning::", out)
+        self.assertNotIn(cf.t, out)
+
     def test_merged_pr_site_deleted_with_all_resources(self):
         cf = FakeCF(scripts=[{"id": "ts-two-web-next-pr42-api", "created_on": iso(1), "modified_on": iso(1)}],
                     d1=[{"name": "ts-two-web-next-pr42-db", "uuid": "u1", "created_at": iso(1)}],

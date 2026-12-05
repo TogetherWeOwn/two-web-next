@@ -44,7 +44,25 @@ def http(method, url, token, body=None, ctype="application/json"):
         try:
             return e.code, json.loads(raw)
         except Exception:
-            return e.code, {"raw": raw[:300].decode(errors="replace")}
+            return e.code, {"raw": raw.decode(errors="replace")}
+
+def cf_error(body, token):
+    """Keep Cloudflare diagnostics on one log line without exposing auth."""
+    if not isinstance(body, dict):
+        return " Cloudflare returned an invalid error response"
+    errors = body.get("errors")
+    if isinstance(errors, list):
+        details = " | ".join(
+            f"{error.get('code')}: {error.get('message')}"
+            for error in errors[:5] if isinstance(error, dict)
+        )
+    else:
+        details = body.get("raw") or ""
+    if not isinstance(details, str) or not details:
+        return ""
+    if token:
+        details = details.replace(token, "[redacted]")
+    return " Cloudflare response " + json.dumps(details[:500])
 
 def ts(s):
     if not s:
@@ -57,14 +75,16 @@ def ts(s):
 class Cloudflare:
     def __init__(self, token, account, http=http):
         self.t, self.a, self.http = token, account, http
-    def get_all(self, path, key=None):
+    def get_all(self, path, key=None, *, missing_ok=False):
         out, page, cursor, seen = [], 1, None, set()
         while True:
             sep = "&" if "?" in path else "?"
             q = f"cursor={urllib.parse.quote(cursor)}" if cursor else f"page={page}"
             code, body = self.http("GET", f"{CF}/accounts/{self.a}/{path}{sep}{q}&per_page=100", self.t)
-            if code != 200 or body.get("success") is False:
-                raise RuntimeError(f"GET {path} failed (HTTP {code})")
+            if code == 404 and missing_ok and not out:
+                return []
+            if code != 200 or not isinstance(body, dict) or body.get("success") is False:
+                raise RuntimeError(f"GET {path} failed (HTTP {code})" + cf_error(body, self.t))
             res = body.get("result")
             if isinstance(res, dict):  # R2 buckets
                 res = res.get(key or "buckets")
@@ -89,7 +109,8 @@ class Cloudflare:
             page += 1
     def delete(self, path):
         code, body = self.http("DELETE", f"{CF}/accounts/{self.a}/{path}", self.t)
-        return code == 404 or (code in (200, 204) and body.get("success") is not False), code, body
+        ok = code == 404 or (code in (200, 204) and isinstance(body, dict) and body.get("success") is not False)
+        return ok, code, body
 
 def inventory(cf, prefix):
     """All ts- resources: list of dicts kind/name/id/time."""
@@ -145,6 +166,33 @@ def decide(groups, now, idle_h, max_h, pr_lookup):
     return out
 
 ORDER = {"worker": 0, "queue": 1, "hyperdrive": 2, "kv": 3, "d1": 4, "r2": 5}
+
+def detach_queue_consumers(cf, items, key, prefix):
+    # Validate the entire lane before detaching anything.
+    paths = []
+    for queue in (item for item in items if item["kind"] == "queue"):
+        queue_id = queue["id"]
+        if not isinstance(queue_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", queue_id):
+            raise RuntimeError(f"invalid queue ID for {queue['name']}")
+        path = f"queues/{queue_id}/consumers"
+        for consumer in cf.get_all(path, missing_ok=True):
+            if not isinstance(consumer, dict):
+                raise RuntimeError(f"invalid consumer inventory for {queue['name']}")
+            # Cloudflare has returned the Worker name under all three fields.
+            script = consumer.get("script") or consumer.get("script_name") or consumer.get("service")
+            if consumer.get("type") == "http_pull" and not script:
+                continue
+            if not isinstance(script, str) or site_key(script, prefix) != key:
+                raise RuntimeError(f"{queue['name']} has a consumer outside the selected test site")
+            consumer_id = consumer.get("consumer_id")
+            if not isinstance(consumer_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", consumer_id):
+                raise RuntimeError(f"invalid consumer ID for {queue['name']}")
+            paths.append(f"{path}/{consumer_id}")
+    for path in paths:
+        ok, code, body = cf.delete(path)
+        if not ok:
+            raise RuntimeError(f"DELETE {path} failed (HTTP {code})" + cf_error(body, cf.t))
+        print(f"  detached queue consumer {path} ({code})")
 
 def remove(cf, item):
     k = item["kind"]
@@ -213,22 +261,30 @@ def main(argv=None, cf=None, now=None, pr_lookup=None, databases=None):
         for d in domains:
             print(f"BREACH workers.dev-only: {d.get('service')} has custom domain {d.get('hostname')}")
             if a.apply:
-                ok, code, _ = cf.delete(f"workers/domains/{d['id']}")
+                ok, code, body = cf.delete(f"workers/domains/{d['id']}")
                 if not ok:
-                    print(f"  FAILED to detach custom domain (HTTP {code})")
+                    print(f"  FAILED to detach custom domain (HTTP {code})" + cf_error(body, cf.t))
     for key in sorted(groups):
         print(f"{key}: {len(groups[key])} resources, " + (f"DELETE ({doomed[key]})" if key in doomed else "keep"))
     deleted = failed = 0
     for key in doomed:
+        if a.apply:
+            try:
+                detach_queue_consumers(cf, groups[key], key, prefix)
+            except RuntimeError as error:
+                print(f"  FAILED to detach queue consumers for {key}: {error}")
+                failed += 1
+                continue
         for it in sorted(groups[key], key=lambda i: (ORDER.get(i["kind"], len(ORDER)), i["name"].endswith("-tail"))):
             if not a.apply:
                 print(f"  would delete {it['kind']} {it['name']}")
                 continue
-            ok, code, _ = databases.remove(it) if it["kind"] == "postgres" else remove(cf, it)
+            ok, code, body = databases.remove(it) if it["kind"] == "postgres" else remove(cf, it)
             if ok and it["kind"] == "r2" and code == 409:
                 print(f"  pending r2 {it['name']}: not empty, set to expire in 1 day; next sweep deletes it")
                 continue
-            print(f"  {'deleted' if ok else 'FAILED'} {it['kind']} {it['name']} ({code})")
+            detail = cf_error(body, cf.t) if not ok and it["kind"] != "postgres" else ""
+            print(f"  {'deleted' if ok else 'FAILED'} {it['kind']} {it['name']} ({code})" + detail)
             deleted += ok; failed += (not ok)
             if not ok:
                 break

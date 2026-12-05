@@ -98,7 +98,12 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
         <li>
           <article class="game-card">
             {#if game.coverUrl}
-              <img src={game.coverUrl} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
+              <picture>
+                <!-- Cap the compact source at 448px even when the default font is larger. -->
+                <source media="(max-width: 448px) and (max-width: 28rem) and (max-resolution: 1dppx)"
+                  srcset={game.coverUrl.replace("/t_cover_big/", "/t_cover_small_2x/")} />
+                <img src={game.coverUrl} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
+              </picture>
             {:else}
               <div class="cover" aria-hidden="true"></div>
             {/if}
