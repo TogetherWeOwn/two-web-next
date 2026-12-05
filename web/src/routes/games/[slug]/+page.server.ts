@@ -64,7 +64,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
   const [game, prices] = await Promise.all([
-    gda ? gdaGamePage(gda, local, igdbId, slug) : local,
+    gda ? gdaGamePage(gda, local, igdbId, slug, locals.requestId) : local,
     env.GAME_PRICES_ENABLED === "true"
       ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
       : null,

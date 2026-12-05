@@ -1,3 +1,4 @@
+import { safeRequestId } from "../http/request-log";
 import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
 import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
@@ -5,7 +6,8 @@ import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "
 
 // Flag-gated read path: /games/<slug> and /deals serve GDA's game fields and Steam
 // prices, falling back per field and per offer to the catalog. Each page logs one
-// `gda_read` record of labels only. Community counts and other stores stay TWO web's.
+// `gda_read` record with outcome labels and request correlation. Community counts
+// and other stores stay TWO web's.
 
 export const GDA_READ_TIMEOUT_MS = 800; // A page waits, so shorter than the client default.
 // No batch price lookup yet; five plus the game lookup fit a Worker's six open connections.
@@ -18,6 +20,7 @@ type Deal = Pick<CatalogDeal, "store" | "href" | "currency" | "amount" | "price"
 type DealClaim = "historicalLow" | "isHistoricalLow" | "observedAt" | "validUntil";
 type Game = { name: string; genres: string[]; platforms: string[]; releaseDate: string | null };
 type Served<T, Base> = Omit<T, keyof Base> & Base;
+export type GdaDealsRoute = "/deals" | "/deals.md";
 
 const currencyFormat = (currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "code" });
@@ -97,14 +100,27 @@ async function readDeals<D extends Deal>(
   return [served.filter((deal) => deal !== null), tally] as const;
 }
 
-const log = (slug: string | null, game: string[] | string | null, deals: Record<string, number>) =>
-  console.info({ event: "gda_read", slug, game, deals });
+function log(
+  route: GdaDealsRoute | "/games/:slug",
+  requestId: string | undefined,
+  slug: string | null,
+  game: string[] | string | null,
+  deals: Record<string, number>,
+) {
+  const id = safeRequestId(requestId);
+  console.info({ event: "gda_read", route, ...(id && { request_id: id }), slug, game, deals });
+}
 
 /** /deals: Steam offers priced by GDA where it can, minus sales GDA has seen end. Never throws. */
-export async function gdaDeals<D extends Deal>(client: GdaClient, deals: readonly D[]) {
+export async function gdaDeals<D extends Deal>(
+  client: GdaClient,
+  deals: readonly D[],
+  route: GdaDealsRoute,
+  requestId?: string,
+) {
   try {
     const [served, tally] = await readDeals(client, deals, true);
-    log(null, null, tally);
+    log(route, requestId, null, null, tally);
     return served;
   } catch {
     return [...deals];
@@ -117,13 +133,20 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   local: G,
   igdbId: number,
   slug: string,
+  requestId?: string,
 ): Promise<Served<G, Game>> {
   try {
     const [remote, [deals, tally]] = await Promise.all([
       client.gameByIgdbId(igdbId),
       readDeals(client, local.deals),
     ]);
-    log(slug, remote.ok ? compareGame(local, remote.data) : remote.reason, tally);
+    log(
+      "/games/:slug",
+      requestId,
+      slug,
+      remote.ok ? compareGame(local, remote.data) : remote.reason,
+      tally,
+    );
     return { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals };
   } catch {
     return local;
