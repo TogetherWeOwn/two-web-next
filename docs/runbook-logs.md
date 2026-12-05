@@ -93,16 +93,19 @@ warning. An invocation with the IGDB flag off emits no drain result.
 
 ## Apex trace promotion and rollback
 
-Before promoting a build that enables apex Traces, run
-`node ci/check-production-triggers.mjs` with read access to production. Proceed
-only when both cron schedules and both queue consumers belong to
-`two-web-jobs-production` and the apex owns neither. Native Traces retain fetch
-URL paths, including the identifiers used by Discord delivery jobs.
+The protected production workflow requires `ci/check-production-triggers.mjs`
+to pass before promoting a build that enables apex Traces. Both crons and both
+queue consumers must belong to `two-web-jobs-production`. Jobs keeps automatic
+Traces disabled because Discord delivery uses identifiers in fetch URL paths.
+Sampled apex spans can include the signed-in member's Discord ID from guild
+joins or role lookups, as disclosed in the [privacy policy](https://togetherweown.com/privacy).
 
-Capture the Worker observability profile before promotion. Cloudflare stores
-that profile as a non-versioned Worker setting. After traffic rollback, verify
-the profile separately. If it differs, restore the captured settings through a
-protected configuration release and read them back from Cloudflare.
+The workflow captures the observability profile under the production mutation
+lock before promotion. Cloudflare stores that profile outside Worker versions.
+If promotion fails or the post-deploy watch detects a regression, the workflow
+restores the captured profile and checks it against Cloudflare's settings API.
+During a manual traffic rollback, read back the apex observability profile
+separately before declaring recovery complete.
 
 ## Staging calendar phase attribution
 
