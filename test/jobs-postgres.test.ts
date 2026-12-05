@@ -249,7 +249,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   it("keeps Kit detail rank HTML identical while cutting eligible rank statements from two to one", async () => {
     const statements: { sql: string; scopes: unknown[] }[] = [];
     const { client, db, dispose } = await createMemberDataFixture(process.env.DATABASE_URL!, {
-      debug: (_id, sql, params) => void statements.push({ sql, scopes: params.slice(1) }),
+      // Count only rank reads; postgres.js also sends its own type-lookup statement.
+      debug: (_id, sql, params) =>
+        void (
+          sql.includes("game_member_stats") && statements.push({ sql, scopes: params.slice(1) })
+        ),
     });
     try {
       const ranked = 9300001;
