@@ -932,6 +932,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         "Test Theme",
       ]);
       expect(themes).not.toContain(" padded");
+      expect(themes).not.toContain("padded");
       expect(themes).not.toContain("3");
     } finally {
       await sql`delete from games where igdb_id between 9000091 and 9000095`;

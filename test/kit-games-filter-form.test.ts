@@ -143,6 +143,7 @@ describe("Kit games filter form round trip", () => {
     expect(html).toMatch(/<select name="tag"[^>]*>/);
     expect(html).toMatch(/<option value="" selected(?:="")?>Any theme<\/option>/);
     expect(html.match(/<option value="Fantasy">/g)).toHaveLength(1);
+    expect(html).toMatch(/<option value="Science fiction">/);
     const fields = submitted(html);
     expect(resubmit(edit(fields, "tag", ["Science fiction"]), false).query?.filters).toEqual({
       platform: ["Mac"],
