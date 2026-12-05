@@ -91,6 +91,7 @@ export const catalogPayloads = [
     },
     expected: {
       name: "Example Game",
+      catalogTitle: "Example Game",
       slug: "example-game",
       dealsEnabled: false,
       deals: [],
