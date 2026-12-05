@@ -1,6 +1,9 @@
 # guards: release: exact-main commit lint and full-history scan (required on PRs: pr-lint, gitleaks)
 # guards: metadata-edit: pr-lint
 name: pr-gates
+run-name: >-
+  Gates for PR ${{ github.event.pull_request.number }} on ${{ github.event.pull_request.base.repo.id }}:${{ github.event.pull_request.base.ref }}
+  (${{ github.event_name == 'pull_request_review' && 'size' || contains(fromJSON('["labeled","unlabeled"]'), github.event.action) && 'size' || github.event.action == 'edited' && !github.event.changes.base && 'metadata' || 'source' }})
 
 # Lightweight PR gates: PR-title lint + full-history secret scan in ONE
 # workflow with sequential jobs, so a PR push occupies one runner slot at a
@@ -11,11 +14,15 @@ name: pr-gates
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, ready_for_review]
+    types: [opened, edited, synchronize, reopened, ready_for_review, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted, dismissed]
   merge_group:
     types: [checks_requested]
   push:
     branches: [main]
+  schedule:
+    - cron: "17 7 * * 1"
   # Manual validation of an open PR by number (releases no longer dispatch it:
   # there is no release PR, docs/releases.md). The pr-lint job fetches
   # the title/body via the API and validates them with the same
@@ -23,8 +30,8 @@ on:
   workflow_dispatch:
     inputs:
       pr_number:
-        description: "Release PR number to validate"
-        required: true
+        description: "PR number to validate (blank runs the weekly size tally)"
+        required: false
         type: string
 
 permissions:
@@ -32,7 +39,7 @@ permissions:
   pull-requests: read # Read PR metadata and commit subjects for pr-lint.
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'dispatch' || github.event.action == 'edited' && !github.event.changes.base && 'metadata' || 'source' }}-${{ github.event.pull_request.number || inputs.pr_number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'dispatch' || github.event_name == 'pull_request_review' && 'review' || contains(fromJSON('["labeled","unlabeled"]'), github.event.action) && 'label' || github.event.action == 'edited' && !github.event.changes.base && 'metadata' || 'source' }}-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -54,6 +61,43 @@ env:
   RISK_TIER_ERROR_FROM_PR: "2671"
 
 jobs:
+  pr-size-gate:
+    name: ${{ ((github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)) || github.event_name == 'pull_request_review' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '')) && 'pr-size-gate' || 'pr-size (inactive)' }}
+    if: (github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base)) || github.event_name == 'pull_request_review' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '')
+    permissions:
+      contents: read
+      issues: write # Create advisory size labels and the size-exception label.
+      pull-requests: write # Apply advisory size labels and maintain the PR comments.
+    uses: TogetherWeOwn/.github/.github/workflows/pr-size-gate.yml@649943c1ed8a1af8f8760e075f3923237dd72e50
+    with:
+      runs-on: >-
+        ${{ format('["{0}"]', github.event_name == 'pull_request'
+        && github.repository
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
+        && vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest') }}
+      pr-number: ${{ inputs.pr_number || '' }}
+      exclude-extra: "public/islands/**,public/styles.css,drizzle/meta/**,e2e/visual/__screenshots__/**,e2e/visual/__screenshots-kit__/**,docs/evidence/**"
+      advisory-label: true
+
+  pr-size-weekly:
+    name: pr-size-weekly
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')
+    permissions:
+      contents: read
+      issues: read # Read size labels for the weekly tally.
+      pull-requests: read # Read merged PRs for the weekly tally.
+    uses: TogetherWeOwn/.github/.github/workflows/pr-size-weekly.yml@649943c1ed8a1af8f8760e075f3923237dd72e50
+
+  # Queue admission already required the size verdict on each constituent PR.
+  pr-size-queue:
+    name: ${{ github.event_name == 'merge_group' && 'pr-size-gate / gate' || 'pr-size-queue (inactive)' }}
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "Every queued PR passed the size gate before admission."
+
   # Convention for every change that lands on main:
   #   * PR title = Conventional Commits header: `type(scope): summary`, <= 100 chars, no trailing period.
   #     Types: feat fix perf refactor test docs build ci chore revert style security.
@@ -67,7 +111,9 @@ jobs:
   #     (for example a merge call that passes its own commit_title).
   #
   pr-lint:
-    name: pr-lint
+    name: ${{ ((github.event_name == 'pull_request' && !contains(fromJSON('["labeled","unlabeled"]'), github.event.action)) || github.event_name == 'merge_group' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '')) && 'pr-lint' || 'pr-lint (inactive)' }}
+    needs: pr-size-gate
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && !contains(fromJSON('["labeled","unlabeled"]'), github.event.action)) || github.event_name == 'merge_group' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '')) }}
     # The source scan verifier recognizes this metadata-only label before lint starts.
     runs-on: >-
       ${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' ||
@@ -338,9 +384,9 @@ jobs:
   # Sequential after pr-lint: one runner slot at a time. Runs even
   # when pr-lint fails, so a non-conventional push to main is still scanned.
   gitleaks:
-    name: gitleaks
+    name: ${{ ((github.event_name == 'pull_request' && !contains(fromJSON('["labeled","unlabeled"]'), github.event.action)) || github.event_name == 'merge_group' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '')) && 'gitleaks' || 'gitleaks (inactive)' }}
     needs: pr-lint
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && ((github.event_name == 'pull_request' && !contains(fromJSON('["labeled","unlabeled"]'), github.event.action)) || github.event_name == 'merge_group' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.pr_number != '')) }}
     permissions: { actions: read, contents: read, pull-requests: read }
     runs-on: >-
       ${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' ||
@@ -440,7 +486,10 @@ jobs:
                   # A first attempt cancelled before GitHub created any jobs has no scan verdict.
                   cancelled_before_jobs = (not jobs and run["run_attempt"] == 1
                                            and run["status"] == "completed" and run["conclusion"] == "cancelled")
-                  if cancelled_before_jobs or metadata_jobs(jobs):
+                  scan_jobs = [job for job in jobs if job["name"] in ("pr-lint", "gitleaks")]
+                  inactive_scan = any(job["name"] == "gitleaks (inactive)" and job["conclusion"] == "skipped"
+                                      for job in jobs)
+                  if cancelled_before_jobs or inactive_scan or metadata_jobs(scan_jobs):
                       continue
 
                   scans = [job for job in jobs if job["name"] == "gitleaks" and job["run_attempt"] == run["run_attempt"]]

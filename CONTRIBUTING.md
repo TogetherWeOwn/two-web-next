@@ -215,7 +215,7 @@ protected path. Record the outcome in the release task and product log.
 
 ### Pull-request size labels (advisory)
 
-`.github/workflows/pr-size.yml` labels every pull request `size/S` (up to 100
+`.github/workflows/pr-gates.yml` labels every pull request `size/S` (up to 100
 counted lines), `size/M` (up to 400), `size/L` (up to 1000) or `size/XL`, and
 keeps one advisory comment on pull requests over the 400-line threshold.
 Counted lines are additions + deletions excluding lockfiles, generated files

@@ -106,8 +106,9 @@ class AdmissionTest(TestCase):
             return jobs[run]
 
         def api(path):
-            if path.startswith("actions/workflows/"):
-                matches = [run for run in runs if Path(run["path"]).name == path.split("/")[2]]
+            if path.startswith(("actions/workflows/", "actions/runs?")):
+                matches = runs if path.startswith("actions/runs?") else [
+                    run for run in runs if Path(run["path"]).name == path.split("/")[2]]
                 return {"total_count": len(matches), "workflow_runs": matches}
             rows = jobs[int(path.split("/")[2])]
             return {"total_count": len(rows), "jobs": rows}
@@ -116,14 +117,15 @@ class AdmissionTest(TestCase):
 
     def test_evidence_allows_main_to_advance_after_runs(self):
         pr, _, add, api = self.actions_fixture()
-        add("pr-gates", "pr-lint", "gitleaks")
-        add("pr-size", "pr-size-gate / gate")
+        add("pr-gates", "pr-lint", "gitleaks", "pr-size-gate / gate")
+        add("pr-standards-required", "pr-standards")
 
         pr["base"]["sha"] = "c" * 40
         self.assertEqual(scope["evidence"](api, pr), {
             "pr-lint": (1, 1, 10),
             "gitleaks": (1, 1, 11),
-            "pr-size-gate / gate": (2, 1, 20),
+            "pr-size-gate / gate": (1, 1, 12),
+            "pr-standards": (2, 1, 20),
         })
 
     def test_metadata_checks_use_the_latest_source_scan(self):
@@ -212,8 +214,8 @@ class AdmissionTest(TestCase):
 
     def test_evidence_rejects_mismatched_run_association(self):
         pr, runs, add, api = self.actions_fixture()
-        add("pr-gates", "pr-lint", "gitleaks")
-        add("pr-size", "pr-size-gate / gate")
+        add("pr-gates", "pr-lint", "gitleaks", "pr-size-gate / gate")
+        add("pr-standards-required", "pr-standards")
         pr["base"]["sha"] = "c" * 40
 
         for run in runs:
@@ -238,36 +240,32 @@ class AdmissionTest(TestCase):
     def test_current_jobs_and_refusals(self):
         pr, runs, add, api = self.actions_fixture()
         evidence = lambda: scope["evidence"](api, pr)
-        source = add("pr-gates", "pr-lint", "gitleaks")
-        size = add("pr-size", "pr-size-gate / gate")[0]
-        edit = add("pr-gates", "pr-lint")
+        source = add("pr-gates", "pr-lint", "gitleaks", "pr-size-gate / gate")
+        runs[0]["pull_requests"] = []
         self.assertIsNone(evidence())
-        ignored = dict(edit[0], id=31, name="pr-gates ignored edit (scan)", conclusion="skipped")
-        edit.append(ignored)
+        runs[0]["display_title"] = "Gates for PR 4 on 2:main (source)"
+        self.assertIsNone(evidence())
+        standards = add("pr-standards-required", "pr-standards")[0]
+        with patch.dict(standards, conclusion="failure"), self.assertRaisesRegex(ValueError, "concluded failure"):
+            evidence()
         self.assertEqual(evidence()["gitleaks"], (1, 1, 11))
-        runs[1].update(status="in_progress", conclusion=None)
-        self.assertEqual(evidence()["pr-size-gate / gate"], (2, 1, 20))
-        size["status"] = "queued"
-        self.assertIsNone(evidence())
-        size.update(status="completed", conclusion="failure")
-        self.assertIsNone(evidence())
-        size["conclusion"] = "success"
-        runs[1]["run_attempt"] = 2
-        self.assertIsNone(evidence())
-        runs[1].update(run_attempt=1, status="completed", conclusion="success")
+        sizing = add("pr-gates", "pr-lint (inactive)", "gitleaks (inactive)", "pr-size-gate / gate")
+        runs[2]["event"] = "pull_request_review"
+        for job in sizing[:2]:
+            job["conclusion"] = "skipped"
+        self.assertEqual(evidence()["pr-size-gate / gate"], (3, 1, 32))
+        with patch.dict(runs[2], status="in_progress", conclusion=None):
+            self.assertIsNone(evidence())
+        with patch.dict(sizing[2], conclusion="failure"), self.assertRaisesRegex(ValueError, "concluded failure"):
+            evidence()
+        with patch.dict(source[1], head_sha="d" * 40), self.assertRaisesRegex(ValueError, "identity mismatch"):
+            evidence()
         runs[0]["run_attempt"] = 2
-        rerun = dict(source[1], id=12, run_attempt=2, status="queued")
+        rerun = dict(source[1], id=13, run_attempt=2, status="queued")
         source.append(rerun)
         self.assertIsNone(evidence())
         rerun["status"] = "completed"
-        self.assertEqual(evidence()["gitleaks"], (1, 2, 12))
-        for job, field, error in [(size, "conclusion", "concluded failure"), (rerun, "head_sha", "identity mismatch")]:
-            with self.subTest(field=field), self.assertRaisesRegex(ValueError, error):
-                job[field], before = "failure", job[field]
-                try:
-                    evidence()
-                finally:
-                    job[field] = before
+        self.assertEqual(evidence()["gitleaks"], (1, 2, 13))
 
 
 if __name__ == "__main__":

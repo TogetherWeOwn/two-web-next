@@ -87,9 +87,8 @@ describe("required checks always report", () => {
   it.each(required)(
     "%s is one job in a workflow with an unfiltered pull_request trigger",
     (context) => {
-      const owners = workflows.filter(({ text }) =>
-        new RegExp(`\\n    name: ${context}\\n`).test(text),
-      );
+      const name = new RegExp(`^    name: (${context}$|[^\n]*&& '${context}' )`, "m");
+      const owners = workflows.filter(({ text }) => name.test(text));
       expect(owners.map(({ name }) => name)).toHaveLength(1);
       const text = owners[0]?.text ?? "";
       expect(triggers(text)).toMatch(/(^|\n)  pull_request:/);
@@ -400,9 +399,9 @@ describe("required checks always report", () => {
     expect(mode).toContain("run: python3 -B ci/pr-tree-evidence.py");
     expect(job(ci, "scope")).toContain("needs: [pr-admission, queue-mode]\n");
     expect(job(ci, "ci-ok")).toContain("name: Tested PR");
-    const queue = readFileSync(join(dir, "pr-size-queue.yml"), "utf8");
-    expect(triggers(queue).trim()).toBe("merge_group:\n    types: [checks_requested]");
-    expect(job(queue, "pr-size-queue")).toContain("name: pr-size-gate / gate\n");
-    expect(readFileSync(join(dir, "pr-size.yml"), "utf8")).not.toContain("merge_group");
+    const gates = readFileSync(join(dir, "pr-gates.yml"), "utf8");
+    expect(triggers(gates)).toContain("merge_group:\n    types: [checks_requested]");
+    expect(job(gates, "pr-size-queue")).toContain("'pr-size-gate / gate'");
+    expect(job(gates, "pr-size-gate")).not.toContain("merge_group");
   });
 });

@@ -113,7 +113,7 @@ function isVerifiedFrozenLocal(uses: string) {
 
 function expectHostedJob(name: string, id: string, job: Job) {
   const label = `${name} job ${id}`;
-  const sizeGate = name === "pr-size.yml" && id === "pr-size-gate";
+  const sizeGate = name === "pr-gates.yml" && id === "pr-size-gate";
   if (job.uses === undefined) {
     if (name === "ci.yml" && id === "kit-browser-calendar") {
       expect(job["runs-on"], `${label} uses the approved Boat selector`).toBe(calendarRunner);
@@ -430,12 +430,14 @@ describe("workflow runner labels", () => {
   });
 
   it("allows the JSON 2-vCPU selector on the required size gate only", () => {
-    const gate = workflows.find(({ name }) => name === "pr-size.yml")!.source.jobs["pr-size-gate"]!;
-    expect(() => expectHostedJob("pr-size.yml", "pr-size-gate", gate)).not.toThrow();
-    expect(() => expectHostedJob("pr-size.yml", "pr-size-gate", { ...gate, with: {} })).toThrow(
+    const gate = workflows.find(({ name }) => name === "pr-gates.yml")!.source.jobs[
+      "pr-size-gate"
+    ]!;
+    expect(() => expectHostedJob("pr-gates.yml", "pr-size-gate", gate)).not.toThrow();
+    expect(() => expectHostedJob("pr-gates.yml", "pr-size-gate", { ...gate, with: {} })).toThrow(
       "needs explicit runs-on",
     );
-    expect(() => expectHostedJob("pr-size.yml", "pr-size", gate)).toThrow(
+    expect(() => expectHostedJob("pr-gates.yml", "pr-size", gate)).toThrow(
       "overrides runs-on only with its approved runner",
     );
   });
