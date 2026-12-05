@@ -156,9 +156,12 @@ describe("Game Data API client", () => {
     it.each([
       ["integer seconds", "12", 12_000],
       ["HTTP date", new Date(NOW + 17_000).toUTCString(), 17_000],
+      ["RFC 850 date", "Thursday, 03-Dec-26 00:00:19 GMT", 19_000],
+      ["asctime date", "Thu Dec  3 00:00:23 2026", 23_000],
       ["oversized wait", "9".repeat(350), 60_000],
       ["missing header", null, 5_000],
       ["malformed header", "2026-12-03T00:00:30Z", 5_000],
+      ["impossible asctime date", "Thu Dec 32 00:00:23 2026", 5_000],
       ["past date", new Date(NOW - 1_000).toUTCString(), 5_000],
       ["zero seconds", "0", 5_000],
     ] as const)("shares a batch 429 cooldown with single reads for %s", async (_, header, wait) => {

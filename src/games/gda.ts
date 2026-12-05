@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { parseHttpDateMs } from "../http-date";
 
 // Read-only client for the Game Data API (TogetherWeOwn/game-data-api). TWO web
 // is an ordinary keyed customer: no code imports and no shared database. Types
@@ -154,15 +155,7 @@ const failure = (status: number): GdaFailure =>
 
 function cooldownDelayMs(header: string | null, now: number): number {
   if (!header) return DEFAULT_COOLDOWN_MS;
-  let delay: number;
-  if (/^\d+$/.test(header)) {
-    delay = Number(header) * 1_000;
-  } else {
-    const date = new Date(header);
-    // Round-trip the HTTP date so Date's permissive parsing doesn't accept malformed headers.
-    if (date.toUTCString() !== header) return DEFAULT_COOLDOWN_MS;
-    delay = date.getTime() - now;
-  }
+  const delay = /^\d+$/.test(header) ? Number(header) * 1_000 : parseHttpDateMs(header, now) - now;
   return delay > 0 ? Math.min(delay, MAX_COOLDOWN_MS) : DEFAULT_COOLDOWN_MS;
 }
 
