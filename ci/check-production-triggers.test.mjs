@@ -7,6 +7,8 @@ import { test } from "node:test";
 
 import { ENTRY_NAME } from "../web/scripts/kit-facade-transaction.mjs";
 import { KIT_RUN_WORKER_FIRST } from "./kit-asset-routing.mjs";
+import { stagingConfig } from "./kit-cutover-database.mjs";
+import { productionUploadConfig } from "./kit-cutover-evidence.mjs";
 import { kitRouteFlagsForFamily } from "./kit-route-flags.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
@@ -98,7 +100,6 @@ test("jobs Workers never persist Discord URL spans and staging keeps delivery lo
 
 test("inert Kit production vars allow only reviewed public values and disabled route flags", () => {
   const { vars } = readConfig("../wrangler.jsonc").env.production;
-  assert.equal(vars.STEAM_LINKING_ENABLED, "false");
   const publicKeys = [
     "APP_URL",
     "GAMES_INDEX_ENABLED",
@@ -119,6 +120,31 @@ test("inert Kit production vars allow only reviewed public values and disabled r
     KIT_ROUTE_EMBER_PAGES: "false",
     KIT_ROUTE_ADMIN: "false",
   });
+});
+
+test("only the catalog cutover enables Community settings on the web Worker", () => {
+  const root = readConfig("../wrangler.jsonc");
+  const kit = readConfig("../web/wrangler.production.jsonc");
+  const jobs = readConfig("../wrangler.jobs.jsonc");
+  const inputs = { root, kit, catalogProductMap: jobs.vars.DEALS_PRODUCT_MAP };
+
+  assert.equal(root.env.production.vars.STEAM_LINKING_ENABLED, "false");
+  assert.equal(jobs.env.production.vars.STEAM_LINKING_ENABLED, "false");
+  assert.equal(
+    productionUploadConfig("kit", inputs, "all-off").vars.STEAM_LINKING_ENABLED,
+    "false",
+  );
+  assert.equal(productionUploadConfig("kit", inputs, "auth").vars.STEAM_LINKING_ENABLED, "false");
+  assert.equal(productionUploadConfig("kit", inputs, "catalog").vars.STEAM_LINKING_ENABLED, "true");
+  const origin = "https://ts-two-web-next-fixture-web.example.workers.dev";
+  assert.equal(
+    stagingConfig("kit", inputs, "fixture", origin, "catalog").vars.STEAM_LINKING_ENABLED,
+    "true",
+  );
+  assert.equal(
+    stagingConfig("kit", inputs, "fixture", origin, "auth").vars.STEAM_LINKING_ENABLED,
+    "false",
+  );
 });
 
 const schedules = (key) => `/workers/scripts/${key}/schedules`;

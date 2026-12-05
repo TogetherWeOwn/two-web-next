@@ -18,6 +18,7 @@ import { REQUIRED_PRODUCTION_SECRETS } from "./check-production-secrets.mjs";
 import { assertStagedAdminServing } from "./fixtures/kit-admin-serving.mjs";
 import { stagedAuthJourney } from "./fixtures/kit-auth-cutover.mjs";
 import { proveEventsEdge } from "./fixtures/kit-events-edge-proof.mjs";
+import { verifyCommunityRanking } from "./fixtures/kit-community-ranking.mjs";
 import {
   ADMIN_STAGING_CHECKS,
   AUTH_STAGING_CHECKS,
@@ -205,6 +206,7 @@ export function verifyStagedBindings(version, id, config) {
     ...CATALOG_BROWSE_FLAGS,
     "DEALS_PRODUCT_MAP",
     "GAME_RANKS_ENABLED",
+    "STEAM_LINKING_ENABLED",
     GAME_REVIEWS_BINDING,
     "GAME_EXTRAS_ENABLED",
   ])) {
@@ -456,6 +458,10 @@ export async function exercise(
     if (catalog) {
       await verifyCatalogServing(origin, step === "kit", steamExtras);
       await verifyReviewServing(origin, step === "kit" && proof.gameReviews === true);
+      if (step === "kit") {
+        await verifyCommunityRanking({ origin, owner, secrets });
+        proof.communityRanking = true;
+      }
     }
     proof.routeCount ??= routes;
     assert.equal(routes, proof.routeCount, "staged smoke route coverage changed");
@@ -601,6 +607,7 @@ export async function rehearseIsolatedCutover(
         mode: profile === "all-off" ? "kit" : profile,
         gameReviews,
         eventsEdge,
+        communityRanking: catalog,
       });
       await writeFile(proofPath, JSON.stringify(proof), { flag: "wx" });
     };
