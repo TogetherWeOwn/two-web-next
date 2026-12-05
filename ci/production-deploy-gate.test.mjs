@@ -2047,10 +2047,13 @@ test("auto-approve's staging quality job and steps are the ones the workflows ru
     readFileSync(new URL("../.github/workflows/e2e-staging.yml", import.meta.url), "utf8"),
   );
   const { name, uses } = e2e.jobs["staging-quality"];
-  assert.deepEqual({ name, uses }, {
-    name: "staging-quality",
-    uses: `TogetherWeOwn/two-web-next/${workflow}@${revision}`,
-  });
+  assert.deepEqual(
+    { name, uses },
+    {
+      name: "staging-quality",
+      uses: `TogetherWeOwn/two-web-next/${workflow}@${revision}`,
+    },
+  );
   // Inspect the Git object resolved by the caller's pin.
   const quality = execFileSync("git", ["show", `${revision}:${workflow}`], {
     cwd: new URL("..", import.meta.url),
