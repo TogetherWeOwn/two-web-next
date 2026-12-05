@@ -933,11 +933,13 @@ test("preflight checkouts materialize ci and wrangler.jsonc for the production g
   }
 });
 
+const plannerEdgeJob = /^  planner-edge:\n(?:^ {4}.*\n)*/m;
+
 test("production workflow uses hosted runners and production-only secrets", () => {
   const workflow = readFileSync(
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
-  );
+  ).replace(plannerEdgeJob, "");
   // preflight, staging-soak, regression, deploy-production,
   // post-deploy-watch and notify use hosted runners in either visibility.
   assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 6);
@@ -1536,6 +1538,10 @@ test("production promotion and rollback mutations share one static non-cancellin
     [rollbackSelector],
   );
   const production = rollback.replace(rollbackSelector, sharedMutationGroup);
+  const [planner] = deploy.match(plannerEdgeJob) ?? [];
+  assert.match(planner, /^    environment: production$/m);
+  assert.doesNotMatch(planner, /secrets\.CLOUDFLARE_/);
+  assert.deepEqual(jobConcurrencyBlocks(planner), jobConcurrencyBlocks(production));
   const staging = readFileSync(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8");
   assert.deepEqual(
     jobConcurrencyBlocks(staging).map((block) => block.group),
@@ -1543,7 +1549,7 @@ test("production promotion and rollback mutations share one static non-cancellin
     "the staging rollback lock must match deploy.yml's job-level lock",
   );
   for (const [label, workflow] of [
-    ["deploy-production.yml", deploy],
+    ["deploy-production.yml", deploy.replace(planner, "")],
     ["rollback-production.yml (production)", production],
   ]) {
     const blocks = jobConcurrencyBlocks(workflow);
