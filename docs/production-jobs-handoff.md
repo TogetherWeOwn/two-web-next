@@ -116,6 +116,16 @@ handler outcome. A resolved queue handler can still retry individual
 messages. The scheduled span measures the primary handler, while catalog
 jobs registered separately with `waitUntil` keep their own diagnostics.
 
+For the natural midnight UTC retention run, filter Workers Logs for
+`jobs.prune.outcome` and `job = "model:prune"`. The record includes the release
+fields and `duration_ms`. `completed` means work committed, `empty` means a
+successful pass found nothing to prune, and `skipped` means another invocation
+held the advisory lock. `capped` means a drain hit the batch cap.
+`partial` means a failure followed or accompanied committed changes, including
+batches committed outside the advisory-lock transaction. `failed` means a
+failure with no confirmed committed changes. Failures take precedence over a
+cap in both the outcome and the existing scheduled paging.
+
 Use the next few scheduled ticks for readback. A tick can fall outside
 the sample. Compare seven-day Jobs log ingestion before and after the
 rollout, and check account billable usage against the shared 10 GB-month
