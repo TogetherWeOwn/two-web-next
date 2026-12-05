@@ -61,7 +61,7 @@ import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
-import { catalogPayloads } from "./fixtures/catalog";
+import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -1781,6 +1781,31 @@ describe("Kit games browse anonymous payloads", () => {
     const firstPage = vi.fn();
     await loads.gamesLoad({ ...guestArgs(`${origin}/games?genre=RPG`), setHeaders: firstPage });
     expect(firstPage).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+  });
+
+  it("keeps the edited platform selection on sort and page links and out of the index", async () => {
+    useEnv(filtersEnv(vi.fn().mockResolvedValue(rows)));
+    const setHeaders = vi.fn();
+    const search = new URLSearchParams({ sort: "name", from: "2020" });
+    for (const platform of mixedPlatforms) {
+      if (platform !== "Dreamcast") search.append("platform", platform);
+    }
+    const data = await loads.gamesLoad({
+      ...guestArgs(`${origin}/games?${search}`),
+      setHeaders,
+    });
+    const href =
+      "/games?from=2020&platform=Game+%26+Watch&platform=Nintendo+Switch&platform=Wii+U&platform=Xbox+Series+X%7CS";
+    expect(data).toMatchObject({
+      sort: "name",
+      canonical: `${origin}${href}&sort=name`,
+      prevHref: null,
+      nextHref: `${href}&sort=name&page=2`,
+      sorts: expect.arrayContaining([
+        { value: "release", label: "Newest", href: `${href}&sort=release`, current: false },
+      ]),
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
