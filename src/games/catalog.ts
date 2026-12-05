@@ -150,7 +150,6 @@ export const liveOffer = sql`s.enabled
   AND d.observed_at <= now() AND d.valid_until > now()`;
 
 const saleOffer = sql`(d.is_discounted OR d.price_minor = 0)`;
-const listingLimit = 100;
 const storeOfferOrder = sql`g.name, d.id`;
 
 function offerQuery(
@@ -168,7 +167,7 @@ function offerQuery(
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
     WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND ${liveOffer} AND ${filter}
     ORDER BY ${order}
-    LIMIT ${listingLimit}`;
+    LIMIT 100`;
 }
 
 /** Lowest USD price among the verified offers on each requested game detail page. */
