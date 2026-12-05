@@ -9,6 +9,13 @@ const shaPattern = /^[a-f0-9]{40}$/;
 const ciReadTimeoutMs = 10_000;
 // GitHub reports a matrix job skipped by its `if` once, under the unexpanded name.
 const unselectedNode22Matrix = "node22-shard (${{ matrix.shard }})";
+// Jobs ci.yml leaves skipped on a main push or merge group (pull-request or push-only work).
+const expectedSkippedJobs = [
+  "pr-admission",
+  "queue-mode",
+  "node22-boat",
+  "node22-boat-after-cancel",
+];
 const mergeQueueBranch = /^gh-readonly-queue\/main\/./;
 // Every merge group runs the full scope, so each of these must report exactly once.
 const fullSuiteJobs =
@@ -182,6 +189,12 @@ export async function requireSuccessfulMainPushCi(
     evidence.jobs.filter((job) => job.name === unselectedNode22Matrix).length <= 1,
     "Ambiguous Node 22 matrix job",
   );
+  for (const name of ["node22-boat", "node22-boat-after-cancel"]) {
+    requireEvidence(
+      evidence.jobs.filter((job) => job.name === name).length <= 1,
+      `Ambiguous ${name} job`,
+    );
+  }
   if (evidence.jobs.some((job) => job.name === unselectedNode22Matrix)) {
     // The skip is admitted only inside a complete run: one aggregate ci-ok and
     // one node22-compat verdict (the success requirement below covers both),
@@ -202,9 +215,10 @@ export async function requireSuccessfulMainPushCi(
     (job) =>
       finished(job) &&
       (job.conclusion === "success" ||
-        // ci.yml only executes pr-admission on pull requests and queue-mode on
-        // pull requests and main pushes.
-        (["pr-admission", "queue-mode"].includes(job.name) && job.conclusion === "skipped") ||
+        // ci.yml executes pr-admission, node22-boat and node22-boat-after-cancel only on
+        // pull requests, and queue-mode on pull requests and main pushes. A Boat receipt
+        // never stands in for a hosted shard here: the shards still must succeed.
+        (expectedSkippedJobs.includes(job.name) && job.conclusion === "skipped") ||
         // ci.yml replays the Node 22 floor only when the scope selects it;
         // node22-compat succeeds without it only if the matrix stayed skipped.
         (job.name === unselectedNode22Matrix && job.conclusion === "skipped")),
