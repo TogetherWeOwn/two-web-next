@@ -112,6 +112,66 @@ async function focusOutlineColor(locator) {
   return outline.color;
 }
 
+async function captureEditor(page, anchor, name, width) {
+  if (!evidence) return;
+  // The added editor class is the only anchor for the new CSS.
+  const editor = page.locator("main > section").first();
+  for (const phase of ["before", "after"]) {
+    await editor.evaluate(
+      (el, enabled) => el.classList.toggle("event-editor", enabled),
+      phase === "after",
+    );
+    await anchor.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: join(evidence, `editor-${name}-${width}-${phase}.png`) });
+  }
+}
+
+async function assertEditorAction(locator, background) {
+  await locator.focus();
+  assert.equal(await focusOutlineColor(locator), "rgb(255, 156, 54)");
+  assert.equal(await locator.evaluate((el) => getComputedStyle(el).backgroundColor), background);
+  assert.ok((await locator.boundingBox()).height >= 44, "action has a 44px target");
+}
+
+async function assertEditorStatus(page, name, width) {
+  const status = page.getByRole("region", { name: "Status", exact: true });
+  const surface = "rgb(28, 22, 20)";
+  const accent = "rgb(255, 156, 54)";
+  const danger = "rgb(58, 26, 22)";
+  await assertEditorAction(page.getByTestId("save-event"), accent);
+  await assertEditorAction(status.getByTestId("cancel-event"), danger);
+  if (name === "event-edit") {
+    const save = page.getByTestId("save-event");
+    await save.focus();
+    await captureEditor(page, save, "save", width);
+    await assertEditorAction(status.getByTestId("publish-event"), accent);
+    const review = status.getByTestId("review-event");
+    await assertEditorAction(review, surface);
+    assert.equal(await review.getAttribute("href"), `/e/${eventRow.eventKey}?review=1`);
+  } else if (name === "event-edit-published") {
+    assert.equal(await status.getByTestId("publish-event").count(), 0);
+    await assertEditorAction(status.getByTestId("rsvp-reopen"), surface);
+  } else {
+    const review = status.getByTestId("rsvp-pause-review");
+    const trigger = review.locator("summary");
+    const pause = review.getByTestId("rsvp-pause");
+    await assertEditorAction(trigger, surface);
+    assert.equal(await pause.isVisible(), false);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true,
+    );
+    await captureEditor(page, status, "rsvp-review-closed", width);
+    await page.keyboard.press("Enter");
+    assert.equal(await pause.isVisible(), true);
+    await page.keyboard.press("Tab");
+    assert.equal(await focusOutlineColor(pause), accent);
+    assert.equal(await pause.evaluate((el) => getComputedStyle(el).backgroundColor), danger);
+  }
+  await captureEditor(page, status, name, width);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+}
+
 async function assertSingleServerError(page, id, message) {
   const control = page.locator(`#${id}`);
   assert.deepEqual(
@@ -165,6 +225,26 @@ before(async () => {
     },
   );
   assert.equal(populatedEvent.kind, "ok");
+  const publishedEdits = await Promise.all(
+    [false, true].map(async (rsvpOpen) => {
+      const outcome = await resolveKitEventEdit(
+        eventRow.eventKey,
+        {},
+        {
+          db: {},
+          get: async () => ({ ...eventRow, status: "published", rsvpOpen }),
+          list: async () => ({ rows: [], total: 0 }),
+          now: new Date("2026-10-23T12:00:00Z"),
+        },
+      );
+      assert.equal(outcome.kind, "ok");
+      return {
+        name: rsvpOpen ? "event-edit-rsvp-review" : "event-edit-published",
+        path: `/admin/events/${eventRow.eventKey}`,
+        data: { view: outcome.view },
+      };
+    }),
+  );
   // The rejected edit keeps the saved heading; the form echoes the submission.
   const editRejected = { ...event.view.values, title: editRejectedTitle };
   const editErrors = rejectedFields(editRejected, parseHumanEventForm);
@@ -217,6 +297,7 @@ before(async () => {
       },
     },
     { name: "event-edit", path: `/admin/events/${eventRow.eventKey}`, data: { view: event.view } },
+    ...publishedEdits,
     { name: "featured-new", path: "/admin/featured/new", data: {} },
     { name: "featured-edit", path: "/admin/featured/7", data: { view: featured.view } },
     // Degraded-widget dashboard: no database, both analytics sections omitted.
@@ -354,6 +435,8 @@ describe("Kit admin contrast", () => {
       "event-edit-populated",
       "event-edit-errors",
       "event-edit-invalid",
+      "event-edit-published",
+      "event-edit-rsvp-review",
       "featured-new",
       "featured-edit",
       "dashboard",
@@ -496,7 +579,17 @@ describe("Kit admin contrast", () => {
           }
           const summary = page.locator("[data-admin-validation-summary]");
           const summaryLink = summary.locator("a").first();
+          const checkEditorStatus = [
+            "event-edit",
+            "event-edit-published",
+            "event-edit-rsvp-review",
+          ].includes(name);
+          if (checkEditorStatus) await assertEditorStatus(page, name, width);
           if (name === "event-edit-invalid") {
+            assert.equal(
+              await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+              true,
+            );
             assert.equal(await page.locator("#f-title-error").count(), 1);
             await assertSingleServerError(page, "f-title", "Keep the title to 100 characters.");
             assert.equal(await summary.locator('a[href="#f-title"]').count(), 1);
@@ -533,6 +626,7 @@ describe("Kit admin contrast", () => {
               await summaryLink.evaluate((el) => getComputedStyle(el).textDecorationLine),
               /underline/,
             );
+            if (name === "event-edit-invalid") await captureEditor(page, summary, name, width);
           }
           const axe = new AxeBuilder({ page });
           if (isDashboard) {
@@ -548,6 +642,7 @@ describe("Kit admin contrast", () => {
           const summarySelector = "[data-admin-validation-summary]";
           const fieldErrorSelector = ".field .error";
           if (isInvalid) axe.include(summarySelector);
+          if (checkEditorStatus) axe.include(".editor-status").include(".editor-actions");
           if (isInvalid || isTextLimit) axe.include(fieldErrorSelector);
           const result = await axe.withRules(["color-contrast"]).analyze();
           const measured = await page
@@ -649,6 +744,8 @@ describe("Kit admin contrast", () => {
           if (name === "event-edit-invalid") {
             // Save moves focus, so exercise submission after checking the summary link.
             await page.emulateMedia({ forcedColors: "none" });
+            await page.keyboard.press("Enter");
+            assert.equal(await focusOutlineColor(page.locator("#f-title")), "rgb(255, 156, 54)");
             const form = page.locator("form[data-event-editor]");
             await form.evaluate((el) => {
               el.addEventListener("submit", (event) => {
