@@ -84,11 +84,13 @@ describe("pre-push selection", () => {
 
   it("pre-push runs the workflow contract tests for a workflow edit", () => {
     assert.deepEqual(select(".github/workflows/deploy.yml").units, [
+      "test/change-scope.test.ts",
       "test/ci-concurrency.test.ts",
       "test/required-checks.test.ts",
       "test/workflow-runners.test.ts",
     ]);
     assert.ok(select(".github/workflows/ci.yml").units.includes("test/change-scope.test.ts"));
+    assert.ok(select("ci/change-scope.sh").units.includes("test/change-scope.test.ts"));
   });
 
   it("pre-push runs every changed test file and only existing ones", () => {
@@ -96,7 +98,7 @@ describe("pre-push selection", () => {
       "test/tail-aggregator-stall-acceptance.test.ts",
     ]);
     assert.deepEqual(
-      selectUnits(["test/removed.test.ts", "test/helpers/x.ts"], () => false).units,
+      selectUnits(["test/removed.test.ts", "test/helpers/x.ts", "ci/missing.yml"]).units,
       [],
     );
   });
@@ -105,6 +107,8 @@ describe("pre-push selection", () => {
     assert.ok(select("test/kit-no-member-data-contract.test.ts").kitPayloads);
     assert.ok(select("ci/kit-public-payloads.json").kitPayloads);
     assert.ok(select("web/src/routes/games/[slug]/+page.server.ts").kitPayloads);
+    assert.ok(select("web/src/routes/deals.md/+server.ts").kitPayloads);
+    assert.ok(select("web/src/routes/+layout.server.js").kitPayloads);
     assert.ok(!select("web/src/lib/Button.svelte").kitPayloads);
     assert.ok(!select("docs/runbook.md").kitPayloads);
   });

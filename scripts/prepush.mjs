@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, matchesGlob } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -101,7 +101,7 @@ const CONTRACT_TESTS = [
       "test/required-checks.test.ts",
     ],
   ],
-  [/^\.github\/workflows\/ci\.yml$/, ["test/change-scope.test.ts"]],
+  [/^(?:\.github\/workflows\/|ci\/change-scope\.sh$)/, ["test/change-scope.test.ts"]],
   [/^(?:src\/|tail\/|wrangler.*\.jsonc$|docs\/architecture)/, ["test/architecture-doc.test.ts"]],
   [/^src\/pages/, ["test/page-shells.test.ts"]],
   [/^(?:src\/kit-|web\/)/, ["test/kit-facade-compiler.test.ts"]],
@@ -110,12 +110,14 @@ const CONTRACT_TESTS = [
 ];
 // The Kit payload contract maps every suite assertion to a stable check ID.
 const KIT_PAYLOADS =
-  /^(?:ci\/(?:kit-public-payloads\.json|check-kit-payloads\.mjs)|test\/kit-(?:no-member-data-contract|public-events-payload|root-layout-load|game-reviews-payload)\.test\.m?ts|src\/kit-|web\/src\/.*\.server\.ts$)/;
+  /^(?:ci\/(?:kit-public-payloads\.json|check-kit-payloads\.mjs)|test\/kit-(?:no-member-data-contract|public-events-payload|root-layout-load|game-reviews-payload)\.test\.m?ts|src\/kit-|web\/src\/routes\/(?:.*\/)?\+(?:page\.server|layout\.server|server)\.[jt]s$)/;
 
 // Biome formats YAML too: CI's `biome ci .` reads workflow files.
 export const BIOME_FILES = /\.(?:[cm]?[jt]sx?|jsonc?|css|svelte|html|ya?ml)$/;
 
-export function selectUnits(paths, exists = existsSync) {
+const isFile = (path) => existsSync(path) && statSync(path).isFile();
+
+export function selectUnits(paths, exists = isFile) {
   const has = (pattern) => paths.some((path) => pattern.test(path));
   // Changed test files run as committed; database suites skip without DATABASE_URL.
   const changed = paths.filter((path) => /^test\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts$/.test(path));
@@ -164,7 +166,11 @@ function checkCode(base, head, scratch) {
   // These fixtures need neither a database nor a browser.
   const { units, kitPayloads } = selectUnits(paths);
   if (units.length) run("npm", "run", "test:unit", "--", ...units);
-  if (kitPayloads) run("npm", "run", "check:kit-payloads");
+  if (kitPayloads) {
+    // The payload suite bundles routes that import generated critical CSS.
+    run("npm", "run", "generate:first-party");
+    run("npm", "run", "check:kit-payloads");
+  }
   if (has(/^(?:scripts\/(?:prepush|install-hooks)|\.githooks\/|ci\/install-hook-inventory)/)) {
     run(
       process.execPath,

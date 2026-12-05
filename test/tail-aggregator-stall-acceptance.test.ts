@@ -193,9 +193,10 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
   });
 
   it("a loaded host whose subtle crypto answers late still settles inside the fake deadline budget", async () => {
-    // Model a loaded runner: the fingerprint digest answers only after
-    // many real event-loop turns, so the deadline timer is registered
-    // after any up-front fake-time advance would already have run.
+    // Model a loaded runner: after the observe deadline falls back, the
+    // fingerprint digest answers only after more real event-loop turns
+    // than a fixed flush count allows, and the page delivery that follows
+    // must still settle inside the same fake-time budget.
     const digest = crypto.subtle.digest.bind(crypto.subtle);
     vi.spyOn(crypto.subtle, "digest").mockImplementation(async (...args) => {
       for (let i = 0; i < 1_000; i += 1) await new Promise((resolve) => setImmediate(resolve));
