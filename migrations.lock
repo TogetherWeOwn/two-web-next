@@ -228,6 +228,10 @@
     {
       "path": "drizzle/1056_games-published-genres-index.sql",
       "sha256": "a11ec176b4f06417c2f9cd223fc69dab02d2e5cd4a26f3fada3c36491c5390ce"
+    },
+    {
+      "path": "drizzle/1057_game-sitemap-slug-index.sql",
+      "sha256": "d9be144c0fca7ebe41fb86af7672c8a661bb10832cd0982a7fda5222db4e0339"
     }
   ]
 }

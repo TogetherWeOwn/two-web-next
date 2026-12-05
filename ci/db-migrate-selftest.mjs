@@ -885,6 +885,57 @@ async function withJournalPrefix(callback) {
   }
 }
 
+test("verified sitemap pages access fewer buffers on a sparse catalog", async (t) => {
+  const migration = tags.indexOf("1057_game-sitemap-slug-index");
+  assert.ok(migration > 0);
+  await withJournalPrefix(async (seedPrefix) => {
+    await fixture(async ({ client, run }) => {
+      await seedPrefix(client, migration);
+      // One in 32 games is published. The rest mix approved but unhydrated
+      // games with hydrated games that are no longer allowlisted.
+      await client`
+        insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
+        select 1000000000 + n, 'sitemap-fixture-' || lpad(n::text, 6, '0'), n % 2 = 0,
+          case when hydrated then 'Fixture game' end,
+          case when hydrated then now() end,
+          case when hydrated then now() + interval '1 day' end
+        from generate_series(1, 128032) as n
+        cross join lateral (select n % 32 = 0 or n % 2 = 1 as hydrated) as state`;
+      await client`vacuum (analyze) games`;
+
+      const readPage = async (page) => {
+        const query = () => client`
+          select slug from games where allowlisted and fetched_at is not null
+          order by slug limit ${1000} offset ${(page - 1) * 1000}`;
+        const [row] = await client`explain (analyze, buffers, format json) ${query()}`;
+        const [{ Plan: plan }] = row["QUERY PLAN"];
+        return {
+          buffers: plan["Shared Hit Blocks"] + plan["Shared Read Blocks"],
+          slugs: (await query()).map(({ slug }) => slug),
+        };
+      };
+
+      const pages = [1, 4];
+      const before = [];
+      for (const page of pages) before.push(await readPage(page));
+      await run("apply");
+
+      for (const [i, page] of pages.entries()) {
+        const after = await readPage(page);
+        const slugs = Array.from({ length: 1000 }, (_, j) => {
+          const n = ((page - 1) * 1000 + j + 1) * 32;
+          return `sitemap-fixture-${String(n).padStart(6, "0")}`;
+        });
+        assert.deepEqual(before[i].slugs, slugs);
+        assert.deepEqual(after.slugs, before[i].slugs);
+        const comparison = `Page ${page} buffers: ${before[i].buffers} before, ${after.buffers} after`;
+        t.diagnostic(comparison);
+        assert.ok(after.buffers < before[i].buffers, comparison);
+      }
+    });
+  });
+});
+
 const approvedTags = tags.slice(-4);
 const approvedPrefixLength = tags.length - approvedTags.length;
 const scopeRefusal = /pending tags do not match the approved scope/;

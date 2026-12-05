@@ -1,0 +1,1 @@
+CREATE INDEX "games_verified_slug_idx" ON "games" USING btree ("slug") WHERE "games"."allowlisted" AND "games"."fetched_at" IS NOT NULL;

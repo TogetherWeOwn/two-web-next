@@ -1196,6 +1196,13 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1056: withGenresIndex.map(({ when }) => when),
   });
   assert.deepEqual(ledgerPrefixes(withGenresIndex), ledgerPrefixes(ledgerJournal));
+  const sitemapEnd = inputs.journal.findIndex(({ tag }) => tag === "1057_game-sitemap-slug-index");
+  const currentJournal = inputs.journal.slice(0, sitemapEnd + 1);
+  const currentTimestamps = currentJournal.map(({ when }) => when);
+  assert.deepEqual(ledgerPrefixes(currentJournal, "catalog"), { 1057: currentTimestamps });
+  assert.deepEqual(ledgerPrefixes(currentJournal.slice(0, -1), "catalog"), {
+    1056: currentTimestamps.slice(0, -1),
+  });
   const ready = { db: "ok", pending_migrations: 0, migration_ledger: timestamps };
   assert.equal(verifyReady(200, ready, catalog), "1054");
   assert.throws(
