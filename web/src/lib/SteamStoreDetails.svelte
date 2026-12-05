@@ -1,4 +1,5 @@
 <script lang="ts">
+import { breakSqlVerbs } from "../../../src/games/sql-verbs";
 import { MAX_DLC, type SteamStoreExtras } from "../../../src/games/store-extras";
 
 let { store, name }: { store: SteamStoreExtras & { appId: number }; name: string } = $props();
@@ -45,7 +46,7 @@ const steamUrl = $derived(`https://store.steampowered.com/app/${store.appId}/`);
 {#snippet lines(title: string, items: string[])}
   {#if items.length}
     <h3>{title}</h3>
-    <ul class="lines">{#each items as line}<li>{line}</li>{/each}</ul>
+    <ul class="lines">{#each items as line}<li>{breakSqlVerbs(line)}</li>{/each}</ul>
   {/if}
 {/snippet}
 

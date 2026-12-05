@@ -177,7 +177,10 @@ it("renders cached Steam store details only when the loader sends them", async (
       appId: 620,
       platforms: { windows: true, mac: true, linux: false },
       pcRequirements: { minimum: ["OS: Windows 7", "Memory: 2 GB RAM"], recommended: [] },
-      macRequirements: { minimum: ["OS: macOS 13"], recommended: [] },
+      macRequirements: {
+        minimum: ["OS: macOS 13", "Notes: select About This Mac from the Apple menu."],
+        recommended: [],
+      },
       languages: { interface: ["English", "French & more"], audio: ["English"] },
       controller: "full",
       deck: "verified",
@@ -203,6 +206,8 @@ it("renders cached Steam store details only when the loader sends them", async (
       "macOS minimum</h3>",
       "macOS system requirements",
       "<li>OS: macOS 13</li>",
+      // A word joiner after the SQL verb keeps ZAP 10099 from reading it as SQL.
+      "<li>Notes: select\u2060 About This Mac from the Apple menu.</li>",
       "Windows minimum</h3>",
       "Windows system requirements",
       "<li>OS: Windows 7</li>",
@@ -211,7 +216,7 @@ it("renders cached Steam store details only when the loader sends them", async (
     ])
       expect(html).toContain(part);
     expect(html).toMatch(/Full audio<\/dt><dd[^>]*>English<\/dd>/);
-    expect(html).not.toMatch(/recommended<\/h3>|Linux and SteamOS/);
+    expect(html).not.toMatch(/recommended<\/h3>|Linux and SteamOS|select About/);
     const many = page({ ...steam, dlc: Array.from({ length: 200 }, (_, i) => i + 1) });
     expect(many).toContain("200+ items");
   } finally {
