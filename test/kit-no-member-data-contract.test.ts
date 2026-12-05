@@ -44,7 +44,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 //   `/hotzones`, `/hotzones/joins`, `/hotzones/voice`, `/hotzones/games`:
 //   no leak on the base head; the pins guard the boundary.
 // - PASS all negative controls (detector positive + audited reads preserved).
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -61,7 +61,7 @@ import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
-import { catalogPayloads } from "./fixtures/catalog";
+import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -372,6 +372,7 @@ type BundleLoads = {
   pastLoad: AnyLoad;
   joinLoad: AnyLoad;
   gameLoad: AnyLoad;
+  gameShare: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
@@ -392,6 +393,7 @@ type SharedStub = {
   waitUntil: (work: Promise<unknown>) => void;
   kitError: (status: number, message: string) => never;
   kitRedirect: (status: number, location: string) => never;
+  kitRead: (file: string) => Response;
 };
 
 let loads: BundleLoads;
@@ -440,6 +442,7 @@ beforeAll(async () => {
     kitRedirect: (status: number, location: string): never => {
       throw Object.assign(new Error("redirect"), { status, location });
     },
+    kitRead: (file: string) => new Response(new Uint8Array(readFileSync(file))),
   } satisfies SharedStub;
   const route = (rel: string): string => join(root, rel);
   scratch = mkdtempSync(join(tmpdir(), "kit-no-member-data-contract-"));
@@ -454,6 +457,7 @@ beforeAll(async () => {
         `export { load as pastLoad } from ${JSON.stringify(route("web/src/routes/events/past/+page.server.ts"))};`,
         `export { load as joinLoad } from ${JSON.stringify(route("web/src/routes/join/+page.server.ts"))};`,
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
+        `export { GET as gameShare } from ${JSON.stringify(route("web/src/routes/games/[slug]/share.png/+server.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
@@ -478,6 +482,9 @@ beforeAll(async () => {
     logLevel: "warning",
     absWorkingDir: root,
     nodePaths: [join(root, "node_modules")],
+    banner: {
+      js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+    },
     plugins: [
       {
         name: "kit-no-member-data-contract-env",
@@ -494,7 +501,7 @@ beforeAll(async () => {
             ].join("\n"),
             loader: "js",
           }));
-          plugin.onResolve({ filter: /^@sveltejs\/kit$/ }, () => ({
+          plugin.onResolve({ filter: /^(?:@sveltejs\/kit|\$app\/server)$/ }, () => ({
             path: "kit-no-member-data-contract-kit",
             namespace: "kit-no-member-data-contract-kit",
           }));
@@ -502,10 +509,22 @@ beforeAll(async () => {
             contents: [
               `export const error = globalThis[${JSON.stringify(ENV_KEY)}].kitError;`,
               `export const redirect = globalThis[${JSON.stringify(ENV_KEY)}].kitRedirect;`,
+              `export const read = globalThis[${JSON.stringify(ENV_KEY)}].kitRead;`,
               ``,
             ].join("\n"),
             loader: "js",
           }));
+          plugin.onResolve({ filter: /\/mona-sans-semibold\.ttf\?url&no-inline$/ }, () => ({
+            path: route("web/src/lib/server/mona-sans-semibold.ttf"),
+            namespace: "kit-no-member-data-contract-font",
+          }));
+          plugin.onLoad(
+            { filter: /.*/, namespace: "kit-no-member-data-contract-font" },
+            ({ path }) => ({
+              contents: path,
+              loader: "text",
+            }),
+          );
         },
       },
     ],
@@ -950,6 +969,43 @@ describe("Kit GET /events anonymous payload", () => {
   });
 });
 
+describe("Kit game share anonymous payload", () => {
+  it("serves a published title as PNG without member fields and renders only for GET", async () => {
+    const slug = "example-game";
+    const path = `/games/${slug}/share.png`;
+    const execute = vi.fn(async (query: SQL) => {
+      expect(new PgDialect().sqlToQuery(query)).toMatchObject({
+        sql: "SELECT name FROM games WHERE slug = $1 AND allowlisted AND fetched_at IS NOT NULL",
+        params: [slug],
+      });
+      return [{ name: "Published Game", memberId: PROBE_SNOWFLAKE, username: PROBE_USERNAME }];
+    });
+    const icon = new Uint8Array(readFileSync(join(root, "public/icons/icon-192.png")));
+    const fetch = vi.fn(async () => new Response(icon));
+    useEnv(baseEnv({ IGDB_GAMES_ENABLED: "true", ADMIN_DB: { execute }, ASSETS: { fetch } }));
+    const request = (method: string) =>
+      new Request(`${baseEnv().APP_URL}${path}`, {
+        method,
+        headers: { cookie: `__Host-two_session=${PROBE_SESSION}` },
+      });
+
+    const head = await loads.gameShare({ request: request("HEAD"), params: { slug } });
+    expect(head.status).toBe(200);
+    expect(head.body).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+
+    const png = await loads.gameShare({ request: request("GET"), params: { slug } });
+    const bytes = Buffer.from(await png.arrayBuffer());
+    expect(png.status).toBe(200);
+    expect(png.headers.get("content-type")).toBe("image/png");
+    expect(png.headers.get("cache-control")).toBe("no-store");
+    expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([1200, 630]);
+    expect(execute).toHaveBeenCalledTimes(2);
+    assertNoMemberBytes(bytes.toString("latin1"), path);
+  });
+});
+
 describe("Kit catalog anonymous payloads", () => {
   for (const { load, path, flag, row, expected } of catalogPayloads) {
     it(`GET ${path} exposes only the public catalog projection`, async () => {
@@ -1180,12 +1236,14 @@ describe("Kit catalog anonymous payloads", () => {
   });
 
   it.each([
-    ["https://next.example.test", true, true],
-    ["https://next.example.test", false, false],
-    ["https://mirror.example.test", true, false],
+    ["https://next.example.test", true, true, true, true],
+    ["https://next.example.test", false, true, true, false],
+    ["https://mirror.example.test", true, true, true, false],
+    ["https://next.example.test", true, true, false, true],
+    ["https://next.example.test", true, false, true, false],
   ])(
-    "GET /games/:slug ranks from %s need the flag and Steam settings (%s)",
-    async (from, steam, members) => {
+    "GET /games/:slug from %s with Steam %s, ranks %s, index %s publishes Community ranks %s",
+    async (from, steam, ranksEnabled, indexEnabled, members) => {
       const [game] = catalogPayloads;
       const at = "2026-12-01T00:00:00.000Z";
       const rank = (metric: string, value: string) => ({ metric, rank: value, observed_at: at });
@@ -1193,15 +1251,22 @@ describe("Kit catalog anonymous payloads", () => {
         .fn()
         .mockResolvedValueOnce([{ ...game.row, offers: [] }])
         .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([rank("rank_steam_most_played", "3")])
+        .mockResolvedValueOnce([
+          rank("rank_steam_most_played", "3"),
+          rank("rank_steam_peak_players", "7"),
+        ])
         .mockResolvedValueOnce([
           rank("rank_community_most_wanted", "42"),
+          rank("rank_community_trending", "201"),
           rank("rank_community_owned", "1001"),
         ]);
       useEnv(
         baseEnv({
-          ...{ IGDB_GAMES_ENABLED: "true", GAME_RANKS_ENABLED: "true" },
-          ...{ STEAM_LINKING_ENABLED: String(steam), ADMIN_DB: { execute } },
+          IGDB_GAMES_ENABLED: "true",
+          GAME_RANKS_ENABLED: String(ranksEnabled),
+          GAMES_INDEX_ENABLED: String(indexEnabled),
+          STEAM_LINKING_ENABLED: String(steam),
+          ADMIN_DB: { execute },
         }),
       );
       const setHeaders = vi.fn();
@@ -1209,16 +1274,43 @@ describe("Kit catalog anonymous payloads", () => {
         ...guestArgs(`${from}/games/example-game`),
         params: { slug: "example-game" },
         setHeaders,
-      })) as { ranks: { global: object[]; community: object[] } };
-      expect(data.ranks.global).toEqual([
-        expect.objectContaining({ key: "rank_steam_most_played", rank: 3, source: "Steam Charts" }),
-      ]);
-      expect(data.ranks.community).toEqual(
-        members ? [expect.objectContaining({ key: "rank_community_most_wanted", tier: 100 })] : [],
-      );
+      })) as { ranks?: { global: object[]; community: object[] } };
+      if (ranksEnabled) {
+        expect(data.ranks?.global).toEqual([
+          expect.objectContaining({
+            key: "rank_steam_most_played",
+            rank: 3,
+            source: "Steam Charts",
+            sortHref: undefined,
+          }),
+          expect.objectContaining({
+            key: "rank_steam_peak_players",
+            rank: 7,
+            sortHref: indexEnabled ? "/games?sort=most-played" : undefined,
+          }),
+        ]);
+        expect(data.ranks?.community).toEqual(
+          members
+            ? [
+                expect.objectContaining({
+                  key: "rank_community_most_wanted",
+                  tier: 100,
+                  sortHref: indexEnabled ? "/games?sort=most-wanted" : undefined,
+                }),
+                expect.objectContaining({
+                  key: "rank_community_trending",
+                  tier: 250,
+                  sortHref: undefined,
+                }),
+              ]
+            : [],
+        );
+        expect(serializePayload(data.ranks)).not.toMatch(/\b42\b|\b201\b|1001/);
+      } else {
+        expect(data).not.toHaveProperty("ranks");
+      }
       expect(data).not.toHaveProperty("igdbId");
-      expect(serializePayload(data.ranks)).not.toMatch(/\b42\b|1001/);
-      expect(execute).toHaveBeenCalledTimes(members ? 4 : 3);
+      expect(execute).toHaveBeenCalledTimes(2 + Number(ranksEnabled) + Number(members));
       // A Community tier alone, with no Community counts, still keeps the page out of caches.
       expect(setHeaders.mock.calls).toEqual(members ? [[{ "cache-control": "no-store" }]] : []);
       assertNoMemberBytes(serializePayload(data), "/games/example-game");
@@ -1315,9 +1407,10 @@ describe("Kit catalog anonymous payloads", () => {
     const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?store=humble&ref=example`));
     expect(execute).toHaveBeenCalledTimes(1);
     const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
-    const [, slot] =
-      text.match(/s\.store_key = \$(\d+) AND \(d\.is_discounted OR d\.price_minor = 0\)/) ?? [];
+    const [, slot] = text.match(/s\.store_key = \$(\d+)/) ?? [];
     expect(params[Number(slot) - 1]).toBe("humble-bundle");
+    expect(text).toContain("AND (d.is_discounted OR d.price_minor = 0)");
+    expect(text).toMatch(/ORDER BY g\.name, d\.id\s+LIMIT 100$/);
     expect(data).toMatchObject({
       store: "Humble Bundle",
       canonical: `${storeOrigin}/deals?store=humble`,
@@ -1691,6 +1784,31 @@ describe("Kit games browse anonymous payloads", () => {
     expect(firstPage).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 
+  it("keeps the edited platform selection on sort and page links and out of the index", async () => {
+    useEnv(filtersEnv(vi.fn().mockResolvedValue(rows)));
+    const setHeaders = vi.fn();
+    const search = new URLSearchParams({ sort: "name", from: "2020" });
+    for (const platform of mixedPlatforms) {
+      if (platform !== "Dreamcast") search.append("platform", platform);
+    }
+    const data = await loads.gamesLoad({
+      ...guestArgs(`${origin}/games?${search}`),
+      setHeaders,
+    });
+    const href =
+      "/games?from=2020&platform=Game+%26+Watch&platform=Nintendo+Switch&platform=Wii+U&platform=Xbox+Series+X%7CS";
+    expect(data).toMatchObject({
+      sort: "name",
+      canonical: `${origin}${href}&sort=name`,
+      prevHref: null,
+      nextHref: `${href}&sort=name&page=2`,
+      sorts: expect.arrayContaining([
+        { value: "release", label: "Newest", href: `${href}&sort=release`, current: false },
+      ]),
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+  });
+
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [
@@ -1947,7 +2065,7 @@ describe("Kit games browse anonymous payloads", () => {
 describe("Kit static-leaf anonymous payloads", () => {
   it("GET /about serves its leaf with no member bytes", async () => {
     useEnv(baseEnv());
-    const data = await loads.aboutLoad({ setHeaders: () => {} });
+    const data = await loads.aboutLoad(guestArgs("https://next.example.test/about"));
     expect(serializePayload(data)).toContain("next.example.test");
     assertNoMemberBytes(serializePayload(data), "GET /about");
   });

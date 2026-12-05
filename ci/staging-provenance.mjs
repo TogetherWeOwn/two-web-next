@@ -200,6 +200,27 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         sha === context.sha &&
         (await deploySmokeWasScoped(context.event.workflow_run, context.repository));
       appendFileSync(process.env.GITHUB_OUTPUT, `sha=${sha}\ndeploy_smoke_scoped=${smokeScoped}\n`);
+    } else if (command === "preflight" && isSha(expected) && !phase) {
+      const eventName = process.env.GITHUB_EVENT_NAME;
+      if (eventName !== "workflow_run" && eventName !== "workflow_dispatch") {
+        throw new Error("Invalid staging qualification trigger");
+      }
+      // Only a valid mismatch can skip automatic qualification. Manual runs
+      // and failed observations still require the checker jobs' own evidence.
+      const identity =
+        eventName === "workflow_run"
+          ? await readStagingIdentity().catch(() => {
+              console.warn(
+                "::warning::Staging identity unavailable in preflight. Continuing with qualification checks.",
+              );
+              return null;
+            })
+          : null;
+      const supersedingSha = identity && identity.sha !== expected ? identity.sha : "";
+      appendFileSync(
+        process.env.GITHUB_OUTPUT,
+        `superseded=${Boolean(supersedingSha)}\nsuperseding_sha=${supersedingSha}\n`,
+      );
     } else if (
       command === "observe" &&
       ["before", "after"].includes(phase) &&

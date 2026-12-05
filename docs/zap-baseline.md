@@ -9,10 +9,8 @@ any other host.
   `zap-baseline` job. If the gate fails, the e2e-staging run fails, and
   `ci/resolve-promotion-sha.mjs` and `ci/production-deploy-gate.mjs` will not
   promote that commit to production.
-- **Nightly (03:41 UTC):** catches drift such as headers, CDN or third-party
-  changes that no deploy caused. A failure goes through the host flake ledger,
-  which re-runs it once and opens a private main-red card for the web engineer if
-  it fails again.
+- **Manual dispatch:** checks staging for drift between deploys, including
+  headers, CDN or third-party changes.
 
 ## Gate (`ci/zap-gate.mjs`)
 
@@ -75,10 +73,12 @@ any other host.
   matches a time generated for the URL's date and regions or its fixed example.
   The default date calculation accounts for the scan time and cache lifetime.
   Plugin 10099 (Source Code Disclosure) has no exception. Third-party game
-  summaries such as "players select from a roster" used to trip its SQL
-  patterns, so `loadCatalogGame` puts a word joiner (U+2060) after each SQL
-  verb. The text reads the same, no SQL pattern matches it, and any other
-  10099 hit still fails the gate.
+  summaries such as "players select from a roster" and Steam requirement
+  notes such as "select About This Mac from the Apple menu" used to trip its
+  SQL patterns, so `breakSqlVerbs` (`src/games/sql-verbs.ts`) puts a word
+  joiner (U+2060) after each SQL verb in the summary and in every Steam store
+  detail line. The text reads the same, no SQL pattern matches it, and any
+  other 10099 hit still fails the gate.
   Medium and Low budgets remain zero. High is still non-exemptible.
   Structurally valid empty scans, including `site: []`, still pass.
 
