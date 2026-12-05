@@ -14,6 +14,7 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
     const html = renderPage({
       ...game.expected,
       canonical: `https://example.test${game.path}`,
+      catalogTitle: "Published & Catalog Game",
       jsonLd: "{}",
       details: {
         ...cachedGame.details,
@@ -29,6 +30,20 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
       },
     });
     expect(html).toContain("Time to beat");
+    const metadata = elements(parse(html)).filter((element) => element.tagName === "meta");
+    const image = "https://example.test/games/example-game/share.png";
+    for (const [attribute, name, content] of [
+      ["property", "og:image", image],
+      ["name", "twitter:image", image],
+      ["property", "og:image:alt", "Published & Catalog Game on Together We Own"],
+      ["name", "twitter:image:alt", "Published & Catalog Game on Together We Own"],
+    ] as const) {
+      expect(
+        metadata
+          .filter((meta) => attr(meta, attribute) === name)
+          .map((meta) => attr(meta, "content")),
+      ).toEqual([content]);
+    }
     expect(html).toContain("1.5 hours");
     expect(html).toContain("10 IGDB submissions");
     expect(html).toContain("Fantasy Violence");
@@ -112,10 +127,19 @@ it("renders the review section with the member's own review and report controls"
       "Waiting for a moderator",
       'role="img" aria-label="5 out of 5"',
       'name="review" value="r1"',
-      '<select id="reason-r1" name="reason" required=""><option value="">Choose a reason</option>',
       "Delete permanently",
     ])
       expect(html).toContain(part);
+    const reason = elements(parse(html)).find(
+      (el) => el.tagName === "select" && attr(el, "id") === "reason-r1",
+    );
+    if (!reason) throw new Error("no review report reason rendered");
+    expect(attr(reason, "name")).toBe("reason");
+    expect(attr(reason, "required")).toBeDefined();
+    const firstOption = elements(reason).find((el) => el.tagName === "option");
+    if (!firstOption) throw new Error("no review report reason option rendered");
+    expect(attr(firstOption, "value")).toBe("");
+    expect(textOf(firstOption)).toBe("Choose a reason");
     // Every form posts to the review form route (save, delete, one report).
     const posts = html.match(/<form method="post" action="\/game-reviews\/example-game\/form"/g);
     expect([posts?.length, html.match(/<form/g)?.length]).toEqual([3, 3]);
@@ -198,6 +222,62 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
   }
 });
 
+it("shows Steam sampling gaps and zero counts as distinct text in the Global trend", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game] = catalogPayloads;
+    const html = renderPage({
+      ...game.expected,
+      canonical: `https://example.test${game.path}`,
+      jsonLd: "{}",
+      steamPopularity: {
+        scope: "global",
+        appId: 620,
+        reviews: null,
+        players: {
+          latest: 1234,
+          checkedAt: "2026-12-01T04:00:00Z",
+          peak24h: 1234,
+          peak7d: 1234,
+          peak30d: 1234,
+          trend: [
+            { date: "2026-11-29", peak: 0 },
+            { date: "2026-11-30", peak: null },
+            { date: "2026-12-01", peak: 1234 },
+          ],
+        },
+      },
+    });
+    const global = elements(parse(html)).find(
+      (el) => attr(el, "aria-labelledby") === "game-worldwide",
+    );
+    if (!global) throw new Error("Global section missing");
+    expect(textOf(global)).toContain("Daily sampled peaks (UTC)");
+    const trend = elements(global).filter((el) => el.tagName === "li");
+    expect(
+      trend.map((row) => {
+        const time = elements(row).find((el) => el.tagName === "time");
+        const meter = elements(row).find((el) => el.tagName === "meter");
+        const label = elements(row).find((el) => el.tagName === "span");
+        if (!time || !label) throw new Error("Trend date or value missing");
+        expect(attr(row, "aria-hidden")).toBeUndefined();
+        expect(attr(label, "aria-hidden")).toBeUndefined();
+        expect(attr(label, "aria-label")).toBeUndefined();
+        if (meter) expect(attr(meter, "aria-hidden")).toBe("true");
+        return [attr(time, "datetime"), textOf(time), textOf(label), meter && attr(meter, "value")];
+      }),
+    ).toEqual([
+      ["2026-11-29", "Nov 29", "0", "0"],
+      ["2026-11-30", "Nov 30", "No data", undefined],
+      ["2026-12-01", "Dec 1", "1,234", "1234"],
+    ]);
+  } finally {
+    cleanup();
+  }
+});
+
 it("renders cached Steam store details only when the loader sends them", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer(
     "web/src/routes/games/[slug]/+page.svelte",
@@ -216,8 +296,14 @@ it("renders cached Steam store details only when the loader sends them", async (
       appId: 620,
       platforms: { windows: true, mac: true, linux: false },
       pcRequirements: { minimum: ["OS: Windows 7", "Memory: 2 GB RAM"], recommended: [] },
-      macRequirements: { minimum: ["OS: macOS 13"], recommended: [] },
-      languages: { interface: ["English", "French & more"], audio: ["English"] },
+      macRequirements: {
+        minimum: ["OS: macOS 13", "Notes: select About This Mac from the Apple menu."],
+        recommended: [],
+      },
+      languages: {
+        interface: ["English", "French & more", "Select audio from the game menu."],
+        audio: ["English", "Select audio from the game menu."],
+      },
       controller: "full",
       deck: "verified",
       achievements: 1234,
@@ -236,12 +322,14 @@ it("renders cached Steam store details only when the loader sends them", async (
       "1,234",
       "Saves sync with Steam Cloud",
       "1 item",
-      "Languages · 2",
-      "English, French &amp; more",
+      "Languages · 3",
+      "English, French &amp; more, Select\u2060 audio from the game menu.",
       "Supported languages</dt>",
       "macOS minimum</h3>",
       "macOS system requirements",
       "<li>OS: macOS 13</li>",
+      // A word joiner after the SQL verb keeps ZAP 10099 from reading it as SQL.
+      "<li>Notes: select\u2060 About This Mac from the Apple menu.</li>",
       "Windows minimum</h3>",
       "Windows system requirements",
       "<li>OS: Windows 7</li>",
@@ -249,8 +337,10 @@ it("renders cached Steam store details only when the loader sends them", async (
       "</a>.<!--[0--> Metacritic score as listed on Steam.",
     ])
       expect(html).toContain(part);
-    expect(html).toMatch(/Full audio<\/dt><dd[^>]*>English<\/dd>/);
-    expect(html).not.toMatch(/recommended<\/h3>|Linux and SteamOS/);
+    expect(html).toMatch(
+      /Full audio<\/dt><dd[^>]*>English, Select\u2060 audio from the game menu\.<\/dd>/,
+    );
+    expect(html).not.toMatch(/recommended<\/h3>|Linux and SteamOS|select About|Select audio/);
     const many = page({ ...steam, dlc: Array.from({ length: 200 }, (_, i) => i + 1) });
     expect(many).toContain("200+ items");
   } finally {
