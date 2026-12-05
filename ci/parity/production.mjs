@@ -124,8 +124,14 @@ export function comparePreHookAssets(hono, kit, paths, headerNames, csp) {
       const key = `${file}#${id}`;
       const fail = (field, baseline, candidate) =>
         failures.push({ key, field, baseline, candidate });
-      const before = a[id]?.response;
+      const recorded = a[id]?.response;
       const after = b[id]?.response;
+      // Hono's default revalidation header becomes the five-minute TTL on the
+      // listed paths; any other recorded value stays and fails the compare.
+      const before =
+        recorded && SHORT_ASSET.test(path) && recorded.headers["cache-control"] === HONO_ASSET_CACHE
+          ? { ...recorded, headers: { ...recorded.headers, "cache-control": SHORT_ASSET_CACHE } }
+          : recorded;
       if (!before || !after) {
         fail("missing", !!before, !!after);
         continue;
@@ -160,6 +166,13 @@ const EDGE_READS = new Set([
 // src/pinned-assets.ts, mirrored by web/_headers /fonts/:file.woff2.
 const PINNED_FONT = /^\/fonts\/[^/]+\.woff2$/;
 const PINNED_FONT_CACHE = "public, max-age=31536000, immutable";
+// Unhashed public/ files, mirrored by web/_headers. Hono still answers them
+// with the asset layer default, so the Kit edge differs from it in this header
+// alone, and only on these paths.
+const SHORT_ASSET =
+  /^\/(?:[^/]+\.css|islands\/[^/]+\.js|icons\/[^/]+\.png|favicon\.svg|favicon\.ico|logo\.svg|site\.webmanifest)$/;
+const SHORT_ASSET_CACHE = "public, max-age=300";
+const HONO_ASSET_CACHE = "public, max-age=0, must-revalidate";
 const EDGE_REFUSALS = new Set(METHODS.filter((method) => !["GET", "HEAD"].includes(method)));
 
 // The Kit facade adds exactly these sources to apex HTML. Derive the expected
@@ -192,8 +205,14 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
       const key = `${file}#${id}`;
       const fail = (field, baseline, candidate) =>
         failures.push({ key, field, baseline, candidate });
-      const before = a[id]?.response;
+      const recorded = a[id]?.response;
       const after = b[id]?.response;
+      // Hono's default revalidation header becomes the five-minute TTL on the
+      // listed paths; any other recorded value stays and fails the compare.
+      const before =
+        recorded && SHORT_ASSET.test(path) && recorded.headers["cache-control"] === HONO_ASSET_CACHE
+          ? { ...recorded, headers: { ...recorded.headers, "cache-control": SHORT_ASSET_CACHE } }
+          : recorded;
       if (!before || !after) {
         fail("missing", !!before, !!after);
         continue;
@@ -222,7 +241,11 @@ export function compareEdgeAssets(hono, kit, paths, headerNames, csp) {
             fail(`headers.${name}`, expected, after.headers[name]);
         }
         // Only the file's own _headers policy: the pinned-font cache, no robots.
-        const cache = PINNED_FONT.test(path) ? PINNED_FONT_CACHE : undefined;
+        const cache = PINNED_FONT.test(path)
+          ? PINNED_FONT_CACHE
+          : SHORT_ASSET.test(path)
+            ? SHORT_ASSET_CACHE
+            : undefined;
         if (after.headers["cache-control"] !== cache)
           fail("headers.cache-control", cache, after.headers["cache-control"]);
         if (after.headers["x-robots-tag"] !== undefined)

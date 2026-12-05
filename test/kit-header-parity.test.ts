@@ -458,7 +458,17 @@ describe("Kit robots + asset admission parity", () => {
       expect(current, `header outside a rule: ${line}`).toBeDefined();
       current!.push([match![1]!, match![2]!]);
     }
-    expect([...rules.keys()]).toEqual(["/*", "/_app/*", "/fonts/:file.woff2"]);
+    const SHORT_TTL = "public, max-age=300";
+    const shortRules = [
+      "/:file.css",
+      "/islands/:file.js",
+      "/icons/:file.png",
+      "/favicon.svg",
+      "/favicon.ico",
+      "/logo.svg",
+      "/site.webmanifest",
+    ];
+    expect([...rules.keys()]).toEqual(["/*", "/_app/*", "/fonts/:file.woff2", ...shortRules]);
     // Every asset gets exactly the static subresource policy Hono emits.
     const expected = securityHeadersFor({ path: "/styles.css", method: "GET" }, "");
     expect(new Map(rules.get("/*"))).toEqual(new Map(expected));
@@ -470,6 +480,42 @@ describe("Kit robots + asset admission parity", () => {
     expect(rules.get("/fonts/:file.woff2")).toEqual([
       ["Cache-Control", PINNED_ASSET_CACHE_CONTROL],
     ]);
+    // Unhashed public files: a five-minute TTL and nothing else (no
+    // stale-while-revalidate, no immutable, no other header).
+    for (const key of shortRules) expect(rules.get(key)).toEqual([["Cache-Control", SHORT_TTL]]);
+
+    // Resolve every public/ file against the rules the way the asset layer
+    // does (a placeholder is one path segment) and pin the exact cache split.
+    const matches = (rule: string, path: string) =>
+      new RegExp(`^${rule.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/:\w+/g, "[^/]+")}$`).test(
+        path,
+      );
+    const files = (directory: string, prefix = ""): string[] =>
+      readdirSync(resolve(root, directory), { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory()
+          ? files(`${directory}/${entry.name}`, `${prefix}/${entry.name}`)
+          : [`${prefix}/${entry.name}`],
+      );
+    const cacheFor = (path: string) =>
+      [...rules]
+        .filter(([rule]) => rule !== "/*" && rule !== "/_app/*" && matches(rule, path))
+        .flatMap(([, headers]) => headers.filter(([name]) => name === "Cache-Control"))
+        .map(([, value]) => value);
+    const publicFiles = files("public");
+    expect(publicFiles).toContain("/styles.css");
+    for (const path of publicFiles) {
+      const expectedCache = /^\/fonts\/[^/]+\.woff2$/.test(path)
+        ? [PINNED_ASSET_CACHE_CONTROL]
+        : /^\/(?:[^/]+\.css|islands\/[^/]+\.js|icons\/[^/]+\.png|favicon\.svg|favicon\.ico|logo\.svg|site\.webmanifest)$/.test(
+              path,
+            )
+          ? [SHORT_TTL]
+          : []; // /og-1200x630.png and /fonts/LICENSE.txt keep the asset default
+      expect(cacheFor(path), path).toEqual(expectedCache);
+    }
+    // A placeholder never reaches into a subdirectory, and /_app stays unchanged.
+    expect(cacheFor("/a/b.css")).toEqual([]);
+    expect(cacheFor("/_app/immutable/x.css")).toEqual([]);
   });
 
   it("disables Kit's pre-hook form check so the hardened gate owns every refusal", () => {
