@@ -1123,6 +1123,18 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["filter-a"],
       );
       expect(await slugs({ genre: ["RPG"], priceMaxCents: 499 }, "price")).toEqual(["filter-a"]);
+      await sql`insert into game_member_stats (igdb_id, scope, metric, value, observed_at, valid_until)
+        values (9000083, 'global', 'rank_steam_peak_players', 1, now(), now() + interval '1 day'),
+          (9000084, 'global', 'rank_steam_peak_players', 2, now(), now() + interval '1 day'),
+          (9000081, 'global', 'rank_steam_peak_players', 3, now(), now() + interval '1 day')`;
+      expect(await slugs({ priceMaxCents: 499 }, "most-played")).toEqual([
+        "filter-d",
+        "filter-a",
+        "filter-b",
+      ]);
+      expect(await slugs({ genre: ["RPG"], priceMaxCents: 499 }, "most-played")).toEqual([
+        "filter-a",
+      ]);
       expect(await slugs({ priceMinCents: 100, historicalLow: true })).toEqual(["filter-a"]);
       expect(await slugs({ priceMaxCents: 499, historicalLow: true })).toEqual([]);
       expect(await slugs({ when: "new" })).toEqual(["filter-a"]);
