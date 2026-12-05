@@ -72,6 +72,8 @@ it("renders distinct 1200×630 PNGs and reuses raster and encode work while titl
   for (let preview = 0; preview < 3; preview += 1) {
     expect(await render(firstTitle)).toEqual(first);
   }
+  (await render(firstTitle)).fill(0);
+  expect(await render(firstTitle)).toEqual(first);
   expect(fixture.rasterCalls).toBe(1);
   expect(fixture.encodeCalls).toBe(1);
 
@@ -105,4 +107,8 @@ it("renders distinct 1200×630 PNGs and reuses raster and encode work while titl
   expect(await render(secondTitle)).toEqual(second);
   expect(fixture.rasterCalls).toBe(18);
   expect(fixture.encodeCalls).toBe(18);
+
+  (await render("Mutated preview")).fill(0);
+  expect((await render("Mutated preview"))[0]).toBe(0x89);
+  expect(fixture.rasterCalls).toBe(19);
 });
