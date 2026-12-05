@@ -186,7 +186,7 @@ test("workflow retains the exact suite, scope gate, GitHub fallback, timeout and
   );
   assert.match(
     job,
-    /if: \$\{\{ !cancelled\(\) && needs\.scope\.result == 'success' && needs\.scope\.outputs\.docs_only != 'true' && needs\.scope\.outputs\.draft != 'true' && needs\.scope\.outputs\.isolated != 'true' && needs\.scope\.outputs\.node22 == 'true' \}\}/,
+    /if: \$\{\{ !cancelled\(\) && needs\.scope\.result == 'success' && needs\.scope\.outputs\.docs_only != 'true' && needs\.scope\.outputs\.draft != 'true' && needs\.scope\.outputs\.isolated != 'true' && needs\.scope\.outputs\.node22_boat_check == '' && needs\.scope\.outputs\.node22 == 'true' \}\}/,
   );
   assert.doesNotMatch(step, /continue-on-error|timeout-minutes/);
   assert.match(job, /timeout-minutes: 45\n/);
@@ -198,10 +198,114 @@ test("workflow retains the exact suite, scope gate, GitHub fallback, timeout and
   assert.match(merge, /needs: \[scope, node22-shard\]/);
   assert.match(
     merge,
-    /SHARD_RESULT: \$\{\{ needs\.node22-shard\.result \}\}\n        run: test "\$SHARD_RESULT" = success/,
+    /SHARD_RESULT: \$\{\{ needs\.node22-shard\.result \}\}\n          BOAT_CHECK_ID: \$\{\{ needs\.scope\.outputs\.node22_boat_check \}\}/,
   );
   assert.match(workflow, /NODE22_COMPAT_RESULT: \$\{\{ needs\.node22-compat\.result }}/);
   assert.match(workflow, /run: test "\$NODE22_COMPAT_RESULT" = success/);
+});
+
+test("Boat evidence suppresses the duplicate and a real shard failure stays red", async (t) => {
+  const dir = await scratch(t);
+  const lookup = workflow
+    .split("\n      - id: node22-boat\n")[1]
+    .split("\n      - ")[0]
+    .split("\n        run: |\n")[1]
+    .replace(/^          /gm, "");
+  const verdict = merge
+    .split("\n      - name: Require a successful Node 22 replay\n")[1]
+    .split("\n      - ")[0]
+    .split("\n        run: |\n")[1]
+    .replace(/^          /gm, "");
+  const head = "a".repeat(40);
+  const base = "b".repeat(40);
+  const commit = "c".repeat(40);
+  const previous = {
+    id: 42,
+    name: "ci-ok",
+    app: { id: 4685085 },
+    head_sha: head,
+    status: "completed",
+    conclusion: "success",
+    external_id: `boat-overflow:${head.slice(0, 12)}:ci-ok`,
+    output: {
+      summary: `Executed \`.github/workflows/ci.yml\` on Boat sandbox (fixture).\n- Base SHA: \`${base}\``,
+      text: JSON.stringify({
+        "node22-shard": { result: "success" },
+        "node22-compat": { result: "success" },
+        "ci-ok": { result: "success" },
+      }),
+    },
+  };
+  await writeFile(
+    join(dir, "gh"),
+    '#!/bin/sh\n[ -n "$FIXTURE_CHECKS" ] || exit 1\nprintf "%s\\n" "$FIXTURE_CHECKS"\n',
+    { mode: 0o755 },
+  );
+  const output = join(dir, "github-output");
+  const findCheck = async (record, parents = `${base} ${head}`) => {
+    await writeFile(output, "");
+    const result = spawnSync(
+      "bash",
+      [
+        "-euc",
+        `git() { if [ "$1" = rev-parse ]; then echo "$GITHUB_SHA"; else echo "$FIXTURE_PARENTS"; fi; }\n${lookup}`,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          BASH_ENV: "/dev/null",
+          PATH: `${dir}:${process.env.PATH}`,
+          HEAD_SHA: head,
+          GITHUB_SHA: commit,
+          GITHUB_REPOSITORY: "TogetherWeOwn/two-web-next",
+          GITHUB_OUTPUT: output,
+          FIXTURE_PARENTS: parents,
+          FIXTURE_CHECKS: record ? JSON.stringify({ check_runs: [record] }) : "",
+        },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return /^check_id=(\d+)$/m.exec(await readFile(output, "utf8"))?.[1] ?? "";
+  };
+  const compat = (shard, checkId) =>
+    spawnSync("sh", ["-ec", verdict], {
+      env: { ...process.env, SHARD_RESULT: shard, BOAT_CHECK_ID: checkId },
+    }).status;
+  const checkId = await findCheck(previous);
+  assert.equal(checkId, "42");
+  assert.match(job, /needs\.scope\.outputs\.node22_boat_check == ''/);
+  assert.equal(compat("skipped", checkId), 0, "the already covered matrix stays skipped");
+  assert.equal(compat("success", ""), 0, "the native matrix can still pass");
+  assert.equal(compat("cancelled", ""), 1, "cancellation alone is insufficient");
+  assert.equal(compat("failure", checkId), 1, "reuse cannot mask a matrix failure");
+
+  const updatedReceipt = {
+    ...previous,
+    output: { ...previous.output, summary: previous.output.summary.replace(base, commit) },
+  };
+  assert.equal(await findCheck(updatedReceipt, `${commit} ${head}`), checkId);
+
+  const failed = JSON.parse(previous.output.text);
+  failed["node22-shard"].result = "failure";
+  for (const [label, record, parents] of [
+    ["unavailable API", null],
+    ["different producer", { ...previous, app: { id: 7 } }],
+    ["different head", { ...previous, head_sha: commit }],
+    ["updated checkout with old receipt", previous, `${commit} ${head}`],
+    ["unexpected merge head", previous, `${base} ${commit}`],
+    ["different base in receipt", updatedReceipt],
+    ["cancelled receipt", { ...previous, conclusion: "cancelled" }],
+    ["malformed receipt", { ...previous, output: { ...previous.output, text: "{" } }],
+    [
+      "real shard failure",
+      { ...previous, output: { ...previous.output, text: JSON.stringify(failed) } },
+    ],
+  ]) {
+    const denied = await findCheck(record, parents);
+    assert.equal(denied, "", label);
+    assert.equal(compat("failure", denied), 1, label);
+  }
 });
 
 test("the report merge rejects partial or empty input before calling Vitest", async (t) => {
