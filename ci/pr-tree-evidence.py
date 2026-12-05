@@ -27,6 +27,35 @@ def successful(item):
     return item["status"] == "completed" and item["conclusion"] == "success"
 
 
+def pr_identity(pr):
+    head, base = pr["head"], pr["base"]
+    return (pr["number"], head["sha"], head["ref"], head["repo"]["id"],
+            base["ref"], base["repo"]["id"])
+
+
+def verify_pr_history(api, pr, run):
+    associations = run["pull_requests"]
+    identity = pr_identity(pr)
+    require(len(associations) == 1 and pr_identity(associations[0]) == identity,
+            "Actions run is not associated with this PR to main")
+
+    # Actions associations can change when a PR is retargeted. A run can only
+    # prove this base if the branch has a single PR and it never changed base.
+    head = pr["head"]
+    owner = head["repo"]["owner"]["login"]
+    query = urlencode({"state": "all", "head": f"{owner}:{head['ref']}", "per_page": 2})
+    branch_prs = api(f"pulls?{query}")
+    require(len(branch_prs) == 1 and pr_identity(branch_prs[0]) == identity
+            and branch_prs[0]["state"] == "open" and not branch_prs[0]["draft"],
+            "Head branch does not have a single unchanged open PR")
+
+    timeline = api(f"issues/{pr['number']}/timeline?per_page=100")
+    require(isinstance(timeline, list) and len(timeline) < 100,
+            "PR timeline unavailable or exceeded the evidence lookup limit")
+    require(all(item["event"] != "base_ref_changed" for item in timeline),
+            "PR changed its base branch")
+
+
 def find_proof(api, workflow, group, repo_id, tree):
     base = group["base_sha"]
     ref = re.fullmatch(rf"refs/heads/gh-readonly-queue/main/pr-([1-9][0-9]*)-{SHA}", group["head_ref"])
@@ -66,6 +95,7 @@ def find_proof(api, workflow, group, repo_id, tree):
     current = api(f"actions/runs/{run_id}")
     require(successful(current) and (current["id"], current["run_attempt"]) == (run_id, attempt),
             "The PR run changed during lookup")
+    verify_pr_history(api, pr, current)
     return run_id, gate["id"], head["sha"]
 
 

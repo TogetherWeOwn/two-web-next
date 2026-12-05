@@ -296,6 +296,8 @@ OPERATOR step after merge plus green probes — never part of a PR.
 
 Ready PRs run CI and browser smoke when change scope selects them. A merge
 group can reuse completed GitHub Actions results for the same tested Git tree.
+The run must belong to a PR that has always targeted `main` and is the only PR
+ever opened from its head branch. Unverifiable PR history runs the suite.
 The CI result also needs the same base SHA and a full PR pass. A missing,
 failed, skipped, or mismatched result runs that suite in the merge group.
 See the `queue-mode` job summary for the source run, PR head, and tree. Set
