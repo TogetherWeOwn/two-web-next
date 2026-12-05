@@ -203,6 +203,7 @@ export function verifyStagedBindings(version, id, config) {
     ...Object.keys(CATALOG_CUTOVER_VARS),
     ...CATALOG_BROWSE_FLAGS,
     "DEALS_PRODUCT_MAP",
+    "GAME_RANKS_ENABLED",
     GAME_REVIEWS_BINDING,
     "GAME_EXTRAS_ENABLED",
   ])) {

@@ -392,6 +392,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           python3 -B ci/pr-ci-admission-test.py
+          python3 -B -m unittest discover -s ci -p 'test_pr_evidence.py'
           python3 -B ci/pr-tree-evidence-test.py
       - name: Install-hook inventory and asset boundary tests
         if: github.event_name == 'pull_request'
@@ -488,6 +489,9 @@ jobs:
       # resolution and explicit selection without an app build or database.
       - name: Fresh-worktree check bootstrap
         run: env -u DATABASE_URL -u BOT_DATABASE_URL npm --ignore-scripts run test:unit -- test/check-bootstrap.test.ts test/leaf-css-build-time.test.ts test/leaf-css-drift.test.ts
+      - name: PR size event replay
+        if: github.event_name == 'pull_request'
+        run: env -u DATABASE_URL -u BOT_DATABASE_URL npm --ignore-scripts run test:unit -- test/pr-size-wiring.test.ts test/ci-concurrency.test.ts
       - name: Incident staging observation selftests (fixtures, no network)
         run: node --test ci/incident-staging-observation.test.mjs
       - name: Production database identity selftests (fixtures, no network)

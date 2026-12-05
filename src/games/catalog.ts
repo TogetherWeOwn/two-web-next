@@ -158,6 +158,30 @@ function offerQuery(filter: ReturnType<typeof sql>) {
     LIMIT 100`;
 }
 
+/** Lowest USD price among the verified offers on each requested game detail page. */
+export async function lowestGamePrices(db: Db, slugs: readonly string[]) {
+  const prices = new Map<string, number>();
+  if (!slugs.length) return prices;
+
+  // Use the detail page's bounded candidate set so a card only advertises an
+  // offer its destination can show. Currency is applied after that bound.
+  const offers = await db.execute<Offer>(sql`
+    SELECT offer.* FROM games page_game
+    CROSS JOIN LATERAL (${offerQuery(sql`g.igdb_id = page_game.igdb_id`)}) offer
+    WHERE page_game.slug IN (${sql.join(
+      slugs.map((slug) => sql`${slug}`),
+      sql`, `,
+    )})
+      AND offer.currency = 'USD'`);
+  for (const offer of offers) {
+    const previous = prices.get(offer.slug);
+    if ((previous === undefined || offer.price_minor < previous) && offerLink(offer)) {
+      prices.set(offer.slug, offer.price_minor);
+    }
+  }
+  return prices;
+}
+
 function renderOffer(offer: Offer) {
   const link = offerLink(offer);
   if (!link) return [];
@@ -201,8 +225,13 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
   return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
 }
 
-export async function loadCatalogDeals(db: Db, slug?: string, store?: DealStoreSlug) {
-  const deals = sql`(d.is_discounted OR d.price_minor = 0)`;
+export async function loadCatalogDeals(
+  db: Db,
+  slug?: string,
+  store?: DealStoreSlug,
+  freeOnly = false,
+) {
+  const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
   const filter = slug
     ? sql`g.slug = ${slug}`
     : store

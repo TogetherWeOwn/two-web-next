@@ -170,7 +170,11 @@ failing post-merge qualification holds production promotion, not a request to
 stage the unmerged PR first.
 
 The automatic path is not a promise that every merged SHA becomes eligible.
-Currently `e2e-staging.yml` scope-skips `staging-journeys` and `staging-passive`
+On automatic runs, `e2e-staging.yml` checks the serving SHA under the staging
+deploy lock. A valid mismatch marks the run ineligible and skips all four
+qualification jobs. A missing or unreadable identity leaves their own identity
+checks in charge. Manual dispatch follows the regular qualification path.
+The workflow also scope-skips `staging-journeys` and `staging-passive`
 for docs/test-only deploys. Those skips are not passing qualification evidence;
 `ci/resolve-promotion-sha.mjs` requires successful journeys and executed quality
 checks in a post-deploy `workflow_run`, plus soak, for automatic selection.
@@ -228,6 +232,13 @@ the required size evaluation, which reports as `pr-size-gate / gate` (see
 Branch protection and required checks above). A Monday run of the same workflow
 prints the weekly tally of merged pull requests per size; the labels are the
 durable record behind it.
+
+An ordinary submitted review can skip the repeat runner when it targets the
+event's PR head, the PR carries `size/S` or `size/M`, and `size-exception` is
+absent. The advisory labels only control scheduling. Branch protection and CI
+admission still require a measured result for the current head. Dismissals,
+exception reviews, label changes, base retargets, pushes and ready events run
+the size gate. Ordinary PR text edits skip it.
 
 ### Change-gated CI and `ci-ok`
 

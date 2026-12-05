@@ -4,7 +4,7 @@ import { sql as query } from "drizzle-orm";
 import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
 import type { GamesFilters } from "../src/games/browse-filters";
-import { loadCatalogDeals, loadCatalogGame } from "../src/games/catalog";
+import { loadCatalogDeals, loadCatalogGame, lowestGamePrices } from "../src/games/catalog";
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
 import { refreshGameStats } from "../src/games/game-stats-job";
 import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
@@ -453,6 +453,50 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(link.searchParams.get("u")).toBe("https://www.humblebundle.com/store/catalog-deal");
   });
 
+  it("filters verified zero-price offers before the hub and store limits", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const db = isolated.db;
+    const client = isolated.client;
+    try {
+      await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at) values
+        (9000100, 'paid-fixture', 'A Paid Fixture', true, now(), now() + interval '1 day'),
+        (9000101, 'free-fixture', 'Z Free Fixture', true, now(), now() + interval '1 day'),
+        (9000102, 'revoked-fixture', 'Revoked Fixture', false, now(), now() + interval '1 day'),
+        (9000103, 'unfetched-fixture', null, true, null, null)`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, is_discounted, product_url, observed_at, valid_until)
+        select 9000100, 'steam', n::text, 'USD', 999, true, 'https://store.steampowered.com/app/1',
+          now(), now() + interval '30 minutes'
+        from generate_series(101, 200) n`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        select game, 'steam', sku, 'USD', 0, 'https://store.steampowered.com/app/' || sku,
+          now() + observed * interval '1 minute', now() + expiry * interval '1 minute'
+        from (values (9000101, '2', -5, 25), (9000101, '3', -30, -1), (9000101, '4', 1, 30),
+                     (9000102, '5', -5, 25), (9000103, '6', -5, 25))
+          as offers(game, sku, observed, expiry)`;
+
+      for (const store of [undefined, "steam"] as const) {
+        const all = await loadCatalogDeals(db, undefined, store);
+        expect(all).toHaveLength(100);
+        expect(all.every((deal) => deal.amount > 0)).toBe(true);
+        expect(await loadCatalogDeals(db, undefined, store, true)).toEqual([
+          expect.objectContaining({
+            slug: "free-fixture",
+            href: "https://store.steampowered.com/app/2",
+            amount: 0,
+          }),
+        ]);
+      }
+      expect(await loadCatalogDeals(db, undefined, "humble", true)).toEqual([]);
+      await client`update game_deals set price_minor = 499 where store_key = 'steam' and offer_key = '2'
+        and igdb_id = 9000101`;
+      expect(await loadCatalogDeals(db, undefined, "steam", true)).toEqual([]);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
   it("records a store's accepted prices once and carries its low across SKUs", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted) values
       (9000005, 'priced-catalog', true), (9000006, 'unverified-price', false)`;
@@ -895,6 +939,16 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await slugs({ critic: 85 }, "critic")).toEqual(["filter-a"]);
       expect(await slugs({}, "critic")).toEqual(all);
       expect(await slugs({ ttbHours: 10 })).toEqual(["filter-a"]);
+
+      await sql`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        values (9000081, 'steam', 'f-bad-link', 'USD', 1, 'https://invalid.example/app/1', now(), now() + interval '1 day'),
+          (9000083, 'steam', 'f-future', 'USD', 1, 'https://store.steampowered.com/app/3', now() + interval '1 hour', now() + interval '1 day')`;
+      expect(await lowestGamePrices(fixture!.db, all.slice(0, 3))).toEqual(
+        new Map([
+          ["filter-a", 399],
+          ["filter-b", 0],
+        ]),
+      );
     } finally {
       await sql`delete from game_deals where igdb_id between 9000081 and 9000084`;
       await sql`delete from games where igdb_id between 9000081 and 9000084`;
