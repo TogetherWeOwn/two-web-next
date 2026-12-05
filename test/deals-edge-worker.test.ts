@@ -138,7 +138,7 @@ it("passes through session, privacy, filtered and non-document requests before t
   expect(put).not.toHaveBeenCalled();
 });
 
-it.each([
+it.each<Record<string, string>>([
   { "set-cookie": "fixture=1" },
   { location: "https://store.example.com/offer" },
   { "x-robots-tag": "index, follow" },
@@ -147,7 +147,7 @@ it.each([
   { "content-security-policy": "script-src 'nonce-fixture'" },
 ])("serves the origin and skips storing an ineligible response with %j", async (headers) => {
   const originResponse = new Response(document, {
-    headers: { ...policy, ...headers } as HeadersInit,
+    headers: { ...policy, ...headers },
   });
   const { fetch, origin, put } = fixture(() => originResponse);
   const expectedHeaders = new Headers(originResponse.headers);
