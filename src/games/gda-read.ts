@@ -15,7 +15,13 @@ const GDA_QUOTE_TTL_MS = 72 * 3_600_000;
 const NO_LOW_CLAIM = { historicalLow: null, isHistoricalLow: false };
 
 type Deal = Pick<CatalogDeal, "store" | "href" | "currency" | "amount" | "price" | DealClaim>;
-type DealClaim = "historicalLow" | "isHistoricalLow" | "observedAt" | "validUntil";
+type DealClaim =
+  | "historicalLow"
+  | "isHistoricalLow"
+  | "observedAt"
+  | "validUntil"
+  | "regularPrice"
+  | "percentOff";
 type Game = { name: string; genres: string[]; platforms: string[]; releaseDate: string | null };
 type Served<T, Base> = Omit<T, keyof Base> & Base;
 export type GdaDealsRoute = "/deals" | "/deals.md";
@@ -74,7 +80,19 @@ function quote<D extends Deal>(
   const { historicalLow, isHistoricalLow } = same ? deal : NO_LOW_CLAIM;
   const observedAt = new Date(checked).toISOString();
   const validUntil = new Date(expires).toISOString();
-  const claims = { historicalLow, isHistoricalLow, observedAt, validUntil };
+  // Show the struck price only when this quote lists a regular price above a non-free current one.
+  const percentOff =
+    finalMinor > 0 ? Math.round(((initialMinor - finalMinor) * 100) / initialMinor) : 0;
+  const sale = percentOff > 0 && initialMinor > finalMinor;
+  const regularPrice = sale ? format.format(initialMinor / 10 ** exponent) : null;
+  const claims = {
+    historicalLow,
+    isHistoricalLow,
+    observedAt,
+    validUntil,
+    regularPrice,
+    percentOff: sale ? percentOff : null,
+  };
   return [parity, { ...deal, amount, price: format.format(amount), ...claims }];
 }
 

@@ -314,7 +314,11 @@ export async function loadSponsoredDeal(db: Db, id: string) {
   return link?.sponsored ? { href: link.href, slug: offer.slug, store: offer.storeKey } : null;
 }
 
-export type CatalogDeal = Awaited<ReturnType<typeof loadCatalogDeals>>[number];
+/** `regularPrice` and `percentOff` are set only when a Game Data API quote shows a sale. */
+export type CatalogDeal = Awaited<ReturnType<typeof loadCatalogDeals>>[number] & {
+  regularPrice?: string | null;
+  percentOff?: number | null;
+};
 
 const publishedGames = sql`allowlisted AND fetched_at IS NOT NULL`;
 
