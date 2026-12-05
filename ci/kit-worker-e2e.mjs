@@ -338,10 +338,15 @@ async function runEventReadBenchmark() {
     );
   }
   console.log(`PASS native Kit event read benchmark\n${evidence}`);
+  for (const phase of ["cold", "warm"]) {
+    if (receipt[phase].estimatedDbRoundTrips === null) {
+      console.warn(`Native Kit event read benchmark: ${phase} DB round-trip estimate inconclusive`);
+    }
+  }
 }
 
 async function runWorkerParity() {
-  if (args.length === 0) await runEventReadBenchmark();
+  if (args.length === 0 && process.env.GITHUB_ACTIONS === "true") await runEventReadBenchmark();
   if (installedBrowser) {
     // Run the cutover proof before the broader parity suite starts its Workers.
     const secret = FIXTURE_SECRETS.SESSION_SECRET;

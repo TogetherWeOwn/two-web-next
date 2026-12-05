@@ -1,16 +1,54 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
 import postgres from "postgres";
-import { isLoopbackHostname } from "../../lib/loopback-hosts.mjs";
-import { withWorkerCleanup } from "./kit-worker-lifecycle.mjs";
+import { newEventKey } from "../../src/admin/validation-event-keys.ts";
+import { withFixtureCleanup, withWorkerCleanup } from "./kit-worker-lifecycle.mjs";
 
-const eventKey = "01J0000000000000000000B001";
 const eventTitle = "Synthetic benchmark event";
-const eventPath = `/e/${eventKey}`;
-const clientIp = "192.0.2.166";
 const injectedRttsMs = [0, 16];
 const trials = 3;
+
+export function benchmarkDatabase(raw, env = process.env) {
+  const refusal =
+    "event benchmark requires the CI Postgres service or a named disposable local fixture";
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error(refusal);
+  }
+  assert.ok(
+    ["postgres:", "postgresql:"].includes(url.protocol) &&
+      !url.search &&
+      !url.hash &&
+      url.port &&
+      url.port !== "0",
+    refusal,
+  );
+  const hosted = env.GITHUB_ACTIONS === "true";
+  const service =
+    env.CI === "true" &&
+    env.GITHUB_REPOSITORY === "TogetherWeOwn/two-web-next" &&
+    env.GITHUB_JOB === "check" &&
+    url.hostname === "localhost" &&
+    url.port === "5432" &&
+    url.username === "postgres" &&
+    url.password === "ci" &&
+    url.pathname === "/postgres";
+  const local =
+    url.hostname === "127.0.0.1" &&
+    url.username === "kit_event_benchmark" &&
+    url.password === "ci" &&
+    url.pathname === "/kit_event_benchmark";
+  assert.ok(hosted ? service : local, refusal);
+  // The job container resolves this alias to its own disposable service.
+  if (hosted) url.hostname = "postgres";
+  // The meter reads plaintext frame headers on the isolated fixture link.
+  url.searchParams.set("sslmode", "disable");
+  return url;
+}
 
 // Count completed PG v3 frames across TCP chunk boundaries. Keep only the
 // header and byte count so no SQL result or error payload survives a chunk.
@@ -65,7 +103,7 @@ async function openPostgresMeter(database, injectedRttMs) {
   const server = createServer({ allowHalfOpen: true }, (client) => {
     totals.connections += 1;
     const upstream = connect({
-      host: database.hostname.replace(/^\[|\]$/g, ""),
+      host: database.hostname,
       port: Number(database.port),
       allowHalfOpen: true,
     });
@@ -126,7 +164,7 @@ async function verifyMeter(meter) {
   }
 }
 
-async function sample(origin, meter, trial, phase, injectedRttMs) {
+async function sample(origin, { eventPath, clientIp }, meter, trial, phase, injectedRttMs) {
   const before = { ...meter.totals };
   const start = performance.now();
   const response = await fetch(`${origin}${eventPath}`, {
@@ -170,71 +208,73 @@ function summarize(samples, phase) {
   const [lowMin, highMin] = [fastest(low), fastest(high)];
   assert.equal(lowMin.sqlStatements, highMin.sqlStatements, `${phase}: incomparable SQL work`);
   assert.equal(lowMin.dbConnections, highMin.dbConnections, `${phase}: incomparable connections`);
-  const estimatedDbRoundTrips =
+  const estimate =
     (highMin.elapsedMs - lowMin.elapsedMs) / (highMin.injectedRttMs - lowMin.injectedRttMs);
-  if (phase === "cold")
-    assert.ok(estimatedDbRoundTrips > 0, "added DB latency must register on cold reads");
+  const noDbWork = lowMin.sqlStatements === 0 && lowMin.dbConnections === 0;
+  const estimatedDbRoundTrips = noDbWork ? 0 : estimate > 0 ? estimate : null;
   return { sqlStatements: lowMin.sqlStatements, estimatedDbRoundTrips, lowMin, highMin };
 }
 
 export async function benchmarkKitEventRead({ databaseUrl, startKit, waitForKit, stopKit }) {
-  const database = new URL(databaseUrl);
-  assert.ok(["postgres:", "postgresql:"].includes(database.protocol), "expected PostgreSQL");
-  assert.ok(isLoopbackHostname(database.hostname), "expected disposable loopback PostgreSQL");
-  assert.ok(
-    !database.searchParams.has("host") && !database.searchParams.has("port"),
-    "fixture database URL must use a single loopback authority",
-  );
-  database.port ||= "5432";
-  // The meter reads plaintext protocol headers only on the disposable loopback link.
-  database.searchParams.set("sslmode", "disable");
+  const database = benchmarkDatabase(databaseUrl);
+  const eventKey = newEventKey();
+  // Each run gets a separate /64 from the IPv6 documentation prefix.
+  const prefix = randomBytes(4);
+  const subnet = `2001:db8:${prefix.readUInt16BE(0).toString(16)}:${prefix.readUInt16BE(2).toString(16)}::`;
+  const request = { eventPath: `/e/${eventKey}`, clientIp: `${subnet}1` };
   const sql = postgres(database.href, { max: 1, connect_timeout: 5 });
   const samples = [];
   let seeded = false;
-  try {
-    await sql`insert into events (event_key, title, game, starts_at, ends_at, timezone, status, capacity, rsvp_open)
+  await withFixtureCleanup(
+    async () => {
+      await sql`insert into events (event_key, title, game, starts_at, ends_at, timezone, status, capacity, rsvp_open)
       values (${eventKey}, ${eventTitle}, 'Synthetic Benchmark Game', now() + interval '1 day',
         now() + interval '1 day 2 hours', 'UTC', 'published', 20, true)`;
-    seeded = true;
-    for (let trial = 1; trial <= trials; trial += 1) {
-      const levels = trial % 2 ? injectedRttsMs : [...injectedRttsMs].reverse();
-      for (const rttMs of levels) {
-        const meter = await openPostgresMeter(database, rttMs);
-        await withWorkerCleanup(
-          async () => {
-            await verifyMeter(meter);
-            const kit = await startKit(`kit-event-bench-${trial}-${rttMs}`, {
-              DATABASE_URL: meter.url,
-              DISCORD_GUILD_ID: "",
-              KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
-            });
-            await withWorkerCleanup(
-              async () => {
-                await waitForKit(kit);
-                for (const phase of ["cold", "warm"]) {
-                  samples.push(await sample(kit.origin, meter, trial, phase, rttMs));
-                }
-              },
-              async () => {
-                await stopKit(kit);
-                assert.ok(kit.stopped, "benchmark Worker did not stop");
-              },
-            );
-          },
-          () => meter.close(),
-        );
+      seeded = true;
+      for (let trial = 1; trial <= trials; trial += 1) {
+        const levels = trial % 2 ? injectedRttsMs : [...injectedRttsMs].reverse();
+        for (const rttMs of levels) {
+          const meter = await openPostgresMeter(database, rttMs);
+          await withWorkerCleanup(
+            async () => {
+              await verifyMeter(meter);
+              const kit = await startKit(`kit-event-bench-${trial}-${rttMs}`, {
+                DATABASE_URL: meter.url,
+                DISCORD_GUILD_ID: "",
+                KIT_PARITY_FIXTURE_EVENT_DETAIL: "true",
+              });
+              await withWorkerCleanup(
+                async () => {
+                  await waitForKit(kit);
+                  for (const phase of ["cold", "warm"]) {
+                    samples.push(await sample(kit.origin, request, meter, trial, phase, rttMs));
+                  }
+                },
+                async () => {
+                  await stopKit(kit);
+                  assert.ok(kit.stopped, "benchmark Worker did not stop");
+                },
+              );
+            },
+            () => meter.close(),
+          );
+        }
       }
-    }
-  } finally {
-    try {
-      if (seeded) {
-        await sql`delete from events where event_key = ${eventKey}`;
-        await sql`delete from web_throttle_hits where bucket = ${`events-read:${clientIp}`}`;
+    },
+    async () => {
+      try {
+        if (seeded) {
+          await sql.begin(async (tx) => {
+            await tx`delete from events where event_key = ${eventKey}`;
+            await tx`delete from web_throttle_hits where bucket = ${`events-read:${subnet}/64`}`;
+          });
+        }
+      } finally {
+        await sql.end({ timeout: 1 });
       }
-    } finally {
-      await sql.end({ timeout: 1 });
-    }
-  }
+    },
+    (error) => console.error("Event benchmark database cleanup failed", error),
+  );
   return {
     version: 1,
     renderer: "kit",

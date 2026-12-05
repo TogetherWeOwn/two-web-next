@@ -9,7 +9,7 @@ import {
   KIT_VIEWER_ROW_NAME,
   normalizeKitViewerRow,
 } from "../e2e/kit-parity/member-board-viewer-row.mjs";
-import { countBackendFrames } from "./fixtures/kit-event-read-benchmark.mjs";
+import { benchmarkDatabase, countBackendFrames } from "./fixtures/kit-event-read-benchmark.mjs";
 import {
   stopCompletedWorkers,
   withPublicVoiceBrowserWorkers,
@@ -22,6 +22,30 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const job = workflow.split("\n  check:\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
 const e2eWorkflow = readFileSync(new URL("../.github/workflows/e2e.yml", import.meta.url), "utf8");
+
+test("event benchmark accepts only the job service and the named local fixture", () => {
+  const hosted = {
+    CI: "true",
+    GITHUB_ACTIONS: "true",
+    GITHUB_REPOSITORY: "TogetherWeOwn/two-web-next",
+    GITHUB_JOB: "check",
+  };
+  const service = "postgres://postgres:ci@localhost:5432/postgres";
+  const local = "postgres://kit_event_benchmark:ci@127.0.0.1:55432/kit_event_benchmark";
+  assert.equal(benchmarkDatabase(service, hosted).hostname, "postgres");
+  assert.equal(benchmarkDatabase(local, {}).search, "?sslmode=disable");
+  for (const [url, env] of [
+    [service, {}],
+    [service, { ...hosted, GITHUB_JOB: "another-job" }],
+    [local, hosted],
+    [`${local}?host=example.com`, {}],
+    [local.replace(":ci@", ":other@"), {}],
+    [local.replace("127.0.0.1", "example.com"), {}],
+    [local.replace(/\/kit_event_benchmark$/, "/postgres"), {}],
+  ]) {
+    assert.throws(() => benchmarkDatabase(url, env), /requires the CI Postgres service/);
+  }
+});
 
 test("event benchmark counts only complete PostgreSQL command and error frames", () => {
   function frame(type, body) {

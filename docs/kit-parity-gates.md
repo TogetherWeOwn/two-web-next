@@ -138,17 +138,20 @@ dividing the difference in minimum full-response latency at 0 and 16 ms of
 added TCP round-trip latency by 16 ms. Pipelined and concurrent commands can
 share a round trip. The receipt includes three samples per phase and latency,
 the fastest pair used for each estimate, and elapsed time to response headers
-and full body. Cold reads must show a latency signal. The timing is a diagnostic
-with runner noise. It represents the loopback Postgres
-fixture and does not qualify a production rollout or establish Hyperdrive RTT.
+and full body. A phase with no SQL statements or connections reports zero
+round trips. If DB work occurred and latency did not increase, the receipt
+reports an inconclusive estimate (`null`) and retains the samples. The
+estimate describes the disposable PostgreSQL fixture.
 
 CI records the JSON receipt in the job summary and logs. `sourceSha` identifies
 the Git checkout, and `pullRequestHeadSha` identifies the head on PR runs. A
-revision field is `null` when its source is unavailable. With the root and Kit
-dependencies installed, the Kit Worker built, and a migrated disposable
-loopback `KIT_WORKER_TEST_DATABASE_URL` set, run the focused fixture with
-`node ci/kit-worker-e2e.mjs --event-read-benchmark`. A successful run writes
-`artifacts/kit-event-read-benchmark.json`.
+revision field is `null` when its source is unavailable. CI connects directly
+to the `check` job's Postgres service. To run locally, use a built Kit Worker
+and a dedicated, migrated disposable `kit_event_benchmark` database owned by
+the `kit_event_benchmark` role with the fixture password `ci`.
+Set `KIT_WORKER_TEST_DATABASE_URL` to that database on `127.0.0.1` with an
+explicit port, then run `node ci/kit-worker-e2e.mjs --event-read-benchmark`.
+The runner writes `artifacts/kit-event-read-benchmark.json`.
 
 ### Voice and games rendered acceptance contract
 
