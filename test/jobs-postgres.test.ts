@@ -1149,6 +1149,46 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it("filters by the cached Verified rating for each published game's current Steam app", async () => {
+    try {
+      await sql`insert into games
+        (igdb_id, slug, name, allowlisted, fetched_at, stale_at, steam_app_id, platforms)
+        select 9100000 + n, 'deck-' || lpad(n::text, 2, '0'),
+          case when n <> 33 then 'Deck ' || lpad(n::text, 2, '0') end,
+          n <> 32, case when n <> 33 then now() end,
+          case when n <> 33 then now() + interval '1 day' end,
+          case when n <> 30 then 1900000000 + n end,
+          case when n = 1 then '{Mac}'::text[] else '{PC}'::text[] end
+        from generate_series(1, 33) as n`;
+      await sql`insert into game_steam_store_details (app_id, details, fetched_at, refresh_after)
+        select 1900000000 + n,
+          case when n = 29 then null else jsonb_build_object('deck', case n
+            when 26 then 'playable' when 27 then 'unsupported' when 28 then null else 'verified'
+          end) end,
+          now() - interval '2 days', now() - interval '1 day'
+        from generate_series(1, 33) as n where n <> 31`;
+      const browse = (page: number, filters: GamesFilters = { deck: "verified" }) =>
+        listGamesIndex(fixture!.db, { sort: "name", page, community: false, filters });
+      const first = await browse(1);
+      expect(first.games.map(({ slug }) => slug)).toEqual(
+        Array.from({ length: 24 }, (_, i) => `deck-${String(i + 1).padStart(2, "0")}`),
+      );
+      expect(first.hasNext).toBe(true);
+      const second = await browse(2);
+      expect(second.games.map(({ slug }) => slug)).toEqual(["deck-25"]);
+      expect(second.hasNext).toBe(false);
+      const macFilters: GamesFilters = { deck: "verified", platform: ["Mac"] };
+      expect((await browse(1, macFilters)).games.map(({ slug }) => slug)).toEqual(["deck-01"]);
+
+      // The old application remains Verified in the cache after an IGDB mapping change.
+      await sql`update games set steam_app_id = 1900000026 where igdb_id = 9100001`;
+      expect((await browse(1, macFilters)).games).toEqual([]);
+    } finally {
+      await sql`delete from games where igdb_id between 9100001 and 9100033`;
+      await sql`delete from game_steam_store_details where app_id between 1900000001 and 1900000033`;
+    }
+  });
+
   it("links published games that share the most genres, never itself or unpublished games", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at) values
       (9000011, 'related-source', true, 'Source', '{Puzzle,Indie}', now(), now() + interval '1 day'),
