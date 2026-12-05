@@ -940,7 +940,6 @@ test("production workflow uses hosted runners and production-only secrets", () =
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  // All eight jobs use hosted runners in either visibility.
   assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 8);
   assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 8);
   // Staging credentials appear only in the staging-soak job, which binds
@@ -1571,7 +1570,6 @@ test("production promotion and rollback mutations share one static non-cancellin
     ["rollback-production.yml (production)", production],
   ]) {
     const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 1 : 0);
-    // Promotion and edge attachment share the deploy workflow; rollback has one job.
     assert.equal(blocks.length, workflow === deploy ? 2 : 1, `${label} mutation lock count`);
     assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
     // A cancelling lock would let a queued run kill the active Worker mutation.
@@ -1609,7 +1607,7 @@ test("shared production mutation lock never nests at workflow level nor leaks in
     [
       "deploy-production.yml",
       deploy,
-      "${{ (inputs.events_edge == 'enable' || inputs.events_edge == 'disable') && 'deploy-production-events-edge' || 'deploy-production' }}",
+      "${{ (inputs.cutover_mode == 'events-edge-enable' || inputs.cutover_mode == 'events-edge-disable') && 'deploy-production-events-edge' || 'deploy-production' }}",
     ],
     [
       "rollback-production.yml",
@@ -1633,9 +1631,8 @@ test("shared production mutation lock never nests at workflow level nor leaks in
     deploy.indexOf("\n  deploy-production:\n"),
     deploy.indexOf("\n  release:\n"),
   );
-  const release = deploy.slice(deploy.indexOf("\n  release:\n"));
   assert.ok(deployMutation.includes(sharedMutationGroup), "promotion job must hold the lock");
-  assert.ok(!release.includes(sharedMutationGroup), "release notes must not hold the lock");
+  assert.ok(!parse(deploy).jobs.release.concurrency, "release notes must not hold the lock");
   const rollbackMutation = rollback.slice(rollback.indexOf("\n  rollback-production:\n"));
   assert.ok(rollbackMutation.includes(sharedMutationGroup), "rollback job must hold the lock");
   for (const [label, workflow, next] of [

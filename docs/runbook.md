@@ -495,8 +495,8 @@ dated owner exception with resource scope, cost, and expiry or review date.
 
 ### Events HTML edge cache
 
-Qualify with XFS `qualify_events_edge`, then dispatch `events_edge=enable` with a fresh catalog promotion. Attachment follows the app's passing watch. Record unsigned p50/p95 and watch both Workers for 30 minutes after attachment.
-Detach with `events_edge=disable` on protected main before any app version change or rollback. After a failed or interrupted activation, confirm detachment by running disable. Warm hits skip the PostgreSQL read budget. Origin requests still use it.
+Qualify with XFS `qualify_events_edge`, then dispatch `cutover_mode=events-edge-enable` with a fresh catalog promotion. Attachment follows the app's passing watch. Record unsigned p50/p95 and watch both Workers for 30 minutes after attachment.
+Detach with `cutover_mode=events-edge-disable` on protected main before any app version change or rollback. After a failed or interrupted activation, confirm detachment by running disable. Warm hits skip the PostgreSQL read budget. Origin requests still use it.
 
 ### Shared production window with TWO bot
 
