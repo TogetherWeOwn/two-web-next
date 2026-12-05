@@ -8,6 +8,7 @@ import { loadCatalogDeals, loadCatalogGame, lowestGamePrices } from "../src/game
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
 import { refreshGameStats } from "../src/games/game-stats-job";
 import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
+import { communityTier, readGameRankDisplay } from "../src/games/rank-display";
 import type { JobsEnv } from "../src/env";
 import { handleIgdbScheduled } from "../src/games/igdb-job";
 import { drainIgdbQueue, enqueueMissingGameDetails } from "../src/games/igdb-queue";
@@ -30,10 +31,12 @@ import { consume } from "../src/jobs/consumer";
 import { pgPruneStores, pgQueueLedger, pgSingleFlight, pgUniqueLock } from "../src/jobs/postgres";
 import { pgReconciliationStore } from "../src/jobs/reconciliation";
 import type { BotClient, BotFailure, EventStore } from "../src/jobs/types";
+import { catalogPayloads } from "./fixtures/catalog";
 import { cachedGame } from "./fixtures/igdb";
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 import { registerJobsServerTimeoutsAcceptance } from "./helpers/jobs-server-timeouts-acceptance";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
+import { createMemberDataFixture } from "./helpers/member-data-db";
 
 const HUMBLE_IMPACT = "https://humblebundleinc.sjv.io/c/4850778/2059850/25796";
 
@@ -240,6 +243,120 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect((await played()).map(([, rank]) => rank)).toEqual([null, null, null]);
     } finally {
       await isolated.dispose();
+    }
+  });
+
+  it("keeps Kit detail rank HTML identical while cutting eligible rank statements from two to one", async () => {
+    const statements: { sql: string; scopes: unknown[] }[] = [];
+    const { client, db, dispose } = await createMemberDataFixture(process.env.DATABASE_URL!, {
+      debug: (_id, sql, params) => void statements.push({ sql, scopes: params.slice(1) }),
+    });
+    try {
+      const ranked = 9300001;
+      const unranked = 9300002;
+      const hidden = 9300003;
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id) values
+        (${ranked}, 'rank-detail', true, 9300001), (${unranked}, 'rank-detail-empty', true, null),
+        (${hidden}, 'rank-detail-hidden', false, null)`;
+      await client`insert into game_member_stats
+        (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+        select ${ranked}::int, scope::game_stat_scope, metric, value, app_id,
+          timestamptz '2026-01-01 00:00:00+00' + day * interval '1 day',
+          now() + case when expired then interval '-1 hour' else interval '1 hour' end
+        from (values
+          ('global', 'rank_steam_peak_players', 7, 9300001, 0, false),
+          ('global', 'rank_steam_most_played', 1234, 9300001, 1, false),
+          ('global', 'rank_steam_most_wishlisted', null, 9300001, 2, false),
+          ('global', 'rank_steam_top_sellers', 8, 9300001, 2, true),
+          ('global', 'rank_igdb_popularity', 4, 17, 3, false),
+          ('global', 'rank_community_most_wanted', 6, null, 4, false),
+          ('community', 'rank_steam_most_played', 9, null, 4, false),
+          ('community', 'rank_community_owned', 1001, 9300001, 4, false),
+          ('community', 'rank_community_trending', 101, null, 5, false),
+          ('community', 'rank_community_most_wanted', 100, null, 6, false),
+          ('community', 'rank_community_unpublished', 66, null, 6, false)
+        ) as ranks(scope, metric, value, app_id, day, expired)`;
+      await client`insert into game_member_stats (igdb_id, scope, metric, value, observed_at, valid_until)
+        values (${hidden}, 'global', 'rank_igdb_popularity', 3, now(), now() + interval '1 hour')`;
+
+      const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+      const { renderPage, cleanup } = await createKitSsrRenderer(
+        "web/src/routes/games/[slug]/+page.svelte",
+      );
+      try {
+        const [game] = catalogPayloads;
+        const render = (ranks: Awaited<ReturnType<typeof readGameRankDisplay>>) =>
+          renderPage({
+            ...game.expected,
+            canonical: `https://example.test${game.path}`,
+            jsonLd: "{}",
+            ranks,
+          });
+        for (const community of [true, false]) {
+          statements.length = 0;
+          const global = await readGlobalRanks(db, ranked);
+          const members = community ? await readCommunityRanks(db, ranked) : [];
+          const before = {
+            global,
+            community: members.flatMap(({ rank, ...entry }) => {
+              const tier = communityTier(rank);
+              return tier ? [{ ...entry, tier }] : [];
+            }),
+          };
+          expect(statements.map(({ scopes }) => scopes)).toEqual(
+            community ? [["global"], ["community"]] : [["global"]],
+          );
+          statements.length = 0;
+          const after = await readGameRankDisplay(db, ranked, community);
+          expect(statements).toEqual([
+            {
+              sql: expect.stringMatching(/stat\.scope IN \(\$2(?:, \$3)?\)/),
+              scopes: community ? ["global", "community"] : ["global"],
+            },
+          ]);
+          expect(after).toEqual(before);
+          expect(after.global.map(({ key, rank, observedAt }) => [key, rank, observedAt])).toEqual([
+            ["rank_steam_most_played", 1234, "2026-01-02T00:00:00.000Z"],
+            ["rank_steam_peak_players", 7, "2026-01-01T00:00:00.000Z"],
+          ]);
+          expect(
+            after.community.map(({ key, tier, observedAt }) => [key, tier, observedAt]),
+          ).toEqual(
+            community
+              ? [
+                  ["rank_community_most_wanted", 100, "2026-01-07T00:00:00.000Z"],
+                  ["rank_community_trending", 250, "2026-01-06T00:00:00.000Z"],
+                ]
+              : [],
+          );
+          expect(after.community.every((entry) => !Object.hasOwn(entry, "rank"))).toBe(true);
+          const html = render(after);
+          expect(html).toBe(render(before));
+          expect(html).toContain("#1,234");
+          expect(html).toContain(
+            '<a href="https://store.steampowered.com/charts/mostplayed" rel="noreferrer">Steam Charts</a>',
+          );
+          if (community) {
+            expect(html).toContain("Top 100 · Together We Own wishlists");
+            expect(html).toContain("Top 250 · Together We Own wishlists added in the last 7 days");
+          } else {
+            expect(html).not.toContain("Community ranks");
+          }
+          expect(html).not.toMatch(/Top 101|Top 1,001|Steam Top Sellers|Most Wishlisted/);
+        }
+        for (const igdbId of [unranked, hidden]) {
+          const empty = await readGameRankDisplay(db, igdbId, true);
+          expect(empty).toEqual({ global: [], community: [] });
+          expect(render(empty)).not.toMatch(/Steam Charts|Community ranks/);
+        }
+        console.info(
+          "Game detail rank fixture passed: eligible 2 → 1, ineligible 1 → 1, Kit HTML equal",
+        );
+      } finally {
+        cleanup();
+      }
+    } finally {
+      await dispose();
     }
   });
 

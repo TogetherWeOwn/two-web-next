@@ -1,6 +1,11 @@
 import type { Db } from "../db";
-import { type CommunityRank, readCommunityRanks } from "./community-ranks";
-import { GAME_STAT_SCOPE_LABELS, readGlobalRanks } from "./global-ranks";
+import { COMMUNITY_RANK_SOURCES, type CommunityRank } from "./community-ranks";
+import {
+  GAME_STAT_SCOPE_LABELS,
+  GLOBAL_RANK_SOURCES,
+  gameRanksForScope,
+  readGameRankRows,
+} from "./global-ranks";
 
 type Scope = keyof typeof GAME_STAT_SCOPE_LABELS;
 
@@ -22,10 +27,10 @@ export type CommunityRankTier = Omit<CommunityRank, "rank"> & { tier: number };
 
 // Callers pass community only where members can manage their opt-out.
 export async function readGameRankDisplay(db: Db, igdbId: number, community: boolean) {
-  const global = await readGlobalRanks(db, igdbId);
-  const members = community ? await readCommunityRanks(db, igdbId) : [];
+  const rows = await readGameRankRows(db, igdbId, community ? ["global", "community"] : ["global"]);
+  const members = community ? gameRanksForScope(rows, "community", COMMUNITY_RANK_SOURCES) : [];
   return {
-    global,
+    global: gameRanksForScope(rows, "global", GLOBAL_RANK_SOURCES),
     community: members.flatMap(({ rank, ...entry }): CommunityRankTier[] => {
       const tier = communityTier(rank);
       return tier ? [{ ...entry, tier }] : [];

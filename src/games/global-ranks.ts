@@ -192,7 +192,9 @@ export async function handleGlobalRanksScheduled(controller: ScheduledController
   }
 }
 
+type RankScope = keyof typeof GAME_STAT_SCOPE_LABELS;
 type RankSources = Record<string, { label: string; source: string; url?: string }>;
+type RankRow = { scope: RankScope; metric: string; rank: string; observed_at: string };
 
 export type GameRank<Sources extends RankSources> = Sources[keyof Sources] & {
   key: keyof Sources & string;
@@ -202,22 +204,32 @@ export type GameRank<Sources extends RankSources> = Sources[keyof Sources] & {
 
 export type GlobalRank = GameRank<typeof GLOBAL_RANK_SOURCES>;
 
-// Reads one scope's current ranks. A rank computed for a previous Steam app is hidden.
-export async function readGameRanks<Sources extends RankSources>(
+// Each scope keeps its own current metrics. Ranks for a previous Steam app are hidden.
+export async function readGameRankRows(
   db: Db,
   igdbId: number,
-  scope: keyof typeof GAME_STAT_SCOPE_LABELS,
-  sources: Sources,
-): Promise<GameRank<Sources>[]> {
-  const rows = await db.execute<{ metric: string; rank: string; observed_at: string }>(query`
-    SELECT stat.metric, stat.value::text AS rank, stat.observed_at
+  scopes: readonly [RankScope, ...RankScope[]],
+) {
+  const scopeParams = query.join(
+    scopes.map((scope) => query`${scope}`),
+    query`, `,
+  );
+  return db.execute<RankRow>(query`
+    SELECT stat.scope, stat.metric, stat.value::text AS rank, stat.observed_at
     FROM game_member_stats stat JOIN games game USING (igdb_id)
-    WHERE stat.igdb_id = ${igdbId} AND stat.scope = ${scope} AND stat.value IS NOT NULL
+    WHERE stat.igdb_id = ${igdbId} AND stat.scope IN (${scopeParams}) AND stat.value IS NOT NULL
       AND stat.metric LIKE 'rank\\_%' AND stat.valid_until > now() AND game.allowlisted
       AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id)
     ORDER BY stat.metric`);
+}
+
+export function gameRanksForScope<Sources extends RankSources>(
+  rows: readonly RankRow[],
+  scope: RankScope,
+  sources: Sources,
+): GameRank<Sources>[] {
   return rows.flatMap((row) =>
-    Object.hasOwn(sources, row.metric)
+    row.scope === scope && Object.hasOwn(sources, row.metric)
       ? [
           {
             key: row.metric,
@@ -228,6 +240,15 @@ export async function readGameRanks<Sources extends RankSources>(
         ]
       : [],
   );
+}
+
+export async function readGameRanks<Sources extends RankSources>(
+  db: Db,
+  igdbId: number,
+  scope: RankScope,
+  sources: Sources,
+): Promise<GameRank<Sources>[]> {
+  return gameRanksForScope(await readGameRankRows(db, igdbId, [scope]), scope, sources);
 }
 
 export function readGlobalRanks(db: Db, igdbId: number): Promise<GlobalRank[]> {

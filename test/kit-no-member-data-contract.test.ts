@@ -1190,19 +1190,26 @@ describe("Kit catalog anonymous payloads", () => {
     async (from, steam, ranksEnabled, indexEnabled, members) => {
       const [game] = catalogPayloads;
       const at = "2026-12-01T00:00:00.000Z";
-      const rank = (metric: string, value: string) => ({ metric, rank: value, observed_at: at });
+      const rank = (scope: string, metric: string, value: string) => ({
+        scope,
+        metric,
+        rank: value,
+        observed_at: at,
+      });
       const execute = vi
         .fn()
         .mockResolvedValueOnce([{ ...game.row, offers: [] }])
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([
-          rank("rank_steam_most_played", "3"),
-          rank("rank_steam_peak_players", "7"),
-        ])
-        .mockResolvedValueOnce([
-          rank("rank_community_most_wanted", "42"),
-          rank("rank_community_trending", "201"),
-          rank("rank_community_owned", "1001"),
+          ...(members
+            ? [
+                rank("community", "rank_community_most_wanted", "42"),
+                rank("community", "rank_community_owned", "1001"),
+                rank("community", "rank_community_trending", "201"),
+              ]
+            : []),
+          rank("global", "rank_steam_most_played", "3"),
+          rank("global", "rank_steam_peak_players", "7"),
         ]);
       useEnv(
         baseEnv({
@@ -1220,6 +1227,9 @@ describe("Kit catalog anonymous payloads", () => {
         setHeaders,
       })) as { ranks?: { global: object[]; community: object[] } };
       if (ranksEnabled) {
+        expect(new PgDialect().sqlToQuery(execute.mock.calls[2]![0]).params.slice(1)).toEqual(
+          members ? ["global", "community"] : ["global"],
+        );
         expect(data.ranks?.global).toEqual([
           expect.objectContaining({
             key: "rank_steam_most_played",
@@ -1254,7 +1264,7 @@ describe("Kit catalog anonymous payloads", () => {
         expect(data).not.toHaveProperty("ranks");
       }
       expect(data).not.toHaveProperty("igdbId");
-      expect(execute).toHaveBeenCalledTimes(2 + Number(ranksEnabled) + Number(members));
+      expect(execute).toHaveBeenCalledTimes(2 + Number(ranksEnabled));
       // A Community tier alone, with no Community counts, still keeps the page out of caches.
       expect(setHeaders.mock.calls).toEqual(members ? [[{ "cache-control": "no-store" }]] : []);
       assertNoMemberBytes(serializePayload(data), "/games/example-game");

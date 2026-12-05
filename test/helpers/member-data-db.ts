@@ -55,7 +55,10 @@ export function testDatabaseUrl(raw: string, runner = process.env): URL {
   return url;
 }
 
-export async function createMemberDataFixture(raw: string, opts: { max?: number } = {}) {
+export async function createMemberDataFixture(
+  raw: string,
+  opts: Pick<postgres.Options, "max" | "debug"> = {},
+) {
   const url = testDatabaseUrl(raw); // Must run before postgres() or any DDL.
   const schemaName = `w15_${randomUUID().replaceAll("-", "")}`;
   // postgres.js treats password: "" as absent and falls back to PGPASSWORD.
@@ -74,7 +77,11 @@ export async function createMemberDataFixture(raw: string, opts: { max?: number 
     ...options,
     connection: { statement_timeout: 2000, lock_timeout: 1000 },
   });
-  const client = postgres(url.href, { ...options, connection: { search_path: schemaName } });
+  const client = postgres(url.href, {
+    ...options,
+    connection: { search_path: schemaName },
+    debug: opts.debug,
+  });
   const db: Db = drizzle(client, { schema: { ...schema, ...adminSchema } });
   let created = false;
   let disposal: Promise<void> | undefined;
