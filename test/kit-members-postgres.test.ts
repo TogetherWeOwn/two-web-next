@@ -33,7 +33,7 @@ import { accountGameLists, MAX_ACCOUNT_GAME_LIST_ROWS } from "../src/games/accou
 import { alertDeliveryStore, type Fired } from "../src/games/alert-delivery";
 import { alertEmailStore, alertEmailToken, openAlertEmailToken } from "../src/games/alert-email";
 import { stopPriceAlerts } from "../src/games/alert-stop";
-import { gameReviewStore } from "../src/games/reviews";
+import { gameReviewStore, reviewSection } from "../src/games/reviews";
 import { pruneModelTables } from "../src/jobs/cron";
 import { pgPruneStores } from "../src/jobs/postgres";
 import { steamStore } from "../src/steam/store";
@@ -1158,8 +1158,26 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const rows: (typeof gameReviews.$inferSelect)[] = [];
         for (const [i, actor] of [MEMBER, SUBJECT, MODERATOR].entries())
           rows.push((await review(actor.userId, { rating: i + 3, body: `r${i}` }))[0]!);
-        await review(OUTSIDER.userId, { rating: 1, status: "hidden" });
+        await review(OUTSIDER.userId, {
+          igdbId: OTHER_GAME,
+          body: "Other game",
+          status: "visible",
+        });
+        expect(await reviewSection(store, OUTSIDER.userId, "review-alpha")).toEqual({
+          score: null,
+          reviews: [],
+          writer: true,
+          own: null,
+        });
+        const [hidden] = await review(OUTSIDER.userId, { rating: 1, status: "hidden" });
+        const own = { id: hidden!.id, rating: 1, body: null, status: "hidden" };
         expect(await store.publicReviews("review-alpha")).toEqual({ score: null, reviews: [] });
+        expect(await reviewSection(store, OUTSIDER.userId, "review-alpha")).toEqual({
+          score: null,
+          reviews: [],
+          writer: true,
+          own,
+        });
         for (const row of rows.slice(0, 2))
           expect(await store.setStatus(row.id, row.updatedAt, "visible", MODERATOR.userId)).toBe(
             true,
@@ -1168,7 +1186,24 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(two.score).toBeNull();
         expect(Object.keys(two.reviews[0]!).sort()).toEqual(["body", "createdAt", "id", "rating"]);
         await store.setStatus(rows[2]!.id, rows[2]!.updatedAt, "visible", MODERATOR.userId);
-        expect((await store.publicReviews("review-alpha")).score).toEqual({ average: 4, count: 3 });
+        const feed = await store.publicReviews("review-alpha");
+        expect(feed.score).toEqual({ average: 4, count: 3 });
+        expect(await reviewSection(store, OUTSIDER.userId, "review-alpha")).toEqual({
+          ...feed,
+          writer: true,
+          own,
+        });
+        expect(await reviewSection(store, 401, "review-alpha")).toEqual({
+          ...feed,
+          writer: false,
+          own: null,
+        });
+        expect(await reviewSection(store, OUTSIDER.userId, "review-beta")).toEqual({
+          score: null,
+          reviews: [],
+          writer: true,
+          own: null,
+        });
       });
 
       it("records reports without hiding the review and clears them on a decision", async () => {
