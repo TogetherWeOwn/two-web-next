@@ -43,8 +43,8 @@ function packedDependency(base) {
   return join(base, name);
 }
 
-function install(dir, store) {
-  return execFileSync("bash", [script, "--root-only"], {
+function install(dir, store, ...args) {
+  return execFileSync("bash", [script, "--root-only", ...args], {
     cwd: dir,
     env: { ...process.env, TWO_NM_STORE: store },
     stdio: ["ignore", "pipe", "pipe"],
@@ -52,7 +52,9 @@ function install(dir, store) {
   });
 }
 
-it("links a second install from the shared store with read-only shared files", () => {
+const linuxOnly = it.skipIf(process.platform !== "linux");
+
+linuxOnly("links a second install from the shared store with read-only shared files", () => {
   const base = tempDir("worktree-install-");
   const tarball = packedDependency(base);
   const first = checkout(base, "one", tarball);
@@ -79,4 +81,24 @@ it("links a second install from the shared store with read-only shared files", (
   execFileSync("npm", ["ci", "--no-audit", "--no-fund"], { cwd: second });
   expect(statSync(secondFile).ino).not.toBe(statSync(firstFile).ino);
   expect(statSync(firstFile).nlink).toBeGreaterThanOrEqual(2);
+});
+
+linuxOnly("rebuilds the entry on --refresh and misses it when package.json drifts", () => {
+  const base = tempDir("worktree-install-refresh-");
+  const tarball = packedDependency(base);
+  const first = checkout(base, "one", tarball);
+  const store = join(base, "store");
+  install(first, store);
+  const shared = statSync(join(first, "node_modules/dep/index.js")).ino;
+
+  const second = checkout(base, "two", tarball);
+  install(second, store, "--refresh");
+  const rebuilt = statSync(join(second, "node_modules/dep/index.js")).ino;
+  expect(rebuilt).not.toBe(shared);
+
+  // A package.json that no longer matches its lockfile must reach npm ci and fail.
+  const pkg = JSON.parse(readFileSync(join(second, "package.json"), "utf8"));
+  pkg.dependencies.extra = "1.0.0";
+  writeFileSync(join(second, "package.json"), JSON.stringify(pkg));
+  expect(() => install(second, store)).toThrow();
 });

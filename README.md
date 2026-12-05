@@ -126,9 +126,10 @@ cp .dev.vars.example .dev.vars   # local settings only; never commit this file
 For many local worktrees on one machine, `scripts/worktree-install.sh` installs
 root and `web/` dependencies from the same lockfiles but hardlinks them from a
 shared store under `~/.cache/two-web-next/nm-store`, so each extra worktree adds
-about 15 MB instead of about 1.2 GB. Shared files are read-only. Delete
-`node_modules` and run `npm ci` when you need a private, writable copy. CI
-keeps using plain `npm ci`.
+about 15 MB instead of about 1.2 GB (Linux only; elsewhere it runs plain
+`npm ci`). Shared files are read-only. Delete `node_modules` and run `npm ci`
+when you need a private, writable copy, and run the script with `--refresh` if
+a shared file was ever changed. CI keeps using plain `npm ci`.
 
 The root and `web/` npm configurations disable lifecycle scripts by default.
 After a frozen install, check the tracked token adapters and generate the ignored
