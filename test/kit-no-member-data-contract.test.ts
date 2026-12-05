@@ -1097,7 +1097,7 @@ describe("Kit catalog anonymous payloads", () => {
     },
   );
 
-  describe("GET /games/:slug Game Data metadata", () => {
+  describe("Game Data metadata", () => {
     const [game] = catalogPayloads;
     const { name: localName, genres: localGenres, platforms: localPlatforms } = game.row;
     let renderer: Awaited<ReturnType<typeof createKitSsrRenderer>>;
@@ -1142,7 +1142,7 @@ describe("Kit catalog anonymous payloads", () => {
         platforms: ["Linux"],
         expected: { name: "Upstream Game", genre: ["Strategy"], gamePlatform: ["Linux"] },
       },
-    ])("$scenario in the page and JSON-LD", async ({ name, genres, platforms, expected }) => {
+    ])("GET /games/:slug $scenario", async ({ name, genres, platforms, expected }) => {
       const fetcher = vi.fn(async () =>
         Response.json({
           data: {
@@ -1154,23 +1154,31 @@ describe("Kit catalog anonymous payloads", () => {
         }),
       );
       vi.stubGlobal("fetch", fetcher);
+      const session = { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME, token: PROBE_SESSION };
       useEnv(
         baseEnv({
           [game.flag]: "true",
-          ADMIN_DB: { execute: async () => [game.row] },
+          ADMIN_DB: { execute: async () => [{ ...game.row, session }] },
           GDA_ENABLED: "true",
           GDA_API_URL: "https://gda.example.test",
           GDA_API_KEY: "fixture",
         }),
       );
       const url = `https://next.example.test${game.path}`;
-      const data = await loads.gameLoad({ ...guestArgs(url), params: { slug: "example-game" } });
+      const data = await loads.gameLoad({
+        ...guestArgs(url),
+        params: { slug: "example-game" },
+        locals: { session },
+      });
       expect(fetcher).toHaveBeenCalledExactlyOnceWith(
         `https://gda.example.test/v1/games/external/igdb/${game.row.igdb_id}?view=display`,
         expect.any(Object),
       );
 
-      const page = elements(parse(renderer.renderPage(data)));
+      const html = renderer.renderPage(data);
+      assertNoMemberBytes(serializePayload(data), game.path);
+      assertNoMemberBytes(html, game.path);
+      const page = elements(parse(html));
       const heading = page.find((el) => el.tagName === "h1");
       const fact = (label: string) => {
         const term = page.find((el) => el.tagName === "dt" && textOf(el) === label);
