@@ -89,6 +89,12 @@ test("preflight stands down superseded automatic runs before any qualification j
       .STAGING_SUPERSEDING_SHA,
     "${{ steps.identity.outputs.superseding_sha }}",
   );
+  const trigger = [
+    "((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||",
+    "(github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&",
+    "github.event.workflow_run.head_branch == 'main' &&",
+    "github.event.workflow_run.head_repository.full_name == github.repository))",
+  ].join(" ");
   for (const name of ["zap-baseline", "staging-passive", "staging-journeys", "staging-quality"]) {
     const job = workflow.jobs[name];
     assert.equal(job.needs, "scope", name);
@@ -97,7 +103,7 @@ test("preflight stands down superseded automatic runs before any qualification j
     const expected = ["staging-passive", "staging-journeys"].includes(name)
       ? `${admitted} && ${scoped}`
       : admitted;
-    assert.equal(job.if, expected, name);
+    assert.equal(job.if.replace(/\s+/g, " "), `${expected} && ${trigger}`, name);
   }
 
   const directory = mkdtempSync(join(tmpdir(), "staging-preflight-"));

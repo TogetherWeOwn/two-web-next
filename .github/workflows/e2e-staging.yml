@@ -120,7 +120,12 @@ jobs:
   # ones. A failing scan fails this run and keeps the commit from promotion.
   zap-baseline:
     needs: scope
-    if: needs.scope.outputs.superseded == 'false'
+    if: >-
+      needs.scope.outputs.superseded == 'false' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
     uses: TogetherWeOwn/two-web-next/.github/workflows/zap-staging.yml@57f1abbc25d0b39a77d83b46eb8b803b0249bb66 # v2026.1115.0
     with:
       candidate_sha: ${{ needs.scope.outputs.sha }}
@@ -135,7 +140,12 @@ jobs:
   staging-passive:
     name: staging-passive
     needs: scope
-    if: needs.scope.outputs.superseded == 'false' && needs.scope.outputs.skip_e2e != 'true'
+    if: >-
+      needs.scope.outputs.superseded == 'false' && needs.scope.outputs.skip_e2e != 'true' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -195,7 +205,12 @@ jobs:
   staging-journeys:
     name: staging-journeys
     needs: scope
-    if: needs.scope.outputs.superseded == 'false' && needs.scope.outputs.skip_e2e != 'true'
+    if: >-
+      needs.scope.outputs.superseded == 'false' && needs.scope.outputs.skip_e2e != 'true' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
@@ -287,7 +302,12 @@ jobs:
   staging-quality:
     name: staging-quality
     needs: scope
-    if: needs.scope.outputs.superseded == 'false'
+    if: >-
+      needs.scope.outputs.superseded == 'false' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
     uses: TogetherWeOwn/two-web-next/.github/workflows/web-quality-origin.yml@38581ef492f5c972969f5dfada396a9f0e2ee989
     with:
       origin: https://next.togetherweown.com
