@@ -359,6 +359,9 @@ export async function readReady(origin, prefixes, expected, fetchImpl = fetch) {
 
 export function verifyStagingProof(proof, pin) {
   assert.equal(proof.gameReviews ?? false, pin.gameReviews ?? false, "staged review flag differs");
+  if (pin.communityRanking) {
+    assert.equal(proof.communityRanking, true, "Community ranking rehearsal is missing");
+  }
   const { sourceSha, runId, runAttempt, digest } = pin;
   assert.deepEqual(
     proof.identity,
@@ -429,7 +432,7 @@ export function productionUploadConfig(
   assert.ok(mode === "all-off" || profile === "kit", "Ember requires the Kit artifact");
   assert.ok(!gameReviews || mode === "catalog", "game reviews require the catalog profile");
   const { $schema, env, routes, triggers, ...hono } = { ...root, ...root.env.production };
-  const config = profile === "hono" ? hono : { ...kit };
+  const config = profile === "hono" ? hono : { ...kit, vars: { ...kit.vars } };
   delete config.$schema;
   delete config.triggers;
   // Only the catalog packet proves the Steam store cache migration.
@@ -446,6 +449,7 @@ export function productionUploadConfig(
     const count = Object.keys(map.steam).length;
     assert.ok(count > 0 && count <= 12, "invalid Steam product count");
     Object.assign(config.vars, CATALOG_CUTOVER_VARS, { DEALS_PRODUCT_MAP: catalogProductMap });
+    config.vars.STEAM_LINKING_ENABLED = "true";
     if (gameReviews) config.vars[GAME_REVIEWS_BINDING] = "true";
     // The catalog packet owns the crons until the Jobs handoff. Bind the flag
     // from the pinned candidate's Jobs config so older packets keep their inputs.

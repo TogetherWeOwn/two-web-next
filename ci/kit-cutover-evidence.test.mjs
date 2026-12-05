@@ -1871,6 +1871,14 @@ test("isolated cutover proof requires both exact versions and six healthy transi
   const catalogPin = { ...identity, mode: "catalog" };
   verifyStagingProof(catalog, catalogPin);
   assert.throws(
+    () => verifyStagingProof(catalog, { ...catalogPin, communityRanking: true }),
+    /Community ranking rehearsal is missing/,
+  );
+  verifyStagingProof(
+    { ...catalog, communityRanking: true },
+    { ...catalogPin, communityRanking: true },
+  );
+  assert.throws(
     () => verifyStagingProof(catalog, { ...catalogPin, gameReviews: true }),
     /review flag differs/,
   );

@@ -202,6 +202,7 @@ export function stagingConfig(profile, inputs, worker, origin, mode, gameReviews
             name === "DISCORD_LIVE_SOCKET_ENABLED" ||
             name === "DEALS_PRODUCT_MAP" ||
             name === "GAME_RANKS_ENABLED" ||
+            name === "STEAM_LINKING_ENABLED" ||
             name === GAME_REVIEWS_BINDING ||
             (mode === "catalog" && CATALOG_BROWSE_FLAGS.includes(name)) ||
             name === "GAME_EXTRAS_ENABLED" ||
