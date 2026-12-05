@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
+import { textContrast } from "../../ci/a11y-interactions.mjs";
 import { HONO_ORIGIN, KIT_ORIGIN, PARITY_VIEWPORTS } from "../kit-parity";
 import { withKitOfflineBrowser } from "../../ci/kit-offline-browser.mjs";
 
@@ -14,6 +15,144 @@ const targets = [
   { name: "kit-join", origin: KIT_ORIGIN, path: "/join", cta: ".join-primary" },
 ] as const;
 const states = ["default", "reduced-motion", "forced-colors", "keyboard-focus"] as const;
+
+test("Kit recovery uses Ember actions with visible keyboard focus and no scripts", async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  const retryUrl = "/auth/discord?next=%2Fprofile%3Fedit%3D1";
+  const inviteUrl = "/discord";
+  const reference = "0123456789abcdef";
+  const withReference = "?reference=fixture";
+  const amber = "rgb(255, 156, 54)";
+  // Ground 4 is lighter than the Kit canvas and its low-opacity glow.
+  const backdropBound = "rgb(62, 50, 44)";
+  const model = {
+    title: "Your session expired",
+    message:
+      "Your earlier changes were not saved. Sign in again, then review and submit them when you are ready.",
+    retryUrl,
+    retryLabel: "Log in with Discord",
+    inviteUrl,
+  };
+  await withKitOfflineBrowser(
+    {
+      page: `<script>import Recovery from '#lib/Recovery.svelte'; let { data } = $props();</script>
+<Recovery {...data} />`,
+      pageServer: `export const load = ({ url }) => ({
+        ...${JSON.stringify(model)},
+        supportReference: url.searchParams.has('reference') ? ${JSON.stringify(reference)} : undefined,
+      });`,
+      searches: [withReference],
+    },
+    async ({ page, open }: { page: Page; open: (search: string) => Promise<string> }) => {
+      // Fulfill destination documents in the browser so Enter proves a GET
+      // navigation without starting OAuth or leaving the offline fixture.
+      for (const destination of [retryUrl, inviteUrl]) {
+        await page.route(new URL(destination, page.url()).href, async (route) => {
+          expect(route.request().method()).toBe("GET");
+          expect(route.request().isNavigationRequest()).toBe(true);
+          await route.fulfill({ contentType: "text/plain", body: "Fixture destination" });
+        });
+      }
+
+      const retry = page.getByRole("link", { name: model.retryLabel, exact: true });
+      const invite = page.getByRole("link", { name: "Join with an invite link instead" });
+      const support = page.getByTestId("error-support-reference");
+      const tabToRetry = async () => {
+        await page.keyboard.press("Tab");
+        await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Tab");
+      };
+
+      for (const viewport of PARITY_VIEWPORTS) {
+        await page.setViewportSize(viewport.size);
+        for (const forcedColors of ["none", "active"] as const) {
+          await page.emulateMedia({ forcedColors });
+          for (const search of ["", withReference]) {
+            await open(search);
+            await expect(page.locator("script")).toHaveCount(0);
+            await expect(retry).toHaveAttribute("href", retryUrl);
+            await expect(invite).toHaveAttribute("href", inviteUrl);
+            await expect(invite).toHaveCSS("text-decoration-line", "underline");
+            await expect(invite).toHaveCSS("min-height", "44px");
+            if (search) await expect(support).toHaveText(reference);
+            else await expect(support).toHaveCount(0);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+              viewport.size.width,
+            );
+
+            const name = `ember-kit-recovery-${viewport.name}-${search ? "reference" : "plain"}-${forcedColors}`;
+            if (forcedColors === "none") {
+              await expect(retry).toHaveCSS(
+                "background-image",
+                `linear-gradient(135deg, rgb(255, 170, 71), ${amber})`,
+              );
+              const retryInk = await retry.evaluate((link) => getComputedStyle(link).color);
+              expect(textContrast(retryInk, amber)).toBeGreaterThanOrEqual(4.5);
+              for (const element of [invite, ...(search ? [support] : [])]) {
+                const ink = await element.evaluate((node) => getComputedStyle(node).color);
+                expect(textContrast(ink, backdropBound)).toBeGreaterThanOrEqual(4.5);
+              }
+            } else {
+              await expect(retry).toHaveCSS("background-image", "none");
+              await expect(retry).toHaveCSS("border-top-style", "solid");
+              const border = await retry.evaluate((link) => {
+                const style = getComputedStyle(link);
+                return {
+                  width: style.borderTopWidth,
+                  color: style.borderTopColor,
+                  ink: style.color,
+                };
+              });
+              expect(border.width).toBe("1px");
+              expect(border.color).toBe(border.ink);
+            }
+
+            await tabToRetry();
+            const focusColors = {} as Record<string, string>;
+            for (const [action, link] of [
+              ["retry", retry],
+              ["invite", invite],
+            ] as const) {
+              await expect(link).toBeFocused();
+              await expect(link).toHaveCSS("outline-style", "solid");
+              await expect(link).toHaveCSS("outline-width", "2px");
+              await expect(link).toHaveCSS("outline-offset", "3px");
+              const outline = await link.evaluate((node) => getComputedStyle(node).outlineColor);
+              if (forcedColors === "none") {
+                expect(outline).toBe(amber);
+                expect(textContrast(outline, backdropBound)).toBeGreaterThanOrEqual(3);
+              } else {
+                expect(outline).not.toBe(amber);
+                expect(outline).not.toBe("rgba(0, 0, 0, 0)");
+              }
+              focusColors[action] = outline;
+              await page.screenshot({ path: testInfo.outputPath(`${name}-${action}.png`) });
+              await page.keyboard.press("Tab");
+            }
+            writeFileSync(
+              testInfo.outputPath(`${name}.json`),
+              JSON.stringify(focusColors, null, 2),
+            );
+          }
+        }
+
+        // The links work with the same JavaScript-disabled document regardless of palette.
+        await open("");
+        for (const [link, destination] of [
+          [retry, retryUrl],
+          [invite, inviteUrl],
+        ] as const) {
+          const expected = new URL(destination, page.url()).href;
+          await link.press("Enter");
+          await expect(page).toHaveURL(expected);
+          await expect(page.locator("body")).toHaveText("Fixture destination");
+          await open("");
+        }
+      }
+    },
+  );
+});
 
 // The row has no production consumer yet. Render the actual component in a
 // disposable Kit route; this capture does not claim consumer-page parity.

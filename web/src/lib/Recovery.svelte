@@ -33,8 +33,8 @@ let { title, message, retryUrl, retryLabel, inviteUrl, supportReference }: Recov
     <h1 id="recovery-heading">{title}</h1>
     <p class="lead">{message}</p>
     <p class="recovery-actions">
-      <a class="btn" href={retryUrl} data-testid="recovery-retry">{retryLabel}</a>
-      {" "}<a href={inviteUrl} data-testid="recovery-invite">Join with an invite link instead</a>
+      <a class="btn recovery-retry" href={retryUrl} data-testid="recovery-retry">{retryLabel}</a>
+      <a class="recovery-invite" href={inviteUrl} data-testid="recovery-invite">Join with an invite link instead</a>
     </p>
     {#if supportReference}
       <p class="support-reference">
@@ -43,3 +43,23 @@ let { title, message, retryUrl, retryLabel, inviteUrl, supportReference }: Recov
     {/if}
   </section>
 </EmberShell>
+
+<style>
+  .recovery-actions .recovery-retry {
+    background-image: var(--ember-cta);
+    color: var(--two-color-text-on-accent);
+  }
+
+  .recovery-actions .recovery-retry:hover { background-image: none; }
+
+  .recovery-invite {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--two-size-control-md);
+    text-decoration: underline;
+  }
+
+  @media (forced-colors: active) {
+    .recovery-actions .recovery-retry { border-color: LinkText; }
+  }
+</style>
