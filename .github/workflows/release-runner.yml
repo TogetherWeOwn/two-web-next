@@ -11,8 +11,10 @@ permissions: { contents: read, pull-requests: read }
 
 jobs:
   provenance:
-    # Always run and report so CI evidence readers never see a skipped job.
+    # Report on every push and merge group so CI evidence readers never see a
+    # skipped job; PR metadata reuse expects it skipped on pull_request.
     # Read provenance on GitHub-hosted Ubuntu before selecting Boat.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:

@@ -219,8 +219,9 @@ describe("workflow runner labels", () => {
   it("limits the release runner to trusted main pushes and exact main merge groups", () => {
     const job = workflows.find(({ name }) => name === "release-runner.yml")!.source.jobs
       .provenance!;
-    // Provenance always runs hosted and reports, so CI evidence never sees a skip.
-    expect([job.if, job["runs-on"]]).toEqual([undefined, hosted]);
+    // Provenance runs hosted and reports on push and merge_group, so CI evidence
+    // never sees a skip; PR metadata reuse expects it skipped on pull_request.
+    expect([job.if, job["runs-on"]]).toEqual(["github.event_name != 'pull_request'", hosted]);
     expect(job.steps?.[0]?.env?.TRUSTED).toBe(
       "${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat' " +
         "&& ((github.event_name == 'push' && github.ref == 'refs/heads/main') " +
