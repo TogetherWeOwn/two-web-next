@@ -302,6 +302,16 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         ["rank-b", "Global #2"],
         ["rank-c", null],
       ]);
+      // Top sellers shows Steam's chart position. A charted row of NULL carries no badge.
+      const sellers = async () =>
+        (
+          await listGamesIndex(isolated.db, { sort: "top-sellers", page: 1, community: false })
+        ).games.map(({ slug, rank }) => [slug, rank]);
+      expect(await sellers()).toEqual([
+        ["rank-a", "Global #1"],
+        ["rank-c", null],
+        ["rank-b", null],
+      ]);
       // An expired rank sorts as unranked.
       await client`update game_member_stats set valid_until = now() - interval '1 second'
         where igdb_id = 9100001 and metric = 'rank_steam_peak_players'`;
@@ -315,6 +325,15 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await client`update games set steam_app_id = null where igdb_id = 9100002`;
       expect(await ranks(9100002)).toEqual([["rank_igdb_popularity", 1]]);
       expect((await played()).map(([, rank]) => rank)).toEqual([null, null, null]);
+
+      // A chart position taken for a previous Steam app, or an expired one, carries no badge.
+      await client`update games set steam_app_id = 9100005 where igdb_id = 9100001`;
+      expect((await sellers()).map(([, rank]) => rank)).toEqual([null, null, null]);
+      await client`update games set steam_app_id = 9100001 where igdb_id = 9100001`;
+      expect((await sellers())[0]).toEqual(["rank-a", "Global #1"]);
+      await client`update game_member_stats set valid_until = now() - interval '1 second'
+        where igdb_id = 9100001 and metric = 'rank_steam_top_sellers'`;
+      expect((await sellers()).map(([, rank]) => rank)).toEqual([null, null, null]);
     } finally {
       await isolated.dispose();
     }
