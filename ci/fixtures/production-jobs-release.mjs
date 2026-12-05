@@ -14,8 +14,10 @@ const expected = readExpectedTopology({
   jobsConfig: config("../../wrangler.jobs.jsonc"),
 });
 
-export function jobsReleaseFixture(directory) {
+export function jobsReleaseFixture(directory, servingSecrets = []) {
   const calls = [];
+  const previousBindings = [...REQUIRED_JOBS_SECRETS, ...servingSecrets];
+  let candidateBindings = previousBindings;
   const receipt = join(directory, "upload.jsonl");
   const env = {
     GITHUB_EVENT_NAME: "workflow_dispatch",
@@ -36,7 +38,7 @@ export function jobsReleaseFixture(directory) {
 
   // The fake CLI writes to the receipt whenever the variable is present,
   // even when a command only reads metadata, matching Wrangler's behavior.
-  const execute = (_profile, [group, action, id], subprocessEnv) => {
+  const execute = (_profile, [group, action, id, ...args], subprocessEnv) => {
     if (subprocessEnv.GITHUB_TOKEN) throw new Error("GitHub credential reached the fixture CLI");
     if (subprocessEnv.JOBS_GDA_CONFIG) throw new Error("GDA configuration reached the fixture CLI");
     calls.push(`${group} ${action}`);
@@ -50,13 +52,16 @@ export function jobsReleaseFixture(directory) {
           id,
           annotations: { "workers/tag": id === candidate ? candidateSha : previousSha },
           resources: {
-            bindings: [
-              ...REQUIRED_JOBS_SECRETS,
-              ...(id === candidate ? ["GDA_API_URL", "GDA_API_KEY"] : []),
-            ].map((name) => ({ name, type: "secret_text" })),
+            bindings: (id === candidate ? candidateBindings : previousBindings).map((name) => ({
+              name,
+              type: "secret_text",
+            })),
           },
         });
-      case "versions upload":
+      case "versions upload": {
+        const index = args.indexOf("--secrets-file");
+        const uploaded = index === -1 ? {} : JSON.parse(readFileSync(args[index + 1], "utf8"));
+        candidateBindings = [...new Set([...previousBindings, ...Object.keys(uploaded)])];
         appendFileSync(
           output,
           `${JSON.stringify({
@@ -68,6 +73,7 @@ export function jobsReleaseFixture(directory) {
           })}\n`,
         );
         return "";
+      }
       case "versions deploy":
         if (!id.endsWith("@100%")) throw new Error("Fixture expected a full allocation");
         allocate(id.slice(0, -"@100%".length));

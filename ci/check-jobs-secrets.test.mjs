@@ -510,10 +510,25 @@ test("Jobs GDA provisioning pins the origin and uses only the requested bindings
   assert.ok(calls.includes("versions deploy"));
 });
 
+test("Jobs release refuses an IndieGala candidate missing the Game Data API bindings", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "jobs-gda-missing-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const { env, execute, calls, fetchImpl } = jobsReleaseFixture(scratch);
+  await assert.rejects(
+    changeVersion(env, { expected: previous, rollback: null }, { execute, fetchImpl }),
+    /Jobs version is missing required secret\(s\): GDA_API_URL, GDA_API_KEY/,
+  );
+  assert.ok(calls.includes("versions upload"));
+  assert.ok(!calls.includes("versions deploy"));
+});
+
 test("Jobs release uploads once and rollback restores the previous allocation", async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), "jobs-wrangler-receipt-"));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
-  const { calls, env, receipt, execute, fetchImpl } = jobsReleaseFixture(scratch);
+  const { calls, env, receipt, execute, fetchImpl } = jobsReleaseFixture(scratch, [
+    "GDA_API_URL",
+    "GDA_API_KEY",
+  ]);
   const transport = { execute, fetchImpl };
   const checkAllocation = ["topology", "deployments list"];
   const finish = ["versions deploy", "deployments list", "topology", "readiness"];
