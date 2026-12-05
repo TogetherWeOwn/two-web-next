@@ -11,11 +11,17 @@ export type HttpResult = ReleaseFields & {
   error_class: string | null;
 };
 
+export type IgdbImageObservation = {
+  cache: { outcome: "hit" | "miss" | "error"; duration_ms: number };
+  upstream?: { outcome: "ok" | "not_found" | "error"; duration_ms: number };
+};
+
 type Observation = {
   request: Request;
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  igdbImage?: IgdbImageObservation;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
@@ -56,6 +62,11 @@ export function setObservedRoute(request: Request, route: string, phases?: objec
   active.route = route;
   if (phases) active.phases = phases;
   return true;
+}
+
+export function recordIgdbImage(request: Request, image: IgdbImageObservation): void {
+  const active = observations.getStore();
+  if (active?.request === request) active.igdbImage = image;
 }
 
 // Keep only known Worker bundle filenames and numeric source positions. Never
@@ -135,6 +146,7 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {

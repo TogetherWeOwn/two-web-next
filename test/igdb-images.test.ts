@@ -1,6 +1,8 @@
 import { defaultTreeAdapter, parseFragment, serialize } from "parse5";
 import { afterEach, expect, it, vi } from "vitest";
-import { cachedIgdbCover, KIT_IGDB_IMAGE_ROUTE, serveIgdbImage } from "../src/games/igdb-images";
+import { serveIgdbImage } from "../src/games/igdb-image-proxy";
+import { cachedIgdbCover, KIT_IGDB_IMAGE_ROUTE } from "../src/games/igdb-images";
+import { observeHttpRequest } from "../src/http/request-observation";
 import { dispatchHookRequest } from "../src/route-ownership";
 import { catalogPayloads } from "./fixtures/catalog";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
@@ -19,8 +21,9 @@ function fixture() {
     put: vi.fn<Cache["put"]>().mockResolvedValue(undefined),
   };
   const work: Promise<unknown>[] = [];
-  const serve = (request: Request) => serveIgdbImage(request, cache, (task) => work.push(task));
-  return { fetcher, cache, work, serve };
+  const openCache = vi.fn(async () => cache);
+  const serve = (request: Request) => serveIgdbImage(request, openCache, (task) => work.push(task));
+  return { fetcher, cache, openCache, work, serve };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -175,6 +178,121 @@ it("refuses and never stores redirects, non-images, partial responses and origin
   expect(response.headers.get("Cache-Control")).toBe("no-store");
   await Promise.all(work);
   expect(cache.put).not.toHaveBeenCalled();
+});
+
+it("logs bounded IGDB cache and upstream outcomes on the existing Kit request event", async () => {
+  let now = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const { serve, cache, openCache, fetcher, work } = fixture();
+    openCache.mockImplementation(async () => {
+      now += 1;
+      return cache;
+    });
+    cache.match.mockImplementation(async () => {
+      now += 2;
+      return undefined;
+    });
+    fetcher.mockImplementation(async () => {
+      now += 41;
+      return new Response("cover", { headers: { "Content-Type": "image/jpeg" } });
+    });
+    const requestImage = (path: string, method = "GET") => {
+      const url = new URL(path, site);
+      const request = new Request(url, { method });
+      const route = { id: KIT_IGDB_IMAGE_ROUTE.dynamic.id };
+      return observeHttpRequest(request, undefined, () =>
+        dispatchHookRequest(
+          { url, request, route },
+          {
+            appUrl: site,
+            resolve: () => serve(request),
+            honoFetch: async () => new Response(null, { status: 404 }),
+            apiFamilies: [{ flag: "true", routes: [KIT_IGDB_IMAGE_ROUTE] }],
+          },
+        ),
+      );
+    };
+
+    const first = await requestImage(cover);
+    expect(await first.text()).toBe("cover");
+    await Promise.all(work);
+    cache.match.mockImplementationOnce(async () => {
+      now += 4;
+      return new Response("cached", { headers: { "Content-Type": "image/jpeg" } });
+    });
+    expect((await requestImage(cover, "HEAD")).status).toBe(200);
+    fetcher.mockImplementationOnce(async () => {
+      now += 60;
+      throw new Error(`Failed to fetch ${cdn}${cover}`);
+    });
+    expect((await requestImage(cover)).status).toBe(502);
+    fetcher.mockImplementationOnce(async () => {
+      now += 18;
+      return new Response(null, { status: 404 });
+    });
+    expect((await requestImage(cover)).status).toBe(404);
+    expect((await requestImage(`${cover}?test=refused`)).status).toBe(404);
+    await Promise.all(work);
+
+    const [miss, hit, failure, missing, refused] = log.mock.calls.map(([line]) => {
+      expect(line).not.toContain("co1234.jpg");
+      expect(line).not.toContain("https://");
+      expect(line).not.toContain("test=refused");
+      const event = JSON.parse(line);
+      expect(event).toMatchObject({ event: "http.request", route: KIT_IGDB_IMAGE_ROUTE.path });
+      return event.igdb_image;
+    });
+    expect(log).toHaveBeenCalledTimes(5);
+    expect(miss).toEqual({
+      cache: { outcome: "miss", duration_ms: 3 },
+      upstream: { outcome: "ok", duration_ms: 41 },
+    });
+    expect(hit).toEqual({ cache: { outcome: "hit", duration_ms: 5 } });
+    expect(failure).toEqual({
+      cache: { outcome: "miss", duration_ms: 3 },
+      upstream: { outcome: "error", duration_ms: 60 },
+    });
+    expect(missing).toEqual({
+      cache: { outcome: "miss", duration_ms: 3 },
+      upstream: { outcome: "not_found", duration_ms: 18 },
+    });
+    expect(refused).toBeUndefined();
+  } finally {
+    clock.mockRestore();
+    log.mockRestore();
+  }
+});
+
+it("distinguishes IGDB Cache API failures from misses and preserves the existing fallback", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { serve, cache, openCache, fetcher } = fixture();
+    const request = () => new Request(site + cover, { method: "HEAD" });
+    const observe = (req: Request) => observeHttpRequest(req, undefined, () => serve(req));
+    const error = new Error("Cache API failure");
+    cache.match.mockRejectedValueOnce(error);
+    fetcher.mockResolvedValueOnce(
+      new Response(null, { headers: { "Content-Type": "image/jpeg" } }),
+    );
+    expect((await observe(request())).status).toBe(200);
+    openCache.mockRejectedValueOnce(error);
+    await expect(observe(request())).rejects.toBe(error);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.map(([line]) => JSON.parse(line).igdb_image)).toEqual([
+      {
+        cache: { outcome: "error", duration_ms: expect.any(Number) },
+        upstream: { outcome: "ok", duration_ms: expect.any(Number) },
+      },
+      { cache: { outcome: "error", duration_ms: expect.any(Number) } },
+    ]);
+  } finally {
+    warn.mockRestore();
+    log.mockRestore();
+  }
 });
 
 it.each([cover, cardCover, retinaCardCover])(
