@@ -256,7 +256,6 @@ test("Boat evidence suppresses the duplicate and a real shard failure stays red"
           ...process.env,
           BASH_ENV: "/dev/null",
           PATH: `${dir}:${process.env.PATH}`,
-          BASE_SHA: base,
           HEAD_SHA: head,
           GITHUB_SHA: commit,
           GITHUB_REPOSITORY: "TogetherWeOwn/two-web-next",
@@ -281,20 +280,21 @@ test("Boat evidence suppresses the duplicate and a real shard failure stays red"
   assert.equal(compat("cancelled", ""), 1, "cancellation alone is insufficient");
   assert.equal(compat("failure", checkId), 1, "reuse cannot mask a matrix failure");
 
+  const updatedReceipt = {
+    ...previous,
+    output: { ...previous.output, summary: previous.output.summary.replace(base, commit) },
+  };
+  assert.equal(await findCheck(updatedReceipt, `${commit} ${head}`), checkId);
+
   const failed = JSON.parse(previous.output.text);
   failed["node22-shard"].result = "failure";
   for (const [label, record, parents] of [
     ["unavailable API", null],
     ["different producer", { ...previous, app: { id: 7 } }],
     ["different head", { ...previous, head_sha: commit }],
-    ["different merge parents", previous, `${commit} ${head}`],
-    [
-      "different base in receipt",
-      {
-        ...previous,
-        output: { ...previous.output, summary: previous.output.summary.replace(base, commit) },
-      },
-    ],
+    ["updated checkout with old receipt", previous, `${commit} ${head}`],
+    ["unexpected merge head", previous, `${base} ${commit}`],
+    ["different base in receipt", updatedReceipt],
     ["cancelled receipt", { ...previous, conclusion: "cancelled" }],
     ["malformed receipt", { ...previous, output: { ...previous.output, text: "{" } }],
     [
