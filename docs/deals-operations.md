@@ -51,8 +51,10 @@ IGDB ID and the canonical `/store/game/` product URL, in the same shape as
 the Humble map. The Jobs Worker reads the first page of US IndieGala discounts
 from the Game Data API with its `GDA_API_URL` and `GDA_API_KEY` bindings.
 Only a current USD discount whose product ID and canonical URL match the map
-is eligible. Set the approved referral with `param_name=ref` through the
-moderator settings and verify the sponsored link from a published game page.
+is eligible. The published `GET /v1/deals` contract defines the filters and
+the `items` response. Set the approved referral with `link_method=param` and
+`param_name=ref` through the moderator settings and verify the sponsored link
+from a published game page. [Game Data API OpenAPI contract](https://game-data-api-production.5150.workers.dev/v1/openapi.json)
 
 ## Change affiliate settings
 

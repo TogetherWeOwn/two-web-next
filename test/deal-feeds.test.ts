@@ -92,8 +92,7 @@ describe("direct store feeds", () => {
       storeUrl: `${indieGala}?ref=untrusted`,
       price: { currency: "USD", exponent: 2, initialMinor: 1200, finalMinor: 600 },
     };
-    const items = [
-      item,
+    const invalid = [
       { ...item, productId: "456" },
       { ...item, store: "another-store" },
       { ...item, region: "gb" },
@@ -103,7 +102,7 @@ describe("direct store feeds", () => {
       { ...item, price: { ...item.price, finalMinor: 10, currency: "EUR" } },
       { ...item, price: { ...item.price, finalMinor: 10, exponent: 3 } },
     ];
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ items }));
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ items: [item] }));
     expect(await fetchStorePrices("indiegala", config, now, fetcher)).toEqual([
       {
         offerKey: "123",
@@ -121,5 +120,9 @@ describe("direct store feeds", () => {
       headers: { authorization: "Bearer fixture" },
       redirect: "manual",
     });
+    for (const row of invalid) {
+      fetcher.mockResolvedValueOnce(Response.json({ items: [row] }));
+      expect(await fetchStorePrices("indiegala", config, now, fetcher)).toEqual([]);
+    }
   });
 });

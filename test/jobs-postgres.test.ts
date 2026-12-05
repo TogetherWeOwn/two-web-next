@@ -1017,10 +1017,17 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       [{ product_hosts: ["xn--a.example"] }, "gog"],
       [{ product_hosts: ["192.168.0.1"] }, "gog"],
       [{ product_hosts: ["shop.example"] }, "steam"],
+      [{ enabled: true, link_method: "none" }, "indiegala"],
+      [{ ...patch, link_method: "param", param_name: "partner" }, "indiegala"],
     ] as const)
       expect((await update(body, { store })).status).toBe(
         store === "Bad_Key" || store === "missing-store" ? 404 : 400,
       );
+    expect(
+      (await update({ ...patch, link_method: "param", param_name: "ref" }, { store: "indiegala" }))
+        .status,
+    ).toBe(200);
+    expect((await update({ enabled: false }, { store: "indiegala" })).status).toBe(200);
     expect(
       await sql`select 1 from store_affiliate_configs where store_key in ('new-store', 'live-store')`,
     ).toEqual([]);
