@@ -148,10 +148,6 @@ jobs:
   # would leave it missing and block the PR, so it is deliberately not used).
   scope:
     name: scope
-    permissions:
-      checks: read
-      contents: read
-      pull-requests: read
     needs: [pr-admission, queue-mode]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id || needs.pr-admission.result == 'success') }}
     runs-on: >-
@@ -174,6 +170,10 @@ jobs:
       node22_boat_check: ${{ steps.node22-boat.outputs.check_id }}
       queued: ${{ steps.scope.outputs.queued }}
       reused: ${{ steps.scope.outputs.reused }}
+    permissions:
+      checks: read
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
