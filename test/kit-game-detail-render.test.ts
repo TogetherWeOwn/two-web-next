@@ -17,8 +17,14 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
       jsonLd: "{}",
       details: {
         ...cachedGame.details,
-        screenshots: [{ image_id: "sc1234", width: 1024, height: 768 }],
-        artworks: [{ image_id: "ar1234", width: 1024, height: 768 }],
+        screenshots: [
+          { image_id: "sc1234", width: 1920, height: 1080 },
+          { image_id: "scwide", width: 3840, height: 1200 },
+        ],
+        artworks: [
+          { image_id: "ar1234", width: 1024, height: 768 },
+          { image_id: "arsmall", width: 200, height: 200 },
+        ],
         timeToBeat: { ...cachedGame.details.timeToBeat, main: 5_400 },
       },
     });
@@ -28,9 +34,42 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
     expect(html).toContain("Fantasy Violence");
     expect(html).toContain("Deluxe Edition");
     expect(html).toContain("https://game.example/");
-    for (const id of ["sc1234", "ar1234"]) {
-      expect(html).toContain(`src="/igdb-images/t_screenshot_med/${id}.jpg"`);
-      expect(html).toContain(`href="/igdb-images/t_1080p/${id}.jpg"`);
+    expect(html).toContain("Game data by IGDB.com");
+    expect(html).toContain("View on IGDB.com");
+    const galleryLinks = elements(parse(html)).filter(
+      (element) => element.tagName === "a" && attr(element, "href")?.startsWith("/igdb-images/"),
+    );
+    const thumbnails = [
+      ["sc1234", "screenshot 1", 284],
+      ["scwide", "screenshot 2", null],
+      ["ar1234", "artwork 1", 213],
+      ["arsmall", "artwork 2", null],
+    ] as const;
+    expect(galleryLinks).toHaveLength(thumbnails.length);
+    for (const [index, [id, label, compactWidth]] of thumbnails.entries()) {
+      const link = galleryLinks[index]!;
+      const children = elements(link);
+      const source = children.find((element) => element.tagName === "source")!;
+      const image = children.find((element) => element.tagName === "img")!;
+      const medium = `/igdb-images/t_screenshot_med/${id}`;
+      const compact = `/igdb-images/t_logo_med/${id}`;
+      expect(attr(link, "href")).toBe(`/igdb-images/t_1080p/${id}.jpg`);
+      expect(attr(source, "type")).toBe("image/avif");
+      expect(attr(source, "srcset")).toBe(
+        compactWidth ? `${compact}.avif ${compactWidth}w, ${medium}.avif 555w` : `${medium}.avif`,
+      );
+      expect(attr(image, "src")).toBe(`${medium}.jpg`);
+      expect(attr(image, "srcset")).toBe(
+        compactWidth ? `${compact}.jpg ${compactWidth}w, ${medium}.jpg 555w` : undefined,
+      );
+      const sizes = attr(source, "sizes");
+      expect(attr(image, "sizes")).toBe(sizes);
+      if (compactWidth) expect(sizes).toContain("(max-width: 46rem) calc(100vw - 2.5rem)");
+      else expect(sizes).toBeUndefined();
+      expect(attr(image, "alt")).toBe(`Example Game ${label}`);
+      expect(attr(image, "width")).toBe("555");
+      expect(attr(image, "height")).toBe("312");
+      expect(attr(image, "loading")).toBe("lazy");
     }
   } finally {
     cleanup();
@@ -91,16 +130,15 @@ it("renders the review section with the member's own review and report controls"
   }
 });
 
-it("opens the Global section for ranks alone and shows Community ranks as tiers", async () => {
+it("links supported rank labels and renders unlinked ranks, attribution and Community tiers", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer(
     "web/src/routes/games/[slug]/+page.svelte",
   );
   try {
     const [game] = catalogPayloads;
-    const rank = {
-      source: "Steam Charts",
-      url: "https://store.steampowered.com/charts/mostplayed",
-    };
+    const steamChart = "https://store.steampowered.com/charts/mostplayed";
+    const steamApi =
+      "https://partner.steamgames.com/doc/webapi/ISteamUserStats#GetNumberOfCurrentPlayers";
     const html = renderPage({
       ...game.expected,
       canonical: `https://example.test${game.path}`,
@@ -108,7 +146,21 @@ it("opens the Global section for ranks alone and shows Community ranks as tiers"
       community: {},
       ranks: {
         global: [
-          { key: "rank_steam_most_played", label: "Steam Most Played", rank: 1234, ...rank },
+          {
+            key: "rank_steam_most_played",
+            label: "Steam Most Played",
+            rank: 1234,
+            source: "Steam Charts",
+            url: steamChart,
+          },
+          {
+            key: "rank_steam_peak_players",
+            label: "Peak Steam players in the last 24 hours, among our games",
+            rank: 7,
+            source: "Steam Web API",
+            url: steamApi,
+            sortHref: "/games?sort=most-played",
+          },
         ],
         community: [
           {
@@ -116,15 +168,31 @@ it("opens the Global section for ranks alone and shows Community ranks as tiers"
             label: "Most wanted",
             source: "Together We Own wishlists",
             tier: 250,
+            sortHref: "/games?sort=most-wanted",
+          },
+          {
+            key: "rank_community_trending",
+            label: "Trending in the community",
+            source: "Together We Own wishlists added in the last 7 days",
+            tier: 500,
           },
         ],
       },
     });
     expect(html).toContain('id="game-worldwide"');
     expect(html).toContain("#1,234");
-    expect(html).toContain(`<a href="${rank.url}" rel="noreferrer">Steam Charts</a>`);
+    expect(html).toContain(`<a href="${steamChart}" rel="noreferrer">Steam Charts</a>`);
+    expect(html).toContain(`<a href="${steamApi}" rel="noreferrer">Steam Web API</a>`);
     expect(html).toContain("Community ranks");
     expect(html).toContain("Top 250 · Together We Own wishlists");
+    expect(html).toContain("Top 500 · Together We Own wishlists added in the last 7 days");
+    const sortLinks = elements(parse(html))
+      .filter((el) => el.tagName === "a" && attr(el, "href")?.startsWith("/games?sort="))
+      .map((el) => [attr(el, "href"), textOf(el)]);
+    expect(sortLinks).toEqual([
+      ["/games?sort=most-played", "Peak Steam players in the last 24 hours, among our games"],
+      ["/games?sort=most-wanted", "Most wanted"],
+    ]);
   } finally {
     cleanup();
   }
