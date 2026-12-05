@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import {
   criticScore,
@@ -29,19 +29,33 @@ export type GamesIndexSort =
   | (typeof GAMES_FILTER_SORTS)[number]
   | GamesRankSort;
 
+type SortKey = readonly [SQL, ("DESC NULLS LAST" | "ASC NULLS LAST")?];
+const last = "DESC NULLS LAST";
+const first = "ASC NULLS LAST";
 // Popularity orders by the published, rounded count only, so ranks never
-// reveal a count below the small-count threshold.
-const orderBy = {
-  popular: sql`(community->>'owned')::bigint DESC NULLS LAST, game.name, game.slug`,
-  release: sql`game.release_date DESC NULLS LAST, game.name, game.slug`,
-  name: sql`game.name, game.slug`,
-  critic: sql`${criticScore} DESC NULLS LAST, game.name, game.slug`,
+// reveal a count below the small-count threshold. Name and slug break ties.
+const sortKeys = {
+  popular: [[sql`(community->>'owned')::bigint`, last]],
+  release: [[sql`game.release_date`, last]],
+  name: [],
+  critic: [[criticScore, last]],
   // Upcoming releases first, soonest first, then past releases, newest first.
-  soonest: sql`game.release_date <= current_date, abs(game.release_date - current_date), game.name, game.slug`,
-  price: sql`offer.usd_price ASC NULLS LAST, game.name, game.slug`,
-  "most-played": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
-  "most-wanted": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
-} satisfies Record<GamesIndexSort, unknown>;
+  soonest: [[sql`game.release_date <= current_date`], [sql`abs(game.release_date - current_date)`]],
+  price: [[sql`offer.usd_price`, first]],
+  "most-played": [[sql`ranked.rank`, first]],
+  "most-wanted": [[sql`ranked.rank`, first]],
+} satisfies Record<GamesIndexSort, readonly SortKey[]>;
+
+function orderKeys(sort: GamesIndexSort): readonly SortKey[] {
+  return [...sortKeys[sort], [sql`game.name`], [sql`game.slug`]];
+}
+
+function orderBy(keys: readonly SortKey[], column = (expr: SQL, _i: number) => expr) {
+  return sql.join(
+    keys.map(([expr, dir], i) => sql`${column(expr, i)}${dir ? sql.raw(` ${dir}`) : sql``}`),
+    sql`, `,
+  );
+}
 
 type GamesIndexOptions = {
   sort: GamesIndexSort;
@@ -100,17 +114,26 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
         AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`
       : sql`(SELECT NULL::bigint AS rank)`;
   // OFFSET still evaluates the projection for every skipped row, so card
-  // offers are read only for the rows of the page, in its original order.
+  // offers are read only for the rows of the page. The page carries its sort
+  // keys, so the catalog keeps its bounded top-N sort and the page reuses it.
+  const keys = orderKeys(sort);
   const pageQuery = sql`
     SELECT game.igdb_id, slug, name, cover_url, genres, platforms,
       to_char(release_date, 'YYYY-MM-DD') AS release_date, community, ranked.rank::text AS rank
-      ${includeCardPrices ? sql`, row_number() OVER (ORDER BY ${orderBy[sort]}) AS ord` : sql``}
+      ${
+        includeCardPrices
+          ? sql`, ${sql.join(
+              keys.map(([expr], i) => sql`${expr} AS ${sql.raw(`sort_${i}`)}`),
+              sql`, `,
+            )}`
+          : sql``
+      }
     FROM games game
       ${offer}
       CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
       CROSS JOIN LATERAL ${ranked} ranked
     WHERE ${sql.join(where, sql` AND `)}
-    ORDER BY ${orderBy[sort]}
+    ORDER BY ${orderBy(keys)}
     LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`;
   const rows = await db.execute<{
     slug: string;
@@ -125,7 +148,8 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
   }>(
     includeCardPrices
       ? sql`SELECT page.*, ${gameCardOffers(sql`page.igdb_id`)} AS card_offers
-        FROM (${pageQuery}) page ORDER BY page.ord`
+        FROM (${pageQuery}) page
+        ORDER BY ${orderBy(keys, (_expr, i) => sql.raw(`page.sort_${i}`))}`
       : pageQuery,
   );
   return {
