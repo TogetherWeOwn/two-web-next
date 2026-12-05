@@ -1813,18 +1813,15 @@ describe("Kit Deals Markdown anonymous payload", () => {
       now = Date.parse(at);
     };
   };
-  /** Reads the HTML hub, an optional merchant view and Markdown at the same instant. */
-  const renderAt = async (setClock: (at: string) => void, at: string, merchant?: string) => {
+  /** Reads the HTML hub and the Markdown alternate, each starting at the same instant. */
+  const renderAt = async (setClock: (at: string) => void, at: string) => {
     setClock(at);
     const page = await loads.dealsLoad(guestArgs(`${origin}/deals`));
     setClock(at);
-    const store =
-      merchant && (await loads.dealsLoad(guestArgs(`${origin}/deals?store=${merchant}`)));
-    setClock(at);
     const body = await (await markdown("GET")).text();
-    // The Markdown alternate serves exactly the offers the HTML hub rendered.
+    // The Markdown alternate serves exactly the offers the HTML hub's loader returned.
     expect(body).toBe(dealsMarkdown(origin, page.deals as Parameters<typeof dealsMarkdown>[1]));
-    return { page, store, body };
+    return { page, body };
   };
 
   it.each([
@@ -1832,19 +1829,51 @@ describe("Kit Deals Markdown anonymous payload", () => {
     ["an upstream failure fallback", gdaEnv, 503],
   ])("serves a local offer through %s only until its own validUntil", async (_, flags, status) => {
     const setClock = fixtureClock();
-    const fetcher = vi.fn(async () => new Response(null, { status }));
-    vi.stubGlobal("fetch", fetcher);
     const offer = steam("1", "Local Offer");
+    // Once set, the failing upstream call takes until the offer's own expiry.
+    let failsAt: string | undefined;
+    const fetcher = vi.fn(async () => {
+      if (failsAt) setClock(failsAt);
+      return new Response(null, { status });
+    });
+    vi.stubGlobal("fetch", fetcher);
     useEnv(
       baseEnv({ DEALS_HUB_ENABLED: "true", ...flags, ADMIN_DB: { execute: async () => [offer] } }),
     );
     const live = await renderAt(setClock, "2026-11-29T12:29:59.999Z");
     expect(live.page.deals).toEqual([expect.objectContaining({ game: "Local Offer" })]);
     expect(live.body).toContain("Local Offer");
-    const ended = await renderAt(setClock, offer.valid_until);
+    failsAt = offer.valid_until;
+    const ended = await renderAt(setClock, status ? "2026-11-29T12:29:59.999Z" : offer.valid_until);
     expect(ended.page.deals).toEqual([]);
     expect(ended.body).toContain("There are no verified deals available right now.");
     expect(fetcher).toHaveBeenCalledTimes(status ? 4 : 0);
+  });
+
+  it("drops a merchant-view offer that expires during the catalog read", async () => {
+    const setClock = fixtureClock();
+    const expiring = { ...row, game: "Expiring Offer" };
+    const later = {
+      ...row,
+      id: "5d0e7c55-3f4b-4a43-9d1e-2b6f0a7c8e11",
+      game: "Later Offer",
+      valid_until: "2026-11-29T13:00:00.000Z",
+    };
+    // Once set, the catalog read takes until the first offer's own expiry.
+    let readEndsAt: string | undefined;
+    const execute = async () => {
+      if (readEndsAt) setClock(readEndsAt);
+      return [expiring, later];
+    };
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const merchant = async () => {
+      setClock("2026-11-29T12:29:59.999Z");
+      const { deals } = await loads.dealsLoad(guestArgs(`${origin}/deals?store=humble`));
+      return (deals as { game: string }[]).map(({ game }) => game);
+    };
+    expect(await merchant()).toEqual(["Expiring Offer", "Later Offer"]);
+    readEndsAt = expiring.valid_until;
+    expect(await merchant()).toEqual(["Later Offer"]);
   });
 
   it("drops an independent merchant offer that expires during a delayed GDA success", async () => {
@@ -1857,10 +1886,9 @@ describe("Kit Deals Markdown anonymous payload", () => {
     });
     const execute = async () => [refreshed, merchantOffer];
     useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ...gdaEnv, ADMIN_DB: { execute } }));
-    const { page, store, body } = await renderAt(setClock, "2026-11-29T12:20:00.000Z", "humble");
+    const { page, body } = await renderAt(setClock, "2026-11-29T12:20:00.000Z");
     const served = [expect.objectContaining({ game: "Refreshed Game", price: "USD\u00a012.49" })];
     expect(page.deals).toEqual(served);
-    expect(store && store.deals).toEqual(served);
     expect(body).toContain("Refreshed Game");
     expect(body).not.toContain("Merchant Offer");
   });
