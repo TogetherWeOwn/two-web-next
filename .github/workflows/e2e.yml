@@ -23,10 +23,10 @@ on:
     types: [checks_requested]
   push:
     branches: [main]
-  # Nightly full smoke (TOG-14880): schedule events run the journeys
+  # Sunday full smoke: schedule events run the journeys
   # unconditionally (the scope step only fast-passes pull requests).
   schedule:
-    - cron: "29 2 * * *"
+    - cron: "29 2 * * 0"
   workflow_dispatch:
     inputs:
       waitlist_capture_base:

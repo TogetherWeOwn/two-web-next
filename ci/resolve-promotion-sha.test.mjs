@@ -103,6 +103,15 @@ test("skips a commit whose journeys were skipped and takes the newest verified o
   assert.equal(await resolve([run(3, A), run(2, B)], { 3: "skipped", 2: "success" }), B);
 });
 
+test("a superseded run with all qualification jobs skipped cannot promote its SHA", async () => {
+  const superseded = { journeys: "skipped", quality: "skipped", qualitySteps: [] };
+  assert.equal(await resolve([run(3, A), run(2, A)], { 3: superseded, 2: "success" }), null);
+  assert.equal(
+    await resolve([run(3, A), run(2, B, "failure"), run(1, B)], { 3: superseded, 1: "success" }),
+    null,
+  );
+});
+
 test("a newer failed run of a commit is not outvoted by an older pass of the same commit", async () => {
   // Automatic promotion never rides an older green while staging is red: the
   // newer failure blocks every older candidate (manual dispatch with an

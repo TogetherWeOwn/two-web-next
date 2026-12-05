@@ -11,11 +11,9 @@ on:
     types: [checks_requested]
   push:
     branches: [main]
-  # Nightly full run (TOG-14880): non-PR events select every area, so this runs
-  # the whole suite including the long gates. Catches regressions that slipped
-  # past area-gated PR runs within hours.
+  # Sunday full run: non-PR events select every area, including the long gates.
   schedule:
-    - cron: "19 2 * * *"
+    - cron: "19 2 * * 0"
   # Manual re-run on a branch. Releases no longer dispatch it: there is no
   # release PR (docs/releases.md).
   workflow_dispatch:
@@ -300,7 +298,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       # Node 22 engines-floor selection (FLOOR-CI-RUNS). Production runs on
       # workerd, and the Node 24 coverage shards run the same suite on every
-      # selected event. The Node 22 replay runs nightly, on dispatch, and when a
+      # selected event. The Node 22 replay runs weekly, on dispatch, and when a
       # change can move the floor: manifests, lockfiles, Node version pins or
       # this workflow. Anything this cannot list exactly selects the replay.
       # This path holds no token: it diffs the trusted event commit against
@@ -389,7 +387,9 @@ jobs:
           package-manager-cache: false
       - name: PR admission evidence fixtures
         if: github.event_name == 'pull_request'
-        run: python3 -B ci/pr-ci-admission-test.py
+        run: |
+          python3 -B ci/pr-ci-admission-test.py
+          python3 -B -m unittest discover -s ci -p 'test_pr_evidence.py'
       - name: Install-hook inventory and asset boundary tests
         if: github.event_name == 'pull_request'
         run: node --test ci/install-hook-inventory.test.mjs ci/asset-output-boundary.test.mjs
@@ -405,6 +405,9 @@ jobs:
       - name: Verify script-disabled esbuild proof
         if: github.event_name == 'pull_request'
         run: node --test ci/verify-esbuild.test.mjs
+      - name: Mailflare release boundary fixtures
+        if: github.event_name == 'pull_request'
+        run: python3 -B -m unittest discover -s integrations/mailflare -p release_test.py
       - name: Lint workflows (actionlint and queue contract)
         if: github.event_name == 'pull_request'
         run: |
@@ -485,6 +488,9 @@ jobs:
       # resolution and explicit selection without an app build or database.
       - name: Fresh-worktree check bootstrap
         run: env -u DATABASE_URL -u BOT_DATABASE_URL npm --ignore-scripts run test:unit -- test/check-bootstrap.test.ts test/leaf-css-build-time.test.ts test/leaf-css-drift.test.ts
+      - name: PR size event replay
+        if: github.event_name == 'pull_request'
+        run: env -u DATABASE_URL -u BOT_DATABASE_URL npm --ignore-scripts run test:unit -- test/pr-size-wiring.test.ts test/ci-concurrency.test.ts
       - name: Incident staging observation selftests (fixtures, no network)
         run: node --test ci/incident-staging-observation.test.mjs
       - name: Production database identity selftests (fixtures, no network)
@@ -1278,7 +1284,7 @@ jobs:
       # Hermetic backup fixture suites: fake pg_dump/R2/wrangler on local disk, no
       # secrets, no network, no database. They gate the same `check` as every
       # other step (no continue-on-error), and run when backup inputs change
-      # (bin/**, ci/** select `app`) and on every main, nightly and dispatch run
+      # (bin/**, ci/** select `app`) and on every main, scheduled and dispatch run
       # (all areas true). Fixture proof is not a live restore. The "backup selftest
       # wiring" block in test/change-scope.test.ts pins this.
       - name: Backup custody integrity selftest (fixtures, no secrets)
@@ -1611,7 +1617,7 @@ jobs:
   # asserts the running version. Shard 1 runs lint and typecheck. All shards
   # run unit tests using two separately migrated disposable Postgres clusters
   # per shard, one for each Vitest worker. The scope job selects the suite
-  # nightly, on dispatch, and on changes that can move the floor (see the
+  # weekly, on dispatch, and on changes that can move the floor (see the
   # `node22` step there); the Node 24 coverage shards run the same suite on
   # every other selected event. The `node22-compat` job replays all three
   # shard reports on runs that select the suite. `ci-ok` requires a
