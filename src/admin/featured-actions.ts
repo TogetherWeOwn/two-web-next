@@ -55,9 +55,9 @@ export async function fetchKitFeaturedAction(
     if (overCap) return overCap;
     const limited = await throttleGuard(c, "admin-write", WRITE_THROTTLE_PER_MINUTE);
     if (limited) return limited;
-    if (form.action === "create") return await submitFeaturedCreate(c);
+    if (form.action === "create") return await submitFeaturedCreate(c, "ember");
     const rawId = pathname.split("/")[3] ?? "";
-    if (form.action === "update") return await submitFeaturedUpdate(c, rawId);
+    if (form.action === "update") return await submitFeaturedUpdate(c, rawId, "ember");
     return await submitFeaturedAction(c, rawId, form.action);
   } catch (error) {
     if (!(error instanceof Error)) throw error;

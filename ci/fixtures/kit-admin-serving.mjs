@@ -2060,6 +2060,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     });
     assert.match(unverified.text, /saved version could not be verified/);
     assert.match(unverified.text, /Keep an unverified draft/);
+    assert.ok(unverified.text.includes('href="/featured-editor.css"'));
     for (const target of [kit, off]) {
       for (const path of ["/admin/featured", featuredPath]) {
         await visit(target, path, 400, {
@@ -2072,6 +2073,11 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
         if (path === featuredPath) body.set("saved_baseline", baseline);
         const rejected = await visit(target, path, 422, { ...form, body, owned: target === kit });
         assert.match(rejected.headers.get("content-type") ?? "", /^text\/html\b/);
+        assert.equal(
+          rejected.text.includes('href="/featured-editor.css"'),
+          target === kit,
+          "the Kit validation redisplay loads the same stylesheet as the editor",
+        );
         assert.equal(rejected.headers.get("location"), null);
         assert.equal(rejected.headers.getSetCookie().length, 0);
         assert.match(rejected.text, /<div\b[^>]*role="alert"[^>]*data-testid="form-errors"/);
@@ -2133,6 +2139,7 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
       body: new URLSearchParams({ saved_baseline: baseline, title: "Keep this unsaved headline" }),
     });
     assert.match(stale.text, /Keep this unsaved headline/);
+    assert.ok(stale.text.includes('href="/featured-editor.css"'));
     assert.equal(stale.headers.getSetCookie().length, 0);
     const [{ title }] =
       await sql`select title from featured_contents where created_by = ${moderatorId}`;

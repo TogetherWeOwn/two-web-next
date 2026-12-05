@@ -34,8 +34,10 @@ export const FeaturedFormPage: FC<{
   now?: Date;
   appUrl: string;
   imageHosts?: string;
+  theme?: "ember";
   saveRefused?: "stale" | "unverified";
-}> = ({ mode, row, values, errors, now = new Date(), appUrl, imageHosts, saveRefused }) => {
+}> = ({ mode, row, values, errors, now = new Date(), appUrl, imageHosts, theme, saveRefused }) => {
+  const ember = theme === "ember";
   const action = mode === "new" ? "/admin/featured" : `/admin/featured/${row!.id}`;
   const checked =
     values.is_published === "on" || values.is_published === true || values.is_published === "true";
@@ -43,9 +45,16 @@ export const FeaturedFormPage: FC<{
   const endBound = row ? featuredBoundDisplay(row.endsAt, row.endsAtText) : null;
   const status = row ? featuredEligibilityStatus(row, now) : null;
   return (
-    <Shell title={mode === "new" ? "New featured slot" : `Edit ${row!.title}`}>
-      <section class="featured-form">
-        <h1>{mode === "new" ? "New featured slot" : `Edit ${row!.title}`}</h1>
+    <Shell
+      title={mode === "new" ? "New featured slot" : `Edit ${row!.title}`}
+      stylesheet={ember ? "/featured-editor.css" : undefined}
+      tokens={ember}
+      bodyClass={ember ? "base-theme featured-editor-response" : undefined}
+    >
+      <section class={ember ? "featured-form featured-editor" : "featured-form"}>
+        <h1 id={ember ? "featured-editor-heading" : undefined}>
+          {mode === "new" ? "New featured slot" : `Edit ${row!.title}`}
+        </h1>
         {mode === "edit" && row ? (
           <section
             class="featured-preview"
@@ -69,27 +78,49 @@ export const FeaturedFormPage: FC<{
                 last saved row.
               </p>
             ) : null}
-            <h3>Saved content preview</h3>
-            <FeaturedContentItem
-              row={safeStoredLink(row)}
-              appUrl={appUrl}
-              imageHosts={imageHosts}
-            />
-            <h3>Homepage eligibility at this check time</h3>
-            <p>
-              Status:{" "}
-              <span class={`featured-status featured-status-${status}`} data-status={status}>
-                {status}
-              </span>
-            </p>
-            <p>{featuredEligibilityReasonFor(status!)}</p>
-            <p>
-              Saved window (UTC): show from {savedBoundView(startBound, FEATURED_OPEN_START_COPY)}
-              {", "}
-              show until {savedBoundView(endBound, FEATURED_OPEN_END_COPY)}
-              {". "}
-              {FEATURED_WINDOW_RULES_COPY}
-            </p>
+            <div class="featured-preview-grid">
+              <div>
+                <h3>Saved content preview</h3>
+                <FeaturedContentItem
+                  row={safeStoredLink(row)}
+                  appUrl={appUrl}
+                  imageHosts={imageHosts}
+                />
+              </div>
+              <div class="featured-eligibility">
+                <h3>Homepage eligibility at this check time</h3>
+                <p>
+                  Status:{" "}
+                  <span class={`featured-status featured-status-${status}`} data-status={status}>
+                    {status}
+                  </span>
+                </p>
+                <p>{featuredEligibilityReasonFor(status!)}</p>
+                {ember ? (
+                  <>
+                    <p>
+                      <strong>Saved window (UTC)</strong>
+                      <span class="featured-window-value">
+                        Show from {savedBoundView(startBound, FEATURED_OPEN_START_COPY)}
+                      </span>
+                      <span class="featured-window-value">
+                        Show until {savedBoundView(endBound, FEATURED_OPEN_END_COPY)}
+                      </span>
+                    </p>
+                    <p>{FEATURED_WINDOW_RULES_COPY}</p>
+                  </>
+                ) : (
+                  <p>
+                    Saved window (UTC): show from{" "}
+                    {savedBoundView(startBound, FEATURED_OPEN_START_COPY)}
+                    {", "}
+                    show until {savedBoundView(endBound, FEATURED_OPEN_END_COPY)}
+                    {". "}
+                    {FEATURED_WINDOW_RULES_COPY}
+                  </p>
+                )}
+              </div>
+            </div>
           </section>
         ) : null}
         {saveRefused ? (
@@ -106,6 +137,7 @@ export const FeaturedFormPage: FC<{
         <form
           method="post"
           action={action}
+          aria-labelledby={ember ? "featured-editor-heading" : undefined}
           data-event-editor=""
           data-event-draft={saveRefused || Object.keys(errors).length > 0 ? "" : undefined}
         >
@@ -158,8 +190,9 @@ export const FeaturedFormPage: FC<{
             )}
           </Field>
           <div class="field">
-            <label for="f-is-published">Published</label>
+            {!ember ? <label for="f-is-published">Published</label> : null}
             <input id="f-is-published" name="is_published" type="checkbox" checked={checked} />
+            {ember ? <label for="f-is-published">Published</label> : null}
           </div>
           <Field name="position" label="Position (lower appears first)" errors={errors}>
             {(id) => (
@@ -172,22 +205,28 @@ export const FeaturedFormPage: FC<{
               />
             )}
           </Field>
-          <Field
-            name="starts_at"
-            label="Show from (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)"
-            errors={errors}
+          <div
+            class="featured-window-fields"
+            role={ember ? "group" : undefined}
+            aria-label={ember ? "Publication window (UTC)" : undefined}
           >
-            {(id) => (
-              <input id={id} name="starts_at" type="text" value={val(values, "starts_at")} />
-            )}
-          </Field>
-          <Field
-            name="ends_at"
-            label="Show until (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)"
-            errors={errors}
-          >
-            {(id) => <input id={id} name="ends_at" type="text" value={val(values, "ends_at")} />}
-          </Field>
+            <Field
+              name="starts_at"
+              label="Show from (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)"
+              errors={errors}
+            >
+              {(id) => (
+                <input id={id} name="starts_at" type="text" value={val(values, "starts_at")} />
+              )}
+            </Field>
+            <Field
+              name="ends_at"
+              label="Show until (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)"
+              errors={errors}
+            >
+              {(id) => <input id={id} name="ends_at" type="text" value={val(values, "ends_at")} />}
+            </Field>
+          </div>
           <div class="actions">
             <button type="submit" class="btn" data-testid="save-featured">
               {mode === "new" ? "Create" : "Save"}
@@ -197,9 +236,23 @@ export const FeaturedFormPage: FC<{
         </form>
         {raw(adminSaveStatus)}
         {mode === "edit" ? (
-          <form method="post" action={`/admin/featured/${row!.id}/delete`}>
+          <form
+            method="post"
+            action={`/admin/featured/${row!.id}/delete`}
+            class={ember ? "featured-delete" : undefined}
+            aria-labelledby={ember ? "featured-delete-button" : undefined}
+          >
+            {ember ? (
+              <p id="featured-delete-hint">Deleting permanently removes this slot from Featured.</p>
+            ) : null}
             <div class="actions">
-              <button type="submit" class="link" data-testid="delete-featured">
+              <button
+                type="submit"
+                class="link"
+                id={ember ? "featured-delete-button" : undefined}
+                aria-describedby={ember ? "featured-delete-hint" : undefined}
+                data-testid="delete-featured"
+              >
                 Delete this slot
               </button>
             </div>

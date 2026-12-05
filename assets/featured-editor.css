@@ -1,9 +1,22 @@
-/* Only the Kit Featured create and edit pages link this sheet. */
+/* Only the Kit editor and its native POST redisplays link this sheet. */
 @font-face {
   font-family: "Fragment Mono";
   font-display: optional;
   src: url("/fonts/fragment-mono-latin-400.woff2") format("woff2");
   unicode-range: U+20-7E, U+00A0, U+2013-2014, U+2018-2019, U+201C-201D, U+2026, U+20AC, U+2122;
+}
+
+.featured-editor-response {
+  background: var(--color-page);
+  color: var(--color-text);
+}
+
+.featured-editor-response .bar {
+  border-color: var(--color-border);
+}
+
+.featured-editor-response footer {
+  color: var(--color-muted);
 }
 
 .featured-editor {
@@ -33,12 +46,14 @@
   font-size: 1rem;
 }
 
-.featured-editor a {
+.featured-editor a,
+.featured-editor-response :is(nav, footer) a {
   color: var(--color-accent);
   text-underline-offset: 0.2em;
 }
 
-.featured-editor :is(a, button, input, textarea, [tabindex]):focus-visible {
+.featured-editor :is(a, button, input, textarea, [tabindex]):focus-visible,
+.featured-editor-response :focus-visible {
   outline: var(--focus-width, 2px) solid var(--focus-ring);
   outline-offset: var(--focus-offset, 3px);
 }
@@ -159,6 +174,22 @@
   row-gap: 0;
 }
 
+.featured-editor .field .error {
+  margin-block: var(--space-1, 4px) 0;
+  color: var(--editor-danger);
+}
+
+.featured-editor .notice[data-admin-validation-summary] {
+  margin-block: var(--space-4, 16px);
+  border-left-color: var(--editor-danger);
+  color: var(--color-text);
+  background: var(--color-danger-bg, #3a1a16);
+}
+
+.featured-editor .field :is(input, textarea):is([aria-invalid="true"], :user-invalid) {
+  border-color: var(--editor-danger);
+}
+
 .featured-editor .actions {
   flex-wrap: wrap;
   margin-block-start: var(--space-2, 8px);
@@ -223,7 +254,8 @@
 }
 
 @media (forced-colors: active) {
-  .featured-editor :is(a, button, input, textarea, [tabindex]):focus-visible {
+  .featured-editor :is(a, button, input, textarea, [tabindex]):focus-visible,
+  .featured-editor-response :focus-visible {
     outline-color: Highlight;
   }
 }
