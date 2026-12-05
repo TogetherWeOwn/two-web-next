@@ -202,20 +202,17 @@ export type GameRank<Sources extends RankSources> = Sources[keyof Sources] & {
 
 export type GlobalRank = GameRank<typeof GLOBAL_RANK_SOURCES>;
 
-// Reads one scope's current ranks. A rank computed for a previous Steam app is hidden.
-export async function readGameRanks<Sources extends RankSources>(
-  db: Db,
-  igdbId: number,
-  scope: keyof typeof GAME_STAT_SCOPE_LABELS,
+export type RankRow = { metric: string; rank: string; observed_at: string };
+
+// A rank computed for a previous Steam app is hidden.
+export const currentGameRank = query`stat.igdb_id = game.igdb_id AND stat.value IS NOT NULL
+  AND stat.metric LIKE 'rank\\_%' AND stat.valid_until > now()
+  AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id)`;
+
+export function formatGameRanks<Sources extends RankSources>(
+  rows: RankRow[],
   sources: Sources,
-): Promise<GameRank<Sources>[]> {
-  const rows = await db.execute<{ metric: string; rank: string; observed_at: string }>(query`
-    SELECT stat.metric, stat.value::text AS rank, stat.observed_at
-    FROM game_member_stats stat JOIN games game USING (igdb_id)
-    WHERE stat.igdb_id = ${igdbId} AND stat.scope = ${scope} AND stat.value IS NOT NULL
-      AND stat.metric LIKE 'rank\\_%' AND stat.valid_until > now() AND game.allowlisted
-      AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id)
-    ORDER BY stat.metric`);
+): GameRank<Sources>[] {
   return rows.flatMap((row) =>
     Object.hasOwn(sources, row.metric)
       ? [
@@ -228,6 +225,21 @@ export async function readGameRanks<Sources extends RankSources>(
         ]
       : [],
   );
+}
+
+export async function readGameRanks<Sources extends RankSources>(
+  db: Db,
+  igdbId: number,
+  scope: keyof typeof GAME_STAT_SCOPE_LABELS,
+  sources: Sources,
+): Promise<GameRank<Sources>[]> {
+  const rows = await db.execute<RankRow>(query`
+    SELECT stat.metric, stat.value::text AS rank, stat.observed_at
+    FROM game_member_stats stat JOIN games game USING (igdb_id)
+    WHERE game.igdb_id = ${igdbId} AND game.allowlisted AND stat.scope = ${scope}
+      AND ${currentGameRank}
+    ORDER BY stat.metric`);
+  return formatGameRanks(rows, sources);
 }
 
 export function readGlobalRanks(db: Db, igdbId: number): Promise<GlobalRank[]> {

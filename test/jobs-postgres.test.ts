@@ -473,7 +473,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await sql`update store_affiliate_configs set affiliate_tag = 'fixture' where store_key = 'humble-bundle'`;
     await sql`update game_deals set is_discounted = true where id = ${deal!.id}`;
     const hubOffers = await loadCatalogDeals(fixture!.db);
-    const game = await loadCatalogGame(fixture!.db, "catalog-deal", vi.fn(), true);
+    const game = await loadCatalogGame(fixture!.db, "catalog-deal", vi.fn(), {
+      includeOffers: true,
+    });
     expect(game?.deals).toEqual(await loadCatalogDeals(fixture!.db, "catalog-deal"));
     expect(hubOffers).toHaveLength(100);
     expect(hubOffers).toContainEqual(
@@ -977,6 +979,38 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`select igdb_id from igdb_sync_queue where igdb_id in (9000007, 9000008)`,
     ).toEqual([{ igdb_id: 9000007 }]);
     expect(await sql`select igdb_id from games where slug = 'made-up-game'`).toEqual([]);
+  });
+
+  it("reads the current Steam cache and eligible ranks with the catalog row", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, details, steam_app_id)
+      values
+        (9000031, 'catalog-sections', true, 'Catalog Sections', now(), now() + interval '1 day', '{}', 424231),
+        (9000032, 'catalog-sections-other', true, 'Other Catalog Sections', now(), now() + interval '1 day', '{}', 424232)`;
+    await sql`insert into game_steam_store_details (app_id, details)
+      values (424231, '{"achievements":42}'), (424232, '{"achievements":23}')`;
+    await sql`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+      select 9000031, scope::game_stat_scope, metric, rank, app, now(), now() + freshness
+      from (values
+        ('global', 'rank_steam_most_played', 3, 424231, interval '1 day'),
+        ('global', 'rank_steam_top_sellers', 5, 424232, interval '1 day'),
+        ('global', 'rank_igdb_popularity', 8, null, interval '-1 day'),
+        ('community', 'rank_community_most_wanted', 42, null, interval '1 day'),
+        ('community', 'rank_community_owned', 1001, 424231, interval '1 day')
+      ) as ranks(scope, metric, rank, app, freshness)`;
+    const db = fixture!.db;
+    const background = vi.fn();
+    const global = [{ key: "rank_steam_most_played", rank: 3 }];
+    const load = (rankScope: "global" | "community") =>
+      loadCatalogGame(db, "catalog-sections", background, { includeSteamStore: true, rankScope });
+    expect(await load("community")).toMatchObject({
+      steamStore: { appId: 424231, achievements: 42 },
+      ranks: { global, community: [{ key: "rank_community_most_wanted", tier: 100 }] },
+    });
+    expect(await load("global")).toMatchObject({ ranks: { global, community: [] } });
+    expect(
+      await loadCatalogGame(db, "catalog-sections-other", background, { includeSteamStore: true }),
+    ).toMatchObject({ steamStore: { appId: 424232, achievements: 23 } });
+    expect(background).not.toHaveBeenCalled();
   });
 
   it("counts consented accounts and rounds Community totals at the publication floor", async () => {

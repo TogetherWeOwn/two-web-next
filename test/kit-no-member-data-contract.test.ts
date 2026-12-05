@@ -1248,20 +1248,28 @@ describe("Kit catalog anonymous payloads", () => {
     async (from, steam, ranksEnabled, indexEnabled, members) => {
       const [game] = catalogPayloads;
       const at = "2026-12-01T00:00:00.000Z";
-      const rank = (metric: string, value: string) => ({ metric, rank: value, observed_at: at });
-      const execute = vi
-        .fn()
-        .mockResolvedValueOnce([{ ...game.row, offers: [] }])
-        .mockResolvedValueOnce([])
-        .mockResolvedValueOnce([
-          rank("rank_steam_most_played", "3"),
-          rank("rank_steam_peak_players", "7"),
-        ])
-        .mockResolvedValueOnce([
-          rank("rank_community_most_wanted", "42"),
-          rank("rank_community_trending", "201"),
-          rank("rank_community_owned", "1001"),
-        ]);
+      const rank = (scope: string, metric: string, value: string) => ({
+        scope,
+        metric,
+        rank: value,
+        observed_at: at,
+      });
+      const execute = vi.fn(async (query: SQL) => {
+        const { sql, params } = new PgDialect().sqlToQuery(query);
+        if (sql.includes("INSERT INTO game_page_views")) return [];
+        const ranks = params.includes("rank_steam_most_played")
+          ? [
+              rank("global", "rank_steam_most_played", "3"),
+              rank("global", "rank_steam_peak_players", "7"),
+            ]
+          : [];
+        if (params.includes("rank_community_most_wanted")) {
+          ranks.push(rank("community", "rank_community_most_wanted", "42"));
+          ranks.push(rank("community", "rank_community_trending", "201"));
+          ranks.push(rank("community", "rank_community_owned", "1001"));
+        }
+        return [{ ...game.row, offers: [], ranks }];
+      });
       useEnv(
         baseEnv({
           IGDB_GAMES_ENABLED: "true",
@@ -1312,7 +1320,10 @@ describe("Kit catalog anonymous payloads", () => {
         expect(data).not.toHaveProperty("ranks");
       }
       expect(data).not.toHaveProperty("igdbId");
-      expect(execute).toHaveBeenCalledTimes(2 + Number(ranksEnabled) + Number(members));
+      expect(execute).toHaveBeenCalledTimes(2);
+      const { sql, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+      expect(sql.includes("FROM game_member_stats stat")).toBe(ranksEnabled);
+      expect(params.includes("rank_community_most_wanted")).toBe(members);
       // A Community tier alone, with no Community counts, still keeps the page out of caches.
       expect(setHeaders.mock.calls).toEqual(members ? [[{ "cache-control": "no-store" }]] : []);
       assertNoMemberBytes(serializePayload(data), "/games/example-game");
@@ -1329,15 +1340,15 @@ describe("Kit catalog anonymous payloads", () => {
     async (flag, fails, method) => {
       const [game] = catalogPayloads;
       const details = { platforms: { windows: true }, metacritic: { score: 90, url: null } };
-      const steamReads: unknown[] = [];
-      // The Steam cache read must go through db.execute, which carries the request bound.
-      const execute = vi.fn(async (query: { queryChunks: { value?: string[] }[] }) => {
-        const chunks = query.queryChunks;
-        if (!chunks.some((c) => c.value?.join("").includes("game_steam_store_details")))
-          return execute.mock.calls.length === 1 ? [{ ...game.row, steam_app_id: "620" }] : [];
-        steamReads.push(chunks.find((c) => typeof c === "number"));
-        if (fails) throw new Error("lock timeout");
-        return [{ details, due: false }];
+      const queries: string[] = [];
+      const execute = vi.fn(async (query: SQL) => {
+        const { sql } = new PgDialect().sqlToQuery(query);
+        queries.push(sql);
+        if (sql.includes("INSERT INTO game_page_views")) return [];
+        const includesSteam =
+          /FROM game_steam_store_details\s+WHERE app_id = game\.steam_app_id\b/.test(sql);
+        if (includesSteam && fails) throw new Error("lock timeout");
+        return [{ ...game.row, steam_app_id: "620", steam_store: includesSteam ? details : null }];
       });
       const read = flag && method === "GET";
       const on = read && !fails;
@@ -1356,7 +1367,17 @@ describe("Kit catalog anonymous payloads", () => {
       if (on) expect(data).toMatchObject({ steamStore: { appId: 620, ...details } });
       else expect(data).not.toHaveProperty("steamStore");
       expect(data).not.toHaveProperty("steamAppId");
-      expect(steamReads).toEqual(read ? [620] : []);
+      expect(queries[0]).toContain("FROM games game WHERE slug");
+      expect(queries[0]!.includes("FROM game_steam_store_details")).toBe(read);
+      expect(queries.filter((sql) => sql.includes("FROM games game WHERE slug"))).toHaveLength(
+        fails ? 2 : 1,
+      );
+      expect(queries.filter((sql) => sql.includes("game_steam_store_details"))).toHaveLength(
+        read ? 1 : 0,
+      );
+      expect(queries.filter((sql) => sql.includes("INSERT INTO game_page_views"))).toHaveLength(
+        method === "GET" ? 1 : 0,
+      );
     },
   );
 
