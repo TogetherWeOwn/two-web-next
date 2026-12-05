@@ -259,6 +259,7 @@ describe("workflow runner labels", () => {
           " ",
         ),
       ],
+      ["deploy-timezone-planner-edge.yml", ["planner-edge"]],
       ["deploy.yml", ["deploy-staging"]],
       ["gradual-promote-proof.yml", ["proof"]],
       ["pr-ci-admission.yml", ["evidence"]],

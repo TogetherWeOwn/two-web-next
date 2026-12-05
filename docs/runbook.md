@@ -514,6 +514,11 @@ its own 30-minute health and error watch, and records one log line in the web
 release log and one in the bot release log. A release that also applies a
 migration holds the shared window for the migration step only.
 
+### Timezone planner edge cache
+
+Build the isolated test packet with `xfs-qualification.yml` and `planner_edge_build=true`. Deploy with IAD placement, version metadata and the gateway's workers.dev origin for both Workers. Prove miss, hit, bypass, invalidation and rollback, then delete the test site.
+With the approved app SHA serving, dispatch `deploy-timezone-planner-edge.yml` with that SHA and `planner_edge=attach`. The workflow attempts cleanup on attach or smoke failure. Run `planner_edge=detach` after runner loss or to restore direct routing. Watch health for 30 minutes.
+
 ### Diagnose a queued shared staging deploy
 
 Open the existing `deploy` run titled `deploy <candidate SHA>`. For an
