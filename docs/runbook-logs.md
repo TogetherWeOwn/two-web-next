@@ -47,6 +47,49 @@ may have no originating HTTP request ID. Do not interpret a missing ID as a
 successful job. The W8 event-sync carrier and W13 queue-ledger carrier both
 propagate it; it is not a deduplication key and does not change job execution.
 
+## Official-store price sync
+
+Select the active cron owner in Workers Logs. Staging uses `two-web-jobs`.
+Production uses `two-web-next-production` until the
+[Jobs handoff](production-jobs-handoff.md), then `two-web-jobs-production`.
+Deals sync is enabled on staging. The job runs every ten minutes where
+`DEALS_HUB_ENABLED` is `true`.
+
+Filter `event` for `deals.sync.run` across all log levels. Inspect the latest
+observed summary by `scheduled_time` (UTC epoch milliseconds), regardless of
+its `committed` count.
+Use the latest summary with `committed > 0` as the freshness baseline. The
+records use warning level if writing at info level throws. A run can finish
+with Cloudflare outcome `ok` when a store failed because catalog job rejections
+are isolated from the shared scheduled handler.
+
+| Run `outcome` | Meaning |
+| --- | --- |
+| `committed` | At least one store committed prices and every enabled official store finished without error. |
+| `empty` | Zero prices committed and zero stores failed. `stores_configured: 0` means no official store was enabled. |
+| `partial_failure` | At least one store failed and at least one finished. `committed` can be zero if the stores that finished had no accepted writes. |
+| `all_failed` | Every enabled official store failed. |
+
+Use the summary's `run_id` to find the corresponding `deals.sync.store`
+records. The ID is unique to an invocation, including a replay of the same
+scheduled time. Filter `$workers.requestId` for the Cloudflare invocation
+record and any other logs from that invocation. Each run emits up to three
+store records, one per enabled key
+from `humble-bundle`, `steam`, and `2game`. `fetched` counts prices returned by
+the feed loader and `committed` counts prices accepted by the completed
+transaction. A store with `outcome: empty`, positive `fetched`, and zero
+`committed` had prices to write but the write accepted none. Compare
+`committed` by `store` across successive scheduled times to find a feed that
+stopped refreshing. Records contain only the fixed labels, counts, run ID and
+the summary's schedule and validated release fields.
+
+For `partial_failure` or `all_failed`, the same Workers Logs invocation also
+contains `Catalog job failed.` with `job: deals`. When invocation sampling is
+enabled, as on the production Jobs Worker, a missing invocation can be a
+sampling gap. If an invocation is present without a summary, check the
+catalog warning for a setup or store-selection failure and confirm the flag.
+The next scheduled run uses the existing cadence and retry behavior.
+
 ## Kit readiness span
 
 Each Kit `GET` or `HEAD` to `/up` that runs readiness adds one `health.span`
