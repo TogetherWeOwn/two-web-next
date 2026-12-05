@@ -1,5 +1,8 @@
 // Framework-neutral, server-only page models for public event pages.
+import { and, eq, isNotNull } from "drizzle-orm";
+import { games as catalogGames } from "../db/catalog-schema";
 import type { Db } from "../db/index";
+import { gameSlugFromPath } from "../games/routes";
 import type { CalendarPhaseRecorder } from "../request-log";
 import {
   calendarEmptyState,
@@ -99,6 +102,30 @@ export interface CalendarPageModel {
   games: string[];
   /** Effective facet: the canonical stored game, or null when unfiltered. */
   gameFilter: string | null;
+  gameCatalogHref?: string;
+}
+
+async function selectedGameCatalogHref(db: Db, game: string): Promise<string | undefined> {
+  try {
+    const matches = await db
+      .select({ slug: catalogGames.slug })
+      .from(catalogGames)
+      .where(
+        and(
+          eq(catalogGames.name, game),
+          eq(catalogGames.allowlisted, true),
+          isNotNull(catalogGames.fetchedAt),
+        ),
+      )
+      .limit(2);
+    const [match] = matches;
+    if (!match || matches.length !== 1) return;
+    const href = `/games/${match.slug}`;
+    return gameSlugFromPath(href) ? href : undefined;
+  } catch {
+    // The catalog link is optional even when the calendar's own reads succeed.
+    return undefined;
+  }
 }
 
 /**
@@ -111,6 +138,7 @@ export async function loadCalendarPageModel(args: {
   input: CalendarPageInput;
   includeDrafts: boolean;
   discord: DiscordEventsSource;
+  linkCatalogGame?: boolean;
   now?: Date;
   /** Correlation id for the `event_search` line and the demand-record warn; omitted when absent or invalid. */
   requestId?: string | null;
@@ -291,6 +319,12 @@ export async function loadCalendarPageModel(args: {
     }
   }
 
+  // Keep the optional catalog read outside the calendar's grouped reads.
+  const gameCatalogHref =
+    args.linkCatalogGame && gameFilter !== null
+      ? await selectedGameCatalogHref(db, gameFilter)
+      : undefined;
+
   return {
     state,
     upcoming,
@@ -305,5 +339,6 @@ export async function loadCalendarPageModel(args: {
     ...(discordSnapshotAt === undefined ? {} : { discordSnapshotAt }),
     games,
     gameFilter,
+    ...(gameCatalogHref === undefined ? {} : { gameCatalogHref }),
   };
 }

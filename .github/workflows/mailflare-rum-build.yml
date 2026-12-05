@@ -1,0 +1,44 @@
+name: mailflare-rum-build
+on:
+  pull_request:
+    paths:
+      - integrations/mailflare/**
+      - .github/workflows/mailflare-rum-build.yml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build pinned Mailflare with the test Turnstile widget
+        env:
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/mailflare"
+          git init "$source"
+          git -C "$source" fetch --depth=1 https://github.com/hieunc229/mailflare.git dd5df0d148b90f8a46995ca5d8ef98a3a49c04b1
+          git -C "$source" checkout --detach FETCH_HEAD
+          bash integrations/mailflare/apply.sh "$source"
+          git -C "$source" diff --check
+          cd "$source"
+          npm ci --include=dev --ignore-scripts
+          npm run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mailflare-test-build
+          path: ${{ runner.temp }}/mailflare/dist
+          if-no-files-found: error
+          retention-days: 1

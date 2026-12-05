@@ -8,6 +8,7 @@ import {
   STATIC_MD_CACHE,
 } from "./ai-friendly/md";
 import { markdownOk } from "./ai-friendly/response";
+import { mdTerms } from "./ai-friendly/terms";
 import { AlertRateLimit, alertRequestError } from "./alerts";
 import { discordRedirectLocationFor } from "./auth/discord-redirect";
 import type { Env } from "./env";
@@ -29,6 +30,7 @@ export const staticMarkdown = {
     staticMarkdownOk(request, env, mdRules(env.APP_URL, rulesLastUpdated(env.RULES_LAST_UPDATED))),
   "/privacy.md": (request: Request, env: Env) =>
     staticMarkdownOk(request, env, mdPrivacy(env.APP_URL)),
+  "/terms.md": (request: Request, env: Env) => staticMarkdownOk(request, env, mdTerms(env.APP_URL)),
   "/join.md": (request: Request, env: Env) =>
     staticMarkdownOk(request, env, mdJoin(env.APP_URL, inviteDestination(env.DISCORD_INVITE_URL))),
 };
