@@ -54,11 +54,11 @@ const view = $derived(data.view);
     font: var(--text-small) / var(--leading-body) var(--font-ui);
   }
 
-  section > p:first-child {
+  section :global(p:first-child) {
     margin: 0 0 var(--space-4);
   }
 
-  section > p:first-child a {
+  section a {
     display: inline-flex;
     align-items: center;
     min-block-size: var(--space-6);
@@ -67,11 +67,11 @@ const view = $derived(data.view);
     text-decoration: underline;
   }
 
-  section > p:first-child a:hover {
+  section a:hover {
     color: var(--color-accent-hi);
   }
 
-  section > p:first-child a:focus-visible {
+  section a:focus-visible {
     outline: var(--focus-width) solid var(--color-lobby-focus);
     outline-offset: var(--focus-offset);
   }
