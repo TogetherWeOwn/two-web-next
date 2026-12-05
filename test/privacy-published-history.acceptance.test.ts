@@ -160,7 +160,7 @@ describe("published privacy history: metadata and source integrity", () => {
     expect(values.map(({ id }) => id)).toEqual(REQUIRED_PUBLISHED.map(({ id }) => id));
     expect(new Set(values.map(({ id }) => id)).size).toBe(values.length);
     for (const [index, value] of values.entries()) {
-      expect(value.version).toBeLessThan(14);
+      expect(value.version).toBeLessThan(15);
       expect(value.id).toBe(`v${value.version}`);
       if (index > 0) expect(values[index - 1]!.version).toBeGreaterThan(value.version);
       expect(value.sourceCommit).toMatch(/^[0-9a-f]{40}$/);
@@ -197,6 +197,7 @@ describe("published privacy history: metadata and source integrity", () => {
     "v4",
     "v7",
     "v14",
+    "v15",
     "v0",
     "v999",
     "latest",
@@ -264,9 +265,9 @@ for (const twin of ["Hono", "Kit"] as const) {
       const version = html.match(
         /<p\b[^>]*data-testid="privacy-version"[^>]*>([\s\S]*?)<\/p>/,
       )?.[1];
-      expect(version).toMatch(/Version\s+14\b/);
+      expect(version).toMatch(/Version\s+15\b/);
       expect(version).toMatch(/current/i);
-      expect(list.html).not.toMatch(/v7\.md|v14\.md|v999|javascript:/);
+      expect(list.html).not.toMatch(/v7\.md|v14\.md|v15\.md|v999|javascript:/);
     });
 
     it("PH-C01 CONTROL preserves the current legal body, no JS, cache and zero state reads even with a cookie", async () => {
@@ -369,17 +370,17 @@ describe("published privacy history: machine alternate and valid controls", () =
     expect(fetches).toBe(0);
   });
 
-  it("PH-C03 CONTROL keeps v14 active and byte-identical, v7 inactive and historical bodies out of Kit's runtime graph", () => {
-    expect(POLICY_VERSION).toBe(14);
-    expect(POLICY_FILE).toBe("content/privacy-policy-v14.md");
+  it("PH-C03 CONTROL keeps v15 active and byte-identical, v7 inactive and historical bodies out of Kit's runtime graph", () => {
+    expect(POLICY_VERSION).toBe(15);
+    expect(POLICY_FILE).toBe("content/privacy-policy-v15.md");
     expect(sha256(POLICY_MARKDOWN)).toBe(
-      "53dcd8f4384091286636d522dcde3050db24fc576d5ab91327600d5d8c03e1f1",
+      "1daa237fa75187c0ebfff61f822311dfe42b41d2a6180da77b43850de3ebe7e2",
     );
     expect(sha256(readFileSync(join(historyRoot, "src/privacy-content.ts")))).toBe(
-      "f55bae2747617de62e72db112cb5c9a370d92909401927277f3337557c41af0b",
+      "03e20622bd0b5af2559834a38dfb606ac37e7c02b2e0bc9dc0e0819545f65728",
     );
     expect(
-      fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-3])\.md$/.test(path)),
+      fixture.modules.filter((path) => /content\/privacy-policy-v(?:[1-9]|1[0-4])\.md$/.test(path)),
     ).toEqual([]);
     expect(sha256(readFileSync(join(historyRoot, "content/privacy-policy-v7.md")))).toBe(
       "efcb8872f82f29720cf70f0bd262314cb1c21596b9b85a8cb4a6465150dcd4d7",
