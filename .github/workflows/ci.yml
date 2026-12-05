@@ -1604,12 +1604,7 @@ jobs:
       !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.node22 == 'true' &&
       needs.scope.outputs.docs_only == 'false' && needs.scope.outputs.draft == 'false' &&
       needs.scope.outputs.isolated == 'false' }}
-    runs-on: >-
-      ${{ github.event_name == 'pull_request'
-      && github.repository
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
-      && vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
       checks: read

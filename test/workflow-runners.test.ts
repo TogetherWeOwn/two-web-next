@@ -73,7 +73,6 @@ const blacksmithJobs = new Map([
       "static-check",
       "coverage-shard",
       "coverage-merge",
-      "node22-boat",
       "node22-shard",
       "node22-compat",
       "bundle-budget",
@@ -233,15 +232,7 @@ describe("workflow runner labels", () => {
       "kit-browser-lifeline",
       "ci-ok",
     ]);
-    for (const { id, runsOn } of ciJobs) {
-      const runners: Record<string, string> = {
-        "kit-browser-calendar": calendarRunner,
-        "node22-boat-after-cancel": hosted,
-        "queue-mode": hosted,
-      };
-      const expected = runners[id] ?? blacksmithRunner;
-      expect(runsOn, `ci.yml job ${id}`).toBe(expected);
-    }
+    for (const { id } of ciJobs) expectHostedJob("ci.yml", id, workflow!.source.jobs[id]!);
     expect(events(workflow!.source.on)).toContain("workflow_dispatch");
   });
 
