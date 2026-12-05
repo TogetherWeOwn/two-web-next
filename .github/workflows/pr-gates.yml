@@ -402,12 +402,13 @@ jobs:
               raise ValueError("Incomplete PR retarget history")
 
 
+          def did_not_run(job):
+              return (job["status"] == "completed" and job["conclusion"] in ("skipped", "cancelled")
+                      and job.get("runner_id") in (0, None) and not job.get("steps"))
+
+
           def metadata_jobs(jobs):
               label = ["ubuntu-24.04"]
-              def did_not_run(job):
-                  return (job["conclusion"] in ("skipped", "cancelled")
-                          and job.get("runner_id") in (0, None) and not job.get("steps"))
-
               return any(job.get("labels") == label for job in jobs) and all(
                   (job["name"] in ("pr-lint", "gitleaks") and (
                       job.get("labels") == label or (not job.get("labels") and did_not_run(job))))
@@ -462,6 +463,13 @@ jobs:
                       raise ValueError("An older source run was retried after the latest source run")
                   if run["status"] != "completed":
                       return None
+                  if (run["conclusion"] == "cancelled" and len(scans) == 1
+                          and scans[0]["conclusion"] == "cancelled" and did_not_run(scans[0])):
+                      # No runner or executed steps means this attempt produced no scan verdict.
+                      # Preserve a failed scan from an earlier attempt of this same run.
+                      if not any(step["name"] == "Scan the full history" and step["conclusion"] == "failure"
+                                 for job in jobs if job["name"] == "gitleaks" for step in job.get("steps", [])):
+                          return None
                   if run["conclusion"] == "cancelled" or not scans:
                       raise ValueError("The latest source run did not finish Gitleaks")
                   if len(scans) != 1:

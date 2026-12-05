@@ -219,7 +219,8 @@ class AdmissionTest(TestCase):
 
     def test_metadata_verifier_only_skips_scan_for_current_success(self):
         pr, runs, add, api = self.actions_fixture()
-        source = add("pr-gates", "pr-lint", "gitleaks")[1]
+        jobs = add("pr-gates", "pr-lint", "gitleaks")
+        source = jobs[1]
         merge_sha = "c" * 40
         live = dict(pr, state="open", merge_commit_sha=merge_sha)
 
@@ -242,6 +243,20 @@ class AdmissionTest(TestCase):
                 with patch.dict(runs[0], status="queued", conclusion=None):
                     scan_scope["main"]()
                 self.assertFalse(output.exists(), "Pending source must select the full scan")
+
+                cancelled = dict(source, id=12, run_attempt=2, conclusion="cancelled", runner_id=None, steps=[])
+                jobs.append(cancelled)
+                with patch.dict(runs[0], run_attempt=2, conclusion="cancelled"):
+                    scan_scope["main"]()
+                    self.assertFalse(output.exists(), "Cancellation before a runner starts must select the full scan")
+                    with patch.dict(cancelled, runner_id=123):
+                        with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
+                            scan_scope["main"]()
+                    failed_scan = dict(name="Scan the full history", conclusion="failure")
+                    with patch.dict(source, conclusion="failure", steps=[failed_scan]):
+                        with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
+                            scan_scope["main"]()
+                jobs.pop()
 
                 source["steps"] = [dict(name="Scan the full history", conclusion="success")]
                 scan_scope["main"]()
