@@ -1888,6 +1888,9 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     /review flag differs/,
   );
   assert.throws(() => verifyStagingProof(auth, catalogPin));
+  const edgePin = { ...catalogPin, eventsEdge: true };
+  verifyStagingProof({ ...catalog, eventsEdge: kit }, edgePin);
+  assert.throws(() => verifyStagingProof(catalog, edgePin), /exact events edge proof/);
 });
 
 test("the web and scheduled Workers both receive the game ranks flag", async () => {

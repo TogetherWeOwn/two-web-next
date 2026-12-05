@@ -15,6 +15,8 @@ const RETAINED_ON_SUCCESS = {
   "ci.yml:node22-vitest-": "Node 22 job downloads the shards; 30 days matches rerun eligibility",
   "ci.yml:worker-main-graph-": "release bundle graph read by later jobs and by reruns",
   "ci.yml:worker-bundle-build-": "release bundle read by later jobs and by reruns",
+  "ci.yml:kit-event-read-benchmark":
+    "performance receipt uploaded only after a passing benchmark; docs/kit-parity-gates.md",
   "ci.yml:lighthouse-":
     "the 48-hour production watch reads the lighthouse artifact up to 72 hours after a pass",
   "ci.yml:kit-lifeline-":
