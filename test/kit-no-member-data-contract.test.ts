@@ -379,8 +379,6 @@ type BundleLoads = {
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
-  observeHttpRequest: typeof import("../src/http/request-observation").observeHttpRequest;
-  dispatchHookRequest: typeof import("../src/route-ownership").dispatchHookRequest;
   aboutLoad: AnyLoad;
   faqLoad: AnyLoad;
   rulesLoad: AnyLoad;
@@ -469,8 +467,6 @@ beforeAll(async () => {
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
-        `export { observeHttpRequest } from ${JSON.stringify(route("src/http/request-observation.ts"))};`,
-        `export { dispatchHookRequest } from ${JSON.stringify(route("src/route-ownership.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
