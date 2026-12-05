@@ -338,12 +338,14 @@ for (const target of targets) {
             await expect(currentNav).toHaveCSS("text-decoration-line", "underline");
             if (state === "default") {
               await expect(menu).toHaveCSS("background-color", ember);
-              await expect(page.locator(".menu-sheet .ember-header-join")).toHaveCSS(
-                "color",
-                onAccent,
-              );
+              const join = page.locator(".menu-sheet .ember-header-join");
+              await expect(join).toHaveCSS("color", onAccent);
+              await expect(join).toHaveCSS("background-image", amber);
             }
-            await page.screenshot({ path: testInfo.outputPath(`${name}-menu.png`) });
+            await page.screenshot({
+              path: testInfo.outputPath(`${name}-menu.png`),
+              animations: "disabled",
+            });
           }
           if (target.name === "kit" && viewport.size.width === 390 && state === "default") {
             await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
