@@ -38,6 +38,7 @@ export const load: PageServerLoad = async ({ url, request, locals, setHeaders })
       setHeaders,
       dbForFn: dbFor,
       listPastFn: listPast,
+      request,
       // The dispatch's served request id: the 503 page and x-request-id
       // carry this same value, so the alert must name it too
       // (safeRequestId inside the alert drops anything unvalidated).
