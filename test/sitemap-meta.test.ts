@@ -239,8 +239,7 @@ describe("Kit sitemap catalog and read admission", () => {
     expect(sql).toContain("g.allowlisted AND g.fetched_at IS NOT NULL AND s.enabled");
     expect(sql).toContain("d.observed_at <= now() AND d.valid_until > now()");
     expect(sql).toContain("s.store_key = stores.key AND (d.is_discounted OR d.price_minor = 0)");
-    const limit = /ORDER BY g\.name, d\.id\s+LIMIT \$(\d+)\)/.exec(sql);
-    expect(params[Number(limit?.[1]) - 1]).toBe(100);
+    expect(sql).toMatch(/ORDER BY g\.name, d\.id\s+LIMIT 100\)/);
 
     storeRead.mockResolvedValueOnce([humbleOffer]);
     const otherXml = await (await fetchKitSeo(request, env))?.text();
