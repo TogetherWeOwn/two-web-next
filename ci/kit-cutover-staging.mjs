@@ -366,41 +366,78 @@ async function verifyCatalogServing(origin, enabled, steamExtras) {
   };
   const fetchPage = async (path, status) => (await fetchRoute(path, status)).text();
   const status = enabled ? 200 : 404;
-  const [deals, game, sitemap, markdown, head, discovery, unmatched] = await Promise.all([
+  const gameMarkdownPath = `${gamePath}.md`;
+  const [
+    deals,
+    game,
+    sitemap,
+    dealsMarkdown,
+    dealsHead,
+    discovery,
+    gameMarkdown,
+    gameHead,
+    missing,
+  ] = await Promise.all([
     fetchPage("/deals", status),
     fetchPage(gamePath, status),
     fetchPage("/sitemap_index.xml", 200),
     fetchRoute("/deals.md", status),
     fetchRoute("/deals.md", status, "HEAD"),
     fetchPage("/llms.txt", 200),
-    fetchRoute(`${gamePath}.md`, 404),
+    fetchRoute(gameMarkdownPath, status),
+    fetchRoute(gameMarkdownPath, status, "HEAD"),
+    fetchRoute("/games/missing-cutover-fixture.md", 404),
   ]);
   assert.equal(discovery.includes(String(new URL("/deals.md", origin))), enabled);
-  assert.equal(await head.text(), "");
-  for (const header of ["etag", "link", "cache-control", "x-robots-tag"]) {
-    assert.equal(head.headers.get(header), markdown.headers.get(header), header);
+  for (const [get, head] of [
+    [dealsMarkdown, dealsHead],
+    [gameMarkdown, gameHead],
+  ]) {
+    assert.equal(await head.text(), "");
+    for (const header of ["etag", "link", "cache-control", "x-robots-tag"]) {
+      assert.equal(head.headers.get(header), get.headers.get(header), header);
+    }
+    if (enabled) {
+      assert.equal(get.headers.get("content-type"), "text/markdown; charset=utf-8");
+      assert.equal(head.headers.get("content-type"), get.headers.get("content-type"));
+    }
   }
-  for (const response of [markdown, unmatched]) {
+  for (const response of [dealsMarkdown, gameMarkdown, missing]) {
     assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
   for (const path of ["/deals", gamePath])
     assert.equal(sitemap.includes(`<loc>${new URL(path, origin)}</loc>`), enabled);
+  const [dealsBody, gameBody] = await Promise.all([
+    dealsMarkdown.text(),
+    gameMarkdown.text(),
+    missing.text(),
+  ]);
   if (enabled) {
     assert.match(deals, /<link rel="alternate" type="text\/markdown"[^>]*href="\/deals\.md"/);
     assert.match(deals, /store\.steampowered\.com\/app\/1091500/);
     assert.match(game, /Catalog cutover fixture/);
     assert.match(game, /www\.igdb\.com/);
-    assert.equal(markdown.headers.get("content-type"), "text/markdown; charset=utf-8");
-    assert.equal(head.headers.get("content-type"), markdown.headers.get("content-type"));
-    assert.equal(markdown.headers.get("link"), `<${new URL("/deals", origin)}>; rel="canonical"`);
-    const body = await markdown.text();
+    assert.equal(
+      dealsMarkdown.headers.get("link"),
+      `<${new URL("/deals", origin)}>; rel="canonical"`,
+    );
     assert.match(
-      body,
+      dealsBody,
       /Catalog cutover fixture.+store\.steampowered\.com\/app\/1091500.+USD\s12\.34/,
     );
-    assert.match(body, /Disclosure: Together We Own/);
-    assert.match(body, /Game data by IGDB\.com/);
+    assert.match(dealsBody, /Disclosure: Together We Own/);
+    assert.match(dealsBody, /Game data by IGDB\.com/);
+    assert.match(
+      game,
+      /<link rel="alternate" type="text\/markdown"[^>]*href="\/games\/cyberpunk-2077\.md"/,
+    );
+    assert.equal(
+      gameMarkdown.headers.get("link"),
+      `<${new URL(gamePath, origin)}>; rel="canonical"`,
+    );
+    assert.match(gameBody, /^# Catalog cutover fixture\n/);
+    assert.match(gameBody, /\[View on IGDB\.com\]\(https:\/\/www\.igdb\.com(?:\/games\/[^)]+)?\)/);
     if (steamExtras) {
       assert.match(game, /id="game-steam-store"/);
       assert.match(game, /Steam platforms/);
