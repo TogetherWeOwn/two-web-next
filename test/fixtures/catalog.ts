@@ -132,6 +132,7 @@ export const catalogPayloads = [
       prices: null,
       reviews: null,
       reviewNotice: null,
+      upcomingEvents: [],
       search: { title: "Example Game", description: "Example Game · A fixture game." },
     },
   },

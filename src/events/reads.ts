@@ -441,6 +441,41 @@ export async function listHomeUpcoming(db: Db, now = new Date()): Promise<HomeEv
   });
 }
 
+export const GAME_UPCOMING_LIMIT = 3;
+
+export type GameUpcomingEvent = Pick<PublicEvent, "eventKey" | "title" | "startsAt" | "endsAt">;
+
+/** Next published events whose stored game is exactly the catalog name, soonest
+ * first. One bounded read of public columns: no RSVP aggregate, no organizer,
+ * so a cached game page carries no member data. Drafts, cancelled and past
+ * rows never match `published`. */
+export async function listGameUpcoming(
+  db: Pick<Db, "select">,
+  gameName: string,
+  now = new Date(),
+): Promise<GameUpcomingEvent[]> {
+  const rows = await db
+    .select({
+      eventKey: events.eventKey,
+      title: events.title,
+      startsAt: events.startsAt,
+      endsAt: events.endsAt,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.game, gameName),
+        eq(events.status, PUBLIC_EVENT_STATUS),
+        gte(events.endsAt, now),
+        finiteEventWindow,
+        homeRenderableWindow,
+      ),
+    )
+    .orderBy(asc(events.startsAt), asc(events.id))
+    .limit(GAME_UPCOMING_LIMIT);
+  return rows.filter(isRenderableEventWindow);
+}
+
 /**
  * Homepage teaser row: canonical published events plus display-only Discord
  * snapshot rows, labelled by source. Discord rows carry no RSVP aggregate and

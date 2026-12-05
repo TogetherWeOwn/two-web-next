@@ -2,6 +2,7 @@ import { error } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
+import { listGameUpcoming } from "../../../../../src/events/reads";
 import { GAMES_RANK_SORTS } from "../../../../../src/games/browse";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
@@ -60,7 +61,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const membersVisible = steamLinkingOrigin(env) === url.origin;
   const ranksRead =
     env.GAME_RANKS_ENABLED === "true" ? readGameRankDisplay(db, igdbId, membersVisible) : null;
-  const [game, prices, steamStore, ranks] = await Promise.all([
+  const [game, prices, steamStore, ranks, upcomingEvents] = await Promise.all([
     gda ? gdaGamePage(gda, local, igdbId, slug) : local,
     env.GAME_PRICES_ENABLED === "true"
       ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
@@ -76,6 +77,11 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
         )
       : null,
     ranksRead,
+    // Public published rows only, beside the other reads. A failed read hides the section.
+    listGameUpcoming(db, local.name).catch((failure) => {
+      logFailure("game_events_read", failure);
+      return [];
+    }),
   ]);
   const { deals, genres, details, name, platforms } = game;
   const about = [
@@ -107,6 +113,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       },
     }),
     ...(steamStore && { steamStore }),
+    upcomingEvents: upcomingEvents.map(({ eventKey, title, startsAt, endsAt }) => ({
+      eventKey,
+      title,
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+    })),
     slug,
     dealsEnabled,
     about,
