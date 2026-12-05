@@ -5,12 +5,17 @@ Use the [Version 2 publication source](../content/terms-of-use-v2.md). Replace
 Choose an effective date that gives members at least 14 full days from the
 actual Discord notice, as required by section 12 of the current Terms. If the
 Terms take effect at 00:00 UTC, allow for the time of day the notice is posted.
-Replace `VERSION_2_LINK` with the link where members can read the upcoming
-Terms. Record the Discord message link and UTC posting time for publication.
+Make the dated upcoming Terms readable on togetherweown.com before posting the
+notice. Replace `VERSION_2_LINK` with that page's URL. Record the Discord
+message link and UTC posting time for publication.
 
 Render the dated source in both formats with `renderTerms` in
 [`src/ai-friendly/terms.ts`](../src/ai-friendly/terms.ts). The effective date in
 the [rendering test](../test/terms-render.test.ts) is a preview fixture.
+When switching the public pages to Version 2, use the version line from the
+source in both formats and remove the separate effective-date line beneath the
+HTML title. Enable game reviews only after Version 2 takes effect.
+
 The licence wording comes from the [Privacy & Legal approval in #3283](https://github.com/TogetherWeOwn/two-web-next/pull/3283#issuecomment-7400546652).
 
 ## Copy for Discord
