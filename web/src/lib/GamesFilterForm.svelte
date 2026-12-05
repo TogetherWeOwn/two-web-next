@@ -30,6 +30,12 @@ let { form }: { form: GamesFilterFormModel } = $props();
       <label><input type="checkbox" name="platform" value={item.name} checked={item.checked} /> {item.label}</label>
     {/each}
   </fieldset>
+  {#if form.deckVerified !== null}
+    <fieldset>
+      <legend>Compatibility</legend>
+      <label class="deck"><input type="checkbox" name="deck" value="verified" checked={form.deckVerified} /> Steam Deck Verified only</label>
+    </fieldset>
+  {/if}
   <p class="actions">
     <button type="submit" class="btn">Apply filters</button>
     {#if form.active}<a href="/games">Clear filters</a>{/if}
@@ -51,6 +57,7 @@ let { form }: { form: GamesFilterFormModel } = $props();
   }
   .filters legend { padding-inline: 0.25rem; font-weight: 700; }
   .filters label { display: inline-flex; align-items: center; gap: 0.375rem; }
+  .filters .deck { min-block-size: 3rem; }
   .filters input[type="number"] { width: 5.5rem; }
   .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
 </style>

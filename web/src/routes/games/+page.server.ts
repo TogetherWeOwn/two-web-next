@@ -19,6 +19,7 @@ import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
+import { gameExtrasEnabled } from "../../../../src/games/store-extras";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -66,9 +67,10 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   const deals = env.DEALS_HUB_ENABLED === "true";
   // Filters stay unparsed until the browse filters launch.
   const filtersOn = env.GAMES_FILTERS_ENABLED === "true";
+  const deckAvailable = gameExtrasEnabled(env);
   const cleaned = filtersOn ? normalizeGamesSearch(url.searchParams) : null;
   if (cleaned) redirect(303, cleaned);
-  const query = filtersOn ? parseGamesQuery(url.searchParams, deals) : undefined;
+  const query = filtersOn ? parseGamesQuery(url.searchParams, deals, deckAvailable) : undefined;
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
   const sort = (sortParam ?? defaultSort(query ?? undefined)) as GamesIndexSort;
@@ -133,7 +135,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
-    filters: query ? gamesFilterForm(query, deals, sort) : null,
+    filters: query ? gamesFilterForm(query, deals, sort, deckAvailable) : null,
     collection: collection && {
       ...collection,
       jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),

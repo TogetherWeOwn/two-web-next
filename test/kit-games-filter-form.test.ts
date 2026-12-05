@@ -89,20 +89,20 @@ function submitted(inputs: ReturnType<typeof gamesInputs>): [string, string][] {
     .map(({ name, value }) => [name, value]);
 }
 
-function load(search: string, deals = true) {
-  const query = parseGamesQuery(new URLSearchParams(search), deals);
+function load(search: string, deals = true, deckAvailable = false) {
+  const query = parseGamesQuery(new URLSearchParams(search), deals, deckAvailable);
   if (!query) throw new Error(`unparsed: ${search}`);
   const sort =
     new URLSearchParams(search).get("sort") ?? GAMES_PRESETS[query.preset ?? "popular"].sort;
-  return gamesFilterForm(query, deals, sort);
+  return gamesFilterForm(query, deals, sort, deckAvailable);
 }
 
 /** Submits edited fields the way the loader receives them, after its redirect. */
-function resubmit(fields: [string, string][], deals = true) {
+function resubmit(fields: [string, string][], deals = true, deckAvailable = false) {
   const search = new URLSearchParams(fields);
   const target = normalizeGamesSearch(search);
   const final = target ? new URL(target, "https://x.test").searchParams : search;
-  return { query: parseGamesQuery(final, deals) };
+  return { query: parseGamesQuery(final, deals, deckAvailable) };
 }
 
 const edit = (fields: [string, string][], name: string, values: string[]) => [
@@ -203,5 +203,27 @@ describe("Kit games filter form round trip", () => {
       expect(html).not.toContain(`name="${name}"`);
     }
     expect(resubmit(submitted(gamesInputs(html)), false).query).not.toBeNull();
+  });
+
+  it("submits and clears the Steam Deck checkbox without the deals flag", () => {
+    const form = (search: string) => gamesInputs(renderForm(load(search, false, true)));
+    expect(form("")).toContainEqual({
+      name: "deck",
+      type: "checkbox",
+      value: "verified",
+      choice: true,
+      checked: false,
+    });
+    const inputs = form("deck=verified&sort=name&page=2");
+    const fields = submitted(inputs);
+    expect(fields).toContainEqual(["deck", "verified"]);
+    expect(fields).toContainEqual(["sort", "name"]);
+    expect(new URLSearchParams(fields).has("page")).toBe(false);
+    expect(resubmit(fields, false, true).query?.filters).toEqual({ deck: "verified" });
+    const cleared = submitted(
+      inputs.map((input) => (input.name === "deck" ? { ...input, checked: false } : input)),
+    );
+    expect(resubmit(cleared, false, true).query?.filters).toEqual({});
+    expect(gamesInputs(renderForm(load(""))).some(({ name }) => name === "deck")).toBe(false);
   });
 });

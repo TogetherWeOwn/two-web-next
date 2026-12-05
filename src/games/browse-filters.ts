@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
 export const GAMES_FILTER_LIST_LIMIT = 8;
+export const GAMES_DECK_VERIFIED = "verified";
 
 export type GamesFilters = {
   priceMinCents?: number;
@@ -17,8 +18,8 @@ export type GamesFilters = {
   age?: number;
   critic?: number;
   ttbHours?: number;
-  // Reserved: Steam Deck status and the Steam review band need the Steam store data slice.
-  deck?: never;
+  deck?: typeof GAMES_DECK_VERIFIED;
+  // Reserved: the Steam review band needs its own filter.
   reviewBand?: never;
   // Reserved: subscription membership needs the subscription catalog slice.
   subscription?: never;
@@ -60,6 +61,13 @@ const PARAMS = [
   ["when", "when", when, false, false],
   ["preorder", "preorder", yes, false, true],
   ["platform", "platform", label, true, false],
+  [
+    "deck",
+    "deck",
+    (value: string) => (value === GAMES_DECK_VERIFIED ? value : undefined),
+    false,
+    false,
+  ],
   ["genre", "genre", label, true, false],
   ["tag", "tag", label, true, false],
   ["age", "age", ages, false, false],
@@ -70,7 +78,11 @@ const PARAMS = [
 export type GamesQuery = { preset?: GamesPreset; filters: GamesFilters; params: string[][] };
 
 /** Parses preset and filter params; returns null for any value it cannot canonicalise. */
-export function parseGamesQuery(search: URLSearchParams, deals: boolean): GamesQuery | null {
+export function parseGamesQuery(
+  search: URLSearchParams,
+  deals: boolean,
+  deckAvailable = false,
+): GamesQuery | null {
   const params: string[][] = [];
   const [preset, ...extra] = search.getAll("preset") as GamesPreset[];
   if (extra.length || (preset !== undefined && !Object.hasOwn(GAMES_PRESETS, preset))) return null;
@@ -80,7 +92,13 @@ export function parseGamesQuery(search: URLSearchParams, deals: boolean): GamesQ
   for (const [name, key, parse, list, needsDeals] of PARAMS) {
     const raw = search.getAll(name);
     if (!raw.length) continue;
-    if ((needsDeals && !deals) || raw.length > (list ? GAMES_FILTER_LIST_LIMIT : 1)) return null;
+    if (
+      (needsDeals && !deals) ||
+      (key === "deck" && !deckAvailable) ||
+      raw.length > (list ? GAMES_FILTER_LIST_LIMIT : 1)
+    ) {
+      return null;
+    }
     const values = [...new Set(raw)].sort();
     const parsed = values.map((value) => parse(value));
     if (parsed.includes(undefined)) return null;
@@ -123,6 +141,12 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   if (filters.when === "upcoming" || filters.preorder)
     where.push(sql`game.release_date > current_date`);
   if (filters.platform) where.push(sql`game.platforms && ${textArray(filters.platform)}`);
+  if (filters.deck === GAMES_DECK_VERIFIED) {
+    where.push(sql`EXISTS (
+      SELECT 1 FROM game_steam_store_details AS store
+      WHERE store.app_id = game.steam_app_id AND store.details->>'deck' = ${GAMES_DECK_VERIFIED}
+    )`);
+  }
   if (filters.genre) where.push(sql`game.genres && ${textArray(filters.genre)}`);
   if (filters.tag)
     where.push(sql`jsonb_exists_any(game.details->'themes', ${textArray(filters.tag)})`);

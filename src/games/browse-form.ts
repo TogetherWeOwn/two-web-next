@@ -1,4 +1,5 @@
 import {
+  GAMES_DECK_VERIFIED,
   GAMES_FILTER_LIST_LIMIT,
   GAMES_PRESETS,
   type GamesPreset,
@@ -65,7 +66,12 @@ const dollars = (cents: number | undefined, round: (n: number) => number) =>
   cents === undefined ? "" : String(round(cents / 100));
 
 /** Form state from the effective filters, so the form never submits a contradicting preset. */
-export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string) {
+export function gamesFilterForm(
+  query: GamesQuery,
+  deals: boolean,
+  sort: string,
+  deckAvailable = false,
+) {
   const f = query.filters;
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
   const selectedPlatforms = new Set(f.platform);
@@ -94,6 +100,7 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
     to: f.releasedTo === undefined ? "" : String(f.releasedTo),
     when: f.when ?? "",
     preorder: f.preorder === true,
+    deckVerified: deckAvailable ? f.deck === GAMES_DECK_VERIFIED : null,
     platforms: [
       ...GAMES_FORM_PLATFORMS.filter(
         (item) => selectedPlatforms.has(item[0]) || optionalPlatforms.includes(item),
