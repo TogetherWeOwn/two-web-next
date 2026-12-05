@@ -65,6 +65,7 @@ export function projectEventsCalendar(data: KitEventsLoadData) {
     appUrl: data.appUrl,
     games: data.games,
     gameFilter: data.gameFilter,
+    gameCatalogHref: data.gameCatalogHref,
     totalPages: data.totalPages,
     emptyState: data.emptyState,
     discordFailed: data.discordFailed,

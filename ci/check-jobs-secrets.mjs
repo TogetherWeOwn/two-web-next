@@ -18,14 +18,28 @@
 // call in src/jobs/worker.ts (botClientFor). Without them every bot job fails
 // terminally and the consumer acks the message (src/jobs/consumer.ts), so
 // live and backlogged deliveries leave the queue and need a manual replay.
+// When a config enables IGDB_GAMES_ENABLED, the catalog sync in
+// src/games/igdb-job.ts also needs the Twitch client pair. Without it the job
+// throws every ten minutes and the Jobs Worker only logs a warning. The
+// production listing reads env.production vars from the jobs config in the
+// working directory, which is the config Wrangler lists.
 // QA_AUTH_TOKEN is intentionally NOT required: a missing probe token only
 // disables the staging alert-probe path through qaEnabled(), it never drops
 // deliveries.
 
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { readWranglerConfig } from "./wrangler-config.mjs";
 
 export const REQUIRED_JOBS_SECRETS = ["BOT_ENDPOINT_URL", "BOT_KEY_ID", "BOT_SHARED_SECRET"];
+export const IGDB_JOBS_SECRETS = ["TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET"];
+
+export function requiredJobsSecrets(vars = {}) {
+  return vars?.IGDB_GAMES_ENABLED === "true"
+    ? [...REQUIRED_JOBS_SECRETS, ...IGDB_JOBS_SECRETS]
+    : [...REQUIRED_JOBS_SECRETS];
+}
 
 // Parse `wrangler secret list --format json` output into the set of secret
 // names. The listing is a JSON array whose entries carry a string `name`
@@ -60,16 +74,27 @@ export function parseSecretNames(stdout) {
   return names;
 }
 
-export function missingRequiredSecrets(names) {
-  return REQUIRED_JOBS_SECRETS.filter((name) => !names.has(name));
+export function missingRequiredSecrets(names, vars = {}) {
+  return requiredJobsSecrets(vars).filter((name) => !names.has(name));
 }
 
-export function checkJobsSecrets(stdout) {
-  const missing = missingRequiredSecrets(parseSecretNames(stdout));
+export function checkJobsSecrets(stdout, vars = {}) {
+  const missing = missingRequiredSecrets(parseSecretNames(stdout), vars);
   if (missing.length > 0) {
     throw new Error(`Missing jobs Worker secret(s): ${missing.join(", ")}`);
   }
-  return [...REQUIRED_JOBS_SECRETS];
+  return requiredJobsSecrets(vars);
+}
+
+// Staging keeps the bot set; production adds what env.production enables.
+export function jobsSecretVars(
+  envName,
+  readConfig = () => readFileSync("wrangler.jobs.jsonc", "utf8"),
+) {
+  if (envName !== "production") return {};
+  const vars = readWranglerConfig(readConfig()).env?.production?.vars;
+  if (!vars) throw new Error("Could not verify jobs Worker secrets: env.production has no vars");
+  return vars;
 }
 
 // Wrangler argv for the names-only secret listing. The empty env is the
@@ -136,7 +161,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exitCode = 2;
   } else {
     try {
-      const present = checkJobsSecrets(listJobsSecretJson(envName));
+      const vars = jobsSecretVars(envName);
+      const present = checkJobsSecrets(listJobsSecretJson(envName), vars);
       console.log(`Jobs Worker secrets present: ${present.join(", ")}`);
     } catch (error) {
       console.error(`::error::${error.message}`);

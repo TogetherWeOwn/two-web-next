@@ -47,6 +47,12 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
   `queue.failing` alert, never acked as success). Confirm present before the
   attach step: `node ci/check-jobs-secrets.mjs --env=production` must pass
   (names only, fail-closed) or the transfer stops.
+- `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` — required while `env.production`
+  sets `IGDB_GAMES_ENABLED: "true"`. Without them the IGDB catalog sync throws
+  every ten minutes and the Jobs Worker only logs a warning. The custodian puts
+  the pair the production web Worker already holds, from stdin, with `npx
+  wrangler secret put <NAME> --config wrangler.jobs.jsonc --env production`.
+  The same check script requires them on the handoff and Jobs release paths.
 - `QA_AUTH_TOKEN` — never provision on production: it is the staging
   probe token, and `qaEnabled()` requires the staging `APP_URL` anyway.
 
