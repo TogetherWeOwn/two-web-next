@@ -286,5 +286,15 @@ describe("featured Kit chrome (per-child AdminShell)", () => {
     )?.[1];
     expect(titleRule).toMatch(/position:\s*sticky\s*;/);
     expect(titleRule).toMatch(/inset-inline-start:\s*0\s*;/);
+    const cellRule = css?.code.match(
+      /\.featured-table\s+td:first-child:not\(\[colspan\]\)\s*\{([^}]*)\}/,
+    )?.[1];
+    expect(cellRule).toMatch(/background:\s*var\(--color-lobby-surface\)\s*;/);
+  });
+
+  it("keeps the New featured slot label readable on hover", () => {
+    const source = read(featuredPage);
+    expect(source).toContain("a:not(.btn):hover {");
+    expect(source).not.toMatch(/^\s*a:hover\s*\{/m);
   });
 });

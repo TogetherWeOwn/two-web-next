@@ -152,7 +152,7 @@ let { data }: PageProps = $props();
       text-underline-offset: 0.2em;
     }
 
-    a:hover {
+    a:not(.btn):hover {
       color: var(--color-accent-hi);
     }
 
