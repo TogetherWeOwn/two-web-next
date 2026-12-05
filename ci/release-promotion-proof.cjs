@@ -22,8 +22,11 @@ const MAX_ITEMS = 100;
 const MAX_CANDIDATES = 20;
 
 // A transient GitHub transport failure may retry twice, then fails closed.
-// The retries share the proof's one deadline and 15 s per-call cap.
+// The retries share the proof's one deadline and 15 s per-call cap. A retry
+// starts only if a useful attempt still fits. The acceptance script pays this
+// backoff in real time, so keep it short and mind its test-time budget.
 const RETRY_BACKOFF_MS = [1000, 2000];
+const MIN_RETRY_ATTEMPT_MS = 1000;
 
 function transient(error, stderr, status) {
   // A named HTTP status decides: 429 and 5xx retry, every other status
@@ -97,7 +100,8 @@ function verifyPromotion({ repo, sha }) {
         });
       } catch (error) {
         const stderr = String(error.stderr || "");
-        const status = /HTTP (\d{3})/.exec(stderr)?.[1];
+        // gh ends its error with the status, so the last mention wins.
+        const status = [...stderr.matchAll(/HTTP (\d{3})/g)].pop()?.[1];
         // Only the read-only GitHub transport retries, only for a transient
         // failure and never past the shared deadline. Every other failure,
         // and every validation after a successful read, stays terminal.
@@ -106,7 +110,7 @@ function verifyPromotion({ repo, sha }) {
           backoff !== undefined &&
           program === "gh" &&
           transient(error, stderr, status) &&
-          deadline - Date.now() > backoff
+          deadline - Date.now() > backoff + MIN_RETRY_ATTEMPT_MS
         ) {
           pause(backoff);
           continue;
@@ -303,4 +307,4 @@ function verifyPromotion({ repo, sha }) {
   );
 }
 
-module.exports = { verifyPromotion, validateReceipt, artifactName };
+module.exports = { verifyPromotion, validateReceipt, artifactName, transient };

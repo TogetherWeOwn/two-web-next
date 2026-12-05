@@ -503,6 +503,49 @@ test("a transient failure does not bypass receipt validation", (t) => {
   const result = f.run();
   refused(f, result, f.git("show-ref", "--tags"));
   assert.match(result.stderr, /receipt does not bind the selected SHA/);
+  assert.equal(attemptsAt(result, ZIP), 2, "the archive was read once more, then refused");
+});
+
+test("only a named 429, 5xx or a timeout is transient", () => {
+  const { transient } = require("./release-promotion-proof.cjs");
+  const t = (error, stderr = "", status) => transient(error, stderr, status);
+  // The 15 s per-call cap surfaces as ETIMEDOUT with no stderr.
+  assert.equal(t({ code: "ETIMEDOUT" }), true);
+  assert.equal(t({}, "gh: i/o timeout"), true);
+  assert.equal(t({}, "x", "429"), true);
+  assert.equal(t({}, "x", "503"), true);
+  // A named status decides, whatever else the error says.
+  assert.equal(t({ code: "ETIMEDOUT" }, "x", "404"), false);
+  assert.equal(t({}, "request timed out", "403"), false);
+  // Oversized output and unknown failures are terminal.
+  assert.equal(t({ code: "ENOBUFS" }), false);
+  assert.equal(t({ status: 1 }, "gh: boom"), false);
+});
+
+test("the last HTTP status in stderr decides whether to retry", (t) => {
+  const f = fixture(t);
+  f.state.flaky = { times: 1, message: "gh: upstream reported HTTP 503 (HTTP 404)" };
+  const result = f.run();
+  refused(f, result, f.git("show-ref", "--tags"));
+  assert.match(result.stderr, /gh failed \(HTTP 404\); not publishing/);
+  assert.equal(result.calls.length, 1, "a 404 is never retried");
+});
+
+test("a failing git ancestry check in the proof is terminal and never retried", (t) => {
+  const f = fixture(t);
+  const tags = f.git("show-ref", "--tags");
+  const log = path.join(f.root, "git-calls");
+  // The request builder's own ancestry check runs first and passes; the
+  // proof's check is the second call and fails with retryable-looking text.
+  fs.writeFileSync(
+    path.join(f.root, "bin", "git"),
+    `#!/bin/sh\necho call >> "${log}"\n[ "$(wc -l < "${log}")" -le 1 ] && exit 0\necho "fatal: timed out (HTTP 503)" >&2\nexit 1\n`,
+    { mode: 0o755 },
+  );
+  const result = f.run();
+  refused(f, result, tags);
+  assert.match(result.stderr, /git failed \(HTTP 503\); not publishing/);
+  assert.equal(fs.readFileSync(log, "utf8").trim().split("\n").length, 2, "no third git call");
 });
 
 test("discovers trusted evidence without requiring a caller assertion", (t) => {
