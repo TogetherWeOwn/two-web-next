@@ -769,11 +769,13 @@ describe("ci heavy-job scope gates", () => {
   it("ci-ok rejects scope outputs that are not exactly true or false", () => {
     const body = jobBlock("ci-ok").split("\n        run: |\n")[1] ?? "";
     const script = body
+      .split("\n      - ")[0]!
       .split("\n")
       .map((line) => line.replace(/^ {10}/, ""))
       .join("\n");
     const ok: Record<string, string> = {
       SCOPE_RESULT: "success",
+      GITHUB_EVENT_NAME: "pull_request",
       FULL: "false",
       APP: "false",
       WORKER: "false",
@@ -799,14 +801,12 @@ describe("ci heavy-job scope gates", () => {
     expect(status({ ...ok, SCOPE_RESULT: "failure" })).toBe(1);
     // A selected area whose job was skipped must not read green.
     expect(status({ ...ok, APP: "true" })).toBe(1);
-    // Queued PR heads may skip, never fail, the deferred jobs; reuse needs a push draft.
-    const queued = { ...ok, FULL: "true", QUEUED: "true", GITHUB_EVENT_NAME: "pull_request" };
-    const reused = { ...ok, REUSED: "true", DRAFT: "true", GITHUB_EVENT_NAME: "push" };
-    expect([status(queued), status(reused)]).toEqual([0, 0]);
+    const reused = { ...ok, FULL: "true", REUSED: "true", DRAFT: "true", GITHUB_EVENT_NAME: "push" };
+    expect(status(reused)).toBe(0);
+    expect(status({ ...reused, GITHUB_EVENT_NAME: "merge_group" })).toBe(0);
     for (const bad of [
-      { ...queued, A11Y_RESULT: "failure" },
-      { ...queued, GITHUB_EVENT_NAME: "merge_group" },
-      { ...queued, DEFER: "off" },
+      { ...reused, A11Y_RESULT: "failure" },
+      { ...reused, REUSED: "false" },
       { ...reused, DRAFT: "false" },
       { ...reused, GITHUB_EVENT_NAME: "pull_request" },
     ]) {
@@ -891,14 +891,14 @@ describe("e2e-ok aggregator (required check)", () => {
     expect(agg).toMatch(/\n    if: \$\{\{ !cancelled\(\) \}\}\n/);
   });
 
-  it("defers the smoke to the merge queue only on a queued pull request", () => {
+  it("reuses completed browser smoke only on a merge group", () => {
     expect(smoke).toContain(
-      "&& !(needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true') }}",
+      "&& !(needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true') }}",
     );
     expect(agg).toContain(
-      "needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true' }}",
+      "needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}",
     );
-    expect(agg).toContain('elif [ "$QUEUED" = true ]; then [ "${DEFER:-}" != off ] || {');
+    expect(agg).toContain('elif [ "$REUSED" = true ]; then');
   });
 
   it("fails on a failed scope and on a failed or cancelled smoke", () => {
@@ -1291,7 +1291,6 @@ describe("scope token boundary and verdict validation", () => {
     rows: string[][];
     stub?: string;
     eventName?: string;
-    queued?: string;
     reused?: string;
   }) {
     const root = dirname(repo);
@@ -1320,7 +1319,6 @@ describe("scope token boundary and verdict validation", () => {
       EVENT_NAME: opts.eventName ?? "pull_request",
       CHANGED_FILES: String(opts.rows.length),
       DRAFT: "false",
-      QUEUED: opts.queued ?? "false",
       REUSED: opts.reused ?? "false",
       RUNNER_TEMP: runnerTemp,
       GITHUB_OUTPUT: output,
@@ -1439,19 +1437,18 @@ describe("scope token boundary and verdict validation", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.outputs).toContain("docs_only=false");
     expect(result.outputs).toContain("full=true");
-    expect(result.outputs).toContain("draft=false\nisolated=false\nqueued=false\nreused=false\n");
+    expect(result.outputs).toContain("draft=false\nisolated=false\nreused=false\n");
   });
 
-  it("maps queue mode onto the draft fast pass and refuses mixed verdicts", () => {
-    const base = { file: "ci.yml", scriptName: "change-scope.sh", rows: [["src/app.ts", ""]] };
-    const reused = runClassify({ ...base, rows: [], eventName: "push", reused: "true" });
-    expect(reused.outputs).toMatch(/draft=true\n[\s\S]*queued=false\nreused=true\n/);
-    expect(runClassify({ ...base, queued: "true" }).outputs).toMatch(
-      /draft=false\n[\s\S]*queued=true\nreused=false\n/,
-    );
-    expect(runClassify({ ...base, queued: "true", reused: "true" }).status).not.toBe(0);
+  it("maps verified queue evidence onto the non-PR fast pass", () => {
+    const base = { file: "ci.yml", scriptName: "change-scope.sh", rows: [] };
+    for (const eventName of ["push", "merge_group"]) {
+      const reused = runClassify({ ...base, eventName, reused: "true" });
+      expect(reused.outputs).toMatch(/draft=true\n[\s\S]*reused=true\n/);
+    }
+    expect(runClassify({ ...base, eventName: "merge_group", reused: "invalid" }).status).not.toBe(0);
     expect(classifyStep("ci.yml")).toContain(
-      "REUSED: ${{ github.event_name == 'push' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}",
+      "REUSED: ${{ github.event_name != 'pull_request' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}",
     );
   });
 });

@@ -389,22 +389,15 @@ describe("required checks always report", () => {
     }
   });
 
-  // Merge-queue mode: the token never meets PR code; only browser jobs defer.
-  it("keeps merge-queue mode metadata-only and limited to the browser jobs", () => {
+  it("keeps PR-tree reuse separate from the main-push evidence check", () => {
     const ci = readFileSync(join(dir, "ci.yml"), "utf8");
-    const steps = job(ci, "queue-mode").split("\n      - ");
-    const checkout = steps.findIndex((step) => step.includes("actions/checkout@"));
-    expect(steps[checkout - 1]).toMatch(
-      /if: github.event_name == 'pull_request'\n[\s\S]*"\$DEFER" != off/,
-    );
-    for (const step of steps.slice(checkout))
-      expect(step).toMatch(/push'\n {8}continue-on-error: true\n {8}timeout-minutes: 2\n/);
+    const mode = job(ci, "queue-mode");
+    expect(mode).toContain("if: github.event_name == 'push'");
+    expect(mode).toContain("run: node ci/merge-queue-reuse.mjs");
+    expect(mode).toContain("if: github.event_name == 'merge_group' && vars.CI_MERGE_QUEUE_REUSE != 'off'");
+    expect(mode).toContain("run: python3 -B ci/pr-tree-evidence.py");
     expect(job(ci, "scope")).toContain("needs: [pr-admission, queue-mode]\n");
-    const deferred = /^(a11y|bundle-budget|lighthouse|kit-browser-(fixture|calendar|lifeline))$/;
-    for (const id of [...ci.matchAll(/\n  ([\w-]+):\n    name:/g)].map((match) => match[1] ?? "")) {
-      const condition = job(ci, id).match(/\n    if: ([^\n]+)\n/)?.[1] ?? "";
-      expect(condition.includes("outputs.queued != 'true'"), id).toBe(deferred.test(id));
-    }
+    expect(job(ci, "ci-ok")).toContain("name: Tested PR");
     const queue = readFileSync(join(dir, "pr-size-queue.yml"), "utf8");
     expect(triggers(queue).trim()).toBe("merge_group:\n    types: [checks_requested]");
     expect(job(queue, "pr-size-queue")).toContain("name: pr-size-gate / gate\n");

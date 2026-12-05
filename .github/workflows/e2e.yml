@@ -50,7 +50,7 @@ permissions:
 # default queue a newly queued run cancels any pending run in its group, so a
 # nightly or dispatch sharing main's group would replace a waiting push run.
 concurrency:
-  group: e2e-${{ github.event.pull_request.number || (github.event_name == 'schedule' && 'nightly') || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || (github.event_name == 'merge_group' && github.run_id) || (github.event_name == 'schedule' && 'nightly') || (github.event_name == 'workflow_dispatch' && github.run_id) || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -79,6 +79,7 @@ jobs:
     outputs:
       docs_only: ${{ steps.scope.outputs.docs_only }}
       skip_e2e: ${{ steps.scope.outputs.skip_e2e }}
+      tree: ${{ steps.scope.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -117,6 +118,8 @@ jobs:
       - id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id }}
         run: |
@@ -125,6 +128,10 @@ jobs:
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             echo "skip_e2e=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ -n "${GITHUB_SHA:-}" ] && [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] &&
+             [ "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
+            echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
           fi
           PR_SUITE_SCOPE=true bash "$RUNNER_TEMP/trusted-scope/change-scope.sh" "$RUNNER_TEMP/pr-files.tsv" "$CHANGED_FILES" > "$RUNNER_TEMP/scope-verdict.txt"
           keys="docs_only skip_e2e app worker db full draft"
@@ -183,32 +190,31 @@ jobs:
             echo "draft=$verdict_draft"
           } >> "$GITHUB_OUTPUT"
 
-  # Mirrors ci.yml `queue-mode` for browser-smoke; any error runs the smoke.
   queue-mode:
     name: queue-mode
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'merge_group' && vars.CI_MERGE_QUEUE_REUSE != 'off'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
+    permissions: { actions: read, contents: read, pull-requests: read }
     outputs:
-      queued: ${{ steps.queued.outputs.queued }}
+      reused: ${{ steps.pr-tree.outputs.reused }}
     steps:
-      - id: queued
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: pr-tree
+        name: Find a browser smoke pass for the merge tree
+        timeout-minutes: 1
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          BASE_REF: ${{ github.base_ref }}
-          DEFER: ${{ vars.CI_MERGE_QUEUE_DEFER }}
-        run: |
-          queued=false
-          if [ "$BASE_REF" = main ] && [ "$DEFER" != off ] &&
-            rules=$(gh api --paginate "repos/$REPO/rules/branches/main?per_page=100" --jq '.[].type') && grep -qx merge_queue <<< "$rules"; then queued=true; fi
-          echo "queued=$queued" | tee -a "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ github.token }}
+          SUITE: e2e
+        run: python3 -B ci/pr-tree-evidence.py
 
   browser-smoke:
     name: browser-smoke
     needs: [scope, queue-mode]
     # Drafts skip the 25-minute smoke; undrafting re-runs via ready_for_review.
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.skip_e2e != 'true' && github.event.pull_request.draft != true && !(needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true') }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.skip_e2e != 'true' && github.event.pull_request.draft != true && !(needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true') }}
     # merge_group can include fork changes without pull_request provenance, so
     # merge-queue runs stay on GitHub-hosted Ubuntu 24.04, like fork PRs.
     # Preserve the Ubuntu 24.04 visual baseline on either provider, including at quota cutoff.
@@ -541,8 +547,7 @@ jobs:
           SMOKE: ${{ needs.browser-smoke.result }}
           SKIP_E2E: ${{ needs.scope.outputs.skip_e2e }}
           DRAFT: ${{ github.event.pull_request.draft }}
-          QUEUED: ${{ github.event_name == 'pull_request' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true' }}
-          DEFER: ${{ vars.CI_MERGE_QUEUE_DEFER }}
+          REUSED: ${{ github.event_name == 'merge_group' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}
         run: |
           set -euo pipefail
           [ "$SCOPE" = success ] || { echo "scope result: $SCOPE"; exit 1; }
@@ -550,7 +555,12 @@ jobs:
             success) echo "browser-smoke passed" ;;
             skipped)
               if [ "$SKIP_E2E" = true ] || [ "$DRAFT" = true ]; then echo "browser-smoke skipped by scope verdict/draft"
-              elif [ "$QUEUED" = true ]; then [ "${DEFER:-}" != off ] || { echo "CI_MERGE_QUEUE_DEFER=off: re-run all jobs"; exit 1; }; echo "browser-smoke runs in the merge queue for this PR"
+              elif [ "$REUSED" = true ]; then echo "browser-smoke passed on the same PR tree (see queue-mode)"
               else echo "browser-smoke skipped without a scope verdict"; exit 1; fi ;;
             *) echo "browser-smoke result: $SMOKE"; exit 1 ;;
           esac
+      - name: Tested PR ${{ github.event.pull_request.number }} tree ${{ needs.scope.outputs.tree }}
+        if: >-
+          github.event_name == 'pull_request' && github.base_ref == 'main' &&
+          needs.scope.outputs.tree != '' && needs.browser-smoke.result == 'success'
+        run: "true"

@@ -10,7 +10,7 @@ const ciReadTimeoutMs = 10_000;
 // GitHub reports a matrix job skipped by its `if` once, under the unexpanded name.
 const unselectedNode22Matrix = "node22-shard (${{ matrix.shard }})";
 const mergeQueueBranch = /^gh-readonly-queue\/main\/./;
-// Every merge group runs the full scope, so each of these must report exactly once.
+// Full merge-queue CI evidence requires all of these jobs exactly once.
 const fullSuiteJobs =
   `a11y,check,ci-ok,static-check,dependency-admission,coverage-merge,node22-compat,lighthouse,
   bundle-budget,kit-browser-fixture,kit-browser-calendar,kit-browser-lifeline,coverage-shard (1),coverage-shard (2),
@@ -203,7 +203,7 @@ export async function requireSuccessfulMainPushCi(
       finished(job) &&
       (job.conclusion === "success" ||
         // ci.yml only executes pr-admission on pull requests and queue-mode on
-        // pull requests and main pushes.
+        // merge groups and main pushes (and formerly pull requests).
         (["pr-admission", "queue-mode"].includes(job.name) && job.conclusion === "skipped") ||
         // ci.yml replays the Node 22 floor only when the scope selects it;
         // node22-compat succeeds without it only if the matrix stayed skipped.

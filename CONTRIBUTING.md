@@ -294,9 +294,14 @@ failed, and the newer run's `ci-ok` decides the merge. Main pushes and the night
 run the full suite, with the Node 22 replay selected as above. The `ci-ok`-as-required-check ruleset cutover is an
 OPERATOR step after merge plus green probes — never part of a PR.
 
-While `main` requires the merge queue, PR heads defer `a11y`, `lighthouse`, `bundle-budget`, the Kit browser jobs and `browser-smoke` to the merge group;
-a main push with complete exact-SHA merge-queue CI takes the draft fast pass, which the deploy gates re-verify. To leave the queue, set `CI_MERGE_QUEUE_DEFER=off`
-and disable the ruleset only after every open PR head has fresh full green `ci` and `e2e` runs (re-run all jobs, or push); `ci-ok` and `e2e-ok` refuse partial reruns of queued runs.
+Ready PRs run CI and browser smoke when change scope selects them. A merge
+group can reuse completed GitHub Actions results for the same tested Git tree.
+The CI result also needs the same base SHA and a full PR pass. A missing,
+failed, skipped, or mismatched result runs that suite in the merge group.
+See the `queue-mode` job summary for the source run, PR head, and tree. Set
+`CI_MERGE_QUEUE_REUSE=off` and rerun all queue jobs to disable PR result reuse.
+Main still requires a full CI pass on its exact SHA or full queue CI on that
+SHA. A queue verdict that reuses PR results cannot substitute for either.
 
 During each Node 22 shard, `ci/node22-progress.mjs` emits a
 `[node22-progress]` JSON snapshot immediately and every 60 seconds, at most
