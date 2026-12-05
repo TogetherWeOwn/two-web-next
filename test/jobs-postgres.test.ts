@@ -1021,25 +1021,27 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
 
   it("reads priced browse pages in one statement with the two-statement results", async () => {
     const statements: string[] = [];
+    // Migrations seed catalog rows with small igdb_ids, so the fixture games sit above them.
+    const base = 9_400_000;
     const { client, db, dispose } = await createMemberDataFixture(process.env.DATABASE_URL!, {
       onStatement: (statement) => statements.push(statement),
     });
     try {
       await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, steam_app_id)
-        select n, 'card-' || lpad(n::text, 2, '0'), 'Card ' || lpad(least(n, 25)::text, 2, '0'),
+        select n + ${base}::int, 'card-' || lpad(n::text, 2, '0'), 'Card ' || lpad(least(n, 25)::text, 2, '0'),
           true, now(), now() + interval '1 day', n
         from generate_series(1, ${GAMES_INDEX_PAGE_SIZE + 2}::int) as n`;
       await client`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
-        values (1, 'community', 'owned', 13, 1, now(), now() + interval '1 day'),
-          (2, 'community', 'owned', 9, 2, now(), now() + interval '1 day')`;
+        values (${base + 1}, 'community', 'owned', 13, 1, now(), now() + interval '1 day'),
+          (${base + 2}, 'community', 'owned', 9, 2, now(), now() + interval '1 day')`;
       await client`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
-        values (1, 'steam', 'valid-usd', 'USD', 399, 'https://store.steampowered.com/app/1', now(), now() + interval '1 day'),
-          (1, 'steam', 'bad-link', 'USD', 1, 'https://invalid.example/app/1', now(), now() + interval '1 day'),
-          (3, 'steam', 'gbp-only', 'GBP', 99, 'https://store.steampowered.com/app/3', now(), now() + interval '1 day'),
-          (25, 'steam', 'free', 'USD', 0, 'https://store.steampowered.com/app/25', now(), now() + interval '1 day')`;
+        values (${base + 1}, 'steam', 'valid-usd', 'USD', 399, 'https://store.steampowered.com/app/1', now(), now() + interval '1 day'),
+          (${base + 1}, 'steam', 'bad-link', 'USD', 1, 'https://invalid.example/app/1', now(), now() + interval '1 day'),
+          (${base + 3}, 'steam', 'gbp-only', 'GBP', 99, 'https://store.steampowered.com/app/3', now(), now() + interval '1 day'),
+          (${base + 25}, 'steam', 'free', 'USD', 0, 'https://store.steampowered.com/app/25', now(), now() + interval '1 day')`;
       // UUID order puts the only USD candidate below the detail cap for card 2.
       await client`insert into game_deals (id, igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
-        select ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, 2, 'steam',
+        select ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ${base + 2}, 'steam',
           'capped-' || n, case when n <= 100 then 'GBP' else 'USD' end, 99,
           'https://store.steampowered.com/app/2', now(), now() + interval '1 day'
         from generate_series(1, 101) as n`;
