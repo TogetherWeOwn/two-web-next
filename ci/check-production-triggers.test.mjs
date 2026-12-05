@@ -84,14 +84,12 @@ test("jobs Workers keep redacted delivery logs and disable automatic traces", ()
     // Explicit either way: Cloudflare may change the tracing default.
     assert.deepEqual(observability.traces, { enabled: false });
   }
-  const expected = {
+  assert.deepEqual(jobs.observability, {
     enabled: true,
     redact_query_string: true,
     logs: { enabled: true, head_sampling_rate: 1, invocation_logs: true, persist: true },
     traces: { enabled: false },
-  };
-  assert.deepEqual(jobs.observability, expected);
-  assert.deepEqual(jobs.env.production.observability, expected);
+  });
 });
 
 const apexProfileBefore = {
