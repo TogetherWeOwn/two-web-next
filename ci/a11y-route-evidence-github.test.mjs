@@ -54,6 +54,7 @@ test("metadata client accepts valid JSON at the byte limit", async () => {
 for (const stalledPart of ["headers", "body"]) {
   test(`metadata deadline aborts stalled ${stalledPart}`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
+    const signals = [];
     let signal;
     let bodyStarted = false;
     const request = createRouteEvidenceRequest(
@@ -61,6 +62,7 @@ for (const stalledPart of ["headers", "body"]) {
       "test-token",
       async (_url, options) => {
         signal = options.signal;
+        signals.push(signal);
         const stalled = () =>
           new Promise((_, reject) => {
             signal.addEventListener("abort", () => reject(new Error("test-token")), { once: true });
@@ -89,8 +91,18 @@ for (const stalledPart of ["headers", "body"]) {
     t.mock.timers.tick(9_999);
     assert.equal(signal.aborted, false);
     t.mock.timers.tick(1);
-    assert.equal(signal.aborted, true);
+    assert.equal(signals[0].aborted, true);
+    // One timed-out read is retried once under its own fresh 10 s deadline.
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    assert.equal(signals.length, 2);
+    assert.notEqual(signals[1], signals[0]);
+    assert.equal(signals[1].aborted, false);
+    t.mock.timers.tick(9_999);
+    assert.equal(signals[1].aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(signals[1].aborted, true);
     await rejection;
+    assert.equal(signals.length, 2);
   });
 }
 
