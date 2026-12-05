@@ -187,14 +187,19 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
+          # GitHub merges the event head onto the current base tip, which can be
+          # newer than the event's base.sha. The merge's own first parent is the
+          # base under test, so diff against it while the head is the event's.
+          read -r merge_base merge_head extra <<< "$(git show -s --format=%P HEAD)"
+          if [ "$merge_head" = "$HEAD_SHA" ] && [ -z "$extra" ] && [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then
             # A failed diff publishes an empty list, which the scope and Node 22
             # selections below treat as unknown and run everything.
-            if ! git diff --no-ext-diff --no-textconv --name-status -M "$BASE_SHA" HEAD |
+            if ! git diff --no-ext-diff --no-textconv --name-status -M "$merge_base" HEAD |
               awk -F'\t' '{if ($1 ~ /^R/) print $3 "\t" $2; else print $2 "\t"}' > "$RUNNER_TEMP/pr-files.tsv"; then
               echo "::warning::Changed-file diff failed; running every selected area."
               : > "$RUNNER_TEMP/pr-files.tsv"
             fi
+            printf '%s\n' "$merge_base" > "$RUNNER_TEMP/pr-diff-base"
           else
             : > "$RUNNER_TEMP/pr-files.tsv"
           fi
@@ -287,9 +292,15 @@ jobs:
             verdict_skip_ui_audits=false
           fi
           # Only ordinary modifications qualify. Adds, deletes, renames, file
-          # type changes and diff errors all keep the audits selected.
+          # type changes and diff errors all keep the audits selected. Diff
+          # against the same base as the file list when the fetch step kept it.
+          diff_base="$BASE_SHA"
+          if [ -s "$RUNNER_TEMP/pr-diff-base" ]; then
+            read -r diff_base < "$RUNNER_TEMP/pr-diff-base"
+            [[ "$diff_base" =~ ^[0-9a-f]{40}$ ]] || diff_base="$BASE_SHA"
+          fi
           if [ "$verdict_skip_ui_audits" = true ] &&
-             ! git diff --quiet --no-ext-diff --no-textconv --no-renames --diff-filter=m "$BASE_SHA" HEAD --; then
+             ! git diff --quiet --no-ext-diff --no-textconv --no-renames --diff-filter=m "$diff_base" HEAD --; then
             verdict_skip_ui_audits=false
           fi
           if [ "$docs_only" != "$verdict_docs_only" ] || [ "$full" != "$verdict_full" ]; then

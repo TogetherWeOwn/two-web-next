@@ -1252,14 +1252,23 @@ describe("scope token boundary and verdict validation", () => {
     });
     expect(parents.status, parents.stderr).toBe(0);
     const [base, head] = parents.stdout.trim().split(" ");
+    // The event can report a base that GitHub has since advanced past.
+    const staleBase = spawnSync("git", ["rev-parse", "HEAD^1^1"], { cwd: repo, encoding: "utf8" });
+    expect(staleBase.status, staleBase.stderr).toBe(0);
     const rows = join(runnerTemp, "pr-files.tsv");
-    for (const [headSha, expected] of [
-      [head, "docs/moved.md\tsrc/app.ts\n"],
-      [base, ""],
+    for (const [baseSha, headSha, expected] of [
+      [base, head, "docs/moved.md\tsrc/app.ts\n"],
+      [staleBase.stdout.trim(), head, "docs/moved.md\tsrc/app.ts\n"],
+      [base, base, ""],
     ]) {
       const result = spawnSync("bash", ["-c", diff ?? ""], {
         cwd: repo,
-        env: { PATH: process.env.PATH, RUNNER_TEMP: runnerTemp, BASE_SHA: base, HEAD_SHA: headSha },
+        env: {
+          PATH: process.env.PATH,
+          RUNNER_TEMP: runnerTemp,
+          BASE_SHA: baseSha,
+          HEAD_SHA: headSha,
+        },
         encoding: "utf8",
       });
       expect(result.status, result.stderr).toBe(0);
@@ -1316,6 +1325,7 @@ describe("scope token boundary and verdict validation", () => {
     stub?: string;
     eventName?: string;
     baseSha?: string;
+    diffBase?: string;
     changedFiles?: number;
     sameRepo?: boolean;
     queued?: string;
@@ -1337,6 +1347,9 @@ describe("scope token boundary and verdict validation", () => {
       join(runnerTemp, "pr-files.tsv"),
       opts.rows.map((row) => `${row.join("\t")}\n`).join(""),
     );
+    const diffBase = join(runnerTemp, "pr-diff-base");
+    if (opts.diffBase === undefined) rmSync(diffBase, { force: true });
+    else writeFileSync(diffBase, `${opts.diffBase}\n`);
     const output = join(root, "github-output.txt");
     writeFileSync(output, "");
     // No GH_TOKEN on purpose: classification must work token-free.
@@ -1437,6 +1450,21 @@ describe("scope token boundary and verdict validation", () => {
       runClassify({ ...options, rows: eligible, baseSha: "missing-base" }),
       runClassify({ ...options, rows: eligible, stub: wellFormedAllSkipping }),
     ]) {
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.outputs).toContain("skip_ui_audits=false");
+    }
+    // A moved base: the event base is not in the clone, but the merge's own
+    // first parent is, so the audits stay skippable against it.
+    const mergeBase = spawnSync("git", ["rev-parse", "scope-base"], {
+      cwd: repo,
+      encoding: "utf8",
+    }).stdout.trim();
+    const moved = { ...options, rows: eligible, baseSha: "missing-base" };
+    const kept = runClassify({ ...moved, diffBase: mergeBase });
+    expect(kept.status, kept.stderr).toBe(0);
+    expect(kept.outputs).toContain("skip_ui_audits=true");
+    for (const diffBase of ["scope-base", "0".repeat(40)]) {
+      const result = runClassify({ ...moved, diffBase });
       expect(result.status, result.stderr).toBe(0);
       expect(result.outputs).toContain("skip_ui_audits=false");
     }

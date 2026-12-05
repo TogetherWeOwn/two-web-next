@@ -99,8 +99,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
-            git diff --no-ext-diff --no-textconv --name-status -M "$BASE_SHA" HEAD |
+          # Diff against the merge's own first parent: GitHub can merge onto a
+          # base tip newer than the event's base.sha (see ci.yml scope).
+          read -r merge_base merge_head extra <<< "$(git show -s --format=%P HEAD)"
+          if [ "$merge_head" = "$HEAD_SHA" ] && [ -z "$extra" ] && [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then
+            git diff --no-ext-diff --no-textconv --name-status -M "$merge_base" HEAD |
               awk -F'\t' '{if ($1 ~ /^R/) print $3 "\t" $2; else print $2 "\t"}' > "$RUNNER_TEMP/pr-files.tsv"
           else
             : > "$RUNNER_TEMP/pr-files.tsv"
