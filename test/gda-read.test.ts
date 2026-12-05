@@ -88,7 +88,10 @@ describe("GDA read path", () => {
     const { gda } = client(() => priced({ finalMinor: 2500 }));
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
 
-    expect(await gdaDeals(gda, [offer])).toEqual([offer]);
+    expect(await gdaDeals(gda, [offer])).toEqual({
+      deals: [offer],
+      outcome: "upstream_fallback",
+    });
     expect(lastLog()).toMatchObject({ deals: { invalid: 1 } });
     const served = await gdaGamePage(gda, { ...page, deals: [offer] }, 113112, "hades");
     expect(served.deals).toEqual([offer]);
@@ -133,9 +136,10 @@ describe("GDA read path", () => {
   it("keeps a valid zero-price Steam offer on /deals", async () => {
     const { gda } = client(() => priced({ initialMinor: 0, finalMinor: 0 }));
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
-    expect(await gdaDeals(gda, [steam("1145360")])).toMatchObject([
-      { amount: 0, price: "USD 0.00", observedAt: NOW },
-    ]);
+    expect(await gdaDeals(gda, [steam("1145360")])).toMatchObject({
+      deals: [{ amount: 0, price: "USD 0.00", observedAt: NOW }],
+      outcome: "upstream_success",
+    });
   });
 
   it("spends the lookup budget only on offers it can price", async () => {
