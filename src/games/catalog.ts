@@ -91,18 +91,33 @@ export const CATALOG_RELATED_SIZE = 6;
 
 // Published games that share the most genres, then a per-page hash order so
 // ties spread links across the catalog instead of favouring the alphabet.
-// LIMIT allows a bounded sort. INTERSECT counts a shared NULL, which && misses.
-const relatedGames = sql`(SELECT coalesce(json_agg(json_build_object('slug', r.slug, 'name', r.name)
-    ORDER BY r.shared_genres DESC, r.tie_breaker), '[]'::json)
-  FROM (SELECT other.slug, other.name,
-      CASE WHEN other.genres && game.genres OR EXISTS (
-        SELECT FROM unnest(game.genres) AS genre WHERE genre IS NULL
-      ) THEN cardinality(ARRAY(SELECT unnest(other.genres) INTERSECT SELECT unnest(game.genres)))
-      ELSE 0 END AS shared_genres,
-      md5(game.slug || '/' || other.slug) AS tie_breaker
+const relatedCandidate = sql`other.allowlisted AND other.fetched_at IS NOT NULL AND other.igdb_id <> game.igdb_id`;
+const sharedGenres = sql`cardinality(ARRAY(SELECT unnest(other.genres) INTERSECT SELECT unnest(game.genres)))`;
+// INTERSECT counts a shared NULL, while the GIN-backed overlap operator ignores it.
+const hasNullGenre = sql`EXISTS (SELECT 1 FROM unnest(game.genres) AS genre(value) WHERE value IS NULL)`;
+// The fill runs only when matches contains fewer than six rows. It then
+// contains every positive match, or none when NULLs require exact scoring.
+export const relatedGames = sql`(
+  WITH matches AS MATERIALIZED (
+    SELECT other.igdb_id, other.slug, other.name, ${sharedGenres} AS score, md5(game.slug || '/' || other.slug) AS tie
     FROM games other
-    WHERE other.allowlisted AND other.fetched_at IS NOT NULL AND other.igdb_id <> game.igdb_id
-    ORDER BY shared_genres DESC, tie_breaker LIMIT ${CATALOG_RELATED_SIZE}) r)`;
+    WHERE ${relatedCandidate}
+      AND cardinality(game.genres) > 0 AND NOT ${hasNullGenre}
+      AND other.genres && game.genres
+    ORDER BY score DESC, tie LIMIT ${CATALOG_RELATED_SIZE}
+  )
+  SELECT coalesce(json_agg(json_build_object('slug', r.slug, 'name', r.name) ORDER BY r.score DESC, r.tie), '[]'::json)
+  FROM (
+    SELECT slug, name, score, tie FROM matches
+    UNION ALL
+    (SELECT other.slug, other.name,
+        CASE WHEN ${hasNullGenre} THEN ${sharedGenres} ELSE 0 END AS score,
+        md5(game.slug || '/' || other.slug) AS tie
+      FROM games other
+      WHERE ${relatedCandidate} AND other.igdb_id NOT IN (SELECT igdb_id FROM matches)
+      ORDER BY score DESC, tie
+      LIMIT (${CATALOG_RELATED_SIZE} - (SELECT count(*) FROM matches)))
+  ) r)`;
 
 type Offer = AffiliateConfig & {
   name: string;
@@ -134,7 +149,11 @@ export const liveOffer = sql`s.enabled
     OR s.link_method = 'network_template')
   AND d.observed_at <= now() AND d.valid_until > now()`;
 
-function offerQuery(filter: ReturnType<typeof sql>) {
+function offerQuery(filter: ReturnType<typeof sql>, store?: DealStoreSlug) {
+  // Within a single store, rank order is already title and offer ID order.
+  const storeScope = store
+    ? sql`AND s.store_key = ${DEAL_STORES[store].key} ORDER BY g.name, d.id`
+    : sql`ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key`;
   return sql`
     SELECT d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
       d.affiliate_url,
@@ -145,7 +164,7 @@ function offerQuery(filter: ReturnType<typeof sql>) {
       s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
     WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND ${liveOffer} AND ${filter}
-    ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key
+    ${storeScope}
     LIMIT 100`;
 }
 
@@ -223,12 +242,8 @@ export async function loadCatalogDeals(
   freeOnly = false,
 ) {
   const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
-  const filter = slug
-    ? sql`g.slug = ${slug}`
-    : store
-      ? sql`s.store_key = ${DEAL_STORES[store].key} AND ${deals}`
-      : deals;
-  return (await db.execute<Offer>(offerQuery(filter))).flatMap(renderOffer);
+  const query = slug ? offerQuery(sql`g.slug = ${slug}`) : offerQuery(deals, store);
+  return (await db.execute<Offer>(query)).flatMap(renderOffer);
 }
 
 export async function loadSponsoredDeal(db: Db, id: string) {

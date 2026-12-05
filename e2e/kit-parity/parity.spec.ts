@@ -1,9 +1,11 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import {
   expect,
   test,
   type APIRequestContext,
   type APIResponse,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import postgres from "postgres";
@@ -3423,6 +3425,21 @@ async function sweepArchiveTurns(): Promise<void> {
   }
 }
 
+async function expectArchiveFocus(control: Locator): Promise<void> {
+  await expect(control).toBeFocused();
+  await expect(control).toHaveCSS("outline-style", "solid");
+  await expect(control).toHaveCSS("outline-width", "2px");
+  await expect(control).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+}
+
+async function captureArchiveState(page: Page, state: string): Promise<void> {
+  const name = `kit-review-archive-${state}`;
+  await test.info().attach(name, {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+}
+
 test.describe("archive page turns prove successful paging and history", () => {
   test.beforeAll(async () => {
     await seedArchiveTurns();
@@ -3431,6 +3448,150 @@ test.describe("archive page turns prove successful paging and history", () => {
   test.afterAll(async () => {
     await sweepArchiveTurns();
   });
+
+  for (const { name, size } of PARITY_VIEWPORTS) {
+    test(`Kit archive Ember subscription controls on ${name}`, async ({ browser }) => {
+      const context = await browser.newContext({ baseURL: KIT_ORIGIN, viewport: size });
+      try {
+        await context.route("**/*", (route) =>
+          new URL(route.request().url()).origin === KIT_ORIGIN
+            ? route.continue()
+            : route.abort("blockedbyclient"),
+        );
+        await context.addCookies([{ name: "e2e-archive-bypass", value: "1", url: KIT_ORIGIN }]);
+        // Make clipboard permission deterministic while exercising the shipped copy island.
+        await context.addInitScript(() => {
+          Object.defineProperty(navigator, "clipboard", {
+            value: { writeText: async (value: string) => sessionStorage.setItem("copied", value) },
+          });
+        });
+        const page = await context.newPage();
+        const response = await page.goto("/events/past");
+        expect(response?.headers()["x-two-renderer"]).toBe("kit");
+        const help = page.getByTestId("subscription-help");
+        const summary = help.locator("summary");
+        const field = help.getByLabel("Calendar feed URL");
+        const copy = help.getByRole("button", { name: "Copy feed URL" });
+        const status = help.getByRole("status");
+        const audit = () =>
+          new AxeBuilder({ page })
+            .include('[data-testid="subscription-help"]')
+            .include("[data-archive-pager]")
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+            .analyze();
+
+        await expect(field).toBeHidden();
+        await expect(help).toHaveCSS("background-color", "rgb(36, 28, 25)");
+        expect((await audit()).violations).toEqual([]);
+        await page.getByRole("link", { name: "Download calendar (.ics)" }).press("Tab");
+        await expectArchiveFocus(summary);
+        await captureArchiveState(page, `closed-${name}`);
+
+        await page.keyboard.press("Enter");
+        await expect(summary).toHaveCSS("color", "rgb(255, 156, 54)");
+        await page.keyboard.press("Tab");
+        await expectArchiveFocus(field);
+        await expect(field).toHaveValue(`${KIT_ORIGIN}/events.ics`);
+        await expect(field).toHaveCSS("background-color", "rgb(21, 16, 15)");
+        await expect(field).toHaveCSS("border-top-color", "rgb(168, 154, 142)");
+        expect(await page.evaluate("document.documentElement.scrollWidth")).toBe(size.width);
+        expect((await audit()).violations).toEqual([]);
+        await captureArchiveState(page, `expanded-${name}`);
+
+        await page.keyboard.press("Tab");
+        await expectArchiveFocus(copy);
+        await page.keyboard.press("Space");
+        await expect(status).toHaveText("Calendar feed URL copied.");
+        await expect(status).toHaveCSS("background-color", "rgb(46, 36, 32)");
+        await expect(status).toHaveCSS("color", "rgb(246, 241, 234)");
+        expect(await page.evaluate(() => sessionStorage.getItem("copied"))).toBe(
+          `${KIT_ORIGIN}/events.ics`,
+        );
+        await status.scrollIntoViewIfNeeded();
+        await expect(status).toBeInViewport();
+        await captureArchiveState(page, `copied-${name}`);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`Kit archive Ember pager and feeds work without JavaScript on ${name}`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({
+        baseURL: KIT_ORIGIN,
+        viewport: size,
+        javaScriptEnabled: false,
+      });
+      try {
+        await context.route("**/*", (route) =>
+          new URL(route.request().url()).origin === KIT_ORIGIN
+            ? route.continue()
+            : route.abort("blockedbyclient"),
+        );
+        await context.addCookies([{ name: "e2e-archive-bypass", value: "1", url: KIT_ORIGIN }]);
+        const page = await context.newPage();
+        expect((await page.goto("/events/past"))?.headers()["x-two-renderer"]).toBe("kit");
+        const list = page.getByTestId("past-events-list");
+        const pager = page.getByRole("navigation", { name: "Past event pages" });
+        const subscribe = page.getByTestId("events-subscribe");
+        const summary = page.getByTestId("subscription-help").locator("summary");
+        await expect(subscribe).toHaveAttribute(
+          "href",
+          `webcal://${new URL(KIT_ORIGIN).host}/events.ics`,
+        );
+        for (const [label, path, body] of [
+          ["RSS feed", "/events.rss", "<rss"],
+          ["Download calendar (.ics)", "/events.ics", "BEGIN:VCALENDAR"],
+        ] as const) {
+          const link = page.getByRole("link", { name: label });
+          await expect(link).toHaveAttribute("href", `${KIT_ORIGIN}${path}`);
+          const feed = await context.request.get(path, { maxRedirects: 0 });
+          expect(feed.status()).toBe(200);
+          expect(await feed.text()).toContain(body);
+          const nativeRequest = page.waitForRequest(
+            (request) => request.url() === `${KIT_ORIGIN}${path}` && request.isNavigationRequest(),
+          );
+          await link.press("Enter");
+          await nativeRequest;
+          await page.goto("/events/past");
+        }
+        await page.getByRole("link", { name: "upcoming schedule" }).press("Tab");
+        await expectArchiveFocus(subscribe);
+        await summary.press("Enter");
+        await expect(page.getByLabel("Calendar feed URL")).toHaveAttribute("readonly", "");
+        await expect(page.getByTestId("subscription-copy-button")).toBeHidden();
+        await summary.press("Space");
+        await expect(page.getByLabel("Calendar feed URL")).toBeHidden();
+
+        for (const [label, from, to, destination, title] of [
+          ["Older", 1, 2, "/events/past?page=2", archiveTurnTitle(4)],
+          ["Newer", 2, 1, "/events/past", archiveTurnTitle(24)],
+        ] as const) {
+          const link = pager.getByRole("link", { name: label });
+          await expect(pager).toContainText(`Page ${from} of 2`);
+          await expect(link).toHaveAttribute("href", destination);
+          await expect(link).toHaveCSS("background-color", "rgb(36, 28, 25)");
+          await expect(link).toHaveCSS("border-top-color", "rgb(168, 154, 142)");
+          await list.getByRole("link").last().press("Tab");
+          await expectArchiveFocus(link);
+          await captureArchiveState(page, `${label.toLowerCase()}-focused-${name}`);
+          const nextDocument = page.waitForResponse(
+            (response) =>
+              response.url() === `${KIT_ORIGIN}${destination}` &&
+              response.request().isNavigationRequest(),
+          );
+          await page.keyboard.press("Enter");
+          const navigation = await nextDocument;
+          expect(navigation.headers()["x-two-renderer"]).toBe("kit");
+          await expect(pager).toContainText(`Page ${to} of 2`);
+          await expect(list).toContainText(title);
+        }
+      } finally {
+        await context.close();
+      }
+    });
+  }
 
   test("Kit metadata-less archive pagination preserves the restored notice for navigation", async ({
     browser,

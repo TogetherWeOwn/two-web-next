@@ -1407,9 +1407,10 @@ describe("Kit catalog anonymous payloads", () => {
     const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?store=humble&ref=example`));
     expect(execute).toHaveBeenCalledTimes(1);
     const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
-    const [, slot] =
-      text.match(/s\.store_key = \$(\d+) AND \(d\.is_discounted OR d\.price_minor = 0\)/) ?? [];
+    const [, slot] = text.match(/s\.store_key = \$(\d+)/) ?? [];
     expect(params[Number(slot) - 1]).toBe("humble-bundle");
+    expect(text).toContain("AND (d.is_discounted OR d.price_minor = 0)");
+    expect(text).toMatch(/ORDER BY g\.name, d\.id\s+LIMIT 100$/);
     expect(data).toMatchObject({
       store: "Humble Bundle",
       canonical: `${storeOrigin}/deals?store=humble`,
@@ -1812,11 +1813,14 @@ describe("Kit games browse anonymous payloads", () => {
     const execute = vi.fn();
     const invalid = [
       "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
-      "price_min=1.5|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
+      "price_min=1.005|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
+      "price_max=4.9900000000000000001|price_max=1000.01|price_max=-0.01|price_max=5e999|price_max=5e-999|price_max=5&price_max=4.99",
       "review_min=-1|review_min=101|review_min=79.5|review_min=0x50|review_min=80&review_min=80|review_min=&review_min=80",
     ];
     const cases = [
-      ...["preset=free", "sort=price", "low=1"].map((query) => [query, false] as const),
+      ...["preset=free", "sort=price", "low=1", "price_max=4.99"].map(
+        (query) => [query, false] as const,
+      ),
       ...invalid
         .join("|")
         .split("|")
@@ -1829,6 +1833,46 @@ describe("Kit games browse anonymous payloads", () => {
       });
     }
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["4.99", 499],
+    ["9.99", 999],
+    ["5", 500],
+    ["10", 1000],
+  ])("keeps a $%s ceiling through sort and pagination", async (price, cents) => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    useEnv(filtersEnv(execute));
+    const query = `price_max=${price}&platform=Mac`;
+    const listing = (await loads.gamesLoad(guestArgs(`${origin}/games?${query}`))) as {
+      sorts: { value: string; href: string }[];
+    };
+    const sorted = `/games?${query}&sort=name`;
+    expect(listing.sorts).toContainEqual({
+      value: "name",
+      label: "A–Z",
+      href: sorted,
+      current: false,
+    });
+    const sortedListing = (await loads.gamesLoad(guestArgs(`${origin}${sorted}`))) as {
+      nextHref: string;
+    };
+    expect(sortedListing.nextHref).toBe(`${sorted}&page=2`);
+    const next = await loads.gamesLoad(guestArgs(`${origin}${sortedListing.nextHref}`));
+    expect(next).toMatchObject({
+      page: 2,
+      sort: "name",
+      prevHref: sorted,
+      filters: { priceMax: price },
+    });
+    const dialect = new PgDialect();
+    const browseQueries = execute.mock.calls
+      .map(([statement]) => dialect.sqlToQuery(statement))
+      .filter(({ sql }) => /\bFROM games game\b/.test(sql));
+    expect(browseQueries).toHaveLength(3);
+    for (const { params } of browseQueries) {
+      expect(params).toContain(cents);
+    }
   });
 
   describe("collection landing pages", () => {
@@ -2085,7 +2129,7 @@ describe("Kit games browse anonymous payloads", () => {
       ...["popular", "release", "name", "critic", "soonest", "price"],
     ]);
     // The form carries the preset's effective values, never the preset itself.
-    expect(data.filters).toMatchObject({ sort: "name", priceMax: "10", when: "upcoming" });
+    expect(data.filters).toMatchObject({ sort: "name", priceMax: "9.99", when: "upcoming" });
     expect(data.filters).not.toHaveProperty("preset");
     const current = { label: "Under $10", href: "/games?preset=under-10", current: true };
     expect(data.filters.presets).toContainEqual({ value: "under-10", ...current });
@@ -2102,7 +2146,7 @@ describe("Kit games browse anonymous payloads", () => {
 describe("Kit static-leaf anonymous payloads", () => {
   it("GET /about serves its leaf with no member bytes", async () => {
     useEnv(baseEnv());
-    const data = await loads.aboutLoad({ setHeaders: () => {} });
+    const data = await loads.aboutLoad(guestArgs("https://next.example.test/about"));
     expect(serializePayload(data)).toContain("next.example.test");
     assertNoMemberBytes(serializePayload(data), "GET /about");
   });

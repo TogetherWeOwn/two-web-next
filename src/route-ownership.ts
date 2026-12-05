@@ -58,6 +58,8 @@ import { type MemberRead, memberReadResponse } from "./member-reads";
 import { JOIN_RESULT_COOKIE, deleteOpts } from "./return-journey";
 import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origin";
 import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
+import { isPrivacyEdgeRender } from "./privacy-edge-render";
+import { PRIVACY_DOCUMENT } from "./privacy-edge-request";
 import { isTrustedHost } from "./trust-hosts";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
@@ -1131,6 +1133,18 @@ async function dispatchOwnedRequest(
 ): Promise<Response> {
   if (!isTrustedHost(deps.appUrl, [event.request.headers.get("host"), event.url.host])) {
     return deps.honoFetch(event.request);
+  }
+  if (
+    isPrivacyEdgeRender(event.request) &&
+    event.route?.id === PRIVACY_DOCUMENT &&
+    !event.isDataRequest
+  ) {
+    return dispatchKitRequest(event, deps, {
+      method: "GET",
+      path: PRIVACY_DOCUMENT,
+      enabled: true,
+      reads: "public",
+    });
   }
   const path = new URL(event.request.url).pathname;
   if (catalogNamespace(path)) {

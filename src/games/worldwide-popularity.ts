@@ -9,7 +9,7 @@ export type SteamPopularity = {
     peak24h: number | null;
     peak7d: number | null;
     peak30d: number;
-    trend: { date: string; peak: number }[];
+    trend: { date: string; peak: number | null }[];
   } | null;
   reviews: { total: number; positive: number; checkedAt: string } | null;
 };
@@ -34,7 +34,15 @@ export const steamPopularity = sql`(
         'peak24h', max(players) FILTER (WHERE observed_at > now() - interval '24 hours'),
         'peak7d', max(players) FILTER (WHERE observed_at > now() - interval '7 days'),
         'peak30d', max(players),
-        'trend', coalesce((SELECT json_agg(peaks ORDER BY date) FROM peaks), '[]'::json)
+        'trend', (
+          SELECT json_agg(json_build_object('date', date, 'peak', peaks.peak) ORDER BY date)
+          FROM (
+            SELECT (now() AT TIME ZONE 'UTC')::date - days_ago AS date
+            FROM generate_series(0, 6) AS series(days_ago)
+          ) AS days
+          -- Keep a measured peak on the oldest partial UTC day without filling that day as a gap.
+          FULL JOIN peaks USING (date)
+        )
       ) END FROM recent
     )
   ) FROM game_steam_apps steam WHERE app_id = game.steam_app_id

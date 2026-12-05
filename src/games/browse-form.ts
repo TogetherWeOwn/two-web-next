@@ -3,6 +3,8 @@ import {
   GAMES_PRESETS,
   type GamesPreset,
   type GamesQuery,
+  formatGamesPrice,
+  parseGamesPriceInput,
 } from "./browse-filters";
 
 const PRESET_LABELS: Record<GamesPreset, string> = {
@@ -31,11 +33,22 @@ const RANGES = [
   ["from", "to"],
   ["price_min", "price_max"],
 ] as const;
-const NUMBER_FIELDS = [...RANGES.flat(), "review_min"];
 
 // HTML number-input syntax, such as "10.00" or "2e3"; anything else is left for the parser to refuse.
 const NUMBER = /^\d*\.?\d+(e[+-]?\d+)?$/i;
 const isNumber = (values: string[]) => values.length === 1 && NUMBER.test(values[0] as string);
+const yearInput = (value: string) => {
+  const year = Number(value);
+  return NUMBER.test(value) && Number.isSafeInteger(year) ? String(year) : "";
+};
+const priceInput = (value: string) => formatGamesPrice(parseGamesPriceInput(value));
+const RANGE_INPUTS = {
+  from: yearInput,
+  to: yearInput,
+  price_min: priceInput,
+  price_max: priceInput,
+  review_min: yearInput,
+};
 
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
@@ -44,11 +57,12 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
   if (search.getAll("review_min").length === 1) blankable.push("review_min");
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
-  for (const name of NUMBER_FIELDS) {
-    const values = kept.getAll(name);
-    const n = Number(values[0]);
-    if (isNumber(values) && Number.isSafeInteger(n) && String(n) !== values[0]) {
-      kept.set(name, String(n));
+  for (const name of [...RANGES.flat(), "review_min"] as const) {
+    const [value, repeat] = kept.getAll(name);
+    if (value === undefined || repeat !== undefined) continue;
+    const canonical = RANGE_INPUTS[name](value);
+    if (canonical && canonical !== value) {
+      kept.set(name, canonical);
       changed = true;
     }
   }
@@ -63,9 +77,6 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const query = kept.toString();
   return changed ? (query ? `/games?${query}` : "/games") : null;
 }
-
-const dollars = (cents: number | undefined, round: (n: number) => number) =>
-  cents === undefined ? "" : String(round(cents / 100));
 
 /** Form state from the effective filters, so the form never submits a contradicting preset. */
 export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string) {
@@ -89,9 +100,8 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
         href: `/games?preset=${preset}`,
         current: preset === query.preset,
       })),
-    // Presets cap prices in cents ("Under $5" is up to $4.99); whole dollars round outward.
-    priceMin: dollars(f.priceMinCents, Math.floor),
-    priceMax: dollars(f.priceMaxCents, Math.ceil),
+    priceMin: formatGamesPrice(f.priceMinCents),
+    priceMax: formatGamesPrice(f.priceMaxCents),
     low: f.historicalLow === true,
     from: f.releasedFrom === undefined ? "" : String(f.releasedFrom),
     to: f.releasedTo === undefined ? "" : String(f.releasedTo),
