@@ -22,7 +22,7 @@ try {
   async function visit(
     name,
     path,
-    { allowBeacon = false, headers, init, signIn = false, urlOptions } = {},
+    { allowBeacon = false, fromHome = false, headers, init, signIn = false, urlOptions } = {},
   ) {
     const context = await browser.newContext({
       extraHTTPHeaders: headers,
@@ -51,9 +51,20 @@ try {
         page.waitForResponse(
           (response) => response.url() === collector && response.request().method() === "POST",
         );
-      const response = await page.goto(origin + path, urlOptions);
+      let response;
+      if (fromHome) {
+        await page.goto(origin + "/");
+        const loginDocument = page.waitForResponse(
+          (reply) => reply.url() === origin + path && reply.request().isNavigationRequest(),
+        );
+        await page.getByRole("link", { name: "Log in", exact: true }).click();
+        response = await loginDocument;
+        await page.waitForLoadState("load");
+      } else {
+        response = await page.goto(origin + path, urlOptions);
+      }
+      assert.equal(response.status(), 200);
       if (allowBeacon) {
-        assert.equal(response.status(), 200);
         assert.match((await response.allHeaders())["cache-control"], /(?:^|,\s*)no-store(?:,|$)/);
         assert.equal(await page.locator(beacon).count(), 1);
         assert.ok((await received).ok(), "Isolated Cloudflare collector rejected the POST");
@@ -64,6 +75,9 @@ try {
         );
       }
       if (signIn) {
+        await page.waitForFunction(() =>
+          Boolean(document.querySelector('input[name="turnstileToken"]')?.value),
+        );
         await page.evaluate(() => {
           window.mailflareSmokeOldDocument = true;
         });
@@ -83,7 +97,7 @@ try {
         assert.equal((await context.request.get(origin + "/api/auth/me")).status(), 200);
         allowBeacon = false;
         calls.length = 0;
-        for (const signedInPath of ["/login", "/login?add=1", "/inbox", "/settings"]) {
+        for (const signedInPath of ["/login", "/login?add=1", "/inbox", "/compose", "/settings"]) {
           await page.goto(origin + signedInPath);
           assert.equal(await page.locator(beacon).count(), 0);
         }
@@ -102,8 +116,10 @@ try {
 
   if (mode === "on") {
     await visit("GPC before eligible navigation", "/login", { headers: { "Sec-GPC": "1" } });
-    await visit("canonical signed-out plus full-document sign-in", "/login", {
+    await visit("direct canonical signed-out login", "/login", { allowBeacon: true });
+    await visit("landing link and full-document sign-in", "/login", {
       allowBeacon: true,
+      fromHome: true,
       signIn: true,
     });
     await visit("GPC after eligible navigation", "/login", { headers: { "Sec-GPC": "1" } });

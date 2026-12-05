@@ -15,8 +15,8 @@ also checks the full URL, document referrer, GPC and the local session store
 before loading the vendor script. A storage failure suppresses collection.
 The eligible response is private and no-store. Only that candidate receives
 the Cloudflare script and collector CSP sources. The script uses `spa: false`
-and sign-in success, session redirects and the password-reset link leave the
-document.
+and ordinary navigation into sign-in, successful sign-in, session redirects
+and the password-reset link use full documents.
 
 ## Isolated acceptance
 
