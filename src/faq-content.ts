@@ -89,7 +89,7 @@ export const FAQS: Array<{
       ],
       [
         "What time is an event in my time zone?",
-        "Events are listed in the time zone the host set, and each event page shows its UTC offset. To compare that with your own clock, or to find evening hours that work across two to four time zones, use the timezone planner. It also copies Discord timestamps that show in each reader's local time.",
+        "Each event page shows its start with the host's time zone and UTC offset, and its “Show in my device timezone” button converts that to your own clock. To compare evening hours across two to four of the planner's ten common regions, use the timezone planner. It also copies Discord timestamps that show in each reader's local time.",
         { label: "Timezone planner", href: "/tools/timezone-planner" },
       ],
       [

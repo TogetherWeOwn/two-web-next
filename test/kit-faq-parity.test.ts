@@ -209,6 +209,9 @@ describe("faq shared content source", () => {
     expect(hrefs.filter((href) => href.startsWith("/games") || href.startsWith("/deals"))).toEqual(
       [],
     );
+    // A gated route written into the answer text would be crawlable too.
+    const answers = FAQS.flatMap((group) => group.items).map(([, answer]) => answer);
+    expect(answers.filter((answer) => /\/(?:games|deals)\b/.test(answer))).toEqual([]);
   });
 
   it("passes the app URL and the shared questions to the Kit page", () => {
