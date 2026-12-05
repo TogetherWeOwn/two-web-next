@@ -9,7 +9,7 @@ import {
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
 import { readDealsHub } from "../../../../src/games/deals-hub";
-import { sponsoredDealLocation } from "../../../../src/games/sponsored-deal";
+import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
 
@@ -30,10 +30,13 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     error(404, "Store deals not found");
   }
   if (url.searchParams.has("out")) {
-    const location = await sponsoredDealLocation(request, env);
-    if (!location) error(404, "Offer not found");
+    const offer = await resolveSponsoredOffer(request, env);
+    if (!offer) error(404, "Offer not found");
+    if (!offer.location) {
+      error(404, { message: "Offer unavailable", offerUnavailable: true });
+    }
     setHeaders({ "X-Robots-Tag": "noindex, nofollow" });
-    redirect(302, location, { external: [new URL(location).origin] });
+    redirect(302, offer.location, { external: [new URL(offer.location).origin] });
   }
   const gamesEnabled = env.IGDB_GAMES_ENABLED === "true";
   const [view, repeatView] = url.searchParams.getAll("view");
@@ -64,19 +67,23 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
       canonical: canonicalUrl(env.APP_URL, `/deals?view=games${page === 1 ? "" : `&page=${page}`}`),
     };
   }
-  const deals = await readDealsHub(env, store, request.method === "GET");
-  // A paused merchant leaves its store page empty; keep that out of the index.
-  if (store && !deals.length) setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  const [price, repeatPrice] = url.searchParams.getAll("price");
+  const freeOnly = price === "free" && repeatPrice === undefined;
+  const deals = await readDealsHub(env, store, request.method === "GET", freeOnly);
+  // Filtered views and empty store pages stay out of the index.
+  if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
   const storeName = store && DEAL_STORES[store].name;
   return {
     directory: null,
     deals,
     store: storeName ?? null,
+    storeSlug: store ?? null,
     stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
+    freeOnly,
     gamesEnabled,
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: dealsJsonLd(canonical, deals, gamesEnabled, storeName),
+    jsonLd: freeOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
   };
 };

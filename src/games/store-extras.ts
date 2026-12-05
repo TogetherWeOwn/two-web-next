@@ -43,6 +43,7 @@ export class RateLimitedError extends UpstreamError {
     super(upstream ? "status 429" : "blocked");
   }
 }
+export class SteamStoreGateError extends Error {}
 const open = async () => {};
 
 export async function fetchJson(fetcher: Fetcher, url: string, init: RequestInit, cap: number) {
@@ -236,8 +237,8 @@ export function logFailure(source: string, error: unknown) {
 }
 
 /**
- * Claims, fetches and stores one Steam app row; false when another run owns it. `gate` runs before
- * each Steam call. A failure delays the row; a rate limit rethrows before any write (the claim lapses).
+ * Claims, fetches and stores one Steam app row. Cache and retry updates both need the original
+ * lease. A rate limit or unavailable gate leaves the claim to lapse.
  */
 export async function refreshSteamStoreExtras(
   sql: Sql,
@@ -251,23 +252,25 @@ export async function refreshSteamStoreExtras(
     on conflict (app_id) do update set refresh_after = excluded.refresh_after
     where game_steam_store_details.refresh_after <= now()
     returning refresh_after::text as lease`;
-  if (!claim) return false;
+  if (!claim) return "lost_claim";
   try {
     const details = await fetchSteamStoreExtras(appId, fetcher, gate);
-    await sql`
+    const [written] = await sql`
       update game_steam_store_details
       set details = ${details === null ? null : JSON.stringify(details)}::text::jsonb, fetched_at = now(),
         refresh_after = now() + make_interval(secs => ${STEAM_TTL_SECONDS})
-      where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz`;
+      where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz
+      returning 1`;
+    return written ? "written" : "lost_claim";
   } catch (error) {
-    logFailure("steam", error);
-    if (error instanceof RateLimitedError) throw error;
-    await sql`
+    if (error instanceof RateLimitedError || error instanceof SteamStoreGateError) throw error;
+    const [rescheduled] = await sql`
       update game_steam_store_details
       set refresh_after = now() + make_interval(secs => ${STEAM_RETRY_SECONDS})
-      where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz`;
+      where app_id = ${appId} and refresh_after = ${claim.lease}::timestamptz
+      returning 1`;
+    return rescheduled ? "retryable_failure" : "lost_claim";
   }
-  return true;
 }
 
 export const background = (task: Promise<unknown>) =>

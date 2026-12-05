@@ -91,6 +91,7 @@ export const catalogPayloads = [
     },
     expected: {
       name: "Example Game",
+      catalogTitle: "Example Game",
       slug: "example-game",
       dealsEnabled: false,
       deals: [],
@@ -138,6 +139,8 @@ export const catalogPayloads = [
       gamesEnabled: false,
       directory: null,
       store: null,
+      storeSlug: null,
+      freeOnly: false,
       stores: [
         { slug: "humble", name: "Humble Bundle" },
         { slug: "steam", name: "Steam" },

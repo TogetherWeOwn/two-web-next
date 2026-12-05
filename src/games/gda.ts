@@ -63,7 +63,8 @@ const isStrings = (value: unknown) =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 const optional = (value: unknown, check: (value: unknown) => boolean) =>
   value === undefined || check(value);
-const isMinor = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+const isMinor = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const isDate = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
 
 // Checks every field the return type promises, and that the game is the one
@@ -104,7 +105,8 @@ const isAmount = (value: unknown) =>
   (value.exponent as number) >= 0 &&
   (value.exponent as number) <= 4 &&
   isMinor(value.initialMinor) &&
-  isMinor(value.finalMinor);
+  isMinor(value.finalMinor) &&
+  value.finalMinor <= value.initialMinor;
 
 function isLows(value: unknown): value is GdaLows | null {
   if (value === null) return true;

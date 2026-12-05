@@ -2,7 +2,7 @@ import {
   catalogNamespace,
   catalogNotFound,
   DEALS_MARKDOWN_PATH,
-  gameSlugFromPath,
+  gameDetailOrShareSlugFromPath,
 } from "./games/routes";
 // Exact route ownership for the SvelteKit strangler.
 //
@@ -1145,7 +1145,7 @@ async function dispatchOwnedRequest(
         : catalog?.games === "true" &&
           (path === "/games"
             ? catalog.index === "true" && method === "GET"
-            : gameSlugFromPath(path));
+            : gameDetailOrShareSlugFromPath(path));
     const requestId = requestReference(event.request);
     if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
       return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);

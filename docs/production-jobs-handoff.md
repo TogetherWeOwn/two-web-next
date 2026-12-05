@@ -70,8 +70,9 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
     key and its origin, put the same way with `--env production`. Follow
     [Set, rotate and read back](./jobs-handoff.md#set-rotate-and-read-back)
     for rotation, and [Turn delivery off](./jobs-handoff.md#turn-delivery-off)
-    with `--env production` to stop delivery. Production jobs keeps Workers
-    observability off, so Discord fetch spans are never stored.
+    with `--env production` to stop delivery. Production Jobs leaves automatic
+    Workers Traces disabled. Discord member and DM channel IDs appear in URL
+    paths, so query-string redaction alone cannot protect them in fetch spans.
 
 Do not provision on jobs: `DISCORD_CLIENT_SECRET`, `SESSION_SECRET`,
 `DISCORD_MODERATOR_ROLE_IDS`, `QUEUE_RECONCILE_*` (separate authorization).
@@ -97,6 +98,23 @@ credential to fill a gap, do not copy staging values, and do not provision
 - Jobs `queue.failing` traces page through `two-web-next-alerts-production`
   (`APP_SCRIPT_NAMES` includes `two-web-jobs-production`, pinned by
   `test/tail-alerts.test.ts` and `ci/check-config-docs.mjs`).
+
+### Workers Logs readback
+
+Production Jobs persists invocation logs and console records at a 50%
+head sampling rate. Look for `jobs.span` in Workers Logs for
+`two-web-jobs-production` and verify the release SHA and Worker version.
+Each sampled invocation adds up to one application span with a fixed
+`queue` or `scheduled` trigger, duration, and `resolved` or `rejected`
+handler outcome. A resolved queue handler can still retry individual
+messages. The scheduled span measures the primary handler, while catalog
+jobs registered separately with `waitUntil` keep their own diagnostics.
+
+Use the next few scheduled ticks for readback. A tick can fall outside
+the sample. Compare seven-day Jobs log ingestion before and after the
+rollout, and check account billable usage against the shared 10 GB-month
+storage allowance. With seven-day retention, steady ingestion contributes
+roughly seven thirtieths of its monthly volume to GB-month.
 
 ## Coordinated hold (required before any transfer mutation)
 

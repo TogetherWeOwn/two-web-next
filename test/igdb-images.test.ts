@@ -46,6 +46,10 @@ it("accepts only fixed IGDB image URLs and canonical cache paths", async () => {
     `${cover}?url=https://example.com/image.jpg`,
     `${cover}/extra`,
     "/igdb-images/t_original/co1234.jpg",
+    "/igdb-images/t_1080p/co1234.avif",
+    "/igdb-images/t_cover_big/co1234.avif",
+    "/igdb-images/t_cover_small/co1234.avif",
+    "/igdb-images/t_cover_small_2x/co1234.avif",
     "/igdb-images/t_cover_big/co1234.svg",
     "/igdb-images/t_cover_big/co%2F1234.jpg",
     "/igdb-images/t_cover_big/%63o1234.jpg",
@@ -70,6 +74,9 @@ it.each([
   ["t_cover_small", "jpg", "image/jpeg"],
   ["t_cover_small_2x", "jpg", "image/jpeg"],
   ["t_screenshot_med", "webp", "image/webp"],
+  ["t_screenshot_med", "avif", "image/avif"],
+  ["t_logo_med", "avif", "image/avif"],
+  ["t_logo_med", "jpg", "image/jpeg"],
   ["t_1080p", "png", "image/png"],
 ])(
   "caches %s %s at the edge for 30 days and reuses it for GET and HEAD",
@@ -215,6 +222,38 @@ it.each([
       }
     }
     expect(html).not.toContain("images.igdb.com");
+  } finally {
+    cleanup();
+  }
+});
+
+it("renders shareable free-filter links, sponsored disclosure and a clear empty state on Deals", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/deals/+page.svelte");
+  const data = {
+    ...deals.expected,
+    deals: [{ ...deals.expected.deals[0], price: "USD 0.00", amount: 0 }],
+    canonical: `${site}/deals?store=humble`,
+    jsonLd: null,
+    freeOnly: true,
+    store: "Humble Bundle",
+    storeSlug: "humble",
+  };
+  try {
+    const html = renderPage(data);
+    expect(html).toMatch(/<search[^>]* aria-label="Deals by price"/);
+    expect(html).toMatch(
+      /href="\/deals\?store=humble&amp;price=free" aria-current="true"[^>]*>Free only/,
+    );
+    expect(html).toMatch(/href="\/deals\?price=free"[^>]*>All game deals/);
+    expect(html).toMatch(/href="\/deals\?store=steam&amp;price=free"[^>]*>Steam deals/);
+    expect(html).toContain('rel="sponsored nofollow noreferrer noopener"');
+    expect(html).toContain("Some links on this page are affiliate links.");
+    expect(html).not.toContain('data-testid="catalog-jsonld"');
+
+    const empty = renderPage({ ...data, deals: [], hasAffiliateLinks: false });
+    expect(empty).toContain("There are no verified free Humble Bundle offers right now.");
+    expect(empty).toMatch(/href="\/deals\?store=humble"[^>]*>Show all prices/);
+    expect(empty).not.toContain("Some links on this page are affiliate links.");
   } finally {
     cleanup();
   }

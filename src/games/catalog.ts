@@ -225,8 +225,13 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
   return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
 }
 
-export async function loadCatalogDeals(db: Db, slug?: string, store?: DealStoreSlug) {
-  const deals = sql`(d.is_discounted OR d.price_minor = 0)`;
+export async function loadCatalogDeals(
+  db: Db,
+  slug?: string,
+  store?: DealStoreSlug,
+  freeOnly = false,
+) {
+  const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
   const filter = slug
     ? sql`g.slug = ${slug}`
     : store
@@ -245,6 +250,13 @@ export async function loadSponsoredDeal(db: Db, id: string) {
 export type CatalogDeal = Awaited<ReturnType<typeof loadCatalogDeals>>[number];
 
 const publishedGames = sql`allowlisted AND fetched_at IS NOT NULL`;
+
+export async function publishedGameTitle(db: Db, slug: string): Promise<string | null> {
+  const [game] = await db.execute<{ name: string }>(
+    sql`SELECT name FROM games WHERE slug = ${slug} AND ${publishedGames}`,
+  );
+  return game?.name ?? null;
+}
 
 export async function countCatalogGames(db: Db) {
   const [result] = await db.execute<{ total: number }>(
