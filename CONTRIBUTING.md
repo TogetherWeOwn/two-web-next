@@ -170,7 +170,11 @@ failing post-merge qualification holds production promotion, not a request to
 stage the unmerged PR first.
 
 The automatic path is not a promise that every merged SHA becomes eligible.
-Currently `e2e-staging.yml` scope-skips `staging-journeys` and `staging-passive`
+On automatic runs, `e2e-staging.yml` checks the serving SHA under the staging
+deploy lock. A valid mismatch marks the run ineligible and skips all four
+qualification jobs. A missing or unreadable identity leaves their own identity
+checks in charge. Manual dispatch follows the regular qualification path.
+The workflow also scope-skips `staging-journeys` and `staging-passive`
 for docs/test-only deploys. Those skips are not passing qualification evidence;
 `ci/resolve-promotion-sha.mjs` requires successful journeys and executed quality
 checks in a post-deploy `workflow_run`, plus soak, for automatic selection.
@@ -228,6 +232,13 @@ the required size evaluation, which reports as `pr-size-gate / gate` (see
 Branch protection and required checks above). A Monday run of the same workflow
 prints the weekly tally of merged pull requests per size; the labels are the
 durable record behind it.
+
+An ordinary submitted review can skip the repeat runner when it targets the
+event's PR head, the PR carries `size/S` or `size/M`, and `size-exception` is
+absent. The advisory labels only control scheduling. Branch protection and CI
+admission still require a measured result for the current head. Dismissals,
+exception reviews, label changes, base retargets, pushes and ready events run
+the size gate. Ordinary PR text edits skip it.
 
 ### Change-gated CI and `ci-ok`
 
@@ -382,10 +393,13 @@ merge SHA. Use commit-scoped ignore fingerprints to limit an exception to one
 occurrence. A fingerprint scoped to the original commit does not also exempt
 the merge occurrence.
 
-Base retargets rerun both gates. Title and body edits rerun lint and verify
-`gitleaks` for the exact merge commit. A missing receipt requires a fresh source
-scan. Record post-open review approvals and CI links as PR comments to avoid
-triggering metadata validation.
+Base retargets rerun both gates. Title and body edits rerun lint and reuse a
+verified `gitleaks` receipt for the exact merge commit when available. When no
+receipt is available, including while the source scan is queued or after it's
+cancelled before it starts, the same job scans the full history and confirms the
+scanned revision is still current. An unsuccessful source scan remains a failure.
+Record post-open review approvals and CI links as PR comments to avoid triggering
+metadata validation.
 
 On a pull request the job applies the merge commit's first parent's
 `.gitleaks.toml` and `.gitleaksignore` and ignores inline `gitleaks:allow`
@@ -533,6 +547,19 @@ npm run check                    # lint + format + typecheck + config drift + te
 ```
 
 ### Verify a change before opening a PR
+
+Run `scripts/install-hooks.sh` once per clone. The installer uses a shared Git
+hooks path so linked worktrees inherit it, and preserves existing hooks.
+Branches predating the hook keep their existing push behavior until they take
+the change. Install Gitleaks and GNU coreutils, fetch `origin/main`, and install
+the locked root and Kit dev dependencies in each worktree that runs type checks. `scripts/prepush`
+runs the same checks manually on a clean committed HEAD. A failed hook stops
+the push. Fix the failure and retry with verification enabled.
+
+The gate scans the commit range with the policy from `origin/main`, checks the
+normal 400-line and 20-file size limits, and runs formatting, lint, type checks,
+offline fixtures and bundle checks for the areas the PR changes. Use the hosted
+checks for the full suites and the source scan receipt on PR metadata edits.
 
 #### AI contributors: exact-head GitHub Actions
 

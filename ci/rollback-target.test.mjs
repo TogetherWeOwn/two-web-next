@@ -2226,7 +2226,7 @@ test("promotion records a valid rollback target and honours the drill hold befor
   const confirmAt = job.indexOf(
     "- name: Confirm the recorded rollback target still exists with its secrets",
   );
-  const tailAt = job.indexOf("- name: Deploy production alert Tail Worker first");
+  const tailAt = job.indexOf("- name: Verify the production alert Tail Worker exists");
   assert.ok(confirmAt > 0 && confirmAt < tailAt);
   // The live-state checks run the workflow-tip scripts, not the target
   // checkout's: a rescue redeploy of a commit older than

@@ -14,7 +14,7 @@ import {
   parseGamesQuery,
 } from "../../../../src/games/browse-filters";
 import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
-import { catalogDb } from "../../../../src/games/catalog";
+import { catalogDb, lowestGamePrices } from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
@@ -94,7 +94,8 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     error(404, "Games page not found");
   }
   const page = Number(pageParam ?? "1");
-  const { games, hasNext } = await listGamesIndex(await catalogDb(env), {
+  const db = await catalogDb(env);
+  const { games, hasNext } = await listGamesIndex(db, {
     sort,
     page,
     community,
@@ -102,6 +103,12 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     deals,
   });
   if (!games.length && page > 1) error(404, "Games page not found");
+  const prices = deals
+    ? await lowestGamePrices(
+        db,
+        games.map(({ slug }) => slug),
+      )
+    : null;
   if (community) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
@@ -112,7 +119,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   }
   const canonical = canonicalUrl(env.APP_URL, href);
   return {
-    games,
+    games: games.map((game) => ({ ...game, priceUsdCents: prices?.get(game.slug) ?? null })),
     sort,
     page,
     preset: query?.preset ?? null,
