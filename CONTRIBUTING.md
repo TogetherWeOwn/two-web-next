@@ -170,7 +170,11 @@ failing post-merge qualification holds production promotion, not a request to
 stage the unmerged PR first.
 
 The automatic path is not a promise that every merged SHA becomes eligible.
-Currently `e2e-staging.yml` scope-skips `staging-journeys` and `staging-passive`
+On automatic runs, `e2e-staging.yml` checks the serving SHA under the staging
+deploy lock. A valid mismatch marks the run ineligible and skips all four
+qualification jobs. A missing or unreadable identity leaves their own identity
+checks in charge. Manual dispatch follows the regular qualification path.
+The workflow also scope-skips `staging-journeys` and `staging-passive`
 for docs/test-only deploys. Those skips are not passing qualification evidence;
 `ci/resolve-promotion-sha.mjs` requires successful journeys and executed quality
 checks in a post-deploy `workflow_run`, plus soak, for automatic selection.
