@@ -1249,6 +1249,7 @@ jobs:
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         run: npx wrangler deploy --config web/wrangler.staging.jsonc --dry-run --outdir "$RUNNER_TEMP/kit-staging-worker-dry-run"
       - name: Kit Worker runtime fixture (disposable Postgres, fake Discord)
+        id: kit-worker-runtime-fixture
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         run: node ci/kit-worker-e2e.mjs
         env:
@@ -1270,6 +1271,23 @@ jobs:
           name: kit-profile-write
           path: artifacts/kit-profile-write/
           if-no-files-found: ignore
+          retention-days: 14
+      # Also runs after a parity failure so a broken fixture still leaves a
+      # timing log; the receipt upload below needs the benchmark to pass.
+      - name: Native Kit event read benchmark (disposable Postgres)
+        id: kit-event-read-benchmark
+        timeout-minutes: 10
+        if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (steps.kit-worker-runtime-fixture.outcome == 'success' || steps.kit-worker-runtime-fixture.outcome == 'failure') }}
+        run: node ci/kit-worker-e2e.mjs --event-read-benchmark
+        env:
+          KIT_WORKER_TEST_DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+      - name: Retain native Kit event read benchmark receipt
+        if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && steps.kit-event-read-benchmark.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit-event-read-benchmark
+          path: artifacts/kit-event-read-benchmark.json
+          if-no-files-found: error
           retention-days: 14
       - name: Staging deployment gate selftest (stubbed, no Cloudflare calls)
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
