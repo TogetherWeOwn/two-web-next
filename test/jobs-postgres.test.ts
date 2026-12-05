@@ -473,7 +473,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await sql`update store_affiliate_configs set affiliate_tag = 'fixture' where store_key = 'humble-bundle'`;
     await sql`update game_deals set is_discounted = true where id = ${deal!.id}`;
     const hubOffers = await loadCatalogDeals(fixture!.db);
-    const game = await loadCatalogGame(fixture!.db, "catalog-deal", vi.fn(), true);
+    const game = await loadCatalogGame(fixture!.db, "catalog-deal", vi.fn(), {
+      includeOffers: true,
+    });
     expect(game?.deals).toEqual(await loadCatalogDeals(fixture!.db, "catalog-deal"));
     expect(hubOffers).toHaveLength(100);
     expect(hubOffers).toContainEqual(
@@ -979,6 +981,38 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await sql`select igdb_id from games where slug = 'made-up-game'`).toEqual([]);
   });
 
+  it("reads the current Steam cache and eligible ranks with the catalog row", async () => {
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, details, steam_app_id)
+      values
+        (9000031, 'catalog-sections', true, 'Catalog Sections', now(), now() + interval '1 day', '{}', 424231),
+        (9000032, 'catalog-sections-other', true, 'Other Catalog Sections', now(), now() + interval '1 day', '{}', 424232)`;
+    await sql`insert into game_steam_store_details (app_id, details)
+      values (424231, '{"achievements":42}'), (424232, '{"achievements":23}')`;
+    await sql`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+      select 9000031, scope::game_stat_scope, metric, rank, app, now(), now() + freshness
+      from (values
+        ('global', 'rank_steam_most_played', 3, 424231, interval '1 day'),
+        ('global', 'rank_steam_top_sellers', 5, 424232, interval '1 day'),
+        ('global', 'rank_igdb_popularity', 8, null, interval '-1 day'),
+        ('community', 'rank_community_most_wanted', 42, null, interval '1 day'),
+        ('community', 'rank_community_owned', 1001, 424231, interval '1 day')
+      ) as ranks(scope, metric, rank, app, freshness)`;
+    const db = fixture!.db;
+    const background = vi.fn();
+    const global = [{ key: "rank_steam_most_played", rank: 3 }];
+    const load = (rankScope: "global" | "community") =>
+      loadCatalogGame(db, "catalog-sections", background, { includeSteamStore: true, rankScope });
+    expect(await load("community")).toMatchObject({
+      steamStore: { appId: 424231, achievements: 42 },
+      ranks: { global, community: [{ key: "rank_community_most_wanted", tier: 100 }] },
+    });
+    expect(await load("global")).toMatchObject({ ranks: { global, community: [] } });
+    expect(
+      await loadCatalogGame(db, "catalog-sections-other", background, { includeSteamStore: true }),
+    ).toMatchObject({ steamStore: { appId: 424232, achievements: 23 } });
+    expect(background).not.toHaveBeenCalled();
+  });
+
   it("counts consented accounts and rounds Community totals at the publication floor", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, details, steam_app_id)
       values (9000041, 'community-fixture', true, 'Community Fixture', now(), now() + interval '24 hours', '{}', 424242)`;
@@ -1112,6 +1146,120 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         expect(await slugs({ reviewBand: 100 })).toEqual([]);
       });
     } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it("reads public Community counts only for displayed name and release cards", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    const execute = vi.spyOn(isolated.db, "execute");
+    type Plan = {
+      "Relation Name"?: string;
+      "Actual Loops": number;
+      Plans?: Plan[];
+    };
+    const statScans = (plan: Plan): number[] => [
+      ...(plan["Relation Name"] === "game_member_stats" ? [plan["Actual Loops"]] : []),
+      ...(plan.Plans ?? []).flatMap(statScans),
+    ];
+    const explainBrowse = async () => {
+      const [statement] = execute.mock.lastCall!;
+      const [row] = await isolated.db.execute<{ "QUERY PLAN": { Plan: Plan }[] }>(query`
+        EXPLAIN (ANALYZE, FORMAT JSON) ${typeof statement === "string" ? query.raw(statement) : statement}
+      `);
+      return statScans(row!["QUERY PLAN"][0]!.Plan);
+    };
+    try {
+      await client`insert into games
+        (igdb_id, slug, name, allowlisted, fetched_at, stale_at, release_date, steam_app_id, genres)
+        select 9900000 + n, 'browse-plan-' || lpad(n::text, 3, '0'),
+          'Game ' || lpad((n / 2)::text, 3, '0'),
+          n <> 99, now(), now() + interval '1 day',
+          case n % 3 when 1 then date '2024-06-01' when 2 then date '2024-01-01' end,
+          9900000 + n, case when n = 98 then '{Racing}'::text[] else '{Browse fixture}'::text[] end
+        from generate_series(1, 99) n order by n desc`;
+      await client`insert into game_member_stats
+        (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+        select igdb_id, 'community', metric, value, source_app_id, now(), valid_until
+        from games cross join lateral (values
+          ('owned', 29, steam_app_id, now() + interval '1 day'),
+          ('played_this_month', case when igdb_id % 4 = 0 then 9 else 12 end,
+            case when igdb_id % 4 = 1 then 9900100 else steam_app_id end,
+            case when igdb_id % 4 = 2 then now() - interval '1 day' else now() + interval '1 day' end)
+        ) stat(metric, value, source_app_id, valid_until)
+        where igdb_id between 9900001 and 9900099`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        select igdb_id, 'steam', igdb_id::text, 'USD', price_minor,
+          'https://store.steampowered.com/app/' || igdb_id, now(), now() + interval '1 day'
+        from (values (9900001, 299), (9900002, 599)) offers(igdb_id, price_minor)`;
+      await client`analyze games`;
+      await client`analyze game_member_stats`;
+
+      const eligible = Array.from({ length: 97 }, (_, i) => i + 1);
+      const releaseDates = [null, "2024-06-01", "2024-01-01"];
+      const filters = { genre: ["Browse fixture"] };
+      for (const sort of ["name", "release"] as const) {
+        const ordered =
+          sort === "name"
+            ? eligible
+            : [1, 2, 0].flatMap((group) => eligible.filter((n) => n % 3 === group));
+        for (const page of [1, 2, 3, 4, 5, 6]) {
+          const expected = ordered.slice((page - 1) * 24, page * 24);
+          const result = await listGamesIndex(isolated.db, {
+            sort,
+            page,
+            community: true,
+            filters,
+          });
+          const scans = await explainBrowse();
+          expect(
+            scans.reduce((total, loops) => total + loops, 0),
+            `${sort} page ${page}`,
+          ).toBe(expected.length);
+          expect(result.hasNext).toBe(page < 5);
+          const cards = result.games.map(({ slug, releaseDate, community }) => ({
+            slug,
+            releaseDate,
+            community,
+          }));
+          expect(cards).toEqual(
+            expected.map((n) => ({
+              slug: `browse-plan-${String(n).padStart(3, "0")}`,
+              releaseDate: releaseDates[n % 3],
+              community: n % 4 === 3 ? { owned: 25, played_this_month: 10 } : { owned: 25 },
+            })),
+          );
+        }
+        const hidden = await listGamesIndex(isolated.db, {
+          sort,
+          page: 2,
+          community: false,
+          filters,
+        });
+        expect(await explainBrowse()).toEqual([]);
+        expect(hidden.hasNext).toBe(true);
+        expect(hidden.games.map(({ slug, community }) => [slug, community])).toEqual(
+          ordered.slice(24, 48).map((n) => [`browse-plan-${String(n).padStart(3, "0")}`, null]),
+        );
+
+        for (const priceFilters of [{ priceMaxCents: 499 }, { ...filters, priceMaxCents: 499 }]) {
+          const priced = await listGamesIndex(isolated.db, {
+            sort,
+            page: 1,
+            community: true,
+            deals: true,
+            filters: priceFilters,
+          });
+          expect(priced.games.map(({ slug, community }) => [slug, community])).toEqual([
+            ["browse-plan-001", { owned: 25 }],
+          ]);
+          expect(priced.hasNext).toBe(false);
+        }
+      }
+    } finally {
+      execute.mockRestore();
       await isolated.dispose();
     }
   });

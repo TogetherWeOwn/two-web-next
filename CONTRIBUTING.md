@@ -294,9 +294,16 @@ The Node 22.23.0 `engines` floor is asserted in each of three `node22-shard`
 jobs. The first shard also runs lint and typecheck. For a selected run,
 `node22-compat` requires the matrix to succeed and checks that each Vitest
 report lists exactly the files assigned by the configured sequencer before
-replaying all three reports. The scope job selects the Node 22 matrix on the
-Sunday schedule and on manual dispatch. On a non-draft PR, a merge-queue group
-or a main push, it also selects the matrix when the change touches any of:
+replaying all three reports. GitHub Actions can skip a same-repository PR's
+selected matrix when the Together We Own GitHub App certifies that Boat already
+passed the matrix and report replay for both parents of the checked-out merge
+commit. If the hosted matrix is cancelled, `node22-compat` can use a matching
+receipt that arrived after the matrix started. This includes timeouts that
+GitHub reports as cancellations. A failed matrix, or a cancelled matrix
+without a matching receipt, fails compatibility. The scope job selects
+the Node 22 matrix on the Sunday schedule and on manual dispatch. On a non-draft
+PR, a merge-queue group or a main push, it also selects the matrix when the
+change touches any of:
 
 - `package.json`, `package-lock.json` or `npm-shrinkwrap.json`, at the root or
   under `web/`
