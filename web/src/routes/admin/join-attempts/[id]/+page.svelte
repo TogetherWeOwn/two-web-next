@@ -20,8 +20,8 @@ const view = $derived(data.view);
 </script>
 
 <AdminShell restoredWrite={data.restoredWrite} title={`Join attempt ${view.id}`}>
-  <section class="attempt-detail" aria-labelledby="join-attempt-heading">
-    <p class="attempt-return">
+  <section aria-labelledby="join-attempt-heading">
+    <p>
       <a href="/admin/join-attempts">Back to join attempts</a>
     </p>
     <h1 id="join-attempt-heading">Join attempt {view.id}</h1>
@@ -38,7 +38,7 @@ const view = $derived(data.view);
       </dd>
     </dl>
     <h2>Trace</h2>
-    <dl class="attempt-trace">
+    <dl>
       <dt>Request ID</dt>
       <dd>{view.requestId ?? "—"}</dd>
       <dt>Discord ID</dt>
@@ -48,18 +48,17 @@ const view = $derived(data.view);
 </AdminShell>
 
 <style>
-  .attempt-detail {
-    border-color: var(--color-hair2);
+  section {
     padding-block: var(--space-6);
     color: var(--color-lobby-ink);
     font: var(--text-small) / var(--leading-body) var(--font-ui);
   }
 
-  .attempt-return {
+  section > p:first-child {
     margin: 0 0 var(--space-4);
   }
 
-  .attempt-return a {
+  section > p:first-child a {
     display: inline-flex;
     align-items: center;
     min-block-size: var(--space-6);
@@ -68,11 +67,11 @@ const view = $derived(data.view);
     text-decoration: underline;
   }
 
-  .attempt-return a:hover {
+  section > p:first-child a:hover {
     color: var(--color-accent-hi);
   }
 
-  .attempt-return a:focus-visible {
+  section > p:first-child a:focus-visible {
     outline: var(--focus-width) solid var(--color-lobby-focus);
     outline-offset: var(--focus-offset);
   }
@@ -84,7 +83,7 @@ const view = $derived(data.view);
     overflow-wrap: anywhere;
   }
 
-  .hint {
+  section :global(.hint) {
     margin: 0;
     font-size: inherit;
   }
@@ -116,7 +115,7 @@ const view = $derived(data.view);
   }
 
   dl :global(time),
-  .attempt-trace :global(dd) {
+  dl:last-of-type :global(dd) {
     font-family: var(--font-data);
   }
 
