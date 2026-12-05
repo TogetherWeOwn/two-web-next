@@ -4451,10 +4451,37 @@ test("native Kit crossplay checker shares and restores a party selection without
     await expect(
       page.getByRole("heading", { name: "PS5, Xbox & PC Crossplay Checker" }),
     ).toBeVisible();
+    const form = page.getByRole("form", { name: "Find compatible games" });
+    const query = page.getByLabel("Game title");
+    const platforms = page.getByLabel("Platforms playing together");
+    for (const panel of [
+      form,
+      page.locator(".crossplay-results > li").first(),
+      page.getByRole("region", { name: "Find your next squad" }),
+    ]) {
+      await expect(panel).toHaveCSS("background-image", /^linear-gradient\(/);
+      await expect(panel).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+    }
+    for (const field of [query, platforms]) {
+      await expect(field).toHaveCSS("background-color", "rgb(28, 22, 20)");
+      await expect(field).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+    }
     await capture("catalog");
 
-    await page.getByLabel("Game title").fill("galactic");
-    await page.getByLabel("Platforms playing together").selectOption("xbox-pc");
+    await query.focus();
+    await page.keyboard.press("Tab");
+    await expect(platforms).toBeFocused();
+    await expect(platforms).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(form).toHaveCSS("background-image", "none");
+    await expect(form).toHaveCSS("border-top-style", "solid");
+    await expect(platforms).toHaveCSS("outline-style", "solid");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await page.emulateMedia({ forcedColors: "none" });
+
+    await query.fill("galactic");
+    await platforms.selectOption("xbox-pc");
     await page.getByLabel("Squad size").selectOption("4");
     await page.getByLabel("Play mode").selectOption("coop");
     await page.getByRole("button", { name: "Check crossplay" }).click();
