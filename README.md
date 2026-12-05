@@ -265,7 +265,7 @@ area floors (`src/admin`, `src/events`, `src/join` together with
 `vitest.config.ts`. The baseline uses the full suite with the test database;
 without it, skipped live suites may put coverage below the floors. CI's
 `coverage-merge` job verifies each shard's files and coverage map before enforcing the floors, writes a job summary
-with the ten least-covered files, and uploads the JSON coverage summary for 14 days,
+with the ten least-covered files, and uploads the JSON coverage summary for 14 days after a failed run (1 day after a passing run),
 including on failure.
 
 When intentionally raising a floor, re-measure with the same locked provider

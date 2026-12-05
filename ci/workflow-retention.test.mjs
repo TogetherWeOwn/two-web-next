@@ -98,7 +98,7 @@ test("every upload keeps passing runs to one day unless it is listed with a reas
   for (const upload of uploads) {
     const days = upload.step.with?.["retention-days"];
     const ok =
-      days === 1 ||
+      (days === 1 && !/always\(\)|failure\(\)|cancelled\(\)/.test(condition(upload.step))) ||
       (typeof days === "string" && SUCCESS_AWARE.test(days)) ||
       failureOnly(upload.step) ||
       retained(upload);
@@ -151,7 +151,9 @@ test("download-artifact readers only name retained artifacts", () => {
       for (const step of job.steps ?? []) {
         if (!step.uses?.startsWith("actions/download-artifact@")) continue;
         const wanted = String(step.with?.name ?? step.with?.pattern ?? "").replace(/\*.*$/, "");
-        const producers = uploads.filter((u) => u.name.startsWith(wanted.split("$")[0]));
+        const prefix = wanted.split("$")[0];
+        assert.ok(prefix, `${file} downloads an unscoped or templated artifact; name a prefix`);
+        const producers = uploads.filter((u) => u.name.startsWith(prefix));
         for (const producer of producers) {
           const days = String(producer.step.with?.["retention-days"] ?? "");
           assert.ok(
@@ -174,6 +176,28 @@ test("composite actions do not upload artifacts", () => {
       if (entry.isDirectory()) stack.push(next);
       else if (/\.ya?ml$/.test(entry.name))
         assert.doesNotMatch(readFileSync(next, "utf8"), /actions\/upload-artifact@/, entry.name);
+    }
+  }
+});
+
+test("retained uploads never drop to one day or to the success-aware form", () => {
+  for (const upload of uploads.filter(retained)) {
+    const days = upload.step.with?.["retention-days"];
+    assert.ok(
+      days === undefined || (typeof days === "number" && days > 1),
+      `${upload.file} ${upload.name} is retained on success but sets ${days}`,
+    );
+  }
+});
+
+test("gh run download readers only name retained artifacts", () => {
+  for (const file of readdirSync(dir).filter((name) => /\.ya?ml$/.test(name))) {
+    const source = readFileSync(new URL(file, dir), "utf8");
+    for (const match of source.matchAll(/gh run download[^\n]*?(?:--name|-n)\s+"?([\w.-]+)/g)) {
+      const producers = uploads.filter((u) => u.name.startsWith(match[1]));
+      assert.ok(producers.length > 0, `${file} downloads ${match[1]}, which no workflow uploads`);
+      for (const producer of producers)
+        assert.ok(retained(producer), `${file} downloads ${producer.name}`);
     }
   }
 });
