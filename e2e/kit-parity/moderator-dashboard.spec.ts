@@ -66,7 +66,12 @@ for (const { size } of PARITY_VIEWPORTS) {
           await expect(rows.first()).toContainText(discordId);
           // The pinned outcome stays on one line instead of breaking mid-word.
           const outcomeLink = rows.first().getByRole("link");
-          expect(await outcomeLink.evaluate((element) => element.getClientRects().length)).toBe(1);
+          const outcomeLines = await outcomeLink.evaluate((element) => {
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            return text.getClientRects().length;
+          });
+          expect(outcomeLines).toBe(1);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
           await capture("join-attempts-populated");
 
