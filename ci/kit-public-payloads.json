@@ -530,6 +530,11 @@
       "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
     },
     {
+      "route": "GET /terms.md",
+      "binding": "web/src/routes/terms.md/+server.ts",
+      "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
+    },
+    {
       "route": "GET /community",
       "binding": "web/src/routes/community/+server.ts",
       "reason": "The vanity redirect has no Kit data representation. The installed Worker fixture compares the public response across both owners."
