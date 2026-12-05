@@ -30,15 +30,13 @@ def cloudflare(path, method="GET", body=None, missing=False):
     account = ENV["CLOUDFLARE_ACCOUNT_ID"]
     require(re.fullmatch(r"[a-f0-9]{32}", account) and ENV["CLOUDFLARE_API_TOKEN"], "Cloudflare account and token required")
     headers = {"Authorization": f"Bearer {ENV['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json"}
-    payload = None if body is None else json.dumps(body).encode()
     with closing(HTTPSConnection("api.cloudflare.com", timeout=20)) as connection:
-        connection.request(method, f"/client/v4/accounts/{account}/{path}", payload, headers)
+        connection.request(method, f"/client/v4/accounts/{account}/{path}",
+                           body=None if body is None else json.dumps(body).encode(), headers=headers)
         response = connection.getresponse()
-        if missing and response.status == 404:
+        if response.status == 204 or (missing and response.status == 404):
             return None
         require(200 <= response.status < 300, f"Cloudflare {method} {path}: HTTP {response.status}")
-        if response.status == 204:
-            return True
         data = json.load(response)
         require(data.get("success") is True, f"Cloudflare {method} {path} failed")
         return data["result"]
@@ -90,10 +88,10 @@ def verify_fixture(rows, db):
             rows["MAILFLARE_RUM_ENABLED"]["text"] == "false", "Fixture has unexpected bindings")
 
 
-def upload(config, digest):
+def upload(config, digest, secret_source):
     with tempfile.TemporaryDirectory() as directory:
         receipt = Path(directory) / "upload.jsonl"
-        wrangler(config, "versions", "upload", "--no-bundle", "--tag", digest, receipt=receipt)
+        wrangler(config, "versions", "upload", "--no-bundle", "--tag", digest, "--message", secret_source, receipt=receipt)
         row, = (row for row in map(json.loads, receipt.read_text().splitlines()) if row["type"] == "version-upload")
     version = row["version_id"]
     require(UUID.fullmatch(version), "Invalid upload version UUID")
@@ -101,8 +99,7 @@ def upload(config, digest):
 
 
 def allocations(path):
-    history = cloudflare(f"{path}/deployments")["deployments"]
-    versions = [row["versions"] for row in history]
+    versions = [row["versions"] for row in cloudflare(f"{path}/deployments")["deployments"]]
     return [entries[0]["version_id"] if len(entries) == 1 and entries[0]["percentage"] == 100 else None
             for entries in versions]
 
@@ -171,7 +168,7 @@ def rehearse(source, config, digest):
         require(not cloudflare(f"workers/domains?service={name}") and not cloudflare(f"{path}/schedules")["schedules"],
                 "Unexpected rehearsal custom domain or schedule")
         config.write_text(json.dumps(fixture))
-        candidate = upload(config, digest)
+        candidate = upload(config, digest, f"mailflare-secrets:{previous}")
         verify_fixture(bindings(path, candidate, digest), db)
         failure = RuntimeError("Deliberately failed candidate smoke")
         check = lambda _version: smoke([origin])
@@ -221,7 +218,12 @@ def production(operation, expected, config=None, digest=None):
     require(baseline["DB"]["id"] == LIVE_DB and baseline["TURNSTILE_SECRET_KEY"]["type"] == "secret_text",
             "Live database or Turnstile verification binding differs")
     check(expected)
-    candidate = upload(config, digest)
+    # Wrangler inherits secrets from the newest upload, even after rollback.
+    newest = cloudflare(f"{path}/versions?per_page=1")["items"][0]["id"]
+    secret_source = f"mailflare-secrets:{expected}"
+    require(newest == expected or cloudflare(f"{path}/versions/{newest}")["annotations"].get("workers/message") == secret_source,
+            "Newest upload has a different secret source")
+    candidate = upload(config, digest, secret_source)
     proposed = bindings(path, candidate, digest)
     require(proposed.pop("MAILFLARE_RUM_ENABLED")["text"] == "false", "Candidate must be RUM-off")
     baseline.pop("MAILFLARE_RUM_ENABLED", None)
@@ -250,9 +252,8 @@ def main(operation, archive):
         stream.seek(0)
         with tarfile.open(fileobj=stream, mode="r:gz") as artifact:
             artifact.extractall(work, filter="data")
-        server = Path(work) / "dist/server"
-        source = json.loads((server / "wrangler.json").read_text())
-        config = server / "mailflare-release.json"
+        config = Path(work) / "dist/server/mailflare-release.json"
+        source = json.loads(config.with_name("wrangler.json").read_text())
         if operation == "rehearse":
             return rehearse(source, config, digest)
         config.write_text(json.dumps(production_config(source)))

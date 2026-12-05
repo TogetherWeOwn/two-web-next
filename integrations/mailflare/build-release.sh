@@ -4,10 +4,9 @@ set -euo pipefail
 site_key=0x4AAAAAAFnL0rGM3YFiAzVw
 source_dir=${1:?fresh checkout directory required}
 archive=${2:?output archive required}
-pin=dd5df0d148b90f8a46995ca5d8ef98a3a49c04b1
 git init "$source_dir"
-git -C "$source_dir" fetch --depth=1 https://github.com/hieunc229/mailflare.git "$pin"
-git -C "$source_dir" checkout --detach "$pin"
+git -C "$source_dir" fetch --depth=1 https://github.com/hieunc229/mailflare.git dd5df0d148b90f8a46995ca5d8ef98a3a49c04b1
+git -C "$source_dir" checkout --detach FETCH_HEAD
 if [[ -f integrations/mailflare/apply.sh ]]; then bash integrations/mailflare/apply.sh "$source_dir"; fi
 cd "$source_dir"
 npm ci --include=dev --ignore-scripts --no-audit --no-fund
