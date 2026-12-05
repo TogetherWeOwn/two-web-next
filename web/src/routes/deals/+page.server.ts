@@ -6,11 +6,9 @@ import {
   DEAL_STORES,
   dealStoreSlug,
   listCatalogGames,
-  loadCatalogDeals,
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
-import { gdaClient } from "../../../../src/games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals } from "../../../../src/games/gda-read";
+import { readDealsHub } from "../../../../src/games/deals-hub";
 import { sponsoredDealLocation } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
@@ -60,14 +58,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   }
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
-  const local = await loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly);
-  const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const repriced = gda ? await gdaDeals(gda, local) : local;
-  // A newer quote can make a catalog offer paid. A quote can also expire during the read.
-  const now = Date.now();
-  const deals = freeOnly
-    ? repriced.filter((deal) => deal.amount === 0 && Date.parse(deal.validUntil) > now)
-    : repriced;
+  const deals = await readDealsHub(env, store, request.method === "GET", freeOnly);
   // Filtered views and empty store pages stay out of the index.
   if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");

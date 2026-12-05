@@ -7,6 +7,7 @@ import { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/index";
 import type { EnvWithAdminDb } from "../src/admin/db";
+import { memberReadResponse } from "../src/member-reads";
 import { kitProfileDeps } from "../src/profiles/kit";
 import { MEMBER_STATS_BUDGET_MS } from "../src/profiles/stats";
 
@@ -107,7 +108,7 @@ describe("kitProfileDeps stats wiring", () => {
   });
 
   it("reads the explicit bot database with a bounded client", async () => {
-    const { db } = fixtureDb([], []);
+    const { db, execute } = fixtureDb([], []);
     const end = vi.fn().mockResolvedValue(undefined);
     makeSql.mockReturnValue({ fakeClient: true });
     makeDb.mockReturnValue({ ...db, $client: { end } });
@@ -115,6 +116,7 @@ describe("kitProfileDeps stats wiring", () => {
     const { statsFor } = kitProfileDeps({ ...baseEnv, BOT_DATABASE_URL: url });
     // No member row: the block hides instead of failing the read.
     await expect(statsFor(MEMBER)).resolves.toBeNull();
+    expect(execute).toHaveBeenCalledOnce();
     expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
     expect(makeSql).toHaveBeenCalledExactlyOnceWith(
       url,
@@ -124,4 +126,69 @@ describe("kitProfileDeps stats wiring", () => {
     );
     expect(makeDb).toHaveBeenCalledOnce();
   });
+
+  it.each(["milestones", "seeding"])(
+    "starts both optional reads and keeps membership and the completed leg when %s stalls",
+    async (stalled) => {
+      vi.useFakeTimers();
+      try {
+        const { db, execute } = fixtureDb();
+        const seeding = [{ member_id: MEMBER, rooms_sparked_season: "4" }];
+        let rejectStall!: (error: Error) => void;
+        const waitForClose = () =>
+          new Promise<never>((_, reject) => {
+            rejectStall = reject;
+          });
+        execute.mockReset().mockResolvedValueOnce([fullMember]);
+        if (stalled === "milestones")
+          execute.mockImplementationOnce(waitForClose).mockResolvedValueOnce(seeding);
+        else execute.mockResolvedValueOnce(milestones).mockImplementationOnce(waitForClose);
+        const end = vi.fn(async () => rejectStall(new Error("Fixture connection closed")));
+        makeDb.mockReturnValue(Object.assign(db, { $client: { end } }));
+        const { statsFor } = kitProfileDeps({
+          ...baseEnv,
+          BOT_DATABASE_URL: "postgres://bot.test/db",
+        });
+        const audit = vi.fn().mockResolvedValue(true);
+        const pending = memberReadResponse(
+          { method: "GET", route: "members.show" },
+          {
+            resource: "member",
+            action: "view",
+            route: "members.show",
+            viewer: "100000000000000002",
+          },
+          audit,
+          async () => Response.json(await statsFor(MEMBER)),
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        expect(execute).toHaveBeenCalledTimes(3);
+        expect(end).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(MEMBER_STATS_BUDGET_MS);
+        const response = await pending;
+        expect(response.status).toBe(200);
+        const stats = await response.json();
+        expect(stats).toMatchObject({ rankKey: fullMember.rank_key, tenureDays: 637 });
+        expect(stats).not.toHaveProperty("membershipUnavailable");
+        if (stalled === "milestones") {
+          expect(stats).toMatchObject({
+            milestones: [],
+            milestonesUnavailable: true,
+            voiceSeeding: { roomsSparked: 4 },
+          });
+        } else {
+          expect(stats).toMatchObject({ milestones: [{ type: milestones[0]!.milestone }] });
+          expect(stats).not.toHaveProperty("voiceSeeding");
+        }
+        expect(audit).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ subjectUserIds: [MEMBER] }),
+        );
+        expect(execute).toHaveBeenCalledTimes(3);
+        expect(end).toHaveBeenCalledExactlyOnceWith({ timeout: 0 });
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });

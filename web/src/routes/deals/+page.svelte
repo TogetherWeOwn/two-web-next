@@ -4,6 +4,7 @@ import DealCard from "#lib/DealCard.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
+import { DEALS_MARKDOWN_PATH } from "../../../../src/games/routes";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
@@ -15,6 +16,12 @@ function dealsHref(store: string | null, freeOnly: boolean) {
   return params.size ? `/deals?${params}` : "/deals";
 }
 </script>
+
+<svelte:head>
+  {#if !data.directory && !data.store && !data.freeOnly}
+    <link rel="alternate" type="text/markdown" title="Markdown version" href={DEALS_MARKDOWN_PATH} />
+  {/if}
+</svelte:head>
 
 {#if data.directory}
   <Shell title={data.directory.page === 1 ? "Games" : `Games · Page ${data.directory.page}`} canonical={data.canonical} theme="schedule" mainClass="events-page"

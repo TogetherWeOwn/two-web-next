@@ -9,6 +9,7 @@ import app from "../src/index";
 import { dispatchHookRequest, type HookDispatchDeps } from "../src/route-ownership";
 import { securityHeadersFor } from "../src/http/secure-headers";
 import { buildSitemapUrls } from "../src/seo";
+import { fetchKitStaticText, kitStaticTextFamily } from "../src/static-public";
 import * as catalogFixtures from "./fixtures/catalog";
 import { env } from "./helpers/member-data";
 
@@ -62,10 +63,10 @@ describe("catalog route and affiliate boundaries", () => {
   it("admits HEAD for game and deal documents and allows IGDB covers on catalog pages", async () => {
     resolve.mockClear().mockImplementation(() => new Response(null));
     const flags = { games: "true", deals: "true", index: "true" };
-    for (const path of ["/games/known-game", "/deals"]) {
+    for (const path of ["/games/known-game", "/deals", "/deals.md"]) {
       expect((await request(path, flags, "HEAD")).status).toBe(200);
     }
-    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(resolve).toHaveBeenCalledTimes(3);
     const csp = (path: string) =>
       new Map(securityHeadersFor({ path, method: "GET" })).get("Content-Security-Policy");
     for (const path of ["/games", "/games/known-game", "/deals"]) {
@@ -77,6 +78,24 @@ describe("catalog route and affiliate boundaries", () => {
   it("keeps the catalog off discovery documents", () => {
     const docs = [llmsTxt(appUrl), ...buildSitemapUrls(appUrl, []).map(({ loc }) => loc)].join();
     expect(docs).not.toMatch(/https:\/\/togetherweown\.com\/(games|deals)/);
+  });
+
+  it("publishes the enabled Deals link through Kit's llms.txt even when other static routes fall back", async () => {
+    const config = { ...env, APP_URL: appUrl, DEALS_HUB_ENABLED: "true" };
+    const request = new Request(`${appUrl}/llms.txt`);
+    expect(kitStaticTextFamily(config)).toMatchObject({
+      flag: "true",
+      routes: [{ path: "/llms.txt", method: "GET" }],
+    });
+    const get = await fetchKitStaticText(request, config);
+    expect(await get?.text()).toContain(`[Markdown](${appUrl}/deals.md)`);
+    const head = await fetchKitStaticText(new Request(request, { method: "HEAD" }), config);
+    expect(head?.headers.get("etag")).toBe(get?.headers.get("etag"));
+    expect(await head?.text()).toBe("");
+    expect(await (await app.fetch(request, config)).text()).not.toContain("/deals.md");
+    const disabled = { ...config, DEALS_HUB_ENABLED: "false" };
+    expect(kitStaticTextFamily(disabled).flag).toBeUndefined();
+    expect(await (await fetchKitStaticText(request, disabled))?.text()).not.toContain("/deals.md");
   });
 
   it("rebuilds the approved product link with only configured affiliate and UTM parameters", () => {
