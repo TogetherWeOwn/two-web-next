@@ -4,10 +4,24 @@ import DealCard from "#lib/DealCard.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import Shell from "#lib/Shell.svelte";
+import { DEALS_MARKDOWN_PATH } from "../../../../src/games/routes";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
+
+function dealsHref(store: string | null, freeOnly: boolean) {
+  const params = new URLSearchParams();
+  if (store) params.set("store", store);
+  if (freeOnly) params.set("price", "free");
+  return params.size ? `/deals?${params}` : "/deals";
+}
 </script>
+
+<svelte:head>
+  {#if !data.directory && !data.store && !data.freeOnly}
+    <link rel="alternate" type="text/markdown" title="Markdown version" href={DEALS_MARKDOWN_PATH} />
+  {/if}
+</svelte:head>
 
 {#if data.directory}
   <Shell title={data.directory.page === 1 ? "Games" : `Games · Page ${data.directory.page}`} canonical={data.canonical} theme="schedule" mainClass="events-page"
@@ -34,7 +48,7 @@ let { data }: PageProps = $props();
     {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   </Shell>
 {:else}
-  <JsonLd testid="catalog-jsonld" json={data.jsonLd} />
+  {#if data.jsonLd}<JsonLd testid="catalog-jsonld" json={data.jsonLd} />{/if}
   <Shell title={data.store ? `${data.store} game deals` : "Game deals"} canonical={data.canonical} theme="schedule" mainClass="events-page"
     description={data.store
       ? `Current ${data.store} game deals and free games, with the lowest price Together We Own has recorded for each. Check the offer before you buy.`
@@ -42,11 +56,15 @@ let { data }: PageProps = $props();
     <h1>{data.store ? `${data.store} game deals` : "Game deals"}</h1>
     {#if data.gamesEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
     <nav aria-label="Deals by store">
-      {#if data.store}<a href="/deals">All game deals</a>{/if}
+      {#if data.store}<a href={dealsHref(null, data.freeOnly)}>All game deals</a>{/if}
       {#each data.stores as store (store.slug)}
-        {#if store.name !== data.store}<a href={`/deals?store=${store.slug}`}>{store.name} deals</a>{/if}
+        {#if store.slug !== data.storeSlug}<a href={dealsHref(store.slug, data.freeOnly)}>{store.name} deals</a>{/if}
       {/each}
     </nav>
+    <search class="price-filter" aria-label="Deals by price">
+      <a href={dealsHref(data.storeSlug, false)} aria-current={data.freeOnly ? undefined : "true"}>All prices</a>
+      <a href={dealsHref(data.storeSlug, true)} aria-current={data.freeOnly ? "true" : undefined}>Free only</a>
+    </search>
     {#if data.deals.length}
       {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
       <ul class="deals-grid" role="list">
@@ -54,6 +72,8 @@ let { data }: PageProps = $props();
           <li><DealCard {deal} showGame linkGame={data.gamesEnabled} source={data.store ? "store" : "hub"} /></li>
         {/each}
       </ul>
+    {:else if data.freeOnly}
+      <p>There are no verified free {data.store ? `${data.store} ` : ""}offers right now. <a href={dealsHref(data.storeSlug, false)}>Show all prices</a>.</p>
     {:else}
       <p>There are no verified {data.store ? `${data.store} ` : ""}deals available right now.</p>
     {/if}
@@ -76,5 +96,25 @@ let { data }: PageProps = $props();
     display: flex;
     flex-wrap: wrap;
     gap: 1rem;
+  }
+
+  .price-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-block: 0.75rem 1rem;
+  }
+
+  .price-filter a {
+    padding: 0.25rem 0.75rem;
+    border: 1px solid var(--color-lobby-line);
+    border-radius: 0.5rem;
+  }
+
+  .price-filter a[aria-current="true"] {
+    background: var(--color-lobby-raised);
+    border-color: currentColor;
+    font-weight: 700;
+    text-decoration: none;
   }
 </style>

@@ -29,7 +29,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { packCss } from "./css-dictionary.mjs";
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const script = fileURLToPath(import.meta.url);
+const candidateRoot = process.argv[1] === script ? process.argv[2] : undefined;
+const repoRoot = resolve(candidateRoot ?? join(dirname(script), ".."));
 const SOURCES = [
   "public/styles.css",
   "public/theme-tokens.css",

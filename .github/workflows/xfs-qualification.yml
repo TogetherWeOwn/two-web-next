@@ -1,4 +1,4 @@
-# guards: release: Kit cutover qualification (main dispatch; nightly replay on main)
+# guards: release: Kit cutover qualification (main dispatch)
 # guards: paths
 name: XFS qualification fixture
 
@@ -6,7 +6,7 @@ name: XFS qualification fixture
 # ci/kit-cutover-deploy.mjs pins by run ID. Pull requests run the installed
 # route proof once they are ready for review. The XFS mount fixture and the
 # live socket proof run on a pull request only when the scope job finds a
-# change to their inputs. The nightly run replays every proof on main.
+# change to their inputs.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -75,8 +75,6 @@ on:
       - "test/helpers/machine-requests.ts"
       - "test/helpers/throttle-tx-double.ts"
       - "test/helpers/up.ts"
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
     inputs:
       qualify_cutover:

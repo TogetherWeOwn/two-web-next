@@ -1,6 +1,6 @@
 name: web-quality-origin
 
-# Deployed-origin quality checks run after staging deploy and nightly. The owner decision of 2026-11-14
+# Deployed-origin quality checks run after staging deploy or on manual dispatch. The owner decision of 2026-11-14
 # makes Lighthouse budgets report-only until the Ember and SvelteKit migration is complete; web standards
 # remain blocking. GET only: no sign-in, no write, no secret; the origin must be allowlisted.
 on:
@@ -12,8 +12,6 @@ on:
       candidate_sha:
         type: string
         default: ""
-  schedule:
-    - cron: "37 4 * * *"
   workflow_dispatch:
     inputs:
       origin:

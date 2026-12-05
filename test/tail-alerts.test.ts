@@ -419,6 +419,11 @@ describe("Tail delivery", () => {
     await expect(worker.tail([trace([queueAlert])], env)).resolves.toBeUndefined();
     expect(sink.mock.calls[0]![0]).not.toMatch(/test-only-token|never-send/);
     expect(JSON.parse(sink.mock.calls[0]![0]).delivery).toBe("ops.alert.delivery_failed");
+    expect(JSON.parse(sink.mock.calls[0]![0]).span).toEqual({
+      operation: "notification.deliver",
+      outcome: "failed",
+      duration_ms: expect.any(Number),
+    });
   });
 
   it.each([
@@ -532,9 +537,11 @@ describe("Tail scheduled uptime prober", () => {
       });
     });
     const sink = vi.fn();
+    const spanSink = vi.fn();
     const worker = createTailWorker({
       fetch: send as unknown as typeof fetch,
       sink,
+      spanSink,
       mute: new DeliveryMute(() => now),
       now: () => now,
       sleep: async (ms: number) => {
@@ -546,6 +553,7 @@ describe("Tail scheduled uptime prober", () => {
       worker,
       send,
       sink,
+      spanSink,
       sleeps,
       event,
       advance: (ms: number) => {
@@ -565,6 +573,37 @@ describe("Tail scheduled uptime prober", () => {
     (send.mock.calls as unknown as [string, RequestInit][]).filter(
       ([, init]) => init?.method === "POST",
     );
+
+  it("records bounded timings and labels production pages", async () => {
+    const fx = uptimeFixture([{ origin: "two-web-next" }], {
+      "/events": [{ status: 503 }, { status: 503 }],
+      "/login": [{ status: 302, location: "/auth/discord?state=redirect-canary" }],
+    });
+    await fx.worker.scheduled(fx.event, { ...upEnv, UPTIME_URL: "https://togetherweown.com/up" });
+    const records = fx.spanSink.mock.calls.map(([line]) => JSON.parse(line));
+    expect(records.map(({ operation, outcome }) => [operation, outcome])).toEqual([
+      ["probe:/up", "ok"],
+      ["probe:/", "ok"],
+      ["probe:/events", "failed"],
+      ["probe:/join", "ok"],
+      ["probe:/login", "ok"],
+      ["probe:/events", "failed"],
+    ]);
+    for (const row of records) {
+      expect(Object.keys(row).sort()).toEqual(["duration_ms", "event", "operation", "outcome"]);
+      expect(row.event).toBe("alerts.span");
+      expect(row.duration_ms).toBeGreaterThanOrEqual(0);
+      expect(row.duration_ms).toBeLessThanOrEqual(60_000);
+    }
+    const receipt = JSON.parse(fx.sink.mock.calls[0]![0]);
+    expect(receipt.span).toMatchObject({ operation: "notification.deliver", outcome: "ok" });
+    expect(JSON.stringify([...records, receipt])).not.toMatch(
+      /redirect-canary|test-only-token|discord\.com/,
+    );
+    const { content } = JSON.parse(String(pagePosts(fx.send)[0]?.[1].body));
+    expect(JSON.parse(content)).toMatchObject({ environment: "production" });
+    expect(content).not.toContain("notification.deliver");
+  });
 
   // Three failing one-minute runs: health red for 121 s, past the >2 min gate.
   async function runDownPastGate(fx: ReturnType<typeof uptimeFixture>) {
@@ -948,6 +987,8 @@ describe("Production Tail pager wiring", () => {
     expect(production?.name).toBe("two-web-next-alerts-production");
     expect(production?.tail_consumers).toBeUndefined();
     expect(production?.workers_dev).toBe(false);
+    expect(tail.observability).toEqual({ enabled: true, traces: { enabled: false } });
+    expect(production?.observability).toEqual(tail.observability);
   });
 
   it("the production prober targets the apex /up, never the staging URL", () => {

@@ -99,6 +99,7 @@ test("inert Kit production vars allow only reviewed public values and disabled r
     "GAMES_INDEX_ENABLED",
     "GAMES_FILTERS_ENABLED",
     "STEAM_LINKING_ENABLED",
+    "GAMES_COLLECTIONS_ENABLED",
     "FEATURED_IMAGE_HOSTS",
     "GAME_EXTRAS_ENABLED",
     "DISCORD_CLIENT_ID",
