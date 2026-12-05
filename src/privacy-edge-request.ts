@@ -16,7 +16,8 @@ export function isCleanPrivacyDocument(request: Request, appUrl: string): boolea
     return false;
   }
   const { headers } = request;
-  if (headers.has("host") && headers.get("host") !== new URL(appUrl).host) return false;
+  const host = headers.get("host");
+  if (host !== null && host.toLowerCase() !== new URL(appUrl).host) return false;
   const mode = headers.get("sec-fetch-mode");
   const destination = headers.get("sec-fetch-dest");
   if (mode !== null && mode !== "navigate") return false;

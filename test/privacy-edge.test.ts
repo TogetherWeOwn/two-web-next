@@ -42,6 +42,8 @@ function memoryCache() {
 it("admits a clean anonymous privacy document navigation", () => {
   const headers = { accept: "text/html,*/*;q=0.8", "sec-fetch-mode": "navigate" };
   expect(isCleanPrivacyDocument(new Request(url, { headers }), origin)).toBe(true);
+  const casedHost = new Request(url, { headers: { ...headers, host: "TogetherWeOwn.COM" } });
+  expect(isCleanPrivacyDocument(casedHost, origin)).toBe(true);
 });
 
 it.each([
@@ -123,13 +125,16 @@ describe("privacy edge document cache", () => {
     { "x-sveltekit-page": "false" },
   ])("rejects unsafe response headers %o", async (headers) => {
     const cache = memoryCache();
+    const rendered = page(13, headers);
+    const expected = await rendered.clone().text();
     const response = await renderWithPrivacyCache(
       new Request(url),
       versionA,
       () => undefined,
-      async () => page(13, headers),
+      async () => rendered,
       async () => cache,
     );
+    expect(await response.text()).toBe(expected);
     expect(response.headers.get("x-two-privacy-cache")).toBeNull();
     expect(cache.put).not.toHaveBeenCalled();
   });
@@ -138,17 +143,21 @@ describe("privacy edge document cache", () => {
     const open = vi.fn(async () => {
       throw new Error("cache unavailable");
     });
+    const render = vi.fn(async () => page());
+    const expected = await page().text();
     for (const metadata of [undefined, versionA]) {
       const response = await renderWithPrivacyCache(
         new Request(url),
         metadata,
         () => undefined,
-        async () => page(),
+        render,
         open,
       );
       expect(response.status).toBe(200);
+      expect(await response.text()).toBe(expected);
       expect(response.headers.get("x-two-privacy-cache")).toBeNull();
     }
+    expect(render).toHaveBeenCalledTimes(2);
     expect(open).toHaveBeenCalledOnce();
   });
 });
