@@ -2,12 +2,13 @@ name: mailflare-release
 on:
   workflow_dispatch:
     inputs:
-      operation: {type: choice, options: [rehearse, promote, rollback], default: rehearse}
-      rehearsal_run: {type: string, description: Successful rehearsal run ID for promotion}
-      expected_version: {type: string, description: Current single 100% Worker version UUID}
-      rollback_version: {type: string, description: Recorded good UUID from an earlier 100% allocation}
+      operation: { type: choice, options: [rehearse, promote, rollback], default: rehearse }
+      rehearsal_run: { type: string, description: Successful rehearsal run ID for promotion }
+      expected_version: { type: string, description: Current single 100% Worker version UUID }
+      rollback_version:
+        { type: string, description: Recorded good UUID from an earlier 100% allocation }
 
-permissions: {contents: read}
+permissions: { contents: read }
 env:
   MAILFLARE_OPERATION: ${{ inputs.operation }}
   MAILFLARE_EXPECTED_VERSION: ${{ inputs.expected_version }}
@@ -24,10 +25,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: {node-version: 24, package-manager-cache: false}
+        with: { node-version: 24, package-manager-cache: false }
       - run: bash integrations/mailflare/build-release.sh "$RUNNER_TEMP/upstream" "$RUNNER_TEMP/mailflare.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: mailflare-build, path: "${{ runner.temp }}/mailflare.tar.gz", if-no-files-found: error, retention-days: 7}
+        with:
+          name: mailflare-build
+          path: "${{ runner.temp }}/mailflare.tar.gz"
+          if-no-files-found: error
+          retention-days: 7
 
   rehearse:
     needs: build
@@ -40,10 +45,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: {node-version: 24, package-manager-cache: false}
+        with: { node-version: 24, package-manager-cache: false }
       - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with: {name: mailflare-build, path: "${{ runner.temp }}/mailflare"}
+        with: { name: mailflare-build, path: "${{ runner.temp }}/mailflare" }
       - name: Exercise recovery and qualify the archive
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.TEST_SITE_SWEEP_API_TOKEN }}
@@ -51,24 +56,28 @@ jobs:
           MAILFLARE_FIXTURE_KEY: mf${{ github.run_id }}
         run: python3 -B integrations/mailflare/release.py rehearse "$RUNNER_TEMP/mailflare/mailflare.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: {name: mailflare-qualified, path: "${{ runner.temp }}/mailflare/mailflare.tar.gz", if-no-files-found: error, retention-days: 7}
+        with:
+          name: mailflare-qualified
+          path: "${{ runner.temp }}/mailflare/mailflare.tar.gz"
+          if-no-files-found: error
+          retention-days: 7
 
   release:
     if: github.ref == 'refs/heads/main' && github.ref_protected && github.workflow_sha == github.sha && github.run_attempt == 1 && (inputs.operation == 'promote' || inputs.operation == 'rollback')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
-    permissions: {contents: read, actions: read}
+    permissions: { contents: read, actions: read }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: {node-version: 24, package-manager-cache: false}
+        with: { node-version: 24, package-manager-cache: false }
       - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
       - name: Fetch the archive from a successful protected rehearsal
         if: inputs.operation == 'promote'
-        env: {GH_TOKEN: "${{ github.token }}", REHEARSAL_RUN: "${{ inputs.rehearsal_run }}"}
+        env: { GH_TOKEN: "${{ github.token }}", REHEARSAL_RUN: "${{ inputs.rehearsal_run }}" }
         run: |
           set -euo pipefail
           [[ "$REHEARSAL_RUN" =~ ^[1-9][0-9]{0,17}$ ]]
