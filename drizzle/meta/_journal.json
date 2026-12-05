@@ -393,6 +393,13 @@
       "when": 1796374494186,
       "tag": "1055_member-alert-emails",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1796443578850,
+      "tag": "1056_game-steam-chart-state",
+      "breakpoints": true
     }
   ]
 }

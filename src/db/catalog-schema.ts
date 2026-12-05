@@ -132,6 +132,12 @@ export const gameMemberStats = pgTable(
   ],
 );
 
+// Latest successful request per chart, even when no catalog games are eligible.
+export const gameSteamChartState = pgTable("game_steam_chart_state", {
+  metric: text("metric").primaryKey(),
+  requestedAt: instant("requested_at").notNull(),
+});
+
 export const gamePageViews = pgTable(
   "game_page_views",
   {

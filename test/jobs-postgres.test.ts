@@ -35,6 +35,27 @@ import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
 
 const HUMBLE_IMPACT = "https://humblebundleinc.sjv.io/c/4850778/2059850/25796";
 
+const unavailableChart = () => new Response(null, { status: 503 });
+const steamChart = (ranks: { appid: number; rank: number }[]) =>
+  Response.json({ response: { ranks } });
+
+function holdChart(endpoint: string, fallback: typeof fetch = async () => unavailableChart()) {
+  let start!: () => void;
+  let reply!: (response: Response) => void;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const response = new Promise<Response>((resolve) => {
+    reply = resolve;
+  });
+  const fetcher: typeof fetch = async (input, init) => {
+    if (!String(input).includes(endpoint)) return fallback(input, init);
+    start();
+    return response;
+  };
+  return { started, reply, fetcher };
+}
+
 // Real Postgres, guarded before driver construction: agent-testdb or the CI
 // service only. Each fixture migrates and drops only its disposable schema.
 describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock", () => {
@@ -244,34 +265,13 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   it("commits catalog ranks during Steam waits and fences overlapping chart snapshots", async () => {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!, { max: 2 });
     const client = isolated.client;
-    const unavailableChart = () => new Response(null, { status: 503 });
-    const heldChart = () => {
-      let start!: () => void;
-      let reply!: (response: Response) => void;
-      const started = new Promise<void>((resolve) => {
-        start = resolve;
-      });
-      const response = new Promise<Response>((resolve) => {
-        reply = resolve;
-      });
-      const fetcher: typeof fetch = async (input) => {
-        if (!String(input).includes("GetMostPlayedGames")) return unavailableChart();
-        start();
-        return response;
-      };
-      return { started, reply, fetcher };
-    };
     const chart = (oldAppRank: number, newAppRank: number) =>
-      Response.json({
-        response: {
-          ranks: [
-            { appid: 9100011, rank: oldAppRank },
-            { appid: 9100012, rank: newAppRank },
-          ],
-        },
-      });
-    const olderChart = heldChart();
-    const newerChart = heldChart();
+      steamChart([
+        { appid: 9100011, rank: oldAppRank },
+        { appid: 9100012, rank: newAppRank },
+      ]);
+    const olderChart = holdChart("GetMostPlayedGames");
+    const newerChart = holdChart("GetMostPlayedGames");
     // Let the test control response order even if the CI database is slow.
     const requestTimeout = vi
       .spyOn(AbortSignal, "timeout")
@@ -340,6 +340,90 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       olderChart.reply(unavailableChart());
       newerChart.reply(unavailableChart());
       await Promise.allSettled([older, newer]);
+      requestTimeout.mockRestore();
+      await isolated.dispose();
+    }
+  });
+
+  it("rejects an older chart after a newer success with no eligible Steam apps", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    const olderChart = holdChart("GetMostPlayedGames");
+    const newerChart = holdChart("GetMostPlayedGames");
+    const requestTimeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation(() => new AbortController().signal);
+    let older: Promise<void> | undefined;
+    let newer: Promise<void> | undefined;
+    const chart = (rank: number) => steamChart([{ appid: 9100020, rank }]);
+    const mostPlayed = () => client`select value::int from game_member_stats
+      where metric = 'rank_steam_most_played'`;
+    try {
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id)
+        values (9100020, 'rank-refresh-disabled', true, 9100020)`;
+      older = refreshGlobalRanks(client, olderChart.fetcher);
+      await Promise.race([olderChart.started, older]);
+      newer = refreshGlobalRanks(client, newerChart.fetcher);
+      await Promise.race([newerChart.started, newer]);
+
+      await client`update games set allowlisted = false where igdb_id = 9100020`;
+      newerChart.reply(chart(4));
+      await newer;
+      expect(await mostPlayed()).toEqual([]);
+
+      await client`update games set allowlisted = true where igdb_id = 9100020`;
+      olderChart.reply(chart(8));
+      await older;
+      expect(await mostPlayed()).toEqual([]);
+
+      await refreshGlobalRanks(client, async (input) =>
+        String(input).includes("GetMostPlayedGames") ? chart(2) : unavailableChart(),
+      );
+      expect(await mostPlayed()).toEqual([{ value: 2 }]);
+    } finally {
+      olderChart.reply(unavailableChart());
+      newerChart.reply(unavailableChart());
+      await Promise.allSettled([older, newer]);
+      requestTimeout.mockRestore();
+      await isolated.dispose();
+    }
+  });
+
+  it("orders overlapping snapshots by each Steam chart request", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    const chart = (rank: number) => steamChart([{ appid: 9100030, rank }]);
+    const firstRun = holdChart("GetMostPlayedGames", async (input) =>
+      String(input).includes("GetWeeklyTopSellers") ? chart(4) : unavailableChart(),
+    );
+    const secondRun = holdChart("GetWeeklyTopSellers");
+    const requestTimeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation(() => new AbortController().signal);
+    let first: Promise<void> | undefined;
+    let second: Promise<void> | undefined;
+    const sales = () => client`select value::int from game_member_stats
+      where metric = 'rank_steam_top_sellers'`;
+    try {
+      await client`insert into games (igdb_id, slug, allowlisted, steam_app_id)
+        values (9100030, 'rank-refresh-chart-order', true, 9100030)`;
+      first = refreshGlobalRanks(client, firstRun.fetcher);
+      await Promise.race([firstRun.started, first]);
+      second = refreshGlobalRanks(client, secondRun.fetcher);
+      await Promise.race([secondRun.started, second]);
+
+      // The first job reaches Top Sellers after the second job's request started.
+      firstRun.reply(unavailableChart());
+      await first;
+      expect(await sales()).toEqual([{ value: 4 }]);
+
+      secondRun.reply(chart(8));
+      await second;
+      expect(await sales()).toEqual([{ value: 4 }]);
+    } finally {
+      firstRun.reply(unavailableChart());
+      secondRun.reply(unavailableChart());
+      await Promise.allSettled([first, second]);
       requestTimeout.mockRestore();
       await isolated.dispose();
     }
