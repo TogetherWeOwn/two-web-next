@@ -149,7 +149,11 @@ export const liveOffer = sql`s.enabled
     OR s.link_method = 'network_template')
   AND d.observed_at <= now() AND d.valid_until > now()`;
 
-function offerQuery(filter: ReturnType<typeof sql>) {
+function offerQuery(filter: ReturnType<typeof sql>, store?: DealStoreSlug) {
+  // Within a single store, rank order is already title and offer ID order.
+  const storeScope = store
+    ? sql`AND s.store_key = ${DEAL_STORES[store].key} ORDER BY g.name, d.id`
+    : sql`ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key`;
   return sql`
     SELECT d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
       d.affiliate_url,
@@ -160,7 +164,7 @@ function offerQuery(filter: ReturnType<typeof sql>) {
       s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
     WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND ${liveOffer} AND ${filter}
-    ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key
+    ${storeScope}
     LIMIT 100`;
 }
 
@@ -238,12 +242,8 @@ export async function loadCatalogDeals(
   freeOnly = false,
 ) {
   const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
-  const filter = slug
-    ? sql`g.slug = ${slug}`
-    : store
-      ? sql`s.store_key = ${DEAL_STORES[store].key} AND ${deals}`
-      : deals;
-  return (await db.execute<Offer>(offerQuery(filter))).flatMap(renderOffer);
+  const query = slug ? offerQuery(sql`g.slug = ${slug}`) : offerQuery(deals, store);
+  return (await db.execute<Offer>(query)).flatMap(renderOffer);
 }
 
 export async function loadSponsoredDeal(db: Db, id: string) {

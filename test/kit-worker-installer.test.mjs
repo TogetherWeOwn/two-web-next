@@ -118,7 +118,8 @@ describe("installWorkerFacade", () => {
     const dir = scratch(source);
     await installWorkerFacade({ dir, productionCutover: true });
     expect(read(dir, COMPANION_NAME)).toBe(source);
-    const { default: worker } = await load(dir);
+    const { default: worker, PrivacyEdge } = await load(dir);
+    expect(PrivacyEdge.prototype.fetch).toBeTypeOf("function");
     const response = await worker.fetch(
       new Request("https://togetherweown.com/internal/discord-live/v1/ingest", { method: "POST" }),
       env,

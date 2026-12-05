@@ -504,6 +504,44 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it("caps a store page in title and offer ID order after filtering for verified deals", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    try {
+      await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at)
+        select igdb_id, slug, title, true, now(), now() + interval '24 hours'
+        from (values (9010101, 'steam-shared-a', 'Shared Fixture Title'),
+                     (9010102, 'steam-shared-b', 'Shared Fixture Title'),
+                     (9010103, 'steam-first', 'Earlier Fixture Title')) as g(igdb_id, slug, title)`;
+      await client`insert into game_deals
+        (id, igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
+        select lpad(n::text, 32, '0')::uuid,
+          case when n = 1004 then 9010103 else 9010101 + n % 2 end,
+          'steam', n::text, 'USD', case when n = 1004 then 0 else 1999 end,
+          'https://store.steampowered.com/app/1',
+          now() + case when n = 3 then interval '10 minutes' else interval '-1 hour' end,
+          now() + case when n = 1 then interval '-1 minute' else interval '1 hour' end,
+          n not in (2, 1004)
+        from generate_series(1004, 1, -1) as offers(n)`;
+
+      const offers = await loadCatalogDeals(isolated.db, undefined, "steam");
+      const offerId = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+      expect(offers.map(({ id }) => id)).toEqual([
+        offerId(1004),
+        ...Array.from({ length: 99 }, (_, index) => offerId(index + 4)),
+      ]);
+      expect(offers.slice(0, 3).map(({ slug, amount }) => [slug, amount])).toEqual([
+        ["steam-first", 0],
+        ["steam-shared-a", 19.99],
+        ["steam-shared-b", 19.99],
+      ]);
+      await client`update store_affiliate_configs set enabled = false where store_key = 'steam'`;
+      expect(await loadCatalogDeals(isolated.db, undefined, "steam")).toEqual([]);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
   it("records a store's accepted prices once and carries its low across SKUs", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted) values
       (9000005, 'priced-catalog', true), (9000006, 'unverified-price', false)`;
