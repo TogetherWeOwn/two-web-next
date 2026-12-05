@@ -183,6 +183,31 @@ const credit = /<a href="https:\/\/www\.igdb\.com"[^>]*>Game data by IGDB\.com<\
 const gameLink =
   /<a href="https:\/\/www\.igdb\.com\/games\/example-game--1"[^>]*>View on IGDB\.com<\/a>/;
 
+it("offers a compact Games cover and keeps its large fallback and coverless card", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+  try {
+    const html = renderPage({
+      page: 1,
+      sorts: [],
+      games: [
+        game.expected,
+        { ...game.expected, slug: "coverless-game", name: "Coverless Game", coverUrl: null },
+      ],
+    });
+    expect(html.match(/<picture>/g)).toHaveLength(1);
+    expect(html).toContain('<source media="(max-width: 28rem) and (max-resolution: 1dppx)"');
+    expect(html).toContain(`srcset="${retinaCardCover}"`);
+    expect(html).toContain(
+      `src="${cover}" alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer"`,
+    );
+    expect(html).toMatch(/<div class="cover [^"]+" aria-hidden="true"><\/div>/);
+    expect(html).toContain('href="/games/example-game">Example Game</a>');
+    expect(html).toContain('href="/games/coverless-game">Coverless Game</a>');
+  } finally {
+    cleanup();
+  }
+});
+
 it.each([
   ["games", { page: 1, sorts: [], games: [game.expected] }, game.expected.coverUrl],
   ["games/[slug]", game.expected, game.expected.coverUrl],

@@ -41,7 +41,12 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
         <li>
           <article class="game-card">
             {#if game.coverUrl}
-              <img src={game.coverUrl} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
+              <picture>
+                <!-- At 28rem the two-column cards still fit the 180px cover at 1x. -->
+                <source media="(max-width: 28rem) and (max-resolution: 1dppx)"
+                  srcset={game.coverUrl.replace("/t_cover_big/", "/t_cover_small_2x/")} />
+                <img src={game.coverUrl} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
+              </picture>
             {:else}
               <div class="cover" aria-hidden="true"></div>
             {/if}
