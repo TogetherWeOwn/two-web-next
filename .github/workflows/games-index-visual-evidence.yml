@@ -1,0 +1,54 @@
+name: Games index visual evidence
+
+on:
+  push:
+    branches: [test/games-index-visual-3375]
+    paths: [.github/workflows/games-index-visual-evidence.yml, ci/games-index-visual-evidence.mjs]
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - phase: before
+            sha: 259e982b5c435c98dfd32ac593ad7d78ca6c81b7
+          - phase: after
+            sha: e15e34bdb99f221f42501d7801270cd9dd4edac3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.sha }}
+          path: app
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install locked fixture dependencies
+        working-directory: app
+        run: |
+          npm ci --include=dev --ignore-scripts --min-release-age=3 --no-audit --no-fund
+          npm ci --prefix web --include=dev --ignore-scripts --min-release-age=3 --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+      - name: Capture the Games index against offline fixtures
+        env:
+          PHASE: ${{ matrix.phase }}
+          SOURCE_SHA: ${{ matrix.sha }}
+          TZ: UTC
+        run: node ci/games-index-visual-evidence.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: games-index-${{ matrix.phase }}-${{ matrix.sha }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
