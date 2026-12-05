@@ -3,6 +3,7 @@
 // Catches: absent viewer styling, color-only forced-colors marking, and headers
 // that scroll out of view. Baselines belong to the implementation PR, from CI.
 import { expect, test } from "@playwright/test";
+import { textContrast } from "../../ci/a11y-interactions.mjs";
 import {
   memberBoardDocument,
   prepareMemberBoardFixtures,
@@ -97,6 +98,41 @@ const headerBackgroundProbe = `(() => {
   return headers.map((header) => getComputedStyle(header).backgroundColor);
 })()`;
 
+const rankedContrastProbe = `(() => {
+  const table = document.querySelector("main table");
+  const row = table.querySelector('tbody tr[aria-current="true"]');
+  const rowStyle = getComputedStyle(row);
+  return {
+    headers: [...table.querySelectorAll("thead th")].map((cell) => {
+      const { color, backgroundColor } = getComputedStyle(cell);
+      return { ink: color, ground: backgroundColor };
+    }),
+    viewerInk: [...row.cells].map((cell) => getComputedStyle(cell).color),
+    viewerGround: rowStyle.backgroundColor,
+    viewerOutline: rowStyle.outlineColor,
+    tableGround: getComputedStyle(table).backgroundColor,
+  };
+})()`;
+
+const statusContrastProbe = `(() => {
+  const status = document.querySelector('main p[role="status"]');
+  const { color, backgroundColor, borderInlineStartColor } = getComputedStyle(status);
+  return {
+    ink: [color, ...[...status.querySelectorAll("a")].map((link) => getComputedStyle(link).color)],
+    ground: backgroundColor,
+    edge: borderInlineStartColor,
+  };
+})()`;
+
+type ScrolledBoard = {
+  moved: number;
+  headers: Array<{ top: number; bottom: number; text: string }>;
+  top: number;
+  tableBottom: number;
+  shellBottom: number;
+  menuHit?: boolean;
+};
+
 for (const twin of ["hono", "kit"] as const) {
   for (const scope of ["overall", "relative"] as const) {
     for (const viewport of viewports) {
@@ -129,14 +165,7 @@ for (const twin of ["hono", "kit"] as const) {
             }
 
             await expect(page.locator("table").filter({ has: viewer })).toHaveCount(1);
-            const scrolled = await page.evaluate<{
-              moved: number;
-              headers: Array<{ top: number; bottom: number; text: string }>;
-              top: number;
-              tableBottom: number;
-              shellBottom: number;
-              menuHit?: boolean;
-            }>(scrollProbe);
+            const scrolled = await page.evaluate<ScrolledBoard>(scrollProbe);
             if (twin === "kit" && viewport.name === "mobile") {
               expect.soft(scrolled.menuHit, "Menu remains reachable while scrolling").toBe(true);
               for (const header of scrolled.headers) {
@@ -207,5 +236,82 @@ for (const twin of ["hono", "kit"] as const) {
         });
       }
     }
+  }
+}
+
+for (const { name, ...viewport } of viewports) {
+  for (const sparks of [false, true]) {
+    const board = sparks ? "Rooms Sparked" : "Events";
+    test(`Kit ${board} Ember results @ ${name}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.route("**/*", (route) => route.abort("blockedbyclient"));
+      const render = (overrides = {}) =>
+        page.setContent(memberBoardDocument("kit", "overall", { sparks, ...overrides }));
+
+      await render();
+      const table = page.getByRole("table");
+      const headers = table.getByRole("columnheader");
+      await expect(headers).toHaveText(["Rank", "Member", sparks ? "Rooms Sparked" : "Going"]);
+      const viewer = table.getByRole("row").filter({
+        has: page.getByRole("rowheader", { name: `${VIEWER} (you)`, exact: true }),
+      });
+      await expect(viewer).toHaveAttribute("aria-current", "true");
+
+      const scrolled = await page.evaluate<ScrolledBoard>(scrollProbe);
+      expect(scrolled.moved).toBeGreaterThan(80);
+      for (const { top, bottom } of scrolled.headers) {
+        expect(top).toBeGreaterThanOrEqual(scrolled.top - 1);
+        expect(bottom).toBeGreaterThan(scrolled.top + 10);
+      }
+      await expect(viewer).toBeInViewport();
+
+      const colors = await page.evaluate<{
+        headers: Array<{ ink: string; ground: string }>;
+        viewerInk: string[];
+        viewerGround: string;
+        viewerOutline: string;
+        tableGround: string;
+      }>(rankedContrastProbe);
+      for (const { ink, ground } of colors.headers) {
+        expect(ground).not.toBe(colors.tableGround);
+        expect(textContrast(ink, ground)).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const ink of colors.viewerInk) {
+        expect(textContrast(ink, colors.viewerGround)).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const ground of [colors.viewerGround, colors.tableGround]) {
+        expect(textContrast(colors.viewerOutline, ground)).toBeGreaterThanOrEqual(3);
+      }
+      await page.emulateMedia({ forcedColors: "active" });
+      await expect(page.getByRole("rowheader", { name: `${VIEWER} (you)` })).toBeVisible();
+      expect(await page.evaluate<{ nonColor: boolean }>(markerProbe)).toMatchObject({
+        nonColor: true,
+      });
+      await page.emulateMedia({ forcedColors: "none" });
+      await expect(page.locator("html")).toHaveJSProperty("scrollWidth", viewport.width);
+
+      for (const available of [true, false]) {
+        await render(available ? { rows: [] } : { available });
+        const status = page.getByRole("status");
+        await expect(status).toHaveText(
+          available
+            ? sparks
+              ? "Nobody is ranked for Rooms Sparked yet."
+              : "Nobody is ranked for this season and game yet. Browse events to get ranked."
+            : "Rankings are temporarily unavailable.",
+        );
+        await expect(table).toHaveCount(0);
+        const colors = await page.evaluate<{ ink: string[]; ground: string; edge: string }>(
+          statusContrastProbe,
+        );
+        expect(textContrast(colors.edge, colors.ground)).toBeGreaterThanOrEqual(3);
+        for (const ink of colors.ink) {
+          expect(textContrast(ink, colors.ground)).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(
+          await page.locator("html").evaluate((element) => element.scrollWidth),
+        ).toBeLessThanOrEqual(viewport.width);
+      }
+    });
   }
 }
