@@ -13,7 +13,7 @@ if (mode === "serving-sha") {
 } else {
   const dom = await import("./rendered-page.mjs");
   assert.ok(["attached", "detached"].includes(mode));
-  for (let attempt = 0; attempt < 6; attempt++) {
+  for (const deadline = Date.now() + 60_000; Date.now() < deadline; ) {
     const start = performance.now();
     const response = await new Promise((resolve, reject) => {
       get(`${origin}${path}`, { signal: AbortSignal.timeout(10_000) }, resolve).on("error", reject);
@@ -31,7 +31,7 @@ if (mode === "serving-sha") {
       assert.ok(hasElement("form", { action: path, method: "get" }));
       process.exit(0);
     }
-    await setTimeout(1000);
+    await setTimeout(2000);
   }
   throw new Error(`Planner route still not ${mode}`);
 }

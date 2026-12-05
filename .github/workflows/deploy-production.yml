@@ -96,24 +96,25 @@ jobs:
           ref: ${{ inputs.sha }}
           persist-credentials: false
       - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
-      - name: Apply and verify planner routing
+      - id: attach
+        if: inputs.planner_edge == 'attach'
+        timeout-minutes: 4
         run: |
           node ci/production-deploy-gate.mjs --credentials
-          if [[ "$PLANNER_EDGE" == attach ]]; then
-            node ci/timezone-planner-edge-smoke.mjs serving-sha
-            if npx --no-install wrangler deploy --config edge/wrangler.timezone-planner.jsonc &&
-               node ci/timezone-planner-edge-smoke.mjs attached; then
-              exit 0
-            fi
-          fi
-          npx --no-install wrangler delete two-web-timezone-planner-production
-          node ci/timezone-planner-edge-smoke.mjs detached
-          test "$PLANNER_EDGE" = detach
-        env:
-          PLANNER_EDGE: ${{ inputs.planner_edge }}
+          node ci/timezone-planner-edge-smoke.mjs serving-sha
+          echo "started=true" >> "$GITHUB_OUTPUT"
+          npx --no-install wrangler deploy --config edge/wrangler.timezone-planner.jsonc
+          node ci/timezone-planner-edge-smoke.mjs attached
+        env: &planner-edge-env
           DEPLOY_SHA: ${{ inputs.sha }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+      - if: always() && (inputs.planner_edge == 'detach' || (steps.attach.outputs.started == 'true' && steps.attach.outcome != 'success'))
+        run: |
+          node ci/production-deploy-gate.mjs --credentials
+          npx --no-install wrangler delete two-web-timezone-planner-production --force
+          node ci/timezone-planner-edge-smoke.mjs detached
+        env: *planner-edge-env
 
   preflight:
     name: production-preflight
