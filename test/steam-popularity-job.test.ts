@@ -26,7 +26,7 @@ const review = () =>
 type Scenario = {
   due?: [players: number, reviews: number];
   writes?: [players: number, reviews: number];
-  budget?: "open" | "blocked" | "spent";
+  budget?: "open" | "blocked" | "one-left";
   blockCheckFails?: boolean;
   writeFails?: boolean;
 };
@@ -39,6 +39,9 @@ function database({
   writeFails,
 }: Scenario = {}) {
   const block = vi.fn();
+  const reserve = vi.fn(
+    (calls: unknown) => budget === "open" || (budget === "one-left" && calls === 1),
+  );
   const reschedule = vi.fn();
   const prune = vi.fn(() => ({ count: 2 }));
   const end = vi.fn(async () => {});
@@ -50,15 +53,14 @@ function database({
         return Array.from({ length: due[values[0] ? 0 : 1] }, (_, index) => ({
           app_id: appId + index,
           tracked: true,
-          steam_blocked: budget === "blocked",
         }));
       }
       if (statement.startsWith("INSERT INTO steam_api_budget"))
-        return budget === "open" ? [{ id: 1 }] : [];
+        return reserve(values[0]) ? [{ id: 1 }] : [];
       if (statement.startsWith("UPDATE steam_api_budget")) return block(...values);
       if (statement.startsWith("SELECT ceil(")) {
         if (blockCheckFails) throw new Error(privateText);
-        return [];
+        return budget === "blocked" && reserve.mock.calls.length ? [{ seconds: 120 }] : [];
       }
       if (statement.startsWith("UPDATE game_steam_apps app SET\n        next_players_at")) return;
       if (statement.startsWith("UPDATE game_steam_apps SET")) return reschedule(...values);
@@ -140,12 +142,18 @@ it.each([1, 0])("reports %i acknowledged writes per poll", async (writes) => {
 
 it.each([
   ["blocked", "provider_backoff"],
-  ["spent", "budget_denied"],
-] as const)("reports a %s reservation", async (budget, outcome) => {
-  const db = database({ due: [2, 0], budget });
+  ["one-left", "budget_denied"],
+] as const)("reports %s budget with bounded write counts", async (budget, outcome) => {
+  const peerWrites = Number(budget === "one-left");
+  const db = database({ due: [2, peerWrites], budget });
+  fetcher.mockImplementation(async () => review());
   await run();
-  expect(log()).toMatchObject({ outcome, players: { claimed: 0, attempted: 0, stop: outcome } });
-  expect(fetcher).not.toHaveBeenCalled();
+  expect(log()).toMatchObject({
+    outcome,
+    players: { claimed: 0, attempted: 0, stop: outcome },
+    reviews: { committed: peerWrites },
+  });
+  expect(fetcher).toHaveBeenCalledTimes(peerWrites);
   expect(db.reschedule).not.toHaveBeenCalled();
 });
 

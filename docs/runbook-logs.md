@@ -51,19 +51,20 @@ propagate it; it is not a deduplication key and does not change job execution.
 
 For stale Global ranks on Games, filter Workers Logs on the active
 [production cron owner](production-jobs-handoff.md) for `event = "steam_popularity"`.
-Each enabled ten-minute run logs once. Locate it by `scheduled_time_ms` and match
-its `Catalog job failed.` warning by `invocation_id`.
+Each enabled ten-minute run logs once. Locate it by `scheduled_time_ms`. If the
+handler rejects, match the separate `Catalog job failed.` warning by `invocation_id`.
+Unavailable Steam responses and failed block checks warn in the summary.
 
-`no_work` means neither poll found due apps it could lock. `samples_committed`
-counts writes acknowledged by Postgres. `provider_backoff` covers Steam 429s
-and observed shared blocks. `budget_denied` covers refusals without an observed
-block. `run_window` marks deferred work and `no_change` marks zero changed rows.
+`no_work` means neither poll found due apps it could lock. `provider_backoff`
+covers Steam 429s and active shared blocks. `budget_denied` covers refusals without
+a block. These outcomes and `run_window` take precedence over `samples_committed`
+when work is deferred. `no_change` marks zero changed rows after polling.
 `partial_failure` means the same run observed a failure and committed samples.
 `failed` means it observed a failure and recorded zero committed samples.
 
 Player and review counts are capped at 360 and 60 respectively, with up to
 5,000 rows pruned. Poll durations overlap. Use the run's `duration_ms` for total
-elapsed time and the per-poll fields to see writes during backoff or failure.
+elapsed time and each poll's `committed` count for writes acknowledged by Postgres.
 
 ## Kit readiness span
 

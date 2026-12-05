@@ -48,9 +48,9 @@ function runOutcome(progress: ReturnType<typeof runProgress>, failed: boolean) {
     return committed ? "partial_failure" : "failed";
   }
   if (polls.some((poll) => poll.stop === "provider_backoff")) return "provider_backoff";
-  if (committed) return "samples_committed";
   if (polls.some((poll) => poll.stop === "budget_denied")) return "budget_denied";
   if (polls.some((poll) => poll.stop === "run_window")) return "run_window";
+  if (committed) return "samples_committed";
   return polls.some((poll) => poll.claimed > 0) ? "no_change" : "no_work";
 }
 
@@ -87,7 +87,7 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
   const players = poll === "players";
   return sql.begin(async (tx) => {
     await tx.unsafe(PER_REQUEST_STATEMENT_TIMEOUT_LOCAL);
-    const apps = await tx<{ app_id: number; tracked: boolean; steam_blocked: boolean }[]>`
+    const apps = await tx<{ app_id: number; tracked: boolean }[]>`
       WITH catalog AS (
         SELECT game.steam_app_id AS app_id, max(views.views) AS views
         FROM games game LEFT JOIN game_page_views views USING (igdb_id)
@@ -95,19 +95,17 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
       ), tracked AS (
         SELECT app_id FROM catalog ORDER BY views DESC NULLS LAST, app_id LIMIT 1000
       )
-      SELECT app.app_id::float8 AS app_id, tracked.app_id IS NOT NULL AS tracked,
-        EXISTS (SELECT 1 FROM steam_api_budget WHERE blocked_until > now()) AS steam_blocked
+      SELECT app.app_id::float8 AS app_id, tracked.app_id IS NOT NULL AS tracked
       FROM game_steam_apps app JOIN catalog USING (app_id) LEFT JOIN tracked USING (app_id)
       WHERE CASE WHEN ${players} THEN app.next_players_at ELSE app.next_reviews_at END <= now()
       ORDER BY (${players} AND tracked.app_id IS NOT NULL) DESC,
         CASE WHEN ${players} THEN app.next_players_at ELSE app.next_reviews_at END, app.app_id
       LIMIT ${POLL_LIMIT[poll]} FOR UPDATE OF app SKIP LOCKED`;
-    const [first] = apps;
-    if (!first) return "no_due" as const;
+    if (!apps.length) return "no_due" as const;
     if (!(await takeSteamCalls(tx, apps.length))) {
-      // Report only a block visible at selection time. The reservation still
-      // decides admission, including a block set concurrently after selection.
-      return first.steam_blocked ? ("provider_backoff" as const) : ("budget_denied" as const);
+      // The refused upsert holds the budget row lock until this transaction ends.
+      if (await steamBlockedSeconds(tx)) return "provider_backoff" as const;
+      return "budget_denied" as const;
     }
     await tx`
       UPDATE game_steam_apps app SET
@@ -115,8 +113,7 @@ async function claimApps(sql: postgres.Sql, poll: Poll) {
           THEN interval '30 minutes' ELSE interval '1 day' END ELSE app.next_players_at END,
         next_reviews_at = CASE WHEN ${players} THEN app.next_reviews_at
           ELSE now() + interval '23 hours 40 minutes' END
-      FROM jsonb_to_recordset(${tx.json(apps.map(({ app_id, tracked }) => ({ app_id, tracked })))})
-        AS claim(app_id bigint, tracked boolean)
+      FROM jsonb_to_recordset(${tx.json(apps)}) AS claim(app_id bigint, tracked boolean)
       WHERE app.app_id = claim.app_id`;
     return apps;
   });
