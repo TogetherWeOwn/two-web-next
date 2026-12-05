@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -2041,23 +2041,28 @@ test("auto-approve still requires the main-only branch policy", async () => {
 });
 
 test("auto-approve's staging quality job and steps are the ones the workflows run", () => {
-  const quality = readFileSync(
-    new URL("../.github/workflows/web-quality-origin.yml", import.meta.url),
-    "utf8",
+  const workflow = ".github/workflows/web-quality-origin.yml";
+  const revision = "38581ef492f5c972969f5dfada396a9f0e2ee989";
+  const e2e = parse(
+    readFileSync(new URL("../.github/workflows/e2e-staging.yml", import.meta.url), "utf8"),
   );
-  const e2e = readFileSync(
-    new URL("../.github/workflows/e2e-staging.yml", import.meta.url),
-    "utf8",
+  const { name, uses } = e2e.jobs["staging-quality"];
+  assert.deepEqual(
+    { name, uses },
+    {
+      name: "staging-quality",
+      uses: `TogetherWeOwn/two-web-next/${workflow}@${revision}`,
+    },
   );
-  assert.match(
-    e2e,
-    /\n {2}staging-quality:\n {4}name: staging-quality\n[\s\S]*?uses: TogetherWeOwn\/two-web-next\/\.github\/workflows\/web-quality-origin\.yml@38581ef492f5c972969f5dfada396a9f0e2ee989\n/,
-  );
-  // The caller runs the pinned definition, not necessarily this checkout's copy.
+  // Inspect the Git object resolved by the caller's pin.
+  const quality = execFileSync("git", ["show", `${revision}:${workflow}`], {
+    cwd: new URL("..", import.meta.url),
+    encoding: "utf8",
+  });
   assert.equal(
     createHash("sha256").update(quality).digest("hex"),
     "ee636905e04598b8280f68626570a6f731a090814ff6fef0b09835b2eb097031",
-    "local quality workflow must match the pinned definition before checking its steps",
+    "pinned quality workflow must match its expected digest before checking its steps",
   );
   assert.match(quality, /\n {2}quality:\n {4}name: quality\n/);
   assert.equal(stagingQualityJob, "staging-quality / quality");

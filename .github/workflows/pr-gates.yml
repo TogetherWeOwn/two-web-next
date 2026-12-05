@@ -354,16 +354,18 @@ jobs:
       REUSE_SCAN: ${{ github.event.action == 'edited' && !github.event.changes.base }}
     steps:
       - name: Verify the latest source scan
+        id: source_scan
         if: env.REUSE_SCAN == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python3 - <<'VERIFY_SOURCE'
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/verify-gitleaks-source.py" <<'VERIFY_SOURCE'
           import json
           import os
           import re
           import subprocess
-          import time
+          import sys
           from pathlib import Path
 
 
@@ -400,13 +402,18 @@ jobs:
               raise ValueError("Incomplete PR retarget history")
 
 
+          def did_not_run(job):
+              return (job["status"] == "completed" and job["conclusion"] in ("skipped", "cancelled")
+                      and job.get("runner_id") in (0, None) and not job.get("steps"))
+
+
           def metadata_jobs(jobs):
               label = ["ubuntu-24.04"]
               return any(job.get("labels") == label for job in jobs) and all(
-                  job["name"] in ("pr-lint", "gitleaks") and (
-                      job.get("labels") == label or (not job.get("labels")
-                          and job["conclusion"] in ("skipped", "cancelled")
-                          and job.get("runner_id") in (0, None) and not job.get("steps")))
+                  (job["name"] in ("pr-lint", "gitleaks") and (
+                      job.get("labels") == label or (not job.get("labels") and did_not_run(job))))
+                  or (job["name"] == "release-runner / provenance" and job.get("labels") == ["ubuntu-latest"]
+                      and did_not_run(job))
                   for job in jobs)
 
 
@@ -456,6 +463,13 @@ jobs:
                       raise ValueError("An older source run was retried after the latest source run")
                   if run["status"] != "completed":
                       return None
+                  if (run["conclusion"] == "cancelled" and len(scans) == 1
+                          and scans[0]["conclusion"] == "cancelled" and did_not_run(scans[0])):
+                      # No runner or executed steps means this attempt produced no scan verdict.
+                      # Preserve a failed scan from an earlier attempt of this same run.
+                      if not any(step["name"] == "Scan the full history" and step["conclusion"] == "failure"
+                                 for job in jobs if job["name"] == "gitleaks" for step in job.get("steps", [])):
+                          return None
                   if run["conclusion"] == "cancelled" or not scans:
                       raise ValueError("The latest source run did not finish Gitleaks")
                   if len(scans) != 1:
@@ -473,6 +487,17 @@ jobs:
               return proof
 
 
+          def verified_source(api, pr, run_id, merge_sha):
+              verify_current(api, pr, merge_sha)
+              retarget = latest_retarget(api, pr["number"])
+              proof = source_scan(api, pr, run_id, retarget, merge_sha)
+              if (proof and proof == source_scan(api, pr, run_id, retarget, merge_sha)
+                      and retarget == latest_retarget(api, pr["number"])):
+                  verify_current(api, pr, merge_sha)
+                  return proof
+              return None
+
+
           def main():
               pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
               repo = os.environ["GITHUB_REPOSITORY"]
@@ -482,26 +507,26 @@ jobs:
               def api(path):
                   return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/{path}"], timeout=15))
 
-              deadline = time.monotonic() + 360
-              while time.monotonic() < deadline:
+              if sys.argv[1:] == ["--current-only"]:
                   verify_current(api, pr, merge_sha)
-                  retarget = latest_retarget(api, pr["number"])
-                  proof = source_scan(api, pr, run_id, retarget, merge_sha)
-                  if (proof and proof == source_scan(api, pr, run_id, retarget, merge_sha)
-                          and retarget == latest_retarget(api, pr["number"])):
-                      verify_current(api, pr, merge_sha)
-                      print(f"Verified source scan on {pr['head']['sha']}: {proof[2]}")
-                      return
-                  time.sleep(15)
-              raise ValueError("Timed out waiting for a verified source scan of this merge revision")
+                  return
+
+              proof = verified_source(api, pr, run_id, merge_sha)
+              if not proof:
+                  print("No verified source scan for this merge revision yet; scanning in this job.")
+                  return
+              print(f"Verified source scan on {pr['head']['sha']}: {proof[2]}")
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("reused=true\n")
 
 
           if __name__ == "__main__":
               main()
           VERIFY_SOURCE
+          python3 "$RUNNER_TEMP/verify-gitleaks-source.py"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.REUSE_SCAN != 'true'
+        if: steps.source_scan.outputs.reused != 'true'
         with:
           ref: ${{ github.sha }}
           # Full history: a secret added and then removed in an earlier commit
@@ -510,7 +535,7 @@ jobs:
           persist-credentials: false
 
       - name: Install gitleaks
-        if: env.REUSE_SCAN != 'true'
+        if: steps.source_scan.outputs.reused != 'true'
         env:
           GITLEAKS_VERSION: 8.30.1
           # SHA-256 of gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz, copied from
@@ -532,13 +557,13 @@ jobs:
       # Offline proof that a PR cannot silence its own scan (synthetic token,
       # throwaway repos, no network); see .github/scripts/gitleaks-scan.sh.
       - name: Self-test the PR scan policy
-        if: env.REUSE_SCAN != 'true'
+        if: steps.source_scan.outputs.reused != 'true'
         env:
           GITLEAKS_BIN: ${{ runner.temp }}/gitleaks
         run: bash .github/scripts/test-gitleaks-scan.sh
 
       - name: Scan the full history
-        if: env.REUSE_SCAN != 'true'
+        if: steps.source_scan.outputs.reused != 'true'
         env:
           GITLEAKS_BIN: ${{ runner.temp }}/gitleaks
           EVENT_NAME: ${{ github.event_name }}
@@ -552,6 +577,12 @@ jobs:
         # has merged.
         run: bash .github/scripts/gitleaks-scan.sh
 
+      - name: Verify the scanned revision is current
+        if: env.REUSE_SCAN == 'true' && steps.source_scan.outputs.reused != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 "$RUNNER_TEMP/verify-gitleaks-source.py" --current-only
+
       - name: Scan PR ${{ github.event.pull_request.number }} on ${{ github.event.pull_request.base.repo.id }}:${{ github.base_ref }} at ${{ github.sha }}
-        if: env.REUSE_SCAN != 'true' && github.event_name == 'pull_request'
+        if: steps.source_scan.outputs.reused != 'true' && github.event_name == 'pull_request'
         run: "true"

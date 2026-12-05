@@ -241,7 +241,10 @@ const playtimes = $derived([
           <h3>Community ranks</h3>
           <dl class="facts">
             {#each data.ranks.community as rank (rank.key)}
-              {@render fact(rank.label, [`Top ${numberFormat.format(rank.tier)} · ${rank.source}`])}
+              <div>
+                <dt>{#if rank.sortHref}<a href={rank.sortHref}>{rank.label}</a>{:else}{rank.label}{/if}</dt>
+                <dd>Top {numberFormat.format(rank.tier)} · {rank.source}</dd>
+              </div>
             {/each}
           </dl>
         {/if}

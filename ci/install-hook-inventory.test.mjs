@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -16,6 +16,61 @@ const put = (root, path, data) => {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, data);
 };
+
+it("pre-push is tracked and blocks a linked worktree push while preserving prior hooks", () => {
+  const checkout = fileURLToPath(new URL("../", import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), "two-web-hook-"));
+  roots.push(root);
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"])
+    delete env[key];
+  const git = (...args) => {
+    const result = spawnSync("git", args, { cwd: root, env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Hook fixture");
+  git("config", "user.email", "hook@example.test");
+  put(root, ".github/workflows/pr-size.yml", 'exclude-extra: "public/islands/**"\n');
+  git("add", ".github");
+  git("commit", "-qm", "Before rollout");
+  git("branch", "in-flight");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  for (const path of [".githooks/pre-push", "scripts/prepush", "scripts/install-hooks.sh"]) {
+    const source = join(checkout, path);
+    assert.ok(statSync(source).mode & 0o111, `${path} must be executable`);
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    copyFileSync(source, join(root, path));
+  }
+  copyFileSync(join(checkout, "scripts/prepush.mjs"), join(root, "scripts/prepush.mjs"));
+  put(root, "old-hooks/pre-push", "#!/bin/sh\necho 'prior hook ran' >&2\n");
+  git("config", "core.hooksPath", join(root, "old-hooks"));
+  assert.equal(spawnSync("chmod", ["+x", join(root, "old-hooks/pre-push")]).status, 0);
+  git("add", ".githooks", "scripts");
+  git("commit", "-qm", "Install gate");
+  git("init", "-q", "--bare", "remote");
+  const setup = spawnSync("bash", ["scripts/install-hooks.sh"], {
+    cwd: root,
+    env,
+    encoding: "utf8",
+  });
+  assert.equal(setup.status, 0, setup.stderr);
+  git("worktree", "add", "-qb", "candidate", "linked");
+  put(join(root, "linked"), "oversized.md", "Counted line\n".repeat(401));
+  git("-C", "linked", "add", "oversized.md");
+  git("-C", "linked", "commit", "-qm", "Oversized change");
+  const push = (cwd, ref) =>
+    spawnSync("git", ["push", join(root, "remote"), ref], { cwd, env, encoding: "utf8" });
+  const blocked = push(join(root, "linked"), "candidate");
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.match(blocked.stderr, /Split the branch diff to fit the PR size gate/);
+  assert.doesNotMatch(blocked.stderr, /prior hook ran/);
+  const old = push(root, "in-flight");
+  assert.equal(old.status, 0, old.stderr);
+  assert.match(old.stderr, /prior hook ran/);
+});
+
 const fixture = (scripts, packages = {}) => {
   const root = mkdtempSync(join(tmpdir(), "hook-inventory-"));
   roots.push(root);
