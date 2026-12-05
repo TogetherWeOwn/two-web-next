@@ -23,7 +23,7 @@ function assertShell(html: string, inlineContentCss = true) {
   // First child of body is stronger than first anchor: no button/input/positive
   // tabindex can silently get ahead of the bypass link.
   expect(html).toMatch(
-    /<body(?: class="base-theme (?:homepage|content|join|profile|schedule|event)-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
+    /<body(?: class="base-theme (?:homepage|content|join|profile|schedule|event|recovery)-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
   );
   // Head icons: the SVG favicon leads, the PNG fallbacks stay declared.
   const svgIcon = html.indexOf('<link rel="icon" href="/favicon.svg" type="image/svg+xml"');
