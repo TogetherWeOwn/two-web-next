@@ -1,62 +1,32 @@
 # Mailflare sign-in analytics
 
-This overlay targets [Mailflare `dd5df0d`](https://github.com/hieunc229/mailflare/tree/dd5df0d148b90f8a46995ca5d8ef98a3a49c04b1).
-Run `bash integrations/mailflare/apply.sh /path/to/mailflare` against a clean
-checkout of that commit, then apply the serving Worker's deployment settings.
-The deployment overlay declares `MAILFLARE_RUM_ENABLED="false"` and the hook
-also requires a valid `MAILFLARE_RUM_SITE_TOKEN`. Use the locked upstream
-install and build and verify that `dist/server/wrangler.json` contains the
-intended runtime flag before upload.
+Run `bash integrations/mailflare/apply.sh /path/to/mailflare` on a clean checkout
+of [Mailflare `dd5df0d`](https://github.com/hieunc229/mailflare/tree/dd5df0d148b90f8a46995ca5d8ef98a3a49c04b1).
+Apply the serving Worker's overlay, install from the upstream lockfile and build.
+Verify `MAILFLARE_RUM_ENABLED="false"` in `dist/server/wrangler.json` before upload.
 
-The login renderer supplies the HTML marker after its setup and session checks.
-The Worker admits only a canonical HTTPS `GET /login` document navigation
-with a safe referrer and no auth headers, auth cookies, or GPC. The browser
-also checks the full URL, document referrer, GPC and the local session store
-before loading the vendor script. A storage failure suppresses collection.
-The eligible response is private and no-store. Only that candidate receives
-the Cloudflare script and collector CSP sources. The script uses `spa: false`
-and ordinary navigation into sign-in, successful sign-in, session redirects
-and the password-reset link use full documents.
+The SSR session check supplies the signed-out marker. The Worker restricts CSP and
+insertion to eligible `/login` documents and sets `private, no-store`. The loader
+checks the URL, referrer, GPC and browser session store. `spa: false` and full-document
+navigation keep the beacon out of signed-in and password-reset views.
 
 ## Isolated acceptance
 
-Use the `mailflare-rum-build` artifact for the exact PR head. Deploy it under
-`ts-two-web-next-<key>-mailflare.<account-subdomain>.workers.dev`, set
-`APP_URL` to that exact HTTPS origin, and use only a disposable D1 database
-and synthetic mailbox. Keep the staging artifact's test Turnstile key paired
-with Cloudflare's all-pass test secret. Remove the production routes, queues,
-cron and external service bindings from the isolated config. Use a disposable
-manual Web Analytics site for the test hostname.
+Use the exact-head `mailflare-rum-build` artifact. Set `APP_URL` to
+`https://ts-two-web-next-<key>-mailflare.<account-subdomain>.workers.dev` and bind a
+manual analytics site for that hostname. Use disposable storage, synthetic mail,
+Cloudflare's all-pass Turnstile test secret and the artifact's test site key.
+Omit live routes, queues, cron and external bindings.
 
-Run `node integrations/mailflare/smoke.mjs uninitialized` with the flag on
-and the empty database. Initialize only the disposable database with the
-pinned migrations and a synthetic account. Set `MAILFLARE_SMOKE_ORIGIN`,
-`MAILFLARE_SMOKE_EMAIL` (an `example.invalid` address) and
-`MAILFLARE_SMOKE_PASSWORD` in the smoke process. Run `smoke.mjs off` and
-`smoke.mjs on` with the matching runtime flag, using the same build. The
-smoke records pass/fail without printing credentials or analytics payloads.
-Delete the Worker, Web Analytics site and fixture database after acceptance and
-confirm they are gone.
+Set `MAILFLARE_SMOKE_ORIGIN`, `MAILFLARE_SMOKE_EMAIL` (at `example.invalid`) and
+`MAILFLARE_SMOKE_PASSWORD`. Run `node integrations/mailflare/smoke.mjs uninitialized`
+with the flag on and an empty database. Apply the pinned migrations and seed the
+synthetic mailbox. Run the same command with `off` and `on` and matching flags.
+Delete and verify removal of the Worker, analytics site and fixture storage.
 
 ## Protected activation and rollback
 
-Before activation, verify the published privacy policy covers webmail sign-in
-analytics. Qualify the exact candidate through the protected release gate and
-keep automatic Web Analytics injection and Zaraz off for the webmail host.
-Capture the active Mailflare Worker version for rollback. Build with the
-existing production Turnstile site key. Preserve the deployment overlay
-including the live D1 binding, `keep_vars`, the sole `*/5 * * * *` cron,
-the inbound retry/DLQ settings, and disabled `workers.dev` and preview URLs.
-Verify bindings, queues and domains by readback.
-
-During the protected rollout, set `MAILFLARE_RUM_ENABLED="true"` and bind
-`MAILFLARE_RUM_SITE_TOKEN` to the manual Web Analytics site for
-`webmail.two.gg`. Confirm one script and a successful collector POST from
-canonical signed-out sign-in, and absence with GPC and after signing in.
-Watch sign-in and Worker health through the first scheduled run and at least
-30 minutes.
-
-To roll back through the protected deployment path, redeploy with
-`MAILFLARE_RUM_ENABLED="false"` or restore the captured pre-activation version
-at 100%. Confirm fresh sign-in navigation and GPC responses are beacon-free,
-verify sign-in still works, and update any operations version pins.
+- Verify live privacy coverage and qualify the exact build through the protected release gate. Keep automatic Web Analytics injection and Zaraz off for webmail.
+- Capture the current Worker version. Build with the production Turnstile site key. Preserve `keep_vars`, the live D1 binding, sole `*/5 * * * *` cron, inbound retry/DLQ settings, and disabled `workers.dev` and previews. Read back the bindings, queues and domains.
+- Set `MAILFLARE_RUM_ENABLED="true"` and bind `MAILFLARE_RUM_SITE_TOKEN` to the manual site for `webmail.two.gg`. Verify one script and a successful POST on canonical signed-out login, and absence with GPC and after sign-in. Watch sign-in and Worker health through the first scheduled run and at least 30 minutes.
+- To roll back, redeploy through the protected path with `MAILFLARE_RUM_ENABLED="false"` or restore the captured version at 100%. Verify fresh login and GPC responses are beacon-free, test sign-in and update operations version pins.
