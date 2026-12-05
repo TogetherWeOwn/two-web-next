@@ -59,15 +59,18 @@ function quote<D extends Deal>(
   // Only a quote checked inside the catalog offer's window, and not in the future, replaces it.
   const checked = Date.parse(entry.checkedAt ?? "");
   const until = Date.parse(deal.validUntil);
-  const valid = checked >= Date.parse(deal.observedAt) && checked < until && checked <= Date.now();
+  const now = Date.now();
+  const valid = checked >= Date.parse(deal.observedAt) && checked < until && checked <= now;
   if (!valid) return ["checkedAt", deal];
+  const expires = Math.min(until, checked + GDA_QUOTE_TTL_MS);
+  if (expires <= now) return ["expired", deal];
   if (salesOnly && finalMinor > 0 && finalMinor >= initialMinor) return ["ended", null];
   const amount = finalMinor / 10 ** exponent;
   const same = Math.round(deal.amount * 10 ** exponent) === finalMinor;
   // The catalog's low-price claims describe its own amount, so a new amount drops them.
   const { historicalLow, isHistoricalLow } = same ? deal : NO_LOW_CLAIM;
   const observedAt = new Date(checked).toISOString();
-  const validUntil = new Date(Math.min(until, checked + GDA_QUOTE_TTL_MS)).toISOString();
+  const validUntil = new Date(expires).toISOString();
   const claims = { historicalLow, isHistoricalLow, observedAt, validUntil };
   return [parity, { ...deal, amount, price: format.format(amount), ...claims }];
 }
