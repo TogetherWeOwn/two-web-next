@@ -1335,6 +1335,76 @@ describe("Kit catalog anonymous payloads", () => {
     assertNoMemberBytes(serializePayload(data), "/deals?store=humble");
   });
 
+  it("GET /deals?store=humble&price=free keeps disclosure and stays out of the index", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(storeOffer.row.observed_at));
+    const execute = vi.fn(async () => [{ ...storeOffer.row, price_minor: 0 }]);
+    const setHeaders = vi.fn();
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const data = await loads.dealsLoad({
+      ...guestArgs(`${storeOrigin}/deals?store=humble&price=free`),
+      setHeaders,
+    });
+    expect(data).toMatchObject({
+      storeSlug: "humble",
+      freeOnly: true,
+      canonical: `${storeOrigin}/deals?store=humble`,
+      deals: [expect.objectContaining({ amount: 0, sponsored: true })],
+      hasAffiliateLinks: true,
+      jsonLd: null,
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+  });
+
+  it("GET /deals?price=free drops a Steam offer repriced above zero", async () => {
+    const row = {
+      ...storeOffer.row,
+      name: "Steam",
+      network: "steam",
+      storeKey: "steam",
+      linkMethod: "none",
+      affiliateTag: null,
+      productHosts: ["store.steampowered.com"],
+      product_url: "https://store.steampowered.com/app/620",
+      price_minor: 0,
+    };
+    const checkedAt = "2026-11-29T12:05:00.000Z";
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(checkedAt));
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        store: "steam",
+        productId: "620",
+        prices: [
+          {
+            region: "us",
+            status: "priced",
+            checkedAt,
+            price: { currency: "USD", exponent: 2, initialMinor: 999, finalMinor: 499 },
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    useEnv(
+      baseEnv({
+        DEALS_HUB_ENABLED: "true",
+        ADMIN_DB: { execute: async () => [row] },
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://gda.example.test",
+        GDA_API_KEY: "test-key",
+      }),
+    );
+
+    const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=free`));
+    expect(data).toMatchObject({ freeOnly: true, deals: [], canonical: `${storeOrigin}/deals` });
+    expect(fetcher).toHaveBeenCalledOnce();
+
+    const all = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=free&price=free`));
+    expect(all).toMatchObject({
+      freeOnly: false,
+      deals: [expect.objectContaining({ amount: 4.99 })],
+    });
+  });
+
   it.each([
     "store=unknown",
     "store=humble&store=steam",
