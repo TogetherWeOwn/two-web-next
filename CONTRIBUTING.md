@@ -534,7 +534,7 @@ npm run check                    # lint + format + typecheck + config drift + te
 
 ### Verify a change before opening a PR
 
-Run `npm run setup:hooks` once per clone. The installer uses a shared Git
+Run `scripts/install-hooks.sh` once per clone. The installer uses a shared Git
 hooks path so linked worktrees inherit it, and preserves existing hooks.
 Branches predating the hook keep their existing push behavior until they take
 the change. Install Gitleaks and GNU coreutils, fetch `origin/main`, and install
