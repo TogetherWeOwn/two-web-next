@@ -5,6 +5,42 @@ import { cachedGame } from "./fixtures/igdb";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
+it("renders the official Steam link only in the empty store offers state", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game, deal] = catalogPayloads;
+    const steamFallbackUrl = "https://store.steampowered.com/app/620/";
+    const page = (overrides: Record<string, unknown> = {}) =>
+      renderPage({
+        ...game.expected,
+        canonical: `https://example.test${game.path}`,
+        jsonLd: "{}",
+        dealsEnabled: true,
+        steamFallbackUrl,
+        ...overrides,
+      });
+    const empty = page();
+    expect(empty).toContain("There are no verified offers for this game right now.");
+    expect(empty).toContain(
+      `<a href="${steamFallbackUrl}" rel="noreferrer">Example Game on Steam</a>`,
+    );
+
+    const unmapped = page({ steamFallbackUrl: undefined });
+    expect(unmapped).toContain("There are no verified offers for this game right now.");
+    expect(unmapped).not.toContain(steamFallbackUrl);
+
+    const offered = page({ deals: deal.expected.deals });
+    expect(offered).toContain("Humble Bundle");
+    expect(offered).not.toContain("There are no verified offers");
+    expect(offered).not.toContain(steamFallbackUrl);
+    expect(page({ dealsEnabled: false })).not.toContain(steamFallbackUrl);
+  } finally {
+    cleanup();
+  }
+});
+
 it("renders cached IGDB game details and time-to-beat submissions", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer(
     "web/src/routes/games/[slug]/+page.svelte",

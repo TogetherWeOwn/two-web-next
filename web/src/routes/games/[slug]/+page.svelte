@@ -174,6 +174,9 @@ const playtimes = $derived([
         </ul>
       {:else}
         <p>There are no verified offers for this game right now.</p>
+        {#if data.steamFallbackUrl}
+          <p class="wrap-anywhere"><a href={data.steamFallbackUrl} rel="noreferrer">{data.name} on Steam</a></p>
+        {/if}
       {/if}
       <p><a href="/deals">Browse all game deals</a></p>
     </section>
