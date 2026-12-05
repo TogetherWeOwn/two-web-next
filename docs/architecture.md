@@ -286,6 +286,7 @@ exactly once.
 | --- | --- |
 | `src/access-log.ts` | observability |
 | `src/about-content.ts` | content |
+| `src/about-edge-policy.ts` | content |
 | `src/ai-friendly/` | content |
 | `src/admin/` | admin |
 | `src/admin-wayback.ts` | admin |
