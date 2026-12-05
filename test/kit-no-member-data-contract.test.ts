@@ -975,6 +975,69 @@ describe("Kit catalog anonymous payloads", () => {
     });
   }
 
+  it.each([
+    ["true", "true", "/games"],
+    ["true", "false", "/games"],
+    ["false", "true", "/deals?view=games"],
+    ["false", "false", null],
+  ])(
+    "GET /games/:slug uses the available Games breadcrumb (index=%s, deals=%s)",
+    async (index, deals, gamesPath) => {
+      const [game, deal] = catalogPayloads;
+      const origin = "https://next.example.test";
+      const canonical = `${origin}${game.path}`;
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce([{ ...game.row, offers: deals === "true" ? [deal.row] : [] }])
+        .mockResolvedValueOnce([]);
+      useEnv(
+        baseEnv({
+          IGDB_GAMES_ENABLED: "true",
+          GAMES_INDEX_ENABLED: index,
+          DEALS_HUB_ENABLED: deals,
+          ADMIN_DB: { execute },
+        }),
+      );
+      const data = await loads.gameLoad({
+        ...guestArgs(`${canonical}?ref=catalog`),
+        params: { slug: "example-game" },
+      });
+      const {
+        "@graph": [breadcrumb, structured],
+      } = JSON.parse(data.jsonLd as string);
+      expect(breadcrumb).toEqual({
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Home", item: `${origin}/` },
+          ...(gamesPath
+            ? [{ "@type": "ListItem", position: 2, name: "Games", item: `${origin}${gamesPath}` }]
+            : []),
+          {
+            "@type": "ListItem",
+            position: gamesPath ? 3 : 2,
+            name: "Example Game",
+            item: canonical,
+          },
+        ],
+      });
+      expect(data.canonical).toBe(canonical);
+      expect(structured).toMatchObject({ "@id": `${canonical}#game`, url: canonical });
+      if (deals === "true") {
+        expect(structured).toMatchObject({
+          "@type": ["VideoGame", "Product"],
+          offers: {
+            "@type": "AggregateOffer",
+            offerCount: 1,
+            offers: [{ price: 19.99, priceCurrency: "USD" }],
+          },
+        });
+      } else {
+        expect(structured["@type"]).toBe("VideoGame");
+        expect(structured).not.toHaveProperty("offers");
+      }
+    },
+  );
+
   it("GET /games/:slug with reviews on gives a guest published reviews only", async () => {
     const [game] = catalogPayloads;
     const queries: string[] = [];
