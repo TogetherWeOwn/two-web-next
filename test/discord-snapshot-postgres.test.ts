@@ -286,9 +286,10 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
     "fences %s completion after waiting on an unchanged row across expiry",
     async (success) => {
       // Whole-scenario retry: a missed holder window or a transient 55P03
-      // means this attempt never exercised a completion waiting across expiry, so re-issuing only the
-      // completion would assert the expiry-alone path (covered above) and
-      // launder a deterministic lock-timeout regression. Re-running the full
+      // means this attempt never exercised a completion waiting across
+      // expiry, so re-issuing only the completion would assert the
+      // expiry-alone path (covered above) and launder a deterministic
+      // lock-timeout regression. Re-running the full
       // claim/hold/wait/complete scenario once tolerates the flake
       // (node22-compat 2026-10-19, 1/14013: the completion's 350ms
       // lock_timeout can fire under CI load even though the holder nominally
@@ -358,12 +359,14 @@ describe.skipIf(!raw)("Postgres Discord snapshots, independent request clients",
             holding = activity!.holding;
             if (!holding) await new Promise((r) => setTimeout(r, 5));
           }
-          if (!holding && !lastAttempt) {
+          if (!holding) {
             // Under CI load the poll can miss the holder's ~275ms window, so
-            // this attempt never set up a wait across expiry. Retry the whole
-            // scenario once; a deterministic readiness failure still fails.
-            await released;
-            continue;
+            // this attempt never set up a wait across expiry. Surface a holder
+            // error, else retry the whole scenario once; a deterministic
+            // readiness failure still fails on the last attempt.
+            const holder = await released;
+            if ("error" in holder) throw holder.error;
+            if (!lastAttempt) continue;
           }
           expect(holding).toBe(true);
           const pending = pgDiscordSnapshotStore(() => completionClient).complete(
