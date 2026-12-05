@@ -1464,13 +1464,19 @@ describe("Kit catalog anonymous payloads", () => {
     const fetcher = vi.fn(async () =>
       Response.json({
         store: "steam",
-        productId: "620",
-        prices: [
+        region: "us",
+        items: [
           {
-            region: "us",
-            status: "priced",
-            checkedAt,
-            price: { currency: "USD", exponent: 2, initialMinor: 999, finalMinor: 499 },
+            store: "steam",
+            productId: "620",
+            prices: [
+              {
+                region: "us",
+                status: "priced",
+                checkedAt,
+                price: { currency: "USD", exponent: 2, initialMinor: 999, finalMinor: 499 },
+              },
+            ],
           },
         ],
       }),
@@ -1489,6 +1495,10 @@ describe("Kit catalog anonymous payloads", () => {
     const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=free`));
     expect(data).toMatchObject({ freeOnly: true, deals: [], canonical: `${storeOrigin}/deals` });
     expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://gda.example.test/v1/prices/steam?ids=620&region=us",
+      expect.any(Object),
+    );
 
     const all = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=free&price=free`));
     expect(all).toMatchObject({
@@ -1611,26 +1621,30 @@ describe("Kit Deals Markdown anonymous payload", () => {
     });
     const checkedAt = "2026-11-29T12:15:00.000Z";
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:16:00.000Z"));
-    vi.stubGlobal("fetch", async (url: string) => {
-      const productId = new URL(url).pathname.split("/").at(-1);
-      return Response.json({
+    const fetcher = vi.fn(async () =>
+      Response.json({
         store: "steam",
-        productId,
-        prices: [
-          {
-            region: "us",
-            status: "priced",
-            checkedAt,
-            price: {
-              currency: "USD",
-              exponent: 2,
-              initialMinor: 2499,
-              finalMinor: productId === "1" ? 1249 : 2499,
+        region: "us",
+        items: ["1", "2"].map((productId) => ({
+          store: "steam",
+          productId,
+          prices: [
+            {
+              region: "us",
+              status: "priced",
+              checkedAt,
+              price: {
+                currency: "USD",
+                exponent: 2,
+                initialMinor: 2499,
+                finalMinor: productId === "1" ? 1249 : 2499,
+              },
             },
-          },
-        ],
-      });
-    });
+          ],
+        })),
+      }),
+    );
+    vi.stubGlobal("fetch", fetcher);
     useEnv(
       baseEnv({
         DEALS_HUB_ENABLED: "true",
@@ -1646,6 +1660,11 @@ describe("Kit Deals Markdown anonymous payload", () => {
     expect(hub.deals).toEqual([
       expect.objectContaining({ game: "Discounted Game", price: "USD\u00a012.49" }),
     ]);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://gda.example.test/v1/prices/steam?ids=1,2&region=us",
+      expect.any(Object),
+    );
     const get = await markdown("GET");
     const body = await get.text();
     expect(body).toMatch(/Discounted Game.+store\.steampowered\.com\/app\/1\/.+USD\s12\.49/);
