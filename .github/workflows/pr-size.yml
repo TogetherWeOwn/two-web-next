@@ -31,6 +31,12 @@ on:
         required: false
         type: string
 
+# Review runs may skip their only gate job. Keep them out of each other's
+# workflow queue so a skipped submission cannot displace a pending verdict.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request_review' && github.run_id || github.event.pull_request.number || inputs.pr_number || github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -54,9 +60,8 @@ jobs:
         !contains(github.event.pull_request.labels.*.name, 'size-exception')
       ))
     concurrency:
-      # Skipped callers never enter the queue for a measuring job.
-      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pr_number || github.event_name }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      # Only measuring reviews contend for the per-PR job queue.
+      group: pr-size-measure-${{ github.event_name }}-${{ github.event_name == 'pull_request_review' && github.event.pull_request.number || github.run_id }}
     permissions:
       contents: read
       issues: write # Create advisory size labels and the size-exception label.
@@ -76,8 +81,6 @@ jobs:
   pr-size-weekly:
     name: pr-size-weekly
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.pr_number == '')
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name }}
     permissions:
       contents: read
       issues: read # Read size labels for the weekly tally.

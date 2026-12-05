@@ -110,7 +110,7 @@ describe("pr-size advisory wiring", () => {
   });
 
   it("preserves PR, review, manual and scheduled routing", () => {
-    const { on, jobs } = parse(workflowSource);
+    const { on, concurrency, jobs } = parse(workflowSource);
     expect(on).toEqual({
       pull_request: {
         types: ["opened", "synchronize", "reopened", "ready_for_review", "labeled", "unlabeled"],
@@ -121,11 +121,8 @@ describe("pr-size advisory wiring", () => {
         inputs: { pr_number: expect.objectContaining({ required: false, type: "string" }) },
       },
     });
-    expect(jobs["pr-size-gate"].concurrency).toEqual({
-      group:
-        "${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || inputs.pr_number || github.event_name }}",
-      "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
-    });
+    expect(concurrency["cancel-in-progress"]).toBe("${{ github.event_name == 'pull_request' }}");
+    expect(jobs["pr-size-gate"].concurrency["cancel-in-progress"]).toBeUndefined();
     expect(jobs["pr-size-gate"].name).toBe("pr-size-gate");
     expect(jobs["pr-size-gate"].with["pr-number"]).toBe("${{ inputs.pr_number || '' }}");
     expect(jobs["pr-size-weekly"].if).toBe(
@@ -205,31 +202,27 @@ describe("pr-size advisory wiring", () => {
   });
 
   it("isolates concurrency groups across events for the same PR", () => {
-    const { name, jobs } = parse(workflowSource);
-    const { concurrency } = jobs["pr-size-gate"];
-    const group: string = concurrency.group;
-    const events = [
-      { name: "pull_request", pullRequestNumber: 42 },
-      { name: "pull_request_review", pullRequestNumber: 42 },
-      { name: "workflow_dispatch", inputPrNumber: "42" },
-    ];
-    const groups = events.map((event) => {
-      const context: Record<string, string | number | undefined> = {
-        "github.workflow": name,
-        "github.event_name": event.name,
-        "github.event.pull_request.number": event.pullRequestNumber,
-        "inputs.pr_number": event.inputPrNumber,
-      };
-      const resolved = group.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, expression: string) => {
-        const values = expression.split("||").map((path) => {
-          const key = path.trim();
-          expect(context).toHaveProperty([key]);
-          return context[key];
-        });
-        return String(values.find(Boolean) ?? "");
-      });
-      return resolved.toLowerCase();
-    });
-    expect(new Set(groups).size).toBe(events.length);
+    const { name, concurrency, jobs } = parse(workflowSource);
+    const groupOf = (group: string, event_name: string, run_id: number) =>
+      group.replace(/\$\{\{\s*(.*?)\s*\}\}/g, (_, expression: string) =>
+        String(
+          runInNewContext(expression, {
+            github: { workflow: name, event_name, event: { pull_request: { number: 42 } }, run_id },
+            inputs: { pr_number: "42" },
+          }),
+        ),
+      );
+    const prGroup = groupOf(concurrency.group, "pull_request", 1);
+    expect(groupOf(concurrency.group, "pull_request", 2)).toBe(prGroup);
+    const reviewGroup = groupOf(concurrency.group, "pull_request_review", 3);
+    const nextReviewGroup = groupOf(concurrency.group, "pull_request_review", 4);
+    const dispatchGroup = groupOf(concurrency.group, "workflow_dispatch", 5);
+    expect(new Set([prGroup, reviewGroup, nextReviewGroup, dispatchGroup]).size).toBe(4);
+
+    const measure = jobs["pr-size-gate"].concurrency.group;
+    const gateGroup = groupOf(measure, "pull_request_review", 3);
+    expect(groupOf(measure, "pull_request_review", 4)).toBe(gateGroup);
+    expect(groupOf(measure, "pull_request", 1)).not.toBe(prGroup);
+    expect(groupOf(measure, "workflow_dispatch", 5)).not.toBe(dispatchGroup);
   });
 });
