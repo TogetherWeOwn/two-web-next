@@ -1,6 +1,7 @@
 import { parse } from "parse5";
 import { expect, it } from "vitest";
 import { catalogPayloads } from "./fixtures/catalog";
+import { gdaRankCredit } from "./fixtures/gda-rank";
 import { cachedGame } from "./fixtures/igdb";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
@@ -217,6 +218,22 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
       ["/games?sort=most-played", "Peak Steam players in the last 24 hours, among our games"],
       ["/games?sort=most-wanted", "Most wanted"],
     ]);
+    expect(html).not.toContain("Blended popularity");
+
+    const blended = { rank: 12, source: "Game Data API", notice: gdaRankCredit.notice };
+    const ranked = renderPage({
+      ...game.expected,
+      canonical: `https://example.test${game.path}`,
+      jsonLd: "{}",
+      ranks: { global: [], community: [], blended },
+    });
+    expect(ranked).toContain('id="game-worldwide"');
+    expect(ranked).toMatch(
+      /<dt[^>]*>Blended popularity<\/dt>\s*<dd[^>]*>#12 · Game Data API<\/dd>/,
+    );
+    expect(ranked).toContain(
+      `Blended from Steam player samples and IGDB popularity ranks. ${blended.notice}`,
+    );
   } finally {
     cleanup();
   }

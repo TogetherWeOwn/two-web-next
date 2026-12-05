@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Env } from "../env";
 
 // Read-only client for the Game Data API (TogetherWeOwn/game-data-api). TWO web
@@ -12,6 +13,16 @@ export const GDA_TIMEOUT_MS = 1_500;
 export const GDA_BATCH_MAX = 100;
 const MAX_BODY_BYTES = 256 * 1024;
 const STEAM_APP_ID = /^[1-9][0-9]{0,9}$/;
+const GAME_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+// The published blend covers the current top 1,000, with a three-hour freshness window.
+const GLOBAL_RANK_MAX = 1_000;
+const GLOBAL_RANK_TTL_MS = 3 * 3_600_000;
+const rankTimestamp = z.iso.datetime({ offset: true });
+const GLOBAL_RANK_CREDIT = {
+  label:
+    "Global score and ranks: Game Data API, blended from our own Steam player sampling and IGDB popularity ranks",
+  notice: "Not affiliated with or endorsed by Valve or IGDB.",
+};
 
 export const GDA_REGIONS = ["us", "gb", "de", "jp", "br", "ca"] as const;
 export type GdaRegion = (typeof GDA_REGIONS)[number];
@@ -24,6 +35,8 @@ export type GdaGame = {
   external_ids: Partial<Record<string, string[]>>;
   display?: { name?: string; metadata?: GdaMetadata | null };
 };
+export type GdaGlobalRank = { rank: number; source: string; notice: string };
+type GameRankResponse = { data: { global: { rank: number } | null } };
 type GdaAmount = { currency: string; exponent: number; initialMinor: number; finalMinor: number };
 type GdaChecked = { region: GdaRegion; checkedAt?: string };
 export type GdaPrice = GdaChecked &
@@ -45,13 +58,14 @@ export type GdaResult<T> =
 
 export type GdaClient = {
   gameByIgdbId(igdbId: number): Promise<GdaResult<GdaGame>>;
+  gameGlobalRank(gameId: string): Promise<GdaResult<GdaGlobalRank | null>>;
   steamPrices(appId: string, region: GdaRegion): Promise<GdaResult<GdaSteamPrices>>;
   /** One metered call for 1 to GDA_BATCH_MAX distinct app ids; duplicates are dropped. */
   steamPricesBatch(appIds: readonly string[], region: GdaRegion): Promise<GdaResult<GdaSteamBatch>>;
 };
 
 type GdaEnv = Pick<Env, "GDA_ENABLED" | "GDA_API_URL" | "GDA_API_KEY">;
-type Options = { fetcher?: typeof fetch; timeoutMs?: number };
+type Options = { fetcher?: typeof fetch; timeoutMs?: number; deadline?: number };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -89,6 +103,36 @@ const isGameFor =
     const release = meta.first_release_date;
     return (
       release == null || (Number.isSafeInteger(release) && Math.abs(release as number) <= 8.64e12)
+    );
+  };
+
+const isGameRankFor =
+  (gameId: string) =>
+  (value: unknown): value is GameRankResponse => {
+    if (!isObject(value) || !isObject(value.data) || value.data.game_id !== gameId) return false;
+    const rank = value.data.global;
+    if (rank === null) return true;
+    if (
+      !isObject(rank) ||
+      rank.game_id !== gameId ||
+      typeof rank.rank !== "number" ||
+      !Number.isInteger(rank.rank) ||
+      rank.rank < 1 ||
+      rank.rank > GLOBAL_RANK_MAX
+    ) {
+      return false;
+    }
+    const timestamp = rankTimestamp.safeParse(rank.as_of);
+    if (!timestamp.success) return false;
+    const at = Date.parse(timestamp.data);
+    const now = Date.now();
+    if (at < now - GLOBAL_RANK_TTL_MS || at > now || !Number.isFinite(at)) return false;
+    // The fixed published credit makes the page independent of remote markup and links.
+    const credit = isObject(value.attribution) && value.attribution.global;
+    return (
+      isObject(credit) &&
+      credit.label === GLOBAL_RANK_CREDIT.label &&
+      credit.notice === GLOBAL_RANK_CREDIT.notice
     );
   };
 
@@ -221,14 +265,21 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
   }
 
   // One deadline bounds the caller's whole wait, even if the transport ignores the signal.
-  function get<T>(path: string, valid: (value: unknown) => value is T, field?: string) {
+  async function get<T>(
+    path: string,
+    valid: (value: unknown) => value is T,
+    field?: string,
+  ): Promise<GdaResult<T>> {
+    // Page loads can give successive requests one monotonic deadline.
+    const remaining = Math.min(timeoutMs, (options.deadline ?? Infinity) - performance.now());
+    if (remaining <= 0) return { ok: false, reason: "timeout" };
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<GdaResult<T>>((resolve) => {
       timer = setTimeout(() => {
         resolve({ ok: false, reason: "timeout" });
         controller.abort();
-      }, timeoutMs);
+      }, remaining);
     });
     const url = new URL(path, origin).toString();
     return Promise.race([request(url, controller.signal, valid, field), deadline]).finally(() =>
@@ -241,6 +292,20 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
       Number.isSafeInteger(igdbId) && igdbId > 0
         ? get(`/v1/games/external/igdb/${igdbId}?view=display`, isGameFor(igdbId), "data")
         : { ok: false, reason: "invalid" },
+    gameGlobalRank: async (gameId) => {
+      if (!GAME_ID.test(gameId)) return { ok: false, reason: "invalid" };
+      const result = await get(`/v1/games/${gameId}/rank`, isGameRankFor(gameId));
+      if (!result.ok) return result;
+      const global = result.data.data.global;
+      return {
+        ok: true,
+        data: global && {
+          rank: global.rank,
+          source: "Game Data API",
+          notice: GLOBAL_RANK_CREDIT.notice,
+        },
+      };
+    },
     steamPrices: async (appId, region) =>
       STEAM_APP_ID.test(appId) && GDA_REGIONS.includes(region)
         ? get(`/v1/prices/steam/${appId}?region=${region}`, isSteamPricesFor(appId, region))

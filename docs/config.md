@@ -192,6 +192,19 @@ flag rollback. A Hono response cached before opt-in can still be served until
 its existing freshness lifetime ends. With the opt-ins off, Hono retains its
 normal cache policy.
 
+### Game Data API Global rank on Kit game detail
+
+When `GDA_ENABLED` and `GAME_RANKS_ENABLED` are both `true`, Kit game detail
+uses the GDA game ID from its existing IGDB lookup to request
+`GET /v1/games/{id}/rank`. Both requests share the page's 800 ms GDA budget
+with its Steam price reads.
+
+A credited, matching blended Global rank from the last three hours takes the
+place of the local IGDB visit-popularity rank. The local rank display serves
+HEAD requests and covers missing, stale, mismatched and failed GDA ranks.
+Steam positions retain their existing chart sources, and Community tiers
+follow the existing publication rules.
+
 ### Staging voice self-move
 
 `POST /__probe/voice-move` requires a staging `Origin`, the dedicated Discord member's current session, and JSON with only `channel_id` (4 KiB cap).

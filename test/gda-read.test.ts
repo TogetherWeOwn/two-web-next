@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
-import { GDA_READ_DEAL_LIMIT, gdaDeals, gdaGamePage } from "../src/games/gda-read";
+import {
+  GDA_READ_DEAL_LIMIT,
+  GDA_READ_TIMEOUT_MS,
+  gdaDeals,
+  gdaGamePage,
+} from "../src/games/gda-read";
+import { gdaGameId } from "./fixtures/gda-rank";
 
 const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
 const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
@@ -48,7 +54,7 @@ const lastLog = () => info.mock.calls.at(-1)?.[0];
 describe("GDA read path", () => {
   it("serves GDA fields and a fresher Steam quote, keeping what GDA lacks", async () => {
     const { gda, fetcher } = client();
-    const served = await gdaGamePage(gda, page, 113112, "hades");
+    const { game: served } = await gdaGamePage(gda, page, 113112, "hades", false);
     expect(served).toMatchObject({
       genres: ["Roguelike"],
       platforms: ["PC"],
@@ -79,7 +85,13 @@ describe("GDA read path", () => {
       ...remote,
       display: { name: "Hades", metadata: { first_release_date: -8.64e12 } },
     };
-    const served = await gdaGamePage(client(undefined, far).gda, page, 113112, "hades");
+    const { game: served } = await gdaGamePage(
+      client(undefined, far).gda,
+      page,
+      113112,
+      "hades",
+      false,
+    );
     expect(served).toMatchObject({ releaseDate: null, deals: [{ amount: 12.49 }, humble] });
   });
 
@@ -90,9 +102,38 @@ describe("GDA read path", () => {
 
     expect(await gdaDeals(gda, [offer])).toEqual([offer]);
     expect(lastLog()).toMatchObject({ deals: { invalid: 1 } });
-    const served = await gdaGamePage(gda, { ...page, deals: [offer] }, 113112, "hades");
-    expect(served.deals).toEqual([offer]);
+    const { game } = await gdaGamePage(gda, { ...page, deals: [offer] }, 113112, "hades", false);
+    expect(game.deals).toEqual([offer]);
     expect(lastLog()).toMatchObject({ deals: { invalid: 1 } });
+  });
+
+  it("gives the dependent rank request only the time left in the page deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const fetcher = vi.fn<typeof fetch>();
+      fetcher.mockImplementationOnce(async () => {
+        await new Promise((resolve) => setTimeout(resolve, GDA_READ_TIMEOUT_MS - 100));
+        return Response.json({ data: { ...remote, id: gdaGameId } });
+      });
+      fetcher.mockImplementationOnce(() => new Promise(() => {}));
+      const gda = gdaClient(env, { fetcher, deadline: performance.now() + GDA_READ_TIMEOUT_MS });
+      if (!gda) throw new Error("client expected");
+      const served = gdaGamePage(gda, { ...page, deals: [] }, 113112, "hades", true);
+      await vi.advanceTimersByTimeAsync(GDA_READ_TIMEOUT_MS - 100);
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+        "https://gda.example/v1/games/external/igdb/113112?view=display",
+        `https://gda.example/v1/games/${gdaGameId}/rank`,
+      ]);
+      const signal = fetcher.mock.calls[1]?.[1]?.signal;
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(signal?.aborted).toBe(true);
+      expect(await served).toMatchObject({ game: { genres: ["Roguelike"] }, blended: null });
+      expect(await gda.gameGlobalRank(gdaGameId)).toEqual({ ok: false, reason: "timeout" });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("falls back per offer and drops sales GDA has seen end from /deals", async () => {
@@ -113,11 +154,12 @@ describe("GDA read path", () => {
       deals: { upstream: 1, free_no_price: 1, currency: 1, exponent: 1, checkedAt: 1 },
     });
     expect(await gdaDeals(gda, deals.slice(5))).toEqual([]);
-    const game = await gdaGamePage(
+    const { game } = await gdaGamePage(
       client((id) => replies[id]).gda,
       { ...page, deals: deals.slice(5) },
       1,
       "x",
+      false,
     );
     expect(game.deals[0]).toMatchObject({ amount: 19.99, isHistoricalLow: true });
     const hung = client(() => "hang", remote, 5).gda;

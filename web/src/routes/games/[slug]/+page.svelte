@@ -189,7 +189,12 @@ const playtimes = $derived([
         </section>
       {/if}
 
-      <WorldwideGameStats steam={data.steamPopularity} igdb={details} ranks={data.ranks?.global} />
+      <WorldwideGameStats
+        steam={data.steamPopularity}
+        igdb={details}
+        ranks={data.ranks?.global}
+        blended={data.ranks?.blended}
+      />
 
       {#if data.steamStore}<SteamStoreDetails store={data.steamStore} name={data.name} />{/if}
 
