@@ -64,7 +64,7 @@ const now = new Date();
   <form method="get" action="/admin/events" class="filters">
     <input type="hidden" name="sort" value={query.sort} />
     <input type="hidden" name="order" value={query.order} />
-    <div class="field search-field">
+    <div class="field">
       <label for="q">Search titles and games</label>
       <input id="q" name="q" type="search" value={query.q} aria-describedby="q-help" />
       <p class="hint" id="q-help">Matches event titles and saved games.</p>
@@ -267,11 +267,11 @@ const now = new Date();
       min-inline-size: 0;
     }
 
-    .search-field {
+    .field:has(> #q) {
       flex: 1 1 11rem;
     }
 
-    .search-field .hint {
+    .field:has(> #q) .hint {
       margin-block: var(--space-1) 0;
     }
 
@@ -432,7 +432,7 @@ const now = new Date();
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
-    section :global(:is(.search-field, .filter-actions)) {
+    section :global(:is(.field:has(> #q), .filter-actions)) {
       grid-column: 1 / -1;
       padding-block-start: 0;
     }
