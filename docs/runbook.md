@@ -499,6 +499,31 @@ dated owner exception with resource scope, cost, and expiry or review date.
 Qualify with XFS `qualify_events_edge`, then dispatch `cutover_mode=events-edge-enable` with a fresh catalog promotion. Attachment follows the app's passing watch. Record unsigned p50/p95 and watch both Workers for 30 minutes after attachment.
 Detach with `cutover_mode=events-edge-disable` on protected main before any app version change or rollback. After a failed or interrupted activation, confirm detachment by running disable. Warm hits skip the PostgreSQL read budget. Origin requests still use it.
 
+### Privacy document edge route
+
+The exact HTTPS `/privacy` route uses `two-web-privacy-edge-production` and
+the serving Worker's `PrivacyEdge` entrypoint. Clean anonymous visitors get
+the Kit document while the route is attached, even while the route manifest
+assigns ordinary privacy requests to Hono. Both render the same published
+policy source. The entrypoint caches anonymous HTML by active Worker version
+for five minutes and returns
+`x-two-privacy-cache: hit` or `miss` with `Cache-Control: private, no-store`.
+Cookie, authorization, GPC, query and Markdown requests keep normal apex
+route ownership.
+
+After the reviewed Kit candidate containing the edge route config has passed
+staging and reached 100% in production, dispatch `deploy-production.yml` on `main` with
+`privacy_edge=attach` and `sha=<serving SHA>`. The protected job checks that SHA
+and verifies a warm Kit hit against the policy version in `/privacy.md`, the
+canonical, security headers and bypasses. A failed or cancelled attach triggers
+the detach step. If the run ends before cleanup succeeds, dispatch
+`privacy_edge=detach` from `main`.
+
+Detach restores normal route ownership for all requests, including clean
+anonymous visits. Dispatch it before rolling the app back to a release that
+predates `PrivacyEdge`. Detach removes only the privacy edge Worker and
+confirms the published policy still renders on the apex.
+
 ### Shared production window with TWO bot
 
 TWO web and TWO bot share the `two-production` database, but not their
