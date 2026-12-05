@@ -175,11 +175,13 @@ export const liveOffer = sql`s.enabled
     OR s.link_method = 'network_template')
   AND d.observed_at <= now() AND d.valid_until > now()`;
 
-function offerQuery(filter: ReturnType<typeof sql>, store?: DealStoreSlug) {
-  // Within a single store, rank order is already title and offer ID order.
-  const storeScope = store
-    ? sql`AND s.store_key = ${DEAL_STORES[store].key} ORDER BY g.name, d.id`
-    : sql`ORDER BY row_number() OVER (PARTITION BY s.store_key ORDER BY g.name, d.id), s.store_key`;
+const saleOffer = sql`(d.is_discounted OR d.price_minor = 0)`;
+const storeOfferOrder = sql`g.name, d.id`;
+
+function offerQuery(
+  filter: ReturnType<typeof sql>,
+  order = sql`row_number() OVER (PARTITION BY s.store_key ORDER BY ${storeOfferOrder}), s.store_key`,
+) {
   return sql`
     SELECT d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
       d.affiliate_url,
@@ -190,7 +192,7 @@ function offerQuery(filter: ReturnType<typeof sql>, store?: DealStoreSlug) {
       s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
     WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND ${liveOffer} AND ${filter}
-    ${storeScope}
+    ORDER BY ${order}
     LIMIT 100`;
 }
 
@@ -261,15 +263,40 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
   return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
 }
 
+function storeDealsQuery(storeKey: ReturnType<typeof sql>, deals = saleOffer) {
+  return offerQuery(sql`s.store_key = ${storeKey} AND ${deals}`, storeOfferOrder);
+}
+
 export async function loadCatalogDeals(
   db: Db,
   slug?: string,
   store?: DealStoreSlug,
   freeOnly = false,
 ) {
-  const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
-  const query = slug ? offerQuery(sql`g.slug = ${slug}`) : offerQuery(deals, store);
+  const deals = freeOnly ? sql`d.price_minor = 0` : saleOffer;
+  const query = slug
+    ? offerQuery(sql`g.slug = ${slug}`)
+    : store
+      ? storeDealsQuery(sql`${DEAL_STORES[store].key}`, deals)
+      : offerQuery(deals);
   return (await db.execute<Offer>(query)).flatMap(renderOffer);
+}
+
+export async function loadCatalogStoreDeals(db: Db) {
+  const stores = Object.entries(DEAL_STORES);
+  const keys = sql.join(
+    stores.map(([, { key }]) => sql`(${key}::text)`),
+    sql`, `,
+  );
+  // Give each store the same ordered candidate limit as its public page.
+  const rows = await db.execute<Offer>(sql`
+    SELECT offer.* FROM (VALUES ${keys}) AS stores(key)
+    CROSS JOIN LATERAL (${storeDealsQuery(sql`stores.key`)}) offer
+    ORDER BY offer."storeKey", offer.game, offer.id`);
+  return stores.map(([store, { key }]) => ({
+    store,
+    deals: rows.filter((offer) => offer.storeKey === key).flatMap(renderOffer),
+  }));
 }
 
 export async function loadSponsoredDeal(db: Db, id: string) {
