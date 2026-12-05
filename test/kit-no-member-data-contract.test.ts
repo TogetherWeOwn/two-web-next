@@ -1399,6 +1399,24 @@ describe("Kit catalog anonymous payloads", () => {
   const storeOrigin = "https://next.example.test";
   const storeOffer = catalogPayloads[1];
 
+  it("permanently redirects the legacy games directory to the enabled index without reading the catalog", async () => {
+    const execute = vi.fn();
+    useEnv(
+      baseEnv({
+        IGDB_GAMES_ENABLED: "true",
+        GAMES_INDEX_ENABLED: "true",
+        DEALS_HUB_ENABLED: "true",
+        ADMIN_DB: { execute },
+      }),
+    );
+    for (const search of ["?view=games", "?view=games&page=2&ref=example"]) {
+      await expect(
+        loads.dealsLoad(guestArgs(`${storeOrigin}/deals${search}`)),
+      ).rejects.toMatchObject({ status: 301, location: "/games" });
+    }
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it("GET /deals?store=humble scopes the hub to one store with its own canonical", async () => {
     const execute = vi.fn(async (_query: SQL) => [
       { ...storeOffer.row, poisonedMember: PROBE_USERNAME },
@@ -1727,6 +1745,7 @@ describe("Kit games browse anonymous payloads", () => {
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
 
   it("reads prices once for the visible cards only, with or without browse filters", async () => {
+    const browse = `${origin}/games?sort=release`;
     const pageRows = rows.map((game, i) => ({ ...game, slug: `game-${i}` }));
     const offer = { ...catalogPayloads[1].row, slug: "game-0", price_minor: 0 };
     for (const [deals, filters] of [
@@ -1736,7 +1755,7 @@ describe("Kit games browse anonymous payloads", () => {
     ] as const) {
       const execute = vi.fn().mockResolvedValueOnce(pageRows).mockResolvedValueOnce([offer]);
       useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
-      const data = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as {
+      const data = (await loads.gamesLoad(guestArgs(browse))) as {
         games: { slug: string; priceUsdCents: number | null }[];
       };
       expect(data.games.map(({ priceUsdCents }) => priceUsdCents)).toEqual([
@@ -1753,9 +1772,47 @@ describe("Kit games browse anonymous payloads", () => {
     }
     const execute = vi.fn().mockResolvedValueOnce([]);
     useEnv(filtersEnv(execute));
-    expect(await loads.gamesLoad(guestArgs(`${origin}/games`))).toMatchObject({ games: [] });
+    expect(await loads.gamesLoad(guestArgs(browse))).toMatchObject({ games: [] });
     expect(execute).toHaveBeenCalledTimes(1);
   });
+
+  it.each([false, true])(
+    "adds available previews only to the base index (upcoming fails: %s)",
+    async (failUpcoming) => {
+      const upcoming = { ...row, name: "Upcoming game", release_date: "2027-01-03" };
+      const recent = { ...row, name: "Recent game", release_date: "2026-12-02" };
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const execute = vi
+        .fn()
+        .mockResolvedValue([])
+        .mockResolvedValueOnce(rows)
+        .mockImplementationOnce(async () => {
+          if (failUpcoming) throw new Error(PROBE_USERNAME);
+          return [upcoming];
+        })
+        .mockResolvedValueOnce([recent]);
+      useEnv(filtersEnv(execute, false));
+      const data = await loads.gamesLoad(guestArgs(`${origin}/games`));
+      expect(data).toMatchObject({
+        discovery: {
+          featured: null,
+          best: [],
+          lows: [],
+          free: [],
+          upcoming: failUpcoming
+            ? []
+            : [{ name: upcoming.name, releaseDate: upcoming.release_date, community: null }],
+          recent: [{ name: recent.name, releaseDate: recent.release_date, community: null }],
+        },
+      });
+      expect(warn.mock.calls).toEqual(
+        failUpcoming ? [[{ event: "games_discovery_unavailable", section: "upcoming" }]] : [],
+      );
+      assertNoMemberBytes(serializePayload(data), "/games discovery");
+      const results = await loads.gamesLoad(guestArgs(`${origin}/games?preset=upcoming`));
+      expect(results).toMatchObject({ discovery: null });
+    },
+  );
 
   it("canonicalises presets and filters and keeps them on sort and page links", async () => {
     const setHeaders = vi.fn();

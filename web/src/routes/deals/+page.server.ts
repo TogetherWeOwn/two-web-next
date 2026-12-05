@@ -39,11 +39,19 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     redirect(302, offer.location, { external: [new URL(offer.location).origin] });
   }
   const gamesEnabled = env.IGDB_GAMES_ENABLED === "true";
-  if (url.searchParams.get("view") === "games") {
+  const [view, repeatView] = url.searchParams.getAll("view");
+  if (view === "games") {
     const [pageParam = "1", repeat] = url.searchParams.getAll("page");
-    if (!gamesEnabled || repeat !== undefined || !/^[1-9][0-9]{0,7}$/.test(pageParam)) {
+    if (
+      !gamesEnabled ||
+      repeatView !== undefined ||
+      repeat !== undefined ||
+      !/^[1-9][0-9]{0,7}$/.test(pageParam)
+    ) {
       error(404, "Game catalog page not found");
     }
+    // The old directory and the index have different page sizes and sort orders.
+    if (env.GAMES_INDEX_ENABLED === "true") redirect(301, "/games");
     const page = Number(pageParam);
     const games = await listCatalogGames(await catalogDb(env), page);
     if (!games.length) {
