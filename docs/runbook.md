@@ -54,7 +54,6 @@ follow its linked legacy-origin readiness precondition, which still applies.
 | `queue.failing` or failed-history growth (terminal bot failures, dead-letter backlog) | [Queue containment, drain and failed-job replay](#queue-containment-drain-and-failed-job-replay) | Choose environment first (no silent default): staging `npx wrangler queues info two-sync-event` and `two-internal-action`, production `two-web-next-production-sync-event` and `two-web-next-production-internal-action` (transport metadata only); read the environment's `/up` queue envelope; do not purge or replay | DevOps & Reliability Engineer |
 | Sign-in or join failing (`/auth/discord/callback`, `/join/discord`, `/join/callback`, `/auth/qa/:identity`) | [Neon / Hyperdrive outage behavior](#neon--hyperdrive-outage-behavior) | `GET /up` readiness first; `GET /robots.txt` proves Worker startup only; on an auth failure stop and do not try another credential | DevOps & Reliability Engineer; through the Director to CISO if member data may have leaked |
 | Events page error state (`/events`, `/events.rss`, `/events.ics`, `/e/:key`) | [Neon / Hyperdrive outage behavior](#neon--hyperdrive-outage-behavior) | `GET /up` plus `ready_wait_severity` and `oldest_ready_wait_age_seconds`; filter `http.request` by route and status in Observability per [runbook-logs.md](runbook-logs.md) | DevOps & Reliability Engineer |
-| Stale or erroneous About page on the production apex | [About edge cache](#about-edge-cache) | Compare status, `x-two-about-cache` and canonical URL for a clean `GET https://togetherweown.com/about` and a GET with `Cache-Control: no-cache` | DevOps & Reliability Engineer |
 | Discord rate limiting (sync backoff, `rate_limited` bot sync refusal) | [Queue containment, drain and failed-job replay](#queue-containment-drain-and-failed-job-replay) | `GET /up` queue envelope plus `sync_retry_code` per [runbook-alerts.md](runbook-alerts.md); `rate_limited` is a retryable bot refusal under backoff, not a database outage; read the retry-cause table before touching delivery; do not purge or replay | DevOps & Reliability Engineer |
 | Bad deploy: need the rollback pointer | [Deploy and record the rollback pointer](#deploy-and-record-the-rollback-pointer) | `npx wrangler deployments status --name two-web-next --json` and `GET /up` `revision.version_id`; `wrangler deployments` wins on disagreement; do not roll back from this table | DevOps & Reliability Engineer; Director of Engineering for the rollback decision |
 | Database or Hyperdrive outage (configured DB unreachable, private 500/503 per the route table) | [Neon / Hyperdrive outage behavior](#neon--hyperdrive-outage-behavior) | `GET /up`, which measures the selected `DATABASE_URL` else `DB.connectionString`; never substitute another backend or credential | Director of Engineering and the authorized custodian; through the Director to CISO if a leak is suspected |
@@ -67,7 +66,8 @@ Not an incident entry: [Final import and reconcile](#final-import-and-reconcile)
 [Quarterly moderator access review](#quarterly-moderator-access-review)
 (scheduled quarterly review, not incident response) and
 [security.txt expiry review and renewal](#securitytxt-expiry-review-and-renewal) and
-[Enable game reviews on the catalog](#enable-game-reviews-on-the-catalog)
+[Enable game reviews on the catalog](#enable-game-reviews-on-the-catalog) and
+[About edge cache](#about-edge-cache) (isolated qualification)
 are not incident entries; read those sections directly when that work is authorized.
 
 ## Safety and escalation
@@ -2667,16 +2667,15 @@ For acceptance, dispatch `xfs-qualification.yml` on the candidate branch with
 Set IAD placement and `APP_URL` to the isolated edge Worker's origin. Omit
 route-family flags and data bindings. Deploy the bundled edge entry as
 `ts-two-web-next-<key>-edge`, set the same `APP_URL`, bind `ORIGIN` to the Kit
-Worker and bind `CF_VERSION_METADATA` to Worker version metadata. Use
-`workers.dev` only and delete both Workers after recording the proof.
+Worker and bind `CF_VERSION_METADATA` to Worker version metadata. Enable
+`workers.dev` for the two test Workers and delete both after recording the
+proof. Keep the Kit version fixed for the lifetime of the test site. Use a
+fresh site for a different Kit artifact so old fills cannot enter its cache.
 
 Run `node ci/fixtures/kit-about-edge-proof.mjs <edge-origin>` against a fresh
 deployment. Upload a fresh edge version before the TTL expires and pass the
 previous `documentHash` and `warmColos` as the second and third arguments. Expect
 a cold miss and warm hit with the same hash in a previously warm location. A
 new edge version makes every old key unreachable across all locations.
-Attach the production edge route through the protected release path after Kit
-serves `/about` on the apex.
-During a production incident, detach the exact `/about` edge route through the
-protected release path before rolling back its Worker version. Reattach after a
-fresh version is active. The apex Worker still serves the route while detached.
+A production rollout requires protected deploy, route and rollback workflows
+that coordinate the Kit version with the edge cache namespace.

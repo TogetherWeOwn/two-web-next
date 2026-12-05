@@ -44,18 +44,24 @@ async function read(path = "/about", headers = {}, method = "GET") {
   });
 }
 
-function hitMatchesWorker(hit, baseline) {
-  assert.equal(hit.response.status, 200);
-  assert.equal(hit.response.headers.get(cacheStatus), "HIT");
-  assert.equal(hit.html, baseline.html);
+function sameRepresentation(actual, expected, path) {
+  assert.equal(actual.response.status, expected.response.status, path);
+  assert.equal(actual.html, expected.html, path);
   for (const name of [
     "content-security-policy",
     "x-robots-tag",
     "content-type",
     "x-two-renderer",
+    "location",
   ]) {
-    assert.equal(hit.response.headers.get(name), baseline.response.headers.get(name), name);
+    assert.equal(actual.response.headers.get(name), expected.response.headers.get(name), name);
   }
+}
+
+function hitMatchesWorker(hit, baseline) {
+  assert.equal(hit.response.status, 200);
+  assert.equal(hit.response.headers.get(cacheStatus), "HIT");
+  sameRepresentation(hit, baseline, "/about");
   assert.equal(hit.response.headers.get("set-cookie"), null);
 }
 
@@ -112,7 +118,24 @@ if (purgeHash) {
     ["/about/"],
     ["/about/__data.json"],
   ]) {
-    assert.equal((await read(path, headers, method)).response.headers.get(cacheStatus), null, path);
+    const bypass = await read(path, headers, method);
+    const control = await read(path, { ...headers, ...workerHeaders }, method);
+    assert.equal(bypass.response.headers.get(cacheStatus), null, path);
+    sameRepresentation(bypass, control, path);
+  }
+
+  for (const site of ["same-origin", "cross-site"]) {
+    const navigation = {
+      accept: "text/html,application/xhtml+xml,*/*;q=0.8",
+      "sec-fetch-dest": "document",
+      "sec-fetch-mode": "navigate",
+      "sec-fetch-site": site,
+    };
+    const candidate = await read("/about", navigation);
+    const control = await read("/about", { ...navigation, ...workerHeaders });
+    assert.equal(control.response.status, 200);
+    assert.match(candidate.response.headers.get(cacheStatus) ?? "", /^(?:HIT|MISS)$/);
+    sameRepresentation(candidate, control, site);
   }
 
   const pairsByLocation = new Map();

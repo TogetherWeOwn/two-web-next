@@ -1,13 +1,13 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "two-web-about-cache-production",
+  "name": "ts-two-web-next-aboutbuild-edge",
   "main": "about-worker.ts",
   "compatibility_date": "2026-09-29",
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "togetherweown.com/about", "zone_name": "togetherweown.com" }],
-  "services": [{ "binding": "ORIGIN", "service": "two-web-next-production" }],
+  "routes": [],
+  "services": [{ "binding": "ORIGIN", "service": "ts-two-web-next-aboutbuild-kit" }],
   "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "observability": { "enabled": true, "redact_query_string": true, "traces": { "enabled": false } },
-  "vars": { "APP_URL": "https://togetherweown.com" }
+  "vars": { "APP_URL": "https://ts-two-web-next-aboutbuild-edge.example.workers.dev" }
 }
