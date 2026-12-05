@@ -1339,6 +1339,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       snapshot.client`select metric, value from game_member_stats order by metric`;
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const runIds = new Set<string>();
     const expectOutcome = (
       outcome: "committed" | "empty" | "failed",
@@ -1375,6 +1376,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         values (9000042, 'snapshot-fixture', true, 424242)`;
       await client`create function reject_snapshot_commit() returns trigger language plpgsql as $$
         begin
+          raise warning 'private fixture notice 9000042';
           raise exception 'private fixture game 9000042';
         end;
         $$`;
@@ -1384,6 +1386,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       // The INSERT returns an affected-row count, but its deferred trigger fails at COMMIT.
       await expect(run()).rejects.toThrow("private fixture game 9000042");
       expectOutcome("failed", "transaction");
+      // The trigger's WARNING notice must not reach the default notice logger.
+      expect(log).not.toHaveBeenCalled();
       expect(await readStats()).toEqual([]);
 
       await client`drop trigger snapshot_commit_failure on game_member_stats`;
@@ -1412,6 +1416,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     } finally {
       info.mockRestore();
       warn.mockRestore();
+      log.mockRestore();
       await snapshot.dispose();
     }
   });

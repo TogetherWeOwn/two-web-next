@@ -59,7 +59,8 @@ export async function handleGameStatsScheduled(controller: ScheduledController, 
   try {
     const url = databaseUrl(env) || env.HYPERDRIVE?.connectionString;
     if (!url) throw new Error("Game stats sync is missing DB configuration");
-    const sql = postgres(url, databaseOptions);
+    // The default notice handler logs whole notices, which can carry row values.
+    const sql = postgres(url, { ...databaseOptions, onnotice: () => {} });
     failurePhase = "transaction";
     try {
       outcome = (await refreshGameStats(sql)) ? "committed" : "empty";
