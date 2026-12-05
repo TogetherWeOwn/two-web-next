@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { checkMobileReviewKeyboard } from "./kit-game-review-controls.mjs";
 import {
   homeEvidencePage,
   homeEvidenceStates,
@@ -18,6 +19,14 @@ import {
 } from "./kit-offline-browser.mjs";
 
 const NOW = Date.UTC(2030, 0, 2, 3, 4, 5);
+
+test(
+  "Kit game review controls work by keyboard at mobile width",
+  {
+    timeout: 300_000,
+  },
+  checkMobileReviewKeyboard,
+);
 
 test("home capture records success and fails closed with diagnostic evidence", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kit-capture-test-"));
