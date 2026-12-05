@@ -99,7 +99,7 @@
   }
 }
 .timezone-planner :user-invalid {
-  border-color: var(--danger);
+  border-color: var(--danger, #ff7a6b);
 }
 .timezone-planner :focus-visible {
   outline: var(--focus-width) solid var(--focus-ring);

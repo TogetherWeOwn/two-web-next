@@ -9,7 +9,7 @@ Players use this page to find a shared evening, choose a start time and copy loc
 | Hono | [Three states](hono-1280.png) | [Three states](hono-390.png) |
 | Kit | [Three states](kit-1280.png) | [Three states](kit-390.png) |
 
-Chromium rendered the actual Hono and Kit routes with local assets and a fixed four-player query for January 9, 2027. The before panels use the planner stylesheet from `1ccc9eaf3`. The Kit loopback fixture shimmed the unused Cloudflare bindings and allowed Vite's inline development styles. Each comparison was opened and inspected. The date's error border and offset focus outline are visible together, including the dashed error border in Chromium's forced-colors palette.
+Chromium rendered the actual Hono and Kit routes with local assets and a fixed four-player query for January 9, 2027. The before panels use the planner stylesheet from `1ccc9eaf3`. The Kit loopback fixture shimmed the unused Cloudflare bindings and allowed Vite's inline development styles. Each comparison was opened and inspected. Kit supplies the danger role. Hono falls back to the same pinned Ember value. The date's error border and offset focus outline are visible together, including the dashed error border in Chromium's forced-colors palette.
 
 ## Contrast and behavior
 
