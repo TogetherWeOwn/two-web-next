@@ -103,6 +103,38 @@ test("main push CI admits only the expected PR admission skip", async () => {
   await assert.rejects(admit(), /Ambiguous PR admission job/);
 });
 
+test("main push CI admits the skipped pull-request-only Boat jobs and nothing weaker", async () => {
+  const evidence = fixture();
+  const boat = ["node22-boat", "node22-boat-after-cancel"].map((name) => ({
+    ...evidence.jobs.jobs[0],
+    name,
+    conclusion: "skipped",
+  }));
+  evidence.jobs.jobs.push(...boat);
+  evidence.jobs.total_count += boat.length;
+  const admit = () => {
+    const responses = Object.values(evidence);
+    return requireSuccessfulCi(context("workflow_run"), {
+      token: "offline-stub",
+      fetchImpl: async () => Response.json(responses.shift()),
+    });
+  };
+
+  assert.deepEqual(await admit(), { sha, runId: run.id, runAttempt: run.run_attempt });
+
+  boat[0].conclusion = "failure";
+  await assert.rejects(admit(), /Full CI jobs are not successful/);
+  boat[0].conclusion = "cancelled";
+  await assert.rejects(admit(), /Full CI jobs are not successful/);
+  boat[0].conclusion = "skipped";
+  boat[1].name = "node22-boat-renamed";
+  await assert.rejects(admit(), /Full CI jobs are not successful/);
+  boat[1].name = "node22-boat-after-cancel";
+  evidence.jobs.jobs.push({ ...boat[0] });
+  evidence.jobs.total_count += 1;
+  await assert.rejects(admit(), /Ambiguous node22-boat job/);
+});
+
 test("a reused main push is admitted only with exact merge-queue evidence", async () => {
   const queueRun = {
     ...run,
