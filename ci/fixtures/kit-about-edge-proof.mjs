@@ -44,9 +44,29 @@ async function read(path = "/about", headers = {}, method = "GET") {
   });
 }
 
+function comparableBody({ response, html }, path) {
+  const requestId = response.headers.get("x-request-id");
+  if (path === "/about/__data.json" && response.status === 200) {
+    const payload = JSON.parse(html);
+    const { data } = payload.nodes[0];
+    // SvelteKit's serialized root layout maps field names to value indexes.
+    const index = data[0].requestId;
+    assert.ok(Number.isInteger(index) && index > 0);
+    assert.equal(data[index], requestId, `${path} layout request ID`);
+    data[index] = null;
+    return JSON.stringify(payload);
+  }
+  if (response.status < 400) return html;
+  const supportReference = /(<code data-testid="error-support-reference">)([^<]+)(<\/code>)/g;
+  return html.replace(supportReference, (_, open, reference, close) => {
+    assert.equal(reference, requestId, `${path} support reference`);
+    return open + close;
+  });
+}
+
 function sameRepresentation(actual, expected, path) {
   assert.equal(actual.response.status, expected.response.status, path);
-  assert.equal(actual.html, expected.html, path);
+  assert.equal(comparableBody(actual, path), comparableBody(expected, path), path);
   for (const name of [
     "content-security-policy",
     "x-robots-tag",
@@ -81,19 +101,28 @@ assert.match(baseline.colo ?? "", /^[A-Z]{3}$/);
 const documentHash = createHash("sha256").update(baseline.html).digest("hex");
 
 let cold = await read();
-if (purgeHash) {
-  const warmLocations = new Set(purgeColos.split(","));
-  for (let retry = 0; retry < 10; retry++) {
-    if (warmLocations.has(cold.colo) && cold.response.headers.get(cacheStatus) === "MISS") break;
-    await delay(350);
-    cold = await read();
+const warmLocations = new Set(purgeColos.split(","));
+for (let retry = 0; retry < 10; retry++) {
+  if (
+    cold.response.headers.get(cacheStatus) === "MISS" &&
+    (!purgeHash || warmLocations.has(cold.colo))
+  ) {
+    break;
   }
+  await delay(350);
+  cold = await read();
+}
+if (purgeHash) {
   assert.ok(
     warmLocations.has(cold.colo),
     "the purge must prove a miss in a previously warm location",
   );
 }
-assert.equal(cold.response.headers.get(cacheStatus), "MISS");
+assert.equal(
+  cold.response.headers.get(cacheStatus),
+  "MISS",
+  `cold response status ${cold.response.status} in ${cold.colo}`,
+);
 assert.equal(cold.html, baseline.html);
 let warm = await read();
 for (let retry = 0; retry < 5; retry++) {
