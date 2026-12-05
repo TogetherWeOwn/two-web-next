@@ -2231,8 +2231,8 @@ Production incident guidance never silently defaults to staging targets.
   npx --no-install wrangler queues consumer list two-web-next-production-internal-action
   npx --no-install wrangler deployments status --name two-web-jobs-production --json
   curl -sS --max-time 10 https://togetherweown.com/up
-  # Live consumers may still sit on two-web-next-production until the sequenced
-  # transfer completes: readback decides, never this checked-in name.
+  # Confirm live ownership from the readback. Reconcile if the web Worker
+  # owns either consumer.
   # Tail paging source for production: two-web-next-alerts-production.
 )
 ```
