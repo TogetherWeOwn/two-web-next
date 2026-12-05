@@ -71,7 +71,7 @@ async function checkFilterLinks(entry, themeClass) {
           padding: style.paddingInlineStart,
           radius: style.borderRadius,
           fontSize: style.fontSize,
-          current: link.getAttribute("aria-current") === "page",
+          current: ["page", "true"].includes(link.getAttribute("aria-current")),
           weight: style.fontWeight,
           family: style.fontFamily,
           countFamily: count && getComputedStyle(count).fontFamily,
