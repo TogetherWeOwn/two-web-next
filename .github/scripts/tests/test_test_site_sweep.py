@@ -32,18 +32,20 @@ class T(unittest.TestCase):
         cf.data["queues"] = [
             {"queue_name": f"{site}-actions", "queue_id": "actions"},
             {"queue_name": f"{site}-sync", "queue_id": "sync"},
+            {"queue_name": f"{site}-archive", "queue_id": "archive"},
         ]
         cf.data["queues/actions/consumers"] = [{"consumer_id": "one", "script": jobs, "type": "worker"}]
         cf.data["queues/sync/consumers"] = [
             {"consumer_id": "two", "service": jobs, "environment": "production", "type": "worker"},
         ]
+        cf.data["queues/archive/consumers"] = [{"consumer_id": "three", "script_name": jobs, "type": "worker"}]
 
         rc, _ = run(cf, "--apply", "--only", site, "--max-hours", "-1")
 
         self.assertEqual(rc, 0)
         self.assertEqual(cf.deleted, [
-            "queues/actions/consumers/one", "queues/sync/consumers/two",
-            f"workers/scripts/{jobs}", "queues/actions", "queues/sync",
+            "queues/actions/consumers/one", "queues/sync/consumers/two", "queues/archive/consumers/three",
+            f"workers/scripts/{jobs}", "queues/actions", "queues/sync", "queues/archive",
         ])
 
     def test_refuses_to_detach_a_worker_outside_the_selected_site(self):

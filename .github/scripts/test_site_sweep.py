@@ -178,8 +178,8 @@ def detach_queue_consumers(cf, items, key, prefix):
         for consumer in cf.get_all(path, missing_ok=True):
             if not isinstance(consumer, dict):
                 raise RuntimeError(f"invalid consumer inventory for {queue['name']}")
-            # List responses use script, or service for older Worker consumers.
-            script = consumer.get("script") or consumer.get("service")
+            # Cloudflare has returned the Worker name under all three fields.
+            script = consumer.get("script") or consumer.get("script_name") or consumer.get("service")
             if consumer.get("type") == "http_pull" and not script:
                 continue
             if not isinstance(script, str) or site_key(script, prefix) != key:
