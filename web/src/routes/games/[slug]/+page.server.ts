@@ -13,9 +13,16 @@ import {
   priceBlockOffers,
 } from "../../../../../src/games/price-block";
 import { readGameRankDisplay } from "../../../../../src/games/rank-display";
+import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
-import { logFailure, steamStoreExtras, viaDb } from "../../../../../src/games/store-extras";
+import {
+  gameExtrasEnabled,
+  logFailure,
+  steamStoreExtras,
+  viaDb,
+} from "../../../../../src/games/store-extras";
+import { measureGameDetailPhase } from "../../../../../src/http/request-observation";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
 import { gameReviewsFor } from "#lib/server/game-reviews.ts";
@@ -28,25 +35,28 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const slug = gameSlugFromPath(url.pathname);
   if (!slug || params.slug !== slug || env.IGDB_GAMES_ENABLED !== "true")
     error(404, "Game not found");
-  const db = await catalogDb(env);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
-  const found = await loadCatalogGame(
-    db,
-    slug,
-    (work) => {
-      waitUntil(
-        work.catch(() => {
-          alertRequestError(new Error("Game catalog background write failed"), {
-            method: request.method,
-            route: "/games/:slug",
-            requestId: locals.requestId,
-          });
-        }),
-      );
-    },
-    dealsEnabled,
-    request.method === "GET",
-  );
+  const [db, found] = await measureGameDetailPhase(request, "catalog", async () => {
+    const db = await catalogDb(env);
+    const game = await loadCatalogGame(
+      db,
+      slug,
+      (work) => {
+        waitUntil(
+          work.catch(() => {
+            alertRequestError(new Error("Game catalog background write failed"), {
+              method: request.method,
+              route: "/games/:slug",
+              requestId: locals.requestId,
+            });
+          }),
+        );
+      },
+      dealsEnabled,
+      request.method === "GET",
+    );
+    return [db, game] as const;
+  });
   if (!found) error(404, "Game not found");
   // The IGDB id joins the Game Data API only; it stays out of the page data.
   const { igdbId, steamAppId, ...local } = found;
@@ -55,15 +65,25 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   // Publish snapshots only where members can manage their opt-out.
   const membersVisible = steamLinkingOrigin(env) === url.origin;
   const ranksRead =
-    env.GAME_RANKS_ENABLED === "true" ? readGameRankDisplay(db, igdbId, membersVisible) : null;
+    env.GAME_RANKS_ENABLED === "true"
+      ? measureGameDetailPhase(request, "ranks", () =>
+          readGameRankDisplay(db, igdbId, membersVisible),
+        )
+      : null;
   const [game, prices, steamStore, ranks] = await Promise.all([
-    gda ? gdaGamePage(gda, local, igdbId, slug) : local,
+    gda
+      ? measureGameDetailPhase(request, "game_data", () => gdaGamePage(gda, local, igdbId, slug))
+      : local,
     env.GAME_PRICES_ENABLED === "true"
-      ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
+      ? measureGameDetailPhase(request, "prices", () =>
+          loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now())),
+        )
       : null,
-    steamAppId && request.method === "GET"
+    steamAppId && request.method === "GET" && gameExtrasEnabled(env)
       ? // Cache read only: the jobs Worker refreshes rows. A failed read only hides the section.
-        steamStoreExtras(viaDb(db), env, steamAppId).then(
+        measureGameDetailPhase(request, "steam_cache", () =>
+          steamStoreExtras(viaDb(db), env, steamAppId),
+        ).then(
           (extras) => extras && { appId: steamAppId, ...extras },
           (failure) => {
             logFailure("steam_read", failure);
@@ -108,7 +128,9 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     prices,
-    reviews: await gameReviewsFor(request, slug),
+    reviews: gameReviewsEnabled(env)
+      ? await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug))
+      : null,
     reviewNotice: reviewNotice(url.searchParams.get("review")),
     search: gameSearchMeta(game, mergeGameOffers(deals, priceOffers)),
     jsonLd: gameJsonLd(canonical, game, deals, gamesPath, priceOffers),

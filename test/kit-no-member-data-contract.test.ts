@@ -372,6 +372,9 @@ type BundleLoads = {
   pastLoad: AnyLoad;
   joinLoad: AnyLoad;
   gameLoad: AnyLoad;
+  observeHttpRequest: typeof import("../src/http/request-observation").observeHttpRequest;
+  kitLogRoute: typeof import("../src/http/request-observation").kitLogRoute;
+  dispatchHookRequest: typeof import("../src/route-ownership").dispatchHookRequest;
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
@@ -454,6 +457,8 @@ beforeAll(async () => {
         `export { load as pastLoad } from ${JSON.stringify(route("web/src/routes/events/past/+page.server.ts"))};`,
         `export { load as joinLoad } from ${JSON.stringify(route("web/src/routes/join/+page.server.ts"))};`,
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
+        `export { observeHttpRequest, kitLogRoute } from ${JSON.stringify(route("src/http/request-observation.ts"))};`,
+        `export { dispatchHookRequest } from ${JSON.stringify(route("src/route-ownership.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
@@ -1136,6 +1141,121 @@ describe("Kit catalog anonymous payloads", () => {
     const failing = { ...store, statusHash: () => Promise.reject(new Error("timeout")) };
     expect((await load(cookies["111111111111111111"]!, failing)).reviews).toMatchObject(guest);
   });
+
+  it.each(["GET", "HEAD"])(
+    "correlates %s game-detail timing with the HTTP response",
+    async (method) => {
+      const [game] = catalogPayloads;
+      const slug = "fixture-timing-game";
+      const origin = "https://next.example.test";
+      const url = new URL(`/games/${slug}?review=fixture-query`, origin);
+      const requestId = "0123456789abcdef-IAD";
+      const request = new Request(url, { method, headers: { "cf-ray": requestId } });
+      const route = { id: "/games/[slug]" };
+      const providerKey = "fixture-provider-credential";
+      const providerId = "fixture-provider-id";
+      const providerName = "Fixture Provider Payload";
+      const igdbId = 2398471;
+      const steamAppId = 7654321;
+      const steamDetails = { platforms: { windows: true } };
+      const withProvider = method === "GET";
+      let now = 100;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(console, "info").mockImplementation(() => undefined);
+      const fetcher = vi.fn(async () => {
+        now += 25;
+        return Response.json({
+          data: {
+            id: providerId,
+            slug: "fixture-provider-slug",
+            external_ids: { igdb: [String(igdbId)] },
+            display: { name: providerName },
+          },
+        });
+      });
+      vi.stubGlobal("fetch", fetcher);
+      const execute = vi.fn(async (query: SQL) => {
+        const { sql } = new PgDialect().sqlToQuery(query);
+        if (sql.includes("FROM games game WHERE")) {
+          now += 65_000;
+          return [{ ...game.row, igdb_id: igdbId, steam_app_id: steamAppId }];
+        }
+        if (sql.includes("from game_steam_store_details")) return [{ details: steamDetails }];
+        return [];
+      });
+      useEnv(
+        baseEnv({
+          IGDB_GAMES_ENABLED: "true",
+          GAME_EXTRAS_ENABLED: "true",
+          GDA_ENABLED: "true",
+          GDA_API_URL: "https://provider.example.test",
+          GDA_API_KEY: providerKey,
+          ADMIN_DB: { execute },
+        }),
+      );
+      const response = await loads.observeHttpRequest(
+        request,
+        undefined,
+        () =>
+          loads.dispatchHookRequest(
+            { request, url, route },
+            {
+              appUrl: origin,
+              catalog: { games: "true" },
+              honoFetch: () => {
+                throw new Error("Expected the Kit game route");
+              },
+              resolve: async (event) => {
+                const data = await loads.gameLoad({
+                  ...guestArgs(url.href),
+                  request: event.request,
+                  locals: event.locals as Record<string, unknown>,
+                  params: { slug },
+                });
+                expect(data.name).toBe(withProvider ? providerName : game.row.name);
+                expect(data.steamStore).toEqual(
+                  withProvider ? { appId: steamAppId, ...steamDetails } : undefined,
+                );
+                return new Response(withProvider ? "game detail fixture" : null);
+              },
+            },
+          ),
+        loads.kitLogRoute(route),
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-request-id")).toBe(requestId);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(await response.text()).toBe(withProvider ? "game detail fixture" : "");
+      expect(fetcher).toHaveBeenCalledTimes(withProvider ? 1 : 0);
+      expect(execute).toHaveBeenCalledTimes(withProvider ? 3 : 1);
+      expect(log).toHaveBeenCalledOnce();
+      const [line] = log.mock.calls[0]!;
+      const record = JSON.parse(line);
+      expect(record).toMatchObject({
+        event: "http.request",
+        request_id: requestId,
+        route: "/games/[slug]",
+        method,
+        status: 200,
+      });
+      expect(record.game_detail_phase_ms).toEqual(
+        withProvider ? { catalog: 60_000, game_data: 25, steam_cache: 0 } : { catalog: 60_000 },
+      );
+      for (const needle of [
+        slug,
+        "fixture-query",
+        igdbId,
+        steamAppId,
+        providerId,
+        providerName,
+        providerKey,
+      ]) {
+        expect(line).not.toContain(String(needle));
+      }
+    },
+  );
 
   it.each([true, false])("GET /games stats need Steam settings (%s)", async (steamSettings) => {
     const canonical = "https://next.example.test/games/example-game";
