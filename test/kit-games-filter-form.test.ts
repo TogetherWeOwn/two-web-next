@@ -8,13 +8,10 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { build } from "esbuild";
-import { beforeAll, describe, expect, it } from "vitest";
-import {
-  GAMES_PRESETS,
-  type GamesPreset,
-  gamesFilterSql,
-  parseGamesQuery,
-} from "../src/games/browse-filters";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { Db } from "../src/db";
+import { listGamesIndex } from "../src/games/browse";
+import { GAMES_PRESETS, type GamesPreset, parseGamesQuery } from "../src/games/browse-filters";
 import {
   type GamesFilterFormModel,
   gamesFilterForm,
@@ -136,20 +133,29 @@ describe("Kit games filter form round trip", () => {
     ["under-10", 1000, "when", "new", { when: "new" }],
   ] as const)(
     "keeps %s below %i cents after applying %s",
-    (preset, boundary, name, value, filter) => {
+    async (preset, boundary, name, value, filter) => {
       const fields = submitted(gamesInputs(renderForm(load(`preset=${preset}`))));
       const { query } = resubmit(edit(fields, name, [value]));
-      expect(query?.filters).toMatchObject(filter);
-      const predicates = gamesFilterSql(query!.filters).map((part) =>
-        new PgDialect().sqlToQuery(part),
-      );
-      const price = predicates.find((part) => part.sql.startsWith("offer.usd_price <= "))!;
-      const [cap] = price.params;
+      expect(query?.filters).toMatchObject({ ...filter, priceMaxCents: boundary - 1 });
+      const execute = vi.fn().mockResolvedValue([]);
+      await listGamesIndex({ execute } as unknown as Db, {
+        community: false,
+        deals: true,
+        filters: query?.filters,
+        page: 1,
+        sort: "price",
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      const { sql, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+      // The ceiling can apply to the selected minimum or to offers before aggregation.
+      const binding = /\b(?:offer\.usd_price|d\.price_minor) <= \$(\d+)/.exec(sql)?.[1];
+      if (!binding) throw new Error("Missing bound price ceiling in the Games query");
+      const cap = params[Number(binding) - 1];
       if (typeof cap !== "number") throw new Error("Expected a numeric price cap");
       using db = new DatabaseSync(":memory:");
       const offers = db.prepare(`WITH offer(usd_price) AS (VALUES ($below), ($boundary))
-      SELECT usd_price FROM offer WHERE ${price.sql} ORDER BY usd_price`);
-      expect(offers.all({ $below: boundary - 1, $boundary: boundary, $1: cap })).toEqual([
+      SELECT usd_price FROM offer WHERE usd_price <= $cap ORDER BY usd_price`);
+      expect(offers.all({ $below: boundary - 1, $boundary: boundary, $cap: cap })).toEqual([
         { usd_price: boundary - 1 },
       ]);
     },
@@ -226,7 +232,7 @@ describe("Kit games filter form round trip", () => {
   });
 
   it("round-trips an edited ceiling and lets the visitor clear it", () => {
-    const fields = submitted(renderForm(load("preset=under-5")));
+    const fields = submitted(gamesInputs(renderForm(load("preset=under-5"))));
     const changed = resubmit(edit(fields, "price_max", ["5.00"]));
     expect(changed.query?.filters).toEqual({ priceMaxCents: 500 });
     expect(changed.query?.params).toContainEqual(["price_max", "5"]);

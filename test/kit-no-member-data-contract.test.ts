@@ -1863,9 +1863,13 @@ describe("Kit games browse anonymous payloads", () => {
       prevHref: sorted,
       filters: { priceMax: price },
     });
-    expect(execute).toHaveBeenCalledTimes(3);
-    for (const [statement] of execute.mock.calls) {
-      expect(new PgDialect().sqlToQuery(statement).params).toContain(cents);
+    const dialect = new PgDialect();
+    const browseQueries = execute.mock.calls
+      .map(([statement]) => dialect.sqlToQuery(statement))
+      .filter(({ sql }) => /\bFROM games game\b/.test(sql));
+    expect(browseQueries).toHaveLength(3);
+    for (const { params } of browseQueries) {
+      expect(params).toContain(cents);
     }
   });
 
