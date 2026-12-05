@@ -782,7 +782,8 @@ describe("ci heavy-job scope gates", () => {
 
   it("ci-ok rejects scope outputs that are not exactly true or false", () => {
     const aggregate = jobBlock("ci-ok").split("- name: Aggregate change-gated conclusions\n")[1];
-    const body = aggregate?.split("\n        run: |\n")[1] ?? "";
+    // Stop at the next step-level line (comment or "- name:"), not the end of the job.
+    const body = aggregate?.split("\n        run: |\n")[1]?.split(/\n {6}\S/)[0] ?? "";
     const script = body
       .split("\n")
       .map((line) => line.replace(/^ {10}/, ""))
