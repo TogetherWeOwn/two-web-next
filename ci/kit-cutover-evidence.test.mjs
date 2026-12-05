@@ -1489,6 +1489,30 @@ test("isolated Ember bindings reject duplicate names without exposing binding co
   );
 });
 
+test("the isolated catalog packet carries the production browse flags", () => {
+  const collectionsEnabled = inputs.kit.vars.GAMES_COLLECTIONS_ENABLED;
+  assert.equal(collectionsEnabled, "true");
+  const browseFlags = {
+    GAMES_INDEX_ENABLED: "true",
+    GAMES_FILTERS_ENABLED: "true",
+    GAMES_COLLECTIONS_ENABLED: collectionsEnabled,
+  };
+  const catalogInputs = {
+    ...inputs,
+    kit: { ...inputs.kit, vars: { ...inputs.kit.vars, ...browseFlags } },
+    catalogProductMap: '{"steam":{"1091500":1877}}',
+  };
+  const origin = "https://cutover.example.invalid";
+  const production = productionUploadConfig("kit", catalogInputs, "catalog");
+  const staged = stagingConfig("kit", catalogInputs, STAGING_WORKER, origin, "catalog");
+  const auth = stagingConfig("kit", catalogInputs, STAGING_WORKER, origin, "auth");
+  for (const [flag, value] of Object.entries(browseFlags)) {
+    assert.equal(production.vars[flag], value);
+    assert.equal(staged.vars[flag], value);
+    assert.equal(auth.vars[flag], undefined);
+  }
+});
+
 test("isolated cutover repeats readiness and smoke when rollback is still propagating", async () => {
   const origin = "https://cutover.example.invalid";
   const prefixes = ledgerPrefixes(ledgerJournal);

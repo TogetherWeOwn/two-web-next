@@ -20,6 +20,7 @@ import { stagedAuthJourney } from "./fixtures/kit-auth-cutover.mjs";
 import {
   ADMIN_STAGING_CHECKS,
   AUTH_STAGING_CHECKS,
+  CATALOG_BROWSE_FLAGS,
   CATALOG_CUTOVER_VARS,
   GAME_REVIEWS_BINDING,
   CATALOG_LEDGER_STATE,
@@ -200,6 +201,7 @@ export function verifyStagedBindings(version, id, config) {
     ...KIT_ROUTE_FLAGS,
     ...Object.keys(EMBER_CUTOVER_VARS),
     ...Object.keys(CATALOG_CUTOVER_VARS),
+    ...CATALOG_BROWSE_FLAGS,
     "DEALS_PRODUCT_MAP",
     GAME_REVIEWS_BINDING,
     "GAME_EXTRAS_ENABLED",
@@ -351,26 +353,52 @@ async function deployPacket(dir, scratch, proof, origin, inputs, api, credential
 
 async function verifyCatalogServing(origin, enabled, steamExtras) {
   const gamePath = "/games/cyberpunk-2077";
-  const fetchPage = async (path, status) => {
+  const fetchRoute = async (path, status, method = "GET") => {
     const response = await fetch(new URL(path, origin), {
+      method,
       redirect: "error",
       signal: AbortSignal.timeout(10_000),
     });
-    assert.equal(response.status, status, `unexpected staged catalog status for ${path}`);
-    return response.text();
+    assert.equal(response.status, status, `unexpected staged catalog status for ${method} ${path}`);
+    return response;
   };
+  const fetchPage = async (path, status) => (await fetchRoute(path, status)).text();
   const status = enabled ? 200 : 404;
-  const [deals, game, sitemap] = await Promise.all([
+  const [deals, game, sitemap, markdown, head, discovery, unmatched] = await Promise.all([
     fetchPage("/deals", status),
     fetchPage(gamePath, status),
     fetchPage("/sitemap_index.xml", 200),
+    fetchRoute("/deals.md", status),
+    fetchRoute("/deals.md", status, "HEAD"),
+    fetchPage("/llms.txt", 200),
+    fetchRoute(`${gamePath}.md`, 404),
   ]);
+  assert.equal(discovery.includes(String(new URL("/deals.md", origin))), enabled);
+  assert.equal(await head.text(), "");
+  for (const header of ["etag", "link", "cache-control", "x-robots-tag"]) {
+    assert.equal(head.headers.get(header), markdown.headers.get(header), header);
+  }
+  for (const response of [markdown, unmatched]) {
+    assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  }
   for (const path of ["/deals", gamePath])
     assert.equal(sitemap.includes(`<loc>${new URL(path, origin)}</loc>`), enabled);
   if (enabled) {
+    assert.match(deals, /<link rel="alternate" type="text\/markdown"[^>]*href="\/deals\.md"/);
     assert.match(deals, /store\.steampowered\.com\/app\/1091500/);
     assert.match(game, /Catalog cutover fixture/);
     assert.match(game, /www\.igdb\.com/);
+    assert.equal(markdown.headers.get("content-type"), "text/markdown; charset=utf-8");
+    assert.equal(head.headers.get("content-type"), markdown.headers.get("content-type"));
+    assert.equal(markdown.headers.get("link"), `<${new URL("/deals", origin)}>; rel="canonical"`);
+    const body = await markdown.text();
+    assert.match(
+      body,
+      /Catalog cutover fixture.+store\.steampowered\.com\/app\/1091500.+USD\s12\.34/,
+    );
+    assert.match(body, /Disclosure: Together We Own/);
+    assert.match(body, /Game data by IGDB\.com/);
     if (steamExtras) {
       assert.match(game, /id="game-steam-store"/);
       assert.match(game, /Steam platforms/);

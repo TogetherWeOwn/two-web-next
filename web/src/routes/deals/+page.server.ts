@@ -6,11 +6,9 @@ import {
   DEAL_STORES,
   dealStoreSlug,
   listCatalogGames,
-  loadCatalogDeals,
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
-import { gdaClient } from "../../../../src/games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals } from "../../../../src/games/gda-read";
+import { readDealsHub } from "../../../../src/games/deals-hub";
 import { sponsoredDealLocation } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
@@ -58,9 +56,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
       canonical: canonicalUrl(env.APP_URL, `/deals?view=games${page === 1 ? "" : `&page=${page}`}`),
     };
   }
-  const local = await loadCatalogDeals(await catalogDb(env), undefined, store);
-  const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const deals = gda ? await gdaDeals(gda, local) : local;
+  const deals = await readDealsHub(env, store, request.method === "GET");
   // A paused merchant leaves its store page empty; keep that out of the index.
   if (store && !deals.length) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");

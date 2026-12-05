@@ -432,6 +432,7 @@ const nextVoiceEvent = $derived.by(() => {
   {canonical}
   description="We spent most of our life private. Now you can just turn up."
   theme="home"
+  homeFont
 />
 <div class="base-theme homepage-theme ember-home" data-theme="home">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -464,3 +465,13 @@ const nextVoiceEvent = $derived.by(() => {
   </main>
   <EmberFooter />
 </div>
+
+<style>
+  @font-face {
+    font-family: "Ember Home Sans";
+    src: url("/fonts/ember-home-sans-v1.woff2") format("woff2");
+    font-weight: 400 900;
+    font-display: swap;
+    unicode-range: U+0020-007E, U+00A0, U+00A9, U+00B7, U+2013-2014, U+2018-2019;
+  }
+</style>
