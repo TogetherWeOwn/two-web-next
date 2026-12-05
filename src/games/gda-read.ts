@@ -1,3 +1,4 @@
+import type { DealsReadOutcome } from "../http/request-observation";
 import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
 import {
@@ -92,22 +93,32 @@ async function readDeals<D extends Deal>(
 ) {
   const tally: Record<string, number> = {};
   let budget = GDA_READ_DEAL_LIMIT;
+  let usedFallback = false;
   const served = await Promise.all(
     deals.map(async (deal): Promise<Served<D, Deal> | null> => {
       // A network link wraps the verified Steam page; price the page it carries.
       const page = networkDestination(deal.href) ?? deal.href;
       const appId = deal.store.toLowerCase() === "steam" ? steamAppId(page) : null;
       const region = REGION_BY_CURRENCY[deal.currency];
-      if (!appId || !region || budget-- <= 0) return deal;
+      if (!appId || !region || budget === 0) return deal;
+      budget--;
       const result = await client.steamPrices(appId, region);
       const [label, offer] = result.ok
         ? quote(deal, result.data, region, salesOnly)
         : [result.reason, deal];
+      // Reusing the input offer means the lookup supplied no usable update.
+      if (offer === deal) usedFallback = true;
       tally[label] = (tally[label] ?? 0) + 1;
       return offer;
     }),
   );
-  return [served.filter((deal) => deal !== null), tally] as const;
+  const outcome: DealsReadOutcome =
+    budget === GDA_READ_DEAL_LIMIT
+      ? "local_only"
+      : usedFallback
+        ? "upstream_fallback"
+        : "upstream_success";
+  return { deals: served.filter((deal) => deal !== null), tally, outcome };
 }
 
 const log = (slug: string | null, game: string[] | string | null, deals: Record<string, number>) =>
@@ -116,11 +127,11 @@ const log = (slug: string | null, game: string[] | string | null, deals: Record<
 /** /deals: Steam offers priced by GDA where it can, minus sales GDA has seen end. Never throws. */
 export async function gdaDeals<D extends Deal>(client: GdaClient, deals: readonly D[]) {
   try {
-    const [served, tally] = await readDeals(client, deals, true);
+    const { deals: served, tally, outcome } = await readDeals(client, deals, true);
     log(null, null, tally);
-    return served;
+    return { deals: served, outcome };
   } catch {
-    return [...deals];
+    return { deals: [...deals], outcome: "upstream_fallback" as const };
   }
 }
 
@@ -132,7 +143,7 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   slug: string,
 ): Promise<Served<G, Game>> {
   try {
-    const [remote, [deals, tally]] = await Promise.all([
+    const [remote, { deals, tally }] = await Promise.all([
       client.gameByIgdbId(igdbId),
       readDeals(client, local.deals),
     ]);
