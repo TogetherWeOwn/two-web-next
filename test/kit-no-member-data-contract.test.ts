@@ -2059,6 +2059,43 @@ describe("Kit games browse anonymous payloads", () => {
     expect(plain.filters).toMatchObject({ deals: false, active: false, hidden: [] });
     expect(plain.sorts.map((sort) => sort.value)).not.toContain("price");
   });
+
+  it("opens the pre-order preset with the existing offer filter and keeps it on browse links", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    const setHeaders = vi.fn();
+    useEnv({ ...filtersEnv(execute), GAMES_COLLECTIONS_ENABLED: "true" });
+    const href = "/games?preset=preorders";
+    const open = await loads.gamesLoad({ ...guestArgs(`${origin}/games`), setHeaders });
+    expect(open).toMatchObject({
+      filters: {
+        presets: expect.arrayContaining([{ value: "preorders", label: "Pre-orders", href }]),
+      },
+    });
+    execute.mockClear();
+
+    const selected = await loads.gamesLoad({ ...guestArgs(`${origin}${href}`), setHeaders });
+    const { sql } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(sql).toContain("offer.paid");
+    expect(selected).toMatchObject({
+      sort: "soonest",
+      canonical: `${origin}${href}`,
+      collection: null,
+      nextHref: `${href}&page=2`,
+      filters: {
+        preorder: true,
+        presets: expect.arrayContaining([{ value: "preorders", href, current: true }]),
+      },
+      sorts: expect.arrayContaining([{ value: "name", href: `${href}&sort=name` }]),
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+
+    execute.mockClear();
+    useEnv(filtersEnv(execute, false));
+    await expect(loads.gamesLoad(guestArgs(`${origin}${href}`))).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
 });
 
 describe("Kit static-leaf anonymous payloads", () => {
