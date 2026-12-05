@@ -15,7 +15,6 @@ export function gamePicker(params: URLSearchParams) {
   const platform = GAME_PICKER_PLATFORMS.find(({ value }) => value === platformParam);
   const size = GAME_PICKER_SIZES.find((value) => value === sizeParam);
   const filters = { platforms: platform?.value ?? "crossplay", size: size ?? "4" };
-
   if (!platform || !size) return { submitted, filters, pick: null };
 
   const matches = CROSSPLAY_GAMES.flatMap((game) => {

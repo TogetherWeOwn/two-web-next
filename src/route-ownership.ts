@@ -1787,8 +1787,6 @@ export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefi
 
 export function kitGamePickerFamily(appUrl: string, emberFlag: string | undefined): KitApiFamily {
   const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
-  // The picker is a native Kit route. The legacy tools' static flag moves
-  // their Hono equivalents and is off on the live Ember cutover.
   return {
     flag: production ? emberFlag : "true",
     origin: appUrl,

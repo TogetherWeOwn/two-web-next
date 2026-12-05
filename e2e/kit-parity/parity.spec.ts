@@ -4497,55 +4497,33 @@ test("native Kit crossplay checker shares and restores a party selection without
 
 test.describe("Kit game picker", () => {
   test.use({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
-
   test("supports keyboard use and restores shared picks", async ({ page, context }) => {
-    async function capture(state: string) {
-      for (const { name, size } of PARITY_VIEWPORTS) {
-        await page.setViewportSize(size);
-        await test.info().attach(`kit-review-game-picker-${state}-${name}`, {
-          body: await page.screenshot({ animations: "disabled", scale: "css", fullPage: true }),
-          contentType: "image/png",
-        });
-      }
-    }
-
-    const response = await page.goto("/tools/game-picker");
-    expect(response?.status()).toBe(200);
-    expect(response?.headers()["x-two-renderer"]).toBe("kit");
-    expect(response?.headers()["set-cookie"]).toBeUndefined();
-    await expect(page.getByRole("heading", { name: "Game Picker" })).toBeVisible();
-    await capture("initial");
-
+    await page.goto("/tools/game-picker");
     await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).focus();
     await page.keyboard.press("ArrowDown");
     await expect(page.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Group size")).toBeFocused();
+    await page.getByLabel("Group size").selectOption("3");
     await page.keyboard.press("Tab");
     await expect(page.getByRole("button", { name: "Pick a game" })).toBeFocused();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("heading", { name: "Deep Rock Galactic" })).toBeVisible();
-    await capture("pc");
-    const sharedUrl = page.url();
-    expect(new URL(sharedUrl).searchParams.get("game")).toBe("deep-rock-galactic");
+    await expect(page).toHaveURL(/[?&]game=deep-rock-galactic(?:[&#]|$)/);
     const recipient = await context.newPage();
-    await recipient.goto(sharedUrl);
+    await recipient.goto(page.url());
     await expect(recipient.getByRole("heading", { name: "Deep Rock Galactic" })).toBeVisible();
     await expect(recipient.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
-    await expect(recipient.getByLabel("Group size")).toHaveValue("4");
-    await recipient.close();
+    await expect(recipient.getByLabel("Group size")).toHaveValue("3");
 
     await page.getByRole("link", { name: "Pick another game" }).press("Enter");
     await expect(page.getByRole("heading", { name: "Fortnite" })).toBeVisible();
     await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).check();
     await page.getByRole("button", { name: "Pick a game" }).press("Enter");
     await expect(page.getByText("Party platforms · PC + PS5 + Xbox Series X|S")).toBeVisible();
-    await capture("crossplay");
 
     await page.getByLabel("Group size").selectOption("8");
     await page.getByRole("button", { name: "Pick a game" }).press("Enter");
     await expect(page.getByRole("heading", { name: "No matching game" })).toBeVisible();
-    await capture("empty");
     await page.getByRole("link", { name: "Change group" }).press("Enter");
     await expect(page.getByRole("heading", { name: "Your group" })).toBeFocused();
     await page.keyboard.press("Tab");

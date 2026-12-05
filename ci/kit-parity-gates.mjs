@@ -102,6 +102,7 @@ export const PARITY_ROUTES = [
     cache: "public, max-age=3600",
     compareSection: null,
   },
+  { path: "/tools/game-picker", expectStatus: 200, expectMarker: "manifest", contract: "picker" },
   // Hot-zone heatmaps: public aggregates, Kit-owned with the same
   // reads as the Hono handlers. No byte section compare: the joins grid reads
   // live join_attempts/event rows, so Hono vs Kit bytes differ by design;
@@ -576,6 +577,8 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
     failures.push(`${label}: status ${status} !== ${expected.status}`);
     return failures;
   }
+  if (expected.contract === "picker" && status === 404)
+    return get("x-two-renderer") === null ? [] : [`${label}: unexpected renderer marker`];
   const contentType = get("content-type") ?? "";
   if (!/text\/html/.test(contentType))
     failures.push(`${label}: content-type ${contentType} is not HTML`);
@@ -632,6 +635,11 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
     failures.push(...assertAboutContract(label, html, get, expected));
   } else if (contract === "faq") {
     failures.push(...assertFaqContract(label, html, get, expected));
+  } else if (contract === "picker") {
+    if (!html.includes(">Game Picker</h1>") || !html.includes('name="platforms"'))
+      failures.push(`${label}: game picker heading and platform controls present`);
+    if (get("set-cookie") !== null || get("cache-control") !== "no-store")
+      failures.push(`${label}: game picker must be cookieless and no-store`);
   } else if (contract === "hotzones") {
     if (!/hot zone/i.test(html)) failures.push(`${label}: hot-zone heading present`);
     if (!html.includes("<table>")) failures.push(`${label}: 7x24 grid table present`);
@@ -648,8 +656,10 @@ export function assertRouteContract({ label, html, headers, status, expected }) 
     failures.push(`${label}: bare Kit CSRF text (must be the hardened gate)`);
   const emberHeader = expected.marker === "kit" && (contract === "join" || contract === "events");
   const signInHref = contract === "events" ? "/auth/discord?next=%2Fevents" : "/auth/discord";
-  if (!(emberHeader ? hasKitGuestChrome(html, signInHref) : html.includes("Welcome, guest")))
-    failures.push(`${label}: guest account chrome`);
+  const guestChrome = emberHeader
+    ? hasKitGuestChrome(html, signInHref)
+    : html.includes("Welcome, guest");
+  if (contract !== "picker" && !guestChrome) failures.push(`${label}: guest account chrome`);
   // Check the logout control, not copy that may appear in guest content.
   if (/<form\b[^>]*\saction="\/logout(?:\/everywhere)?"/i.test(html))
     failures.push(`${label}: guest page must not show Sign out`);
@@ -1316,6 +1326,15 @@ export function runUnitMode({ stdout = process.stdout, manifestSource: manifestO
     goodFailures.length === 0 ? "passed" : "failed",
     goodFailures.join("; ") || null,
   );
+
+  const picker = assertRouteContract({
+    label: "unit/game-picker",
+    html: goodFixture().replace("</main>", '<h1>Game Picker</h1><input name="platforms"></main>'),
+    headers: { "content-type": "text/html", "x-two-renderer": "kit", "cache-control": "no-store" },
+    status: 200,
+    expected: { status: 200, marker: "kit", contract: "picker" },
+  });
+  push("unit: game picker fixture passes", picker.length ? "failed" : "passed", picker[0]);
 
   // Forced-failure proof: each planted mutant must FAIL its helper. A gate
   // that cannot fail on a planted break proves nothing.
@@ -2568,6 +2587,7 @@ async function runPreviewMode(
       continue;
     }
     const kitHtml = kitRes.status === route.expectStatus ? await kitRes.text() : "";
+    const honoStatus = route.contract === "picker" ? 404 : route.expectStatus;
     const honoHtml = honoRes.status === route.expectStatus ? await honoRes.text() : "";
     const expected = {
       status: route.expectStatus,
@@ -2607,7 +2627,7 @@ async function runPreviewMode(
       html: honoHtml,
       headers: honoRes.headers,
       status: honoRes.status,
-      expected: { ...expected, marker: null },
+      expected: { ...expected, status: honoStatus, marker: null },
     });
     journeys.push({
       name: `preview Hono ${route.path}: no Kit marker`,
