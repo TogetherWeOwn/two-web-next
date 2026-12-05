@@ -445,6 +445,47 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(steamOffers).toHaveLength(100);
     expect(steamOffers.every((offer) => offer.store === "Steam")).toBe(true);
 
+    // The later Steam game fits the budget but cannot reach the unfiltered cap.
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
+      values (9000090, 'later-budget-game', true, 'Z Budget Game', now(), now() + interval '1 day')`;
+    try {
+      await sql`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
+        values
+        (9000090, 'steam', 'budget-boundary', 'USD', 29, 'https://store.steampowered.com/app/2', now(), now() + interval '1 hour', true),
+        (9000090, 'steam', 'budget-above', 'USD', 30, 'https://store.steampowered.com/app/3', now(), now() + interval '1 hour', true),
+        (9000090, 'steam', 'budget-regular', 'USD', 20, 'https://store.steampowered.com/app/4', now(), now() + interval '1 hour', false),
+        (9000090, 'steam', 'budget-foreign-paid', 'JPY', 1, 'https://store.steampowered.com/app/5', now(), now() + interval '1 hour', true),
+        (9000090, 'steam', 'budget-foreign-free', 'EUR', 0, 'https://store.steampowered.com/app/6', now(), now() + interval '1 hour', false),
+        (9000090, 'steam', 'budget-free', 'USD', 0, 'https://store.steampowered.com/app/7', now(), now() + interval '1 hour', false),
+        (9000090, 'steam', 'budget-expired', 'USD', 0, 'https://store.steampowered.com/app/8', now() - interval '2 hours', now() - interval '1 hour', false)`;
+      const unfiltered = await loadCatalogDeals(fixture!.db);
+      expect(unfiltered).toHaveLength(100);
+      expect(unfiltered.some((offer) => offer.slug === "later-budget-game")).toBe(false);
+      const filtered = await loadCatalogDeals(fixture!.db, undefined, undefined, false, 29);
+      const free = { currency: "USD", amount: 0, href: "https://store.steampowered.com/app/7" };
+      expect(filtered).toHaveLength(2);
+      expect(filtered).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining(free),
+          expect.objectContaining({
+            currency: "USD",
+            amount: 0.29,
+            href: "https://store.steampowered.com/app/2",
+          }),
+        ]),
+      );
+      expect(await loadCatalogDeals(fixture!.db, undefined, undefined, false, 0)).toEqual([
+        expect.objectContaining(free),
+      ]);
+      expect(await loadCatalogDeals(fixture!.db, undefined, undefined, true, 29)).toEqual([
+        expect.objectContaining(free),
+      ]);
+    } finally {
+      await sql`delete from game_deals where igdb_id = 9000090`;
+      await sql`delete from games where igdb_id = 9000090`;
+    }
+
     await sql`update game_deals set is_discounted = false where igdb_id in (9000004, 9000009)`;
     expect(await loadCatalogDeals(fixture!.db)).toEqual([]);
     expect(await loadCatalogDeals(fixture!.db, "earlier-steam")).toHaveLength(100);

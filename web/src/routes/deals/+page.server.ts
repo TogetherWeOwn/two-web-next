@@ -8,6 +8,7 @@ import {
   listCatalogGames,
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
+import { dealsBudgetCents } from "../../../../src/games/deals-budget";
 import { readDealsHub } from "../../../../src/games/deals-hub";
 import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
@@ -61,14 +62,29 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   }
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
-  const deals = await readDealsHub(env, store, request.method === "GET", freeOnly);
+  const [budgetParam = "", repeatBudget] = store ? [] : url.searchParams.getAll("price_max");
+  const maxUsdCents = dealsBudgetCents(budgetParam);
+  const invalidBudget =
+    repeatBudget !== undefined || (budgetParam !== "" && maxUsdCents === undefined);
+  const deals = invalidBudget
+    ? []
+    : await readDealsHub(env, { store, withGda: request.method === "GET", freeOnly, maxUsdCents });
+  const budget = store
+    ? null
+    : {
+        value: invalidBudget || maxUsdCents === undefined ? "" : (maxUsdCents / 100).toFixed(2),
+        invalid: invalidBudget,
+      };
   // Filtered views and empty store pages stay out of the index.
-  if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  if (freeOnly || invalidBudget || maxUsdCents !== undefined || (store && !deals.length)) {
+    setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  }
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
   const storeName = store && DEAL_STORES[store].name;
   return {
     directory: null,
     deals,
+    budget,
     store: storeName ?? null,
     storeSlug: store ?? null,
     stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
