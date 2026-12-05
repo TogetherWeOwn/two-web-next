@@ -14,23 +14,77 @@ it("renders cached IGDB game details and time-to-beat submissions", async () => 
     const html = renderPage({
       ...game.expected,
       canonical: `https://example.test${game.path}`,
+      catalogTitle: "Published & Catalog Game",
       jsonLd: "{}",
       details: {
         ...cachedGame.details,
-        screenshots: [{ image_id: "sc1234", width: 1024, height: 768 }],
-        artworks: [{ image_id: "ar1234", width: 1024, height: 768 }],
+        screenshots: [
+          { image_id: "sc1234", width: 1920, height: 1080 },
+          { image_id: "scwide", width: 3840, height: 1200 },
+        ],
+        artworks: [
+          { image_id: "ar1234", width: 1024, height: 768 },
+          { image_id: "arsmall", width: 200, height: 200 },
+        ],
         timeToBeat: { ...cachedGame.details.timeToBeat, main: 5_400 },
       },
     });
     expect(html).toContain("Time to beat");
+    const metadata = elements(parse(html)).filter((element) => element.tagName === "meta");
+    const image = "https://example.test/games/example-game/share.png";
+    for (const [attribute, name, content] of [
+      ["property", "og:image", image],
+      ["name", "twitter:image", image],
+      ["property", "og:image:alt", "Published & Catalog Game on Together We Own"],
+      ["name", "twitter:image:alt", "Published & Catalog Game on Together We Own"],
+    ] as const) {
+      expect(
+        metadata
+          .filter((meta) => attr(meta, attribute) === name)
+          .map((meta) => attr(meta, "content")),
+      ).toEqual([content]);
+    }
     expect(html).toContain("1.5 hours");
     expect(html).toContain("10 IGDB submissions");
     expect(html).toContain("Fantasy Violence");
     expect(html).toContain("Deluxe Edition");
     expect(html).toContain("https://game.example/");
-    for (const id of ["sc1234", "ar1234"]) {
-      expect(html).toContain(`src="/igdb-images/t_screenshot_med/${id}.jpg"`);
-      expect(html).toContain(`href="/igdb-images/t_1080p/${id}.jpg"`);
+    expect(html).toContain("Game data by IGDB.com");
+    expect(html).toContain("View on IGDB.com");
+    const galleryLinks = elements(parse(html)).filter(
+      (element) => element.tagName === "a" && attr(element, "href")?.startsWith("/igdb-images/"),
+    );
+    const thumbnails = [
+      ["sc1234", "screenshot 1", 284],
+      ["scwide", "screenshot 2", null],
+      ["ar1234", "artwork 1", 213],
+      ["arsmall", "artwork 2", null],
+    ] as const;
+    expect(galleryLinks).toHaveLength(thumbnails.length);
+    for (const [index, [id, label, compactWidth]] of thumbnails.entries()) {
+      const link = galleryLinks[index]!;
+      const children = elements(link);
+      const source = children.find((element) => element.tagName === "source")!;
+      const image = children.find((element) => element.tagName === "img")!;
+      const medium = `/igdb-images/t_screenshot_med/${id}`;
+      const compact = `/igdb-images/t_logo_med/${id}`;
+      expect(attr(link, "href")).toBe(`/igdb-images/t_1080p/${id}.jpg`);
+      expect(attr(source, "type")).toBe("image/avif");
+      expect(attr(source, "srcset")).toBe(
+        compactWidth ? `${compact}.avif ${compactWidth}w, ${medium}.avif 555w` : `${medium}.avif`,
+      );
+      expect(attr(image, "src")).toBe(`${medium}.jpg`);
+      expect(attr(image, "srcset")).toBe(
+        compactWidth ? `${compact}.jpg ${compactWidth}w, ${medium}.jpg 555w` : undefined,
+      );
+      const sizes = attr(source, "sizes");
+      expect(attr(image, "sizes")).toBe(sizes);
+      if (compactWidth) expect(sizes).toContain("(max-width: 46rem) calc(100vw - 2.5rem)");
+      else expect(sizes).toBeUndefined();
+      expect(attr(image, "alt")).toBe(`Example Game ${label}`);
+      expect(attr(image, "width")).toBe("555");
+      expect(attr(image, "height")).toBe("312");
+      expect(attr(image, "loading")).toBe("lazy");
     }
   } finally {
     cleanup();
@@ -73,10 +127,19 @@ it("renders the review section with the member's own review and report controls"
       "Waiting for a moderator",
       'role="img" aria-label="5 out of 5"',
       'name="review" value="r1"',
-      '<select id="reason-r1" name="reason" required=""><option value="">Choose a reason</option>',
       "Delete permanently",
     ])
       expect(html).toContain(part);
+    const reason = elements(parse(html)).find(
+      (el) => el.tagName === "select" && attr(el, "id") === "reason-r1",
+    );
+    if (!reason) throw new Error("no review report reason rendered");
+    expect(attr(reason, "name")).toBe("reason");
+    expect(attr(reason, "required")).toBeDefined();
+    const firstOption = elements(reason).find((el) => el.tagName === "option");
+    if (!firstOption) throw new Error("no review report reason option rendered");
+    expect(attr(firstOption, "value")).toBe("");
+    expect(textOf(firstOption)).toBe("Choose a reason");
     // Every form posts to the review form route (save, delete, one report).
     const posts = html.match(/<form method="post" action="\/game-reviews\/example-game\/form"/g);
     expect([posts?.length, html.match(/<form/g)?.length]).toEqual([3, 3]);
