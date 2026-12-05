@@ -10,6 +10,11 @@ let { data }: PageProps = $props();
 
 const count = new Intl.NumberFormat("en");
 const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+const usd = new Intl.NumberFormat("en", {
+  style: "currency",
+  currency: "USD",
+  currencyDisplay: "code",
+});
 </script>
 
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
@@ -60,7 +65,9 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
                 {#if game.community.played_this_month}<Tag variant="ok">{count.format(game.community.played_this_month)}+ played this month</Tag>{/if}
               </p>
             {/if}
-            <p class="price">Store prices coming soon</p>
+            {#if game.priceUsdCents !== null}
+              <p class="price"><a href={`/games/${game.slug}#game-deals`}>From {usd.format(game.priceUsdCents / 100)}<span class="sr-only"> · Compare store offers for {game.name}</span></a></p>
+            {/if}
           </article>
         </li>
       {/each}
@@ -118,7 +125,8 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
   .cover { border: 1px dashed var(--color-lobby-line); }
   h2 { font-size: 1.05rem; line-height: 1.2; overflow-wrap: anywhere; margin: 0 0 0.5rem; }
   p { margin: 0 0 0.375rem; }
-  .meta, .price { color: var(--color-lobby-muted); font-size: 0.875rem; }
+  .meta { color: var(--color-lobby-muted); font-size: 0.875rem; }
+  .price { font-size: 0.875rem; }
   .badges { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-block: 0.5rem; }
   .badges :global(.tag) { max-width: 100%; white-space: normal; line-height: 1.2; }
   @media (max-width: 35rem) {

@@ -1,6 +1,7 @@
 export const IGDB_IMAGE_PATH = "/igdb-images";
 const upstreamBase = "https://images.igdb.com/igdb/image/upload";
-const filename = /^\/(?:t_cover_big|t_screenshot_med|t_1080p)\/[a-z0-9]{1,32}\.(jpg|webp|png)$/;
+const filename =
+  /^\/(?:t_cover_(?:big|small(?:_2x)?)|t_screenshot_med|t_1080p)\/[a-z0-9]{1,32}\.(jpg|webp|png)$/;
 const types = { jpg: "image/jpeg", webp: "image/webp", png: "image/png" } as const;
 const cacheControl = "public, max-age=2592000, immutable";
 

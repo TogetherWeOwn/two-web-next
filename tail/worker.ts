@@ -1320,11 +1320,30 @@ function webhookUrl(secret: string | undefined): URL | null {
 
 type Sink = (line: string) => void;
 
+function notificationContent(alert: object, uptimeUrl?: string): string {
+  return JSON.stringify(
+    uptimeUrl === "https://togetherweown.com/up" ? { ...alert, environment: "production" } : alert,
+  );
+}
+
+function timing(
+  operation: `probe:${SyntheticCheck["path"] | "/up"}` | "notification.deliver",
+  started: number,
+  ok: boolean,
+) {
+  return {
+    operation,
+    outcome: ok ? "ok" : "failed",
+    duration_ms: Math.max(0, Math.min(Math.round(performance.now() - started), 60_000)),
+  };
+}
+
 export function createTailWorker(
   opts: {
     fetch?: typeof fetch;
     mute?: DeliveryMute;
     sink?: Sink;
+    spanSink?: Sink;
     sleep?: (ms: number) => Promise<void>;
     tracker?: AggregateTracker;
     health?: HealthTracker;
@@ -1335,11 +1354,30 @@ export function createTailWorker(
   const mute = opts.mute ?? new DeliveryMute(now);
   const send = opts.fetch ?? fetch;
   const sink = opts.sink ?? ((line: string) => console.log(line));
+  const spanSink = opts.spanSink ?? ((line: string) => console.info(line));
   const sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const tracker = opts.tracker ?? new AggregateTracker(now);
   const health = opts.health ?? new HealthTracker(now);
 
-  async function deliver(url: URL, summary: object): Promise<boolean> {
+  async function observeProbe<T extends { ok: boolean }>(
+    path: SyntheticCheck["path"] | "/up",
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const started = performance.now();
+    const result = await work();
+    try {
+      spanSink(
+        JSON.stringify({ event: "alerts.span", ...timing(`probe:${path}`, started, result.ok) }),
+      );
+    } catch {
+      // Logging cannot change the probe verdict.
+    }
+    return result;
+  }
+
+  async function deliver(url: URL, summary: object, uptimeUrl?: string) {
+    const started = performance.now();
+    let delivered = false;
     try {
       // wait=true confirms message persistence; disable all mentions.
       // https://docs.discord.com/developers/resources/webhook#execute-webhook
@@ -1348,20 +1386,25 @@ export function createTailWorker(
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            content: JSON.stringify(summary),
+            content: notificationContent(summary, uptimeUrl),
             allowed_mentions: { parse: [] },
           }),
           redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
           signal: AbortSignal.timeout(5000),
         }),
       );
-      const ok = response.ok;
+      delivered = response.ok;
       cleanupResponse(response); // Never read/log the message or credential-bearing error response.
-      return ok;
     } catch {
       /* Transport/timeout: do not log the URL or exception. */
-      return false;
     }
+    return {
+      delivered,
+      receipt: {
+        delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+        span: timing("notification.deliver", started, delivered),
+      },
+    };
   }
 
   function aggregator(env: TailEnv): DurableObjectStub | null {
@@ -1765,8 +1808,10 @@ export function createTailWorker(
     url: URL,
     alert: UptimeAlert | SyntheticAlert,
     key: string,
+    uptimeUrl: string,
   ): Promise<void> {
     if (!mute.begin(key)) return;
+    const started = performance.now();
     let delivered = false;
     try {
       const response = await withDeliveryDeadline(
@@ -1774,7 +1819,7 @@ export function createTailWorker(
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            content: JSON.stringify(alert),
+            content: notificationContent(alert, uptimeUrl),
             allowed_mentions: { parse: [] },
           }),
           redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
@@ -1792,6 +1837,7 @@ export function createTailWorker(
       JSON.stringify({
         ...alert,
         delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+        span: timing("notification.deliver", started, delivered),
       }),
     );
   }
@@ -1814,15 +1860,17 @@ export function createTailWorker(
       return; // Misconfigured target: no synthetic probing work at all.
     }
     if (base.protocol !== "https:") return;
+    const runCheck = (check: SyntheticCheck) =>
+      observeProbe(check.path, () => probeCheck(base, check));
     const failures: SyntheticCheck[] = [];
     for (const check of SYNTHETIC_CHECKS) {
-      const result = await probeCheck(base, check);
+      const result = await runCheck(check);
       if (!result.ok) failures.push(check);
     }
     if (failures.length === 0) return;
     await sleep(UPTIME_RETRY_DELAY_MS);
     for (const check of failures) {
-      const second = await probeCheck(base, check);
+      const second = await runCheck(check);
       if (second.ok) continue;
       const alert: SyntheticAlert = {
         event: "synthetic.down",
@@ -1837,7 +1885,7 @@ export function createTailWorker(
       // in the payload but must not split the mute, or one flapping check (or
       // a deploy mid-incident) re-pages on every change. One instance probes
       // one host, so no target segment.
-      await deliverScheduled(url, alert, `${alert.event}:${alert.check}`);
+      await deliverScheduled(url, alert, `${alert.event}:${alert.check}`, uptimeUrl);
     }
   }
   return {
@@ -1915,12 +1963,12 @@ export function createTailWorker(
         // both before delivery and receipts so external payloads keep
         // their long-standing shape.
         const { attemptId, source, ...spike } = observed;
-        const delivered = await deliver(url, spike);
+        const { delivered, receipt } = await deliver(url, spike, env.UPTIME_URL);
         await resolveSpike(env, spike.script, delivered, attemptId, source);
         sink(
           JSON.stringify({
             ...spike,
-            delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+            ...receipt,
           }),
         );
       }
@@ -1956,14 +2004,14 @@ export function createTailWorker(
             const nowMs = now();
             const muteAt = log.timestamp - nowMs > MAX_SOURCE_SKEW_MS ? nowMs : log.timestamp;
             if (!mute.begin(key, muteAt)) continue;
-            const delivered = await deliver(url, alert);
+            const { delivered, receipt } = await deliver(url, alert, env.UPTIME_URL);
             mute.finish(key, delivered);
             // Probe correlation is receipt-only: never send it to the webhook or split the mute key.
             sink(
               JSON.stringify({
                 ...alert,
                 ...receiptCorrelation(argument, alert),
-                delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+                ...receipt,
               }),
             );
           }
@@ -1981,13 +2029,15 @@ export function createTailWorker(
       // unreadable paging-run body pages unattributed instead of blaming the
       // previous build.
       let upAttribution: UpAttribution = {};
-      const first = await probeOnce(env.UPTIME_URL);
+      const target = env.UPTIME_URL;
+      const runUp = () => observeProbe("/up", () => probeOnce(target));
+      const first = await runUp();
       if (first.ok) {
         upAttribution = first.attribution;
         await observeHealth(env, true, at);
       } else {
         await sleep(UPTIME_RETRY_DELAY_MS);
-        const second = await probeOnce(env.UPTIME_URL);
+        const second = await runUp();
         upAttribution = second.attribution;
         if (second.ok) {
           await observeHealth(env, true, at);
@@ -2004,12 +2054,12 @@ export function createTailWorker(
               ...(upAttribution.version_id ? { version_id: upAttribution.version_id } : {}),
               timestamp: new Date(at).toISOString(),
             };
-            const delivered = await deliver(url, alert);
+            const { delivered, receipt } = await deliver(url, alert, target);
             await resolveHealth(env, delivered, attemptId, source);
             sink(
               JSON.stringify({
                 ...alert,
-                delivery: delivered ? "ops.alert.delivered" : "ops.alert.delivery_failed",
+                ...receipt,
               }),
             );
           }

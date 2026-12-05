@@ -100,13 +100,18 @@ export const CATALOG_RELATED_SIZE = 6;
 
 // Published games that share the most genres, then a per-page hash order so
 // ties spread links across the catalog instead of favouring the alphabet.
-const relatedGames = sql`(SELECT coalesce(json_agg(json_build_object('slug', r.slug, 'name', r.name) ORDER BY r.rank), '[]'::json)
-  FROM (SELECT other.slug, other.name, row_number() OVER (ORDER BY
-      cardinality(ARRAY(SELECT unnest(other.genres) INTERSECT SELECT unnest(game.genres))) DESC,
-      md5(game.slug || '/' || other.slug)) AS rank
+// LIMIT allows a bounded sort. INTERSECT counts a shared NULL, which && misses.
+const relatedGames = sql`(SELECT coalesce(json_agg(json_build_object('slug', r.slug, 'name', r.name)
+    ORDER BY r.shared_genres DESC, r.tie_breaker), '[]'::json)
+  FROM (SELECT other.slug, other.name,
+      CASE WHEN other.genres && game.genres OR EXISTS (
+        SELECT FROM unnest(game.genres) AS genre WHERE genre IS NULL
+      ) THEN cardinality(ARRAY(SELECT unnest(other.genres) INTERSECT SELECT unnest(game.genres)))
+      ELSE 0 END AS shared_genres,
+      md5(game.slug || '/' || other.slug) AS tie_breaker
     FROM games other
     WHERE other.allowlisted AND other.fetched_at IS NOT NULL AND other.igdb_id <> game.igdb_id
-    ORDER BY rank LIMIT ${CATALOG_RELATED_SIZE}) r)`;
+    ORDER BY shared_genres DESC, tie_breaker LIMIT ${CATALOG_RELATED_SIZE}) r)`;
 
 type Offer = AffiliateConfig & {
   name: string;
@@ -153,6 +158,30 @@ function offerQuery(filter: ReturnType<typeof sql>) {
     LIMIT 100`;
 }
 
+/** Lowest USD price among the verified offers on each requested game detail page. */
+export async function lowestGamePrices(db: Db, slugs: readonly string[]) {
+  const prices = new Map<string, number>();
+  if (!slugs.length) return prices;
+
+  // Use the detail page's bounded candidate set so a card only advertises an
+  // offer its destination can show. Currency is applied after that bound.
+  const offers = await db.execute<Offer>(sql`
+    SELECT offer.* FROM games page_game
+    CROSS JOIN LATERAL (${offerQuery(sql`g.igdb_id = page_game.igdb_id`)}) offer
+    WHERE page_game.slug IN (${sql.join(
+      slugs.map((slug) => sql`${slug}`),
+      sql`, `,
+    )})
+      AND offer.currency = 'USD'`);
+  for (const offer of offers) {
+    const previous = prices.get(offer.slug);
+    if ((previous === undefined || offer.price_minor < previous) && offerLink(offer)) {
+      prices.set(offer.slug, offer.price_minor);
+    }
+  }
+  return prices;
+}
+
 function renderOffer(offer: Offer) {
   const link = offerLink(offer);
   if (!link) return [];
@@ -196,8 +225,13 @@ export function dealStoreSlug(value: string): DealStoreSlug | undefined {
   return Object.hasOwn(DEAL_STORES, value) ? (value as DealStoreSlug) : undefined;
 }
 
-export async function loadCatalogDeals(db: Db, slug?: string, store?: DealStoreSlug) {
-  const deals = sql`(d.is_discounted OR d.price_minor = 0)`;
+export async function loadCatalogDeals(
+  db: Db,
+  slug?: string,
+  store?: DealStoreSlug,
+  freeOnly = false,
+) {
+  const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
   const filter = slug
     ? sql`g.slug = ${slug}`
     : store

@@ -12,6 +12,8 @@ const EVENT_TITLE = "E2E Community Night";
 const MEMBER_NAME = "E2E Discord Member";
 const EVENT_SAMPLES = 7;
 const SIGN_IN_SAMPLES = 5;
+const HOME_FONT_PATH = "/fonts/ember-home-sans-v1.woff2";
+const FULL_MONA_FONT_PATH = "/fonts/mona-sans-latin-wght.woff2";
 let nextAddress = 40;
 
 // Nearest-rank percentile: the smallest sample with at least p of the samples at or below it.
@@ -176,17 +178,33 @@ test.describe("CX journey timers", () => {
       );
       const sum = (rows: typeof resources) => rows.reduce((total, row) => total + row.brotli, 0);
       const critical = resources.filter((row) => ["document", "stylesheet"].includes(row.type));
+      const homeFont = resources.filter(
+        (row) => row.type === "font" && row.path === HOME_FONT_PATH,
+      );
       const weight = {
         page: "/",
         totalBrotliEstimateBytes: sum(resources),
         criticalBrotliEstimateBytes: sum(critical),
         fontBytes: sum(resources.filter((row) => row.type === "font")),
+        criticalFontBytes: sum(homeFont),
         requests: resources.length,
         resources: resources.sort((a, b) => b.brotli - a.brotli),
       };
       publish("home-weight", weight, [
-        `**First visit to /**: ${weight.totalBrotliEstimateBytes} estimated brotli bytes (budget ${budget.homeFirstVisitBrotliEstimateBytes}), critical ${weight.criticalBrotliEstimateBytes} (budget ${budget.homeCriticalBrotliEstimateBytes}), fonts ${weight.fontBytes}, ${weight.requests} requests`,
+        `**First visit to /**: ${weight.totalBrotliEstimateBytes} estimated brotli bytes (budget ${budget.homeFirstVisitBrotliEstimateBytes}), critical ${weight.criticalBrotliEstimateBytes} (budget ${budget.homeCriticalBrotliEstimateBytes}), fonts ${weight.fontBytes}, critical font ${weight.criticalFontBytes} (budget ${budget.homeCriticalFontBytes}), ${weight.requests} requests`,
       ]);
+      expect(homeFont, "one critical font transfer").toHaveLength(1);
+      expect(weight.criticalFontBytes).toBeGreaterThan(0);
+      expect(weight.criticalFontBytes).toBeLessThanOrEqual(budget.homeCriticalFontBytes);
+      expect(
+        resources.map((row) => row.path),
+        "plain Latin does not fetch full Mona Sans",
+      ).not.toContain(FULL_MONA_FONT_PATH);
+      const fontStatus = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return [...document.fonts].find((font) => font.family.includes("Ember Home Sans"))?.status;
+      });
+      expect(fontStatus, "the page uses the preloaded face").toBe("loaded");
       expect(
         weight.totalBrotliEstimateBytes,
         "first-visit estimated brotli bytes for /",
@@ -195,6 +213,22 @@ test.describe("CX journey timers", () => {
         weight.criticalBrotliEstimateBytes,
         "critical estimated brotli bytes for /",
       ).toBeLessThanOrEqual(budget.homeCriticalBrotliEstimateBytes);
+
+      const extendedGlyphFont = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === FULL_MONA_FONT_PATH,
+      );
+      // Exercise the same font stack as a homepage event title with an accented letter.
+      await page.locator("#home-heading").evaluate((heading) => {
+        heading.append(" é");
+      });
+      const fallback = await extendedGlyphFont;
+      expect(fallback.ok(), "accented content fetches the full face").toBe(true);
+      const fallbackStatus = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return [...document.fonts].find((font) => font.family.replaceAll('"', "") === "Mona Sans")
+          ?.status;
+      });
+      expect(fallbackStatus).toBe("loaded");
     } finally {
       await context.close();
     }
