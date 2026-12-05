@@ -404,12 +404,14 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   it("reads sparse Games index ranks in fewer blocks with identical pages", async () => {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
     const client = isolated.client;
+    // The catalog migrations already seed real IGDB IDs.
+    const igdbIdOffset = 9_300_000;
     try {
       // Include a hidden game and an unfetched game with rank rows. Equal names
       // at 2395/2396 make slug the final tie breaker.
       await client`insert into games
         (igdb_id, slug, name, steam_app_id, allowlisted, fetched_at, stale_at, genres)
-        select n, 'sparse-' || lpad(n::text, 4, '0'),
+        select ${igdbIdOffset} + n, 'sparse-' || lpad(n::text, 4, '0'),
           case when n < 2400 then 'Game ' || lpad((case when n = 2396 then 2395 else n end)::text, 4, '0') end,
           case when n <> 2396 then n end, n <> 2399,
           case when n < 2400 then now() end, case when n < 2400 then now() + interval '24 hours' end,
@@ -421,19 +423,21 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
         (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
         select game.igdb_id, chart.scope, chart.metric,
           case
-            when chart.metric = 'rank_steam_peak_players' and game.igdb_id >= 2370
-              then case when game.igdb_id = 2395 then 5 else 2401 - game.igdb_id end
-            when chart.metric = 'rank_community_most_wanted' and game.igdb_id >= 2370
-              then case game.igdb_id
+            when chart.metric = 'rank_steam_peak_players' and n >= 2370
+              then case when n = 2395 then 5 else 2401 - n end
+            when chart.metric = 'rank_community_most_wanted' and n >= 2370
+              then case n
                 when 2370 then 1001 when 2371 then 250 when 2372 then 251 when 2373 then 501
-                when 2395 then 80 else 2401 - game.igdb_id end
-            when chart.metric = 'owned' and game.igdb_id % 40 = 0 then 20
-            when chart.metric = 'rank_igdb_popularity' and game.igdb_id % 5 = 0 then game.igdb_id
+                when 2395 then 80 else 2401 - n end
+            when chart.metric = 'owned' and n % 40 = 0 then 20
+            when chart.metric = 'rank_igdb_popularity' and n % 5 = 0 then n
           end,
-          case when game.igdb_id = 2397 then 9999999
+          case when n = 2397 then 9999999
             when chart.metric <> 'rank_community_most_wanted' then game.steam_app_id end,
-          now(), case when game.igdb_id = 2398 then now() - interval '1 minute' else now() + interval '1 hour' end
-        from games game cross join (values
+          now(), case when n = 2398 then now() - interval '1 minute' else now() + interval '1 hour' end
+        from generate_series(1, 2400) as n
+        join games game on game.igdb_id = ${igdbIdOffset} + n
+        cross join (values
           ('global'::game_stat_scope, 'rank_steam_peak_players'),
           ('global', 'rank_igdb_popularity'), ('global', 'rank_steam_most_played'),
           ('global', 'rank_steam_top_sellers'), ('global', 'rank_steam_most_wishlisted'),
@@ -441,7 +445,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           ('community', 'rank_community_owned'), ('community', 'rank_community_played_week'),
           ('community', 'owned'), ('community', 'played_this_month')
         ) as chart(scope, metric)
-        where game.igdb_id <> 2374`;
+        where n <> 2374`;
       await client`analyze games`;
       await client`analyze game_member_stats`;
 
