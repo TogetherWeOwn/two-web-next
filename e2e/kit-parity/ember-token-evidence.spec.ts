@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { HONO_ORIGIN, KIT_ORIGIN, PARITY_VIEWPORTS } from "../kit-parity";
 import { withKitOfflineBrowser } from "../../ci/kit-offline-browser.mjs";
 
@@ -10,10 +10,89 @@ const targets = [
   { name: "hono", origin: HONO_ORIGIN, path: "/" },
   { name: "kit", origin: KIT_ORIGIN, path: "/events/past" },
   { name: "kit-home", origin: KIT_ORIGIN, path: "/", cta: ".hero-action .btn" },
-  { name: "kit-events", origin: KIT_ORIGIN, path: "/events", cta: ".schedule-heading .btn" },
+  {
+    name: "kit-events",
+    origin: KIT_ORIGIN,
+    path: "/events",
+    cta: ".schedule-heading .btn",
+    shell: ".base-theme:has(> .ember-header)",
+  },
   { name: "kit-join", origin: KIT_ORIGIN, path: "/join", cta: ".join-primary" },
+  {
+    name: "kit-about",
+    origin: KIT_ORIGIN,
+    path: "/about",
+    cta: "[data-testid=about-join]",
+    shell: ".base-theme:has(> [data-kit-site-header])",
+  },
 ] as const;
 const states = ["default", "reduced-motion", "forced-colors", "keyboard-focus"] as const;
+const charcoal = "rgb(21, 16, 15)";
+const amber = "linear-gradient(135deg, rgb(255, 170, 71), rgb(255, 156, 54))";
+
+test("games and member profile consume the shared Ember palette", async ({}, testInfo) => {
+  test.setTimeout(180_000);
+  // Both route components are exercised with synthetic records. The browse
+  // rollout flag and private member reads are independent of this CSS.
+  await withKitOfflineBrowser(
+    {
+      source: process.cwd(),
+      searches: ["?games", "?member"],
+      pageServer: `export const load = ({ url }) => ({ member: url.searchParams.has("member") });`,
+      page: `<script>
+        import Games from "../games/+page.svelte";
+        import Profile from "#lib/ProfileView.svelte";
+        let { data } = $props();
+        const catalog = {
+          page: 1,
+          canonical: "https://example.test/games",
+          sorts: [{ href: "/games", label: "Popular", value: "popular", current: true }],
+          games: [{ slug: "fixture-night", name: "Fixture Night", genres: ["Strategy"], platforms: ["PC"], priceUsdCents: 1999 }],
+        };
+        const member = {
+          id: "900000000000009802", username: "Ember Fixture", avatar: null,
+          bio: "I host tabletop nights.", games: ["Fixture Night"], timezone: null,
+        };
+      </script>
+      {#if data.member}
+        <Profile {member} appUrl="https://example.test" isOwner={false} />
+      {:else}
+        <Games data={catalog} />
+      {/if}`,
+    },
+    async ({ page, open }: { page: Page; open: (search: string) => Promise<string> }) => {
+      for (const route of ["games", "member"]) {
+        await open(`?${route}`);
+        const shell = page.locator(".base-theme");
+        await expect(shell).toHaveCSS("background-color", charcoal);
+        await expect(shell).toHaveCSS("background-image", /^radial-gradient\(/);
+        if (route === "games") {
+          await expect(
+            page.getByRole("link", { name: "Fixture Night", exact: true }),
+          ).toBeVisible();
+          await expect(page.locator(".game-card")).toHaveCSS(
+            "background-image",
+            "linear-gradient(rgb(36, 28, 25), rgb(28, 22, 20))",
+          );
+        } else {
+          await expect(page.getByRole("heading", { name: "Ember Fixture" })).toBeVisible();
+          await expect(page.getByRole("link", { name: "Your profile" })).toHaveCSS(
+            "background-image",
+            amber,
+          );
+          await expect(page.getByRole("link", { name: "Events", exact: true })).toHaveCSS(
+            "background-image",
+            "none",
+          );
+        }
+        for (const { size } of PARITY_VIEWPORTS) {
+          await page.setViewportSize(size);
+          await page.screenshot({ path: testInfo.outputPath(`ember-${route}-${size.width}.png`) });
+        }
+      }
+    },
+  );
+});
 
 // The row has no production consumer yet. Render the actual component in a
 // disposable Kit route; this capture does not claim consumer-page parity.
@@ -107,9 +186,7 @@ for (const target of targets) {
           });
           const response = await page.goto(`${target.origin}${target.path}`);
           expect(response?.status()).toBe(200);
-          const shell = page.locator(
-            target.name === "kit-events" ? ".base-theme:has(> .ember-header)" : ".base-theme",
-          );
+          const shell = page.locator("shell" in target ? target.shell : ".base-theme");
           if (target.name === "kit") {
             expect(response?.headers()["x-two-renderer"]).toBe("kit");
             await expect(page.getByTestId("past-events")).toBeVisible();
@@ -122,6 +199,8 @@ for (const target of targets) {
             await expect(page.getByTestId("join-oneclick")).toBeVisible();
           } else if (target.name === "kit-events") {
             await expect(page.locator("#events-heading")).toBeVisible();
+          } else if (target.name === "kit-about") {
+            await expect(page.locator("#about-heading")).toBeVisible();
           } else {
             await expect(page.locator("#home-heading")).toBeVisible();
           }
@@ -133,12 +212,15 @@ for (const target of targets) {
               await expect(shell).toHaveCSS("background-image", "none");
               await expect(cta).toHaveCSS("background-image", "none");
             } else {
-              await expect(shell).toHaveCSS("background-color", "rgb(21, 16, 15)");
-              await expect(shell).toHaveCSS("background-image", /^radial-gradient\(/);
-              await expect(cta).toHaveCSS(
-                "background-image",
-                "linear-gradient(135deg, rgb(255, 170, 71), rgb(255, 156, 54))",
-              );
+              await expect(shell).toHaveCSS("background-color", charcoal);
+              if (target.name === "kit-about") {
+                await expect(shell).toHaveCSS("color", "rgb(246, 241, 234)");
+                await expect(cta).toHaveCSS("background-color", "rgb(255, 156, 54)");
+                await expect(cta).toHaveCSS("color", "rgb(29, 11, 0)");
+              } else {
+                await expect(shell).toHaveCSS("background-image", /^radial-gradient\(/);
+                await expect(cta).toHaveCSS("background-image", amber);
+              }
             }
           }
           if (target.name === "kit-home" && viewport.name === "mobile" && state === "default") {
@@ -169,7 +251,14 @@ for (const target of targets) {
               outlineOffset: focus.outlineOffset,
             };
           });
-          expect(metrics.fontFamily).toContain("Mona Sans");
+          if (target.name === "kit-about") {
+            await expect(page.locator("#about-heading")).toHaveCSS(
+              "font-family",
+              /Mona Sans Content/,
+            );
+          } else {
+            expect(metrics.fontFamily).toContain("Mona Sans");
+          }
           expect(metrics.fontSize).toBe("16px");
           expect(metrics.lineHeight).toBe("24.8px");
           expect(metrics.overflow).toBe(false);

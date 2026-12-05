@@ -1,4 +1,4 @@
-@import "../lib/ember-palette.css";
+@import "../../../vendor/design-kit/tokens.css";
 
 :root .base-theme.ember-home {
   --theme-page: var(--g0);

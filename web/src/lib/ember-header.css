@@ -1,4 +1,5 @@
-@import "./ember-palette.css";
+@import "../../../vendor/design-kit/tokens.css";
+@import "./site-ember.css";
 
 /* Keep the shared menu sheet above sticky toolbars in main. */
 .base-theme .ember-header.site-header {
