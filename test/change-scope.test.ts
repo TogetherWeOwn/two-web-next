@@ -767,10 +767,8 @@ describe("ci heavy-job scope gates", () => {
   });
 
   it("ci-ok rejects scope outputs that are not exactly true or false", () => {
-    const body = jobBlock("ci-ok").split("\n        run: |\n")[1] ?? "";
+    const body = jobBlock("ci-ok").split("\n        run: |\n")[1]?.split("\n      - ")[0] ?? "";
     const script = body
-      .split("\n      - ", 1)
-      .join("")
       .split("\n")
       .map((line) => line.replace(/^ {10}/, ""))
       .join("\n");

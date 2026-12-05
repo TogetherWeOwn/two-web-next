@@ -78,8 +78,6 @@ def main():
         ["git", "rev-parse", "HEAD", "HEAD^{tree}"], text=True, timeout=5).splitlines()
     require(head == group["head_sha"] == os.environ["GITHUB_SHA"] and re.fullmatch(SHA, tree),
             "Checkout does not match the merge group")
-    print(f"Merge group {head}, tree {tree}")
-
     def api(path):
         return json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/{path}"], timeout=10))
 
