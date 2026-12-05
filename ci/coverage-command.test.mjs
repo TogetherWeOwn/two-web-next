@@ -284,21 +284,70 @@ test("coverage replay rejects hidden entries and blobs without coverage", async 
   reject(/vitest-1\.json: missing or empty coverage map/);
 });
 
-test("all split installs require successful dependency admission", () => {
+test("coverage waits for successful static checks after dependency admission", () => {
+  const { jobs } = parse(workflow);
   for (const id of ["static-check", "coverage-shard", "coverage-merge"]) {
-    const extra = id === "coverage-merge" ? ", coverage-shard" : "";
-    assert(job(id).includes(`    needs: [scope, dependency-admission${extra}]\n`), id);
-    const condition = job(id)
-      .split("\n")
-      .find((line) => line.startsWith("    if: "));
-    assert.equal(
-      condition?.replace(" && needs.scope.outputs.isolated != 'true'", ""),
-      "    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.dependency-admission.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' }}",
+    const coverage = id !== "static-check";
+    const dependencies = [
+      "scope",
+      "dependency-admission",
+      ...(coverage ? ["static-check"] : []),
+      ...(id === "coverage-merge" ? ["coverage-shard"] : []),
+    ];
+    assert.deepEqual(jobs[id].needs, dependencies, id);
+    const conditions = [
+      "!cancelled()",
+      "needs.scope.result == 'success'",
+      "needs.dependency-admission.result == 'success'",
+      ...(coverage ? ["needs.static-check.result == 'success'"] : []),
+      "needs.scope.outputs.docs_only != 'true'",
+      "needs.scope.outputs.draft != 'true'",
+      ...(coverage ? ["needs.scope.outputs.isolated != 'true'"] : []),
+    ];
+    assert.equal(jobs[id].if, "${{ " + conditions.join(" && ") + " }}", id);
+  }
+});
+
+test("PR workflow caches restore shared inputs and only main saves them", async () => {
+  const workflows = [
+    "ci",
+    "e2e",
+    "event-share-evidence",
+    "kit-browser-fixture",
+    "mutation-roles-wall-time",
+  ];
+  const saves = new Map();
+  const restores = [];
+  for (const name of workflows) {
+    const yaml = await readFile(
+      new URL(`../.github/workflows/${name}.yml`, import.meta.url),
+      "utf8",
     );
-    assert.equal(
-      condition?.includes("needs.scope.outputs.isolated != 'true'"),
-      id !== "static-check",
+    for (const [id, { steps = [] }] of Object.entries(parse(yaml).jobs)) {
+      for (const step of steps) {
+        assert.equal(step.with?.cache, undefined, name);
+        assert.doesNotMatch(step.uses ?? "", /^actions\/cache@/, name);
+        if (step.uses?.startsWith("actions/cache/save@")) {
+          assert.equal(`${name}/${id}`, "ci/check");
+          assert.match(step.if, /^github\.ref == 'refs\/heads\/main' && /);
+          assert.ok(!saves.has(step.with.path));
+          saves.set(step.with.path, step.with.key);
+        }
+        if (step.uses?.startsWith("actions/cache/restore@")) {
+          restores.push(step.with);
+        }
+      }
+    }
+  }
+  assert.deepEqual([...saves.keys()].sort(), ["~/.cache/ms-playwright", "~/.npm/_cacache"]);
+  for (const config of restores) {
+    assert.equal(config.key, saves.get(config.path));
+    const prefix = config["restore-keys"].trim();
+    assert.match(
+      config.key.slice(prefix.length),
+      /^\$\{\{ hashFiles\('package-lock\.json'.*\) \}\}$/,
     );
+    assert.ok(config.key.startsWith(prefix));
   }
 });
 

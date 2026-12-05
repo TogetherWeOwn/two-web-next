@@ -251,10 +251,16 @@ worker, the Kit spike), `db` (migrations) — plus `full` (lockfiles,
 checks relative links and anchors on every PR. `check` runs unless its run was
 cancelled and waits for `scope` and `dependency-admission`, not the independent
 accessibility or performance jobs. It skips heavy steps on docs-only and draft PRs.
-For non-draft code changes, static checks and coverage shards run in parallel after dependency admission.
+For non-draft code changes, coverage shards and coverage replay wait for lint and
+type checks to pass after dependency admission. Failed static checks still fail
+`ci-ok`.
 `ci-ok` requires static checks and coverage replay, which verifies shard inputs before enforcing unchanged floors.
 Each coverage and Node 22 shard uses two Vitest workers. Each worker gets its
 own job-private Postgres cluster and runs the files assigned to it serially.
+The `check` job on `main` publishes the shared npm tarball and Playwright
+Chromium caches. CI, browser smoke and PR evidence jobs restore those caches
+using lockfile hashes and runner platform prefixes. A miss still runs the
+locked installs.
 Three independent Kit browser jobs run alongside `check` for non-draft,
 non-docs-only full, app or worker scopes. `kit-browser-calendar` runs the
 shared fixture cases named `calendar …`; `kit-browser-fixture` runs the rest

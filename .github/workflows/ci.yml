@@ -539,12 +539,18 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
+      - name: Restore npm tarballs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: &npm-tarball-cache
+          path: ~/.npm/_cacache
+          key: npm-tarballs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'web/package-lock.json') }}
+          restore-keys: npm-tarballs-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --no-audit --no-fund
       - name: Prepare first-party generated inputs
         run: npm run generate:first-party
       - name: Cache Playwright Chromium
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -888,13 +894,12 @@ jobs:
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
         with:
           node-version: ${{ env.ADMISSION_NODE_VERSION }}
-          cache: npm
-          # The Kit install below reads web/package-lock.json, a separate
-          # graph from the root lockfile. Hash it into the cache key too so
-          # the shared npm store covers the Kit steps.
-          cache-dependency-path: |
-            package-lock.json
-            web/package-lock.json
+          package-manager-cache: false
+      - name: Restore npm tarballs
+        id: npm-cache
+        if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *npm-tarball-cache
       # The critical-CSS bundles are git-ignored build output (postinstall
       # regenerates them), but the static gates below run before `npm ci`,
       # and the security-pin gate reads the generated module's bytes. Needs
@@ -985,6 +990,12 @@ jobs:
       - name: Install Kit workspace dependencies
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
         run: npm ci --prefix web --include=dev --no-audit --no-fund
+      - name: Save npm tarballs on main
+        if: github.ref == 'refs/heads/main' && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm/_cacache
+          key: npm-tarballs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json', 'web/package-lock.json') }}
       - name: Migration workflow selftest (isolated Postgres, no network APIs)
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
         run: npm run db:migrate:selftest
@@ -1090,16 +1101,23 @@ jobs:
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         run: npm run check --prefix web
       - name: Cache Kit parity Chromium
+        id: chromium-cache
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: kit-parity-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            kit-parity-chromium-${{ runner.os }}-
+            playwright-chromium-${{ runner.os }}-
       - name: Install Kit parity Chromium
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         run: npx playwright install --with-deps chromium
+      - name: Save Playwright Chromium on main
+        if: github.ref == 'refs/heads/main' && steps.chromium-cache.outcome == 'success' && steps.chromium-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Kit archive parity (Hono vs SvelteKit section contract)
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         env:
@@ -1463,18 +1481,18 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.ADMISSION_NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            web/package-lock.json
+          package-manager-cache: false
+      - name: Restore npm tarballs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *npm-tarball-cache
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix web --include=dev --no-audit --no-fund
       - run: npm run lint && npm run typecheck && npm run e2e:typecheck
 
   coverage-shard:
     name: coverage-shard (${{ matrix.shard }})
-    needs: [scope, dependency-admission]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.dependency-admission.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' }}
+    needs: [scope, dependency-admission, static-check]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.dependency-admission.result == 'success' && needs.static-check.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -1530,8 +1548,8 @@ jobs:
           retention-days: 30 # Matches GitHub Actions rerun eligibility.
 
   coverage-merge:
-    needs: [scope, dependency-admission, coverage-shard]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.dependency-admission.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' }}
+    needs: [scope, dependency-admission, static-check, coverage-shard]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.dependency-admission.result == 'success' && needs.static-check.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -1642,12 +1660,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.0
-          cache: npm
-          # The Kit install below reads web/package-lock.json, a separate
-          # graph from the root lockfile (same note as the `check` job).
-          cache-dependency-path: |
-            package-lock.json
-            web/package-lock.json
+          package-manager-cache: false
+      - name: Restore npm tarballs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *npm-tarball-cache
       # The test plan for this leg is the version in the log: fail here, before
       # any suite runs, if the runner is not the exact engines floor.
       - name: Assert the exact Node 22.23.0 engines floor
@@ -1821,12 +1837,15 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
+          package-manager-cache: false
+      - name: Restore npm tarballs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *npm-tarball-cache
       - run: npm ci --include=dev --no-audit --no-fund
       - name: Prepare first-party generated inputs
         run: npm run generate:first-party
       - name: Cache Playwright Chromium
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -1892,10 +1911,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            web/package-lock.json
+          package-manager-cache: false
+      - name: Restore npm tarballs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *npm-tarball-cache
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix web --include=dev --no-audit --no-fund
@@ -1940,10 +1959,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            web/package-lock.json
+          package-manager-cache: false
+      - name: Restore npm tarballs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *npm-tarball-cache
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix web --include=dev --no-audit --no-fund
@@ -1986,10 +2005,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            web/package-lock.json
+          package-manager-cache: false
+      - name: Restore npm tarballs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: *npm-tarball-cache
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: npm ci --no-audit --no-fund
       - run: npm ci --prefix web --include=dev --no-audit --no-fund
