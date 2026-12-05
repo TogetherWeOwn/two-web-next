@@ -154,7 +154,7 @@ it("renders the review section with the member's own review and report controls"
   }
 });
 
-it("links supported rank labels and renders unlinked ranks, attribution and Community tiers", async () => {
+it("renders each Global rank snapshot in UTC with its attribution and preserves Community tiers", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer(
     "web/src/routes/games/[slug]/+page.svelte",
   );
@@ -163,6 +163,9 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
     const steamChart = "https://store.steampowered.com/charts/mostplayed";
     const steamApi =
       "https://partner.steamgames.com/doc/webapi/ISteamUserStats#GetNumberOfCurrentPlayers";
+    const steamChartAt = "2026-12-01T22:15:00.000Z";
+    const steamPeakAt = "2026-12-02T00:05:00.000Z";
+    const igdbAt = "2026-12-02T01:40:00.000Z";
     const html = renderPage({
       ...game.expected,
       canonical: `https://example.test${game.path}`,
@@ -176,6 +179,7 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
             rank: 1234,
             source: "Steam Charts",
             url: steamChart,
+            observedAt: steamChartAt,
           },
           {
             key: "rank_steam_peak_players",
@@ -183,7 +187,16 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
             rank: 7,
             source: "Steam Web API",
             url: steamApi,
+            observedAt: steamPeakAt,
             sortHref: "/games?sort=most-played",
+          },
+          {
+            key: "rank_igdb_popularity",
+            label: "IGDB visit popularity, among our games",
+            rank: 11,
+            source: "IGDB",
+            url: "https://www.igdb.com/",
+            observedAt: igdbAt,
           },
         ],
         community: [
@@ -207,10 +220,36 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
     expect(html).toContain("#1,234");
     expect(html).toContain(`<a href="${steamChart}" rel="noreferrer">Steam Charts</a>`);
     expect(html).toContain(`<a href="${steamApi}" rel="noreferrer">Steam Web API</a>`);
+    expect(html).toContain('<a href="https://www.igdb.com/" rel="noreferrer">IGDB</a>');
     expect(html).toContain("Community ranks");
     expect(html).toContain("Top 250 · Together We Own wishlists");
     expect(html).toContain("Top 500 · Together We Own wishlists added in the last 7 days");
-    const sortLinks = elements(parse(html))
+    const page = elements(parse(html));
+    const global = page.find((el) => attr(el, "aria-labelledby") === "game-worldwide");
+    if (!global) throw new Error("no Global ranks rendered");
+    // The Ranks list renders first; the Steam and IGDB lists below it carry metrics, not snapshots.
+    const rankList = elements(global).find((el) => el.tagName === "dl");
+    if (!rankList) throw new Error("no Global rank list rendered");
+    const rankDates = elements(rankList)
+      .filter((el) => el.tagName === "dt")
+      .map((term) => {
+        const row = term.parentNode;
+        const time = row && elements(row).find((el) => el.tagName === "time");
+        if (!time?.parentNode) throw new Error(`no snapshot time rendered for ${textOf(term)}`);
+        expect(time.parentNode.nodeName).toBe("dd");
+        expect(textOf(time.parentNode)).toBe(`As of ${textOf(time)}`);
+        return [textOf(term), attr(time, "datetime"), textOf(time)];
+      });
+    expect(rankDates).toEqual([
+      ["Steam Most Played", steamChartAt, "Dec 1, 2026, 10:15 PM UTC"],
+      [
+        "Peak Steam players in the last 24 hours, among our games",
+        steamPeakAt,
+        "Dec 2, 2026, 12:05 AM UTC",
+      ],
+      ["IGDB visit popularity, among our games", igdbAt, "Dec 2, 2026, 1:40 AM UTC"],
+    ]);
+    const sortLinks = page
       .filter((el) => el.tagName === "a" && attr(el, "href")?.startsWith("/games?sort="))
       .map((el) => [attr(el, "href"), textOf(el)]);
     expect(sortLinks).toEqual([
