@@ -2,10 +2,7 @@ name: mailflare-release
 on:
   workflow_dispatch:
     inputs:
-      operation:
-        type: choice
-        options: [rehearse, promote, rollback]
-        default: rehearse
+      operation: {type: choice, options: [rehearse, promote, rollback], default: rehearse}
       rehearsal_run: {type: string, description: Successful rehearsal run ID for promotion}
       expected_version: {type: string, description: Current single 100% Worker version UUID}
       rollback_version: {type: string, description: Previous single 100% Worker version UUID}
@@ -83,10 +80,8 @@ jobs:
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/mailflare/mailflare.tar.gz"
-          if [[ "$MAILFLARE_OPERATION" == rehearse ]]; then
-            MAILFLARE_ARCHIVE_SHA256=$(sha256sum "$archive" | cut -d ' ' -f1)
-          fi
-          node integrations/mailflare/release.mjs "$MAILFLARE_OPERATION" "$archive"
+          if [[ "$MAILFLARE_OPERATION" == rehearse ]]; then MAILFLARE_ARCHIVE_SHA256=$(sha256sum "$archive" | cut -d ' ' -f1); fi
+          python3 -B integrations/mailflare/release.py "$MAILFLARE_OPERATION" "$archive"
           echo "Mailflare $MAILFLARE_OPERATION complete on $GITHUB_SHA. Archive SHA-256: $MAILFLARE_ARCHIVE_SHA256" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.operation == 'rehearse'
