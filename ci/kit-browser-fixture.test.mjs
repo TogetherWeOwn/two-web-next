@@ -1230,11 +1230,23 @@ describe("calendar screen", () => {
   test("renders variants without JavaScript", async (t) => {
     await testCalendarVariants(
       t,
-      ["populated", "list", "empty", "gap", "filtered", "failure", "partial", "month-empty"],
+      [
+        "populated",
+        "list",
+        "empty",
+        "gap",
+        "filtered",
+        "failure",
+        "partial",
+        "month-empty",
+        "game-catalog",
+        "game-only",
+      ],
       `<script lang="ts">
 import CalendarScreen from '#lib/CalendarScreen.svelte';
 import { monthGrid } from '../../../../src/islands/contracts';
-const state = { view: ["filtered", "list", "gap"].includes(scenario) ? "list" as const : "calendar" as const, month: '2026-06', q: scenario === "filtered" ? "chess" : "", game: '', past: false, page: 1 };
+const gameFilter = ["game-catalog", "game-only"].includes(scenario) ? "Chess" : null;
+const state = { view: gameFilter || ["filtered", "list", "gap"].includes(scenario) ? "list" as const : "calendar" as const, month: '2026-06', q: scenario === "filtered" ? "chess" : "", game: gameFilter ?? '', past: false, page: 1 };
 const now = new Date('2026-06-15T12:00:00Z');
 const event = { key: 'game', title: 'Game night', startsAt: new Date('2026-06-15T18:00:00Z'), zone: 'UTC', cancelled: false, ongoing: false, availability: '2 seats left' };
 const listEvent = { kind: 'event' as const, key: 'game', eventKey: 'game', title: 'Game night', titleSegments: null, zone: 'UTC', startsAt: event.startsAt, endsAt: null, location: null, description: null, passage: null, availability: { state: 'open' as const, text: 'Spots open', ongoing: false }, status: 'published', game: null, host: '', goingCount: 1, goingOccupancy: 1, capacity: null };
@@ -1242,7 +1254,7 @@ const gapEvent = { eventKey: 'past', title: 'Previous game night', startsAt: new
 const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', scenario === "populated" || scenario === "partial" ? [event] : []]]));
 </script>
 <svelte:head><link rel="stylesheet" href="/styles.css" /><link rel="stylesheet" href="/theme-tokens.css" /><link rel="stylesheet" href="/theme.css" /><link rel="stylesheet" href="/schedule-theme.css" /></svelte:head>
-<div class="base-theme schedule-theme"><main class="events-page"><CalendarScreen {state} appUrl="https://example.test" games={[]} gameFilter={null} past={[]} gapPast={scenario === "gap" ? [gapEvent] : []} upcoming={scenario === "list" ? [listEvent] : []} totalPages={1} showPast={false} emptyState={scenario === "empty" ? 'never' : scenario === "gap" ? 'gap' : scenario === "failure" ? 'error' : null} discordFailed={scenario === "failure" || scenario === "partial"} discordRead={scenario === "failure" || scenario === "partial" ? -1 : 0} hasVisibleResults={scenario === "populated" || scenario === "list" || scenario === "partial" || scenario === "month-empty"} outOfRange={false} searchMiss={scenario === "filtered"} monthEmpty={scenario === "month-empty"} inviteUrl="https://discord.test/invite" member={false} {weeks} zone="UTC" {now} /></main></div>`,
+<div class="base-theme schedule-theme"><main class="events-page"><CalendarScreen {state} appUrl="https://example.test" games={gameFilter ? [gameFilter] : []} {gameFilter} gameCatalogHref={scenario === "game-catalog" ? "/games/chess-classic" : undefined} past={[]} gapPast={scenario === "gap" ? [gapEvent] : []} upcoming={scenario === "list" || gameFilter ? [{...listEvent, game: gameFilter}] : []} totalPages={1} showPast={false} emptyState={scenario === "empty" ? 'never' : scenario === "gap" ? 'gap' : scenario === "failure" ? 'error' : null} discordFailed={scenario === "failure" || scenario === "partial"} discordRead={scenario === "failure" || scenario === "partial" ? -1 : 0} hasVisibleResults={!!gameFilter || scenario === "populated" || scenario === "list" || scenario === "partial" || scenario === "month-empty"} outOfRange={false} searchMiss={scenario === "filtered"} monthEmpty={scenario === "month-empty"} inviteUrl="https://discord.test/invite" member={false} {weeks} zone="UTC" {now} /></main></div>`,
       async ({ page, html }, scenario) => {
         assert.match(html, /data-island="events-calendar"/);
         assert.deepEqual(
@@ -1254,6 +1266,17 @@ const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', scena
         const form = page.locator('form[role="search"]');
         assert.equal(await form.getAttribute("method"), "get");
         assert.equal(await form.getAttribute("action"), "/events");
+        const catalogLink = form.getByRole("link", { name: "View Chess in the game catalog" });
+        if (scenario === "game-catalog") {
+          assert.equal(await catalogLink.getAttribute("href"), "/games/chess-classic");
+          assert.equal(await catalogLink.isVisible(), true);
+        } else {
+          assert.equal(await catalogLink.count(), 0);
+        }
+        if (["game-catalog", "game-only"].includes(scenario)) {
+          assert.equal(await form.getByLabel("Filter by game").inputValue(), "Chess");
+          assert.match(await page.getByTestId("events-list").innerText(), /Game night/i);
+        }
         assert.equal(await page.getByTestId("events-read-retry").isHidden(), true);
         assert.equal(await page.getByTestId("events-read-clear").isHidden(), true);
         if (scenario === "populated") {
@@ -1324,7 +1347,9 @@ const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', scena
           ["mobile", 390, 844],
         ]) {
           await page.setViewportSize({ width, height });
-          const isList = ["filtered", "list", "gap"].includes(scenario);
+          const isList = ["filtered", "list", "gap", "game-catalog", "game-only"].includes(
+            scenario,
+          );
           const selected = page.getByTestId(isList ? "events-view-list" : "events-view-calendar");
           assert.equal(await selected.getAttribute("aria-current"), "page");
           const background = await selected.evaluate((el) => getComputedStyle(el).backgroundColor);
