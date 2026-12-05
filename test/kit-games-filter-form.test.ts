@@ -207,7 +207,7 @@ describe("Kit games filter form round trip", () => {
 
   it("submits, restores and clears the minimum Steam review percentage without deals", () => {
     const html = renderForm(load("review_min=80&sort=name&page=2", false));
-    expect(html).toContain('for="review-min">Minimum positive (%)');
+    expect(html).toMatch(/for="review-min"[^>]*>Minimum positive \(%\)</);
     expect(html).toContain('name="review_min" min="0" max="100" step="1"');
     const fields = submitted(gamesInputs(html));
     expect(fields).toContainEqual(["review_min", "80"]);
