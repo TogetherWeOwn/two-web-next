@@ -169,8 +169,9 @@ cron. Use `two-web-jobs` in staging and the [production jobs handoff runbook](pr
 to identify the current production owner. Search the log message for
 `"event":"game_stats.refresh"`. Match a cron slot by `scheduled_time_ms`
 (UTC epoch milliseconds) and distinguish repeated invocations by the generated
-`run_id`. The logged `duration_ms` covers setup, the transaction and client
-cleanup.
+`run_id`. The logged `duration_ms` is wall time from handler start through
+client cleanup. The Workers clock advances only across I/O, so it measures
+database waits and can read `0` when the run fails before any I/O.
 
 | Outcome | Meaning |
 | --- | --- |
