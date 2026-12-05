@@ -14,9 +14,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { PRODUCTION_APEX } from "../src/http/robots";
 
 const root = new URL("../", import.meta.url);
 const THIS_FILE = "test/source-hostnames.test.ts";
+const policyMarkdown = readFileSync(new URL("content/privacy-policy-v15.md", root), "utf8");
 
 // Hosts are case-insensitive, and the optional backslash catches the escaped
 // form a RegExp would carry. `togetherweown.com` also covers every subdomain,
@@ -47,7 +49,7 @@ const REVIEWED_PINS: Pin[] = [
   },
   {
     file: "src/privacy-content.ts",
-    line: `${JSON.stringify(readFileSync(new URL("content/privacy-policy-v15.md", root), "utf8"))};`,
+    line: `${JSON.stringify(policyMarkdown)};`,
     reason: "The current privacy policy names the canonical domain in published prose.",
   },
   {
@@ -140,6 +142,11 @@ describe("hard-coded hostnames under src/", () => {
       hostnameHits(file, readFileSync(new URL(file, root), "utf8")),
     );
     expect(auditPins(hits, REVIEWED_PINS)).toEqual([]);
+  });
+
+  it("pins the active policy's opening domain to the production apex", () => {
+    const opening = policyMarkdown.split("\n\n", 2)[1];
+    expect(opening).toContain(`Together We Own is an adult gaming community at ${PRODUCTION_APEX} (`);
   });
 });
 
