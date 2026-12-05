@@ -23,6 +23,7 @@ let repo: string;
 function git(...args: string[]) {
   const result = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
   expect(result.status, result.stderr).toBe(0);
+  return result.stdout.trim();
 }
 
 function scope(rows: string[][], expected = rows.length, cwd = repo) {
@@ -767,13 +768,14 @@ describe("ci heavy-job scope gates", () => {
   });
 
   it("ci-ok rejects scope outputs that are not exactly true or false", () => {
-    const body = jobBlock("ci-ok").split("\n        run: |\n")[1] ?? "";
+    const body = jobBlock("ci-ok").split("\n        run: |\n")[1]?.split("\n      - ")[0] ?? "";
     const script = body
       .split("\n")
       .map((line) => line.replace(/^ {10}/, ""))
       .join("\n");
     const ok: Record<string, string> = {
       SCOPE_RESULT: "success",
+      GITHUB_EVENT_NAME: "pull_request",
       FULL: "false",
       APP: "false",
       WORKER: "false",
@@ -799,18 +801,19 @@ describe("ci heavy-job scope gates", () => {
     expect(status({ ...ok, SCOPE_RESULT: "failure" })).toBe(1);
     // A selected area whose job was skipped must not read green.
     expect(status({ ...ok, APP: "true" })).toBe(1);
-    // Queued PR heads may skip, never fail, the deferred jobs; reuse needs a push draft.
-    const queued = { ...ok, FULL: "true", QUEUED: "true", GITHUB_EVENT_NAME: "pull_request" };
-    const reused = { ...ok, REUSED: "true", DRAFT: "true", GITHUB_EVENT_NAME: "push" };
-    expect([status(queued), status(reused)]).toEqual([0, 0]);
+    const reused = { ...ok, FULL: "true", REUSED: "true", DRAFT: "true" };
+    expect(status({ ...reused, GITHUB_EVENT_NAME: "push" })).toBe(0);
+    expect(status({ ...reused, GITHUB_EVENT_NAME: "merge_group" })).toBe(0);
     for (const bad of [
-      { ...queued, A11Y_RESULT: "failure" },
-      { ...queued, GITHUB_EVENT_NAME: "merge_group" },
-      { ...queued, DEFER: "off" },
-      { ...reused, DRAFT: "false" },
-      { ...reused, GITHUB_EVENT_NAME: "pull_request" },
+      { A11Y_RESULT: "failure" },
+      { REUSED: "false" },
+      { DRAFT: "false" },
+      { GITHUB_EVENT_NAME: "pull_request" },
     ]) {
-      expect(status(bad), JSON.stringify(bad)).toBe(1);
+      expect(
+        status({ ...reused, GITHUB_EVENT_NAME: "merge_group", ...bad }),
+        JSON.stringify(bad),
+      ).toBe(1);
     }
   });
 
@@ -891,14 +894,14 @@ describe("e2e-ok aggregator (required check)", () => {
     expect(agg).toMatch(/\n    if: \$\{\{ !cancelled\(\) \}\}\n/);
   });
 
-  it("defers the smoke to the merge queue only on a queued pull request", () => {
+  it("reuses completed browser smoke only on a merge group", () => {
     expect(smoke).toContain(
-      "&& !(needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true') }}",
+      "&& !(needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true') }}",
     );
     expect(agg).toContain(
-      "needs.queue-mode.result == 'success' && needs.queue-mode.outputs.queued == 'true' }}",
+      "needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}",
     );
-    expect(agg).toContain('elif [ "$QUEUED" = true ]; then [ "${DEFER:-}" != off ] || {');
+    expect(agg).toContain('elif [ "$REUSED" = true ]; then');
   });
 
   it("fails on a failed scope and on a failed or cancelled smoke", () => {
@@ -1204,44 +1207,62 @@ describe("scope token boundary and verdict validation", () => {
     },
   );
 
-  it.each(["ci.yml", "e2e.yml"])("%s keeps both names of a merge-diff rename", (file) => {
-    git("config", "user.name", "Scope Fixture");
-    git("config", "user.email", "scope@example.test");
-    git("commit", "-qm", "base");
-    git("branch", "base");
-    git("switch", "-qc", "topic");
-    git("mv", "src/app.ts", "docs/moved.md");
-    git("commit", "-qm", "rename");
-    git("switch", "base");
-    writeFileSync(join(repo, "docs", "base-only.md"), "Only on the base branch.\n");
-    git("add", "docs/base-only.md");
-    git("commit", "-qm", "advance base");
-    git("merge", "--no-ff", "-qm", "merge", "topic");
+  it.each(["ci.yml", "e2e.yml"])(
+    "%s uses the tested merge base and keeps both rename paths",
+    (file) => {
+      git("config", "user.name", "Scope Fixture");
+      git("config", "user.email", "scope@example.test");
+      git("commit", "-qm", "base");
+      const reportedBase = git("rev-parse", "HEAD");
+      git("branch", "base");
+      git("switch", "-qc", "topic");
+      git("mv", "src/app.ts", "docs/moved.md");
+      git("commit", "-qm", "rename");
+      git("switch", "base");
+      writeFileSync(join(repo, "docs", "base-only.md"), "Only on the base branch.\n");
+      git("add", "docs/base-only.md");
+      git("commit", "-qm", "advance base");
+      git("merge", "--no-ff", "-qm", "merge", "topic");
 
-    const runnerTemp = dirname(repo);
-    const fetch = stepsOf(scopeJob(file)).find((step) => step.includes("GH_TOKEN:"));
-    const diff = fetch?.split("        run: |\n")[1]?.split("          mkdir -p")[0];
-    expect(diff).toBeDefined();
-    const parents = spawnSync("git", ["show", "-s", "--format=%P", "HEAD"], {
-      cwd: repo,
-      encoding: "utf8",
-    });
-    expect(parents.status, parents.stderr).toBe(0);
-    const [base, head] = parents.stdout.trim().split(" ");
-    const rows = join(runnerTemp, "pr-files.tsv");
-    for (const [headSha, expected] of [
-      [head, "docs/moved.md\tsrc/app.ts\n"],
-      [base, ""],
-    ]) {
-      const result = spawnSync("bash", ["-c", diff ?? ""], {
-        cwd: repo,
-        env: { PATH: process.env.PATH, RUNNER_TEMP: runnerTemp, BASE_SHA: base, HEAD_SHA: headSha },
-        encoding: "utf8",
+      const runnerTemp = dirname(repo);
+      const fetch = stepsOf(scopeJob(file)).find((step) => step.includes("GH_TOKEN:"));
+      const diff = fetch?.split("        run: |\n")[1]?.split("          mkdir -p")[0];
+      expect(diff).toBeDefined();
+      const merge = git("rev-parse", "HEAD");
+      const [base, head] = git("show", "-s", "--format=%P", "HEAD").split(" ");
+      const rows = join(runnerTemp, "pr-files.tsv");
+      for (const [headSha, eventSha, expectedBase, expectedRows] of [
+        [head, merge, base, "docs/moved.md\tsrc/app.ts\n"],
+        [base, merge, reportedBase, ""],
+        [head, base, reportedBase, ""],
+      ]) {
+        const result = spawnSync("bash", ["-c", `${diff ?? ""}\nprintf '%s' "$BASE_SHA"`], {
+          cwd: repo,
+          env: {
+            PATH: process.env.PATH,
+            RUNNER_TEMP: runnerTemp,
+            BASE_SHA: reportedBase,
+            HEAD_SHA: headSha,
+            GITHUB_SHA: eventSha,
+          },
+          encoding: "utf8",
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe(expectedBase);
+        expect(readFileSync(rows, "utf8")).toBe(expectedRows);
+      }
+
+      const scope = runClassify({
+        file,
+        scriptName: "change-scope.sh",
+        rows: [["docs/moved.md", "src/app.ts"]],
+        githubSha: merge,
       });
-      expect(result.status, result.stderr).toBe(0);
-      expect(readFileSync(rows, "utf8")).toBe(expected);
-    }
-  });
+      expect(scope.status, scope.stderr).toBe(0);
+      expect(scope.outputs).toContain(`tree=${git("rev-parse", "HEAD^{tree}")}\n`);
+      if (file === "ci.yml") expect(scope.outputs).toContain(`base=${base}\n`);
+    },
+  );
 
   it.each(workflows)(
     "$file classifies token-free with the base-branch script",
@@ -1291,8 +1312,8 @@ describe("scope token boundary and verdict validation", () => {
     rows: string[][];
     stub?: string;
     eventName?: string;
-    queued?: string;
     reused?: string;
+    githubSha?: string;
   }) {
     const root = dirname(repo);
     const runnerTemp = join(root, "runner-temp");
@@ -1320,10 +1341,10 @@ describe("scope token boundary and verdict validation", () => {
       EVENT_NAME: opts.eventName ?? "pull_request",
       CHANGED_FILES: String(opts.rows.length),
       DRAFT: "false",
-      QUEUED: opts.queued ?? "false",
       REUSED: opts.reused ?? "false",
       RUNNER_TEMP: runnerTemp,
       GITHUB_OUTPUT: output,
+      GITHUB_SHA: opts.githubSha ?? "",
     };
     const result = spawnSync("bash", ["-c", classifyScript(opts.file)], {
       cwd: repo,
@@ -1439,19 +1460,20 @@ describe("scope token boundary and verdict validation", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.outputs).toContain("docs_only=false");
     expect(result.outputs).toContain("full=true");
-    expect(result.outputs).toContain("draft=false\nisolated=false\nqueued=false\nreused=false\n");
+    expect(result.outputs).toContain("draft=false\nisolated=false\nreused=false\n");
   });
 
-  it("maps queue mode onto the draft fast pass and refuses mixed verdicts", () => {
-    const base = { file: "ci.yml", scriptName: "change-scope.sh", rows: [["src/app.ts", ""]] };
-    const reused = runClassify({ ...base, rows: [], eventName: "push", reused: "true" });
-    expect(reused.outputs).toMatch(/draft=true\n[\s\S]*queued=false\nreused=true\n/);
-    expect(runClassify({ ...base, queued: "true" }).outputs).toMatch(
-      /draft=false\n[\s\S]*queued=true\nreused=false\n/,
+  it("maps verified queue evidence onto the non-PR fast pass", () => {
+    const base = { file: "ci.yml", scriptName: "change-scope.sh", rows: [] };
+    for (const eventName of ["push", "merge_group"]) {
+      const reused = runClassify({ ...base, eventName, reused: "true" });
+      expect(reused.outputs).toMatch(/draft=true\n[\s\S]*reused=true\n/);
+    }
+    expect(runClassify({ ...base, eventName: "merge_group", reused: "invalid" }).status).not.toBe(
+      0,
     );
-    expect(runClassify({ ...base, queued: "true", reused: "true" }).status).not.toBe(0);
     expect(classifyStep("ci.yml")).toContain(
-      "REUSED: ${{ github.event_name == 'push' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}",
+      "REUSED: ${{ github.event_name != 'pull_request' && needs.queue-mode.result == 'success' && needs.queue-mode.outputs.reused == 'true' }}",
     );
   });
 });
