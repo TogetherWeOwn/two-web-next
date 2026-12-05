@@ -26,6 +26,7 @@ export const HONO_CONSUMERS = [
   "public/profile-theme.css",
   "public/schedule-theme.css",
   "public/kit-events-controls.css",
+  "public/timezone-planner.css",
   "web/src/app.css",
 ];
 

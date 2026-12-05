@@ -4,7 +4,6 @@
   padding-block: clamp(2rem, 5vw, 4rem);
   display: grid;
   gap: 1rem;
-  color-scheme: dark;
 }
 .timezone-planner [hidden] {
   display: none;
@@ -79,31 +78,40 @@
   font-weight: 600;
   margin-block-end: 0.65rem;
 }
-.timezone-planner select,
-.timezone-planner input,
-.timezone-planner button {
+.timezone-planner :where(select, input, button:not(.btn)) {
   box-sizing: border-box;
   min-inline-size: 0;
   max-inline-size: 100%;
   min-block-size: 3rem;
-  border: 1px solid var(--muted);
+  border: 1px solid var(--line);
   border-radius: 0;
   padding: 0.45rem 0.65rem;
   color: var(--ink);
-  background: var(--page, var(--color-page));
+  background: var(--color-page);
   font: inherit;
 }
 .timezone-planner button {
   cursor: pointer;
   font-weight: 600;
+  &:not(.btn):hover {
+    border-color: var(--brand);
+    color: var(--brand);
+  }
 }
-.timezone-planner button:hover {
-  border-color: var(--brand);
-  color: var(--brand);
+.timezone-planner :user-invalid {
+  border-color: var(--danger);
 }
-.timezone-planner :is(button, select, input, a):focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 3px;
+.timezone-planner :focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+@media (forced-colors: active) {
+  .timezone-planner :user-invalid {
+    border-style: dashed;
+  }
+  .timezone-planner :focus-visible {
+    outline-color: Highlight;
+  }
 }
 .planner-local-times,
 .planner-timestamps {
