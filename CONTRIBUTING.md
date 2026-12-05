@@ -631,9 +631,9 @@ nice timeout -k 10 300 env -u DATABASE_URL -u BOT_DATABASE_URL npm run test:unit
 - Format and lint each changed file with a 120 second limit, for example
   `nice timeout -k 10 120 npm exec --no -- biome format package.json ci/test-unit.mjs test/<file>.test.ts`,
   then `nice timeout -k 10 120 npm exec --no -- biome check --error-on-warnings <same paths>`.
-- Precheck resources first. If the load average exceeds `nproc`, `MemAvailable`
-  is under 10% of total memory, or `/home` has 85% or more used, skip the
-  install-dependent checks and record that you skipped them and why.
+- Load or /home usage never blocks work. Run installs and checks under
+  `nice -n 19 ionice -c3`. Only a command that actually fails (for example
+  ENOSPC) is a blocker, and you quote its output. Clean up what you created.
 - Clean up only what you created: remove the worktree's `node_modules` and the
   per-task npm cache when you finish.
 - Run in Actions only, on the exact head SHA: `npm run check`, the full build,
