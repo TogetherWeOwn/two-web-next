@@ -74,4 +74,4 @@ jobs:
           name: kit-event-${{ matrix.state }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: artifacts/${{ matrix.state }}/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}

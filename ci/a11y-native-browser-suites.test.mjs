@@ -394,8 +394,8 @@ test("a11y job runs ci/rsvp-focus-browser.test.mjs with its opt-in after Chromiu
   );
   assert.match(
     uploadStep,
-    /\n          retention-days: 14\n/,
-    "the a11y evidence upload must keep 14-day retention",
+    /\n          retention-days: \$\{\{ job\.status == 'success' && 1 \|\| 14 \}\}\n/,
+    "the a11y evidence upload keeps 14 days on failure and 1 day on success",
   );
 
   const source = await readFile(new URL(`../${RSVP_FILE}`, import.meta.url), "utf8");

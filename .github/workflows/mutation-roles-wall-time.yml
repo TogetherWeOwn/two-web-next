@@ -69,4 +69,4 @@ jobs:
           name: mutation-roles-wall-time-${{ github.sha }}
           path: artifacts/mutation-roles-wall-time/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}

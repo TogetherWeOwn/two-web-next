@@ -81,7 +81,7 @@ test("Kit browser shards partition the fixture workload and fail closed in ci-ok
       path: "artifacts/kit-calendar/",
       "if-no-files-found": "error",
       overwrite: true,
-      "retention-days": 14,
+      "retention-days": "${{ job.status == 'success' && 1 || 14 }}",
     });
   }
   const auxiliary = parse(fixtureWorkflow).jobs["fixture-browser"].steps;

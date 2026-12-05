@@ -178,7 +178,7 @@ jobs:
           name: featured-offline-proof-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/featured-output/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
 
   current-source:
     needs: scope
@@ -232,7 +232,7 @@ jobs:
           name: featured-current-source-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/featured-current-output/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
 
   # Always-run aggregator: reports the required-check conclusion even when
   # the proof is skipped for an irrelevant PR. A skipped required check is

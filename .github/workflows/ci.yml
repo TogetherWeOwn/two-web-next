@@ -431,7 +431,7 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $lint_dir/actionlint.tgz" | sha256sum -c -
           tar -xzf "$lint_dir/actionlint.tgz" -C "$lint_dir" actionlint
           export ACTIONLINT="$lint_dir/actionlint"
-          node --test ci/workflow-lint.test.mjs ci/actionlint-wiring.test.mjs ci/xfs-qualification-workflow.test.mjs
+          node --test ci/workflow-lint.test.mjs ci/actionlint-wiring.test.mjs ci/xfs-qualification-workflow.test.mjs ci/workflow-retention.test.mjs
           node ci/workflow-lint.mjs "$ACTIONLINT"
       - name: Verify stock actionlint inventory
         if: github.event_name == 'pull_request'
@@ -596,7 +596,7 @@ jobs:
           name: session-recovery-evidence
           path: artifacts/session-recovery/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: OAuth sign-in CTA (loopback Miniflare + Chromium, mocked Discord)
         env:
           AUTH_BROWSER_OUTPUT_DIR: artifacts/auth-browser
@@ -615,7 +615,7 @@ jobs:
           name: auth-browser-evidence
           path: artifacts/auth-browser/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       # Each browser-gated suite skips unless its opt-in is "true"; the verifier
       # fails the step when any of its cases skipped or went missing.
       - name: Profile native and island Unicode regressions (memory fixtures)
@@ -770,7 +770,7 @@ jobs:
           name: a11y-evidence
           path: artifacts/a11y/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
   # Run install-independent dependency gates once, before check or future
   # coverage shards install dependencies. No Postgres or install cache needed.
   dependency-admission:
@@ -993,7 +993,7 @@ jobs:
           name: route-parity-${{ github.sha }}
           path: artifacts/route-parity/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: Deterministic capture fixture (owned schema, two clean seeds, no captures)
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
         run: npm run capture:verify
@@ -1161,7 +1161,7 @@ jobs:
             artifacts/worker-startup-local/*.json
             artifacts/worker-startup-local/summary.md
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: Kit filter links (Vite and browser fixture)
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         run: node --test --test-timeout=120000 ci/kit-filter-links-browser.test.mjs
@@ -1180,7 +1180,7 @@ jobs:
           name: kit-admin-contrast
           path: artifacts/kit-admin-contrast/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: Kit compiled theme token regression
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         run: node --test ci/kit-theme-compiled.test.mjs
@@ -1238,7 +1238,7 @@ jobs:
           name: kit-offer-recovery
           path: artifacts/kit-offer-recovery/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: Retain synthetic Kit profile write screenshots
         if: always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1246,7 +1246,7 @@ jobs:
           name: kit-profile-write
           path: artifacts/kit-profile-write/
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: Staging deployment gate selftest (stubbed, no Cloudflare calls)
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
         run: node --test ci/staging-deploy-gate-selftest.mjs
@@ -1608,7 +1608,7 @@ jobs:
           path: coverage/
           if-no-files-found: error
           overwrite: true
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
 
   # Node 22 compatibility leg: package.json `engines` declares a 22 range
   # beside `>=24`, but every other job runs Node 24, so the 22 range shipped
@@ -1894,7 +1894,7 @@ jobs:
           path: .lighthouseci/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
 
   # The pinned actionlint checker does not support YAML aliases. Keep the
   # three Kit browser job setups explicit; coverage-command.test.mjs checks parity.
@@ -1943,7 +1943,7 @@ jobs:
           path: artifacts/kit-calendar/
           if-no-files-found: error
           overwrite: true
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
 
   kit-browser-calendar:
     name: kit-browser-calendar
@@ -1989,7 +1989,7 @@ jobs:
           path: artifacts/kit-calendar/
           if-no-files-found: error
           overwrite: true
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
 
   kit-browser-lifeline:
     name: kit-browser-lifeline

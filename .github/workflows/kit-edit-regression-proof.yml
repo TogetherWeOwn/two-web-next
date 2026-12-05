@@ -114,4 +114,4 @@ jobs:
           name: kit-edit-regression-${{ inputs.head_sha }}
           path: artifacts/kit-edit-regression/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
