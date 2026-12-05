@@ -29,11 +29,7 @@ jobs:
   # Pushes to main and any doubt always count as relevant (fail closed).
   scope:
     name: scope
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       relevant: ${{ steps.scope.outputs.relevant }}
@@ -96,11 +92,7 @@ jobs:
     name: bootstrap-selftest
     needs: scope
     if: needs.scope.outputs.relevant == 'true'
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     container: python:3.13-bookworm@sha256:cc55e4ded9c95f6ce2133b3d096db43f214d280c2a8af65d83e246c8fa7d168c
     timeout-minutes: 5
     steps:
@@ -119,11 +111,7 @@ jobs:
     name: backup-bootstrap
     needs: [scope, bootstrap-selftest]
     if: always()
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Report the required-check conclusion

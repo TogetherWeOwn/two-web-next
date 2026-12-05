@@ -939,17 +939,15 @@ test("production workflow falls back to hosted runners and uses production-only 
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  // preflight, staging-soak, regression, deploy-production,
-  // post-deploy-watch and notify all use the guarded runner switch.
-  const runners = workflow.match(/^    runs-on: >-\n(?:      .+\n)+/gm) ?? [];
-  assert.equal(runners.length, 6);
-  for (const runner of runners) {
-    assert.match(runner, /github\.ref == 'refs\/heads\/main'/);
-    assert.match(runner, /two-ops-two-web-next\[bot\].+github\.actor/);
-    assert.match(runner, /two-ops-two-web-next\[bot\].+github\.triggering_actor/);
-    assert.match(runner, /vars\.CI_HEAVY_RUNNER == 'boat'/);
-    assert.match(runner, /&& vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
-  }
+  const [runner] = workflow.match(/^    runs-on: >-\n(?:      .+\n)+/gm) ?? [];
+  assert.match(runner, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(runner, /two-ops-two-web-next\[bot\].+github\.actor/);
+  assert.match(runner, /two-ops-two-web-next\[bot\].+github\.triggering_actor/);
+  assert.match(runner, /vars\.CI_HEAVY_RUNNER == 'boat'/);
+  assert.match(runner, /&& vars\.CI_HEAVY_RUNNER \|\| 'ubuntu-latest'/);
+  const releaseRunner =
+    /^    runs-on: \$\{\{ needs\.preflight\.outputs\.release_runner \|\| 'ubuntu-latest' \}\}$/gm;
+  assert.equal((workflow.match(releaseRunner) ?? []).length, 5);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(

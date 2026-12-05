@@ -84,18 +84,10 @@ jobs:
       && vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
-      release_runner: ${{ steps.release-runner.outputs.label }}
+      release_runner: ${{ (github.event_name == 'push' || github.event_name == 'merge_group') && runner.environment == 'self-hosted' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || '' }}
       docs_only: ${{ steps.scope.outputs.docs_only }}
       skip_e2e: ${{ steps.scope.outputs.skip_e2e }}
     steps:
-      - name: Pass the release runner to dependent jobs
-        id: release-runner
-        if: >-
-          ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-          && (needs.merge-group-boat.outputs.eligible == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'
-          && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-          && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor))) }}
-        run: echo "label=boat" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
         with:

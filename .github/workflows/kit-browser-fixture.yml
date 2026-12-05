@@ -25,11 +25,7 @@ concurrency:
 jobs:
   join-evidence:
     if: github.event_name == 'workflow_dispatch' && inputs.join_evidence
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -74,11 +70,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   home-voice-browser:
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -103,11 +95,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   event-voice-browser:
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,11 +122,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   ember-shell-browser:
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -175,11 +159,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   members-directory-browser:
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -203,11 +183,7 @@ jobs:
           retention-days: 14
   profile-comparison-diagnostic:
     if: github.event_name == 'workflow_dispatch' && inputs.profile_comparison_diagnostic
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
       image: node:24-bookworm
@@ -257,11 +233,7 @@ jobs:
           retention-days: 14
   activity-log-capture:
     if: github.event_name == 'pull_request'
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-24.04' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -279,11 +251,7 @@ jobs:
       - name: Capture and validate synthetic viewports in Chromium
         run: timeout --kill-after=5s 45s node --test ci/kit-activity-log-capture-browser.test.mjs
   fixture-browser:
-    runs-on: >-
-      ${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat'
-      && (github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.actor)
-      && contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]'), github.triggering_actor)) && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # Manual dispatch can also run the calendar and isolation fixtures.
     timeout-minutes: 30
     steps:
