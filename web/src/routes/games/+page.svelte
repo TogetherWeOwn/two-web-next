@@ -90,8 +90,9 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
 
 <style>
   .sorts, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1rem; }
-  .sorts a[aria-current="true"] { font-weight: 700; text-decoration: none; }
-  .label { color: var(--color-lobby-muted); font-size: 0.875rem; }
+  .sorts a[aria-current="true"] { color: var(--t1); font-weight: 700; text-decoration: underline 2px var(--ember); }
+  .sorts a:active { text-decoration-style: double; }
+  .label { color: var(--t2); font-size: 0.875rem; }
   .games {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
@@ -101,9 +102,9 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
   }
   .game-card {
     height: 100%;
-    border: 1px solid var(--color-lobby-line);
+    border: 1px solid var(--border);
     border-radius: 0.75rem;
-    background: var(--color-lobby-raised) var(--ember-panel);
+    background: var(--g2) var(--ember-panel);
     padding: 0.75rem;
   }
   img, .cover {
@@ -115,10 +116,10 @@ const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: 
     border-radius: 0.5rem;
     margin-block-end: 0.75rem;
   }
-  .cover { border: 1px dashed var(--color-lobby-line); }
+  .cover { border: 1px dashed var(--border); }
   h2 { font-size: 1.05rem; line-height: 1.2; overflow-wrap: anywhere; margin: 0 0 0.5rem; }
   p { margin: 0 0 0.375rem; }
-  .meta, .price { color: var(--color-lobby-muted); font-size: 0.875rem; }
+  .meta, .price { color: var(--t2); font-size: 0.875rem; }
   .badges { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-block: 0.5rem; }
   .badges :global(.tag) { max-width: 100%; white-space: normal; line-height: 1.2; }
   @media (max-width: 35rem) {

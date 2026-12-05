@@ -20,6 +20,7 @@ import {
   ARTIFACTS,
   HONO_CONSUMERS,
   ROLES,
+  SCHEDULE_CONSUMERS,
   build,
   generate,
   parseKit,
@@ -152,7 +153,7 @@ test("new authored role reads regenerate aliases and reject stale artifacts", ()
       const before = readFileSync(file, "utf8");
       writeFileSync(file, `${before}\n.probe{padding:var( --space-3 )}`);
       assert.throws(() => check(root), /generated token drift/);
-      const sheet = path === "public/kit-events-controls.css" ? "theme-tokens" : "styles";
+      const sheet = SCHEDULE_CONSUMERS.includes(path) ? "theme-tokens" : "styles";
       const css = generate(root).get(`public/${sheet}.css`);
       assert.equal([...css.matchAll(/--space-3:12px/g)].length, 1, path);
       writeFileSync(file, before);

@@ -29,24 +29,30 @@ const targets = [
 const states = ["default", "reduced-motion", "forced-colors", "keyboard-focus"] as const;
 const charcoal = "rgb(21, 16, 15)";
 const amber = "linear-gradient(135deg, rgb(255, 170, 71), rgb(255, 156, 54))";
+const ember = "rgb(255, 156, 54)";
+const onAccent = "rgb(29, 11, 0)";
 
-test("games and member profile consume the shared Ember palette", async ({}, testInfo) => {
+test("games and member profile consume the shared Ember palette and control states", async ({}, testInfo) => {
   test.setTimeout(180_000);
   // Both route components are exercised with synthetic records. The browse
   // rollout flag and private member reads are independent of this CSS.
   await withKitOfflineBrowser(
     {
       source: process.cwd(),
-      searches: ["?games", "?member"],
-      pageServer: `export const load = ({ url }) => ({ member: url.searchParams.has("member") });`,
+      searches: ["?games", "?member", "?owner"],
+      pageServer: `export const load = ({ url }) => ({
+        member: !url.searchParams.has("games"), owner: url.searchParams.has("owner"),
+      });`,
       page: `<script>
         import Games from "../games/+page.svelte";
         import Profile from "#lib/ProfileView.svelte";
+        import { gamesFilterForm } from "../../../../src/games/browse-form";
         let { data } = $props();
         const catalog = {
           page: 1,
           canonical: "https://example.test/games",
           sorts: [{ href: "/games", label: "Popular", value: "popular", current: true }],
+          filters: gamesFilterForm({ filters: {}, params: [] }, false, "popular"),
           games: [{ slug: "fixture-night", name: "Fixture Night", genres: ["Strategy"], platforms: ["PC"], priceUsdCents: 1999 }],
         };
         const member = {
@@ -55,7 +61,7 @@ test("games and member profile consume the shared Ember palette", async ({}, tes
         };
       </script>
       {#if data.member}
-        <Profile {member} appUrl="https://example.test" isOwner={false} />
+        <Profile {member} appUrl="https://example.test" isOwner={data.owner} />
       {:else}
         <Games data={catalog} />
       {/if}`,
@@ -70,6 +76,14 @@ test("games and member profile consume the shared Ember palette", async ({}, tes
           await expect(
             page.getByRole("link", { name: "Fixture Night", exact: true }),
           ).toBeVisible();
+          const currentSort = page.getByRole("link", { name: "Popular" });
+          await expect(currentSort).toHaveCSS("text-decoration-line", "underline");
+          await expect(currentSort).toHaveCSS("text-decoration-color", ember);
+          await expect(currentSort).toHaveCSS("text-decoration-thickness", "2px");
+          const platform = page.getByRole("checkbox", { name: "PC", exact: true });
+          await expect(platform).toHaveCSS("outline-color", "rgb(168, 154, 142)");
+          await expect(platform).toHaveCSS("outline-style", "solid");
+          await expect(platform).toHaveCSS("outline-width", "1px");
           await expect(page.locator(".game-card")).toHaveCSS(
             "background-image",
             "linear-gradient(rgb(36, 28, 25), rgb(28, 22, 20))",
@@ -89,6 +103,29 @@ test("games and member profile consume the shared Ember palette", async ({}, tes
           await page.setViewportSize(size);
           await page.screenshot({ path: testInfo.outputPath(`ember-${route}-${size.width}.png`) });
         }
+      }
+      await open("?owner");
+      const privacy = page.getByRole("checkbox", { name: "Hide me from the member leaderboard" });
+      await expect(privacy).toHaveCSS("border-top-color", "rgb(168, 154, 142)");
+      await expect(privacy).toHaveCSS("border-top-style", "solid");
+      await expect(privacy).toHaveCSS("border-top-width", "1px");
+      await expect(privacy).toHaveCSS("background-color", "rgb(46, 36, 32)");
+      await privacy.focus();
+      await expect(privacy).toBeFocused();
+      await expect(privacy).toHaveCSS("outline-color", ember);
+      await expect(privacy).toHaveCSS("outline-style", "solid");
+      await expect(privacy).toHaveCSS("outline-width", "2px");
+      await expect(privacy).toHaveCSS("outline-offset", "3px");
+      await page.keyboard.press("Space");
+      await expect(privacy).toBeChecked();
+      await expect(privacy).toHaveCSS("background-color", ember);
+      await expect(privacy).toHaveCSS("color", onAccent);
+      for (const { size } of PARITY_VIEWPORTS) {
+        await page.setViewportSize(size);
+        await privacy.scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: testInfo.outputPath(`ember-profile-switch-${size.width}.png`),
+        });
       }
     },
   );
@@ -199,6 +236,19 @@ for (const target of targets) {
             await expect(page.getByTestId("join-oneclick")).toBeVisible();
           } else if (target.name === "kit-events") {
             await expect(page.locator("#events-heading")).toBeVisible();
+            const currentView = page.locator('.segments > a[aria-current="page"]');
+            await expect(currentView).toBeVisible();
+            if (state === "forced-colors") {
+              await expect(currentView).toHaveCSS("text-decoration-line", "underline");
+              if (viewport.name === "desktop") {
+                const currentNav = page.locator(".ember-header .main-nav a[aria-current]");
+                await expect(currentNav).toBeVisible();
+                await expect(currentNav).toHaveCSS("text-decoration-line", "underline");
+              }
+            } else {
+              await expect(currentView).toHaveCSS("background-color", ember);
+              await expect(currentView).toHaveCSS("color", onAccent);
+            }
           } else if (target.name === "kit-about") {
             await expect(page.locator("#about-heading")).toBeVisible();
           } else {
@@ -276,6 +326,27 @@ for (const target of targets) {
             fullPage:
               target.name === "kit-join" || (target.name === "kit-home" && state === "default"),
           });
+          if (
+            target.name === "kit-events" &&
+            viewport.name === "mobile" &&
+            (state === "default" || state === "forced-colors")
+          ) {
+            const menu = page.getByRole("link", { name: "Menu", exact: true });
+            await menu.click();
+            const currentNav = page.locator(".ember-header .main-nav a[aria-current]");
+            await expect(currentNav).toBeVisible();
+            await expect(currentNav).toHaveCSS("text-decoration-line", "underline");
+            if (state === "default") {
+              await expect(menu).toHaveCSS("background-color", ember);
+              const join = page.locator(".menu-sheet .ember-header-join");
+              await expect(join).toHaveCSS("color", onAccent);
+              await expect(join).toHaveCSS("background-image", amber);
+            }
+            await page.screenshot({
+              path: testInfo.outputPath(`${name}-menu.png`),
+              animations: "disabled",
+            });
+          }
           if (target.name === "kit" && viewport.size.width === 390 && state === "default") {
             await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
             const header = page.locator("[data-kit-site-header]");
