@@ -23,8 +23,10 @@ const statusClass = (status) =>
 // the request or the bounded JSON reader is a refusal, not a transient fault.
 function classifyThrown(error, timedOut, fallback) {
   if (timedOut) return { failureClass: "timeout", retryable: true };
-  if (error instanceof TypeError) {
-    return /redirect/i.test(String(error.cause?.message))
+  // Every undici network failure carries a cause; a bare TypeError is a local
+  // programming or header-validation fault and is never retried.
+  if (error instanceof TypeError && error.cause) {
+    return /redirect/i.test(String(error.cause.message))
       ? { failureClass: "redirect", retryable: false }
       : { failureClass: "transport", retryable: true };
   }
@@ -53,14 +55,14 @@ async function attemptMetadataRead(fetchImpl, url, headers) {
       failure = classifyThrown(error, timedOut, "unexpected error");
       return failure;
     }
-    if (!response.ok) {
-      failure = {
-        failureClass: statusClass(response.status),
-        retryable: retryableStatus(response.status),
-      };
-      return failure;
-    }
     try {
+      if (!response.ok) {
+        failure = {
+          failureClass: statusClass(response.status),
+          retryable: retryableStatus(response.status),
+        };
+        return failure;
+      }
       return { value: await readGitHubMetadataJson(response.body) };
     } catch (error) {
       failure = classifyThrown(error, timedOut, "invalid response");

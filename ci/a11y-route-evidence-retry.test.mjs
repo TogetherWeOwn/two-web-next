@@ -163,7 +163,7 @@ test("a mid-body network failure is retried once", async () => {
     new Response(
       new ReadableStream({
         start(controller) {
-          controller.error(new TypeError("terminated"));
+          controller.error(new TypeError("terminated", { cause: new Error("other side closed") }));
         },
       }),
     );
@@ -255,4 +255,21 @@ test("a failing diagnostics sink does not change the retry or the refusal", asyn
     },
   );
   await assert.rejects(failing(PATH), { message: REFUSAL });
+});
+
+test("a fetch that resolves to a non-response keeps the fixed refusal and is not retried", async () => {
+  for (const resolved of [undefined, null]) {
+    const { request, calls, warnings } = client([
+      resolved === undefined ? () => undefined : () => null,
+    ]);
+    await assert.rejects(request(PATH), { message: REFUSAL });
+    assert.equal(calls.length, 1);
+    assert.match(warnings[0], /invalid response/);
+  }
+});
+
+test("a TypeError without a network cause is never retried", async () => {
+  const { request, calls } = client([new TypeError("Invalid header value")]);
+  await assert.rejects(request(PATH), { message: REFUSAL });
+  assert.equal(calls.length, 1);
 });
