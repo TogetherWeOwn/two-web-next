@@ -1894,7 +1894,7 @@ jobs:
           path: .lighthouseci/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: ${{ job.status == 'success' && 1 || 14 }}
+          retention-days: 14
 
   # The pinned actionlint checker does not support YAML aliases. Keep the
   # three Kit browser job setups explicit; coverage-command.test.mjs checks parity.

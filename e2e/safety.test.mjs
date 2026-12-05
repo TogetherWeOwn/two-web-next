@@ -94,7 +94,7 @@ test("intentional RSVP controls suppress retained visual reports", () => {
   assert.match(uploads[0], /^        uses: actions\/upload-artifact@/m);
   assert.match(uploads[0], /path: playwright-report-visual\//);
   assert.match(uploads[0], /if-no-files-found: error/);
-  assert.match(uploads[0], /retention-days: 7/);
+  assert.match(uploads[0], /retention-days: \$\{\{ job\.status == 'success' && 1 \|\| 7 \}\}/);
 });
 
 test("RSVP control upload predicate never gates browser checks or cleanup", () => {
@@ -116,7 +116,7 @@ test("RSVP control upload predicate never gates browser checks or cleanup", () =
     /test-results-kit-visual\/\*\*\/attachments\/kit-review-calendar-\*\.png/,
   );
   assert.match(screenshots[0], /if-no-files-found: error/);
-  assert.match(screenshots[0], /retention-days: 7/);
+  assert.match(screenshots[0], /retention-days: \$\{\{ job\.status == 'success' && 1 \|\| 7 \}\}/);
   const execution = steps
     .filter(
       (step) =>

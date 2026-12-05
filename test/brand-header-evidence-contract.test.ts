@@ -13,7 +13,7 @@ describe("brand header screenshot evidence", () => {
     expect(captureStep).toContain(
       "name: brand-header-captures-${{ github.run_id }}-${{ github.run_attempt }}",
     );
-    expect(captureStep).toContain("retention-days: 7");
+    expect(captureStep).toContain("retention-days: ${{ job.status == 'success' && 1 || 7 }}");
   });
 
   it("uploads only named PNGs with the existing pinned artifact action", () => {

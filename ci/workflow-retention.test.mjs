@@ -13,6 +13,8 @@ const RETAINED_ON_SUCCESS = {
   "ci.yml:node22-vitest-": "Node 22 job downloads the shards; 30 days matches rerun eligibility",
   "ci.yml:worker-main-graph-": "release bundle graph read by later jobs and by reruns",
   "ci.yml:worker-bundle-build-": "release bundle read by later jobs and by reruns",
+  "ci.yml:lighthouse-":
+    "the 48-hour production watch reads the lighthouse artifact up to 72 hours after a pass",
   "ci.yml:kit-lifeline-":
     "ci-ok admission downloads it by artifact id; default retention, tracked separately",
   "client-budget-ratchet.yml:client-measurement": "publish job downloads it with download-artifact",
@@ -88,7 +90,7 @@ test("every upload keeps passing runs to one day unless it is listed with a reas
   for (const upload of uploads) {
     const days = upload.step.with?.["retention-days"];
     const ok =
-      (typeof days === "number" && days <= 1) ||
+      days === 1 ||
       (typeof days === "string" && SUCCESS_AWARE.test(days)) ||
       failureOnly(upload.step) ||
       retained(upload);
@@ -120,5 +122,36 @@ test("a downloaded artifact is never short-lived", () => {
     const days = String(upload.step.with?.["retention-days"] ?? "");
     if (!SUCCESS_AWARE.test(days)) continue;
     assert.ok(!retained(upload), `${upload.file} ${upload.name} is both converted and retained`);
+  }
+});
+
+test("every pending file still exists and still needs conversion", () => {
+  for (const file of PENDING_FILES) {
+    const source = readFileSync(new URL(file, dir), "utf8");
+    assert.match(
+      source,
+      /retention-days: (7|14)\b/,
+      `${file} is converted; remove it from PENDING_FILES`,
+    );
+  }
+});
+
+test("download-artifact readers only name retained artifacts", () => {
+  for (const file of readdirSync(dir).filter((name) => name.endsWith(".yml"))) {
+    const workflow = parse(readFileSync(new URL(file, dir), "utf8"));
+    for (const job of Object.values(workflow.jobs ?? {})) {
+      for (const step of job.steps ?? []) {
+        if (!step.uses?.startsWith("actions/download-artifact@")) continue;
+        const wanted = String(step.with?.name ?? step.with?.pattern ?? "").replace(/\*.*$/, "");
+        const producers = uploads.filter((u) => u.name.startsWith(wanted.split("$")[0]));
+        for (const producer of producers) {
+          const days = String(producer.step.with?.["retention-days"] ?? "");
+          assert.ok(
+            !SUCCESS_AWARE.test(days),
+            `${file} downloads ${producer.name}, converted to 1 day`,
+          );
+        }
+      }
+    }
   }
 });

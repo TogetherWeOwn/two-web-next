@@ -100,7 +100,7 @@ Brand callers select the alias only on the content root and verify glyphs/stabil
 In controlled cold scenarios, hold the font response, prove painted fallback, and check stability.
 
 [`real-font-capture.visual.ts`](../e2e/visual/real-font-capture.visual.ts) uses fresh guest contexts, optionally warmed by visiting `/`. No font is forced or intercepted.
-The visual report retains viewport and selected compositor PNGs, plus heading, timing and network JSON for 7 days. Frame comparisons cover the sampled heading only; fixture cache observations do not prove deployed behavior.
+The visual report retains viewport and selected compositor PNGs, plus heading, timing and network JSON for 7 days after a failed run and 1 day after a passing run. Frame comparisons cover the sampled heading only; fixture cache observations do not prove deployed behavior.
 
 ## When a diff is intentional
 
