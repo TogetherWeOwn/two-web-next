@@ -229,6 +229,13 @@ Branch protection and required checks above). A Monday run of the same workflow
 prints the weekly tally of merged pull requests per size; the labels are the
 durable record behind it.
 
+An ordinary submitted review can skip the repeat runner when it targets the
+event's PR head, the PR carries `size/S` or `size/M`, and `size-exception` is
+absent. The advisory labels only control scheduling. Branch protection and CI
+admission still require a measured result for the current head. Dismissals,
+exception reviews, label changes, base retargets, pushes and ready events run
+the size gate. Ordinary PR text edits skip it.
+
 ### Change-gated CI and `ci-ok`
 
 In Verification, record the observed outcomes and direct run or job
