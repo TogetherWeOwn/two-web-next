@@ -61,6 +61,32 @@ afterEach(() => {
 // tests pin that the ten-minute age classification is evaluated once at fill
 // time and never recomputed inside the warm-cache window.
 describe("warm-cache freshness boundary", () => {
+  it("shares the settled row across readers while each projection keeps its freshness rules", async () => {
+    state.live[0]!.counts_updated_at = new Date(NOW - 299_999);
+    await expect(counts.readCounts(env)).resolves.toMatchObject({ memberCount: 84 });
+    await expect(counts.readKitHomeCounts(env, undefined)).resolves.toMatchObject({
+      counts: { memberCount: 84 },
+      countsSnapshot: { memberCount: 84, stale: false },
+    });
+    vi.setSystemTime(NOW + 1);
+    await expect(counts.readKitHomeCounts(env, undefined)).resolves.toMatchObject({
+      counts: { memberCount: 84 },
+      countsSnapshot: { memberCount: 84, stale: true },
+    });
+    expect(state.liveQueries).toBe(1);
+    expect(state.ranksQueries).toBe(1);
+
+    const other = { ...env, BOT_DATABASE_URL: "postgres://fixture.test/other" };
+    state.live[0]!.human_member_count = "55";
+    await expect(counts.readKitHomeCounts(other, undefined)).resolves.toMatchObject({
+      counts: { memberCount: 55 },
+      countsSnapshot: { memberCount: 55, stale: true },
+    });
+    await expect(counts.readCounts(other)).resolves.toMatchObject({ memberCount: 55 });
+    expect(state.liveQueries).toBe(2);
+    expect(state.ranksQueries).toBe(2);
+  });
+
   it("pins a fresh classification past the age threshold until TTL expiry", async () => {
     // Fill when the snapshot is 9m59s old: fresh by one second.
     state.live[0]!.counts_updated_at = new Date(NOW - 599_000);
