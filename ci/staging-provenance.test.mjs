@@ -63,6 +63,122 @@ test("candidate A survives deploy metadata B and workflow main tip C", () => {
   assert.equal(candidate(), A);
 });
 
+test("preflight stands down superseded automatic runs before any qualification job", (t) => {
+  const workflow = parse(
+    readFileSync(new URL("../.github/workflows/e2e-staging.yml", import.meta.url), "utf8"),
+  );
+  const { scope } = workflow.jobs;
+  assert.match(workflow.concurrency.group, /&& 'deploy-staging'/);
+  assert.equal(workflow.concurrency["cancel-in-progress"], false);
+  assert.equal(scope.outputs.superseded, "${{ steps.identity.outputs.superseded }}");
+  const ancestry = scope.steps.findIndex(
+    (step) => step.name === "Require a main-ancestor candidate",
+  );
+  const preflight = scope.steps[ancestry + 1];
+  assert.ok(ancestry > 0);
+  assert.equal(preflight.id, "identity");
+  assert.equal(preflight.if, undefined);
+  assert.equal(preflight.env.CANDIDATE_SHA, "${{ steps.candidate.outputs.sha }}");
+  assert.equal(preflight.run, 'node ci/staging-provenance.mjs preflight "$CANDIDATE_SHA"');
+  assert.equal(
+    scope.steps.find(({ id }) => id === "scope").if,
+    "steps.identity.outputs.superseded == 'false'",
+  );
+  assert.equal(
+    scope.steps.find(({ name }) => name === "Summarize staging E2E provenance").env
+      .STAGING_SUPERSEDING_SHA,
+    "${{ steps.identity.outputs.superseding_sha }}",
+  );
+  for (const name of ["zap-baseline", "staging-passive", "staging-journeys", "staging-quality"]) {
+    const job = workflow.jobs[name];
+    assert.equal(job.needs, "scope", name);
+    const admitted = "needs.scope.outputs.superseded == 'false'";
+    const scoped = "needs.scope.outputs.skip_e2e != 'true'";
+    const expected = ["staging-passive", "staging-journeys"].includes(name)
+      ? `${admitted} && ${scoped}`
+      : admitted;
+    assert.equal(job.if, expected, name);
+  }
+
+  const directory = mkdtempSync(join(tmpdir(), "staging-preflight-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const preload = join(directory, "fetch.mjs");
+  const output = join(directory, "output");
+  writeFileSync(
+    preload,
+    `import assert from "node:assert/strict";
+Date.now = () => ${now};
+globalThis.fetch = async (url, options) => {
+  assert.equal(url, "https://next.togetherweown.com/version");
+  assert.equal(options.redirect, "error");
+  assert.equal(options.headers["cache-control"], "no-cache");
+  assert.ok(options.signal instanceof AbortSignal);
+  console.log("Read staging identity");
+  if (!process.env.FIXTURE_STATUS) throw new DOMException("fixture transport timeout", "TimeoutError");
+  return new Response(process.env.FIXTURE_BODY, { status: Number(process.env.FIXTURE_STATUS) });
+};
+`,
+  );
+  const version = (sha) => JSON.stringify({ sha, deployedAt });
+  const cases = [
+    ["superseded", "workflow_run", "200", version(B), B],
+    ["matching", "workflow_run", "200", version(A), ""],
+    ["manual", "workflow_dispatch", "200", version(B), ""],
+    ["timeout", "workflow_run", "", "", ""],
+    ["HTTP failure", "workflow_run", "503", version(B), ""],
+    ["malformed JSON", "workflow_run", "200", "{", ""],
+    ["invalid identity", "workflow_run", "200", JSON.stringify({ sha: B }), ""],
+    ["oversized response", "workflow_run", "200", version(B).padEnd(2049), ""],
+  ];
+  for (const [label, event, status, body, supersedingSha] of cases) {
+    writeFileSync(output, "");
+    const stdout = execFileSync(
+      process.execPath,
+      ["--import", preload, provenanceScript, "preflight", A],
+      {
+        encoding: "utf8",
+        env: {
+          GITHUB_OUTPUT: output,
+          GITHUB_EVENT_NAME: event,
+          FIXTURE_STATUS: status,
+          FIXTURE_BODY: body,
+        },
+        timeout: 10_000,
+      },
+    );
+    assert.equal(stdout, event === "workflow_run" ? "Read staging identity\n" : "", label);
+    assert.equal(
+      readFileSync(output, "utf8"),
+      `superseded=${Boolean(supersedingSha)}\nsuperseding_sha=${supersedingSha}\n`,
+      label,
+    );
+  }
+});
+
+test("superseded preflight reports ineligible using the observed SHA", async () => {
+  const env = {
+    GITHUB_REPOSITORY: repository,
+    GITHUB_EVENT_NAME: "workflow_run",
+    GITHUB_SHA: C,
+    GITHUB_RUN_ID: "300",
+    GITHUB_RUN_ATTEMPT: "1",
+    STAGING_CANDIDATE: A,
+    STAGING_JOB_STATUS: "success",
+    STAGING_SUPERSEDING_SHA: B,
+  };
+  const fetchImpl = mock.fn(identity({ sha: A, deployedAt }));
+  const options = { fetchImpl, now };
+  const event = { workflow_run: { ...run, id: 200, run_attempt: 1 } };
+  const summary = await stagingReceipt("e2e", env, event, options);
+  assert.ok(summary.includes(`- Live /version source \`${B}\``));
+  assert.match(summary, /Identity receipt refused \(candidate superseded in preflight\)/);
+  assert.match(summary, /E2E run is ineligible \(staging serves a different commit\)/);
+  assert.doesNotMatch(summary, /Pending successful qualification/);
+  const rerun = await stagingReceipt("e2e", { ...env, GITHUB_RUN_ATTEMPT: "2" }, event, options);
+  assert.match(rerun, /E2E rerun disqualifies the commit/);
+  assert.equal(fetchImpl.mock.callCount(), 0);
+});
+
 test("staging mutation entry requires a verified caller and a successful reservation decision", async () => {
   const { assertStagingMutationAllowed } = await import("./staging-mutation-admission.mjs");
   const verifiedCaller = { operation: "mutation", verifiedOwnerId: 42 };
@@ -1310,7 +1426,7 @@ test("scope never skips candidate helpers using a later revision's import invent
       "utf8",
     );
     const block = workflow.match(
-      /      - id: scope\n        env:\n((?:          .*\n)+)        run: \|\n((?:          .*\n|\n)+)/,
+      /      - id: scope\n        if: [^\n]+\n        env:\n((?:          .*\n)+)        run: \|\n((?:          .*\n|\n)+)/,
     );
     assert.ok(block, "execute the actual scope step, not a duplicate implementation");
     assert.match(block[1], /^          EVENT_NAME: \$\{\{ github\.event_name \}\}$/m);

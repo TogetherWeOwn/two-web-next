@@ -28,8 +28,8 @@ permissions:
   contents: read
 
 # Share the deploy job's mutex for the whole qualification window. A newer
-# deploy can win the lock first; the identity observations then refuse the old
-# candidate. Rejected completion events must not evict a pending main deploy.
+# deploy can win the lock first; preflight then stands down the old candidate.
+# Rejected completion events must not evict a pending main deploy.
 # The producer labels runs whose only deploy job was never admitted.
 concurrency:
   group: ${{ ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.display_title != 'staging deploy not admitted')) && 'deploy-staging' || format('e2e-staging-rejected-{0}', github.run_id) }}
@@ -55,6 +55,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       sha: ${{ steps.candidate.outputs.sha }}
+      superseded: ${{ steps.identity.outputs.superseded }}
       docs_only: ${{ steps.scope.outputs.docs_only }}
       skip_e2e: ${{ steps.scope.outputs.skip_e2e }}
     steps:
@@ -71,9 +72,15 @@ jobs:
         env:
           CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
         run: git merge-base --is-ancestor "$CANDIDATE_SHA" origin/main
+      - name: Check serving staging identity
+        id: identity
+        env:
+          CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
+        run: node ci/staging-provenance.mjs preflight "$CANDIDATE_SHA"
       # Diff the validated candidate as data; keep scope code on the trusted
       # workflow revision. Never execute candidate code in this privileged job.
       - id: scope
+        if: steps.identity.outputs.superseded == 'false'
         env:
           HEAD_SHA: ${{ steps.candidate.outputs.sha }}
           WORKFLOW_SHA: ${{ github.sha }}
@@ -105,19 +112,15 @@ jobs:
           STAGING_JOB_STATUS: ${{ job.status }}
           STAGING_CANDIDATE: ${{ steps.candidate.outputs.sha }}
           STAGING_SKIP_E2E: ${{ steps.scope.outputs.skip_e2e }}
+          STAGING_SUPERSEDING_SHA: ${{ steps.identity.outputs.superseding_sha }}
         run: node ci/staging-receipt.mjs e2e
 
   # OWASP ZAP passive scan of the deployed staging Worker (zap-staging.yml).
-  # Runs for every successful main deploy, including docs-only ones (it scans
-  # the live Worker, not the diff). A failing scan fails this run, which keeps
-  # the commit from being promoted to production.
+  # Runs for main deploys still eligible for qualification, including docs-only
+  # ones. A failing scan fails this run and keeps the commit from promotion.
   zap-baseline:
     needs: scope
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    if: needs.scope.outputs.superseded == 'false'
     uses: TogetherWeOwn/two-web-next/.github/workflows/zap-staging.yml@57f1abbc25d0b39a77d83b46eb8b803b0249bb66 # v2026.1115.0
     with:
       candidate_sha: ${{ needs.scope.outputs.sha }}
@@ -132,11 +135,7 @@ jobs:
   staging-passive:
     name: staging-passive
     needs: scope
-    if: >-
-      needs.scope.outputs.skip_e2e != 'true' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == github.repository))
+    if: needs.scope.outputs.superseded == 'false' && needs.scope.outputs.skip_e2e != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -196,11 +195,7 @@ jobs:
   staging-journeys:
     name: staging-journeys
     needs: scope
-    if: >-
-      needs.scope.outputs.skip_e2e != 'true' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == github.repository))
+    if: needs.scope.outputs.superseded == 'false' && needs.scope.outputs.skip_e2e != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
@@ -286,17 +281,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # Runs after every staging deploy, not skipped with journeys. The owner decision of 2026-11-14
+  # Runs even when change scope skips journeys. The owner decision of 2026-11-14
   # makes Lighthouse budgets report-only until the Ember and SvelteKit migration is complete.
   # Origin web standards remain blocking and are required by the promotion gates.
   staging-quality:
     name: staging-quality
     needs: scope
-    if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    if: needs.scope.outputs.superseded == 'false'
     uses: TogetherWeOwn/two-web-next/.github/workflows/web-quality-origin.yml@38581ef492f5c972969f5dfada396a9f0e2ee989
     with:
       origin: https://next.togetherweown.com
