@@ -10,6 +10,7 @@ import {
 import {
   GAMES_FILTER_SORTS,
   GAMES_PRESETS,
+  GAMES_TITLE_QUERY_MAX,
   type GamesQuery,
   parseGamesQuery,
 } from "../../../../src/games/browse-filters";
@@ -51,10 +52,14 @@ function single(url: URL, name: string): string | undefined | null {
 const defaultSort = (query?: GamesQuery) =>
   query?.preset ? GAMES_PRESETS[query.preset].sort : "popular";
 
-function gamesIndexHref(sort: GamesIndexSort, page = 1, query?: GamesQuery) {
+function gamesIndexParams(sort: GamesIndexSort, page: number, query?: GamesQuery) {
   const params = new URLSearchParams(query?.params);
   if (sort !== defaultSort(query)) params.set("sort", sort);
   if (page > 1) params.set("page", String(page));
+  return params;
+}
+
+function gamesIndexHref(params: URLSearchParams) {
   const search = params.toString();
   return search ? `/games?${search}` : "/games";
 }
@@ -110,7 +115,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
       )
     : null;
   if (community) setHeaders({ "cache-control": "no-store" });
-  const href = gamesIndexHref(sort, page, query);
+  const href = gamesIndexHref(gamesIndexParams(sort, page, query));
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
   // query: the canonical href drops tracking parameters, `page=1` and an explicit default sort.
   const collection = games.length ? gamesCollectionFor(env, url.search) : null;
@@ -118,6 +123,9 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     setHeaders({ "X-Robots-Tag": "noindex, follow" });
   }
   const canonical = canonicalUrl(env.APP_URL, href);
+  const searchParams = gamesIndexParams(sort, 1, query);
+  searchParams.delete("q");
+  const title = query?.filters.q;
   return {
     games: games.map((game) => ({ ...game, priceUsdCents: prices?.get(game.slug) ?? null })),
     sort,
@@ -127,12 +135,18 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     sorts: sorts.map((value) => ({
       value,
       label: SORT_LABELS[value],
-      href: gamesIndexHref(value, 1, query),
+      href: gamesIndexHref(gamesIndexParams(value, 1, query)),
       current: value === sort,
     })),
-    prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
-    nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
+    prevHref: page > 1 ? gamesIndexHref(gamesIndexParams(sort, page - 1, query)) : null,
+    nextHref: hasNext ? gamesIndexHref(gamesIndexParams(sort, page + 1, query)) : null,
     canonical,
+    titleSearch: query && {
+      value: title ?? "",
+      maxLength: GAMES_TITLE_QUERY_MAX,
+      hidden: [...searchParams],
+      clearHref: title ? gamesIndexHref(searchParams) : null,
+    },
     filters: query ? gamesFilterForm(query, deals, sort) : null,
     collection: collection && {
       ...collection,

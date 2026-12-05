@@ -1,9 +1,12 @@
 import { type SQL, sql } from "drizzle-orm";
+import { escapeLikeTerm } from "../islands/contracts-calendar";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
 export const GAMES_FILTER_LIST_LIMIT = 8;
+export const GAMES_TITLE_QUERY_MAX = 80;
 
 export type GamesFilters = {
+  q?: string;
   priceMinCents?: number;
   priceMaxCents?: number;
   historicalLow?: boolean;
@@ -46,12 +49,20 @@ const yes = (value: string) => (value === "1" ? true : undefined);
 // Catalog labels are stored verbatim (for example "Xbox Series X|S"); values stay bound parameters.
 const label = (value: string) =>
   value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value) ? value : undefined;
+const titleQuery = (value: string) =>
+  value.length > 0 &&
+  value.length <= GAMES_TITLE_QUERY_MAX &&
+  value === value.trim() &&
+  !/\p{Cc}/u.test(value)
+    ? value
+    : undefined;
 const ages = (value: string) => (/^(3|7|12|16|18)$/.test(value) ? Number(value) : undefined);
 const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
 const dollars = (value: string) => ((n) => (n === undefined ? n : n * 100))(int(0, 1000)(value));
 
 // URL name, filter key, parser; list params repeat, deals params need live prices.
 const PARAMS = [
+  ["q", "q", titleQuery, false, false],
   ["price_min", "priceMinCents", dollars, false, true],
   ["price_max", "priceMaxCents", dollars, false, true],
   ["low", "historicalLow", yes, false, true],
@@ -113,6 +124,7 @@ const textArray = (values: readonly string[]) =>
 export function gamesFilterSql(filters: GamesFilters): SQL[] {
   const where: SQL[] = [];
   const { releasedFrom, releasedTo } = filters;
+  if (filters.q) where.push(sql`game.name ILIKE ${`%${escapeLikeTerm(filters.q)}%`}`);
   if (releasedFrom !== undefined)
     where.push(sql`game.release_date >= make_date(${releasedFrom}, 1, 1)`);
   if (releasedTo !== undefined)

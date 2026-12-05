@@ -24,6 +24,21 @@ const usd = new Intl.NumberFormat("en", {
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   <h1>{data.collection?.title ?? "Games"}</h1>
   {#if data.collection}<p>{data.collection.description}</p>{/if}
+  {#if data.titleSearch}
+    {@const search = data.titleSearch}
+    <search aria-label="Game titles">
+      <form method="get" action="/games">
+        {#each search.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
+        <label for="game-title-search">Search by title</label>
+        <div class="search-controls">
+          <input id="game-title-search" name="q" type="search" value={search.value} maxlength={search.maxLength} />
+          <button type="submit" class="btn">Search</button>
+        </div>
+        {#if search.value && !data.games.length}<p>No games match your search.</p>{/if}
+        {#if search.clearHref}<a href={search.clearHref}>Clear search</a>{/if}
+      </form>
+    </search>
+  {/if}
   <nav class="sorts" aria-label="Sort games">
     {#if data.filters}<span class="label">Sort by</span>{/if}
     {#each data.sorts as item (item.value)}
@@ -72,10 +87,8 @@ const usd = new Intl.NumberFormat("en", {
         </li>
       {/each}
     </ul>
-  {:else if data.filters?.active}
-    <p>No games match these filters.</p>
-  {:else}
-    <p>No games are listed yet.</p>
+  {:else if !data.titleSearch?.value}
+    <p>{data.filters?.active ? "No games match these filters." : "No games are listed yet."}</p>
   {/if}
   {#if data.prevHref || data.nextHref}
     <nav class="pages" aria-label="Game pages">
@@ -96,6 +109,21 @@ const usd = new Intl.NumberFormat("en", {
 </Shell>
 
 <style>
+  search { margin-block: 1rem; }
+  search form { display: grid; gap: 0.375rem; max-inline-size: 26rem; }
+  search label { font-weight: 700; }
+  search a { justify-self: start; }
+  .search-controls { display: flex; gap: 0.5rem; }
+  .search-controls input {
+    flex: 1;
+    min-inline-size: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--color-lobby-muted);
+    border-radius: 0.5rem;
+    background: var(--color-lobby-raised);
+    color: inherit;
+    font: inherit;
+  }
   .sorts, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1rem; }
   .sorts a[aria-current="true"] { font-weight: 700; text-decoration: none; }
   .label { color: var(--color-lobby-muted); font-size: 0.875rem; }
