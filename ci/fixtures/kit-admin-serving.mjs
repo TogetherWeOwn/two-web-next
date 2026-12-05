@@ -2024,6 +2024,12 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     const featuredPath = saved.headers.get("location");
     assert.match(featuredPath ?? "", /^\/admin\/featured\/\d+$/);
     const edit = await visit(kit, featuredPath, 200, { headers: { cookie: moderator } });
+    assert.ok(
+      edit.text.includes('href="/featured-editor.css"'),
+      "Kit serves the Featured editor sheet",
+    );
+    assert.match(edit.text, /Saved window \(UTC\)/);
+    assert.match(edit.text, /aria-describedby="featured-delete-hint"/);
     moderator = renewedModerator(edit.headers);
     form.headers.cookie = moderator;
     const baseline = edit.text.match(/name="saved_baseline" value="([0-9a-f]{64})"/)?.[1];

@@ -70,6 +70,7 @@ const SHIPPING_BUNDLE_BUDGETS = {
   "public/timezone-planner.css": { maxRawBytes: 3584, maxGzipBytes: 1280 },
   "public/admin-rsvp-review.css": { maxRawBytes: 1024, maxGzipBytes: 512 },
   "public/admin-theme.css": { maxRawBytes: 4608, maxGzipBytes: 1280 },
+  "public/featured-editor.css": { maxRawBytes: 7168, maxGzipBytes: 2048 },
   "public/operator-overrides-theme.css": { maxRawBytes: 512, maxGzipBytes: 256 },
   "public/theme.css": { maxRawBytes: 15360, maxGzipBytes: 3584 },
   "public/theme-tokens.css": { maxRawBytes: 1536, maxGzipBytes: 512 },
