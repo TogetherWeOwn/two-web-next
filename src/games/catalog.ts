@@ -3,6 +3,7 @@ import { dbFor } from "../admin/db";
 import type { Db } from "../db";
 import type { Env } from "../env";
 import { type AffiliateConfig, affiliateProductUrl, HUMBLE_STORE_KEY } from "./affiliate";
+import { isGamesFilterLabel } from "./browse-filters";
 import { type CommunityCounts, communityCounts } from "./community-counts";
 import { type GameDetails, igdbSlug } from "./igdb-details";
 import { cachedIgdbCover } from "./igdb-images";
@@ -269,6 +270,17 @@ export async function listPublishedGameGenres(db: Db, genres: readonly string[])
     SELECT DISTINCT tag.genre FROM games
     CROSS JOIN LATERAL unnest(games.genres) AS tag(genre)
     WHERE ${publishedGames} AND tag.genre IN (${allowed})`);
+}
+
+export async function listPublishedGameThemes(db: Db) {
+  const rows = await db.execute<{ theme: string }>(sql`
+    SELECT DISTINCT value #>> '{}' AS theme FROM games
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(details->'themes') = 'array'
+        THEN details->'themes' ELSE '[]'::jsonb END
+    ) AS themes(value)
+    WHERE ${publishedGames} AND jsonb_typeof(value) = 'string'`);
+  return rows.map(({ theme }) => theme).filter(isGamesFilterLabel);
 }
 
 export async function listCatalogGames(db: Db, page: number) {
