@@ -757,8 +757,8 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
   });
 
   it("reads the current Steam cache and eligible ranks with the catalog row", async () => {
-    await sql`insert into games (igdb_id, slug, allowlisted, name, stale_at, details, steam_app_id)
-      values (9000031, 'catalog-sections', true, 'Catalog Sections', now() + interval '1 day', '{}', 424231)`;
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, details, steam_app_id)
+      values (9000031, 'catalog-sections', true, 'Catalog Sections', now(), now() + interval '1 day', '{}', 424231)`;
     await sql`insert into game_steam_store_details (app_id, details)
       values (424231, '{"achievements":42}'), (424232, '{"achievements":23}')`;
     await sql`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)

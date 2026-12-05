@@ -1206,7 +1206,7 @@ describe("Kit catalog anonymous payloads", () => {
       else expect(data).not.toHaveProperty("steamStore");
       expect(data).not.toHaveProperty("steamAppId");
       expect(queries[0]).toContain("FROM games game WHERE slug");
-      expect(queries[0]!.includes("app_id = game.steam_app_id")).toBe(read);
+      expect(queries[0]!.includes("FROM game_steam_store_details")).toBe(read);
       expect(queries.filter((sql) => sql.includes("FROM games game WHERE slug"))).toHaveLength(
         fails ? 2 : 1,
       );
