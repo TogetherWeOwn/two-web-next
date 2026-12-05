@@ -19,6 +19,7 @@ import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
+import { observeGamesBrowse } from "../../../../src/http/request-observation";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -59,7 +60,7 @@ function gamesIndexHref(sort: GamesIndexSort, page = 1, query?: GamesQuery) {
   return search ? `/games?${search}` : "/games";
 }
 
-export const load: PageServerLoad = async ({ url, setHeaders }) => {
+export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   if (env.IGDB_GAMES_ENABLED !== "true" || env.GAMES_INDEX_ENABLED !== "true") {
     error(404, "Games not found");
   }
@@ -94,13 +95,16 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
     error(404, "Games page not found");
   }
   const page = Number(pageParam ?? "1");
-  const db = await catalogDb(env);
-  const { games, hasNext } = await listGamesIndex(db, {
-    sort,
-    page,
-    community,
-    filters: query?.filters,
-    deals,
+  const { db, games, hasNext } = await observeGamesBrowse(request, async () => {
+    const db = await catalogDb(env);
+    const index = await listGamesIndex(db, {
+      sort,
+      page,
+      community,
+      filters: query?.filters,
+      deals,
+    });
+    return { db, ...index };
   });
   if (!games.length && page > 1) error(404, "Games page not found");
   const prices = deals

@@ -61,6 +61,7 @@ import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
+import type { observeHttpRequest } from "../src/http/request-observation";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
 
 vi.mock("postgres", () => ({
@@ -374,6 +375,7 @@ type BundleLoads = {
   gameLoad: AnyLoad;
   gameShare: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
   gamesLoad: AnyLoad;
+  observeHttpRequest: typeof observeHttpRequest;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
   aboutLoad: AnyLoad;
@@ -459,6 +461,7 @@ beforeAll(async () => {
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
         `export { GET as gameShare } from ${JSON.stringify(route("web/src/routes/games/[slug]/share.png/+server.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
+        `export { observeHttpRequest } from ${JSON.stringify(route("src/http/request-observation.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
         `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
@@ -1725,6 +1728,92 @@ describe("Kit games browse anonymous payloads", () => {
   };
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
+
+  it.each(["results", "empty", "failure"] as const)(
+    "adds one Games browse observation for %s without logging request or result data",
+    async (outcome) => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const ray = "0123456789abcdef-LHR";
+      const url = new URL(`${origin}/games?q=private-search&platform=Nintendo+Switch`);
+      const request = new Request(url, { headers: { "cf-ray": ray, cookie: PROBE_SESSION } });
+      const failure = new Error(`query failed: ${url.href} ${PROBE_EMAIL}`);
+      let now = 0;
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      const execute = vi.fn(async () => {
+        now += 12.5;
+        if (outcome === "failure") throw failure;
+        return outcome === "empty" ? [] : rows;
+      });
+      useEnv(filtersEnv(execute, false));
+
+      const response = loads.observeHttpRequest(
+        request,
+        undefined,
+        async () => {
+          const page = await loads.gamesLoad({ ...guestArgs(url.href), request });
+          now += 30;
+          return Response.json(page);
+        },
+        "/games",
+      );
+      if (outcome === "failure") {
+        await expect(response).rejects.toBe(failure);
+      } else {
+        expect(await (await response).json()).toHaveProperty(
+          "games.length",
+          outcome === "results" ? 24 : 0,
+        );
+      }
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledTimes(1);
+      const [line] = log.mock.calls[0]!;
+      const record = JSON.parse(line);
+      expect(record).toMatchObject({
+        event: "http.request",
+        request_id: ray,
+        route: "/games",
+        status: outcome === "failure" ? 500 : 200,
+        duration_ms: outcome === "failure" ? 12.5 : 42.5,
+      });
+      expect(record.games_browse).toEqual({ duration_ms: 12.5, outcome });
+      assertNoMemberBytes(line, "/games request log");
+      for (const needle of ["private-search", "Nintendo", origin, "Game 0", "query failed"]) {
+        expect(line).not.toContain(needle);
+      }
+    },
+  );
+
+  it("caps the Games browse duration and omits it when validation refuses the read", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    const execute = vi.fn(async () => {
+      now += 70_000;
+      return rows;
+    });
+    enable(execute);
+    const observe = (path: string) => {
+      const url = new URL(path, origin);
+      const request = new Request(url);
+      return loads.observeHttpRequest(
+        request,
+        undefined,
+        async () => Response.json(await loads.gamesLoad({ ...guestArgs(url.href), request })),
+        "/games",
+      );
+    };
+
+    expect((await observe("/games")).status).toBe(200);
+    await expect(observe("/games?page=0")).rejects.toMatchObject({ status: 404 });
+    expect(execute).toHaveBeenCalledTimes(1);
+    const records = log.mock.calls.map(([line]) => JSON.parse(line));
+    expect(records).toHaveLength(2);
+    expect(records[0]).toMatchObject({
+      duration_ms: 70_000,
+      games_browse: { duration_ms: 60_000, outcome: "results" },
+    });
+    expect(records[1]).not.toHaveProperty("games_browse");
+  });
 
   it("reads prices once for the visible cards only, with or without browse filters", async () => {
     const pageRows = rows.map((game, i) => ({ ...game, slug: `game-${i}` }));
