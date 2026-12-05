@@ -54,6 +54,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  release-runner:
+    uses: ./.github/workflows/release-runner.yml
+    permissions: { contents: read, pull-requests: read }
+
   pr-admission:
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
     permissions: { actions: read, contents: read, pull-requests: read }
@@ -67,16 +71,17 @@ jobs:
   # every other path resolve to skip_e2e=false and run the full smoke.
   scope:
     name: scope
-    needs: pr-admission
+    needs: [pr-admission, release-runner]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id || needs.pr-admission.result == 'success') }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.release-runner.outputs.eligible == 'true' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'
       && vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
+      release_runner: ${{ needs.release-runner.outputs.eligible == 'true' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || '' }}
       docs_only: ${{ steps.scope.outputs.docs_only }}
       skip_e2e: ${{ steps.scope.outputs.skip_e2e }}
     steps:
@@ -534,7 +539,7 @@ jobs:
     needs: [scope, browser-smoke, queue-mode]
     if: ${{ !cancelled() }}
     runs-on: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'
       && github.repository
       && github.event.pull_request.head.repo.full_name == github.repository
       && vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'

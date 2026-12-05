@@ -6,9 +6,16 @@ import { parse } from "yaml";
 type RunnerInputs = Record<string, unknown>;
 type Job = {
   "runs-on"?: unknown;
+  if?: string;
   uses?: string;
   with?: RunnerInputs;
-  steps?: { id?: string; if?: string; run?: string; with?: RunnerInputs }[];
+  steps?: {
+    id?: string;
+    if?: string;
+    run?: string;
+    env?: Record<string, string>;
+    with?: RunnerInputs;
+  }[];
 };
 type Workflow = { jobs: Record<string, Job>; on: string | string[] | Record<string, unknown> };
 
@@ -32,13 +39,23 @@ const blacksmithSelection = [
   "&& vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest'",
 ].join(" ");
 const blacksmithRunner = `\${{ ${blacksmithSelection} }}`;
-const metadataGateRunner = `\${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' || ${blacksmithSelection} }}`;
+const eligibility =
+  "needs.release-runner.outputs.eligible == 'true' && vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER";
+const eligibleRunner = (fallback: string) => `\${{ ${eligibility} || ${fallback} }}`;
+const inheritedRunner = (job: string, fallback = "'ubuntu-latest'") =>
+  `\${{ needs.${job}.outputs.release_runner || ${fallback} }}`;
+const metadataGateRunner = eligibleRunner(
+  `github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' || ${blacksmithSelection}`,
+);
+const actors =
+  '["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]", "github-merge-queue[bot]"]';
+const actorGuards = `contains(fromJSON('${actors}'), github.actor) && contains(fromJSON('${actors}'), github.triggering_actor)`;
 const sizeGateRunner = `\${{ format('["{0}"]', ${blacksmithSelection}) }}`;
 const calendarRunner = [
-  "${{ github.event_name == 'pull_request'",
+  "${{ needs.scope.outputs.release_runner || github.event_name == 'pull_request'",
   "&& github.event.pull_request.head.repo.full_name == github.repository",
-  `&& contains(fromJSON('["Rick7C2", "togetherweown[bot]"]'), github.actor)`,
-  `&& contains(fromJSON('["Rick7C2", "togetherweown[bot]"]'), github.triggering_actor)`,
+  `&& contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]"]'), github.actor)`,
+  `&& contains(fromJSON('["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]"]'), github.triggering_actor)`,
   "&& vars.CI_HEAVY_RUNNER == 'boat' && vars.CI_HEAVY_RUNNER || 'ubuntu-latest' }}",
 ].join(" ");
 // Keep the fixed OS for browser fixtures, visual baselines, recovery and the XFS fixture.
@@ -85,6 +102,10 @@ const blacksmithJobs = new Map([
   ["e2e.yml", ["scope", "e2e-ok"]],
   ["pr-gates.yml", ["pr-lint", "gitleaks"]],
 ]);
+const releaseJobs: Record<string, string> = {
+  "ci.yml:queue-mode": eligibleRunner("'ubuntu-latest'"),
+  "pr-size-queue.yml:pr-size-queue": eligibleRunner("'ubuntu-latest'"),
+};
 const localCall = /^\.\/\.github\/workflows\/([\w.-]+\.ya?ml)$/;
 const frozenLocalCall =
   /^TogetherWeOwn\/two-web-next\/\.github\/workflows\/([\w.-]+\.ya?ml)@([0-9a-f]{40})$/;
@@ -113,16 +134,33 @@ function isVerifiedFrozenLocal(uses: string) {
 
 function expectHostedJob(name: string, id: string, job: Job) {
   const label = `${name} job ${id}`;
+  const releaseRunner = releaseJobs[`${name}:${id}`];
   const sizeGate = name === "pr-size.yml" && id === "pr-size-gate";
   if (job.uses === undefined) {
+    if (/\b(?:boat|CI_HEAVY_RUNNER|release_runner)\b/.test(String(job["runs-on"]))) {
+      expect(job, `${label} can run on Boat without a GitHub Environment`).not.toHaveProperty(
+        "environment",
+      );
+      expect(
+        JSON.stringify(job),
+        `${label} can run on Boat with only the automatic token`,
+      ).not.toMatch(/\$\{\{[^}]*\bsecrets\s*(?:\.\s*(?!GITHUB_TOKEN\b)\w+|\[)/i);
+    }
     if (name === "ci.yml" && id === "kit-browser-calendar") {
       expect(job["runs-on"], `${label} uses the approved Boat selector`).toBe(calendarRunner);
     } else if (name === "e2e.yml" && id === "browser-smoke") {
       expect(job["runs-on"], `${label} uses the approved 2-vCPU selector`).toBe(browserSmokeRunner);
     } else if (blacksmithJobs.get(name)?.includes(id)) {
+      const eligibilityJob = ["join-evidence-source", "bot-contract-drift", "scope"].includes(id);
       expect(job["runs-on"], `${label} uses the same-repository 2-vCPU selector`).toBe(
-        name === "pr-gates.yml" ? metadataGateRunner : blacksmithRunner,
+        name === "pr-gates.yml"
+          ? metadataGateRunner
+          : eligibilityJob
+            ? eligibleRunner(blacksmithSelection)
+            : inheritedRunner("scope", blacksmithSelection),
       );
+    } else if (releaseRunner) {
+      expect(job["runs-on"], `${label} uses the approved release runner`).toBe(releaseRunner);
     } else {
       const expected = pinnedHostedJobs.get(name) === id ? "ubuntu-24.04" : hosted;
       expect(job["runs-on"], `${label} uses literal ${expected}`).toBe(expected);
@@ -178,6 +216,20 @@ function events(on: Workflow["on"] | undefined) {
 }
 
 describe("workflow runner labels", () => {
+  it("limits the release runner to trusted main pushes and exact main merge groups", () => {
+    const job = workflows.find(({ name }) => name === "release-runner.yml")!.source.jobs
+      .provenance!;
+    // Provenance runs hosted and reports on push and merge_group, so CI evidence
+    // never sees a skip; PR metadata reuse expects it skipped on pull_request.
+    expect([job.if, job["runs-on"]]).toEqual(["github.event_name != 'pull_request'", hosted]);
+    expect(job.steps?.[0]?.env?.TRUSTED).toBe(
+      "${{ github.repository == 'TogetherWeOwn/two-web-next' && vars.CI_HEAVY_RUNNER == 'boat' " +
+        "&& ((github.event_name == 'push' && github.ref == 'refs/heads/main') " +
+        "|| (github.event_name == 'merge_group' && github.event.merge_group.base_ref == 'refs/heads/main' " +
+        `&& github.event.merge_group.head_sha == github.sha)) && ${actorGuards} }}`,
+    );
+  });
+
   it("keeps release, rollback and migration jobs on hosted runners in both visibilities", () => {
     for (const [name, ids] of [
       ["release.yml", ["tag"]],
@@ -204,7 +256,7 @@ describe("workflow runner labels", () => {
     expect(release.match(/^          runs-on-json: '"ubuntu-latest"'$/gm)).toHaveLength(4);
   });
 
-  it("pins every main CI job to its PR selector and GitHub fallback", () => {
+  it("pins the main CI job inventory and its release runner selectors", () => {
     const workflow = workflows.find(({ name }) => name === "ci.yml");
     expect(workflow).toBeDefined();
     const ciJobs = directJobs(workflow!.source);
@@ -256,7 +308,7 @@ describe("workflow runner labels", () => {
     });
   });
 
-  it("keeps deploy, proof and gate jobs hosted for every event and visibility", () => {
+  it("keeps credentialed deploy jobs and proof jobs hosted", () => {
     for (const [name, ids] of [
       [
         "deploy-production.yml",
@@ -265,6 +317,7 @@ describe("workflow runner labels", () => {
         ),
       ],
       ["deploy.yml", ["deploy-staging"]],
+      ["e2e-staging.yml", ["scope", "staging-passive", "staging-journeys"]],
       ["gradual-promote-proof.yml", ["proof"]],
       ["pr-ci-admission.yml", ["evidence"]],
       ["staging-rollback-drill.yml", ["plan", "verdict"]],
@@ -274,7 +327,7 @@ describe("workflow runner labels", () => {
       expect(
         directJobs(workflow!.source).map(({ id, runsOn }) => [id, runsOn]),
         name,
-      ).toEqual(ids.map((id) => [id, hosted]));
+      ).toEqual(ids.map((id) => [id, releaseJobs[`${name}:${id}`] ?? hosted]));
     }
   });
 

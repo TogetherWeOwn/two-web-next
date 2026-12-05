@@ -401,7 +401,7 @@ describe("required checks always report", () => {
     );
     for (const step of steps.slice(checkout))
       expect(step).toMatch(/push'\n {8}continue-on-error: true\n {8}timeout-minutes: 2\n/);
-    expect(job(ci, "scope")).toContain("needs: [pr-admission, queue-mode]\n");
+    expect(job(ci, "scope")).toContain("needs: [pr-admission, queue-mode, release-runner]\n");
     const deferred = /^(a11y|bundle-budget|lighthouse|kit-browser-(fixture|calendar|lifeline))$/;
     for (const id of [...ci.matchAll(/\n  ([\w-]+):\n    name:/g)].map((match) => match[1] ?? "")) {
       const condition = job(ci, id).match(/\n    if: ([^\n]+)\n/)?.[1] ?? "";
