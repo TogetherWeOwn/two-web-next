@@ -100,9 +100,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
-            git diff --no-ext-diff --no-textconv --name-status -M "$BASE_SHA" HEAD |
-              awk -F'\t' '{if ($1 ~ /^R/) print $3 "\t" $2; else print $2 "\t"}' > "$RUNNER_TEMP/pr-files.tsv"
+          # GitHub can leave the event's base SHA behind the synthetic merge commit.
+          read -r merge_base merge_head extra <<< "$(git show -s --format=%P HEAD)"
+          if [[ -n "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
+                "$merge_base" =~ ^[0-9a-f]{40}$ && "$merge_head" == "$HEAD_SHA" && -z "$extra" ]]; then
+            BASE_SHA=$merge_base
+            if ! git diff --no-ext-diff --no-textconv --name-status -M "$BASE_SHA" HEAD |
+              awk -F'\t' '{if ($1 ~ /^R/) print $3 "\t" $2; else print $2 "\t"}' > "$RUNNER_TEMP/pr-files.tsv"; then
+              echo "::warning::Changed-file diff failed; running browser smoke."
+              : > "$RUNNER_TEMP/pr-files.tsv"
+            fi
           else
             : > "$RUNNER_TEMP/pr-files.tsv"
           fi
@@ -127,7 +134,8 @@ jobs:
             echo "skip_e2e=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -s "$RUNNER_TEMP/pr-files.tsv" ] && [ "$(git rev-parse HEAD)" = "${GITHUB_SHA:-}" ]; then
+          if [ -s "$RUNNER_TEMP/pr-files.tsv" ] && [ -n "${GITHUB_SHA:-}" ] &&
+             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]; then
             echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
           fi
           PR_SUITE_SCOPE=true bash "$RUNNER_TEMP/trusted-scope/change-scope.sh" "$RUNNER_TEMP/pr-files.tsv" "$CHANGED_FILES" > "$RUNNER_TEMP/scope-verdict.txt"
@@ -201,6 +209,7 @@ jobs:
           persist-credentials: false
       - id: pr-tree
         name: Find a browser smoke pass for the merge tree
+        continue-on-error: true
         timeout-minutes: 1
         env:
           GH_TOKEN: ${{ github.token }}
