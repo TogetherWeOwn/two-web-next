@@ -21,7 +21,7 @@ export const Layout: FC<
     shareTitle?: string;
     shareDescription?: string | null;
     robots?: string;
-    theme?: "home" | "event" | "content" | "join" | "profile" | "schedule";
+    theme?: "home" | "event" | "content" | "join" | "profile" | "schedule" | "recovery";
     /** Rooted path of the curated Markdown alternate (A2), e.g. `/about.md`. */
     markdownAlternate?: string;
     head?: Child;
@@ -262,7 +262,7 @@ export const RecoveryShell: FC<
     supportingContent?: PropsWithChildren["children"];
   }>
 > = ({ title, headingId, code, robots, headerCta, supportingContent, children }) => (
-  <Layout title={`${title} — Together We Own`} robots={robots} theme="home">
+  <Layout title={`${title} — Together We Own`} robots={robots} theme="recovery">
     <SiteHeader cta={headerCta} />
     <main id="main" tabindex={-1}>
       <section class="hero recovery-hero" aria-labelledby={headingId}>

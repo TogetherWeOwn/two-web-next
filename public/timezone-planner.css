@@ -163,3 +163,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+body.homepage-theme .planner-panel {
+  background: var(--g2);
+}
+body.homepage-theme :where(.timezone-planner) .btn {
+  background-image: linear-gradient(135deg, var(--accent-hi), var(--brand));
+}
