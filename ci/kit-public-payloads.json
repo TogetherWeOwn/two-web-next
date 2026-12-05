@@ -535,6 +535,16 @@
       "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
     },
     {
+      "route": "GET /tools/crossplay-checker.md",
+      "binding": "web/src/routes/tools/crossplay-checker.md/+server.ts",
+      "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
+    },
+    {
+      "route": "GET /tools/timezone-planner.md",
+      "binding": "web/src/routes/tools/timezone-planner.md/+server.ts",
+      "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
+    },
+    {
       "route": "GET /community",
       "binding": "web/src/routes/community/+server.ts",
       "reason": "The vanity redirect has no Kit data representation. The installed Worker fixture compares the public response across both owners."

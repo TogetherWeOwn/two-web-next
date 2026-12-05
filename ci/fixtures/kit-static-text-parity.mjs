@@ -81,6 +81,8 @@ export async function assertStaticTextParity(fetchWorker) {
     ["/privacy.md", "\nVersion 13\n"],
     ["/terms.md", "**Together We Own Terms of Use**"],
     ["/join.md", invite],
+    ["/tools/crossplay-checker.md", "Party pools:"],
+    ["/tools/timezone-planner.md", `[Open the planner](${appUrl}/tools/timezone-planner)`],
   ];
   for (const [path, phrase] of text) {
     const { body, headers } = await pair(path, 200, { headers: { accept: "text/html" } });
