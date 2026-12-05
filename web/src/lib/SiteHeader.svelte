@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import { dealsLink } from "#lib/catalog-nav.ts";
 
 // Default sign-in is the ordinary login round trip (/auth/discord), mirroring
 // the Hono shell (src/page-shell.tsx signInUrl). The RSVP and join entries
@@ -33,6 +34,9 @@ let {
   ember?: boolean;
 } = $props();
 const menuIsland = '<script src="/islands/site-header-menu.js" defer></' + "script>";
+// Deploy-wide deals bit from the root layout, shared with the footers; the
+// primary nav never reads session state or issues a read for it.
+const dealsLinked = dealsLink();
 const offerJoin = $derived(ember && !hideAccount && !authenticated && !accountChrome);
 </script>
 
@@ -48,6 +52,7 @@ const offerJoin = $derived(ember && !hideAccount && !authenticated && !accountCh
       aria-current={activeNav === "events" ? "page" : activeNav === "event" ? "location" : undefined}
       >Events</a
     >
+    {#if dealsLinked()}<a href="/deals">Deals</a>{/if}
     <!-- Hono offers this link to members only (session.member). This shell
       never reads session state itself: member-aware pages pass the boolean
       their load already holds, and the member board renders via activeNav
