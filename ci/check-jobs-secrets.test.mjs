@@ -8,7 +8,10 @@ import { parse } from "yaml";
 import {
   REQUIRED_JOBS_SECRETS,
   checkJobsSecrets,
+  IGDB_JOBS_SECRETS,
+  jobsSecretVars,
   missingRequiredSecrets,
+  requiredJobsSecrets,
   parseEnv,
   parseSecretNames,
   secretListArgs,
@@ -213,13 +216,48 @@ test("CLI fails closed on a missing secret and on wrangler failure without echoi
   assert.equal(failed.stdout, "");
 });
 
+test("IGDB catalog sync adds the Twitch pair, and production reads env.production vars", () => {
+  assert.deepEqual(requiredJobsSecrets(), REQUIRED_JOBS_SECRETS);
+  assert.deepEqual(requiredJobsSecrets({ IGDB_GAMES_ENABLED: "false" }), REQUIRED_JOBS_SECRETS);
+  assert.deepEqual(requiredJobsSecrets({ IGDB_GAMES_ENABLED: "true" }), [
+    ...REQUIRED_JOBS_SECRETS,
+    ...IGDB_JOBS_SECRETS,
+  ]);
+  assert.deepEqual(
+    missingRequiredSecrets(new Set(REQUIRED_JOBS_SECRETS), { IGDB_GAMES_ENABLED: "true" }),
+    IGDB_JOBS_SECRETS,
+  );
+  const jobs = readFileSync(new URL("../wrangler.jobs.jsonc", import.meta.url), "utf8");
+  assert.deepEqual(jobsSecretVars(""), {});
+  assert.equal(jobsSecretVars("production", () => jobs).IGDB_GAMES_ENABLED, "true");
+  assert.throws(
+    () => jobsSecretVars("production", () => '{"env":{"production":{}}}'),
+    /env.production has no vars/,
+  );
+});
+
+const productionPresent = JSON.stringify(
+  [...REQUIRED_JOBS_SECRETS, ...IGDB_JOBS_SECRETS].map((name) => ({ name })),
+);
+
 test("CLI --env=production lists the production jobs Worker with the same names-only contract", () => {
-  const result = cliWithStubbedWrangler(allPresent, {
+  const twitchMissing = cliWithStubbedWrangler(allPresent, {
+    args: ["--env=production"],
+    expected: PRODUCTION_ARGV,
+  });
+  assert.equal(twitchMissing.status, 1);
+  assert.match(
+    twitchMissing.stderr,
+    /Missing jobs Worker secret.*TWITCH_CLIENT_ID.*TWITCH_CLIENT_SECRET/,
+  );
+  assert.equal(twitchMissing.stdout, "");
+
+  const result = cliWithStubbedWrangler(productionPresent, {
     args: ["--env=production"],
     expected: PRODUCTION_ARGV,
   });
   assert.equal(result.status, 0);
-  for (const name of REQUIRED_JOBS_SECRETS) {
+  for (const name of [...REQUIRED_JOBS_SECRETS, ...IGDB_JOBS_SECRETS]) {
     assert.ok(result.stdout.includes(name), `stdout must list ${name}`);
   }
   assert.equal(result.stderr, "");
@@ -500,4 +538,17 @@ test("Jobs release uploads once and rollback restores the previous allocation", 
   await changeVersion({ ...env, DEPLOY_SHA: previousSha }, rollback, transport);
   assert.equal(readFileSync(receipt, "utf8"), uploaded);
   assert.deepEqual(calls, [...checkAllocation, "versions view", ...checkAllocation, ...finish]);
+});
+
+test("Jobs release refuses a serving version without the Twitch pair", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "jobs-wrangler-twitch-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const { calls, env, execute, fetchImpl } = jobsReleaseFixture(scratch, {
+    secrets: REQUIRED_JOBS_SECRETS,
+  });
+  await assert.rejects(
+    changeVersion(env, { expected: previous, rollback: null }, { execute, fetchImpl }),
+    /missing required secret\(s\): TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET/,
+  );
+  assert.ok(!calls.includes("versions upload"));
 });

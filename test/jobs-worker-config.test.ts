@@ -129,6 +129,15 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
   const production = jobs.env?.production;
   const webProduction = main.env?.production;
 
+  it("refreshes the verified Steam launch catalog on the production cron owner", () => {
+    expect(production?.vars?.IGDB_GAMES_ENABLED).toBe("true");
+    expect(production?.vars?.DEALS_HUB_ENABLED).toBe("true");
+    const stagingSteam = JSON.parse(jobs.vars.DEALS_PRODUCT_MAP).steam;
+    const productionMap = JSON.parse(production?.vars?.DEALS_PRODUCT_MAP ?? "{}");
+    expect(stagingSteam["1091500"]).toBe(1877);
+    expect(productionMap).toEqual({ steam: stagingSteam });
+  });
+
   it("is a routeless production Worker that owns both production crons", () => {
     expect(production?.name).toBe("two-web-jobs-production");
     expect(production?.workers_dev).toBe(false);

@@ -568,6 +568,7 @@ async function main() {
     verifyStagingProof(JSON.parse(await readFile(proofPath, "utf8")), {
       ...pin,
       catalogLedgerState: catalog ? state : undefined,
+      eventsEdge: process.env.QUALIFIED_EVENTS_EDGE === "true",
     });
     if (refreshModes.includes(pin.mode)) {
       const live = await verifyPrivacyPolicy(PRODUCTION_ORIGIN);

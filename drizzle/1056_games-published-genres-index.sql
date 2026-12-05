@@ -1,0 +1,1 @@
+CREATE INDEX "games_published_genres_idx" ON "games" USING gin ("genres") WHERE "games"."allowlisted" AND "games"."fetched_at" IS NOT NULL;

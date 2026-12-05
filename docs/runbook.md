@@ -66,7 +66,8 @@ Not an incident entry: [Final import and reconcile](#final-import-and-reconcile)
 [Quarterly moderator access review](#quarterly-moderator-access-review)
 (scheduled quarterly review, not incident response) and
 [security.txt expiry review and renewal](#securitytxt-expiry-review-and-renewal) and
-[Enable game reviews on the catalog](#enable-game-reviews-on-the-catalog)
+[Enable game reviews on the catalog](#enable-game-reviews-on-the-catalog) and
+[About edge cache](#about-edge-cache) (isolated qualification)
 are not incident entries; read those sections directly when that work is authorized.
 
 ## Safety and escalation
@@ -492,6 +493,11 @@ Durable Objects and alarms, scheduled Workers, Stream inputs, and database compu
 Preserve all holds. Record exact-SHA startup and readiness, the bounded use window,
 and native cleanup or expiry even on failure or cancellation. An idle charge needs a
 dated owner exception with resource scope, cost, and expiry or review date.
+
+### Events HTML edge cache
+
+Qualify with XFS `qualify_events_edge`, then dispatch `cutover_mode=events-edge-enable` with a fresh catalog promotion. Attachment follows the app's passing watch. Record unsigned p50/p95 and watch both Workers for 30 minutes after attachment.
+Detach with `cutover_mode=events-edge-disable` on protected main before any app version change or rollback. After a failed or interrupted activation, confirm detachment by running disable. Warm hits skip the PostgreSQL read budget. Origin requests still use it.
 
 ### Shared production window with TWO bot
 
@@ -2615,7 +2621,7 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 ## Enable game reviews on the catalog
 
-Verify the full catalog ledger through 1055, including the review retention
+Verify the full catalog ledger through 1056, including the review retention
 routine from [migration 1054](retention-ledger.md#game-review-retention-operations).
 Serve the approved review disclosure in Privacy Policy Version 14 and the review
 licence in Terms Version 2 with reviews off. Verify both documents in HTML and
@@ -2650,3 +2656,31 @@ Changing `SESSION_SECRET` invalidates signed sessions/state; changing Discord
 credentials affects OAuth and guild operations. Never revive a compromised old
 secret merely to make a code rollback succeed, and never set QA credentials on
 production. Credential refusal is a blocker, not a reason to hunt for another.
+
+## About edge cache
+
+The About edge Worker uses default placement and forwards cache misses to the
+Kit Worker through `ORIGIN`. Its Cache API entries are local to each Cloudflare
+location and expire after 60 seconds. The Worker serves the original Kit HTML,
+CSP and robots policy with a fresh request ID and `Cache-Control: private, no-store`.
+It bypasses cookies, authorization, GPC, conditional and range requests,
+prefetches, and URLs or representations outside the exact HTML GET.
+
+For acceptance, dispatch `xfs-qualification.yml` on the candidate branch with
+`about_edge_build=true`. Deploy the artifact's `kit/_worker.js` with
+`assets/` as `ASSETS` in an isolated `ts-two-web-next-<key>-kit` Worker.
+Set IAD placement and `APP_URL` to the isolated edge Worker's origin. Omit
+route-family flags and data bindings. Deploy the bundled edge entry as
+`ts-two-web-next-<key>-edge`, set the same `APP_URL`, bind `ORIGIN` to the Kit
+Worker and bind `CF_VERSION_METADATA` to Worker version metadata. Enable
+`workers.dev` for the two test Workers and delete both after recording the
+proof. Keep the Kit version fixed for the lifetime of the test site. Use a
+fresh site for a different Kit artifact so old fills cannot enter its cache.
+
+Run `node ci/fixtures/kit-about-edge-proof.mjs <edge-origin>` against a fresh
+deployment. Upload a fresh edge version before the TTL expires and pass the
+previous `documentHash` and `warmColos` as the second and third arguments. Expect
+a cold miss and warm hit with the same hash in a previously warm location. A
+new edge version makes every old key unreachable across all locations.
+A production rollout requires protected deploy, route and rollback workflows
+that coordinate the Kit version with the edge cache namespace.

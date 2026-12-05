@@ -16,8 +16,6 @@ const GAME_DETAIL_PHASES = [
   "catalog",
   "game_data",
   "prices",
-  "steam_cache",
-  "ranks",
   "reviews",
 ] as const;
 const MAX_GAME_DETAIL_PHASE_MS = 60_000;
