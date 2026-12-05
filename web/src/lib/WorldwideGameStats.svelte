@@ -41,6 +41,7 @@ const peaks = $derived([
           <div>
             <dt>{#if rank.sortHref}<a href={rank.sortHref}>{rank.label}</a>{:else}{rank.label}{/if}</dt>
             <dd>#{numbers.format(rank.rank)} · <a href={rank.url} rel="noreferrer">{rank.source}</a></dd>
+            <dd>As of <time datetime={rank.observedAt}>{checked.format(new Date(rank.observedAt))} UTC</time></dd>
           </div>
         {/each}
       </dl>
