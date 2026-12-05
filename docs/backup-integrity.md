@@ -145,7 +145,7 @@ its own step, so a red one fails the `check` job and therefore the required
 step is `continue-on-error`. The six gated suites run when the change scope
 selects `app` or `full` (any path under `bin/` or `ci/`, including
 `bin/db-backup.sh`, `bin/backup/**`, `ci/backup-*` and
-`ci/db-backup-*.sh`), and on every push to `main`, nightly run and
+`ci/db-backup-*.sh`), and on every push to `main`, scheduled run and
 dispatch. Docs-only and draft runs skip them like every other heavy step.
 `test/change-scope.test.ts` fails if a step is removed, loses its gate, swallows
 its exit code, or if a backup input stops selecting the `app` scope.

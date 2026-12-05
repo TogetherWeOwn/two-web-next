@@ -22,7 +22,9 @@ const checkedTime = new Intl.DateTimeFormat("en", {
 
 <article class="deal-card">
   {#if showGame && deal.coverUrl}
-    <img src={deal.coverUrl} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
+    {@const cover = deal.coverUrl.replace("/t_cover_big/", "/t_cover_small/")}
+    {@const retinaCover = deal.coverUrl.replace("/t_cover_big/", "/t_cover_small_2x/")}
+    <img src={cover} srcset={`${cover} 1x, ${retinaCover} 2x`} alt="" width="264" height="374" loading="lazy" referrerpolicy="no-referrer" />
   {/if}
   {#if showGame}
     <h2>
@@ -55,6 +57,8 @@ const checkedTime = new Intl.DateTimeFormat("en", {
     display: block;
     width: 5rem;
     height: auto;
+    aspect-ratio: 264 / 374;
+    object-fit: contain;
     border-radius: 0.25rem;
     margin-block-end: 0.75rem;
   }

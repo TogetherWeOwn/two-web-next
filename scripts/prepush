@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+timeout_bin=$(command -v timeout || command -v gtimeout) || {
+  echo 'pre-push: install GNU coreutils for the pre-push time limit.' >&2
+  exit 1
+}
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/two-web-prepush.XXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+PREPUSH_SCRATCH="$scratch" "$timeout_bin" -k 5s 170s node scripts/prepush.mjs "$@" || {
+  status=$?
+  echo "pre-push: push blocked (status $status). Fix the failing check and retry." >&2
+  exit "$status"
+}

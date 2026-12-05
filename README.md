@@ -113,7 +113,7 @@ renders a zero UTC offset as `GMT+00:00`, as the test suite pins.
 Node 22.18.0 fails the suite (ICU 77 renders `GMT`) and its bundled
 npm 10.9.3 could not install the lockfile until its optional-peer
 entries were completed. The `node22-compat` CI leg proves the floor
-nightly, on manual dispatch and on changes that can move it; see
+on Sundays, on manual dispatch and on changes that can move it; see
 [CONTRIBUTING.md](CONTRIBUTING.md) for the selection rules.
 Install development dependencies even when
 `NODE_ENV` is inherited as `production`:
@@ -232,6 +232,9 @@ content, and documented per-event URLs are fetchable or marked templates.
 ```sh
 npx vitest run test/machine-docs-followable-links-acceptance.test.ts test/ai-friendly-md.test.ts
 ```
+
+When the Deals hub is enabled on Kit, `/llms.txt` also links `/deals.md`. The
+Markdown alternate lists the hub's verified offers and links back to `/deals`.
 
 ## Coverage ratchet
 
@@ -399,7 +402,7 @@ npx playwright install --with-deps chromium
 Without Chromium the Vitest suites fail in `beforeAll`, vitest reports their
 cases as skipped, and the verifier fails the CI step. The `a11y` job reuses its
 cached Playwright Chromium. These steps run on `app`, `db` and `full` scopes,
-main and nightly.
+main and scheduled Sunday runs.
 
 Do not use `npm run deploy` as a test or build command.
 

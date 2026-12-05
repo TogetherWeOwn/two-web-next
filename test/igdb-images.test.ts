@@ -8,6 +8,8 @@ import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 const site = "https://togetherweown.com";
 const cdn = "https://images.igdb.com/igdb/image/upload";
 const cover = "/igdb-images/t_cover_big/co1234.jpg";
+const cardCover = "/igdb-images/t_cover_small/co1234.jpg";
+const retinaCardCover = "/igdb-images/t_cover_small_2x/co1234.jpg";
 
 function fixture() {
   const fetcher = vi.fn<typeof fetch>();
@@ -31,6 +33,7 @@ it("accepts only fixed IGDB image URLs and canonical cache paths", async () => {
     `https://user@images.igdb.com/igdb/image/upload/t_cover_big/co1234.jpg`,
     `${cdn}/t_cover_big/co1234.jpg?download=1`,
     `${cdn}/t_cover_big/co1234.jpg\n`,
+    `${cdn}/t_cover_small/co1234.jpg`,
     `${cdn}/t_screenshot_med/co1234.jpg`,
     cover,
     null,
@@ -43,11 +46,19 @@ it("accepts only fixed IGDB image URLs and canonical cache paths", async () => {
     `${cover}?url=https://example.com/image.jpg`,
     `${cover}/extra`,
     "/igdb-images/t_original/co1234.jpg",
+    "/igdb-images/t_1080p/co1234.avif",
+    "/igdb-images/t_cover_big/co1234.avif",
+    "/igdb-images/t_cover_small/co1234.avif",
+    "/igdb-images/t_cover_small_2x/co1234.avif",
     "/igdb-images/t_cover_big/co1234.svg",
     "/igdb-images/t_cover_big/co%2F1234.jpg",
     "/igdb-images/t_cover_big/%63o1234.jpg",
     "/igdb-images/t_cover_big/https://example.com/co1234.jpg",
     `/igdb-images/t_cover_big/${"a".repeat(33)}.jpg`,
+    "/igdb-images/t_cover_small_3x/co1234.jpg",
+    "/igdb-images/t_cover_small/co1234.svg",
+    "/igdb-images/t_cover_small_2x/co%2F1234.jpg",
+    `${retinaCardCover}?download=1`,
   ]) {
     const response = await serve(new Request(site + path));
     expect(response.status, path).toBe(404);
@@ -60,7 +71,12 @@ it("accepts only fixed IGDB image URLs and canonical cache paths", async () => {
 
 it.each([
   ["t_cover_big", "jpg", "image/jpeg"],
+  ["t_cover_small", "jpg", "image/jpeg"],
+  ["t_cover_small_2x", "jpg", "image/jpeg"],
   ["t_screenshot_med", "webp", "image/webp"],
+  ["t_screenshot_med", "avif", "image/avif"],
+  ["t_logo_med", "avif", "image/avif"],
+  ["t_logo_med", "jpg", "image/jpeg"],
   ["t_1080p", "png", "image/png"],
 ])(
   "caches %s %s at the edge for 30 days and reuses it for GET and HEAD",
@@ -141,26 +157,33 @@ it("refuses and never stores redirects, non-images, partial responses and origin
   expect(cache.put).not.toHaveBeenCalled();
 });
 
-it("preserves image caching through the Kit dispatcher without reading a session", async () => {
-  const { serve, fetcher, work } = fixture();
-  fetcher.mockResolvedValue(new Response("cover", { headers: { "Content-Type": "image/jpeg" } }));
-  const url = new URL(cover, site);
-  const event = { url, request: new Request(url), route: { id: KIT_IGDB_IMAGE_ROUTE.dynamic.id } };
-  const resolve = vi.fn(() => serve(event.request));
-  const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
-  const sessionFor = vi.fn();
-  const deps = { appUrl: site, resolve, honoFetch, sessionFor };
-  const response = await dispatchHookRequest(event, {
-    ...deps,
-    apiFamilies: [{ flag: "true", routes: [KIT_IGDB_IMAGE_ROUTE] }],
-  });
-  expect(response.headers.get("Cache-Control")).toBe("public, max-age=2592000, immutable");
-  await Promise.all(work);
-  expect(honoFetch).not.toHaveBeenCalled();
-  expect(sessionFor).not.toHaveBeenCalled();
-  expect((await dispatchHookRequest(event, deps)).status).toBe(404);
-  expect(resolve).toHaveBeenCalledOnce();
-});
+it.each([cover, cardCover, retinaCardCover])(
+  "serves %s through Kit without reading a session",
+  async (path) => {
+    const { serve, fetcher, work } = fixture();
+    fetcher.mockResolvedValue(new Response("cover", { headers: { "Content-Type": "image/jpeg" } }));
+    const url = new URL(path, site);
+    const event = {
+      url,
+      request: new Request(url),
+      route: { id: KIT_IGDB_IMAGE_ROUTE.dynamic.id },
+    };
+    const resolve = vi.fn(() => serve(event.request));
+    const honoFetch = vi.fn(async () => new Response(null, { status: 404 }));
+    const sessionFor = vi.fn();
+    const deps = { appUrl: site, resolve, honoFetch, sessionFor };
+    const response = await dispatchHookRequest(event, {
+      ...deps,
+      apiFamilies: [{ flag: "true", routes: [KIT_IGDB_IMAGE_ROUTE] }],
+    });
+    expect(response.headers.get("Cache-Control")).toBe("public, max-age=2592000, immutable");
+    await Promise.all(work);
+    expect(honoFetch).not.toHaveBeenCalled();
+    expect(sessionFor).not.toHaveBeenCalled();
+    expect((await dispatchHookRequest(event, deps)).status).toBe(404);
+    expect(resolve).toHaveBeenCalledOnce();
+  },
+);
 
 const [game, deals] = catalogPayloads;
 const credit = /<a href="https:\/\/www\.igdb\.com"[^>]*>Game data by IGDB\.com<\/a>/g;
@@ -171,7 +194,8 @@ it.each([
   ["games", { page: 1, sorts: [], games: [game.expected] }, game.expected.coverUrl],
   ["games/[slug]", game.expected, game.expected.coverUrl],
   ["games/[slug]", { ...game.expected, igdbUrl: undefined }, game.expected.coverUrl],
-  ["deals", deals.expected, deals.expected.deals[0].coverUrl],
+  ["deals", deals.expected, cardCover],
+  ["deals", { ...deals.expected, deals: [{ ...deals.expected.deals[0], coverUrl: null }] }, null],
   ["deals", { ...deals.expected, deals: [] }, null],
   ["deals", { directory: { games: [game.expected], page: 1, hasNext: false } }, null],
 ] as const)("renders server-side IGDB links and images on %s", async (path, data, cover) => {
@@ -188,7 +212,48 @@ it.each([
     if (isDetail && "igdbUrl" in data && data.igdbUrl) expect(main).toMatch(gameLink);
     else expect(main).not.toContain("View on IGDB.com");
     if (cover) expect(html).toContain(`src="${cover}"`);
+    if (path === "deals") {
+      expect(main).not.toContain('src="/igdb-images/t_cover_big/');
+      if (cover) {
+        expect(main).toContain(`srcset="${cardCover} 1x, ${retinaCardCover} 2x"`);
+        expect(main).toMatch(/width="264" height="374" loading="lazy"/);
+      } else {
+        expect(main).not.toContain("/igdb-images/");
+      }
+    }
     expect(html).not.toContain("images.igdb.com");
+  } finally {
+    cleanup();
+  }
+});
+
+it("renders shareable free-filter links, sponsored disclosure and a clear empty state on Deals", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/deals/+page.svelte");
+  const data = {
+    ...deals.expected,
+    deals: [{ ...deals.expected.deals[0], price: "USD 0.00", amount: 0 }],
+    canonical: `${site}/deals?store=humble`,
+    jsonLd: null,
+    freeOnly: true,
+    store: "Humble Bundle",
+    storeSlug: "humble",
+  };
+  try {
+    const html = renderPage(data);
+    expect(html).toMatch(/<search[^>]* aria-label="Deals by price"/);
+    expect(html).toMatch(
+      /href="\/deals\?store=humble&amp;price=free" aria-current="true"[^>]*>Free only/,
+    );
+    expect(html).toMatch(/href="\/deals\?price=free"[^>]*>All game deals/);
+    expect(html).toMatch(/href="\/deals\?store=steam&amp;price=free"[^>]*>Steam deals/);
+    expect(html).toContain('rel="sponsored nofollow noreferrer noopener"');
+    expect(html).toContain("Some links on this page are affiliate links.");
+    expect(html).not.toContain('data-testid="catalog-jsonld"');
+
+    const empty = renderPage({ ...data, deals: [], hasAffiliateLinks: false });
+    expect(empty).toContain("There are no verified free Humble Bundle offers right now.");
+    expect(empty).toMatch(/href="\/deals\?store=humble"[^>]*>Show all prices/);
+    expect(empty).not.toContain("Some links on this page are affiliate links.");
   } finally {
     cleanup();
   }
