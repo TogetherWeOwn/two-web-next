@@ -940,8 +940,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 8);
-  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 8);
+  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 9);
+  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 9);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(
@@ -963,8 +963,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 10,
-    CLOUDFLARE_ACCOUNT_ID: 11,
+    CLOUDFLARE_API_TOKEN: 13,
+    CLOUDFLARE_ACCOUNT_ID: 14,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,
@@ -1628,7 +1628,6 @@ test("production promotion and rollback mutations share one static non-cancellin
   const deployGroup = jobConcurrencyBlocks(deploy)[0].group;
   const rollbackGroup = jobConcurrencyBlocks(production)[0].group;
   assert.equal(deployGroup, rollbackGroup, "promotion and rollback locks must match exactly");
-  const { jobs } = parse(deploy);
   assert.equal(jobs["deploy-production"].concurrency.queue, "max");
   assert.deepEqual(jobs["events-edge"].concurrency, jobs["deploy-production"].concurrency);
 });
