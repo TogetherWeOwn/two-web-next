@@ -55,8 +55,8 @@ def cloudflare(path, method="GET", body=None, missing=False):
 
 
 def fixture_config(source, name, origin, db):
-    require(re.fullmatch(r"ts-two-web-next-[a-z0-9]{1,24}-mailflare", name) and
-            re.fullmatch(rf"https://{name}\.[a-z0-9-]+\.workers\.dev", origin) and
+    require(origin.startswith(f"https://{name}.") and re.fullmatch(r"ts-two-web-next-[a-z0-9]{1,24}-mailflare", name) and
+            re.fullmatch(r"https://[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev", origin) and
             UUID.fullmatch(db) and db != LIVE_DB, "Invalid fixture target or database")
     return {**{key: source[key] for key in ("compatibility_date", "compatibility_flags", "rules")},
             "name": name, "main": "index.js", "workers_dev": True, "preview_urls": False,
