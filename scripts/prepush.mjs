@@ -1,10 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, matchesGlob } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 8 << 20 });
 const main = "refs/remotes/origin/main";
 const rootBin = "./node_modules/.bin/";
+const ASSET_PATHS =
+  /^(?:assets\/|public\/|vendor\/design-kit\/|ci\/(?:budgets\/|build-(?:leaf-css|events-css|ember-tokens)\.mjs))/;
 const env = {
   PATH: process.env.PATH,
   CI: "1",
@@ -87,22 +90,54 @@ function scan(mainSha, head, scratch) {
   );
 }
 
+// Contract tests that read these paths as text, not imports. Each entry is a
+// repeat CI failure that a local run catches in seconds without a database.
+const CONTRACT_TESTS = [
+  [
+    /^\.github\/workflows\//,
+    [
+      "test/ci-concurrency.test.ts",
+      "test/workflow-runners.test.ts",
+      "test/required-checks.test.ts",
+    ],
+  ],
+  [/^\.github\/workflows\/ci\.yml$/, ["test/change-scope.test.ts"]],
+  [/^(?:src\/|tail\/|wrangler.*\.jsonc$|docs\/architecture)/, ["test/architecture-doc.test.ts"]],
+  [/^src\/pages/, ["test/page-shells.test.ts"]],
+  [/^(?:src\/kit-|web\/)/, ["test/kit-facade-compiler.test.ts"]],
+  [ASSET_PATHS, ["test/leaf-css-build-time.test.ts", "test/leaf-css-drift.test.ts"]],
+  [/^\.github\/(?:scripts\/gitleaks|workflows\/pr-gates)/, ["test/gitleaks-wiring.test.ts"]],
+];
+// The Kit payload contract maps every suite assertion to a stable check ID.
+const KIT_PAYLOADS =
+  /^(?:ci\/(?:kit-public-payloads\.json|check-kit-payloads\.mjs)|test\/kit-(?:no-member-data-contract|public-events-payload|root-layout-load|game-reviews-payload)\.test\.m?ts|src\/kit-|web\/src\/.*\.server\.ts$)/;
+
+// Biome formats YAML too: CI's `biome ci .` reads workflow files.
+export const BIOME_FILES = /\.(?:[cm]?[jt]sx?|jsonc?|css|svelte|html|ya?ml)$/;
+
+export function selectUnits(paths, exists = existsSync) {
+  const has = (pattern) => paths.some((path) => pattern.test(path));
+  // Changed test files run as committed; database suites skip without DATABASE_URL.
+  const changed = paths.filter((path) => /^test\/(?:[\w.-]+\/)*[\w.-]+\.test\.ts$/.test(path));
+  const mapped = CONTRACT_TESTS.flatMap(([pattern, files]) => (has(pattern) ? files : []));
+  return {
+    units: [...new Set([...mapped, ...changed])].filter((file) => exists(file)).sort(),
+    kitPayloads: has(KIT_PAYLOADS),
+  };
+}
+
 function checkCode(base, head, scratch) {
   const paths = git("diff", "--name-only", "--no-renames", "-z", base, head, "--")
     .split("\0")
     .filter(Boolean);
   const has = (pattern) => paths.some((path) => pattern.test(path));
-  const files = paths.filter(
-    (path) => /\.(?:[cm]?[jt]sx?|jsonc?|css|svelte|html)$/.test(path) && existsSync(path),
-  );
+  const files = paths.filter((path) => BIOME_FILES.test(path) && existsSync(path));
   if (files.length)
     run(`${rootBin}biome`, "ci", "--error-on-warnings", "--no-errors-on-unmatched", "--", ...files);
 
   const worker = has(/^(?:src\/|tail\/|wrangler.*\.jsonc$)/);
   const kit = has(/^(?:web\/|src\/kit-)/);
-  const assets = has(
-    /^(?:assets\/|public\/|vendor\/design-kit\/|ci\/(?:budgets\/|build-(?:leaf-css|events-css|ember-tokens)\.mjs))/,
-  );
+  const assets = has(ASSET_PATHS);
   const rootTypes =
     worker || has(/^(?:test\/|tier0\/|ci\/.*\.ts$|(?:package(?:-lock)?|tsconfig)\.json$)/);
   if ((rootTypes || kit) && !existsSync("web/node_modules/svelte/package.json")) {
@@ -126,18 +161,10 @@ function checkCode(base, head, scratch) {
       `--outfile=${join(scratch, "worker.mjs")}`,
     );
 
-  // These explicit fixtures need neither a database nor browser. Keep selection bounded.
-  const units = Object.entries({
-    "test/architecture-doc.test.ts": worker || has(/^docs\/architecture/),
-    "test/page-shells.test.ts": has(/^src\/pages/),
-    "test/kit-facade-compiler.test.ts": kit,
-    "test/leaf-css-build-time.test.ts": assets,
-    "test/leaf-css-drift.test.ts": assets,
-    "test/gitleaks-wiring.test.ts": has(/^\.github\/(?:scripts\/gitleaks|workflows\/pr-gates)/),
-  }).flatMap(([file, selected]) =>
-    (selected || paths.includes(file)) && existsSync(file) ? [file] : [],
-  );
+  // These fixtures need neither a database nor a browser.
+  const { units, kitPayloads } = selectUnits(paths);
   if (units.length) run("npm", "run", "test:unit", "--", ...units);
+  if (kitPayloads) run("npm", "run", "check:kit-payloads");
   if (has(/^(?:scripts\/(?:prepush|install-hooks)|\.githooks\/|ci\/install-hook-inventory)/)) {
     run(
       process.execPath,
@@ -148,35 +175,39 @@ function checkCode(base, head, scratch) {
   }
 }
 
-try {
-  const head = git("rev-parse", "HEAD").trim();
-  if (process.argv[2] === "--push") {
-    const updates = readFileSync(0, "utf8")
-      .trim()
-      .split("\n")
-      .map((row) => row.split(" "));
-    if (
-      updates.some(
-        ([, oid, ref]) => ref?.startsWith("refs/heads/") && !/^0+$/.test(oid) && oid !== head,
-      )
-    ) {
-      throw new Error("Check out and push one branch tip at a time");
+function prepush() {
+  try {
+    const head = git("rev-parse", "HEAD").trim();
+    if (process.argv[2] === "--push") {
+      const updates = readFileSync(0, "utf8")
+        .trim()
+        .split("\n")
+        .map((row) => row.split(" "));
+      if (
+        updates.some(
+          ([, oid, ref]) => ref?.startsWith("refs/heads/") && !/^0+$/.test(oid) && oid !== head,
+        )
+      ) {
+        throw new Error("Check out and push one branch tip at a time");
+      }
+    } else if (process.argv.length > 2) throw new Error("Usage: scripts/prepush");
+    if (git("status", "--porcelain", "--untracked-files=no").trim()) {
+      throw new Error("Commit or stash tracked changes so checks run against the pushed commit");
     }
-  } else if (process.argv.length > 2) throw new Error("Usage: scripts/prepush");
-  if (git("status", "--porcelain", "--untracked-files=no").trim()) {
-    throw new Error("Commit or stash tracked changes so checks run against the pushed commit");
-  }
 
-  const mainSha = git("rev-parse", "--verify", main).trim();
-  const base = git("merge-base", mainSha, head).trim();
-  git("diff", "--check", base, head, "--");
-  checkSize(base, head);
-  const scratch = process.env.PREPUSH_SCRATCH;
-  if (!scratch) throw new Error("Use scripts/prepush to run the gate");
-  scan(mainSha, head, scratch);
-  checkCode(base, head, scratch);
-  console.log("pre-push: all selected checks passed");
-} catch (error) {
-  console.error(`pre-push: ${error.message}`);
-  process.exitCode = 1;
+    const mainSha = git("rev-parse", "--verify", main).trim();
+    const base = git("merge-base", mainSha, head).trim();
+    git("diff", "--check", base, head, "--");
+    checkSize(base, head);
+    const scratch = process.env.PREPUSH_SCRATCH;
+    if (!scratch) throw new Error("Use scripts/prepush to run the gate");
+    scan(mainSha, head, scratch);
+    checkCode(base, head, scratch);
+    console.log("pre-push: all selected checks passed");
+  } catch (error) {
+    console.error(`pre-push: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) prepush();

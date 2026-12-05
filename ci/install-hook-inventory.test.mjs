@@ -5,6 +5,7 @@ import { copyFileSync, mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, it } from "node:test";
+import { BIOME_FILES, selectUnits } from "../scripts/prepush.mjs";
 import { inventoryHooks, REVIEWED_ROOT_HOOKS, sha256 } from "./install-hook-inventory.mjs";
 
 const roots = [];
@@ -69,6 +70,44 @@ it("pre-push is tracked and blocks a linked worktree push while preserving prior
   const old = push(root, "in-flight");
   assert.equal(old.status, 0, old.stderr);
   assert.match(old.stderr, /prior hook ran/);
+});
+
+// Each case is a repeat CI failure the pre-push selection must catch locally.
+describe("pre-push selection", () => {
+  const select = (...paths) => selectUnits(paths, () => true);
+
+  it("pre-push formats workflow YAML the way CI's biome ci does", () => {
+    assert.ok(BIOME_FILES.test(".github/workflows/mailflare-release.yml"));
+    assert.ok(BIOME_FILES.test("ci/kit-worker-e2e.mjs"));
+    assert.ok(!BIOME_FILES.test("docs/runbook.md"));
+  });
+
+  it("pre-push runs the workflow contract tests for a workflow edit", () => {
+    assert.deepEqual(select(".github/workflows/deploy.yml").units, [
+      "test/ci-concurrency.test.ts",
+      "test/required-checks.test.ts",
+      "test/workflow-runners.test.ts",
+    ]);
+    assert.ok(select(".github/workflows/ci.yml").units.includes("test/change-scope.test.ts"));
+  });
+
+  it("pre-push runs every changed test file and only existing ones", () => {
+    assert.deepEqual(select("test/tail-aggregator-stall-acceptance.test.ts").units, [
+      "test/tail-aggregator-stall-acceptance.test.ts",
+    ]);
+    assert.deepEqual(
+      selectUnits(["test/removed.test.ts", "test/helpers/x.ts"], () => false).units,
+      [],
+    );
+  });
+
+  it("pre-push runs the Kit payload contract when its suite or server loads change", () => {
+    assert.ok(select("test/kit-no-member-data-contract.test.ts").kitPayloads);
+    assert.ok(select("ci/kit-public-payloads.json").kitPayloads);
+    assert.ok(select("web/src/routes/games/[slug]/+page.server.ts").kitPayloads);
+    assert.ok(!select("web/src/lib/Button.svelte").kitPayloads);
+    assert.ok(!select("docs/runbook.md").kitPayloads);
+  });
 });
 
 const fixture = (scripts, packages = {}) => {
