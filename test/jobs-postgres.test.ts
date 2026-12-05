@@ -4,7 +4,12 @@ import { type SQL, sql as query } from "drizzle-orm";
 import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
 import type { GamesFilters } from "../src/games/browse-filters";
-import { loadCatalogDeals, loadCatalogGame, lowestGamePrices, relatedGames } from "../src/games/catalog";
+import {
+  loadCatalogDeals,
+  loadCatalogGame,
+  lowestGamePrices,
+  relatedGames,
+} from "../src/games/catalog";
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
 import { refreshGameStats } from "../src/games/game-stats-job";
 import { readGlobalRanks, refreshGlobalRanks } from "../src/games/global-ranks";
