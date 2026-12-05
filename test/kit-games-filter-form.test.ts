@@ -14,7 +14,7 @@ import {
   normalizeGamesSearch,
 } from "../src/games/browse-form";
 import { eightUnlistedPlatforms, mixedPlatforms } from "./fixtures/catalog";
-import { attr, disabled, elements, firstForm } from "./helpers/kit-edit-controls";
+import { attr, disabled, elements, firstForm, textOf } from "./helpers/kit-edit-controls";
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -60,13 +60,21 @@ export const renderForm = (form) => render(Form, { props: { form } }).body;`,
   rmSync(scratch, { recursive: true, force: true });
 }, 120000);
 
-/** Read the Games form's nested inputs, including repeated platform names. */
+/** Read the Games form's nested inputs and menus, including repeated platform names. */
 function gamesInputs(html: string) {
   const form = firstForm(html);
   expect(attr(form, "method")).toBe("get");
   expect(attr(form, "action")).toBe("/games");
   return elements(form).flatMap((element) => {
     const name = attr(element, "name");
+    if (element.tagName === "select" && name && !disabled(element)) {
+      // A single select submits its selected option, or its first option when none is selected.
+      const options = elements(element).filter((child) => child.tagName === "option");
+      const option = options.find((o) => attr(o, "selected") !== undefined) ?? options[0];
+      if (!option) return [];
+      const value = attr(option, "value") ?? textOf(option);
+      return [{ name, type: "select", value, choice: false, checked: false }];
+    }
     const type = attr(element, "type") ?? "text";
     if (
       element.tagName !== "input" ||
@@ -135,19 +143,80 @@ describe("Kit games filter form round trip", () => {
     }
   });
 
-  it("keeps hidden list filters, the sort and the release choice on resubmit", () => {
+  it("restores genre, age, platform, sort and hidden filters from a shared URL", () => {
     const fields = submitted(
       gamesInputs(
-        renderForm(load("preset=upcoming&genre=RPG&tag=Fantasy&age=12&critic=70&ttb=20&sort=name")),
+        renderForm(
+          load(
+            "preset=upcoming&genre=Card+%26+Board+Game&genre=RPG&platform=Linux&tag=Fantasy&age=12&critic=70&ttb=20&sort=name&page=2",
+          ),
+        ),
       ),
     );
     const { query } = resubmit(fields);
-    expect(query?.filters).toMatchObject({ when: "upcoming", genre: ["RPG"], tag: ["Fantasy"] });
-    expect(query?.filters).toMatchObject({ age: 12, critic: 70, ttbHours: 20 });
+    expect(query?.filters).toMatchObject({
+      when: "upcoming",
+      genre: ["Card & Board Game", "RPG"],
+      platform: ["Linux"],
+      tag: ["Fantasy"],
+      age: 12,
+      critic: 70,
+      ttbHours: 20,
+    });
     expect(fields).toContainEqual(["sort", "name"]);
+    expect(fields.some(([name]) => name === "page")).toBe(false);
     // Choosing "Any time" clears the collection's release window.
     const cleared = resubmit(edit(fields, "when", [""]));
     expect(cleared.query?.filters.when).toBeUndefined();
+  });
+
+  it("submits native genre and age choices and clears both with Any", () => {
+    const html = renderForm(load("", false));
+    expect(html).toMatch(/<form\b[^>]*\bmethod="get"\s+action="\/games"/);
+    expect(html).toContain('<option value="Role-playing (RPG)">');
+    expect(html).toContain('<option value="12">12 years</option>');
+    const defaults = submitted(gamesInputs(html));
+    expect(defaults).toEqual(
+      expect.arrayContaining([
+        ["genre", ""],
+        ["age", ""],
+      ]),
+    );
+    expect(resubmit(defaults, false).query?.filters).toEqual({});
+
+    const chosen = edit(edit(defaults, "genre", ["Role-playing (RPG)"]), "age", ["12"]);
+    expect(resubmit(chosen, false).query?.filters).toEqual({
+      genre: ["Role-playing (RPG)"],
+      age: 12,
+    });
+
+    const restored = submitted(gamesInputs(renderForm(load("genre=Unlisted&age=12", false))));
+    expect(restored).toEqual(
+      expect.arrayContaining([
+        ["genre", "Unlisted"],
+        ["age", "12"],
+      ]),
+    );
+    const cleared = edit(edit(restored, "genre", [""]), "age", [""]);
+    expect(resubmit(cleared, false).query?.filters).toEqual({});
+  });
+
+  it("round-trips eight URL genres and can clear the menu while keeping the others", () => {
+    const genres = [
+      "Adventure",
+      "Arcade",
+      "Card & Board Game",
+      "Indie",
+      "MOBA",
+      "RPG",
+      "Shooter",
+      "Strategy",
+    ];
+    const search = new URLSearchParams(genres.map((genre) => ["genre", genre]));
+    const fields = submitted(gamesInputs(renderForm(load(search.toString()))));
+    expect(resubmit(fields).query?.filters.genre).toEqual(genres);
+    const cleared = resubmit(edit(fields, "genre", ["", ...genres.slice(1)]));
+    expect(cleared.query?.filters.genre).toEqual(genres.slice(1));
   });
 
   it.each([

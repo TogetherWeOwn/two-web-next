@@ -1,9 +1,11 @@
 import {
+  GAMES_FILTER_AGES,
   GAMES_FILTER_LIST_LIMIT,
   GAMES_PRESETS,
   type GamesPreset,
   type GamesQuery,
 } from "./browse-filters";
+import { GAMES_GENRE_PAGES } from "./collection-pages";
 
 const PRESET_LABELS: Record<GamesPreset, string> = {
   popular: "Popular",
@@ -38,7 +40,8 @@ const isNumber = (values: string[]) => values.length === 1 && NUMBER.test(values
 
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
-  const blankable: string[] = [...RANGES.flat(), "when"];
+  const blankable: string[] = [...RANGES.flat(), "when", "genre"];
+  if (search.getAll("age").length === 1) blankable.push("age");
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
   for (const name of RANGES.flat()) {
@@ -68,6 +71,11 @@ const dollars = (cents: number | undefined, round: (n: number) => number) =>
 export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string) {
   const f = query.filters;
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
+  const [genre = "", ...otherGenres] = f.genre ?? [];
+  const genres = new Set(Object.keys(GAMES_GENRE_PAGES));
+  // Keep the first URL genre in the menu and make the other URL genres removable.
+  if (genre) genres.add(genre);
+  for (const name of otherGenres) genres.delete(name);
   const selectedPlatforms = new Set(f.platform);
   // Keep every selection and offer only as many more choices as the form can submit.
   const optionalPlatforms = GAMES_FORM_PLATFORMS.filter(
@@ -94,6 +102,11 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
     to: f.releasedTo === undefined ? "" : String(f.releasedTo),
     when: f.when ?? "",
     preorder: f.preorder === true,
+    genre,
+    genres: [...genres],
+    otherGenres,
+    age: f.age === undefined ? "" : String(f.age),
+    ages: GAMES_FILTER_AGES,
     platforms: [
       ...GAMES_FORM_PLATFORMS.filter(
         (item) => selectedPlatforms.has(item[0]) || optionalPlatforms.includes(item),
@@ -101,9 +114,7 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
       ...[...selectedPlatforms].filter((n) => !LISTED.has(n)).map((n) => [n, n] as const),
     ].map(([name, label]) => ({ name, label, checked: selectedPlatforms.has(name) })),
     hidden: [
-      ...(f.genre ?? []).map((value) => ["genre", value]),
       ...(f.tag ?? []).map((value) => ["tag", value]),
-      ...(f.age === undefined ? [] : [["age", String(f.age)]]),
       ...(f.critic === undefined ? [] : [["critic", String(f.critic)]]),
       ...(f.ttbHours === undefined ? [] : [["ttb", String(f.ttbHours)]]),
     ] as [string, string][],
