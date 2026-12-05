@@ -1,6 +1,6 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
-import { sql as query } from "drizzle-orm";
+import { type SQL, sql as query } from "drizzle-orm";
 import { type GamesIndexSort, listGamesIndex } from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
 import type { GamesFilters } from "../src/games/browse-filters";
@@ -9,6 +9,7 @@ import {
   loadCatalogDeals,
   loadCatalogGame,
   lowestGamePrices,
+  relatedGames,
 } from "../src/games/catalog";
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
 import { refreshGameStats } from "../src/games/game-stats-job";
@@ -1128,6 +1129,116 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await sql`update games set genres = '{}' where slug = 'related-source'`;
     const missing = await loadCatalogGame(fixture!.db, "related-source", vi.fn());
     expect(missing!.related).toEqual(hashOrder.slice(0, 6));
+  });
+
+  it("preserves the six related links and bounds ranking work on a catalog-sized fixture", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const client = isolated.client;
+    const execute = vi.spyOn(isolated.db, "execute");
+    // Compare against the bounded ranking from #3357.
+    const previousRanking = query`(
+      SELECT coalesce(json_agg(json_build_object('slug', r.slug, 'name', r.name)
+        ORDER BY r.shared_genres DESC, r.tie_breaker), '[]'::json)
+      FROM (SELECT other.slug, other.name,
+          CASE WHEN other.genres && game.genres OR EXISTS (
+            SELECT FROM unnest(game.genres) AS genre WHERE genre IS NULL
+          ) THEN cardinality(ARRAY(SELECT unnest(other.genres) INTERSECT SELECT unnest(game.genres)))
+          ELSE 0 END AS shared_genres,
+          md5(game.slug || '/' || other.slug) AS tie_breaker
+        FROM games other
+        WHERE other.allowlisted AND other.fetched_at IS NOT NULL AND other.igdb_id <> game.igdb_id
+        ORDER BY shared_genres DESC, tie_breaker LIMIT 6) r)`;
+    const selectRelated = (ranking: SQL, slug: string) => query`
+      SELECT ${ranking} AS related FROM games game WHERE game.allowlisted AND game.slug = ${slug}`;
+    type PlanNode = {
+      Alias?: string;
+      "Actual Loops": number;
+      "Actual Rows": number;
+      "Rows Removed by Filter"?: number;
+      "Sort Key"?: string[];
+      "Sort Method"?: string;
+      Plans?: PlanNode[];
+    };
+    type Explain = { Plan: PlanNode; "Execution Time": number };
+    const nodes = (node: PlanNode): PlanNode[] => [node, ...(node.Plans ?? []).flatMap(nodes)];
+    const rows = (node: PlanNode) => node["Actual Rows"] * node["Actual Loops"];
+    const profile = async (statement: SQL) => {
+      const sample = async () => {
+        const [row] = await isolated.db.execute<{ "QUERY PLAN": [Explain] }>(
+          query`EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) ${statement}`,
+        );
+        return row!["QUERY PLAN"][0];
+      };
+      const plans = [await sample(), await sample(), await sample()];
+      const plan = nodes(plans[1]!.Plan);
+      const scans = plan.filter((node) => node.Alias?.startsWith("other"));
+      const rankingSorts = plan.filter((node) =>
+        node["Sort Key"]?.some((key) => key.includes("md5(")),
+      );
+      return {
+        scannedRows: scans.reduce(
+          (total, node) =>
+            total + rows(node) + (node["Rows Removed by Filter"] ?? 0) * node["Actual Loops"],
+          0,
+        ),
+        sortInputRows: rankingSorts.reduce((total, sort) => total + rows(sort.Plans![0]!), 0),
+        fullSortRows: rankingSorts
+          .filter((sort) => sort["Sort Method"] !== "top-N heapsort")
+          .reduce((total, sort) => total + rows(sort.Plans![0]!), 0),
+        medianMs: plans.map((plan) => plan["Execution Time"]).sort((a, b) => a - b)[1],
+      };
+    };
+
+    try {
+      await client`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at, details)
+        select 9100000 + n, 'catalog-related-' || n, n % 23 <> 0, 'Fixture game ' || n,
+          case
+            when n = 1 then array['Rare', 'Rare']
+            when n = 2 then array['Rare']
+            when n = 3 then array[null]::text[]
+            when n % 50 = 0 then array['Adventure', 'RPG', 'RPG']
+            when n % 10 = 0 then array['Adventure', 'Genre ' || n % 25]
+            when n % 17 = 0 then array['RPG']
+            else array['Genre ' || n % 25]
+          end,
+          now(), now() + interval '1 day', '{}'::jsonb
+        from generate_series(1, 150000) as n`;
+      await client`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at, details)
+        values (9300001, 'related-common', true, 'Common', '{Adventure,RPG,RPG}', now(), now() + interval '1 day', '{}'),
+          (9300002, 'related-sparse', true, 'Sparse', '{Rare}', now(), now() + interval '1 day', '{}'),
+          (9300003, 'related-missing', true, 'Missing', '{}', now(), now() + interval '1 day', '{}'),
+          (9300004, 'related-null', true, 'Null genre', '{NULL}', now(), now() + interval '1 day', '{}'),
+          (9300005, 'related-hidden-rare', false, 'Hidden', '{Rare}', now(), now() + interval '1 day', '{}'),
+          (9300006, 'related-unfetched-rare', true, null, '{Rare}', null, null, null)`;
+      await client`vacuum (analyze) games`;
+
+      for (const kind of ["common", "sparse", "missing", "null"]) {
+        const slug = `related-${kind}`;
+        const before = selectRelated(previousRanking, slug);
+        const after = selectRelated(relatedGames, slug);
+        const [baseline] = await isolated.db.execute<{ related: { slug: string; name: string }[] }>(
+          before,
+        );
+        execute.mockClear();
+        const game = await loadCatalogGame(isolated.db, slug, vi.fn());
+        expect(execute).toHaveBeenCalledTimes(1);
+        expect(game?.related).toHaveLength(6);
+        expect(game?.related).toEqual(baseline!.related);
+        if (kind === "null") continue;
+
+        const previous = await profile(before);
+        const current = await profile(after);
+        console.info("Related Games fixture plan", { kind, previous, current });
+        expect(current.fullSortRows).toBeLessThanOrEqual(6);
+        if (kind === "common") {
+          expect(current.scannedRows).toBeLessThan(previous.scannedRows);
+          expect(current.sortInputRows).toBeLessThan(previous.sortInputRows);
+        }
+      }
+    } finally {
+      execute.mockRestore();
+      await isolated.dispose();
+    }
   });
 
   it("serializes concurrent announcement claims and counts only acquired sends", async () => {

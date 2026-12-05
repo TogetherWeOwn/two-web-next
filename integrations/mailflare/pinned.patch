@@ -1,0 +1,83 @@
+diff --git a/env.d.ts b/env.d.ts
+index a69db42ff064c0f6583b7f71555e1366459563e4..6ba80be363540d43bbea0839704d4d23a3125898 100644
+--- a/env.d.ts
++++ b/env.d.ts
+@@ -1,0 +2,2 @@ interface CloudflareEnv {
++	MAILFLARE_RUM_ENABLED?: string;
++	MAILFLARE_RUM_SITE_TOKEN?: string;
+diff --git a/src/app/(auth)/login/login-client.tsx b/src/app/(auth)/login/login-client.tsx
+index 723670763ba826d2fb30dfd789b6d1c0ad512caf..230492a21870f45d72e5148a63437c898308d545 100644
+--- a/src/app/(auth)/login/login-client.tsx
++++ b/src/app/(auth)/login/login-client.tsx
+@@ -3,2 +2,0 @@
+-import Link from "next/link";
+-import { useRouter } from "next/navigation";
+@@ -32 +29,0 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
+-  const router = useRouter();
+@@ -43,3 +40,2 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
+-    router.replace(redirect ?? "/inbox");
+-    router.refresh();
+-  }, [router]);
++    window.location.replace(redirect ?? "/inbox");
++  }, []);
+@@ -289 +285 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
+-            <Link href="/forgot-password" className="text-xs font-medium text-blue-600 hover:underline">
++            <a href="/forgot-password" className="text-xs font-medium text-blue-600 hover:underline">
+@@ -291 +287 @@ export function LoginClient({ adding = false }: { adding?: boolean }) {
+-            </Link>
++            </a>
+diff --git a/src/app/(auth)/login/page.tsx b/src/app/(auth)/login/page.tsx
+index be882854b419b086819b753e7215e7d8f1daa411..90d00e0671ee5e1702e8d48c9cedd7a9528108a5 100644
+--- a/src/app/(auth)/login/page.tsx
++++ b/src/app/(auth)/login/page.tsx
+@@ -3,0 +4 @@ import { AuthGuard } from "@/components/auth/auth-guard";
++import { ACCOUNTS_COOKIE } from "@/lib/auth/accounts";
+@@ -21,0 +23 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
++	const signedOut = !adding && !user && !cookieStore.has(SESSION_COOKIE) && !cookieStore.has(ACCOUNTS_COOKIE);
+@@ -23,0 +26 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
++			{env.MAILFLARE_RUM_ENABLED === "true" && signedOut && <template data-mailflare-signed-out="" />}
+diff --git a/src/app/home-header-actions.tsx b/src/app/home-header-actions.tsx
+index 40a91e9..181e907 100644
+--- a/src/app/home-header-actions.tsx
++++ b/src/app/home-header-actions.tsx
+@@ -20 +20,5 @@ export function HomeHeaderActions() {
+-					<Link href={action.href}>{t(action.labelKey)}</Link>
++					{action.href === "/login" ? (
++						<a href={action.href}>{t(action.labelKey)}</a>
++					) : (
++						<Link href={action.href}>{t(action.labelKey)}</Link>
++					)}
+diff --git a/src/app/home-hero-actions.tsx b/src/app/home-hero-actions.tsx
+index 06a18a0a5f5866f8477e009e98e34c81a6a96ca1..8e780db20b57bb1bb6abd74b4d176da48976f63c 100644
+--- a/src/app/home-hero-actions.tsx
++++ b/src/app/home-hero-actions.tsx
+@@ -22,3 +22 @@ export function HomeHeroActions() {
+-				<Link href={hasUser ? "/inbox" : "/login"}>
+-					{hasUser ? t("home.viewInbox") : t("home.logIn")}
+-				</Link>
++				{hasUser ? <Link href="/inbox">{t("home.viewInbox")}</Link> : <a href="/login">{t("home.logIn")}</a>}
+diff --git a/src/components/auth/auth-guard.tsx b/src/components/auth/auth-guard.tsx
+index 321a36698aa21832f3d9d4eca563a06dcc53d953..4b95c7a256d327f393ea86f96684139276dee587 100644
+--- a/src/components/auth/auth-guard.tsx
++++ b/src/components/auth/auth-guard.tsx
+@@ -40 +40,4 @@ export function AuthGuard({ children, mode = "protected", requireMailbox, requir
+-					if (!allowAuthenticated) router.replace("/inbox");
++					if (!allowAuthenticated) {
++						if (pathname === "/login") window.location.replace("/inbox");
++						else router.replace("/inbox");
++					}
+diff --git a/worker.ts b/worker.ts
+index 2e088f3793b2fd7e13fa73b18337e69a8a9e46b6..ec8d44356dd70353f61046336380435bb178b08f 100644
+--- a/worker.ts
++++ b/worker.ts
+@@ -18,0 +19 @@ import {
++import { withLoginRum } from "./src/lib/login-rum";
+@@ -73 +74 @@ export default {
+-		return withD1BookmarkCookie(request, response, d1Session?.session);
++		return withD1BookmarkCookie(request, withLoginRum(request, response, env), d1Session?.session);
+diff --git a/wrangler.jsonc b/wrangler.jsonc
+index 15c6a85d2991d9bc89f1904c68987cb3b0f2e4b4..b41bc97c05c557f58c5d4c704f68963bfa82c516 100644
+--- a/wrangler.jsonc
++++ b/wrangler.jsonc
+@@ -6,0 +7 @@
++	"vars": { "MAILFLARE_RUM_ENABLED": "false" },
