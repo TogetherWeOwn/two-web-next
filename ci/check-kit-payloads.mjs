@@ -111,6 +111,11 @@ const CHECK_MATCHERS = [
     testContains: null,
   },
   {
+    id: "kit-payload-game-share",
+    describe: "Kit game share anonymous payload",
+    testContains: null,
+  },
+  {
     id: "kit-payload-games-index",
     describe: "Kit games browse anonymous payloads",
     testContains: null,
@@ -139,6 +144,11 @@ const CHECK_MATCHERS = [
     id: "kit-payload-crossplay",
     describe: "Kit static-leaf anonymous payloads",
     testContains: "GET /tools/crossplay-checker",
+  },
+  {
+    id: "kit-payload-game-picker",
+    describe: "Kit static-leaf anonymous payloads",
+    testContains: "GET /tools/game-picker",
   },
   {
     id: "kit-payload-timezone-planner",

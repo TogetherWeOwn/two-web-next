@@ -20,6 +20,7 @@ import {
 } from "../web/scripts/install-worker-facade.mjs";
 
 vi.mock("cloudflare:sockets", () => ({ connect: () => expect.unreachable("Unexpected socket") }));
+vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class WorkerEntrypoint {} }));
 
 // Exercise the real lock state machine with fixture admission, not XFS admission.
 // Filesystem admission is independently qualified on real XFS in CI.
@@ -117,7 +118,8 @@ describe("installWorkerFacade", () => {
     const dir = scratch(source);
     await installWorkerFacade({ dir, productionCutover: true });
     expect(read(dir, COMPANION_NAME)).toBe(source);
-    const { default: worker } = await load(dir);
+    const { default: worker, PrivacyEdge } = await load(dir);
+    expect(PrivacyEdge.prototype.fetch).toBeTypeOf("function");
     const response = await worker.fetch(
       new Request("https://togetherweown.com/internal/discord-live/v1/ingest", { method: "POST" }),
       env,
@@ -128,13 +130,14 @@ describe("installWorkerFacade", () => {
     const missingDatabase = /no database configured/;
     const alerts = vi.spyOn(console, "error").mockImplementation(() => {});
     const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
       await expect(worker.queue({ messages: [] }, env, {})).rejects.toThrow(missingDatabase);
       expect(alerts).not.toHaveBeenCalled();
       const background = [];
       const ctx = { waitUntil: (work) => background.push(work) };
       // Enabled catalog jobs fail here (no Twitch credentials, no database), but
-      // they settle beside reconcile with a fixed warning and never reject.
+      // they settle beside the failed reconcile and report their own diagnostics.
       const catalogEnv = {
         ...env,
         IGDB_GAMES_ENABLED: "true",
@@ -152,16 +155,29 @@ describe("installWorkerFacade", () => {
         "global-ranks",
         "igdb",
         "steam-popularity",
-        "steam-store",
       ];
-      expect(background).toHaveLength(expectedCatalogJobs.length);
+      expect(background).toHaveLength(expectedCatalogJobs.length + 1);
       await expect(Promise.all(background)).resolves.toEqual(
-        expectedCatalogJobs.map(() => undefined),
+        Array(expectedCatalogJobs.length + 1).fill(undefined),
       );
       const warnedJobs = warnings.mock.calls
         .filter(([line]) => line === "Catalog job failed.")
         .map(([, details]) => details.job);
       expect(warnedJobs.sort()).toEqual(expectedCatalogJobs);
+      expect(info.mock.calls.filter(([entry]) => entry.event === "steam_store_refresh")).toEqual([
+        [
+          {
+            event: "steam_store_refresh",
+            status: "failed",
+            due: 0,
+            written: 0,
+            lost_claim: 0,
+            retryable_failure: 0,
+            rate_limited: 0,
+            duration_ms: expect.any(Number),
+          },
+        ],
+      ]);
       expect(alerts).toHaveBeenCalledTimes(1);
       expect(JSON.parse(alerts.mock.calls[0][0])).toMatchObject({
         event: "scheduled.failing",
@@ -170,6 +186,7 @@ describe("installWorkerFacade", () => {
     } finally {
       alerts.mockRestore();
       warnings.mockRestore();
+      info.mockRestore();
     }
   });
 

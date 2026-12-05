@@ -98,6 +98,7 @@ export function gameRecoveryFixture(
     failed?: boolean;
     upcomingRows?: ReturnType<typeof gameRow>[];
     pastRows?: ReturnType<typeof gameRow>[];
+    catalogSlugsFor?: (name: string) => string[];
   } = {},
 ) {
   let failed = options.failed ?? false;
@@ -121,6 +122,9 @@ export function gameRecoveryFixture(
   };
   const db = drizzle(async (sql, params) => {
     queries.push({ sql, params: [...params] });
+    if (sql.includes('from "games"') && options.catalogSlugsFor) {
+      return { rows: options.catalogSlugsFor(String(params[0])).map((slug) => [slug]) };
+    }
     if (sql.includes('from "rsvps"')) return { rows: [] };
     if (/^select\s+distinct/i.test(sql)) {
       const limit = Number(params.at(-1));

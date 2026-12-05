@@ -7,10 +7,12 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { textContrast } from "../ci/a11y-interactions.mjs";
 import { committedPeriods, periodNow, periodPaths } from "../test/fixtures/hotzone-period-picker";
 import {
   compilePeriodKit,
   periodOrigin,
+  renderKitHotzoneStyleFixture,
   renderPeriodRequest,
   type PeriodKit,
   type PeriodTwin,
@@ -37,22 +39,21 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => kit?.dispose());
 
-async function fixture(page: Page, twin: PeriodTwin) {
+async function fixture(page: Page, twin: PeriodTwin, populated?: boolean) {
   const requests: { method: string; path: string; status: number }[] = [];
   await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.origin !== periodOrigin) return route.abort();
     if (request.isNavigationRequest() && url.pathname.startsWith("/hotzones")) {
-      const result = await renderPeriodRequest(
-        twin,
-        `${url.pathname}${url.search}`,
-        kit,
-        periodNow,
-      );
+      const path = `${url.pathname}${url.search}`;
+      const result =
+        populated === undefined
+          ? await renderPeriodRequest(twin, path, kit, periodNow)
+          : renderKitHotzoneStyleFixture(kit, path, populated);
       requests.push({
         method: request.method(),
-        path: `${url.pathname}${url.search}`,
+        path,
         status: result.status,
       });
       const candidates = [...result.html.matchAll(/class="([^"]+)"/g)].flatMap((match) =>
@@ -209,9 +210,8 @@ test("Kit Hotzones navigation identifies only the exact current page", async ({ 
         const suffix = value === "all" ? "" : query;
         const labels =
           index === 0
-            ? ["Joins heatmap", "Voice heatmap", "Games heatmap"]
+            ? ["All hot zones", "Joins heatmap", "Voice heatmap", "Games heatmap"]
             : ["All hot zones", "joins", "voice", "games"];
-        const linkPaths = index === 0 ? periodPaths.slice(1) : periodPaths;
         const navigation = hotzoneNavigation(page);
         await expect(navigation).toHaveCount(1);
         await expect(navigation.getByRole("link")).toHaveText(labels);
@@ -222,7 +222,7 @@ test("Kit Hotzones navigation identifies only the exact current page", async ({ 
           })),
         );
         expect(links).toEqual(
-          linkPaths.map((linkPath) => ({
+          periodPaths.map((linkPath) => ({
             href: linkPath + suffix,
             current: linkPath === path ? "page" : null,
           })),
@@ -231,6 +231,25 @@ test("Kit Hotzones navigation identifies only the exact current page", async ({ 
     }
   }
 });
+
+async function interactionColors(target: Locator) {
+  return target.evaluate((element) => {
+    const style = getComputedStyle(element);
+    const clear = "rgba(0, 0, 0, 0)";
+    let parent = element.parentElement;
+    while (parent && getComputedStyle(parent).backgroundColor === clear) {
+      parent = parent.parentElement;
+    }
+    if (!parent) throw new Error("Hotzones control must have a measurable background");
+    const adjacent = getComputedStyle(parent).backgroundColor;
+    return {
+      ink: style.color,
+      fill: style.backgroundColor === clear ? adjacent : style.backgroundColor,
+      adjacent,
+      ring: style.outlineColor,
+    };
+  });
+}
 
 async function captureNavigationFocus(link: Locator, page: Page, state: string, width: number) {
   await expect(link).toBeFocused();
@@ -255,6 +274,72 @@ for (const viewport of [
   { width: 1280, height: 800 },
   { width: 390, height: 844 },
 ]) {
+  for (const populated of [false, true]) {
+    test(`Kit Hotzones Ember interactions at ${viewport.width}px with ${populated ? "populated" : "empty"} grids`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await fixture(page, "Kit", populated);
+      for (const path of periodPaths) {
+        await test.step(path, async () => {
+          const query = "?season=2026-02";
+          await page.goto(`${periodOrigin}${path}${query}`);
+          const nav = hotzoneNavigation(page);
+          const current = nav.locator('a[aria-current="page"]');
+          await expect(current).toHaveAttribute("href", path + query);
+          await expect(current).toHaveCSS("background-color", "rgb(255, 156, 54)");
+          await expect(current).toHaveCSS("text-decoration-thickness", "2px");
+          const selected = await interactionColors(current);
+          expect(textContrast(selected.fill, selected.adjacent)).toBeGreaterThanOrEqual(3);
+
+          const picker = page.getByRole("region", { name: "Choose a period" });
+          const input = picker.getByLabel("Period", { exact: true });
+          const formControls = [input, picker.getByRole("button", { name: "Apply" })];
+          const grids = page.locator("[data-hotzone-scroll]");
+          const fixtureCell = grids.first().locator("tbody tr").nth(1).locator("td").nth(9);
+          await expect(fixtureCell).toHaveText(populated ? "12" : "0");
+          for (const target of [
+            ...formControls,
+            ...(await picker.getByRole("link").all()),
+            ...(await nav.getByRole("link").all()),
+            ...(await grids.all()),
+          ]) {
+            await tabTo(page, target);
+            await expect(target).toBeInViewport();
+            await expect(target).toHaveCSS("outline-style", "solid");
+            await expect(target).toHaveCSS("outline-width", "2px");
+            const { ring, ink, fill, adjacent } = await interactionColors(target);
+            expect(ring).toBe("rgb(255, 156, 54)");
+            if (formControls.includes(target)) {
+              await expect(target).toHaveCSS("outline-offset", "1px");
+              expect(fill).toBe("rgb(36, 28, 25)");
+            }
+            expect(textContrast(ring, adjacent)).toBeGreaterThanOrEqual(3);
+            expect(textContrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
+            if (target === input) {
+              await page.keyboard.press("ControlOrMeta+A");
+              const { ink, fill } = await input.evaluate((node) => {
+                const selection = getComputedStyle(node, "::selection");
+                return { ink: selection.color, fill: selection.backgroundColor };
+              });
+              expect(fill).toBe(selected.fill);
+              expect(textContrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
+            }
+          }
+          if (viewport.width === 390) {
+            await page.keyboard.press("ArrowRight");
+            await expect
+              .poll(() => grids.last().evaluate((node) => node.scrollLeft))
+              .toBeGreaterThan(0);
+          }
+          expect(await page.locator("html").evaluate((node) => node.scrollWidth)).toBe(
+            viewport.width,
+          );
+        });
+      }
+    });
+  }
+
   test(`Kit Hotzones navigation stays keyboard-operable at ${viewport.width}px`, async ({
     page,
   }) => {
@@ -288,3 +373,32 @@ for (const viewport of [
     await expect(page).toHaveURL(`${periodOrigin}/hotzones${query}`);
   });
 }
+
+test("Kit Hotzones keeps its current link and keyboard outline visible in forced colors", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ forcedColors: "active" });
+  await fixture(page, "Kit");
+  await page.goto(`${periodOrigin}/hotzones/joins`);
+  const nav = hotzoneNavigation(page);
+  const current = nav.getByRole("link", { name: "joins", exact: true });
+  await expect(current).toHaveCSS("text-decoration-line", "underline");
+  await expect(current).toHaveCSS("text-decoration-thickness", "2px");
+  await expect(nav.getByRole("link", { name: "voice", exact: true })).toHaveCSS(
+    "text-decoration-thickness",
+    "auto",
+  );
+  await tabTo(page, current);
+  await expect(current).toHaveCSS("outline-style", "solid");
+  await expect(current).toHaveCSS("outline-width", "2px");
+  const systemHighlight = await page.locator("html").evaluate((root) => {
+    const probe = root.ownerDocument.createElement("span");
+    probe.style.outlineColor = "Highlight";
+    root.appendChild(probe);
+    const color = getComputedStyle(probe).outlineColor;
+    probe.remove();
+    return color;
+  });
+  await expect(current).toHaveCSS("outline-color", systemHighlight);
+});
