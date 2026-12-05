@@ -93,7 +93,7 @@ describe("session-recovery evidence guard", () => {
     expect(upload).toContain("if: always()");
     expect(upload).toContain("name: session-recovery-evidence");
     expect(upload).toContain("path: artifacts/session-recovery/");
-    expect(upload).toContain("retention-days: 14");
+    expect(upload).toContain("retention-days: ${{ job.status == 'success' && 1 || 14 }}");
     expect(upload).toContain("if-no-files-found: error");
     expect(upload).not.toContain("if-no-files-found: warn");
   });

@@ -66,7 +66,7 @@ test("all profiles and numeric evidence upload even on failure, not the serializ
   assert.equal(artifact.if, `always() && ${diagnostic.if}`);
   assert.equal(artifact.uses, "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9");
   assert.equal(artifact.with["if-no-files-found"], "error");
-  assert.equal(artifact.with["retention-days"], 14);
+  assert.equal(artifact.with["retention-days"], "${{ job.status == 'success' && 1 || 14 }}");
   assert.deepEqual(artifact.with.path.trim().split("\n"), [
     "artifacts/worker-startup-local/*.cpuprofile",
     "artifacts/worker-startup-local/*.json",

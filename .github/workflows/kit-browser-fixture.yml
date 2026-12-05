@@ -68,7 +68,7 @@ jobs:
           name: kit-join-${{ matrix.state }}-${{ github.sha }}-${{ github.run_attempt }}
           path: artifacts/kit-join/${{ matrix.state }}/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
   home-voice-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -93,7 +93,7 @@ jobs:
           name: kit-home-voice-${{ github.event.pull_request.head.sha || github.sha }}
           path: artifacts/kit-home-voice/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
   event-voice-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -120,7 +120,7 @@ jobs:
           name: kit-event-voice-${{ github.event.pull_request.head.sha || github.sha }}
           path: artifacts/kit-event-voice/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
   ember-shell-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -143,7 +143,7 @@ jobs:
           name: kit-ember-shell
           path: artifacts/kit-ember-shell/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: Check rank arc CSS under restrictive CSP
         if: ${{ !cancelled() }}
         run: node --test ci/kit-rank-csp.test.mjs
@@ -157,7 +157,7 @@ jobs:
           name: kit-rank-fixture
           path: artifacts/kit-rank/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
   members-directory-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -180,7 +180,7 @@ jobs:
           name: kit-members-directory
           path: artifacts/kit-members-directory/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
   profile-comparison-diagnostic:
     if: github.event_name == 'workflow_dispatch' && inputs.profile_comparison_diagnostic
     runs-on: ubuntu-latest
@@ -230,7 +230,7 @@ jobs:
           name: profile-comparison-diagnostic
           path: artifacts/a11y/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
   activity-log-capture:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -284,7 +284,7 @@ jobs:
           name: kit-time-block-fixture
           path: artifacts/kit-time-block/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - run: node --test ci/kit-button-isolated-browser.test.mjs
         if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -293,6 +293,7 @@ jobs:
           name: kit-button-screenshots
           path: artifacts/kit-button/
           if-no-files-found: error
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: Retain calendar fixture evidence
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -300,7 +301,7 @@ jobs:
           name: kit-calendar-fixture
           path: artifacts/kit-calendar/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - run: node --test ci/kit-profile-record-browser.test.mjs
         id: record-fixture
         env:
@@ -312,4 +313,4 @@ jobs:
           name: kit-profile-record-fixture
           path: artifacts/kit-profile-record/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}

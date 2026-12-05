@@ -134,7 +134,7 @@ jobs:
           path: ${{ runner.temp }}/kit-about/
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
 
   # Ready pull requests only. ci/xfs-qualification-scope.mjs lists the inputs.
   # It reads the event's own base...head diff, so a rerun scopes the same
@@ -270,7 +270,7 @@ jobs:
           name: kit-worker-fatal-${{ env.EXPECTED_HEAD_SHA }}-${{ github.run_attempt }}
           path: artifacts/kit-worker-fatal/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: Prepare disposable runtime role
         env:
           DATABASE_URL: postgres://agent_test@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/two_web_next
@@ -342,7 +342,7 @@ jobs:
           name: production-kit-parity-${{ env.EXPECTED_HEAD_SHA }}-${{ github.run_attempt }}
           path: artifacts/production-kit-parity/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
       - name: Retain exact modules and assets for isolated cutover
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.qualify_cutover
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -369,7 +369,7 @@ jobs:
           name: kit-public-voice-${{ env.EXPECTED_HEAD_SHA }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/kit-public-voice/
           if-no-files-found: ${{ steps.installed.outcome == 'success' && 'error' || 'warn' }}
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 1 || 14 }}
 
   # The socket deadlines consume over three minutes on their own. A separate
   # job lets both proofs finish tearing down their own fixtures.

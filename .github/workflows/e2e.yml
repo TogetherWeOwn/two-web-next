@@ -295,7 +295,7 @@ jobs:
           name: featured-home-evidence-${{ github.sha }}
           path: ${{ runner.temp }}/featured-home-evidence/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
       # Kit visuals run against the freshly seeded state before browser
       # journeys create disposable events and RSVPs (docs/kit-parity-gates.md).
       - name: Install Kit workspace dependencies
@@ -335,7 +335,7 @@ jobs:
           name: authored-breaks-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/authored-breaks-evidence/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
       - name: Ember token viewport evidence
         id: ember-evidence
         run: >-
@@ -350,7 +350,7 @@ jobs:
             test-results-kit-parity/**/ember-*.png
             test-results-kit-parity/**/ember-*.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
       - name: Waitlist roster before evidence
         if: github.event_name == 'workflow_dispatch' && inputs.waitlist_capture_base != ''
         env:
@@ -372,7 +372,7 @@ jobs:
           name: waitlist-roster-before-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/waitlist-before/**/waitlist-*.png
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
       - name: Kit visual regression
         run: npx playwright test --config playwright.kit-visual.config.ts
       # Hono visual regression also runs before the mutating journeys.
@@ -387,7 +387,7 @@ jobs:
           name: visual-report-${{ github.run_id }}-${{ github.run_attempt }}
           path: playwright-report-visual/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
       - name: Critical browser journeys
         if: ${{ !cancelled() }}
         run: npm run e2e
@@ -480,7 +480,7 @@ jobs:
             test-results-kit-parity/**/attachments/hono-review-moderator-*.png
             test-results-kit-visual/**/attachments/kit-review-calendar-*.png
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
       - name: Waitlist roster screenshot evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -488,7 +488,7 @@ jobs:
           name: waitlist-roster-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: test-results/**/waitlist-*.png
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
       - name: Brand header captures
         if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -496,7 +496,7 @@ jobs:
           name: brand-header-captures-${{ github.run_id }}-${{ github.run_attempt }}
           path: test-results-kit-parity/**/brand-*.png
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: ${{ job.status == 'success' && 1 || 7 }}
       - name: Failure traces and report
         if: ${{ failure() && !(github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'test/rsvp-pending-control-')) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

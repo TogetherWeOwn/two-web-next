@@ -479,7 +479,7 @@ test("workflow is fail-closed on the event diff and independent of deployment CI
   const upload = job.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"));
   assert.equal(upload.if, "always()");
   assert.equal(upload.with.path, "artifacts/mutation-roles-wall-time/");
-  assert.equal(upload.with["retention-days"], 14);
+  assert.equal(upload.with["retention-days"], "${{ job.status == 'success' && 1 || 14 }}");
   assert.doesNotMatch(
     readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8"),
     /mutation-roles-wall-time/,

@@ -101,7 +101,7 @@ describe("auth-browser evidence guard", () => {
     expect(upload).toContain("if: always()");
     expect(upload).toContain("name: auth-browser-evidence");
     expect(upload).toContain("path: artifacts/auth-browser/");
-    expect(upload).toContain("retention-days: 14");
+    expect(upload).toContain("retention-days: ${{ job.status == 'success' && 1 || 14 }}");
     expect(upload).toContain("if-no-files-found: error");
     expect(upload).not.toContain("if-no-files-found: warn");
   });

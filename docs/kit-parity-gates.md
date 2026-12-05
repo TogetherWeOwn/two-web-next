@@ -230,7 +230,7 @@ differs before its hook runs (trailing-slash 308, method handling, automatic
   newest commit that changed a runtime input (`src`, `public`, `tail`,
   `drizzle`, `wrangler.jsonc`, `package-lock.json`). `index.json` records the
   git trees of those inputs and of the harness, plus the coverage map. To
-  re-record, copy the `route-parity-<sha>` artifact from the `check` job into
+  re-record, copy the `route-parity-<sha>` artifact (1 day after a passing run, 14 after a failed one) from the `check` job into
   that directory unchanged. The recorder (`ci/parity/golden.mjs`) writes one
   vector per line and stores each request header set, response header set,
   Set-Cookie list and body descriptor once, in the `shared` table of

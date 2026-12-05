@@ -23,7 +23,7 @@ returns 503 there; staging deploy smoke still requires `/up` DB/schema readiness
 Any axe violation, unexpected HTTP status, redirect, non-HTML response, missing
 dynamic fixture, or failed negative control fails the `a11y` job and therefore
 `ci-ok` when the audit is selected. Reports and screenshots are uploaded as
-`a11y-evidence` even on failure (14-day retention).
+`a11y-evidence` even on failure (14 days after a failed run, 1 day after a passing run).
 
 ## Coverage and fixtures
 
