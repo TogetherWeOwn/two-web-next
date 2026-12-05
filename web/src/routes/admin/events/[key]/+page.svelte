@@ -176,7 +176,7 @@ const editorIsland =
       color: var(--color-lobby-ink);
       font: var(--font-weight-semibold) var(--text-small) / var(--leading-body) var(--font-ui);
       letter-spacing: normal;
-      text-decoration: none;
+      text-decoration-line: none;
       text-transform: none;
       cursor: pointer;
     }
@@ -200,7 +200,7 @@ const editorIsland =
       border-color: transparent;
       background: transparent;
       color: var(--color-lobby-muted);
-      text-decoration: underline;
+      text-decoration-line: underline;
     }
 
     .editor-action.quiet:hover {
@@ -213,9 +213,9 @@ const editorIsland =
       background: var(--color-danger-bg);
     }
 
-    .editor-action:not(.primary):hover,
+    :is(.editor-action):not(.primary):hover,
     .editor-status .rsvp-review :is(summary, .btn):hover {
-      text-decoration: underline;
+      text-decoration-line: underline;
     }
 
     .editor-status .rsvp-review {
