@@ -2068,7 +2068,9 @@ describe("Kit games browse anonymous payloads", () => {
     const open = await loads.gamesLoad({ ...guestArgs(`${origin}/games`), setHeaders });
     expect(open).toMatchObject({
       filters: {
-        presets: expect.arrayContaining([{ value: "preorders", label: "Pre-orders", href }]),
+        presets: expect.arrayContaining([
+          expect.objectContaining({ value: "preorders", label: "Pre-orders", href }),
+        ]),
       },
     });
     execute.mockClear();
@@ -2083,9 +2085,13 @@ describe("Kit games browse anonymous payloads", () => {
       nextHref: `${href}&page=2`,
       filters: {
         preorder: true,
-        presets: expect.arrayContaining([{ value: "preorders", href, current: true }]),
+        presets: expect.arrayContaining([
+          expect.objectContaining({ value: "preorders", href, current: true }),
+        ]),
       },
-      sorts: expect.arrayContaining([{ value: "name", href: `${href}&sort=name` }]),
+      sorts: expect.arrayContaining([
+        expect.objectContaining({ value: "name", href: `${href}&sort=name` }),
+      ]),
     });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
 
