@@ -265,16 +265,37 @@ function servedWindow(rows, e2eStartedAt) {
       return null;
     }
   };
-  const workerVersion = assertExpectedVersionId(liveVersion([allocation]));
   return {
     allocationId: assertExpectedVersionId(allocation.id),
     allocationStartedAt: allocation.created_on,
-    workerVersion,
+    workerVersion: assertExpectedVersionId(liveVersion([allocation])),
     replacedAt: replacement?.created_on ?? null,
     replacementId: replacement ? assertExpectedVersionId(replacement.id) : null,
-    replacementVersion: replacement ? full(replacement) : null,
-    restored: index > 1 && full(rows[index - 2]) === workerVersion,
+    // Every later deployment, oldest first. Not receipt fields.
+    later: rows
+      .slice(0, index)
+      .reverse()
+      .map((row) => ({ id: row.id, version: full(row) })),
   };
+}
+
+// Staging must end on the candidate or on a newer upload. An older Worker is
+// allowed only as a drill leg that the next deployment restores the candidate.
+async function requireNoWithdrawal(later, candidate, uploadedAt, provider) {
+  const withdrawn = () =>
+    new Error("Staging rolled the candidate back instead of deploying forward");
+  const others = [...new Set(later.map((row) => row.version))].filter((id) => id !== candidate);
+  if (others.includes(null) || others.length > 10) throw withdrawn();
+  const older = new Set();
+  for (const id of others) {
+    const next = await provider(`versions/${id}`);
+    if (next.id !== id || orderedDeploymentTime(next.metadata?.created_on) <= uploadedAt) {
+      older.add(id);
+    }
+  }
+  later.forEach((row, i) => {
+    if (older.has(row.version) && later[i + 1]?.version !== candidate) throw withdrawn();
+  });
 }
 
 const orderedMs = (value) => Date.parse(value.replace(/(\.\d{3})\d{6}Z$/, "$1Z"));
@@ -337,7 +358,7 @@ export async function captureAllocationSoak(
     return servedWindow(rows, e2e.startedAt);
   }
   const observedWindow = await served();
-  const { replacementVersion, restored, ...window } = observedWindow;
+  const { later, ...window } = observedWindow;
   const version = await provider(`versions/${window.workerVersion}`);
   const upload = orderedDeploymentTime(version.metadata?.created_on);
   if (
@@ -353,16 +374,7 @@ export async function captureAllocationSoak(
   ) {
     throw new Error("Staging replaced the candidate before its soak floor");
   }
-  if (window.replacedAt !== null && !restored) {
-    // Only a newer upload deploys forward; an unrestored older Worker withdrew it.
-    const next = replacementVersion && (await provider(`versions/${replacementVersion}`));
-    if (
-      next?.id !== replacementVersion ||
-      orderedDeploymentTime(next.metadata?.created_on) <= upload
-    ) {
-      throw new Error("Staging rolled the candidate back instead of deploying forward");
-    }
-  }
+  await requireNoWithdrawal(later, window.workerVersion, upload, provider);
   const base = {
     schema: "staging-soak/3",
     sha,

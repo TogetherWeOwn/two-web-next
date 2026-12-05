@@ -283,7 +283,12 @@ test("a restored Worker is judged on the window its E2E ran in, or needs fresh E
       queries,
       result: verifyAllocationSoak(env, {
         now: options.now,
-        fetchImpl: trustedReads(options, { deployments, run, skipped }),
+        fetchImpl: trustedReads(options, {
+          deployments,
+          run,
+          skipped,
+          uploads: { [rollback.versions[0].version_id]: "2026-01-01T09:00:00.000Z" },
+        }),
       }),
     };
   };

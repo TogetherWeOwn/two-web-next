@@ -1154,9 +1154,9 @@ Before the deploy job, `deploy-production` runs two more gates
   replaced before it fails.
   Analytics cover that version ID from E2E start to the window end. No traffic,
   unreadable analytics, an unidentifiable version or history that no longer
-  reaches the E2E start fail closed. A replacement must be a newer upload (a
-  forward deploy) or be followed by a restore of the candidate; an unrestored
-  rollback fails. A still serving candidate also has `/version` and `/up`
+  reaches the E2E start fail closed. Every later deployment must be the
+  candidate or a newer upload; an older Worker is allowed only as a drill leg
+  the next deployment restores, so any other rollback fails. A still serving candidate also has `/version` and `/up`
   checked around the sample.
   Regression uses that run's ledger and judges the error rate. After a deploy
   or rollback before the soak floor, run fresh E2E and soak. Exact main SHA

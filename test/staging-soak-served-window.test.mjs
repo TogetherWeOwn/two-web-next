@@ -1,95 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { STAGING_ORIGIN } from "../ci/operator-constants.mjs";
 import { evaluateSoakErrorRate } from "../ci/production-deploy-gate.mjs";
-import { captureAllocationSoak } from "../ci/staging-soak-receipt.mjs";
+import { first, restored, rollback } from "./fixtures/staging-soak-http.mjs";
 import {
-  first,
-  preRollback,
-  restored,
-  rollback,
-  trustedReads,
-} from "./fixtures/staging-soak-http.mjs";
+  afterFloor,
+  analyticsRow,
+  capture,
+  e2e,
+  floorAt,
+  graph,
+  rollbackMs,
+  servingReads,
+  sha,
+  workerVersion,
+} from "./fixtures/staging-soak-window.mjs";
 import fixture from "./fixtures/staging-soak-receipt.json" with { type: "json" };
-
-// Served from 10:01:00.123456; E2E 10:02-10:09, so the floor is 10:39:00. `rollback` replaces it at 10:41:00.123456.
-const { sha, workerVersion, deployedAt, floorAt } = fixture.receipt;
-const e2e = {
-  runId: preRollback.id,
-  startedAt: preRollback.run_started_at,
-  completedAt: preRollback.updated_at,
-};
-const graphUrl = "https://api.cloudflare.com/client/v4/graphql";
-const versionPath = `/workers/scripts/two-web-next/versions/${workerVersion}`;
-const afterFloor = Date.parse("2026-01-01T11:00:00Z");
-const rollbackMs = "2026-01-01T10:41:00.123Z";
-const analyticsRow = (requests = 250, errors = 2) => ({
-  dimensions: { scriptVersion: workerVersion },
-  sum: { requests, errors },
-});
-const graph = (...rows) => ({
-  errors: null,
-  data: { viewer: { accounts: [{ workersInvocationsAdaptive: rows }] } },
-});
-
-function capture({
-  deployments,
-  nowMs = Date.parse(floorAt),
-  analytics = graph(analyticsRow()),
-  analyticsStatus = 200,
-  versionTag = sha,
-  replacementUpload = "2026-01-01T10:40:00.000Z",
-}) {
-  const urls = [];
-  const queries = [];
-  const inner = trustedReads(
-    {
-      fetchImpl: async (input, init) => {
-        const url = String(input);
-        if (url === graphUrl) {
-          queries.push(JSON.parse(init.body).variables);
-          return Response.json(analytics, { status: analyticsStatus });
-        }
-        if (url === `${STAGING_ORIGIN}/version`) return Response.json({ sha, deployedAt });
-        assert.equal(url, `${STAGING_ORIGIN}/up`);
-        return Response.json(
-          { revision: { commit: sha, version_id: workerVersion } },
-          { headers: { "x-two-origin": "two-web-next", "cache-control": "no-store" } },
-        );
-      },
-    },
-    {
-      deployments: () => deployments,
-      run: preRollback,
-      uploads: { [rollback.versions[0].version_id]: replacementUpload },
-    },
-  );
-  const result = captureAllocationSoak(
-    { sha, e2e },
-    {
-      accountId: "c".repeat(32),
-      token: "synthetic-analytics-token",
-      now: () => nowMs,
-      fetchImpl: async (input, init) => {
-        const url = new URL(input);
-        urls.push(url.origin === STAGING_ORIGIN ? url.href : url.pathname);
-        if (url.pathname.endsWith(versionPath) && versionTag !== sha) {
-          return Response.json({
-            success: true,
-            result: {
-              id: workerVersion,
-              annotations: { "workers/tag": versionTag },
-              metadata: { created_on: deployedAt },
-            },
-          });
-        }
-        return inner(input, init);
-      },
-    },
-  );
-  return { result, urls, queries };
-}
-const servingReads = (urls) => urls.filter((url) => url.startsWith(STAGING_ORIGIN));
 
 test("a candidate that still serves staging passes from its served window", async () => {
   const run = capture({ deployments: [first] });
@@ -204,19 +129,62 @@ test("a window without usable version-tagged signals is refused", async () => {
   }
 });
 
-test("a rollback that staging never restored does not qualify the candidate", async () => {
-  const replacementUpload = "2026-01-01T09:00:00.000Z";
-  const run = capture({ deployments: [rollback, first], nowMs: afterFloor, replacementUpload });
-  await assert.rejects(run.result, {
-    message: "Staging rolled the candidate back instead of deploying forward",
+test("a later withdrawal of the candidate does not qualify it", async () => {
+  const older = "2026-01-01T09:00:00.000Z";
+  const [oldId, newId] = [rollback.versions[0].version_id, "44444444-4444-4444-4444-444444444440"];
+  const at = (id, created_on, version) => ({
+    ...rollback,
+    id,
+    created_on,
+    versions: [{ version_id: version, percentage: 100 }],
   });
-  assert.deepEqual(run.queries, []);
+  const withdrawn = { message: "Staging rolled the candidate back instead of deploying forward" };
+  const refused = async (deployments, uploads) => {
+    const run = capture({ deployments, nowMs: afterFloor, uploads });
+    await assert.rejects(run.result, withdrawn);
+    assert.deepEqual(run.queries, []);
+  };
+  // An older Worker that staging never restored, or withdrew again after a drill.
+  await refused([rollback, first], { [oldId]: older });
+  await refused(
+    [
+      at("88888888-8888-8888-8888-888888888888", "2026-01-01T10:50:00.123456Z", oldId),
+      restored,
+      rollback,
+      first,
+    ],
+    { [oldId]: older },
+  );
+  // A forward deploy followed by a rollback to before the candidate.
+  const forward = at("66666666-6666-6666-6666-666666666666", "2026-01-01T10:41:00.123456Z", newId);
+  const back = at("77777777-7777-7777-7777-777777777777", "2026-01-01T10:50:00.123456Z", oldId);
+  await refused([back, forward, first], { [newId]: "2026-01-01T10:40:00.000Z", [oldId]: older });
+  // A drill that restores the candidate still qualifies it.
   const drill = capture({
     deployments: [restored, rollback, first],
     nowMs: afterFloor,
-    replacementUpload,
+    uploads: { [oldId]: older },
   });
   assert.equal((await drill.result).replacementId, rollback.id);
+});
+
+test("a replacement that cannot be proven a forward deploy is refused", async () => {
+  const split = {
+    ...rollback,
+    versions: [{ version_id: workerVersion, percentage: 50 }, ...rollback.versions],
+  };
+  const sameUpload = { [rollback.versions[0].version_id]: "2026-01-01T10:00:00.000Z" };
+  for (const [deployments, uploads, message] of [
+    [[split, first], undefined, "Staging rolled the candidate back instead of deploying forward"],
+    [
+      [rollback, first],
+      sameUpload,
+      "Staging rolled the candidate back instead of deploying forward",
+    ],
+    [[rollback, first], {}, "Cannot read staging provider evidence"],
+  ]) {
+    await assert.rejects(capture({ deployments, nowMs: afterFloor, uploads }).result, { message });
+  }
 });
 
 test("an unhealthy replaced window is judged by the regression error-rate rule", async () => {
