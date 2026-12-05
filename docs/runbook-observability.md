@@ -26,14 +26,13 @@ probe, or change production state as part of diagnosis.
 2. Search the source stream for the incident's environment. Staging HTTP request
    failures come from `two-web-next`; staging queue/scheduled failures come from
    `two-web-jobs`. Production HTTP request failures come from
-   `two-web-next-production`. Production queue/scheduled failures come from the
-   live consumer/cron owner: `two-web-jobs-production` after the corresponding
-   transfer, or `two-web-next-production` while that transfer is pending.
+   `two-web-next-production`. Production queue/scheduled failures come from
+   `two-web-jobs-production`, the consumer and cron owner since the
+   [2026-12-04 handoff](production-jobs-handoff.md#production-handoff-record).
    Require authorized read-only consumer and cron ownership evidence per
    [Queue incident targets by environment](runbook.md#queue-incident-targets-by-environment-checked-in-expectations-live-readback-required);
    `node ci/check-production-triggers.mjs` checks both against the reviewed
-   topology. Do not infer completion from config or a version promotion. If
-   ownership is partial or unreadable, inspect both production source streams
+   topology. If ownership is partial or unreadable, inspect both production source streams
    and report/reconcile the gap; silence is not proof of health. The Tail stream
    (`two-web-next-alerts` in staging, `two-web-next-alerts-production` in production)
    records `ops.alert.delivered` and `ops.alert.delivery_failed` receipts. The
@@ -49,9 +48,8 @@ probe, or change production state as part of diagnosis.
    record carries the same `request_id` as the `http.request` record.
    See [request correlation in Workers Logs](runbook-logs.md#find-a-request).
 4. For a queue incident, filter the environment's source Worker (`two-web-jobs`
-   in staging; in production, the step-2 readback's consumer owner,
-   `two-web-jobs-production` after transfer or `two-web-next-production` while
-   pending) by the safe job class and inspect its terminal `queue.failing`
+   in staging, or the consumer owner confirmed in step 2 for production)
+   by the safe job class and inspect its terminal `queue.failing`
    source record. For a scheduled incident, use that readback's cron owner and
    `scheduled.failing`, not an assumed queue owner. Request-produced jobs
    preserve their `request_id`; scheduled jobs and older queue messages may not
