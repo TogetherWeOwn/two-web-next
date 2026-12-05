@@ -1413,7 +1413,7 @@ describe("Kit catalog anonymous payloads", () => {
     ["GET", "off", "local_only", 0, 19.99, 80_000],
     ["GET", "off", "local_only", 0, 19.99, -10],
   ] as const)(
-    "correlates %s /deals with the %s read path (%s, %i lookups, %f amount, %f local ms)",
+    "GET /deals timings for a %s request with the %s fixture (%s, %i lookups, %f amount, %f local ms)",
     async (method, upstream, outcome, lookups, amount, localMs) => {
       const requestId = "0123456789abcdef-LHR";
       const auth = "fixture-header-authorization";
