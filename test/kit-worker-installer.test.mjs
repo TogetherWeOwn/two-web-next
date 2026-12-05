@@ -143,9 +143,10 @@ describe("installWorkerFacade", () => {
         GAME_RANKS_ENABLED: "true",
         GAME_EXTRAS_ENABLED: "true",
       };
-      await expect(worker.scheduled({ cron: RECONCILE_CRON }, catalogEnv, ctx)).rejects.toThrow(
-        missingDatabase,
-      );
+      const scheduledTime = Date.UTC(2026, 11, 5);
+      await expect(
+        worker.scheduled({ cron: RECONCILE_CRON, scheduledTime }, catalogEnv, ctx),
+      ).rejects.toThrow(missingDatabase);
       const expectedCatalogJobs = [
         "community-ranks",
         "deals",
@@ -176,6 +177,19 @@ describe("installWorkerFacade", () => {
           },
         ],
       ]);
+      const [[sampler]] = warnings.mock.calls.filter(
+        ([entry]) => entry?.event === "steam_popularity",
+      );
+      expect(sampler).toMatchObject({
+        outcome: "failed",
+        scheduled_time_ms: scheduledTime,
+        invocation_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      });
+      expect(warnings).toHaveBeenCalledWith("Catalog job failed.", {
+        job: "steam-popularity",
+        exception: "Error",
+        invocation_id: sampler.invocation_id,
+      });
       expect(alerts).toHaveBeenCalledTimes(1);
       expect(JSON.parse(alerts.mock.calls[0][0])).toMatchObject({
         event: "scheduled.failing",

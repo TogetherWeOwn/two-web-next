@@ -47,6 +47,36 @@ may have no originating HTTP request ID. Do not interpret a missing ID as a
 successful job. The W8 event-sync carrier and W13 queue-ledger carrier both
 propagate it; it is not a deduplication key and does not change job execution.
 
+## Steam popularity sampling
+
+When Global ranks on Games look stale, open Workers Logs on the active
+[production cron owner](production-jobs-handoff.md) and filter for
+`event = "steam_popularity"`. The sampler emits one summary for each enabled
+ten-minute invocation. Use `scheduled_time_ms` to locate the run and
+`invocation_id` to match any `Catalog job failed.` warning from that run.
+`release` identifies the deployed build where version metadata is available.
+
+| Outcome | Meaning |
+| --- | --- |
+| `no_work` | Neither poll found due apps it could lock. Retention can still prune rows. |
+| `samples_committed` | The database acknowledged at least one player-sample insert or review-summary update. |
+| `provider_backoff` | Steam returned a rate limit, or the sampler observed an active shared Steam block. Earlier writes can still appear in the counts. |
+| `budget_denied` | The shared reservation refused due work and the claim query did not observe a block. This can include a block set concurrently. |
+| `run_window` | The polling time limit deferred work and no samples were committed. |
+| `no_change` | Polling ran and the database acknowledged zero changed rows, for example when it already held a newer review summary. |
+| `partial_failure` / `failed` | A provider result was unavailable, a block check failed closed, or the scheduled sampler rejected. Partial failure means the same pass still had acknowledged sample writes. |
+
+`players` and `reviews` each report claims, attempts, unavailable results,
+acknowledged writes, a fixed stop reason and whether the poll rejected.
+Failures take precedence over backoff, which takes precedence over writes in
+the run outcome. The poll fields still show overlapping results.
+Claim and attempt counts are capped at 360 for players and 60 for reviews.
+`pruned` counts acknowledged deletions from the existing 5,000-row cleanup.
+`duration_ms` is elapsed wall time at both the invocation and poll level.
+The polls overlap, so use the invocation time for total elapsed time. The
+record carries only the run and release references, aggregate counts,
+durations, and fixed outcomes and stop reasons.
+
 ## Kit readiness span
 
 Each Kit `GET` or `HEAD` to `/up` that runs readiness adds one `health.span`
