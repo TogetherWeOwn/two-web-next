@@ -20,7 +20,9 @@ const contrast = (a: string, b: string) => {
   return (hi! + 0.05) / (lo! + 0.05);
 };
 const rule = (selector: string) =>
-  new RegExp(`\\n${selector.replace(/[.]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(appCss)?.[1] ?? "";
+  new RegExp(`\\n${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(
+    appCss,
+  )?.[1] ?? "";
 const roleOf = (selector: string, property: string) => {
   const name = new RegExp(`${property}:[^;]*var\\(--([\\w-]+)\\)`).exec(rule(selector))?.[1];
   return name ? token(name) : undefined;
