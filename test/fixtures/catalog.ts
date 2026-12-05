@@ -157,6 +157,7 @@ export const catalogPayloads = [
     expected: {
       gamesEnabled: false,
       directory: null,
+      budget: { value: "", invalid: false },
       store: null,
       storeSlug: null,
       freeOnly: false,

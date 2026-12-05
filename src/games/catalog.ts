@@ -240,9 +240,17 @@ export async function loadCatalogDeals(
   slug?: string,
   store?: DealStoreSlug,
   freeOnly = false,
+  maxUsdCents?: number,
 ) {
+  if (maxUsdCents !== undefined && (slug !== undefined || store !== undefined)) {
+    throw new TypeError("A USD price ceiling requires an all-store deals query");
+  }
   const deals = freeOnly ? sql`d.price_minor = 0` : sql`(d.is_discounted OR d.price_minor = 0)`;
-  const query = slug ? offerQuery(sql`g.slug = ${slug}`) : offerQuery(deals, store);
+  const filter =
+    store || maxUsdCents === undefined
+      ? deals
+      : sql`${deals} AND d.currency = 'USD' AND d.price_minor <= ${maxUsdCents}`;
+  const query = slug ? offerQuery(sql`g.slug = ${slug}`) : offerQuery(filter, store);
   return (await db.execute<Offer>(query)).flatMap(renderOffer);
 }
 

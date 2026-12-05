@@ -62,6 +62,7 @@ import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
 import type { PublicEvent } from "../src/events/reads";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
+import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 vi.mock("postgres", () => ({
   default: vi.fn(() => {
@@ -1399,14 +1400,117 @@ describe("Kit catalog anonymous payloads", () => {
   const storeOrigin = "https://next.example.test";
   const storeOffer = catalogPayloads[1];
 
+  it("GET /deals?price_max=0.29 renders the shared local budget with verified links and disclosure", async () => {
+    const execute = vi.fn(async (_query: SQL) => [
+      { ...storeOffer.row, price_minor: 29, historical_low_cents: 29, is_historical_low: true },
+    ]);
+    const fetchGda = vi.fn();
+    vi.stubGlobal("fetch", fetchGda);
+    useEnv(
+      baseEnv({
+        DEALS_HUB_ENABLED: "true",
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://gda.example.test",
+        GDA_API_KEY: "fixture",
+        ADMIN_DB: { execute },
+      }),
+    );
+    const setHeaders = vi.fn();
+    const data = await loads.dealsLoad({
+      ...guestArgs(`${storeOrigin}/deals?price_max=0.29`),
+      setHeaders,
+    });
+    const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(text).toMatch(/d\.currency = 'USD' AND d\.price_minor <= \$\d+[\s\S]+LIMIT 100/);
+    expect(params.at(-1)).toBe(29);
+    expect(fetchGda).not.toHaveBeenCalled();
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    expect(data).toMatchObject({
+      canonical: `${storeOrigin}/deals`,
+      budget: { value: "0.29", invalid: false },
+      hasAffiliateLinks: true,
+      deals: [
+        expect.objectContaining({
+          href: storeOffer.expected.deals[0].href,
+          price: "USD\u00a00.29",
+        }),
+      ],
+    });
+
+    const renderer = await createKitSsrRenderer("web/src/routes/deals/+page.svelte");
+    try {
+      const html = renderer.renderPage(data);
+      expect(html).toMatch(/<form[^>]+method="get"[^>]+action="\/deals"/);
+      expect(html).toMatch(/name="price_max"[^>]+value="0.29"/);
+      expect(html).toContain(`href="/deals?out=${storeOffer.row.id}&amp;source=hub"`);
+      expect(html).toContain('rel="sponsored nofollow noreferrer noopener"');
+      expect(html).toContain("We may earn a commission");
+      expect(html).toContain("Verify the current price at the store.");
+    } finally {
+      renderer.cleanup();
+    }
+  });
+
+  it.each(["-1", "1e2", "0.001", "1000.01", "0%0A", "0&price_max=1"])(
+    "GET /deals?price_max=%s refuses malformed or repeated budgets before reading offers",
+    async (budget) => {
+      const execute = vi.fn();
+      useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+      const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price_max=${budget}`));
+      expect(data).toMatchObject({ budget: { value: "", invalid: true }, deals: [] });
+      expect(execute).not.toHaveBeenCalled();
+    },
+  );
+
+  it("GET /deals combines Free only with a USD ceiling and preserves it when editing the budget", async () => {
+    const execute = vi.fn(async (_query: SQL) => []);
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=free&price_max=0.29`));
+    const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(text).toMatch(/d\.price_minor = 0 AND d\.currency = 'USD' AND d\.price_minor <= \$\d+/);
+    expect(params.at(-1)).toBe(29);
+    expect(data).toMatchObject({ freeOnly: true, budget: { value: "0.29", invalid: false } });
+
+    const renderer = await createKitSsrRenderer("web/src/routes/deals/+page.svelte");
+    try {
+      const html = renderer.renderPage(data);
+      expect(html).toContain('<input type="hidden" name="price" value="free"');
+      expect(html).toMatch(/href="\/deals\?price=free"[^>]*>Clear maximum price/);
+    } finally {
+      renderer.cleanup();
+    }
+  });
+
+  it.each([
+    ["", "", undefined],
+    ["0", "0.00", 0],
+    ["4.9", "4.90", 490],
+    ["1000.00", "1000.00", 100000],
+  ])(
+    "GET /deals?price_max=%s binds the expected cents when the ceiling is active",
+    async (budget, value, cents) => {
+      const execute = vi.fn(async (_query: SQL) => []);
+      useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+      const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price_max=${budget}`));
+      const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+      expect(data).toMatchObject({ budget: { value, invalid: false }, deals: [] });
+      if (cents === undefined) expect(text).not.toContain("d.price_minor <=");
+      else expect(params.at(-1)).toBe(cents);
+    },
+  );
+
   it("GET /deals?store=humble scopes the hub to one store with its own canonical", async () => {
     const execute = vi.fn(async (_query: SQL) => [
       { ...storeOffer.row, poisonedMember: PROBE_USERNAME },
     ]);
     useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
-    const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?store=humble&ref=example`));
+    const data = await loads.dealsLoad(
+      guestArgs(`${storeOrigin}/deals?store=humble&price_max=0&ref=example`),
+    );
     expect(execute).toHaveBeenCalledTimes(1);
     const { sql: text, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(data).toHaveProperty("budget", null);
+    expect(text).not.toContain("d.price_minor <=");
     const [, slot] = text.match(/s\.store_key = \$(\d+)/) ?? [];
     expect(params[Number(slot) - 1]).toBe("humble-bundle");
     expect(text).toContain("AND (d.is_discounted OR d.price_minor = 0)");
