@@ -1,4 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FALLBACK_RANKS, HOME_JOIN_RESULT_COPY, HOME_NOTICES, JOIN_INTRO } from "../src/home-copy";
+import type { Env } from "../src/env";
+import { discordEventsSource } from "../src/events/discord-transients";
+import { loadEventsPage } from "../src/kit-events";
+import {
+  GAME_ORIGIN,
+  gameRecoveryFixture,
+  renderKitEvents,
+} from "./helpers/calendar-game-recovery";
 import { createKitSsrRenderer, type RenderPage } from "./helpers/kit-ssr-render";
 
 // The deploy-wide deals bit reaches the header the way it reaches the footers:
@@ -13,14 +22,17 @@ const OFF = { requestId: undefined, restoredWrite: false };
 
 let renderHeader: RenderPage;
 let renderError: RenderPage;
+let renderHome: RenderPage;
 let cleanups: Array<() => void> = [];
 
 beforeAll(async () => {
   const header = await createKitSsrRenderer("test/fixtures/kit-header-deals.svelte");
   const error = await createKitSsrRenderer("test/fixtures/kit-header-deals-error.svelte");
   renderHeader = header.renderPage;
+  const home = await createKitSsrRenderer("test/fixtures/kit-header-deals-home.svelte");
   renderError = error.renderPage;
-  cleanups = [header.cleanup, error.cleanup];
+  renderHome = home.renderPage;
+  cleanups = [header.cleanup, error.cleanup, home.cleanup];
 });
 
 afterAll(() => {
@@ -139,5 +151,90 @@ describe("error pages", () => {
     // SiteFooter) as every Kit page; the link appears wherever the footer's does.
     expect(nav(ON).links.map((link) => link.text)).toEqual(["Home", "Events", "Game deals"]);
     expect(renderError(ON)).toMatch(/<footer\b[\s\S]*href="\/deals"[\s\S]*<\/footer>/);
+  });
+});
+
+describe("home page header", () => {
+  // The home page draws its own header (not SiteHeader) but follows the same bit.
+  const page = {
+    nowMs: Date.UTC(2030, 6, 19, 12),
+    session: null,
+    sessionUnavailable: false,
+    notice: null,
+    joinResult: null,
+    inviteUrl: "https://discord.gg/invite",
+    appUrl: "https://example.test",
+    counts: { memberCount: 42, onlineCount: 7, ranks: [] },
+    countsSnapshot: {
+      memberCount: 42,
+      onlineCount: 7,
+      observedAt: "2026-09-30T12:00:00.000Z",
+      stale: false,
+    },
+    upcomingEvents: [],
+    eventsUnavailable: false,
+    featured: [],
+    imageHosts: "",
+    homeCopy: { HOME_NOTICES, HOME_JOIN_RESULT_COPY, FALLBACK_RANKS, JOIN_INTRO },
+  };
+  const navs = (layout: unknown) =>
+    [
+      ...renderHome({ layout, page }).matchAll(
+        /<nav\b[^>]*aria-label="Primary"[^>]*>[\s\S]*?<\/nav>/g,
+      ),
+    ].map(([nav = ""]) =>
+      [...nav.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].map(([, text = ""]) => text),
+    );
+
+  it("adds Game deals to both Primary navs (bar and menu) only when the bit is on", () => {
+    expect(navs(ON)).toEqual([
+      ["Events", "Game deals", "About"],
+      ["Events", "Game deals", "About"],
+    ]);
+    for (const layout of [OFF, undefined]) {
+      expect(navs(layout)).toEqual([
+        ["Events", "About"],
+        ["Events", "About"],
+      ]);
+      expect(renderHome({ layout, page })).not.toContain('href="/deals"');
+    }
+  });
+});
+
+describe("events document header", () => {
+  // /events is rendered from an endpoint, outside the root layout, so the bit
+  // has to be passed to the renderer explicitly.
+  async function events(dealsLinked?: boolean) {
+    const { db } = gameRecoveryFixture();
+    const env = {
+      APP_URL: GAME_ORIGIN,
+      DISCORD_INVITE_URL: "https://discord.gg/example",
+      ADMIN_DB: db,
+      DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
+    } as unknown as Env;
+    const url = new URL("/events?view=list&month=2099-05", GAME_ORIGIN);
+    const data = await loadEventsPage({
+      env,
+      url,
+      method: "GET",
+      island: false,
+      request: new Request(url),
+      setHeaders: () => {},
+      deleteJoinCookie: () => {},
+      dbForFn: async () => db,
+      sessionForFn: async () => null,
+      journeyForFn: async () => null,
+      discordForFn: discordEventsSource,
+    });
+    return String((await renderKitEvents(data, {}, false, false, dealsLinked)).body);
+  }
+
+  it("shows Game deals in the Primary nav only when the endpoint passes the bit", async () => {
+    const labels = (html: string) => primaryNav(html).links.map((link) => link.text);
+    expect(labels(await events(true))).toEqual(["Home", "Events", "Game deals", "About"]);
+    const off = await events(false);
+    expect(labels(off)).toEqual(["Home", "Events", "About"]);
+    expect(off).not.toContain('href="/deals"');
+    expect(markup(await events())).toBe(markup(off));
   });
 });
