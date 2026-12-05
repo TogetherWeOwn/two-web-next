@@ -71,6 +71,7 @@ async function checkFilterLinks(entry, themeClass) {
           padding: style.paddingInlineStart,
           radius: style.borderRadius,
           fontSize: style.fontSize,
+          current: link.getAttribute("aria-current") === "page",
           weight: style.fontWeight,
           family: style.fontFamily,
           countFamily: count && getComputedStyle(count).fontFamily,
@@ -81,7 +82,7 @@ async function checkFilterLinks(entry, themeClass) {
       assert.equal(style.gap, "8px");
       assert.equal(style.radius, "999px");
       assert.equal(style.fontSize, "14px");
-      assert.equal(style.weight, "500");
+      assert.equal(style.weight, style.current ? "600" : "500");
       assert.match(style.family, /Mona Sans/i);
     }
     assert.equal(styles[0].padding, "16px");
@@ -108,8 +109,10 @@ async function checkFilterLinks(entry, themeClass) {
       const style = getComputedStyle(element);
       return { width: style.outlineWidth, offset: style.outlineOffset, style: style.outlineStyle };
     };
-    const selectedUnfocused = await segments.first().evaluate(outline);
-    assert.deepEqual(selectedUnfocused, { width: "1px", offset: "-1px", style: "solid" });
+    const selectedDecoration = await segments
+      .first()
+      .evaluate((element) => getComputedStyle(element).textDecorationLine);
+    assert.equal(selectedDecoration, "underline");
     assert.equal(
       await segments.nth(1).evaluate((element) => element.matches(":focus-visible")),
       true,

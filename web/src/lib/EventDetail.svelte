@@ -460,18 +460,16 @@ const detailIslands = $derived([
   /* Native B4/C5 controls: the Kit pill treatment without a client handler. */
   .seat-action {
     display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
-    min-height: 44px; border: 1px solid var(--t3); border-radius: var(--radius-pill); padding: 0 var(--space-5);
-    background: transparent; color: var(--color-t1);
+    min-height: 44px; border: 0; border-radius: var(--radius-pill); padding: 0 var(--space-5);
+    box-shadow: inset 0 0 0 1px var(--color-hair2); background: transparent; color: var(--color-t1);
     font: var(--font-weight-semibold) var(--text-ui) var(--font-ui);
     font-stretch: var(--font-width-button); text-decoration: none; cursor: pointer;
   }
-  .seat-action-primary { background: var(--color-ember); color: var(--color-on-accent); border-color: transparent; }
+  .seat-action-primary { background: var(--color-ember); color: var(--color-on-accent); box-shadow: none; }
   .seat-action-icon { min-height: 36px; padding-inline: var(--space-3); }
   .seat-action:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   .seat-card > .seat-action { width: 100%; margin-top: var(--space-3); }
-  @media (hover: hover) { .seat-action:hover { text-decoration: underline; } }
-  .seat-action:active { text-decoration: underline double; }
-  @media (forced-colors: active) { .seat-action { border-color: ButtonText; } }
+  @media (forced-colors: active) { .seat-action { border: 1px solid ButtonText; } }
   .seat-open-fallback { display: none; }
   /* C5 owns the initial availability. After an inline write the lineup badge
      takes over, even if the inline join control later returns. */
