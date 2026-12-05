@@ -24,7 +24,12 @@ function fixture(reply: () => Response = () => document()) {
   const put = vi.fn(
     async (key: Request, response: Response) => void entries.set(key.url, response),
   );
-  const match = async (key: Request) => entries.get(key.url)?.clone();
+  // An independent body, like the Cache API: a cloned tee branch never settles
+  // its cancel() while the stored original stays unread.
+  const match = async (key: Request) => {
+    const stored = entries.get(key.url);
+    return stored && new Response(await stored.clone().text(), stored);
+  };
   vi.stubGlobal("caches", { open: async () => ({ match, put }) });
   const origin = vi.fn(async (_request: Request) => reply());
   const env = {
