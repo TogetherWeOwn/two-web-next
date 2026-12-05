@@ -173,6 +173,8 @@
         "APP_URL": "https://togetherweown.com",
         "GAME_EXTRAS_ENABLED": "true",
         "GAME_RANKS_ENABLED": "true",
+        "DEALS_HUB_ENABLED": "true",
+        "DEALS_PRODUCT_MAP": "{\"indiegala\":{\"920210\":{\"igdbId\":119305,\"productUrl\":\"https://www.indiegala.com/store/game/lego-star-warstm-the-skywalker-saga/920210\"}}}",
         // Price alert delivery: the production guild, as in the web
         // env.production (wrangler.jsonc). GDA stays off until the production
         // TWO web GDA key exists (docs/production-jobs-handoff.md).

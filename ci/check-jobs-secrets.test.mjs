@@ -22,6 +22,7 @@ import {
 } from "./fixtures/production-jobs-release.mjs";
 import { assertJobsAttachHold } from "./production-deploy-gate.mjs";
 import { assertJobsTopology, assertLiveJobsCandidate } from "./production-jobs-attach.mjs";
+import { PRODUCTION_GDA_ORIGIN } from "./kit-cutover-deploy.mjs";
 import { changeVersion } from "./production-jobs-release.mjs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
@@ -468,10 +469,66 @@ test("Jobs release uses the protected production mutation lock", () => {
   assert.ok(release.steps.slice(0, -1).every((step) => !step.env?.CLOUDFLARE_API_TOKEN));
 });
 
+test("Jobs GDA provisioning pins the origin and uses only the requested bindings", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "jobs-gda-receipt-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const { env, execute, calls, fetchImpl } = jobsReleaseFixture(scratch);
+  const request = { expected: previous, rollback: null };
+  const provision = { ...env, JOBS_PROVISION_GDA: "true" };
+  const apiKey = "fixture";
+  const config = { GDA_API_URL: PRODUCTION_GDA_ORIGIN, GDA_API_KEY: apiKey };
+  await assert.rejects(
+    changeVersion(
+      {
+        ...provision,
+        JOBS_GDA_CONFIG: JSON.stringify({ ...config, GDA_API_URL: "https://bad.test" }),
+      },
+      request,
+      { execute, fetchImpl },
+    ),
+    /pinned Game Data API origin/,
+  );
+  assert.ok(!calls.includes("versions upload"));
+  let secretFile;
+  await changeVersion(
+    { ...provision, JOBS_GDA_CONFIG: JSON.stringify({ ...config, GDA_ENABLED: "true" }) },
+    request,
+    {
+      fetchImpl,
+      execute: (profile, args, vars) => {
+        if (args[1] === "upload") {
+          assert.ok(args.includes("--secrets-file"));
+          secretFile = args[args.indexOf("--secrets-file") + 1];
+          assert.deepEqual(JSON.parse(readFileSync(secretFile, "utf8")), config);
+        }
+        return execute(profile, args, vars);
+      },
+    },
+  );
+  assert.ok(secretFile);
+  assert.throws(() => readFileSync(secretFile), { code: "ENOENT" });
+  assert.ok(calls.includes("versions deploy"));
+});
+
+test("Jobs release refuses an IndieGala candidate missing the Game Data API bindings", async (t) => {
+  const scratch = mkdtempSync(join(tmpdir(), "jobs-gda-missing-"));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  const { env, execute, calls, fetchImpl } = jobsReleaseFixture(scratch);
+  await assert.rejects(
+    changeVersion(env, { expected: previous, rollback: null }, { execute, fetchImpl }),
+    /Jobs version is missing required secret\(s\): GDA_API_URL, GDA_API_KEY/,
+  );
+  assert.ok(calls.includes("versions upload"));
+  assert.ok(!calls.includes("versions deploy"));
+});
+
 test("Jobs release uploads once and rollback restores the previous allocation", async (t) => {
   const scratch = mkdtempSync(join(tmpdir(), "jobs-wrangler-receipt-"));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
-  const { calls, env, receipt, execute, fetchImpl } = jobsReleaseFixture(scratch);
+  const { calls, env, receipt, execute, fetchImpl } = jobsReleaseFixture(scratch, [
+    "GDA_API_URL",
+    "GDA_API_KEY",
+  ]);
   const transport = { execute, fetchImpl };
   const checkAllocation = ["topology", "deployments list"];
   const finish = ["versions deploy", "deployments list", "topology", "readiness"];

@@ -16,6 +16,10 @@ on:
         description: Previous 100% Jobs Worker version UUID for rollback
         required: false
         type: string
+      provision_gda:
+        description: Add the production Game Data API credentials to the Jobs version
+        required: false
+        type: boolean
 permissions:
   contents: read
   actions: read
@@ -83,4 +87,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/jobs-version-upload.jsonl
+          JOBS_PROVISION_GDA: ${{ inputs.provision_gda }}
+          JOBS_GDA_CONFIG: ${{ inputs.provision_gda && secrets.PRODUCTION_WORKER_SECRET_UPDATES || '' }}
         run: node ../workflow-tip/ci/production-jobs-release.mjs change-version
