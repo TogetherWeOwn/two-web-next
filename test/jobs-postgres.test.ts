@@ -758,7 +758,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
 
   it("reads the current Steam cache and eligible ranks with the catalog row", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, details, steam_app_id)
-      values (9000031, 'catalog-sections', true, 'Catalog Sections', now(), now() + interval '1 day', '{}', 424231)`;
+      values
+        (9000031, 'catalog-sections', true, 'Catalog Sections', now(), now() + interval '1 day', '{}', 424231),
+        (9000032, 'catalog-sections-other', true, 'Other Catalog Sections', now(), now() + interval '1 day', '{}', 424232)`;
     await sql`insert into game_steam_store_details (app_id, details)
       values (424231, '{"achievements":42}'), (424232, '{"achievements":23}')`;
     await sql`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
@@ -780,6 +782,9 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       ranks: { global, community: [{ key: "rank_community_most_wanted", tier: 100 }] },
     });
     expect(await load("global")).toMatchObject({ ranks: { global, community: [] } });
+    expect(
+      await loadCatalogGame(db, "catalog-sections-other", background, { includeSteamStore: true }),
+    ).toMatchObject({ steamStore: { appId: 424232, achievements: 23 } });
     expect(background).not.toHaveBeenCalled();
   });
 

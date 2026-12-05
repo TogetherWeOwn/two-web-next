@@ -1184,7 +1184,8 @@ describe("Kit catalog anonymous payloads", () => {
         const { sql } = new PgDialect().sqlToQuery(query);
         queries.push(sql);
         if (sql.includes("INSERT INTO game_page_views")) return [];
-        const includesSteam = sql.includes("game_steam_store_details");
+        const includesSteam =
+          /FROM game_steam_store_details\s+WHERE app_id = game\.steam_app_id\b/.test(sql);
         if (includesSteam && fails) throw new Error("lock timeout");
         return [{ ...game.row, steam_app_id: "620", steam_store: includesSteam ? details : null }];
       });
