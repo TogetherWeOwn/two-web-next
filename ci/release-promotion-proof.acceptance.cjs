@@ -385,6 +385,126 @@ for (const [name, change, options] of denials) {
   });
 }
 
+// Transport retries: only the read-only GitHub transport may retry, only for
+// HTTP 429, 5xx or a timeout, at most twice. The proof itself is not weakened.
+const ZIP = "artifacts/800/zip";
+const attemptsAt = (result, part) =>
+  result.calls.filter((args) => args.some((arg) => arg.includes(part))).length;
+
+for (const status of [429, 500, 504]) {
+  test(`retries HTTP ${status} once and publishes the same request`, (t) => {
+    const f = fixture(t);
+    f.state.flaky = { status, times: 1, match: ZIP };
+    const result = f.run();
+    published(result, f.sha);
+    assert.equal(attemptsAt(result, ZIP), 2, "one failure and one retry");
+  });
+}
+
+test("retries a timeout that names no HTTP status", (t) => {
+  const f = fixture(t);
+  f.state.flaky = {
+    times: 1,
+    match: "workflows/deploy-production.yml",
+    message:
+      'gh: Get "https://api.github.com/x": net/http: request canceled (Client.Timeout exceeded)',
+  };
+  const result = f.run();
+  published(result, f.sha);
+  assert.equal(attemptsAt(result, "workflows/deploy-production.yml"), 2);
+});
+
+test("HTTP 502 once on every evidence read still publishes the exact request", (t) => {
+  const f = fixture(t);
+  f.state.flaky = { status: 502, times: 1 };
+  const result = f.run();
+  published(result, f.sha);
+  const calls = new Map();
+  for (const args of result.calls) {
+    const route = args.find((arg) => arg.startsWith("repos/"));
+    calls.set(route, (calls.get(route) || 0) + 1);
+  }
+  assert.ok(calls.size >= 5, "workflow, run, jobs, artifacts and archive were all read");
+  for (const [route, count] of calls) assert.equal(count, 2, `${route}: one failure, one retry`);
+});
+
+test("two transient failures are the most a read will retry", (t) => {
+  const f = fixture(t);
+  f.state.flaky = { status: 503, times: 2, match: ZIP };
+  const result = f.run();
+  published(result, f.sha);
+  assert.equal(attemptsAt(result, ZIP), 3);
+});
+
+test("a persistent HTTP 502 is refused after exactly two retries", (t) => {
+  const f = fixture(t);
+  f.state.flaky = { status: 502, times: 1000 };
+  const tags = f.git("show-ref", "--tags");
+  const result = f.run();
+  refused(f, result, tags);
+  assert.match(
+    result.stderr,
+    /production promotion proof unreadable: gh failed \(HTTP 502\); not publishing/,
+  );
+  assert.equal(result.calls.length, 3, "one attempt and two retries, then fail closed");
+  assert.ok(result.calls.every((args) => !args.some((arg) => arg.endsWith("/zip"))));
+});
+
+test("a persistent unavailable archive download is refused after exactly two retries", (t) => {
+  const f = fixture(t);
+  f.state.proofError = "download";
+  const result = f.run();
+  refused(f, result, f.git("show-ref", "--tags"));
+  assert.match(result.stderr, /gh failed \(HTTP 503\); not publishing/);
+  assert.equal(attemptsAt(result, ZIP), 3);
+});
+
+for (const [status, text] of [
+  [400, "Bad Request"],
+  [401, "Bad credentials"],
+  [403, "Resource not accessible by integration"],
+  [404, "Not Found"],
+  [422, "Unprocessable Entity"],
+  [403, "request timed out"],
+]) {
+  test(`never retries HTTP ${status} (${text})`, (t) => {
+    const f = fixture(t);
+    // A retry would succeed here, so a refusal proves the failure was terminal.
+    f.state.flaky = { times: 1, message: `gh: ${text} (HTTP ${status})` };
+    const result = f.run();
+    refused(f, result, f.git("show-ref", "--tags"));
+    assert.match(result.stderr, new RegExp(`gh failed \\(HTTP ${status}\\); not publishing`));
+    assert.equal(result.calls.length, 1, "no second attempt");
+  });
+}
+
+test("malformed API JSON is terminal and never retried", (t) => {
+  const f = fixture(t);
+  f.state.proofError = "malformed-api";
+  const result = f.run();
+  refused(f, result, f.git("show-ref", "--tags"));
+  assert.match(result.stderr, /malformed API response/);
+  assert.equal(result.calls.length, 1);
+});
+
+test("a transient failure does not bypass the archive digest check", (t) => {
+  const f = fixture(t);
+  f.state.flaky = { status: 502, times: 1, match: ZIP };
+  const result = f.run({ artifactDigest: `sha256:${"0".repeat(64)}` });
+  refused(f, result, f.git("show-ref", "--tags"));
+  assert.match(result.stderr, /artifact archive digest mismatch/);
+  assert.equal(attemptsAt(result, ZIP), 2, "the archive was read once more, then refused");
+});
+
+test("a transient failure does not bypass receipt validation", (t) => {
+  const f = fixture(t);
+  f.state.flaky = { status: 502, times: 1, match: ZIP };
+  f.state.receipt.sha = "f".repeat(40);
+  const result = f.run();
+  refused(f, result, f.git("show-ref", "--tags"));
+  assert.match(result.stderr, /receipt does not bind the selected SHA/);
+});
+
 test("discovers trusted evidence without requiring a caller assertion", (t) => {
   const f = fixture(t);
   const result = f.run({ hints: false });

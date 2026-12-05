@@ -21,6 +21,23 @@ const MAX_RECEIPT = 4096;
 const MAX_ITEMS = 100;
 const MAX_CANDIDATES = 20;
 
+// A transient GitHub transport failure may retry twice, then fails closed.
+// The retries share the proof's one deadline and 15 s per-call cap.
+const RETRY_BACKOFF_MS = [1000, 2000];
+
+function transient(error, stderr, status) {
+  // A named HTTP status decides: 429 and 5xx retry, every other status
+  // (403, 404, 422 ...) is terminal even if its text mentions a timeout.
+  if (status) return status === "429" || status.startsWith("5");
+  return (
+    error.code === "ETIMEDOUT" || /\b(?:timed? ?out|timeout|deadline exceeded)\b/i.test(stderr)
+  );
+}
+
+function pause(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function requireProof(condition, reason) {
   if (!condition) throw new Error(`production promotion proof refused: ${reason}`);
 }
@@ -68,20 +85,36 @@ function verifyPromotion({ repo, sha }) {
   const repositoryId = process.env.GITHUB_REPOSITORY_ID;
   const deadline = Date.now() + 120_000;
   function command(program, args, maxBuffer, input) {
-    const remaining = deadline - Date.now();
-    requireProof(remaining > 0, "evidence time budget exhausted");
-    try {
-      return execFileSync(program, args, {
-        input,
-        maxBuffer,
-        timeout: Math.min(15_000, remaining),
-        stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
-      });
-    } catch (error) {
-      const status = /HTTP (\d{3})/.exec(String(error.stderr || ""))?.[1];
-      throw new Error(
-        `production promotion proof unreadable: ${program} failed${status ? ` (HTTP ${status})` : " or exceeded its bounds"}; not publishing`,
-      );
+    for (let retry = 0; ; retry++) {
+      const remaining = deadline - Date.now();
+      requireProof(remaining > 0, "evidence time budget exhausted");
+      try {
+        return execFileSync(program, args, {
+          input,
+          maxBuffer,
+          timeout: Math.min(15_000, remaining),
+          stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
+        });
+      } catch (error) {
+        const stderr = String(error.stderr || "");
+        const status = /HTTP (\d{3})/.exec(stderr)?.[1];
+        // Only the read-only GitHub transport retries, only for a transient
+        // failure and never past the shared deadline. Every other failure,
+        // and every validation after a successful read, stays terminal.
+        const backoff = RETRY_BACKOFF_MS[retry];
+        if (
+          backoff !== undefined &&
+          program === "gh" &&
+          transient(error, stderr, status) &&
+          deadline - Date.now() > backoff
+        ) {
+          pause(backoff);
+          continue;
+        }
+        throw new Error(
+          `production promotion proof unreadable: ${program} failed${status ? ` (HTTP ${status})` : " or exceeded its bounds"}; not publishing`,
+        );
+      }
     }
   }
   function api(route) {
