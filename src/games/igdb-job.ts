@@ -24,7 +24,13 @@ async function syncGameCatalog(env: JobsEnv) {
   const sql = postgres(url, databaseOptions);
   try {
     await enqueueMissingGameDetails(sql);
-    await drainIgdbQueue(sql, igdbClient.fetchBatch);
+    const { outcome, selected, hydrated, deferred } = await drainIgdbQueue(
+      sql,
+      igdbClient.fetchBatch,
+    );
+    const result = { event: "catalog.igdb.drain", outcome, selected, hydrated, deferred };
+    if (outcome === "deferred_failure") console.warn(result);
+    else console.info(result);
   } finally {
     await sql.end({ timeout: 1 });
   }
