@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cachedIgdbCover, KIT_IGDB_IMAGE_ROUTE, serveIgdbImage } from "../src/games/igdb-images";
 import { dispatchHookRequest } from "../src/route-ownership";
 import { catalogPayloads } from "./fixtures/catalog";
+import { attr, elements } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const site = "https://togetherweown.com";
@@ -194,6 +195,7 @@ it.each([
   ["games", { page: 1, sorts: [], games: [game.expected] }, game.expected.coverUrl],
   ["games/[slug]", game.expected, game.expected.coverUrl],
   ["games/[slug]", { ...game.expected, igdbUrl: undefined }, game.expected.coverUrl],
+  ["games/[slug]", { ...game.expected, coverUrl: null }, null],
   ["deals", deals.expected, cardCover],
   ["deals", { ...deals.expected, deals: [{ ...deals.expected.deals[0], coverUrl: null }] }, null],
   ["deals", { ...deals.expected, deals: [] }, null],
@@ -207,11 +209,33 @@ it.each([
     const isDetail = path === "games/[slug]";
     expect(footer.match(credit)).toHaveLength(1);
     expect(main.match(credit) ?? []).toHaveLength(isDetail ? 0 : 1);
-    const last = parseFragment(main).childNodes.filter(defaultTreeAdapter.isElementNode).at(-1);
+    const fragment = parseFragment(main);
+    const last = fragment.childNodes.filter(defaultTreeAdapter.isElementNode).at(-1);
     if (!isDetail) expect(last && serialize(last)).toMatch(credit);
     if (isDetail && "igdbUrl" in data && data.igdbUrl) expect(main).toMatch(gameLink);
     else expect(main).not.toContain("View on IGDB.com");
     if (cover) expect(html).toContain(`src="${cover}"`);
+    if (isDetail) {
+      const picture = elements(fragment).find((el) =>
+        attr(el, "class")?.split(" ").includes("game-cover"),
+      );
+      if (cover) {
+        expect(picture?.tagName).toBe("picture");
+        const [source, image] = picture?.childNodes.filter(defaultTreeAdapter.isElementNode) ?? [];
+        expect(source.tagName).toBe("source");
+        expect(attr(source, "media")).toBe("(max-width: 33rem) and (max-resolution: 2dppx)");
+        expect(attr(source, "srcset")).toBe(`${cardCover} 1x, ${retinaCardCover} 2x`);
+        expect(image.tagName).toBe("img");
+        expect(attr(image, "src")).toBe(cover);
+        expect(attr(image, "alt")).toBe("");
+        expect(attr(image, "loading")).toBeUndefined();
+        expect(attr(image, "fetchpriority")).toBe("high");
+        expect(attr(image, "referrerpolicy")).toBe("no-referrer");
+        expect([attr(image, "width"), attr(image, "height")]).toEqual(["264", "374"]);
+      } else {
+        expect(picture).toBeUndefined();
+      }
+    }
     if (path === "deals") {
       expect(main).not.toContain('src="/igdb-images/t_cover_big/');
       if (cover) {
