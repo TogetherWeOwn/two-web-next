@@ -3,6 +3,7 @@ import {
   GAMES_PRESETS,
   type GamesPreset,
   type GamesQuery,
+  parseGamesQuery,
 } from "./browse-filters";
 
 const PRESET_LABELS: Record<GamesPreset, string> = {
@@ -61,6 +62,49 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
   return changed ? (query ? `/games?${query}` : "/games") : null;
 }
 
+export const defaultGamesSort = (query?: GamesQuery): string =>
+  query?.preset ? GAMES_PRESETS[query.preset].sort : "popular";
+
+/** The canonical /games href: sorted filter params, then a non-default sort and page. */
+export function gamesIndexHref(sort: string, page = 1, query?: GamesQuery) {
+  const params = new URLSearchParams(query?.params);
+  if (sort !== defaultGamesSort(query)) params.set("sort", sort);
+  if (page > 1) params.set("page", String(page));
+  const search = params.toString();
+  return search ? `/games?${search}` : "/games";
+}
+
+const PLATFORM_LABELS = new Map<string, string>(GAMES_FORM_PLATFORMS);
+const PARTNER: Record<string, string> = { price_min: "price_max", price_max: "price_min" };
+const REFINEMENT_LABELS: Record<string, (value: string) => string> = {
+  price_min: (v) => `From $${v}`,
+  price_max: (v) => `Up to $${v}`,
+  low: () => "Historical lows only",
+  from: (v) => `Released from ${v}`,
+  to: (v) => `Released up to ${v}`,
+  when: (v) => (v === "new" ? "Last 90 days" : "Upcoming"),
+  preorder: () => "Pre-orders",
+  platform: (v) => PLATFORM_LABELS.get(v) ?? v,
+};
+
+/**
+ * One link per price, release, historical-low and platform value. Each drops only that value,
+ * keeps the sort and returns to page one. Dropping an explicit price restores the preset cap it
+ * overrode; if that cap sits below the remaining `price_min`, the minimum goes too, so the link
+ * never leads to a 404.
+ */
+function refinementRemovals(query: GamesQuery, deals: boolean, sort: string) {
+  return query.params.flatMap(([name = "", value = ""], index) => {
+    const label = REFINEMENT_LABELS[name];
+    if (!label) return [];
+    const kept = query.params.filter((_, i) => i !== index);
+    const next =
+      parseGamesQuery(new URLSearchParams(kept), deals) ??
+      parseGamesQuery(new URLSearchParams(kept.filter(([key]) => key !== PARTNER[name])), deals);
+    return next ? [{ label: label(value), href: gamesIndexHref(sort, 1, next) }] : [];
+  });
+}
+
 const dollars = (cents: number | undefined, round: (n: number) => number) =>
   cents === undefined ? "" : String(round(cents / 100));
 
@@ -108,6 +152,7 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
       ...(f.ttbHours === undefined ? [] : [["ttb", String(f.ttbHours)]]),
     ] as [string, string][],
     active: query.params.length > 0,
+    removals: refinementRemovals(query, deals, sort),
   };
 }
 
