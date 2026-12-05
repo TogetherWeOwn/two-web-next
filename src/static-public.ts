@@ -13,7 +13,7 @@ import { AlertRateLimit, alertRequestError } from "./alerts";
 import { discordRedirectLocationFor } from "./auth/discord-redirect";
 import type { Env } from "./env";
 import { unhandledEndpointError } from "./error-responses";
-import { dealsHubLinked } from "./games/routes";
+import { dealsHubLinked, gamesIndexLinked } from "./games/routes";
 import { safeRequestId } from "./http/request-log";
 import { InviteConfigError, inviteDestination, isInviteConfigUsable } from "./invite";
 import { rulesLastUpdated } from "./rules-last-updated";
@@ -70,12 +70,20 @@ export const KIT_STATIC_TEXT_ROUTES = [...handlers.keys()].map(
   (path) => ({ method: "GET", path, enabled: true, reads: "public" }) as const,
 );
 
+function catalogDiscovery(env: Env) {
+  return {
+    games: gamesIndexLinked(env.IGDB_GAMES_ENABLED, env.GAMES_INDEX_ENABLED),
+    deals: dealsHubLinked(env.DEALS_HUB_ENABLED),
+  };
+}
+
 export function kitStaticTextFamily(env: Env) {
   if (env.KIT_ROUTE_STATIC_TEXT === "true") {
     return { flag: "true", routes: KIT_STATIC_TEXT_ROUTES };
   }
+  const { games, deals } = catalogDiscovery(env);
   return {
-    flag: dealsHubLinked(env.DEALS_HUB_ENABLED) ? "true" : undefined,
+    flag: games || deals ? "true" : undefined,
     routes: KIT_STATIC_TEXT_ROUTES.filter(({ path }) => path === "/llms.txt"),
   };
 }
@@ -94,8 +102,8 @@ export async function fetchKitStaticText(
   let response: Response;
   try {
     response =
-      pathname === "/llms.txt" && dealsHubLinked(env.DEALS_HUB_ENABLED)
-        ? await staticMarkdownOk(request, env, llmsTxt(env.APP_URL, true))
+      pathname === "/llms.txt"
+        ? await staticMarkdownOk(request, env, llmsTxt(env.APP_URL, catalogDiscovery(env)))
         : await handler(request, env, id);
   } catch (error) {
     if (!(error instanceof Error)) throw error;
