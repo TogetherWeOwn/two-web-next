@@ -11,17 +11,20 @@ private runner fleet separately.
   [browser-smoke routing rules](critical-journeys.md#ci-isolation) before
   changing merge-queue settings. The GitHub fallback covers fork pull requests.
 - The required PR gates and their CI dependencies use the organization
-  `CI_BLACKSMITH_2VCPU` switch for same-repository `pull_request` events. If
-  it is unset or the spending guard resets it to `ubuntu-latest`, newly
-  scheduled jobs use GitHub-hosted runners. The PR size labeller and weekly
+  `CI_HEAVY_RUNNER` switch. They select `boat` only when the switch is
+  `boat`, the event is a `pull_request` from this repository, and both the
+  original and triggering actors are on the Boat user list. All other
+  events, fork pull requests and runs with the switch unset or set to
+  `ubuntu-latest` use `ubuntu-latest`. A pull request can edit its own
+  workflow, so the selector is not the boundary: keep Boat's public user list
+  on (never `--anyone`) and keep approval required for outside collaborators.
+  The required size gate holds a write token and keeps its
+  `CI_BLACKSMITH_2VCPU` selector. The PR size labeller and weekly
   tally are advisory and use GitHub capacity. The two prerequisite jobs in
   `pr-ci-admission.yml` share a concurrency lane for each PR. One job can
   poll on a GitHub runner for up to 24 minutes while the other queues.
   Each job independently verifies the current lint, scan and size evidence.
-- `ci.yml` can select `boat` for `kit-browser-calendar` when `CI_HEAVY_RUNNER`
-  is `boat`, the pull request head belongs to this repository, and both the
-  original and triggering actors match the Boat allowlist. Fork pull requests,
-  all other events, and missing or disabled capacity use `ubuntu-latest`.
+  `browser-smoke` keeps its 2-vCPU selector and Ubuntu 24.04 fallback.
 - The platform capacity switch updates `CI_HEAVY_RUNNER` for newly queued
   runs. If Boat pauses a job after GitHub has assigned its label, wait for the
   switch to show `ubuntu-latest` before requeuing CI. Contact the CI platform

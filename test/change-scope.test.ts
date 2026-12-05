@@ -892,8 +892,12 @@ describe("e2e scope gate", () => {
 
   it("keeps GitHub fallbacks for scope and verdict and requires only the verdict", () => {
     const verdict = e2e.split("\n  e2e-ok:\n")[1] ?? "";
-    expect(scopeJob).toMatch(/^      && vars\.CI_BLACKSMITH_2VCPU \|\| 'ubuntu-latest' }}$/m);
-    expect(verdict).toMatch(/^      && vars\.CI_BLACKSMITH_2VCPU \|\| 'ubuntu-latest' }}$/m);
+    expect(scopeJob).toMatch(
+      /^      && vars\.CI_HEAVY_RUNNER == 'boat' && 'boat' \|\| 'ubuntu-latest' }}$/m,
+    );
+    expect(verdict).toMatch(
+      /^      && vars\.CI_HEAVY_RUNNER == 'boat' && 'boat' \|\| 'ubuntu-latest' }}$/m,
+    );
     // browser-smoke is not a required check: CONTRIBUTING names exactly
     // ci-ok, gitleaks, e2e-ok and pr-lint, so a docs-only or test-only skip
     // never blocks a merge.

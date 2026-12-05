@@ -572,7 +572,9 @@ describe("unchanged convention policy and workflow gates", () => {
     expect(resolve.text).toContain("          PR_NUMBER: ${{ inputs.pr_number }}\n");
     expect(workflow).toContain("    name: pr-lint\n");
     expect(
-      workflow.match(/^      && vars\.CI_BLACKSMITH_2VCPU \|\| 'ubuntu-latest' }}$/gm),
+      workflow.match(
+        /^      && vars\.CI_HEAVY_RUNNER == 'boat' && 'boat' \|\| 'ubuntu-latest' }}$/gm,
+      ),
     ).toHaveLength(2);
     expect(workflow).not.toMatch(/CI_OVERFLOW_RUNNER|two-selfhosted/);
     expect(workflow.match(/^permissions:\n((?:  .*\n)+)/m)?.[1]).toMatch(

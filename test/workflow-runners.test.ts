@@ -24,16 +24,27 @@ const workflows = readdirSync(dir)
 
 const hosted = "ubuntu-latest";
 const hostedJson = JSON.stringify([hosted]);
-const blacksmithSelection = [
+// Boat runs public-repository jobs only when both actors are on its user list.
+const boatUsers = '["Rick7C2", "togetherweown[bot]", "two-ops-two-web-next[bot]"]';
+const boatSelection = [
+  "github.event_name == 'pull_request'",
+  "&& github.repository",
+  "&& github.event.pull_request.head.repo.full_name == github.repository",
+  `&& contains(fromJSON('${boatUsers}'), github.actor)`,
+  `&& contains(fromJSON('${boatUsers}'), github.triggering_actor)`,
+  "&& vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-latest'",
+].join(" ");
+const boatRunner = `\${{ ${boatSelection} }}`;
+const metadataGateRunner = `\${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' || ${boatSelection} }}`;
+// The size gate holds a write token, so it stays off Boat.
+const sizeGateSelection = [
   "github.event_name == 'pull_request'",
   "&& github.repository",
   "&& github.event.pull_request.head.repo.full_name == github.repository",
   "&& vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'",
   "&& vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest'",
 ].join(" ");
-const blacksmithRunner = `\${{ ${blacksmithSelection} }}`;
-const metadataGateRunner = `\${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' || ${blacksmithSelection} }}`;
-const sizeGateRunner = `\${{ format('["{0}"]', ${blacksmithSelection}) }}`;
+const sizeGateRunner = `\${{ format('["{0}"]', ${sizeGateSelection}) }}`;
 const calendarRunner = [
   "${{ github.event_name == 'pull_request'",
   "&& github.event.pull_request.head.repo.full_name == github.repository",
@@ -58,12 +69,13 @@ const browserSmokeRunner = [
   "&& vars.CI_BLACKSMITH_2VCPU == 'blacksmith-2vcpu-ubuntu-2404'",
   "&& vars.CI_BLACKSMITH_2VCPU || 'ubuntu-24.04' }}",
 ].join(" ");
-const blacksmithJobs = new Map([
+const boatJobs = new Map([
   [
     "ci.yml",
     [
       "join-evidence-source",
       "bot-contract-drift",
+      "queue-mode",
       "scope",
       "queue-syntax-smoke",
       "docs-links",
@@ -82,7 +94,7 @@ const blacksmithJobs = new Map([
       "ci-ok",
     ],
   ],
-  ["e2e.yml", ["scope", "e2e-ok"]],
+  ["e2e.yml", ["scope", "queue-mode", "e2e-ok"]],
   ["pr-gates.yml", ["pr-lint", "gitleaks"]],
 ]);
 const localCall = /^\.\/\.github\/workflows\/([\w.-]+\.ya?ml)$/;
@@ -119,9 +131,9 @@ function expectHostedJob(name: string, id: string, job: Job) {
       expect(job["runs-on"], `${label} uses the approved Boat selector`).toBe(calendarRunner);
     } else if (name === "e2e.yml" && id === "browser-smoke") {
       expect(job["runs-on"], `${label} uses the approved 2-vCPU selector`).toBe(browserSmokeRunner);
-    } else if (blacksmithJobs.get(name)?.includes(id)) {
-      expect(job["runs-on"], `${label} uses the same-repository 2-vCPU selector`).toBe(
-        name === "pr-gates.yml" ? metadataGateRunner : blacksmithRunner,
+    } else if (boatJobs.get(name)?.includes(id)) {
+      expect(job["runs-on"], `${label} uses the same-repository Boat selector`).toBe(
+        name === "pr-gates.yml" ? metadataGateRunner : boatRunner,
       );
     } else {
       const expected = pinnedHostedJobs.get(name) === id ? "ubuntu-24.04" : hosted;
@@ -233,9 +245,8 @@ describe("workflow runner labels", () => {
     for (const { id, runsOn } of ciJobs) {
       const runners: Record<string, string> = {
         "kit-browser-calendar": calendarRunner,
-        "queue-mode": hosted,
       };
-      const expected = runners[id] ?? blacksmithRunner;
+      const expected = runners[id] ?? boatRunner;
       expect(runsOn, `ci.yml job ${id}`).toBe(expected);
     }
     expect(events(workflow!.source.on)).toContain("workflow_dispatch");
@@ -424,9 +435,9 @@ describe("workflow runner labels", () => {
       "uses the approved 2-vCPU selector",
     );
     expect(() => expectHostedJob("e2e.yml", "scope", optIn)).toThrow(
-      "uses the same-repository 2-vCPU selector",
+      "uses the same-repository Boat selector",
     );
-    expect(() => expectHostedJob("fixture.yml", "check", { "runs-on": blacksmithRunner })).toThrow(
+    expect(() => expectHostedJob("fixture.yml", "check", { "runs-on": boatRunner })).toThrow(
       "uses literal ubuntu-latest",
     );
   });
