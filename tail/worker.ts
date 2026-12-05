@@ -236,6 +236,8 @@ function cleanupResponse(response: Response): void {
   }
 }
 
+const PROBE_DEADLINE = new Error("probe deadline");
+
 // Independent settlement deadline for one scheduled GET header wait. The
 // /up and synthetic probes each allow UPTIME_TIMEOUT_MS per attempt; the
 // AbortSignal.timeout on each GET stays on as cooperative cleanup only.
@@ -253,7 +255,7 @@ async function withProbeDeadline(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("probe deadline")), ms);
+      timer = setTimeout(() => reject(PROBE_DEADLINE), ms);
     });
     void work.then(
       () => {},
@@ -279,6 +281,25 @@ async function withProbeDeadline(
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
+}
+
+type ProbeOutcome =
+  | "ok"
+  | "timeout"
+  | "transport_error"
+  | "http_mismatch"
+  | "wrong_origin"
+  | "wrong_content_type"
+  | "wrong_redirect";
+
+type ProbeResult = { result: ProbeOutcome; status: number };
+
+function probeFailure(error: unknown, signal: AbortSignal): ProbeResult {
+  const timedOut =
+    error === PROBE_DEADLINE ||
+    signal.aborted ||
+    (error instanceof DOMException && error.name === "TimeoutError");
+  return { result: timedOut ? "timeout" : "transport_error", status: 0 };
 }
 
 export type UptimeAlert = {
@@ -1359,20 +1380,25 @@ export function createTailWorker(
   const tracker = opts.tracker ?? new AggregateTracker(now);
   const health = opts.health ?? new HealthTracker(now);
 
-  async function observeProbe<T extends { ok: boolean }>(
+  async function observeProbe<T extends ProbeResult>(
     path: SyntheticCheck["path"] | "/up",
     work: () => Promise<T>,
-  ): Promise<T> {
+  ): Promise<T & { ok: boolean }> {
     const started = performance.now();
     const result = await work();
+    const ok = result.result === "ok";
     try {
       spanSink(
-        JSON.stringify({ event: "alerts.span", ...timing(`probe:${path}`, started, result.ok) }),
+        JSON.stringify({
+          event: "alerts.span",
+          ...timing(`probe:${path}`, started, ok),
+          result: result.result,
+        }),
       );
     } catch {
       // Logging cannot change the probe verdict.
     }
-    return result;
+    return { ...result, ok };
   }
 
   async function deliver(url: URL, summary: object, uptimeUrl?: string) {
@@ -1726,22 +1752,20 @@ export function createTailWorker(
   }
 
   /** One bounded /up probe. Transport errors and timeouts are status 0. */
-  async function probeOnce(target: string): Promise<{
-    ok: boolean;
-    status: number;
-    attribution: UpAttribution;
-  }> {
+  async function probeOnce(target: string): Promise<ProbeResult & { attribution: UpAttribution }> {
+    const signal = AbortSignal.timeout(UPTIME_TIMEOUT_MS);
     try {
       const response = await withProbeDeadline(
         send(target, {
           method: "GET",
           redirect: "manual", // Workers fetch rejects "error"; a 3xx is never ok, so it fails closed.
-          signal: AbortSignal.timeout(UPTIME_TIMEOUT_MS),
+          signal,
         }),
         UPTIME_TIMEOUT_MS,
       );
-      const ok =
-        response.status === 200 && response.headers.get("x-two-origin") === EXPECTED_ORIGIN;
+      let result: ProbeOutcome = "ok";
+      if (response.status !== 200) result = "http_mismatch";
+      else if (response.headers.get("x-two-origin") !== EXPECTED_ORIGIN) result = "wrong_origin";
       // Read the already-fetched body for the public revision marker only.
       // No extra fetch: health still depends on status + origin alone, and an
       // unreadable body yields absent attribution, never a throw. The read
@@ -1759,31 +1783,33 @@ export function createTailWorker(
         attribution = {};
       }
       cleanupResponse(response); // Never read or log beyond the marker; cleanup stays inert.
-      return { ok, status: response.status, attribution };
-    } catch {
-      return { ok: false, status: 0, attribution: {} };
+      return { result, status: response.status, attribution };
+    } catch (error) {
+      return { ...probeFailure(error, signal), attribution: {} };
     }
   }
 
   /** One bounded synthetic probe. Transport errors and timeouts are status 0. */
-  async function probeCheck(
-    base: URL,
-    check: SyntheticCheck,
-  ): Promise<{ ok: boolean; status: number }> {
+  async function probeCheck(base: URL, check: SyntheticCheck): Promise<ProbeResult> {
+    const signal = AbortSignal.timeout(UPTIME_TIMEOUT_MS);
     try {
       const response = await withProbeDeadline(
         send(new URL(check.path, base).toString(), {
           method: "GET",
           redirect: "manual", // Never follow into Discord or a login flow.
-          signal: AbortSignal.timeout(UPTIME_TIMEOUT_MS),
+          signal,
         }),
         UPTIME_TIMEOUT_MS,
       );
-      let ok = response.status === check.status;
-      if (ok && check.contentType) {
-        ok = (response.headers.get("content-type") ?? "").startsWith(check.contentType);
+      let result: ProbeOutcome = response.status === check.status ? "ok" : "http_mismatch";
+      if (
+        result === "ok" &&
+        check.contentType &&
+        !(response.headers.get("content-type") ?? "").startsWith(check.contentType)
+      ) {
+        result = "wrong_content_type";
       }
-      if (ok && check.locationPath) {
+      if (result === "ok" && check.locationPath) {
         // Compare host/path only; any Location query is discarded here and
         // never reaches a log line or the webhook. The one redirect check
         // (/login) must stay on the probed host.
@@ -1794,12 +1820,13 @@ export function createTailWorker(
         } catch {
           target = null;
         }
-        ok = target !== null && target.pathname === check.locationPath && target.host === base.host;
+        if (target === null || target.pathname !== check.locationPath || target.host !== base.host)
+          result = "wrong_redirect";
       }
       cleanupResponse(response); // Never read or log the body; cleanup stays inert.
-      return { ok, status: response.status };
-    } catch {
-      return { ok: false, status: 0 };
+      return { result, status: response.status };
+    } catch (error) {
+      return probeFailure(error, signal);
     }
   }
 
