@@ -7,7 +7,11 @@ let {
   steam,
   igdb,
   ranks = [],
-}: { steam: SteamPopularity | null; igdb: GameDetails | null; ranks?: GlobalRank[] } = $props();
+}: {
+  steam: SteamPopularity | null;
+  igdb: GameDetails | null;
+  ranks?: (GlobalRank & { sortHref?: string })[];
+} = $props();
 const numbers = new Intl.NumberFormat("en");
 const scores = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const indices = new Intl.NumberFormat("en", { maximumSignificantDigits: 4 });
@@ -35,7 +39,7 @@ const peaks = $derived([
       <dl class="global-facts">
         {#each ranks as rank (rank.key)}
           <div>
-            <dt>{rank.label}</dt>
+            <dt>{#if rank.sortHref}<a href={rank.sortHref}>{rank.label}</a>{:else}{rank.label}{/if}</dt>
             <dd>#{numbers.format(rank.rank)} · <a href={rank.url} rel="noreferrer">{rank.source}</a></dd>
           </div>
         {/each}

@@ -2,6 +2,7 @@ import { error } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
+import { GAMES_RANK_SORTS } from "../../../../../src/games/browse";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
@@ -23,6 +24,9 @@ import type { PageServerLoad } from "./$types";
 
 export const csr = false;
 const list = new Intl.ListFormat("en");
+const rankSortHrefs = new Map<string, string>(
+  Object.entries(GAMES_RANK_SORTS).map(([sort, { metric }]) => [metric, `/games?sort=${sort}`]),
+);
 
 export const load: PageServerLoad = async ({ params, url, locals, request, setHeaders }) => {
   const slug = gameSlugFromPath(url.pathname);
@@ -88,10 +92,20 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const [crossplay] = crossplayResults(new URLSearchParams({ game: slug })).results;
   const community = membersVisible ? game.community : null;
   if (community || ranks?.community.length) setHeaders({ "cache-control": "no-store" });
+  const indexEnabled = env.GAMES_INDEX_ENABLED === "true";
+  const withSortHref = <Rank extends { key: string }>(rank: Rank) => ({
+    ...rank,
+    sortHref: indexEnabled ? rankSortHrefs.get(rank.key) : undefined,
+  });
   return {
     ...game,
     community,
-    ...(ranks && { ranks }),
+    ...(ranks && {
+      ranks: {
+        global: ranks.global.map(withSortHref),
+        community: ranks.community.map(withSortHref),
+      },
+    }),
     ...(steamStore && { steamStore }),
     slug,
     dealsEnabled,
