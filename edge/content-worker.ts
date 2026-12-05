@@ -1,5 +1,7 @@
 import {
+  CONTENT_CACHE_CONTROL,
   CONTENT_EDGE_STATUS,
+  CONTENT_STORE_CONTROL,
   isCleanContentDocument,
   isContentDocument,
 } from "../src/content-edge";
@@ -21,6 +23,7 @@ const renderHeaders = [
 function present(response: Response, request: Request, status: "hit" | "miss"): Response {
   const output = new Response(response.body, response);
   for (const name of renderHeaders) output.headers.delete(name);
+  output.headers.set("cache-control", CONTENT_CACHE_CONTROL);
   output.headers.set("x-request-id", selectRequestId(request.headers.get("cf-ray")));
   output.headers.set(CONTENT_EDGE_STATUS, status);
   return output;
@@ -40,7 +43,7 @@ export default {
     try {
       cache = await caches.open("two-content-html");
       const hit = await cache.match(key);
-      if (hit && isContentDocument(hit)) return present(hit, request, "hit");
+      if (hit && isContentDocument(hit, CONTENT_STORE_CONTROL)) return present(hit, request, "hit");
       if (hit?.body) ctx.waitUntil(hit.body.cancel());
     } catch {
       console.warn("FAQ and Rules edge cache read unavailable");
@@ -48,12 +51,21 @@ export default {
     // The fill drops viewer headers so no viewer-specific variant can be shared.
     const fill = new Request(request.url, {
       headers: { accept: "text/html", "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" },
+      // A redirect keeps its Location header and is never stored under this path.
+      redirect: "manual",
     });
     const response = await env.ORIGIN.fetch(fill);
-    if (!isContentDocument(response)) return response;
+    if (!isContentDocument(response)) {
+      // Errors pass through. A page that is not shareable is the viewer's own
+      // variant, so render it again from their request rather than the fill.
+      if (!response.ok) return response;
+      if (response.body) ctx.waitUntil(response.body.cancel());
+      return env.ORIGIN.fetch(request);
+    }
     if (cache) {
       const stored = new Response(response.clone().body, response);
       for (const name of renderHeaders) stored.headers.delete(name);
+      stored.headers.set("cache-control", CONTENT_STORE_CONTROL);
       ctx.waitUntil(
         cache
           .put(key, stored)

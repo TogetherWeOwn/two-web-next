@@ -88,11 +88,15 @@ describe("FAQ and Rules edge delivery", () => {
     ["Hono", {}],
     ["Kit", { vary: "Cookie", "x-sveltekit-page": "true", "x-two-renderer": "kit" }],
   ])("serves identical %s documents on hits and isolates routes and versions", async (_, extra) => {
-    const { env, fetch, origin } = fixture(() => document(extra));
+    const { entries, env, fetch, origin } = fixture(() => document(extra));
     const miss = await fetch(navigation("/faq"));
     const hit = await fetch(navigation("/faq", "2222222222222222"));
     expect(origin).toHaveBeenCalledOnce();
     const fill = origin.mock.calls[0]?.[0];
+    expect(fill?.redirect).toBe("manual");
+    expect(entries.get(`${APP_URL}/faq?__two_edge=${version}`)?.headers.get("cache-control")).toBe(
+      "public, max-age=60, must-revalidate",
+    );
     expect([...(fill?.headers ?? [])]).toEqual([
       ["accept", "text/html"],
       ["sec-fetch-dest", "document"],
@@ -119,12 +123,36 @@ describe("FAQ and Rules edge delivery", () => {
     { vary: "Cookie, X-Two-Island, Sec-Fetch-Dest" },
     { "set-cookie": "fixture=1" },
     { "content-security-policy": "script-src 'self' 'nonce-abc'" },
-    { location: "/rules" },
-  ])("returns but never stores the render %#", async (extra) => {
-    const page = document(extra);
-    const { fetch, put } = fixture(() => page);
-    expect(await fetch(navigation("/faq"))).toBe(page);
-    expect(put).not.toHaveBeenCalled();
+  ])(
+    "renders an unshareable page from the viewer's request and never stores it %#",
+    async (extra) => {
+      const { fetch, origin, put } = fixture(() => document(extra));
+      const request = navigation("/faq");
+      expect((await fetch(request)).headers.has(CONTENT_EDGE_STATUS)).toBe(false);
+      expect(origin).toHaveBeenCalledTimes(2);
+      expect(origin).toHaveBeenLastCalledWith(request);
+      expect(put).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([302, 404, 503])(
+    "passes an origin %i through once without storing it",
+    async (status) => {
+      const page = new Response("error", { status, headers: { location: "/rules" } });
+      const { fetch, origin, put } = fixture(() => page);
+      expect(await fetch(new Request(`${APP_URL}/rules`, { headers: { accept: "*/*" } }))).toBe(
+        page,
+      );
+      expect(origin).toHaveBeenCalledOnce();
+      expect(put).not.toHaveBeenCalled();
+    },
+  );
+
+  it("caches a navigation without an Accept header", async () => {
+    const { fetch } = fixture();
+    expect((await fetch(new Request(`${APP_URL}/faq`))).headers.get(CONTENT_EDGE_STATUS)).toBe(
+      "miss",
+    );
   });
 
   it("re-renders over a stored entry that no longer qualifies and skips without a version", async () => {

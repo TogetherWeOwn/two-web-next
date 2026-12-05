@@ -1,6 +1,8 @@
 export const CONTENT_EDGE_PATHS = ["/faq", "/rules"] as const;
 export const CONTENT_EDGE_STATUS = "x-two-content-cache";
-const cacheControl = "public, max-age=3600";
+export const CONTENT_CACHE_CONTROL = "public, max-age=3600";
+// Edge copies expire after 60 seconds whatever the browser policy allows.
+export const CONTENT_STORE_CONTROL = "public, max-age=60, must-revalidate";
 const bypassHeader =
   /^(?:authorization|cache-control|cloudflare-workers-version-overrides|cookie|origin|pragma|proxy-authorization|purpose|range|sec-gpc|sec-purpose|upgrade|x-moz|x-two-island|if-.*|x-sveltekit-.*|cf-access-.*)$/;
 
@@ -42,14 +44,14 @@ const sharedVary = new Set(["accept-encoding", "cookie"]);
 
 // Hono and Kit both send this public policy for the session-free pages. A
 // rollout render with private policy or viewer-specific Vary never qualifies.
-export function isContentDocument(response: Response): boolean {
+export function isContentDocument(response: Response, policy = CONTENT_CACHE_CONTROL): boolean {
   const { headers } = response;
   const csp = headers.get("content-security-policy");
   const vary = headers.get("vary");
   return (
     response.status === 200 &&
     response.body !== null &&
-    headers.get("cache-control") === cacheControl &&
+    headers.get("cache-control") === policy &&
     /^text\/html(?:;|$)/i.test(headers.get("content-type") ?? "") &&
     Boolean(csp?.includes("script-src 'self'") && !csp.includes("'nonce-")) &&
     !forbiddenHeaders.some((name) => headers.has(name)) &&
