@@ -2,7 +2,8 @@
 // pinned binaries: their bytes only change under a new filename, so a
 // year-long `immutable` can never serve stale glyphs (ports two-web TOG-6785,
 // which pins /fonts/ in nginx). Nothing else gets this header: islands JS,
-// CSS, icons, the manifest and the favicon are not content-hashed.
+// CSS, icons, the manifest and the favicon are not content-hashed. The Kit
+// edge gives those a five-minute TTL from web/_headers; this Hono path does not.
 export const PINNED_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
 // Only exact /fonts/*.woff2 members. Rejects nesting, suffix tricks and
