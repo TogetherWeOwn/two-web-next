@@ -955,7 +955,7 @@ describe("Kit catalog anonymous payloads", () => {
     ["HEAD", 0],
     ["GET", 1],
   ])(
-    "%s /games/:slug serves a stale allowlisted game with %i hydration writes",
+    "GET /games/:slug as %s serves a stale allowlisted game with %i hydration writes",
     async (method, writes) => {
       const [game] = catalogPayloads;
       const url = `https://next.example.test${game.path}`;
@@ -1006,7 +1006,7 @@ describe("Kit catalog anonymous payloads", () => {
     ["GET", true, 1],
     ["HEAD", false, 0],
   ])(
-    "%s /games/:slug refuses an unapproved game or a disabled catalog (enabled=%s)",
+    "GET /games/:slug as %s refuses an unapproved game or a disabled catalog (enabled=%s)",
     async (method, enabled, reads) => {
       const url = "https://next.example.test/games/unapproved-game";
       const execute = vi.fn().mockResolvedValue([]);
