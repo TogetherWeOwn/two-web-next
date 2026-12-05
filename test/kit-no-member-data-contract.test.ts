@@ -2077,7 +2077,7 @@ describe("Kit games browse anonymous payloads", () => {
 
     const selected = await loads.gamesLoad({ ...guestArgs(`${origin}${href}`), setHeaders });
     const { sql } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
-    expect(sql).toContain("offer.paid");
+    expect(sql).toContain("d.price_minor > 0");
     expect(selected).toMatchObject({
       sort: "soonest",
       canonical: `${origin}${href}`,
