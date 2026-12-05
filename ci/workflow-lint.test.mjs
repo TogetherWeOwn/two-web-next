@@ -226,3 +226,29 @@ test("driver preserves linter failures and refuses an empty inventory", () => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+// Provenance runs on push and merge_group, where the staging deploy gate needs
+// it to succeed, and is skipped on pull_request, where Gitleaks reuse needs a
+// metadata-only run (a PR body edit) to show it did not run.
+test("release provenance state matches the Gitleaks metadata-reuse rule", () => {
+  const read = (name) =>
+    parse(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8"));
+  const { if: condition } = read("release-runner.yml").jobs.provenance;
+  assert.equal(condition, "github.event_name != 'pull_request'");
+  const script = read("pr-gates.yml").jobs.gitleaks.steps[0].run;
+  const rule = script.slice(script.indexOf("def did_not_run"), script.indexOf("def source_scan"));
+  assert.match(rule, /def metadata_jobs\(jobs\):/);
+  const ran = { conclusion: "success", runner_id: 7, steps: [{ name: "check" }] };
+  const job = (name, labels, state = ran) => ({ name, labels, status: "completed", ...state });
+  const python = `import json, sys\n${rule}\nprint(metadata_jobs(json.load(sys.stdin)))`;
+  const metadata = (state) => {
+    const jobs = [job("pr-lint", ["ubuntu-24.04"]), job("gitleaks", ["ubuntu-24.04"])];
+    jobs.push(job("release-runner / provenance", ["ubuntu-latest"], state));
+    const input = JSON.stringify(jobs);
+    return spawnSync("python3", ["-I", "-c", python], { input, encoding: "utf8" }).stdout.trim();
+  };
+  const skipped = { conclusion: "skipped", runner_id: 0, steps: [] };
+  // A same-head body edit is metadata only while provenance stays skipped.
+  assert.equal(metadata(skipped), "True");
+  assert.equal(metadata(ran), "False");
+});

@@ -103,6 +103,24 @@ test("main push CI admits only the expected PR admission skip", async () => {
   await assert.rejects(admit(), /Ambiguous PR admission job/);
 });
 
+test("main push CI requires release-runner provenance to have run", async () => {
+  const evidence = fixture();
+  const provenance = { ...evidence.jobs.jobs[0], name: "release-runner / provenance" };
+  evidence.jobs.jobs.push(provenance);
+  evidence.jobs.total_count += 1;
+  const admit = () => {
+    const responses = Object.values(evidence);
+    return requireSuccessfulCi(context("workflow_run"), {
+      token: "offline-stub",
+      fetchImpl: async () => Response.json(responses.shift()),
+    });
+  };
+  assert.deepEqual(await admit(), { sha, runId: run.id, runAttempt: run.run_attempt });
+  // A skipped provenance job is not an admitted skip on main pushes.
+  provenance.conclusion = "skipped";
+  await assert.rejects(admit(), /Full CI jobs are not successful/);
+});
+
 test("a reused main push is admitted only with exact merge-queue evidence", async () => {
   const queueRun = {
     ...run,
@@ -119,7 +137,7 @@ test("a reused main push is admitted only with exact merge-queue evidence", asyn
     const kit = ["fixture", "calendar", "lifeline"].map((k) => `kit-browser-${k}`);
     const shards = [1, 2, 3].flatMap((n) => [`coverage-shard (${n})`, `node22-shard (${n})`]);
     const always =
-      "scope,docs-links,queue-syntax-smoke,join-evidence-source,bot-contract-drift,bundle-budget";
+      "scope,docs-links,queue-syntax-smoke,join-evidence-source,bot-contract-drift,bundle-budget,release-runner / provenance";
     for (const name of [...names.split(","), ...always.split(","), ...kit, ...shards])
       queue.jobs.jobs.push({ ...queue.jobs.jobs[1], name });
     queue.jobs.total_count = queue.jobs.jobs.length;
