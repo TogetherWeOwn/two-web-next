@@ -213,7 +213,7 @@ describe("Kit games filter form round trip", () => {
     expect(form).toContain("Game Pass Ultimate");
     expect(form).toContain("U.S. catalogs.");
     expect(renderForm(load("", false, false))).not.toContain('name="subscription"');
-    const fields = submitted(form);
+    const fields = submitted(gamesInputs(form));
     expect(fields.filter(([name]) => name === "subscription")).toEqual([
       ["subscription", "game-pass"],
       ["subscription", "ps-plus"],
