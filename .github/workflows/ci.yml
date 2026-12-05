@@ -405,6 +405,9 @@ jobs:
       - name: Verify script-disabled esbuild proof
         if: github.event_name == 'pull_request'
         run: node --test ci/verify-esbuild.test.mjs
+      - name: Mailflare release boundary fixtures
+        if: github.event_name == 'pull_request'
+        run: python3 -B -m unittest discover -s integrations/mailflare -p release_test.py
       - name: Lint workflows (actionlint and queue contract)
         if: github.event_name == 'pull_request'
         run: |
