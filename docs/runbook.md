@@ -493,24 +493,6 @@ Preserve all holds. Record exact-SHA startup and readiness, the bounded use wind
 and native cleanup or expiry even on failure or cancellation. An idle charge needs a
 dated owner exception with resource scope, cost, and expiry or review date.
 
-### Privacy document edge route
-
-The exact HTTPS `/privacy` route uses `two-web-privacy-edge-production` and
-the serving Kit Worker's `PrivacyEdge` entrypoint. The entrypoint caches only
-clean anonymous HTML by active Worker version for five minutes. It returns
-`x-two-privacy-cache: hit` or `miss` with `Cache-Control: private, no-store`.
-Cookie, authorization and GPC requests use the app's ordinary fetch path.
-Queries and `/privacy.md` stay on the apex Worker directly.
-
-After the reviewed Kit candidate has passed staging and reached 100% in
-production, dispatch `deploy-production.yml` on `main` with
-`privacy_edge=attach` and `sha=<serving SHA>`. The protected job checks that SHA
-and verifies a warm Kit hit against the policy version in `/privacy.md`, the
-canonical, security headers and bypasses. It removes the route if smoke fails.
-For route rollback, dispatch with `privacy_edge=detach` before rolling the app
-back to a release that predates `PrivacyEdge`. Detach removes only the privacy
-edge Worker and confirms the current policy still renders on the apex.
-
 ### Shared production window with TWO bot
 
 TWO web and TWO bot share the `two-production` database, but not their
