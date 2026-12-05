@@ -77,10 +77,12 @@ test("games and member profile consume the shared Ember palette and control stat
             page.getByRole("link", { name: "Fixture Night", exact: true }),
           ).toBeVisible();
           const currentSort = page.getByRole("link", { name: "Popular" });
+          await expect(currentSort).toHaveCSS("text-decoration-line", "underline");
           await expect(currentSort).toHaveCSS("text-decoration-color", ember);
           await expect(currentSort).toHaveCSS("text-decoration-thickness", "2px");
           const platform = page.getByRole("checkbox", { name: "PC", exact: true });
           await expect(platform).toHaveCSS("outline-color", "rgb(168, 154, 142)");
+          await expect(platform).toHaveCSS("outline-style", "solid");
           await expect(platform).toHaveCSS("outline-width", "1px");
           await expect(page.locator(".game-card")).toHaveCSS(
             "background-image",
@@ -105,10 +107,15 @@ test("games and member profile consume the shared Ember palette and control stat
       await open("?owner");
       const privacy = page.getByRole("checkbox", { name: "Hide me from the member leaderboard" });
       await expect(privacy).toHaveCSS("border-top-color", "rgb(168, 154, 142)");
+      await expect(privacy).toHaveCSS("border-top-style", "solid");
+      await expect(privacy).toHaveCSS("border-top-width", "1px");
       await expect(privacy).toHaveCSS("background-color", "rgb(46, 36, 32)");
       await privacy.focus();
+      await expect(privacy).toBeFocused();
       await expect(privacy).toHaveCSS("outline-color", ember);
+      await expect(privacy).toHaveCSS("outline-style", "solid");
       await expect(privacy).toHaveCSS("outline-width", "2px");
+      await expect(privacy).toHaveCSS("outline-offset", "3px");
       await page.keyboard.press("Space");
       await expect(privacy).toBeChecked();
       await expect(privacy).toHaveCSS("background-color", ember);
@@ -233,6 +240,11 @@ for (const target of targets) {
             await expect(currentView).toBeVisible();
             if (state === "forced-colors") {
               await expect(currentView).toHaveCSS("text-decoration-line", "underline");
+              if (viewport.name === "desktop") {
+                const currentNav = page.locator(".ember-header .main-nav a[aria-current]");
+                await expect(currentNav).toBeVisible();
+                await expect(currentNav).toHaveCSS("text-decoration-line", "underline");
+              }
             } else {
               await expect(currentView).toHaveCSS("background-color", ember);
               await expect(currentView).toHaveCSS("color", onAccent);
@@ -314,14 +326,23 @@ for (const target of targets) {
             fullPage:
               target.name === "kit-join" || (target.name === "kit-home" && state === "default"),
           });
-          if (target.name === "kit-events" && viewport.name === "mobile" && state === "default") {
+          if (
+            target.name === "kit-events" &&
+            viewport.name === "mobile" &&
+            (state === "default" || state === "forced-colors")
+          ) {
             const menu = page.getByRole("link", { name: "Menu", exact: true });
             await menu.click();
-            await expect(menu).toHaveCSS("background-color", ember);
-            await expect(page.locator(".menu-sheet .ember-header-join")).toHaveCSS(
-              "color",
-              onAccent,
-            );
+            const currentNav = page.locator(".ember-header .main-nav a[aria-current]");
+            await expect(currentNav).toBeVisible();
+            await expect(currentNav).toHaveCSS("text-decoration-line", "underline");
+            if (state === "default") {
+              await expect(menu).toHaveCSS("background-color", ember);
+              await expect(page.locator(".menu-sheet .ember-header-join")).toHaveCSS(
+                "color",
+                onAccent,
+              );
+            }
             await page.screenshot({ path: testInfo.outputPath(`${name}-menu.png`) });
           }
           if (target.name === "kit" && viewport.size.width === 390 && state === "default") {

@@ -127,6 +127,9 @@
     forced-color-adjust: none;
     background-color: var(--two-color-bg-canvas);
   }
+  .base-theme .ember-header .main-nav a[aria-current] {
+    text-decoration-line: underline;
+  }
   .base-theme .ember-header .ember-header-join {
     border-color: ButtonText;
   }

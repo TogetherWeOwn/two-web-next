@@ -33,6 +33,6 @@ adjacent ground. Normal text needs 4.5:1 and required non-text cues need 3:1.
 
 The [Kit browser spec](../e2e/kit-parity/ember-token-evidence.spec.ts) captures the
 homepage, Events and About routes plus synthetic games and member profile views.
-It checks selected and forced-colors tabs, the current game sort, and keyboard
-focus and checked states on the owner-profile switch. Hono visual, Lighthouse
-and accessibility gates exercise Hono routes.
+It checks selected tabs, current navigation in forced colors, the current game
+sort, and keyboard focus and checked states on the owner-profile switch. Hono
+visual, Lighthouse and accessibility gates exercise Hono routes.
