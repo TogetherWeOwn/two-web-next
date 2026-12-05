@@ -1,0 +1,44 @@
+.kit-hotzones .hotzone-signals a[aria-current="page"] {
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-s);
+  background-color: var(--color-ember);
+  color: var(--color-on-accent);
+  font-weight: var(--font-weight-semibold);
+  text-decoration-thickness: 2px;
+}
+
+/* The picker and grids come from server-rendered HTML shared with Hono. */
+.kit-hotzones
+  :is(
+    [aria-labelledby="hotzone-period-heading"] :is(input, button, a),
+    .hotzone-signals a,
+    [data-hotzone-scroll]
+  ):focus-visible {
+  outline: var(--focus-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.kit-hotzones [aria-labelledby="hotzone-period-heading"] :is(input, button):focus-visible {
+  /* Keep the ring clear of the adjacent label and button. */
+  outline-offset: 1px;
+  background-color: var(--color-lobby-raised);
+  color: var(--color-lobby-ink);
+}
+
+@media (forced-colors: none) {
+  .kit-hotzones #hotzone-season::selection {
+    background-color: var(--color-ember);
+    color: var(--color-on-accent);
+  }
+}
+
+@media (forced-colors: active) {
+  .kit-hotzones
+    :is(
+      [aria-labelledby="hotzone-period-heading"] :is(input, button, a),
+      .hotzone-signals a,
+      [data-hotzone-scroll]
+    ):focus-visible {
+    outline-color: Highlight;
+  }
+}

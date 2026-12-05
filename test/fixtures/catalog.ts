@@ -1,5 +1,24 @@
 import { cachedGame } from "./igdb";
 
+export const eightUnlistedPlatforms = [
+  "Amiga",
+  "Atari 2600",
+  "Dreamcast",
+  "Game & Watch",
+  "Nintendo 64",
+  "PlayStation Vita",
+  "Sega Saturn",
+  "Wii U",
+];
+
+export const mixedPlatforms = [
+  "Dreamcast",
+  "Game & Watch",
+  "Nintendo Switch",
+  "Wii U",
+  "Xbox Series X|S",
+];
+
 const bothFlags = { games: "true", deals: "true" };
 
 export const catalogRefusals = [
@@ -91,6 +110,7 @@ export const catalogPayloads = [
     },
     expected: {
       name: "Example Game",
+      catalogTitle: "Example Game",
       slug: "example-game",
       dealsEnabled: false,
       deals: [],
@@ -138,6 +158,8 @@ export const catalogPayloads = [
       gamesEnabled: false,
       directory: null,
       store: null,
+      storeSlug: null,
+      freeOnly: false,
       stores: [
         { slug: "humble", name: "Humble Bundle" },
         { slug: "steam", name: "Steam" },

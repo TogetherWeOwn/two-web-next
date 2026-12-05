@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
-from pr_evidence import BOT, MARKER, pages, publish, route
+from pr_evidence import BOT, MARKER, pages, publish, route, select_runs
 
 FIXTURES = json.loads(Path(__file__).with_name("fixtures").joinpath("pr-evidence-metadata.json").read_text())
 HEAD, NEXT = FIXTURES["pull"]["head"]["sha"], "b" * 40
@@ -44,9 +44,12 @@ class EvidenceTest(unittest.TestCase):
         if path == "/pulls?state=all&head=contributor%3Atopic&per_page=100":
             return [[self.pr, *self.siblings]]
         runs = path.startswith(f'/actions/runs?head_sha={self.pr["head"]["sha"]}&')
-        if not runs:
-            self.assertRegex(path, r"^/actions/runs/101/attempts/[12]/jobs\?")
-        key, items, size = ("workflow_runs", self.runs, 73) if runs else ("jobs", self.jobs, 100)
+        if runs:
+            key, items, size = "workflow_runs", self.runs, 73
+        else:
+            self.assertRegex(path, r"^/actions/runs/10[12]/attempts/[12]/jobs\?")
+            run_id = int(path.split("/")[3])
+            key, items, size = "jobs", [job for job in self.jobs if job["run_id"] == run_id], 100
         return [{"total_count": len(items), key: items[i:i + size]} for i in range(0, len(items) or 1, size)]
 
     def test_pagination_stable_link_and_new_head(self):
@@ -92,6 +95,21 @@ class EvidenceTest(unittest.TestCase):
         self.reads, self.move_on_read, self.runs = 0, 2, []
         self.assertIsNone(self.publish())
         self.assertNotIn(NEXT, self.comments[0]["body"])
+
+    def test_skipped_size_review_preserves_the_measured_verdict(self):
+        workflow = {"path": ".github/workflows/pr-size.yml"}
+        for event, conclusion in (("pull_request_review", "skipped"),
+                                  ("pull_request_review", "success"), ("pull_request", "success")):
+            with self.subTest(event=event, conclusion=conclusion):
+                skipped = self.run_record(102, **workflow, event=event, conclusion=conclusion)
+                self.jobs = [FIXTURES["job"] | dict(run_id=102, name="pr-size-gate", conclusion="skipped")]
+                for verdict in ("success", "failure"):
+                    self.runs = [self.run_record(101, **workflow, conclusion=verdict), skipped]
+                    self.assertEqual(select_runs(self.api, self.pr)["pr-size"], (101, 1, verdict, None))
+                self.runs = [skipped]
+                self.assertNotIn("pr-size", select_runs(self.api, self.pr))
+                self.jobs[0]["name"] = "pr-size-gate / gate"
+                self.assertEqual(select_runs(self.api, self.pr)["pr-size"], (102, 1, conclusion, None))
 
     def test_completion_routes_only_to_open_exact_head_prs(self):
         def api(method, path, *, paginate):

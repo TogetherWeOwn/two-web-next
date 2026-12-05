@@ -858,7 +858,7 @@ for (const eventName of ["workflow_run", "workflow_dispatch"]) {
     assert.deepEqual(result.calls, [
       "wrangler queues create two-sync-event",
       "wrangler queues create two-internal-action",
-      "wrangler deploy --config tail/wrangler.jsonc",
+      `wrangler deploy --config tail/wrangler.jsonc --tag ${sha}`,
       `wrangler deploy --config web/wrangler.staging.jsonc --tag ${sha} --var KIT_ROUTE_ARCHIVE:false --var KIT_ROUTE_STATIC:false --var KIT_ROUTE_EVENTS:false --var KIT_ROUTE_HOME:false --var KIT_ROUTE_JOIN:false`,
     ]);
     assert.match(result.stdout, new RegExp(`Staging gate passed: ${sha}`));
@@ -903,7 +903,7 @@ test("a successful prior CI attempt cannot supply jobs for the selected attempt"
 const mutationCalls = [
   "wrangler queues create two-sync-event",
   "wrangler queues create two-internal-action",
-  "wrangler deploy --config tail/wrangler.jsonc",
+  `wrangler deploy --config tail/wrangler.jsonc --tag ${sha}`,
   `wrangler deploy --config web/wrangler.staging.jsonc --tag ${sha} --var KIT_ROUTE_ARCHIVE:false --var KIT_ROUTE_STATIC:false --var KIT_ROUTE_EVENTS:false --var KIT_ROUTE_HOME:false --var KIT_ROUTE_JOIN:false`,
 ];
 
