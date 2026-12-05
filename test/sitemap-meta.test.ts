@@ -327,7 +327,10 @@ describe("Kit sitemap catalog and read admission", () => {
       expect(sql.replace(/\s+/g, " ").trim()).toBe(
         "SELECT slug FROM games WHERE allowlisted AND fetched_at IS NOT NULL ORDER BY slug LIMIT $1 OFFSET $2",
       );
-      const [limit, offset] = params.map(Number);
+      const [limit, offset] = params;
+      if (typeof limit !== "number" || typeof offset !== "number") {
+        throw new Error("Expected numeric sitemap limit and offset parameters");
+      }
       return slugs.slice(offset, offset + limit).map((slug) => ({ slug }));
     });
     const db = Object.assign(
