@@ -1327,7 +1327,7 @@ describe("Kit catalog anonymous payloads", () => {
     ["rank mismatch", "GET", true, true, 2],
     ["rank unavailable", "GET", true, true, 2],
   ] as const)(
-    "/games/:slug keeps local rank behavior around GDA (%s)",
+    "GET /games/:slug keeps local rank behavior around GDA (%s)",
     async (state, method, gdaEnabled, ranksEnabled, calls) => {
       const [game] = catalogPayloads;
       const at = new Date(Date.now() - 3_600_000).toISOString();
