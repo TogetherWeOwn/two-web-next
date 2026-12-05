@@ -88,11 +88,26 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       ).toEqual([{ total: 2 }]);
       expect(await client`select players from game_steam_player_samples`).toEqual([{ players: 0 }]);
 
-      const [row] = await isolated.db.execute<{ popularity: SteamPopularity }>(query`
-        select ${steamPopularity} as popularity from games game where igdb_id = 9000020`);
-      expect(row?.popularity).toMatchObject({
+      const [row] = await isolated.db.execute<{
+        popularity: SteamPopularity;
+        today: string;
+        sample_day: string;
+      }>(query`
+        select ${steamPopularity} as popularity,
+          (now() at time zone 'UTC')::date::text as today,
+          (select (observed_at at time zone 'UTC')::date::text from game_steam_player_samples
+            where app_id = 9000020) as sample_day
+        from games game where igdb_id = 9000020`);
+      if (!row) throw new Error("Steam popularity fixture missing");
+      const trend = Array.from({ length: 8 }, (_, index) => {
+        const day = new Date(row.today);
+        day.setUTCDate(day.getUTCDate() - 7 + index);
+        const date = day.toISOString().slice(0, 10);
+        return { date, peak: date === row.sample_day ? 0 : null };
+      });
+      expect(row.popularity).toMatchObject({
         scope: "global",
-        players: { latest: 0, peak24h: null, peak7d: 0, peak30d: 0, trend: [{ peak: 0 }] },
+        players: { latest: 0, peak24h: null, peak7d: 0, peak30d: 0, trend },
         reviews: { total: 15, positive: 12 },
       });
       await client`update steam_api_budget set blocked_until = null`;
