@@ -409,6 +409,9 @@ jobs:
       - name: Local promotion-path fixtures
         if: github.event_name == 'pull_request'
         run: node --test ci/promotion-path.test.mjs
+      - name: Node 22 Boat reuse fixture
+        if: github.event_name == 'pull_request'
+        run: node --test --test-name-pattern='Boat evidence suppresses the duplicate' ci/node22-progress.test.mjs
       - name: Kit CSS collector and evidence selftests
         if: github.event_name == 'pull_request'
         run: node --test ci/kit-css-collect.test.mjs ci/kit-css-evidence.test.mjs ci/kit-activity-log-overlay.test.mjs ci/kit-activity-log-png.test.mjs ci/kit-activity-log-visual.test.mjs
@@ -1246,6 +1249,7 @@ jobs:
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         run: npx wrangler deploy --config web/wrangler.staging.jsonc --dry-run --outdir "$RUNNER_TEMP/kit-staging-worker-dry-run"
       - name: Kit Worker runtime fixture (disposable Postgres, fake Discord)
+        id: kit-worker-runtime-fixture
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true' || needs.scope.outputs.worker == 'true')
         run: node ci/kit-worker-e2e.mjs
         env:
@@ -1267,6 +1271,23 @@ jobs:
           name: kit-profile-write
           path: artifacts/kit-profile-write/
           if-no-files-found: ignore
+          retention-days: 14
+      # Also runs after a parity failure so a broken fixture still leaves a
+      # timing log; the receipt upload below needs the benchmark to pass.
+      - name: Native Kit event read benchmark (disposable Postgres)
+        id: kit-event-read-benchmark
+        timeout-minutes: 10
+        if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && (steps.kit-worker-runtime-fixture.outcome == 'success' || steps.kit-worker-runtime-fixture.outcome == 'failure') }}
+        run: node ci/kit-worker-e2e.mjs --event-read-benchmark
+        env:
+          KIT_WORKER_TEST_DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+      - name: Retain native Kit event read benchmark receipt
+        if: ${{ !cancelled() && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && steps.kit-event-read-benchmark.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kit-event-read-benchmark
+          path: artifacts/kit-event-read-benchmark.json
+          if-no-files-found: error
           retention-days: 14
       - name: Staging deployment gate selftest (stubbed, no Cloudflare calls)
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
@@ -1634,6 +1655,66 @@ jobs:
           overwrite: true
           retention-days: 14
 
+  # Boat Node 22 receipt lookup, kept out of `scope` so that job's only
+  # token-bearing step stays the base-script fetch (test/change-scope.test.ts).
+  # This job runs no repository code: it reads the checked-out merge parents
+  # and the Together We Own GitHub App's ci-ok receipt for the PR head.
+  node22-boat:
+    name: node22-boat
+    needs: [scope]
+    if: >-
+      ${{ github.event_name == 'pull_request' && github.repository == 'TogetherWeOwn/two-web-next' &&
+      github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository &&
+      !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.node22 == 'true' &&
+      needs.scope.outputs.docs_only == 'false' && needs.scope.outputs.draft == 'false' &&
+      needs.scope.outputs.isolated == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      checks: read
+      contents: read
+    outputs:
+      check_id: ${{ steps.node22-boat.outputs.check_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: node22-boat
+        name: Find a completed Boat Node 22 replay
+        # GitHub runners set runner.environment. The detached overflow
+        # executor must produce its own shard reports each time.
+        if: runner.environment != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # A retry can check out a newer base than the PR event reports.
+          read -r base head extra <<< "$(git show -s --format=%P HEAD)"
+          if [[ ! "$base" =~ ^[0-9a-f]{40}$ || ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+            [ "$head" != "$HEAD_SHA" ] || [ -n "$extra" ] ||
+            [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            exit 0
+          fi
+          # Boat tests a synthetic merge of these same parents. The app ID
+          # authenticates the receipt; a check name alone proves nothing.
+          if checks=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=ci-ok&app_id=4685085&filter=latest") &&
+            check_id=$(jq -er --arg head "$HEAD_SHA" --arg base "$base" '
+              .check_runs[]
+              | select(.app.id == 4685085 and .name == "ci-ok" and .head_sha == $head)
+              | select(.status == "completed" and .conclusion == "success")
+              | select(.external_id == ("boat-overflow:" + $head[:12] + ":ci-ok"))
+              | select(.output.summary | startswith("Executed `.github/workflows/ci.yml` on Boat sandbox ("))
+              | select(.output.summary | split("\n") | index("- Base SHA: `" + $base + "`"))
+              | select(.output.text | (try fromjson catch null) | .["node22-shard"].result == "success" and
+                 .["node22-compat"].result == "success" and .["ci-ok"].result == "success")
+              | .id | select(type == "number")
+            ' <<< "$checks") && [[ "$check_id" =~ ^[0-9]+$ ]]; then
+            echo "Boat check $check_id passed Node 22 for $base + $HEAD_SHA."
+            echo "check_id=$check_id" >> "$GITHUB_OUTPUT"
+          fi
+
   # Node 22 compatibility leg: package.json `engines` declares a 22 range
   # beside `>=24`, but every other job runs Node 24, so the 22 range shipped
   # to developers unverified. Building this leg proved the old 22.18.0 floor
@@ -1648,13 +1729,14 @@ jobs:
   # weekly, on dispatch, and on changes that can move the floor (see the
   # `node22` step there); the Node 24 coverage shards run the same suite on
   # every other selected event. The `node22-compat` job replays all three
-  # shard reports on runs that select the suite. `ci-ok` requires a
-  # successful compatibility verdict. test/required-checks.test.ts pins the
+  # shard reports or requires proof that Boat completed the replay for the
+  # same PR merge inputs. `ci-ok` requires a successful compatibility verdict.
+  # test/required-checks.test.ts pins the
   # version and check wiring.
   node22-shard:
     name: node22-shard (${{ matrix.shard }})
-    needs: [scope]
-    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true' }}
+    needs: [scope, node22-boat]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-boat.outputs.check_id == '' && needs.scope.outputs.node22 == 'true' }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -1716,7 +1798,9 @@ jobs:
         run: bash ci/vitest-postgres.sh prepare
       - name: Node 22 progress diagnostics selftests (local fixtures)
         if: matrix.shard == 1
-        run: node --test ci/node22-progress.test.mjs
+        run: |
+          apt-get install -y -qq --no-install-recommends jq >/dev/null
+          node --test ci/node22-progress.test.mjs
       - name: Run Node 22.23.0 Vitest shard
         run: |
           node ci/node22-progress.mjs "$$" &
@@ -1737,9 +1821,62 @@ jobs:
           overwrite: true
           retention-days: 30 # Matches GitHub Actions rerun eligibility.
 
+  # A receipt can arrive after the initial lookup, while hosted shards run.
+  # Recheck only after cancellation and only where the original job was eligible.
+  # The pinned actionlint requires explicit steps. The receipt fixture checks parity.
+  node22-boat-after-cancel:
+    needs: [node22-boat, node22-shard]
+    if: ${{ !cancelled() && needs.node22-boat.result != 'skipped' && needs.node22-shard.result == 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      checks: read
+      contents: read
+    outputs:
+      check_id: ${{ steps.node22-boat.outputs.check_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: node22-boat
+        name: Find a completed Boat Node 22 replay
+        # GitHub runners set runner.environment. The detached overflow
+        # executor must produce its own shard reports each time.
+        if: runner.environment != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # A retry can check out a newer base than the PR event reports.
+          read -r base head extra <<< "$(git show -s --format=%P HEAD)"
+          if [[ ! "$base" =~ ^[0-9a-f]{40}$ || ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] ||
+            [ "$head" != "$HEAD_SHA" ] || [ -n "$extra" ] ||
+            [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            exit 0
+          fi
+          # Boat tests a synthetic merge of these same parents. The app ID
+          # authenticates the receipt; a check name alone proves nothing.
+          if checks=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=ci-ok&app_id=4685085&filter=latest") &&
+            check_id=$(jq -er --arg head "$HEAD_SHA" --arg base "$base" '
+              .check_runs[]
+              | select(.app.id == 4685085 and .name == "ci-ok" and .head_sha == $head)
+              | select(.status == "completed" and .conclusion == "success")
+              | select(.external_id == ("boat-overflow:" + $head[:12] + ":ci-ok"))
+              | select(.output.summary | startswith("Executed `.github/workflows/ci.yml` on Boat sandbox ("))
+              | select(.output.summary | split("\n") | index("- Base SHA: `" + $base + "`"))
+              | select(.output.text | (try fromjson catch null) | .["node22-shard"].result == "success" and
+                 .["node22-compat"].result == "success" and .["ci-ok"].result == "success")
+              | .id | select(type == "number")
+            ' <<< "$checks") && [[ "$check_id" =~ ^[0-9]+$ ]]; then
+            echo "Boat check $check_id passed Node 22 for $base + $HEAD_SHA."
+            echo "check_id=$check_id" >> "$GITHUB_OUTPUT"
+          fi
+
   node22-compat:
     name: node22-compat
-    needs: [scope, node22-shard]
+    needs: [scope, node22-boat, node22-shard, node22-boat-after-cancel]
     # Always report a verdict unless the workflow itself was cancelled.
     if: ${{ !cancelled() }}
     runs-on: >-
@@ -1770,25 +1907,36 @@ jobs:
         run: |
           test "$SHARD_RESULT" = skipped
           echo "Scope excluded the Node 22 replay; the compatibility leg passes without the suite."
-      - name: Require every selected Node 22 shard to succeed
+      - name: Require a successful Node 22 replay
         if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
         env:
           SHARD_RESULT: ${{ needs.node22-shard.result }}
-        run: test "$SHARD_RESULT" = success
+          BOAT_CHECK_ID: ${{ needs.node22-boat.outputs.check_id }}
+          CANCELLED_BOAT_CHECK_ID: ${{ needs.node22-boat-after-cancel.outputs.check_id }}
+        run: |
+          case "$SHARD_RESULT" in
+            success) test -z "$BOAT_CHECK_ID" ;;
+            skipped) test -n "$BOAT_CHECK_ID" ;;
+            cancelled)
+              test -n "$CANCELLED_BOAT_CHECK_ID" &&
+                echo "Boat check $CANCELLED_BOAT_CHECK_ID covered the cancelled Node 22 matrix."
+              ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-shard.result == 'success' && needs.scope.outputs.node22 == 'true'
         with:
           persist-credentials: false
       - run: npm ci --no-audit --no-fund
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-shard.result == 'success' && needs.scope.outputs.node22 == 'true'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-shard.result == 'success' && needs.scope.outputs.node22 == 'true'
         with:
           pattern: node22-vitest-*
           path: vitest-blob
           merge-multiple: true
       - name: Merge Node 22 Vitest reports
-        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.scope.outputs.node22 == 'true'
+        if: needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.isolated != 'true' && needs.node22-shard.result == 'success' && needs.scope.outputs.node22 == 'true'
         run: |
           # Vitest can replay valid blobs that omit test files.
           set -- vitest-blob/*

@@ -675,6 +675,24 @@ test("bounded CSS evidence is collected only after the Kit budget fails", () => 
   assert.match(uploadStep, /if-no-files-found: error/);
 });
 
+test("the event benchmark follows Worker parity and its receipt needs a passing benchmark", () => {
+  const parity = "Kit Worker runtime fixture (disposable Postgres, fake Discord)";
+  const bench = "Native Kit event read benchmark (disposable Postgres)";
+  const receipt = "Retain native Kit event read benchmark receipt";
+  assert.equal(simulateCheckJob({ scope: codeScope }).get(receipt), "success");
+  const afterParity = simulateCheckJob({ failing: parity, scope: codeScope });
+  assert.equal(afterParity.get(bench), "success");
+  assert.equal(simulateCheckJob({ failing: bench, scope: codeScope }).get(receipt), "skipped");
+  for (const scope of [
+    { ...codeScope, docs_only: "true" },
+    { ...codeScope, draft: "true" },
+    { ...codeScope, full: "false", app: "false", worker: "false" },
+  ]) {
+    const outcomes = simulateCheckJob({ scope });
+    for (const label of [bench, receipt]) assert.equal(outcomes.get(label), "skipped", label);
+  }
+});
+
 test("the shipping Kit route step reports overages but still fails on bad measurements", () => {
   const step = checkJob
     .split(/\n      - /)

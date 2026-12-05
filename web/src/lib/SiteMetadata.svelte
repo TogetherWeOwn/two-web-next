@@ -12,6 +12,7 @@ let {
   shareImage,
   exactTitle,
   theme,
+  scheduleStyles = true,
   homeFont = false,
   leafCss,
 }: {
@@ -26,6 +27,7 @@ let {
     existing page keeps its derived title byte-for-byte. */
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
+  scheduleStyles?: boolean;
   /** The Kit homepage declares the matching face in its component styles. */
   homeFont?: boolean;
   /** Inlined leaf CSS for theme "content" (LEAF_CRITICAL_CSS from
@@ -42,7 +44,7 @@ const share = $derived(shareTitle ?? fullTitle);
 const imageUrl = $derived(canonical && (shareImage?.url ?? shareImageUrl(canonical)));
 const imageAlt = $derived(shareImage?.alt ?? "Together We Own community logo");
 const themeStylesheet = $derived(
-  theme === "schedule"
+  theme === "schedule" && scheduleStyles
     ? "/schedule-theme.css"
     : theme === "event"
       ? "/event-theme.css"
