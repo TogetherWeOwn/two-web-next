@@ -2282,5 +2282,5 @@ jobs:
           github.event_name == 'pull_request' && github.base_ref == 'main' &&
           needs.scope.outputs.tree != '' && needs.scope.outputs.base != '' && needs.scope.outputs.full == 'true' &&
           needs.scope.outputs.draft == 'false' && needs.scope.outputs.queued != 'true' &&
-          needs.coverage-merge.result == 'success'
+          needs.scope.outputs.skip_ui_audits == 'false' && needs.coverage-merge.result == 'success'
         run: "true"

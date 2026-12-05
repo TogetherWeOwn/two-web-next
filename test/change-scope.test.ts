@@ -775,6 +775,7 @@ describe("ci heavy-job scope gates", () => {
       "github.event_name == 'pull_request' && github.base_ref == 'main'",
       "needs.scope.outputs.full == 'true'",
       "needs.scope.outputs.draft == 'false' && needs.scope.outputs.queued != 'true'",
+      "needs.scope.outputs.skip_ui_audits == 'false'",
       "needs.coverage-merge.result == 'success'",
     ])
       expect(receipt).toContain(guard);
