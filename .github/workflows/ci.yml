@@ -165,6 +165,8 @@ jobs:
       draft: ${{ steps.scope.outputs.draft }}
       isolated: ${{ steps.scope.outputs.isolated }}
       node22: ${{ steps.node22.outputs.node22 }}
+      tree: ${{ steps.scope.outputs.tree }}
+      base: ${{ steps.scope.outputs.base }}
       queued: ${{ steps.scope.outputs.queued }}
       reused: ${{ steps.scope.outputs.reused }}
     steps:
@@ -186,7 +188,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          if [ "$(git show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
+          # GitHub can leave the event's base SHA behind the synthetic merge commit.
+          read -r merge_base merge_head extra <<< "$(git show -s --format=%P HEAD)"
+          if [[ -n "$GITHUB_SHA" && "$(git rev-parse HEAD)" == "$GITHUB_SHA" &&
+                "$merge_base" =~ ^[0-9a-f]{40}$ && "$merge_head" == "$HEAD_SHA" && -z "$extra" ]]; then
+            BASE_SHA=$merge_base
             # A failed diff publishes an empty list, which the scope and Node 22
             # selections below treat as unknown and run everything.
             if ! git diff --no-ext-diff --no-textconv --name-status -M "$BASE_SHA" HEAD |
@@ -233,6 +239,12 @@ jobs:
               echo "reused=$REUSED"
             } >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ -s "$RUNNER_TEMP/pr-files.tsv" ] && [ -n "${GITHUB_SHA:-}" ] &&
+             [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]; then
+            tree=$(git rev-parse 'HEAD^{tree}')
+            base=$(git rev-parse 'HEAD^1')
+            printf 'tree=%s\nbase=%s\n' "$tree" "$base" >> "$GITHUB_OUTPUT"
           fi
           PR_SUITE_SCOPE=true bash "$RUNNER_TEMP/trusted-scope/change-scope.sh" "$RUNNER_TEMP/pr-files.tsv" "$CHANGED_FILES" > "$RUNNER_TEMP/scope-verdict.txt"
           keys="docs_only skip_e2e app worker db full draft"
@@ -2192,3 +2204,11 @@ jobs:
           check_job "$LIGHTHOUSE_RESULT" "$PERF_SEL" lighthouse
           check_job "$BUDGET_RESULT" "$PERF_SEL" bundle-budget
           echo "ci-ok: scope clean, check green, every selected job succeeded."
+      # Only a green full PR run can supply a future merge-group receipt.
+      - name: Tested PR ${{ github.event.pull_request.number }} tree ${{ needs.scope.outputs.tree }} base ${{ needs.scope.outputs.base }}
+        if: >-
+          github.event_name == 'pull_request' && github.base_ref == 'main' &&
+          needs.scope.outputs.tree != '' && needs.scope.outputs.base != '' && needs.scope.outputs.full == 'true' &&
+          needs.scope.outputs.draft == 'false' && needs.scope.outputs.queued != 'true' &&
+          needs.coverage-merge.result == 'success'
+        run: "true"
