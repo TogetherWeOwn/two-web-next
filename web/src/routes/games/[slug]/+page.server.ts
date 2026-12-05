@@ -99,6 +99,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       },
     }),
     ...(steamStore && { steamStore }),
+    ...(dealsEnabled &&
+      !deals.length &&
+      !priceOffers.length &&
+      steamAppId && {
+        steamFallbackUrl: `https://store.steampowered.com/app/${steamAppId}/`,
+      }),
     slug,
     dealsEnabled,
     about,

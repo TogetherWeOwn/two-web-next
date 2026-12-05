@@ -1331,6 +1331,43 @@ describe("Kit catalog anonymous payloads", () => {
   );
 
   it.each([
+    { appId: "620", withOffer: false, dealsEnabled: true, fallback: true },
+    { appId: null, withOffer: false, dealsEnabled: true, fallback: false },
+    { appId: "620", withOffer: true, dealsEnabled: true, fallback: false },
+    { appId: "620", withOffer: false, dealsEnabled: false, fallback: false },
+  ])(
+    "GET /games/:slug projects the Steam fallback with mapping $appId, offer $withOffer and deals $dealsEnabled",
+    async ({ appId, withOffer, dealsEnabled, fallback }) => {
+      const [game, deal] = catalogPayloads;
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce([
+          { ...game.row, steam_app_id: appId, offers: withOffer ? [deal.row] : [] },
+        ])
+        .mockResolvedValueOnce([]);
+      useEnv(
+        baseEnv({
+          IGDB_GAMES_ENABLED: "true",
+          DEALS_HUB_ENABLED: String(dealsEnabled),
+          ADMIN_DB: { execute },
+        }),
+      );
+      const data = await loads.gameLoad({
+        ...guestArgs(`https://next.example.test${game.path}`),
+        params: { slug: "example-game" },
+      });
+      if (fallback) {
+        expect(data.steamFallbackUrl).toBe("https://store.steampowered.com/app/620/");
+        expect(data.jsonLd).not.toContain('"offers"');
+      } else {
+        expect(data).not.toHaveProperty("steamFallbackUrl");
+      }
+      expect(data).not.toHaveProperty("steamStore");
+      expect(execute).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
     [true, false, "GET"],
     [false, false, "GET"],
     [true, true, "GET"],
