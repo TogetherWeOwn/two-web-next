@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./app";
 import * as adminDb from "../src/admin/db";
 import { isPinnedAssetPath, withPinnedAssetCache } from "../src/pinned-assets";
+import { FONT_PINS } from "./helpers/font-pins";
 
 // TOG-12550: /favicon.ico must serve (not fall through to the branded 404,
 // which costs a Postgres transaction per new visitor), and pinned fonts get
@@ -24,21 +25,6 @@ const baseEnv = {
 } as const;
 
 const IMMUTABLE = "public, max-age=31536000, immutable";
-
-// Pinned binaries: a byte change without a filename change serves stale
-// glyphs under `immutable`, so the pin fails CI until renamed (TOG-6785).
-// Ember Hours families (two-design-kit v0.2.0, tokens §2): one variable
-// Mona Sans plus subset Instrument Serif Italic and Fragment Mono.
-// Provenance, subset ranges and reproduction live in
-// public/fonts/OFL-SOURCES.txt; full license texts in public/fonts/LICENSE.txt.
-const FONT_PINS = {
-  "mona-sans-latin-var.woff2": "5ea3740633e5ac7af56c13d7e8ec32bcae12e7723e53d34284469a8947ccb2f3",
-  "mona-sans-latin-wght.woff2": "a59061e38c5e7e6a00aaa6b6645a220c7d9c530991167f058cc0f8575f5d5844",
-  "instrument-serif-latin-400-italic.woff2":
-    "2ea8887dec935b5a45ba939c463d9733fc3f6c465c30ae6881b8c331a9a1dece",
-  "fragment-mono-latin-400.woff2":
-    "d1c6a317e267c5db61bf1744a774d65ffe5258bdd6ffcc678db482ef50b490b4",
-} as const;
 
 const fontBytes = (name: string) => readFileSync(resolve(root, "public/fonts", name));
 

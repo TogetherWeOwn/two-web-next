@@ -80,6 +80,10 @@ jobs:
     if: ${{ !cancelled() && (inputs.target != 'production' || needs.production-scope-preflight.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: ${{ inputs.target == 'production' && 'production-worker-mutation' || format('db-migrate-{0}', github.run_id) }}
+      queue: max
+      cancel-in-progress: false
     # GitHub applies the target Environment's configured protection rules.
     # Production uses a main-only branch policy. Independent approval of the
     # exact migration plan precedes pinning and dispatch (docs/runbook.md).

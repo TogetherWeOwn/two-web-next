@@ -1,8 +1,9 @@
 import { env, waitUntil } from "cloudflare:workers";
-import { readinessResponse } from "../../../../src/up-response";
+import { kitReadinessResponse } from "../../../../src/up-response";
+import type { RequestHandler } from "./$types";
 
 export const prerender = false;
 export const trailingSlash = "ignore";
 
-export const GET = () => readinessResponse(env, waitUntil);
-export const HEAD = async () => new Response(null, await GET());
+export const GET: RequestHandler = ({ request }) => kitReadinessResponse(request, env, waitUntil);
+export const HEAD: RequestHandler = async (event) => new Response(null, await GET(event));

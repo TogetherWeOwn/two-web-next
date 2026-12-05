@@ -2,6 +2,8 @@
 
 :root .base-theme.ember-home {
   --theme-page: var(--g0);
+  --font-ui: "Ember Home Sans", "Mona Sans", "Mona Sans Fallback", system-ui, sans-serif;
+  --font-display: var(--font-ui);
 }
 .ember-home-top,
 .ember-home-menu[open] nav {

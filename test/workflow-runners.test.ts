@@ -255,7 +255,7 @@ describe("workflow runner labels", () => {
     for (const [name, ids] of [
       [
         "deploy-production.yml",
-        "planner-edge preflight staging-soak regression deploy-production post-deploy-watch notify".split(
+        "alerts planner-edge preflight staging-soak regression deploy-production post-deploy-watch notify".split(
           " ",
         ),
       ],

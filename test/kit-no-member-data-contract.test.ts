@@ -376,6 +376,7 @@ type BundleLoads = {
   gameLoad: AnyLoad;
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
+  dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
   aboutLoad: AnyLoad;
   faqLoad: AnyLoad;
   rulesLoad: AnyLoad;
@@ -457,6 +458,7 @@ beforeAll(async () => {
         `export { load as gameLoad } from ${JSON.stringify(route("web/src/routes/games/[slug]/+page.server.ts"))};`,
         `export { load as gamesLoad } from ${JSON.stringify(route("web/src/routes/games/+page.server.ts"))};`,
         `export { load as dealsLoad } from ${JSON.stringify(route("web/src/routes/deals/+page.server.ts"))};`,
+        `export { GET as dealsMarkdown } from ${JSON.stringify(route("web/src/routes/deals.md/+server.ts"))};`,
         `export { load as aboutLoad } from ${JSON.stringify(route("web/src/routes/about/+page.server.ts"))};`,
         `export { load as faqLoad } from ${JSON.stringify(route("web/src/routes/faq/+page.server.ts"))};`,
         `export { load as rulesLoad } from ${JSON.stringify(route("web/src/routes/rules/+page.server.ts"))};`,
@@ -975,6 +977,69 @@ describe("Kit catalog anonymous payloads", () => {
     });
   }
 
+  it.each([
+    ["true", "true", "/games"],
+    ["true", "false", "/games"],
+    ["false", "true", "/deals?view=games"],
+    ["false", "false", null],
+  ])(
+    "GET /games/:slug uses the available Games breadcrumb (index=%s, deals=%s)",
+    async (index, deals, gamesPath) => {
+      const [game, deal] = catalogPayloads;
+      const origin = "https://next.example.test";
+      const canonical = `${origin}${game.path}`;
+      const execute = vi
+        .fn()
+        .mockResolvedValueOnce([{ ...game.row, offers: deals === "true" ? [deal.row] : [] }])
+        .mockResolvedValueOnce([]);
+      useEnv(
+        baseEnv({
+          IGDB_GAMES_ENABLED: "true",
+          GAMES_INDEX_ENABLED: index,
+          DEALS_HUB_ENABLED: deals,
+          ADMIN_DB: { execute },
+        }),
+      );
+      const data = await loads.gameLoad({
+        ...guestArgs(`${canonical}?ref=catalog`),
+        params: { slug: "example-game" },
+      });
+      const {
+        "@graph": [breadcrumb, structured],
+      } = JSON.parse(data.jsonLd as string);
+      expect(breadcrumb).toEqual({
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Home", item: `${origin}/` },
+          ...(gamesPath
+            ? [{ "@type": "ListItem", position: 2, name: "Games", item: `${origin}${gamesPath}` }]
+            : []),
+          {
+            "@type": "ListItem",
+            position: gamesPath ? 3 : 2,
+            name: "Example Game",
+            item: canonical,
+          },
+        ],
+      });
+      expect(data.canonical).toBe(canonical);
+      expect(structured).toMatchObject({ "@id": `${canonical}#game`, url: canonical });
+      if (deals === "true") {
+        expect(structured).toMatchObject({
+          "@type": ["VideoGame", "Product"],
+          offers: {
+            "@type": "AggregateOffer",
+            offerCount: 1,
+            offers: [{ price: 19.99, priceCurrency: "USD" }],
+          },
+        });
+      } else {
+        expect(structured["@type"]).toBe("VideoGame");
+        expect(structured).not.toHaveProperty("offers");
+      }
+    },
+  );
+
   it("GET /games/:slug with reviews on gives a guest published reviews only", async () => {
     const [game] = catalogPayloads;
     const queries: string[] = [];
@@ -1307,6 +1372,129 @@ describe("Kit catalog anonymous payloads", () => {
   });
 });
 
+describe("Kit Deals Markdown anonymous payload", () => {
+  const origin = "https://next.example.test";
+  const { row } = catalogPayloads[1];
+  const markdown = (method: string, search = "", headers?: HeadersInit) =>
+    loads.dealsMarkdown({
+      request: new Request(`${origin}/deals.md${search}`, { method, headers }),
+    });
+
+  it("mirrors public hub offers with disclosure, canonical, staging noindex and a bodyless HEAD", async () => {
+    const session = { id: PROBE_SNOWFLAKE, username: PROBE_USERNAME, token: PROBE_SESSION };
+    const offered = { ...row, game: "Example\n\\[Game] `edition`", session };
+    const refused = {
+      ...row,
+      game: "Refused offer",
+      product_url: "https://unverified.example/item",
+    };
+    const execute = vi.fn(async (_query: SQL) => [offered, refused]);
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const page = await loads.dealsLoad(guestArgs(`${origin}/deals`));
+    const get = await markdown("GET", "?out=ignored&store=steam");
+    const head = await markdown("HEAD");
+    const statements = execute.mock.calls.map(([sql]) => new PgDialect().sqlToQuery(sql));
+    expect(statements).toEqual([statements[0], statements[0], statements[0]]);
+    expect(page.deals).toMatchObject([{ game: offered.game, price: "USD\u00a019.99" }]);
+    expect(page.deals).toHaveLength(1);
+    expect(head.status).toBe(get.status);
+    expect(get.status).toBe(200);
+    expect([...head.headers]).toEqual([...get.headers]);
+    expect(get.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(get.headers.get("cache-control")).toBe("no-store");
+    expect(get.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+    expect(get.headers.get("link")).toBe(`<${origin}/deals>; rel="canonical"`);
+    expect(await head.text()).toBe("");
+    const body = await get.text();
+    expect(body).toContain(`Canonical page: ${origin}/deals`);
+    const escapedTitle = String.raw`Example \\\[Game\]` + " \\`edition\\`";
+    const offer = `${escapedTitle} · [Humble Bundle](<${origin}/deals?out=${row.id}&source=hub>) (affiliate link) · USD\u00a019.99`;
+    expect(body).toContain(offer);
+    expect(body.indexOf("Disclosure: Together We Own")).toBeGreaterThan(-1);
+    expect(body.indexOf("Disclosure: Together We Own")).toBeLessThan(body.indexOf(offer));
+    expect(body).toContain("[Game data by IGDB.com](https://www.igdb.com)");
+    expect(body).not.toContain(refused.game);
+    expect(body).not.toContain(row.affiliateTag);
+    assertNoMemberBytes(body, "/deals.md");
+    const etag = get.headers.get("etag");
+    expect(etag).toBeTruthy();
+    for (const method of ["GET", "HEAD"]) {
+      const unchanged = await markdown(method, "", { "if-none-match": etag ?? "" });
+      expect(unchanged.status).toBe(304);
+      expect(unchanged.headers.get("link")).toBe(get.headers.get("link"));
+      expect(unchanged.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+      expect(await unchanged.text()).toBe("");
+    }
+  });
+
+  it("refuses a disabled hub before reading and renders an empty enabled hub", async () => {
+    const execute = vi.fn(async () => []);
+    useEnv(baseEnv({ ADMIN_DB: { execute } }));
+    expect((await markdown("GET")).status).toBe(404);
+    expect(execute).not.toHaveBeenCalled();
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const response = await markdown("GET");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain("There are no verified deals available right now.");
+  });
+
+  it("uses the hub's refreshed Steam price and drops ended sales from Markdown", async () => {
+    const steam = (id: string, game: string) => ({
+      ...row,
+      game,
+      name: "Steam",
+      storeKey: "steam",
+      network: "steam",
+      linkMethod: "none",
+      product_url: `https://store.steampowered.com/app/${id}/`,
+      productHosts: ["store.steampowered.com"],
+    });
+    const checkedAt = "2026-11-29T12:15:00.000Z";
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:16:00.000Z"));
+    vi.stubGlobal("fetch", async (url: string) => {
+      const productId = new URL(url).pathname.split("/").at(-1);
+      return Response.json({
+        store: "steam",
+        productId,
+        prices: [
+          {
+            region: "us",
+            status: "priced",
+            checkedAt,
+            price: {
+              currency: "USD",
+              exponent: 2,
+              initialMinor: 2499,
+              finalMinor: productId === "1" ? 1249 : 2499,
+            },
+          },
+        ],
+      });
+    });
+    useEnv(
+      baseEnv({
+        DEALS_HUB_ENABLED: "true",
+        GDA_ENABLED: "true",
+        GDA_API_URL: "https://gda.example.test",
+        GDA_API_KEY: "fixture",
+        ADMIN_DB: {
+          execute: async () => [steam("1", "Discounted Game"), steam("2", "Ended Sale")],
+        },
+      }),
+    );
+    const hub = await loads.dealsLoad(guestArgs(`${origin}/deals`));
+    expect(hub.deals).toEqual([
+      expect.objectContaining({ game: "Discounted Game", price: "USD\u00a012.49" }),
+    ]);
+    const get = await markdown("GET");
+    const body = await get.text();
+    expect(body).toMatch(/Discounted Game.+store\.steampowered\.com\/app\/1\/.+USD\s12\.49/);
+    expect(body).toContain(checkedAt);
+    expect(body).not.toContain("Ended Sale");
+    expect((await markdown("HEAD")).headers.get("etag")).toBe(get.headers.get("etag"));
+  });
+});
+
 describe("Kit games browse anonymous payloads", () => {
   const origin = "https://next.example.test";
   const card = { slug: "game-0", name: "Game 0", coverUrl: null, genres: [], platforms: [] };
@@ -1337,7 +1525,7 @@ describe("Kit games browse anonymous payloads", () => {
       nextHref: "/games?sort=release&page=3",
     });
     expect(data.games).toHaveLength(24);
-    expect(data.games[0]).toEqual({ ...card, releaseDate: null, community });
+    expect(data.games[0]).toEqual({ ...card, releaseDate: null, community, priceUsdCents: null });
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
     expect(setHeaders.mock.calls.some(([h]) => "cache-control" in h)).toBe(community !== null);
     assertNoMemberBytes(serializePayload(data), "/games");
@@ -1377,6 +1565,37 @@ describe("Kit games browse anonymous payloads", () => {
   };
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
+
+  it("reads prices once for the visible cards only, with or without browse filters", async () => {
+    const pageRows = rows.map((game, i) => ({ ...game, slug: `game-${i}` }));
+    const offer = { ...catalogPayloads[1].row, slug: "game-0", price_minor: 0 };
+    for (const [deals, filters] of [
+      [true, true],
+      [true, false],
+      [false, true],
+    ] as const) {
+      const execute = vi.fn().mockResolvedValueOnce(pageRows).mockResolvedValueOnce([offer]);
+      useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
+      const data = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as {
+        games: { slug: string; priceUsdCents: number | null }[];
+      };
+      expect(data.games.map(({ priceUsdCents }) => priceUsdCents)).toEqual([
+        deals ? 0 : null,
+        ...Array(23).fill(null),
+      ]);
+      expect(execute).toHaveBeenCalledTimes(deals ? 2 : 1);
+      if (deals) {
+        const { params } = new PgDialect().sqlToQuery(execute.mock.calls[1]![0]);
+        expect(params.filter((p) => typeof p === "string" && p.startsWith("game-"))).toEqual(
+          data.games.map(({ slug }) => slug),
+        );
+      }
+    }
+    const execute = vi.fn().mockResolvedValueOnce([]);
+    useEnv(filtersEnv(execute));
+    expect(await loads.gamesLoad(guestArgs(`${origin}/games`))).toMatchObject({ games: [] });
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
 
   it("canonicalises presets and filters and keeps them on sort and page links", async () => {
     const setHeaders = vi.fn();

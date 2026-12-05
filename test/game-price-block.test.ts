@@ -65,7 +65,7 @@ it("adds priced offers to the VideoGame JSON-LD", () => {
   const game = JSON.parse('{"name":"Game","genres":[],"platforms":[]}');
   const offers = priceBlockOffers(gamePriceBlock(inputs, now));
   const deal = { store: "steam", amount: 9, currency: "USD", href: "https://deal.test" };
-  const ld = gameJsonLd("https://two.test/games/game", game, [deal] as never, false, offers);
+  const ld = gameJsonLd("https://two.test/games/game", game, [deal] as never, null, offers);
   const node = JSON.parse(ld)["@graph"][1];
   const aggregate = node.offers; // The legacy Steam deal at 9 gives way to the API price.
   expect(node["@type"]).toEqual(["VideoGame", "Product"]);
