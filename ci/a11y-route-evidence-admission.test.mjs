@@ -246,7 +246,11 @@ test("CLI refuses malformed or missing trusted inputs before metadata access", (
     assert.equal(result.stderr, `${marker}route evidence refused: synthetic admission failed\n`);
   }
   // Valid inputs reach the deliberately refusing transport; there is no live request.
-  check({}, "synthetic transport reached\n");
+  // The refused transport is a plain Error, so the client reports one unretried warning.
+  check(
+    {},
+    "synthetic transport reached\n::warning title=Route evidence GitHub read failed::GET /actions/workflows/ci.yml attempt 1 of 2: unexpected error\n",
+  );
   for (const overrides of [
     { ROUTE_WORKFLOW_SHA: workflowSha.replace(/^./, workflowSha[0] === "f" ? "e" : "f") },
     { ROUTE_WORKFLOW_SHA: "main" },
