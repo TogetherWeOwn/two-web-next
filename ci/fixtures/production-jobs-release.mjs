@@ -1,6 +1,6 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { REQUIRED_JOBS_SECRETS } from "../check-jobs-secrets.mjs";
+import { IGDB_JOBS_SECRETS, REQUIRED_JOBS_SECRETS } from "../check-jobs-secrets.mjs";
 import { JOBS_SCRIPT, WEB_SCRIPT, readExpectedTopology } from "../check-production-triggers.mjs";
 import { readWranglerConfig } from "../wrangler-config.mjs";
 
@@ -14,7 +14,10 @@ const expected = readExpectedTopology({
   jobsConfig: config("../../wrangler.jobs.jsonc"),
 });
 
-export function jobsReleaseFixture(directory) {
+export function jobsReleaseFixture(
+  directory,
+  { secrets = [...REQUIRED_JOBS_SECRETS, ...IGDB_JOBS_SECRETS] } = {},
+) {
   const calls = [];
   const receipt = join(directory, "upload.jsonl");
   const env = {
@@ -49,7 +52,7 @@ export function jobsReleaseFixture(directory) {
           id,
           annotations: { "workers/tag": id === candidate ? candidateSha : previousSha },
           resources: {
-            bindings: REQUIRED_JOBS_SECRETS.map((name) => ({ name, type: "secret_text" })),
+            bindings: secrets.map((name) => ({ name, type: "secret_text" })),
           },
         });
       case "versions upload":

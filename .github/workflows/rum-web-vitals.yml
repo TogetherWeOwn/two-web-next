@@ -6,7 +6,8 @@ name: rum-web-vitals
 # (only with enough samples). Missing config or fewer than minSamples fails
 # collection health, not the metric verdict. A failed run on main is picked up
 # by the host flake ledger, which re-runs it once and opens a main-red card for
-# the Web Engineer. Public repo: standard GitHub-hosted runners.
+# the Web Engineer. Status and webmail collection are reported independently.
+# Public repo: standard GitHub-hosted runners.
 
 on:
   schedule:
@@ -24,7 +25,7 @@ jobs:
   web-vitals:
     name: web-vitals
     runs-on: ubuntu-latest
-    # Five-minute cooldown + two 10s attempts, with setup allowance.
+    # Five-minute apex cooldown + two 10s attempts + 10s parallel host reports, with setup allowance.
     timeout-minutes: 8
     # The analytics token is a main-only Environment secret (no reviewers).
     environment: main-ci
@@ -40,4 +41,6 @@ jobs:
           CF_ANALYTICS_READ_TOKEN: ${{ secrets.CF_ANALYTICS_READ_TOKEN }}
           CF_RUM_ACCOUNT_ID: ${{ vars.CF_RUM_ACCOUNT_ID }}
           CF_RUM_SITE_TAG: ${{ vars.CF_RUM_SITE_TAG }}
-        run: node ci/rum-check.mjs --require-collection
+          CF_RUM_STATUS_SITE_TAG: ${{ vars.CF_RUM_STATUS_SITE_TAG }}
+          CF_RUM_WEBMAIL_SITE_TAG: ${{ vars.CF_RUM_WEBMAIL_SITE_TAG }}
+        run: node ci/rum-check.mjs --require-collection --report-host-collection

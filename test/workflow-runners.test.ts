@@ -221,7 +221,9 @@ describe("workflow runner labels", () => {
       "static-check",
       "coverage-shard",
       "coverage-merge",
+      "node22-boat",
       "node22-shard",
+      "node22-boat-after-cancel",
       "node22-compat",
       "bundle-budget",
       "lighthouse",
@@ -230,15 +232,18 @@ describe("workflow runner labels", () => {
       "kit-browser-lifeline",
       "ci-ok",
     ]);
-    for (const { id, runsOn } of ciJobs) {
-      const runners: Record<string, string> = {
-        "kit-browser-calendar": calendarRunner,
-        "queue-mode": hosted,
-      };
-      const expected = runners[id] ?? blacksmithRunner;
-      expect(runsOn, `ci.yml job ${id}`).toBe(expected);
-    }
+    for (const { id } of ciJobs) expectHostedJob("ci.yml", id, workflow!.source.jobs[id]!);
     expect(events(workflow!.source.on)).toContain("workflow_dispatch");
+  });
+
+  it("limits both Node 22 Boat receipt jobs to read-only checks and contents", () => {
+    const workflow = workflows.find(({ name }) => name === "ci.yml");
+    for (const id of ["node22-boat", "node22-boat-after-cancel"]) {
+      expect(workflow?.source.jobs[id], `ci.yml job ${id}`).toHaveProperty("permissions", {
+        checks: "read",
+        contents: "read",
+      });
+    }
   });
 
   it("runs the Join capture matrix only on explicit manual dispatch", () => {
@@ -255,7 +260,7 @@ describe("workflow runner labels", () => {
     for (const [name, ids] of [
       [
         "deploy-production.yml",
-        "alerts preflight staging-soak regression deploy-production post-deploy-watch notify".split(
+        "alerts preflight staging-soak regression deploy-production post-deploy-watch events-edge notify".split(
           " ",
         ),
       ],
