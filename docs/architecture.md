@@ -420,6 +420,7 @@ exactly once.
 | `src/sessions.ts` | auth |
 | `src/static-leaves.tsx` | entry |
 | `src/static-public.ts` | entry |
+| `src/status-worker/` | observability |
 | `src/steam/` | auth |
 | `src/throttle.ts` | http-guard |
 | `src/timezone-planner-view.tsx` | content |

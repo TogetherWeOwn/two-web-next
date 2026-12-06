@@ -72,11 +72,10 @@ function gamesInputs(html: string) {
   return elements(form).flatMap((element) => {
     const name = attr(element, "name");
     if (element.tagName === "select" && name && !disabled(element)) {
-      // A single select submits its selected option, or its first option when none is selected.
-      const options = elements(element).filter((child) => child.tagName === "option");
-      const option = options.find((o) => attr(o, "selected") !== undefined) ?? options[0];
-      if (!option) return [];
-      const value = attr(option, "value") ?? textOf(option);
+      // A browser submits the selected option, or the first one when none is marked.
+      const options = elements(element).filter((option) => option.tagName === "option");
+      const chosen = options.find((option) => attr(option, "selected") !== undefined) ?? options[0];
+      const value = chosen ? (attr(chosen, "value") ?? "") : "";
       return [{ name, type: "select", value, choice: false, checked: false }];
     }
     const type = attr(element, "type") ?? "text";
@@ -101,12 +100,12 @@ function submitted(inputs: ReturnType<typeof gamesInputs>): [string, string][] {
     .map(({ name, value }) => [name, value]);
 }
 
-function load(search: string, deals = true) {
+function load(search: string, deals = true, themes: string[] = []) {
   const query = parseGamesQuery(new URLSearchParams(search), deals);
   if (!query) throw new Error(`unparsed: ${search}`);
   const sort =
     new URLSearchParams(search).get("sort") ?? GAMES_PRESETS[query.preset ?? "popular"].sort;
-  return gamesFilterForm(query, deals, sort);
+  return gamesFilterForm(query, deals, sort, themes);
 }
 
 /** Submits edited fields the way the loader receives them, after its redirect. */
@@ -177,12 +176,14 @@ describe("Kit games filter form round trip", () => {
     expect(query?.filters).toEqual(GAMES_PRESETS[preset].filters);
   });
 
-  it("restores genre, age, platform, sort and hidden filters from a shared URL", () => {
+  it("keeps selected themes, hidden filters, the sort and the release on resubmit", () => {
     const fields = submitted(
       gamesInputs(
         renderForm(
           load(
-            "preset=upcoming&genre=Card+%26+Board+Game&genre=RPG&platform=Linux&tag=Fantasy&age=12&critic=70&ttb=20&sort=name&page=2",
+            "preset=upcoming&genre=RPG&tag=Fantasy&tag=Old+theme&age=12&critic=70&ttb=20&sort=name",
+            true,
+            ["Horror", "Fantasy"],
           ),
         ),
       ),
@@ -190,13 +191,10 @@ describe("Kit games filter form round trip", () => {
     const { query } = resubmit(fields);
     expect(query?.filters).toMatchObject({
       when: "upcoming",
-      genre: ["Card & Board Game", "RPG"],
-      platform: ["Linux"],
-      tag: ["Fantasy"],
-      age: 12,
-      critic: 70,
-      ttbHours: 20,
+      genre: ["RPG"],
+      tag: ["Fantasy", "Old theme"],
     });
+    expect(query?.filters).toMatchObject({ age: 12, critic: 70, ttbHours: 20 });
     expect(fields).toContainEqual(["sort", "name"]);
     expect(fields.some(([name]) => name === "page")).toBe(false);
     // Choosing "Any time" clears the collection's release window.
@@ -251,6 +249,21 @@ describe("Kit games filter form round trip", () => {
     expect(resubmit(fields).query?.filters.genre).toEqual(genres);
     const cleared = resubmit(edit(fields, "genre", ["", ...genres.slice(1)]));
     expect(cleared.query?.filters.genre).toEqual(genres.slice(1));
+  });
+
+  it("submits a published theme with other filters and drops the blank choice", () => {
+    const html = renderForm(load("platform=Mac", false, ["Science fiction", "Fantasy", "Fantasy"]));
+    expect(html).toMatch(/<select name="tag"[^>]*>/);
+    expect(html).toMatch(/<option value="" selected(?:="")?>Any theme<\/option>/);
+    expect(html.match(/<option value="Fantasy">/g)).toHaveLength(1);
+    expect(html).toMatch(/<option value="Science fiction">/);
+    const fields = submitted(gamesInputs(html));
+    expect(resubmit(edit(fields, "tag", ["Science fiction"]), false).query?.filters).toEqual({
+      platform: ["Mac"],
+      tag: ["Science fiction"],
+    });
+    expect(resubmit(fields, false).query?.filters).toEqual({ platform: ["Mac"] });
+    expect(renderForm(load("", false))).not.toContain('name="tag"');
   });
 
   it.each([

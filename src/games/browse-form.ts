@@ -53,7 +53,7 @@ const RANGE_INPUTS = {
 
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
-  const blankable: string[] = [...RANGES.flat(), "when", "genre"];
+  const blankable: string[] = [...RANGES.flat(), "when", "genre", "tag"];
   if (search.getAll("age").length === 1) blankable.push("age");
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
@@ -79,8 +79,14 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
 }
 
 /** Form state from the effective filters, so the form never submits a contradicting preset. */
-export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string) {
+export function gamesFilterForm(
+  query: GamesQuery,
+  deals: boolean,
+  sort: string,
+  publishedThemes: readonly string[],
+) {
   const f = query.filters;
+  const [theme = "", ...otherThemes] = f.tag ?? [];
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
   const [genre = "", ...otherGenres] = f.genre ?? [];
   const genres = new Set(Object.keys(GAMES_GENRE_PAGES));
@@ -123,8 +129,13 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
       ),
       ...[...selectedPlatforms].filter((n) => !LISTED.has(n)).map((n) => [n, n] as const),
     ].map(([name, label]) => ({ name, label, checked: selectedPlatforms.has(name) })),
+    theme,
+    // Keep themes from shared URLs editable, even when they drop out of the published catalog.
+    otherThemes,
+    themes: [...new Set([...publishedThemes, ...(theme ? [theme] : [])])]
+      .filter((name) => !otherThemes.includes(name))
+      .sort(),
     hidden: [
-      ...(f.tag ?? []).map((value) => ["tag", value]),
       ...(f.critic === undefined ? [] : [["critic", String(f.critic)]]),
       ...(f.ttbHours === undefined ? [] : [["ttb", String(f.ttbHours)]]),
     ] as [string, string][],
