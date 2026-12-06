@@ -9,6 +9,8 @@ const resolvedKey = "e2e00000-0000-4000-8000-00000000b001";
 const open = `${list}/${openKey}`;
 const resolved = `${list}/${resolvedKey}`;
 const focusOutline = "rgb(255, 156, 54) solid 3px";
+// The shared admin read-error view uses the pinned Ember focus role: 2px with a 3px offset.
+const errorFocusOutline = "rgb(255, 156, 54) solid 2px";
 const attendance = "/admin/attendance";
 
 async function expectReadOnlyLayout(page: Page) {
@@ -112,7 +114,8 @@ for (const { size } of PARITY_VIEWPORTS) {
         await page.keyboard.press("Tab");
         for (const link of await page.getByRole("link", { name: /^(Back to|Retry)/ }).all()) {
           await link.focus();
-          await expect(link).toHaveCSS("outline", focusOutline);
+          await expect(link).toHaveCSS("outline", status >= 400 ? errorFocusOutline : focusOutline);
+          if (status >= 400) await expect(link).toHaveCSS("outline-offset", "3px");
         }
       }
 
