@@ -231,6 +231,22 @@ class AdmissionTest(TestCase):
                 measured["head_sha"] = runs[1]["head_sha"] = "d" * 40
                 self.assertIsNone(scope["evidence"](api, pr))
 
+    @staticmethod
+    def edit_expression(closed, required, ignored):
+        if not ignored.startswith("pr-gates"):
+            required, ignored = ignored, required
+        return f"{closed} && '{ignored}' || '{required}'"
+
+    def test_literal_edit_names_match_the_workflow(self):
+        # Both scripts recognize the unevaluated job-name expression; keep it identical to pr-gates.yml.
+        self.assertEqual(scope["CLOSED_EDIT"], scan_scope["CLOSED_EDIT"])
+        self.assertEqual(scope["IGNORED"], scan_scope["IGNORED_EDIT"])
+        for required, ignored in scan_scope["IGNORED_EDIT"].items():
+            literal = "$" + "{{ " + self.edit_expression(scan_scope["CLOSED_EDIT"], required, ignored) + " }}"
+            self.assertEqual(gates.count(f"\n    name: {literal}\n"), 1)
+            self.assertTrue(scan_scope["ignored_edit_name"](literal))
+        self.assertFalse(scan_scope["ignored_edit_name"]("pr-lint"))
+
     def test_metadata_checks_use_the_latest_source_scan(self):
         pr, runs, add, api = self.actions_fixture()
         merge_sha = "c" * 40
@@ -311,6 +327,16 @@ class AdmissionTest(TestCase):
         with patch.dict(ignored[1], conclusion="failure", runner_id=7):
             with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
                 lookup(stamp)
+        # GitHub can publish the unevaluated name expression for a job skipped before a runner.
+        for wrap in (lambda e: e, lambda e: "$" + "{{ " + e + " }}"):
+            literal = add("pr-gates", *(wrap(self.edit_expression(scan_scope["CLOSED_EDIT"], *pair))
+                                       for pair in scan_scope["IGNORED_EDIT"].items()))
+            for job in literal:
+                job.update(conclusion="skipped", runner_id=None, steps=[])
+            self.assertEqual(lookup(stamp), (stamp, 51, "synthetic"))
+            with patch.dict(literal[1], name="pr-gates ignored edit (other)"):
+                with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
+                    lookup(stamp)
 
         live = dict(pr, state="open", merge_commit_sha=merge_sha)
         scan_scope["verify_current"](lambda _: live, pr)
@@ -430,6 +456,13 @@ class AdmissionTest(TestCase):
         ignored = dict(edit[0], id=31, name="pr-gates ignored edit (scan)", conclusion="skipped")
         edit.append(ignored)
         self.assertEqual(evidence()["gitleaks"], (1, 1, 11))
+        expression = self.edit_expression(scope["CLOSED_EDIT"], "gitleaks", scope["IGNORED"]["gitleaks"])
+        for name in (expression, "$" + "{{ " + expression + " }}"):
+            with self.subTest(name=name), patch.dict(ignored, name=name):
+                self.assertEqual(evidence()["gitleaks"], (1, 1, 11))
+            with self.subTest(name=name), patch.dict(ignored, name=name, conclusion="failure"):
+                with self.assertRaisesRegex(ValueError, "gitleaks concluded failure"):
+                    evidence()
         runs[1].update(status="in_progress", conclusion=None)
         self.assertEqual(evidence()["pr-size-gate / gate"], (2, 1, 20))
         size["status"] = "queued"

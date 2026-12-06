@@ -43,6 +43,9 @@ jobs:
               "pr-lint": "pr-gates ignored edit (lint)",
               "gitleaks": "pr-gates ignored edit (scan)",
           }
+          # GitHub can publish the literal name expression of a job skipped before
+          # a runner starts. Keep CLOSED_EDIT aligned with the pr-gates.yml job names.
+          CLOSED_EDIT = "(github.event_name == 'pull_request' && github.event.pull_request.state != 'open')"
 
           def current_identity(pr):
               """Bind a PR and its Actions evidence while allowing its base commit to advance."""
@@ -100,7 +103,11 @@ jobs:
                       if jobs is None:
                           jobs = collection(api, f"actions/runs/{run_id}/jobs?filter=all", "jobs")
                       for name in tuple(pending):
-                          named = [job for job in jobs if job["name"] in (name, IGNORED.get(name))]
+                          aliases = (name,)
+                          if ignored := IGNORED.get(name):
+                              expression = f"{CLOSED_EDIT} && '{ignored}' || '{name}'"
+                              aliases += (ignored, expression, "$" + "{{ " + expression + " }}")
+                          named = [job for job in jobs if job["name"] in aliases]
                           if not named:
                               return None
                           attempt = max(job["run_attempt"] for job in named)
@@ -110,7 +117,7 @@ jobs:
                           job = latest[0]
                           if (job["head_sha"], job["run_id"]) != (head["sha"], run_id):
                               raise ValueError("Actions job identity mismatch")
-                          if (job["name"] == IGNORED.get(name) and job["status"] == "completed"
+                          if (job["name"] != name and job["status"] == "completed"
                                   and job["conclusion"] == "skipped"):
                               continue
                           if (job["status"] != "completed" or job["conclusion"] == "cancelled"

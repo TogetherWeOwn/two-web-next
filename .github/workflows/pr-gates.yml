@@ -423,11 +423,25 @@ jobs:
                   for job in jobs)
 
 
+          CLOSED_EDIT = "(github.event_name == 'pull_request' && github.event.pull_request.state != 'open')"
+          IGNORED_EDIT = {"pr-lint": "pr-gates ignored edit (lint)", "gitleaks": "pr-gates ignored edit (scan)"}
+
+
+          def ignored_edit_name(name):
+              # GitHub can publish the literal name expression of a job skipped before
+              # a runner starts. Keep CLOSED_EDIT aligned with the job names above.
+              for required, ignored in IGNORED_EDIT.items():
+                  expression = f"{CLOSED_EDIT} && '{ignored}' || '{required}'"
+                  if name in (ignored, expression, "$" + "{{ " + expression + " }}"):
+                      return True
+              return False
+
+
           def ignored_edit_jobs(jobs):
               # A closed-PR edit run renames and skips both jobs; it holds no scan verdict.
               return bool(jobs) and all(
-                  job["name"] in ("pr-gates ignored edit (lint)", "pr-gates ignored edit (scan)",
-                                  "release-runner / provenance") and did_not_run(job)
+                  (ignored_edit_name(job["name"]) or job["name"] == "release-runner / provenance")
+                  and did_not_run(job)
                   for job in jobs)
 
 

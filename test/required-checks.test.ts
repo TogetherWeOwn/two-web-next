@@ -95,7 +95,7 @@ describe("required checks always report", () => {
       // (see the closed-PR test below), so the required name never reports a skip.
       const owners = workflows.filter(({ text }) =>
         new RegExp(
-          `\\n    name: (${context}|\\$\\{\\{ ${escape(closedPr)} && '[^']+' \\|\\| '${context}' \\}\\})\\n`,
+          `\\n    name: (${context}|\\$\\{\\{ ${escape(closedPr)} && 'pr-gates ignored edit \\([a-z]+\\)' \\|\\| '${context}' \\}\\})\\n`,
         ).test(text),
       );
       expect(owners.map(({ name }) => name)).toHaveLength(1);
