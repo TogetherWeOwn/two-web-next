@@ -280,7 +280,7 @@ describe("merge queue validation", () => {
     for (const [job, required, label] of [
       ["pr-lint", "pr-lint", "lint"],
       ["gitleaks", "gitleaks", "scan"],
-    ]) {
+    ] as const) {
       expect(jobBlock(text, job)).toContain(
         `name: \${{ ${closed} && 'pr-gates ignored edit (${label})' || '${required}' }}`,
       );

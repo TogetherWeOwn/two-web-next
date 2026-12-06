@@ -142,7 +142,7 @@ describe("required checks always report", () => {
     for (const [name, label] of [
       ["pr-lint", "lint"],
       ["gitleaks", "scan"],
-    ]) {
+    ] as const) {
       const block = job(text, name);
       // The skip condition and the renaming condition are exact complements.
       expect(block).toContain(
