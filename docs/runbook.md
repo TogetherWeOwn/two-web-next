@@ -494,6 +494,11 @@ Preserve all holds. Record exact-SHA startup and readiness, the bounded use wind
 and native cleanup or expiry even on failure or cancellation. An idle charge needs a
 dated owner exception with resource scope, cost, and expiry or review date.
 
+### Events HTML edge cache
+
+Qualify with XFS `qualify_events_edge`, then dispatch `cutover_mode=events-edge-enable` with a fresh catalog promotion. Attachment follows the app's passing watch. Record unsigned p50/p95 and watch both Workers for 30 minutes after attachment.
+Detach with `cutover_mode=events-edge-disable` on protected main before any app version change or rollback. After a failed or interrupted activation, confirm detachment by running disable. Warm hits skip the PostgreSQL read budget. Origin requests still use it.
+
 ### Shared production window with TWO bot
 
 TWO web and TWO bot share the `two-production` database, but not their
@@ -2616,7 +2621,7 @@ that a real R2 archive restores; only a separately approved recovery receipt can
 
 ## Enable game reviews on the catalog
 
-Verify the full catalog ledger through 1056, including the review retention
+Verify the full catalog ledger through 1057, including the review retention
 routine from [migration 1054](retention-ledger.md#game-review-retention-operations).
 Serve the approved review disclosure in Privacy Policy Version 14 and the review
 licence in Terms Version 2 with reviews off. Verify both documents in HTML and

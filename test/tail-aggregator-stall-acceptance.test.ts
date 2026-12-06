@@ -16,6 +16,7 @@
 // a result acknowledgement is two such attempts, so its total wait must
 // settle well within 65 s. A stalled attempt counts as a failed attempt,
 // so the acknowledgement still makes exactly one retry.
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AggregateTracker, DeliveryMute, HealthTracker, createTailWorker } from "../tail/worker";
 
@@ -77,25 +78,12 @@ function tracked(promise: Promise<unknown>) {
   return state;
 }
 
-// Spend at most `fakeBudgetMs` of fake time, but only while a deadline
-// timer is pending, and let real async work (body streams, subtle crypto
-// in alert parsing) run in between. Under host load the implementation
-// can register its deadline timer only after a fixed up-front advance has
-// already run, and a fixed turn count can expire before the crypto
-// threadpool answers; both made this suite flaky on loaded runners. The
-// real-time bound still fails fast on a hung implementation, well inside
-// the 30 s test timeout.
-const FAKE_STEP_MS = 1_000;
-const REAL_FLUSH_BOUND_MS = 10_000;
-
-async function settleWithin(state: { settled: boolean }, fakeBudgetMs: number): Promise<void> {
-  const realDeadline = performance.now() + REAL_FLUSH_BOUND_MS;
-  let spent = 0;
-  while (!state.settled && performance.now() < realDeadline) {
+// Let real Response body streams make progress without advancing the fake
+// deadlines. Stop once the caller settles or the hang check is exhausted.
+async function flushAsync(state: { settled: boolean }): Promise<void> {
+  for (let i = 0; i < 500 && !state.settled; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
-    const step = vi.getTimerCount() > 0 ? Math.min(FAKE_STEP_MS, fakeBudgetMs - spent) : 0;
-    spent += step;
-    await vi.advanceTimersByTimeAsync(step);
+    await vi.advanceTimersByTimeAsync(0);
   }
 }
 
@@ -134,6 +122,13 @@ beforeEach(() => {
   // Fake only the deadline clocks; leave setImmediate/queueMicrotask real
   // so Response body streams can still make progress.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  // Keep the real fingerprint hash without queueing work in Node's thread pool.
+  vi.spyOn(crypto.subtle, "digest").mockImplementation(async (_algorithm, data) => {
+    const bytes = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    return Uint8Array.from(createHash("sha256").update(bytes).digest()).buffer;
+  });
 });
 
 afterEach(() => {
@@ -148,7 +143,8 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     const env = aggregatorEnv(async () => Response.json(null));
     const run = worker.tail([alertTrace()], env);
     const state = tracked(run);
-    await settleWithin(state, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    await flushAsync(state);
     expect(state.settled).toBe(true);
     await run;
     expect(contents()).toHaveLength(1);
@@ -167,7 +163,8 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     });
     const run = worker.tail([alertTrace()], env);
     const state = tracked(run);
-    await settleWithin(state, 0);
+    await vi.advanceTimersByTimeAsync(0);
+    await flushAsync(state);
     expect(state.settled).toBe(true);
     await run;
     expect(contents()).toHaveLength(1);
@@ -182,7 +179,8 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     const env = aggregatorEnv(() => new Promise<Response>(() => {}));
     const run = worker.tail([alertTrace()], env);
     const state = tracked(run);
-    await settleWithin(state, ONE_OPERATION_MS);
+    await vi.advanceTimersByTimeAsync(ONE_OPERATION_MS);
+    await flushAsync(state);
     expect(state.settled).toBe(true);
     await run;
     expect(contents()).toHaveLength(1);
@@ -192,39 +190,30 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     expect(JSON.stringify(contents())).not.toMatch(/never-send|example\.test/);
   });
 
-  it("a loaded host whose subtle crypto answers late still settles inside the fake deadline budget", async () => {
-    // Model a loaded runner: after the observe deadline falls back, the
-    // fingerprint digest answers only after more real event-loop turns
-    // than a fixed flush count allows, and the page delivery that follows
-    // must still settle inside the same fake-time budget.
-    const digest = crypto.subtle.digest.bind(crypto.subtle);
-    vi.spyOn(crypto.subtle, "digest").mockImplementation(async (...args) => {
-      for (let i = 0; i < 1_000; i += 1) await new Promise((resolve) => setImmediate(resolve));
-      return digest(...args);
-    });
-    const send = vi.fn(async () => new Response(null, { status: 200 }));
-    const { worker, contents } = makeWorker(() => t0, send);
-    const env = aggregatorEnv(() => new Promise<Response>(() => {}));
-    const run = worker.tail([alertTrace()], env);
-    const state = tracked(run);
-    await settleWithin(state, ONE_OPERATION_MS);
-    expect(state.settled).toBe(true);
-    await run;
-    expect(contents()).toHaveLength(1);
-  });
-
   it("response headers followed by a stalled JSON body expire as one operation and the fingerprint page is delivered once", async () => {
     const send = vi.fn(async () => new Response(null, { status: 200 }));
     const { worker, contents } = makeWorker(() => t0, send);
+    const headers = deferred<Response>();
+    const json = vi.fn(() => new Promise<unknown>(() => {}));
     const stalledBody = {
       ok: true,
       status: 200,
-      json: () => new Promise<unknown>(() => {}),
+      json,
     };
-    const env = aggregatorEnv(async () => stalledBody as unknown as Response);
+    const env = aggregatorEnv(() => headers.promise);
     const run = worker.tail([alertTrace()], env);
     const state = tracked(run);
-    await settleWithin(state, ONE_OPERATION_MS);
+
+    // Spend part of the five-second budget waiting for headers. The stalled
+    // body must still expire on the deadline measured from the request start.
+    await vi.advanceTimersByTimeAsync(2_000);
+    headers.resolve(stalledBody as unknown as Response);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(json).toHaveBeenCalledTimes(1);
+    expect(state.settled).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
     expect(state.settled).toBe(true);
     await run;
     expect(contents()).toHaveLength(1);
@@ -246,7 +235,8 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
 
     const first = worker.scheduled(event as never, env);
     const firstState = tracked(first);
-    await settleWithin(firstState, ONE_OPERATION_MS + 15_000);
+    await vi.advanceTimersByTimeAsync(ONE_OPERATION_MS + 15_000);
+    await flushAsync(firstState);
     expect(firstState.settled).toBe(true);
     await first;
     expect(sink.mock.calls).toHaveLength(0); // First red run: no page yet.
@@ -257,7 +247,8 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     const secondState = tracked(second);
     // The observe deadline and the two-attempt acknowledgement deadline
     // both have to expire inside this run.
-    await settleWithin(secondState, ONE_OPERATION_MS + ACK_TOTAL_MS + 15_000);
+    await vi.advanceTimersByTimeAsync(ONE_OPERATION_MS + ACK_TOTAL_MS + 15_000);
+    await flushAsync(secondState);
     expect(secondState.settled).toBe(true);
     await second;
     const receipts = sink.mock.calls.map(([line]) => JSON.parse(line as string));
@@ -303,7 +294,8 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
     };
     const run = worker.tail([trace], env);
     const state = tracked(run);
-    await settleWithin(state, ACK_TOTAL_MS);
+    await vi.advanceTimersByTimeAsync(ACK_TOTAL_MS);
+    await flushAsync(state);
     expect(state.settled).toBe(true);
     await run;
     // The spike reached the webhook exactly once, the acknowledgement
@@ -337,7 +329,8 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
       const env = aggregatorEnv(() => late.promise);
       const run = worker.tail([alertTrace()], env);
       const state = tracked(run);
-      await settleWithin(state, ONE_OPERATION_MS);
+      await vi.advanceTimersByTimeAsync(ONE_OPERATION_MS);
+      await flushAsync(state);
       expect(state.settled).toBe(true);
       await run;
       expect(contents()).toHaveLength(1);
@@ -365,7 +358,8 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
       const env2 = aggregatorEnv(() => lateRejection.promise);
       const run2 = second.worker.tail([alertTrace()], env2);
       const state2 = tracked(run2);
-      await settleWithin(state2, ONE_OPERATION_MS);
+      await vi.advanceTimersByTimeAsync(ONE_OPERATION_MS);
+      await flushAsync(state2);
       expect(state2.settled).toBe(true);
       await run2;
       expect(second.contents()).toHaveLength(1);

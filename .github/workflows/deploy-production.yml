@@ -15,7 +15,18 @@ on:
       cutover_mode:
         description: "Select a staged artifact. Catalog keeps Kit Auth and adds deals, game pages and Kit SEO after the full migration ledger."
         type: choice
-        options: [ordinary, hono, kit, ember, admin, auth, auth-refresh, catalog, alerts]
+        options:
+          - ordinary
+          - hono
+          - kit
+          - ember
+          - admin
+          - auth
+          - auth-refresh
+          - catalog
+          - alerts
+          - events-edge-enable
+          - events-edge-disable
         default: ordinary
       cutover_pin:
         description: "Successful isolated staging run:attempt:manifest SHA-256 from its proof"
@@ -57,8 +68,9 @@ permissions:
   actions: read
 
 concurrency:
-  group: deploy-production
+  group: ${{ (inputs.cutover_mode == 'events-edge-enable' || inputs.cutover_mode == 'events-edge-disable') && 'deploy-production-events-edge' || 'deploy-production' }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   alerts:
@@ -111,7 +123,8 @@ jobs:
     # (ci/resolve-promotion-sha.mjs). A workflow_run
     # from a failed or non-main staging run resolves nothing and skips cleanly.
     if: >-
-      (github.event_name == 'workflow_dispatch' && inputs.cutover_mode != 'alerts') ||
+      (github.event_name == 'workflow_dispatch' && inputs.cutover_mode != 'alerts' && inputs.cutover_mode != 'events-edge-disable' &&
+       (inputs.cutover_mode != 'events-edge-enable' || inputs.reissue_version == '')) ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
@@ -129,7 +142,7 @@ jobs:
       cutover_run: ${{ steps.cutover.outputs.run_id }}
       cutover_attempt: ${{ steps.cutover.outputs.run_attempt }}
     env:
-      CUTOVER_MODE: ${{ inputs.cutover_mode }}
+      CUTOVER_MODE: ${{ inputs.cutover_mode == 'events-edge-enable' && 'catalog' || inputs.cutover_mode }}
       CUTOVER_PIN: ${{ inputs.cutover_pin }}
       CUTOVER_UNDO_VERSION: ${{ inputs.cutover_undo_version }}
       CUTOVER_UNDO_DIGEST: ${{ inputs.cutover_undo_digest }}
@@ -461,6 +474,7 @@ jobs:
       REISSUE_VERSION: ${{ inputs.reissue_version }}
       PROVISION_SECRETS: ${{ inputs.provision_secrets }}
       ENABLE_GAME_REVIEWS: ${{ inputs.game_reviews }}
+      QUALIFIED_EVENTS_EDGE: ${{ inputs.cutover_mode == 'events-edge-enable' }}
     # Shared production Worker mutation lock with the manual rollback job:
     # one static non-cancelling group serializes promotion and rollback
     # mutations to the same Worker. Workflow-level groups stay distinct so
@@ -469,6 +483,7 @@ jobs:
     concurrency:
       group: production-worker-mutation
       cancel-in-progress: false
+      queue: max
     # Required reviewers + prevent-self-review are live repo settings unless
     # vars.PRODUCTION_AUTO_APPROVE is true, in which case the gate requires green
     # staging deploy + e2e-staging on this exact SHA instead, with the e2e-staging
@@ -908,6 +923,50 @@ jobs:
       PRODUCTION_CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
       PRODUCTION_CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       PAPERCLIP_DEPLOY_WEBHOOK_SECRET: ${{ secrets.PAPERCLIP_DEPLOY_WEBHOOK_SECRET }}
+
+  events-edge:
+    needs: [preflight, deploy-production, post-deploy-watch]
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      (inputs.cutover_mode == 'events-edge-disable' || (inputs.cutover_mode == 'events-edge-enable' &&
+        needs.deploy-production.result == 'success' && needs.post-deploy-watch.outputs.verdict == 'pass'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: production-worker-mutation
+      cancel-in-progress: false
+      queue: max
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.preflight.outputs.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - if: inputs.cutover_mode == 'events-edge-enable'
+        timeout-minutes: 3
+        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+      - env:
+          CUTOVER_MODE: ${{ inputs.cutover_mode }}
+          APP_VERSION: ${{ needs.deploy-production.outputs.promoted_version_id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          node ci/production-deploy-gate.mjs --credentials
+          if [[ "$CUTOVER_MODE" == events-edge-disable ]]; then
+            node ci/events-edge-route.mjs
+            exec bash ci/check-events-edge.sh disabled
+          fi
+          curl -qfsS --max-time 10 https://togetherweown.com/up | jq -e --arg version "${APP_VERSION:?}" '.revision.version_id == $version'
+          trap 'node ci/events-edge-route.mjs' EXIT
+          trap 'exit 1' INT TERM
+          timeout --kill-after=5s 120s npx --no-install wrangler deploy --config edge/wrangler.events.jsonc
+          bash ci/check-events-edge.sh
+          trap - EXIT
 
   release:
     name: release

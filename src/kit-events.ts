@@ -11,6 +11,11 @@ import {
   writeAnonCache,
 } from "./events/anon-cache";
 import {
+  EVENTS_EDGE_EXPIRY,
+  EVENTS_EDGE_FILL,
+  isEventsEdgeRequest,
+} from "./events/edge-cache-policy";
+import {
   loadCalendarPageModel,
   resolveCalendarInput,
   type CalendarPageInput,
@@ -107,6 +112,8 @@ export async function dispatchEventsRequest(
   // is not the HTML representation cached by Hono.
   const htmlRequest = url.pathname === "/events";
   const island = request.headers.get("x-two-island") === ISLAND_NAME;
+  const edgeDocument =
+    request.headers.get(EVENTS_EDGE_FILL) === "1" && isEventsEdgeRequest(request, env.APP_URL);
   // Any Cookie header already excludes the shared cache, and a session needs
   // its cookie: skip the store read for cookie-bearing requests so every
   // signed-in view avoids an extra client plus query (the load re-reads).
@@ -116,6 +123,7 @@ export async function dispatchEventsRequest(
   const flashed = island ? null : await journeyFor(request);
   const eligible =
     htmlRequest &&
+    !request.headers.has("authorization") &&
     isAnonCacheEligible({
       method: request.method,
       hasCookie: request.headers.has("cookie"),
@@ -145,6 +153,7 @@ export async function dispatchEventsRequest(
       // repeat guests render the page instead of its source.
       headers.set("content-type", "text/html; charset=UTF-8");
       if (hit.vary) headers.set("vary", hit.vary);
+      if (edgeDocument) headers.set(EVENTS_EDGE_EXPIRY, String(hit.expiresAt));
       return new Response(hit.body, { status: hit.status, headers });
     }
   }
@@ -155,13 +164,20 @@ export async function dispatchEventsRequest(
   const cacheable = response.headers.get(CACHEABLE_MARKER) === "true";
   const headers = new Headers(response.headers);
   headers.delete(CACHEABLE_MARKER);
+  headers.delete(EVENTS_EDGE_EXPIRY);
   const cleanResponse = new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
     headers,
   });
 
-  if (source && key && cacheable && cleanResponse.status === 200) {
+  if (
+    source &&
+    key &&
+    cacheable &&
+    cleanResponse.status === 200 &&
+    !cleanResponse.headers.has("set-cookie")
+  ) {
     // Buffer the candidate before the final generation comparison: a retire
     // that lands while clone().text() is in flight must stop the stale bytes
     // from settling. The compare-and-write below is synchronous, so it stays
@@ -180,6 +196,8 @@ export async function dispatchEventsRequest(
         ANON_EVENTS_TTL_MS,
         now,
       );
+      if (edgeDocument)
+        cleanResponse.headers.set(EVENTS_EDGE_EXPIRY, String(now + ANON_EVENTS_TTL_MS));
     }
   }
 
