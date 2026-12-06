@@ -427,14 +427,22 @@ jobs:
           IGNORED_EDIT = {"pr-lint": "pr-gates ignored edit (lint)", "gitleaks": "pr-gates ignored edit (scan)"}
 
 
+          def edit_names(required):
+              # GitHub can publish the literal name expression, bare or wrapped, of a
+              # job that never reached a runner. Keep CLOSED_EDIT aligned with the jobs.
+              ignored = IGNORED_EDIT[required]
+              expression = f"{CLOSED_EDIT} && '{ignored}' || '{required}'"
+              return ignored, expression, "$" + "{{ " + expression + " }}"
+
+
           def ignored_edit_name(name):
-              # GitHub can publish the literal name expression of a job skipped before
-              # a runner starts. Keep CLOSED_EDIT aligned with the job names above.
-              for required, ignored in IGNORED_EDIT.items():
-                  expression = f"{CLOSED_EDIT} && '{ignored}' || '{required}'"
-                  if name in (ignored, expression, "$" + "{{ " + expression + " }}"):
-                      return True
-              return False
+              return any(name in edit_names(required) for required in IGNORED_EDIT)
+
+
+          def scan_job(job):
+              # A gitleaks job cancelled before a runner can keep its literal name.
+              # Such a job holds no verdict, so it only counts when it never ran.
+              return job["name"] == "gitleaks" or (job["name"] in edit_names("gitleaks")[1:] and did_not_run(job))
 
 
           def ignored_edit_jobs(jobs):
@@ -478,7 +486,7 @@ jobs:
                   if cancelled_before_jobs or metadata_jobs(jobs) or ignored_edit_jobs(jobs):
                       continue
 
-                  scans = [job for job in jobs if job["name"] == "gitleaks" and job["run_attempt"] == run["run_attempt"]]
+                  scans = [job for job in jobs if scan_job(job) and job["run_attempt"] == run["run_attempt"]]
                   steps = scans[0].get("steps", []) if len(scans) == 1 else []
                   successful_steps = [step["name"] for step in steps if step["conclusion"] == "success"]
                   receipts = [name for name in successful_steps if name.startswith("Scan PR ")]
@@ -496,7 +504,7 @@ jobs:
                       # No runner or executed steps means this attempt produced no scan verdict.
                       # Preserve a failed scan from an earlier attempt of this same run.
                       if not any(step["name"] == "Scan the full history" and step["conclusion"] == "failure"
-                                 for job in jobs if job["name"] == "gitleaks" for step in job.get("steps", [])):
+                                 for job in jobs if scan_job(job) for step in job.get("steps", [])):
                           return None
                   if run["conclusion"] == "cancelled" or not scans:
                       raise ValueError("The latest source run did not finish Gitleaks")
