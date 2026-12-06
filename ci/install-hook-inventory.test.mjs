@@ -32,8 +32,8 @@ it("pre-push is tracked and blocks a linked worktree push while preserving prior
   git("init", "-q", "-b", "main");
   git("config", "user.name", "Hook fixture");
   git("config", "user.email", "hook@example.test");
-  put(root, ".github/workflows/pr-size.yml", 'exclude-extra: "public/islands/**"\n');
-  git("add", ".github");
+  put(root, "README.md", "fixture\n");
+  git("add", "README.md");
   git("commit", "-qm", "Before rollout");
   git("branch", "in-flight");
   git("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -57,14 +57,14 @@ it("pre-push is tracked and blocks a linked worktree push while preserving prior
   });
   assert.equal(setup.status, 0, setup.stderr);
   git("worktree", "add", "-qb", "candidate", "linked");
-  put(join(root, "linked"), "oversized.md", "Counted line\n".repeat(401));
-  git("-C", "linked", "add", "oversized.md");
-  git("-C", "linked", "commit", "-qm", "Oversized change");
+  put(join(root, "linked"), "whitespace.md", "Trailing space \n");
+  git("-C", "linked", "add", "whitespace.md");
+  git("-C", "linked", "commit", "-qm", "Whitespace error");
   const push = (cwd, ref) =>
     spawnSync("git", ["push", join(root, "remote"), ref], { cwd, env, encoding: "utf8" });
   const blocked = push(join(root, "linked"), "candidate");
   assert.equal(blocked.status, 1, blocked.stderr);
-  assert.match(blocked.stderr, /Split the branch diff to fit the PR size gate/);
+  assert.match(blocked.stderr, /git diff --check/);
   assert.doesNotMatch(blocked.stderr, /prior hook ran/);
   const old = push(root, "in-flight");
   assert.equal(old.status, 0, old.stderr);

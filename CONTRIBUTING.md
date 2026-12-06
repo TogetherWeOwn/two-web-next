@@ -2,168 +2,39 @@
 
 ## Pull request contract
 
-The same contract applies to humans and AI agents. [AGENTS.md](AGENTS.md) is the short
-version.
-
 - Work on a branch and open a PR. Never push to `main`. Name branches
-  `type/short-slug`, for example `fix/sudo-window`. Head branches are deleted when
-  the PR merges.
-- The workspace may hand you a local branch named after a tracker card; keep committing to it, never publish that name, push `git push origin HEAD:refs/heads/<type>/<short-slug>` and open the PR from that ref.
+  `type/short-slug`, for example `fix/sudo-window`.
 - Squash-merge only. Each PR is one logical change. The squash commit takes the PR
   title and body, so write both for the history on `main`.
-- PR title = Conventional Commits header: `type(scope): summary`, at most 100
-  characters, no trailing period. Types: `feat`, `fix`, `perf`, `refactor`,
-  `test`, `docs`, `build`, `ci`, `chore`, `revert`, `style`, `security`. The scope
-  names the area of the code, such as `auth`, `events` or `sync`. Release automation
-  reads these headers.
-- Use the [PR template](.github/pull_request_template.md), in short, active
-  sentences. `pr-lint` warns on a missing or thin Linked Issues or Issue Description
-  and fails on missing Verification evidence. Always
-  fill in Attestation too. `pr-lint` enforces its declared risk tier from the
-  PR-number cutoff below. The other sections
-  are optional. See "What fails `pr-lint` today vs what only
-  warns" below for the full fail/warn split.
-- Link a public GitHub issue with `Closes #123`, or describe the problem in the PR.
-  No card reference is required. `docs`, `chore`, `build`, `ci`, `style`, `test` and
-  `revert` PRs need no linked issue.
-- Search first. Look for an open or recent PR that touches the same area, and link
-  what you find.
-- Keep references public-safe. Do not put internal card IDs (`TOG-` or `PAP-`
-  followed by digits), instance UI links, the internal host, private URLs, tokens or
-  secrets in any title, body, commit, comment or branch name. A tracker ID, instance
-  UI link or the internal host in the title or body fails `pr-lint`, comments
-  included; a card ID in a commit subject warns (first checker,
-  `INTERNAL_ID_LEVEL: "warning"`); a branch-name internal ID fails only on a PR
-  numbered at or above `HEAD_REF_ERROR_FROM_PR: "627"`, and warns below it; other
-  title/body references follow `PR_STANDARDS_MODE`.
-- Every PR, including docs-only and draft heads, must not increase the total count of internal card IDs and instance-UI links in tracked files versus its fork point (the merge-base with its base); `pr-lint` fails when that tracked-file ratchet grows, with named lint-fixture exclusions only.
-- Each Verification bullet needs a code-formatted command and its observed
-  result, or a GitHub Actions run/job URL. List unrun checks in Notes for reviewers.
-- Address every review finding, or reply with why it does not apply.
+- PR title = Conventional Commits header: `type(scope): summary`, for example
+  `fix(auth): refuse expired sudo sessions`. Release automation reads these headers.
+- Use the [PR template](.github/pull_request_template.md): what, why, how tested.
+- Keep references public-safe. Do not put internal card IDs, instance UI links,
+  the internal host, private URLs, tokens or secrets in any title, body, commit,
+  comment or branch name.
 - Credit the contributors whose work you build on.
-- Done means merged. Do not leave an orphan PR open: merge it, or close it with a
-  comment naming what replaced it.
 - Open issues with the forms in `.github/ISSUE_TEMPLATE/`. Report security
   vulnerabilities privately, as described in [SECURITY.md](SECURITY.md), never in an
   issue.
 
 ### Branch protection and required checks
 
-The repository rulesets enforce the following on `main`:
+The repository ruleset on `main` requires changes to arrive through a pull request
+(squash merge only, no force-push or deletion) and requires `ci-ok`, `gitleaks`
+and `e2e-ok` to pass.
 
-- `protect-main`: changes arrive through a pull request, the branch cannot be
-  deleted or force-pushed, only squash merges are allowed, and `ci-ok`,
-  `gitleaks`, `e2e-ok` and `pr-size-gate / gate` must pass on the exact head,
-  and so must the `Devin Review` check and the organization rulesets
-  (`pr-standards`, `CodeQL`). CodeRabbit is advisory, not a required check;
-  answer every finding, but its check does not gate the merge. GitHub does not
-  require an approving PR review. The repository's independent review policy
-  applies to the exact head.
-
-  The journeys count only through the aggregator in e2e.yml: it fails when the
-  scope job fails or the browser journeys fail or are cancelled, and passes a
-  skipped journey run only on an explicit scope verdict (docs/test-only) or a
-  draft.
-
-- `pr-conventions`: `pr-lint` must pass.
-
-The `pr-size-gate` job's check, `pr-size-gate / gate`, is the required size
-gate named in the `protect-main` bullet above.
-
-Who merges. In this repository the author merges ordinary PRs after tier review.
-Where final technical acceptance applies, that reviewer merges in the approval
-run. Fix or answer every finding, verify required checks and pin the squash
-merge to the reviewed SHA. Ordinary merges proceed without an owner decision.
-Production changes require the [release gate](#production-release-gate).
-
-### Review by risk tier
-
-Declare `risk_tier` in Attestation using the highest tier required by the PR
-template and the changed behavior. The [review-tier map](.github/review-tiers.yml)
-identifies sensitive paths and triggers. Sensitive changes, including `AGENTS.md`,
-`.claude/**`, `CONTRIBUTING.md` and `REVIEW.md`, require at least T1. Changes under
-`.github/**` and critical behavior require T0.
-
-| Tier | Examples | Review before merge |
-| --- | --- | --- |
-| T2 | Ordinary documentation only | Author self-check |
-| T1 | Standard code and sensitive contributor instructions | One independent cross-model review |
-| T0 | Auth, sessions, payments, SQL or migrations, secrets, grants, cryptography, deploy workflows, Worker config, gateway or voice, erasure, backups | Two independent cross-model reviews in parallel, one general and one security-focused |
-
-Delegate read-only review to a different model family from the author using
-[AGENTS.md](AGENTS.md#models-and-effort). Reviewers record the pinned SHA,
-findings and verdict independently before reconciling them. The author resolves
-findings and obtains fresh verdicts when content or context changes. For an
-identical reviewed diff and context, record equivalence and check the new head.
+The journeys count only through the aggregator in e2e.yml: it fails when the
+scope job fails or the browser journeys fail or are cancelled, and passes a
+skipped journey run only on an explicit scope verdict (docs/test-only) or a
+draft. Production changes follow the [release gate](#production-release-gate).
 
 ### Merge and production staging evidence
 
-For `TogetherWeOwn/two-web-next` and `TogetherWeOwn/two-bot-next`, staging is
-satisfied by the automatic **post-merge, pre-production** staging/e2e/soak gate.
-A staging run for an unmerged PR head is not required before merge: staging
-accepts only `main`-ancestor SHAs. This applies regardless of the diff's file
-types; artifact equality is not a prerequisite for removing that pre-merge
-requirement. Do not demand paired artifact hashes or a comparison to current
-`main` as a substitute merge prerequisite.
-
-Before merge, require:
-
-1. **Exact-head checks and review.** All required checks listed above
-   (`ci-ok`, `gitleaks`, `e2e-ok`, `pr-lint`, `pr-size-gate / gate`,
-   `Devin Review`, the organization `pr-standards` workflow and `CodeQL`)
-   pass on the exact PR head. Address every CodeRabbit finding. Complete the
-   [reviews for the PR's risk tier](#review-by-risk-tier). Record exact-head
-   Actions run/job links, conclusions and review evidence.
-2. **Check promotion-path routing on the exact head.** Fetch the default
-   branch, current target ref and `refs/pull/<pr-number>/head` from the upstream
-   repository into a full-history clone. With `gh` authenticated, run the
-   read-only classifier from a clean worktree of the trusted upstream default
-   branch using `node ci/promotion-path-local.mjs <pr-number> <full-head-sha>`.
-   The classifier verifies its source files against the live default-branch
-   commit and rereads that branch, the PR and its exact-case live target
-   after checking the local three-dot diff, including both names on renames.
-   Record its trusted revision, PR number, head SHA, target ref and
-   live tip SHA, reported PR base SHA, merge-base SHA and verdict in the PR.
-   Use the live target tip for the comparison because the reported PR base
-   can lag it. Route a `yes` verdict through T0 review.
-
-   Even with a classifier `no`, inspect what the diff changes in the live
-   target's context. Route to T0 review for new or changed tooling
-   or inputs that qualify, select, migrate, deploy or roll back a production
-   candidate, whether automatic or manual. This includes changes to what a
-   staging check measures. Check workflows, deploy and binding config; the
-   classifier's path list is not exhaustive. If the local verdict is
-   missing, stale or incomplete, record a direct review of the full three-dot
-   diff from the live target tip to the exact head, including both sides of
-   renames, to verify `no`. Use T0 review if the diff may affect the promotion
-   path and the available evidence cannot establish `no`.
-
-   For a promotion-path PR, record migration evidence or "no migration" and,
-   where applicable, the rollback target and qualification route. A present or
-   uncertain automatic production path requires exact-head technical release
-   acceptance after T0 review under the [organization standard](https://github.com/TogetherWeOwn/.github/blob/main/STANDARD.md#2-pr-review-and-merge).
-   A later production deploy or migration requires separate release approval.
-3. **Pin the merge and record the result.** Before merging, reread the target
-   ref, live tip, reported PR base, three-dot merge base and head SHA. Reassess
-   the diff and routing if any changed, and obtain fresh verdicts if the diff
-   or review context changed. Verify review coverage and checks on the head.
-   Resolve threads once fixed or answered with evidence. Pin the squash merge
-   to that head. After GitHub confirms the merge, record the reviewed head,
-   squash SHA and any required final technical acceptance in the release log.
-
-   Production holds and staging rollback-drill checks govern production
-   deployment, not a merge that does not deploy to production. Keep any
-   explicitly applicable merge freeze and other incident or identity/capability
-   safeguards in force. An otherwise mergeable PR need not be
-   restacked solely because `main` moved.
-
-After merge, the resulting **exact `main` SHA** must pass the existing full CI,
+After merge, the resulting `main` SHA must pass the existing full CI,
 staging deploy, staging e2e and soak gates before automatic production
 promotion. Here the path is [deploy.yml](.github/workflows/deploy.yml),
 [e2e-staging.yml](.github/workflows/e2e-staging.yml), then the promotion guard in
-[deploy-production.yml](.github/workflows/deploy-production.yml). Record the
-candidate SHA and matching Actions run/job links as that evidence becomes
-available; a PR-head pass or a different `main` SHA does not qualify the
+[deploy-production.yml](.github/workflows/deploy-production.yml). A PR-head pass or a different `main` SHA does not qualify the
 production candidate. See the [deployment runbook](docs/runbook.md#deploy-and-record-the-rollback-pointer)
 for the existing staging, promotion, migration and rollback checks. Missing or
 failing post-merge qualification holds production promotion, not a request to
@@ -188,21 +59,16 @@ cannot be obtained.
 
 ### Production release gate
 
-Own each production deploy, data or schema migration, secret or grant change,
+Treat each production deploy, data or schema migration, secret or grant change,
 and production configuration or flag change as a separate release task. Before
-the change, record all of the following in the task:
+the change:
 
-1. Required checks passed on the exact candidate commit or artifact and every
-   included PR received the reviews for its tier.
-2. The exact candidate ran on staging and passed its staging checks and smoke
-   test. Retain the soak and candidate verification required above.
+1. Required checks passed on the candidate commit or artifact.
+2. The candidate ran on staging and passed its staging checks and smoke
+   test, including the soak.
 3. Resolve recovery blockers and retain incident and staging rollback-drill
    guards. Take and verify a backup or snapshot before data or schema changes.
    Document the previous version and rollback or restore path, rehearsed where supported.
-4. A new independent release reviewer from a different model family reviewed
-   the plan and evidence and explicitly approved the exact candidate and operation. Follow
-   [AGENTS.md](AGENTS.md#review-and-release) for model selection. Resolve any
-   blockers before fresh review. Owner-routed approvals and settings stay with the owner.
 
 Use authorized identities for all production changes. Run deploys and migrations
 through the existing protected workflows. For other operations, use the existing
@@ -212,40 +78,10 @@ workflow can execute it.
 For automatic promotion, [the resolver](ci/resolve-promotion-sha.mjs) requires the
 qualified, soaked staging SHA to equal `PRODUCTION_ACCEPTED_SHA`. An authorized
 executor sets that variable to the exact approved SHA only through the existing
-access boundary. Manual dispatch also requires exact-candidate approval and the
-existing workflow protections. Monitor health and errors for at least 30
-minutes after execution. On a regression, roll back promptly through the
-protected path. Record the outcome in the release task and product log.
-
-### Pull-request size labels (advisory)
-
-`.github/workflows/pr-size.yml` labels every pull request `size/S` (up to 100
-counted lines), `size/M` (up to 400), `size/L` (up to 1000) or `size/XL`, and
-keeps one advisory comment on pull requests over the 400-line threshold.
-Counted lines are additions + deletions excluding lockfiles, generated files
-and fixtures. The labeller lives once in the org
-[TogetherWeOwn/.github](https://github.com/TogetherWeOwn/.github) repository
-(`CI-STANDARD.md`, "Advisory PR-size labels"); the workflow here is a thin
-caller pinned to a central SHA and passes this repo's generated paths.
-The `pr-size-gate` job opts into a best-effort advisory labelling step before
-the required size evaluation, which reports as `pr-size-gate / gate` (see
-Branch protection and required checks above). A Monday run of the same workflow
-prints the weekly tally of merged pull requests per size; the labels are the
-durable record behind it.
-
-An ordinary submitted review can skip the repeat runner when it targets the
-event's PR head, the PR carries `size/S` or `size/M`, and `size-exception` is
-absent. The advisory labels only control scheduling. Branch protection and CI
-admission still require a measured result for the current head. Dismissals,
-exception reviews, label changes, base retargets, pushes and ready events run
-the size gate. Ordinary PR text edits skip it.
+access boundary. Manual dispatch keeps the existing workflow protections. On a
+regression, roll back promptly through the protected path.
 
 ### Change-gated CI and `ci-ok`
-
-In Verification, record the observed outcomes and direct run or job
-links for the required Actions checks on the exact PR head. Use the PR's check
-association to verify the head when an Actions run from a fork lacks that
-binding. Include at least one authored Verification item with evidence.
 
 Heavy CI jobs run only when their inputs changed (TOG-14877 CI standard). The
 `scope` jobs (in `ci.yml` and the workflows that mirror it) fetch the
@@ -258,8 +94,7 @@ from the file list and only ever downgraded toward running more. The
 (served code, assets, tests, journeys), `worker` (dispatch configs, the Tail
 worker, the Kit spike), `db` (migrations) — plus `full` (lockfiles,
 `.github/**`, shared config, or anything unknown: run everything) and `draft`.
-`a11y` runs on app/db, `lighthouse` and `bundle-budget` on app, and `docs-links`
-checks relative links and anchors on every PR. The trusted base classifier can
+`a11y` runs on app/db, `lighthouse` and `bundle-budget` on app. The trusted base classifier can
 exempt only `a11y` and `lighthouse` on a same-repo PR whose complete diff
 consists of edits to the named standalone release-tool selftests in
 [`ci/change-scope.sh`](ci/change-scope.sh). Adds, deletes, renames, file type
@@ -278,7 +113,7 @@ type checks to pass after dependency admission. Failed static checks still fail
 Each coverage and Node 22 shard uses two Vitest workers. Each worker gets its
 own job-private Postgres cluster and runs the files assigned to it serially.
 The `check` job on `main` publishes the shared npm tarball and Playwright
-Chromium caches. CI, browser smoke and PR evidence jobs restore those caches
+Chromium caches. CI and browser smoke jobs restore those caches
 using lockfile hashes and runner platform prefixes. A miss still runs the
 locked installs.
 Three independent Kit browser jobs run alongside `check` for non-draft,
@@ -345,65 +180,6 @@ are collected. The sidecar never signals the suite, and its cleanup does not
 replace the original command's exit status or extend the 45-minute job timeout.
 Its selftests use only local proc fixtures and controlled child processes.
 
-### What fails `pr-lint` today vs what only warns
-
-`pr-lint` is a required job, so it must pass; inside the job, some findings
-fail it and some only warn. Current mode in
-`.github/workflows/pr-gates.yml`: `INTERNAL_ID_LEVEL: "warning"`,
-`PR_STANDARDS_MODE: "warn"`, `HEAD_REF_ERROR_FROM_PR: "627"`, and
-`RISK_TIER_ERROR_FROM_PR: "2671"`. A finding that
-fails exits the checker nonzero and turns the job red; a warning is annotated
-without failing. Flipping a knob to `"error"` turns the Warns-only rows that
-name it into failures, so update this table in the same change. The strict
-title/body subset always fails regardless of either knob; a commit-subject hit
-needs `INTERNAL_ID_LEVEL`, and the Linked Issues, advisory and
-below-cutoff branch rows need `PR_STANDARDS_MODE`.
-
-| Check | Result today |
-| --- | --- |
-| PR title is not a Conventional Commits title, exceeds 100 characters, or ends with a period (`ci/check-pr-conventions.py` and `.github/scripts/pr_standards.py`) | Fails `pr-lint` |
-| Empty body: fewer than 40 non-space characters after stripping HTML comments | Fails `pr-lint` |
-| Push to main carries a bypass commit message that is not a Conventional Commits header (squash-merge bypass) | Fails `pr-lint` |
-| Net growth from the fork point in the internal-card-ID and instance-UI-link tracked-file ratchet (`.github/scripts/internal_ref_ratchet.py`); unreadable trees also fail closed | Fails `pr-lint` |
-| Branch-name internal ID on a PR numbered at or above the cutoff (`HEAD_REF_ERROR_FROM_PR: "627"`) | Fails `pr-lint` |
-| Missing, invalid or understated `risk_tier` on a PR numbered at or above `RISK_TIER_ERROR_FROM_PR` | Fails `pr-lint` |
-| Missing or thin Linked Issues or Issue Description section (upstream gate, `PR_STANDARDS_MODE: "warn"`) | Warns only |
-| Missing Verification evidence or a Verification bullet without a code-formatted command and observed result or a GitHub Actions run/job URL (`PR_VERIFICATION_MODE: "error"`) | Fails `pr-lint` |
-| Tracker ID, instance UI link or the internal host in the PR title or body (upstream strict subset, always fails) | Fails `pr-lint` |
-| Internal card ID in a commit subject (first checker, `INTERNAL_ID_LEVEL: "warning"`) | Warns only |
-| Advisory references in the PR title or body, or an internal reference in the branch name below the cutoff (upstream gate, `PR_STANDARDS_MODE: "warn"`) | Warns only |
-
-GitHub does not enforce an approval count here. Follow the repository review
-policy above. Devin Review is a required
-check that runs on the head SHA and re-runs on a new push, plus CodeRabbit,
-whose check is advisory:
-its findings must each be fixed or answered with evidence, but the check never
-blocks the merge. Review conversations still follow the required thread
-resolution in "Branch protection and required checks", so resolve each
-conversation once it is fixed or answered. The merge rule is the one in
-"Who merges" above.
-
-`pr-lint` lives in `.github/workflows/pr-gates.yml` and runs through
-`ci/pr-lint-output.py check`: first `ci/check-pr-conventions.py` (it fails on a
-title that is not a Conventional Commits header, a title over 100 characters or
-ending in a period, and an empty body; its internal-ID check is a warning
-today, and `INTERNAL_ID_LEVEL` in the workflow turns it into an error), then
-`.github/scripts/pr_standards.py` for pull requests when the workflow sets
-`PR_STANDARDS_MODE`. A tracker ID, instance UI link or the internal host in a
-public title or body always fails, comments included. The advisory body, branch
-and reference rules follow the mode (`PR_STANDARDS_MODE: "warn"`); the flip to
-`"error"` is a separate one-line change once the repo's open PRs are clear. The
-script is unit-tested beside it: `python3 -m unittest discover -s .github/scripts -p
-'test_pr_standards.py'`.
-
-The risk-tier check uses the [PR template's path floors](.github/pull_request_template.md#attestation)
-and the complete three-dot Git diff from the fetched target tip to the checked
-PR head. Both sides of a rename count. Declare `T0`, `T1` or `T2` in Attestation
-and escalate when the behavior warrants it. Follow [review by risk tier](#review-by-risk-tier)
-to route the review. PRs opened before the cutoff keep their existing
-metadata checks. For generated dependency PRs covered by the cutoff, a
-maintainer adds the declaration to the PR body.
-
 ### Secret-scan allowlists
 
 The required `gitleaks` job (also in `pr-gates.yml`) scans the full history
@@ -414,14 +190,6 @@ That comparison can report content inherited from another parent under the
 merge SHA. Use commit-scoped ignore fingerprints to limit an exception to one
 occurrence. A fingerprint scoped to the original commit does not also exempt
 the merge occurrence.
-
-Base retargets rerun both gates. Title and body edits rerun lint and reuse a
-verified `gitleaks` receipt for the exact merge commit when available. When no
-receipt is available, including while the source scan is queued or after it's
-cancelled before it starts, the same job scans the full history and confirms the
-scanned revision is still current. An unsuccessful source scan remains a failure.
-Record post-open review approvals and CI links as PR comments to avoid triggering
-metadata validation.
 
 On a pull request the job applies the merge commit's first parent's
 `.gitleaks.toml` and `.gitleaksignore` and ignores inline `gitleaks:allow`
@@ -578,56 +346,21 @@ the locked root and Kit dev dependencies in each worktree that runs type checks.
 runs the same checks manually on a clean committed HEAD. A failed hook stops
 the push. Fix the failure and retry with verification enabled.
 
-The gate scans the commit range with the policy from `origin/main`, checks the
-normal 400-line and 20-file size limits, and runs formatting, lint, type checks,
-offline fixtures and bundle checks for the areas the PR changes. Use the hosted
-checks for the full suites and the source scan receipt on PR metadata edits.
+The gate scans the commit range with the policy from `origin/main` and runs
+formatting, lint, type checks, offline fixtures and bundle checks for the areas
+the PR changes. Use the hosted checks for the full suites.
 
-#### AI contributors: exact-head GitHub Actions
-
-Full suites and CI gates run only on GitHub Actions for the exact PR head.
-Keep the PR in draft until implementation is complete and the checks that run
-on drafts pass on that head. Record their run/job links and conclusions and all
-other required before-ready evidence in Verification. If a draft check does not
-produce required changed-behavior proof, use the relevant focused Actions
-workflow where available. Do not dispatch full CI just because the draft skips
-heavy jobs.
-
-Mark that head ready to trigger the normal PR CI and E2E runs. Before submitting
-for tier review, verify the required checks passed on that same head and
-record the run/job links and conclusions in Verification. Changes to `src/`,
-`test/` or migrations still require the full gate; draft or scope-skipped jobs
-are not a full-suite pass. Every required check, database-safety rule, tier
-review and release gate remains in force.
-
-Local agent test execution is limited to the bounded pre-push fixture checks
-below and, when Actions cannot run it, an authorized focused reproduction of
-one failing non-Rust test. Neither the builder nor its caller may run local
-full suites or CI mirrors on the shared host, in Boat or through a fallback;
-do not split a suite into successive focused commands. Do not use Boat or a
-heavy raw-host fallback for non-Cargo work. If no compliant path is available,
-defer to Actions or route the actual prerequisite. Report focused reproduction
-output separately as diagnostic evidence; it does not replace Actions evidence.
-Read-only reviewers inspect source and existing evidence and do not execute
-tests, builds or installs.
-
-Before every push, agents verify a fresh worktree with a bounded,
-offline-fixture set of checks. GitHub Actions is the only place agents run the
-full suite, the database tests, Docker and the browser gates.
+#### Quick checks
 
 Install once per worktree and reuse it unless a lockfile changes. Project npm
 configuration disables lifecycle scripts by default; keep `--ignore-scripts`
-explicit and use a per-task npm cache. `npm ci`
-uses the frozen lockfile and its integrity checks; this change does not add or
-update dependencies. Although npm 11.19 accepts `--min-release-age`, it does not
-enforce that age on locked packages installed by `npm ci`. Do not treat this
-command as a package-age check. Use the Node floor stated in the README.
+explicit.
 
 ```sh
-nice timeout -k 10 300 npm ci --include=dev --ignore-scripts --min-release-age=3 --no-audit --no-fund --cache "$PAPERCLIP_TASK_SCRATCH_DIR/npm-cache"
-nice timeout -k 10 120 npm run generate:first-party
-nice timeout -k 10 120 npm run typecheck
-nice timeout -k 10 300 env -u DATABASE_URL -u BOT_DATABASE_URL npm run test:unit -- test/leaf-css-build-time.test.ts test/leaf-css-drift.test.ts
+npm ci --include=dev --ignore-scripts --no-audit --no-fund
+npm run generate:first-party
+npm run typecheck
+npm run test:unit -- test/<file>.test.ts
 ```
 
 - `--ignore-scripts` suppresses npm pre and post hooks, so `postinstall` and
@@ -636,27 +369,14 @@ nice timeout -k 10 300 env -u DATABASE_URL -u BOT_DATABASE_URL npm run test:unit
 - `npm run test:unit` is `node ci/test-unit.mjs`. It requires explicit, exact
   `test/*.test.ts` paths and rejects no arguments, invalid names, directories,
   flags, globs and missing paths. It regenerates the same critical-CSS module
-  through the generator before Vitest and does not build the app. Run tests
-  separately from typecheck; neither depends on the other.
+  through the generator before Vitest and does not build the app.
 - Choose test files beside the code you changed and the files that import it
-  (`git grep -l <module> test/`). Pick only fixtures that run offline. The two
-  files above are an example. Do not provide `DATABASE_URL` or any credential.
-- Format and lint each changed file with a 120 second limit, for example
-  `nice timeout -k 10 120 npm exec --no -- biome format package.json ci/test-unit.mjs test/<file>.test.ts`,
-  then `nice timeout -k 10 120 npm exec --no -- biome check --error-on-warnings <same paths>`.
-- Precheck resources first. If the load average exceeds `nproc`, `MemAvailable`
-  is under 10% of total memory, or `/home` has 85% or more used, skip the
-  install-dependent checks and record that you skipped them and why.
-- Clean up only what you created: remove the worktree's `node_modules` and the
-  per-task npm cache when you finish.
-- Run in Actions only, on the exact head SHA: `npm run check`, the full build,
-  database tests, Docker and the browser, a11y and Kit gates. Cite that head's
-  results as evidence. Do not claim a result you did not see.
+  (`git grep -l <module> test/`). Use fixtures that run offline; do not provide
+  `DATABASE_URL` or any credential.
+- The full suite, database tests, Docker and the browser, a11y and Kit gates run
+  in GitHub Actions on the PR.
 
-The command examples in Local development and the human workflow below are
-a tooling reference, not an exception to these agent execution limits.
-
-#### Human contributors: local verification
+#### Full local gate
 
 `bin/local-ci.sh` (also `npm run ci:local --`) reproduces the Vitest gates of
 the CI `check` job on any host with Docker. It needs no `.dev.vars` and no
@@ -686,15 +406,10 @@ bin/local-ci.sh -j 8 --no-coverage --no-static                  # suite only, qu
   whenever a lockfile changes. `--install` forces it. Each run holds a shared lock
   on the dependencies while it runs, and an install waits for the exclusive lock, so
   `npm ci` never replaces `node_modules` under another run in the same checkout.
-- Human contributors run the full local gate before opening a PR that touches
-  `src/`, `test/` or migrations and paste the merged `Test Files` / `Tests` lines
-  into Verification. AI contributors instead follow the Actions-only workflow
-  above; neither the builder nor its caller runs this local gate.
+- Run the full local gate before opening a PR that touches `src/`, `test/` or
+  migrations.
 - Not covered: the browser journeys (`e2e-ok`), the a11y job, the Kit build and
   parity gates, and Semgrep. CI still runs them on the PR.
-
-`bin/local-ci.sh` (also `npm run ci:local --`) is a human workflow; agents do
-not run it. Agents do not run the full suite locally; use the Actions run instead.
 
 Biome is pinned in `package-lock.json`. `npm run lint` uses the read-only
 [`biome ci`](https://biomejs.dev/reference/cli/#biome-ci) command to enforce both

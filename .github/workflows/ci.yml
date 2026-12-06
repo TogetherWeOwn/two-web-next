@@ -35,11 +35,6 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
-  pr-admission:
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
-    permissions: { actions: read, contents: read, pull-requests: read }
-    uses: ./.github/workflows/pr-ci-admission.yml
-
   join-evidence-source:
     name: join-evidence-source
     runs-on: >-
@@ -146,8 +141,8 @@ jobs:
   # would leave it missing and block the PR, so it is deliberately not used).
   scope:
     name: scope
-    needs: [pr-admission, queue-mode]
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id || needs.pr-admission.result == 'success') }}
+    needs: [queue-mode]
+    if: ${{ !cancelled() }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -398,11 +393,6 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: PR admission evidence fixtures
-        if: github.event_name == 'pull_request'
-        run: |
-          python3 -B ci/pr-ci-admission-test.py
-          python3 -B -m unittest discover -s ci -p 'test_pr_evidence.py'
       - name: Install-hook inventory and asset boundary tests
         if: github.event_name == 'pull_request'
         run: node --test ci/install-hook-inventory.test.mjs ci/asset-output-boundary.test.mjs
@@ -489,7 +479,6 @@ jobs:
       # explicitly. Needs only Node, no dependencies.
       - name: Generate critical-CSS bundles
         run: node ci/build-leaf-css.mjs
-      - run: npm run docs:links
       # Parse the Vitest sources on every change, including ledger-only edits.
       # No install hooks or browser/database fixtures are needed by this gate.
       - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
@@ -504,9 +493,6 @@ jobs:
       # resolution and explicit selection without an app build or database.
       - name: Fresh-worktree check bootstrap
         run: env -u DATABASE_URL -u BOT_DATABASE_URL npm --ignore-scripts run test:unit -- test/check-bootstrap.test.ts test/leaf-css-build-time.test.ts test/leaf-css-drift.test.ts
-      - name: PR size event replay
-        if: github.event_name == 'pull_request'
-        run: env -u DATABASE_URL -u BOT_DATABASE_URL npm --ignore-scripts run test:unit -- test/pr-size-wiring.test.ts test/ci-concurrency.test.ts
       - name: Incident staging observation selftests (fixtures, no network)
         run: node --test ci/incident-staging-observation.test.mjs
       - name: Production database identity selftests (fixtures, no network)

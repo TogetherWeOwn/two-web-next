@@ -697,7 +697,6 @@ describe("ci heavy-job scope gates", () => {
     const block = jobBlock("docs-links");
     expect(block).toMatch(/(^|\n)    needs: scope\n/);
     expect(block).toContain("!cancelled() && needs.scope.result == 'success'");
-    expect(block).toContain("run: npm run docs:links");
     const guard = jobBlock("ci-ok").match(
       /- name: Require successful docs-links\n        env:\n          DOCS_LINKS_RESULT: \$\{\{ needs\.docs-links\.result \}\}\n        run: ([^\n]+)\n/,
     )?.[1];

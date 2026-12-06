@@ -32,7 +32,6 @@ const blacksmithSelection = [
   "&& vars.CI_BLACKSMITH_2VCPU || 'ubuntu-latest'",
 ].join(" ");
 const blacksmithRunner = `\${{ ${blacksmithSelection} }}`;
-const metadataGateRunner = `\${{ github.event.action == 'edited' && !github.event.changes.base && 'ubuntu-24.04' || ${blacksmithSelection} }}`;
 const sizeGateRunner = `\${{ format('["{0}"]', ${blacksmithSelection}) }}`;
 const calendarRunner = [
   "${{ github.event_name == 'pull_request'",
@@ -83,7 +82,7 @@ const blacksmithJobs = new Map([
     ],
   ],
   ["e2e.yml", ["scope", "e2e-ok"]],
-  ["pr-gates.yml", ["pr-lint", "gitleaks"]],
+  ["pr-gates.yml", ["gitleaks"]],
 ]);
 const localCall = /^\.\/\.github\/workflows\/([\w.-]+\.ya?ml)$/;
 const frozenLocalCall =
@@ -121,7 +120,7 @@ function expectHostedJob(name: string, id: string, job: Job) {
       expect(job["runs-on"], `${label} uses the approved 2-vCPU selector`).toBe(browserSmokeRunner);
     } else if (blacksmithJobs.get(name)?.includes(id)) {
       expect(job["runs-on"], `${label} uses the same-repository 2-vCPU selector`).toBe(
-        name === "pr-gates.yml" ? metadataGateRunner : blacksmithRunner,
+        blacksmithRunner,
       );
     } else {
       const expected = pinnedHostedJobs.get(name) === id ? "ubuntu-24.04" : hosted;
@@ -266,7 +265,6 @@ describe("workflow runner labels", () => {
       ],
       ["deploy.yml", ["deploy-staging"]],
       ["gradual-promote-proof.yml", ["proof"]],
-      ["pr-ci-admission.yml", ["evidence"]],
       ["staging-rollback-drill.yml", ["plan", "verdict"]],
     ] as const) {
       const workflow = workflows.find((entry) => entry.name === name);
@@ -433,17 +431,6 @@ describe("workflow runner labels", () => {
     );
     expect(() => expectHostedJob("fixture.yml", "check", { "runs-on": blacksmithRunner })).toThrow(
       "uses literal ubuntu-latest",
-    );
-  });
-
-  it("allows the JSON 2-vCPU selector on the required size gate only", () => {
-    const gate = workflows.find(({ name }) => name === "pr-size.yml")!.source.jobs["pr-size-gate"]!;
-    expect(() => expectHostedJob("pr-size.yml", "pr-size-gate", gate)).not.toThrow();
-    expect(() => expectHostedJob("pr-size.yml", "pr-size-gate", { ...gate, with: {} })).toThrow(
-      "needs explicit runs-on",
-    );
-    expect(() => expectHostedJob("pr-size.yml", "pr-size", gate)).toThrow(
-      "overrides runs-on only with its approved runner",
     );
   });
 

@@ -249,7 +249,6 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
    env -u DATABASE_URL -u CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB npx --no-install vitest run test/security-txt.test.ts
    npm run test:smoke
    node --test ci/gradual-promote-gate-acceptance.test.mjs ci/gradual-promote-proof/proof.test.mjs
-   npm run docs:links
    ```
 5. Use the existing [release flow](releases.md) and
    [deployment procedure](#deploy-and-record-the-rollback-pointer), preserving

@@ -787,10 +787,9 @@ These probe-only process settings are not Worker `Env`/`JobsEnv` bindings:
 
 Squash-merge only; PR titles follow Conventional Commits and the body follows the
 [PR template](.github/pull_request_template.md). No internal card IDs in PR text.
-`ci-ok`, `gitleaks`, `e2e-ok`, `pr-lint` and the other
-[required checks](CONTRIBUTING.md#branch-protection-and-required-checks) must pass
-on the exact head. See [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-contract)
-for tier review, merge authority, and post-merge staging and release approval.
+`ci-ok`, `gitleaks` and `e2e-ok` must pass. See
+[CONTRIBUTING.md](CONTRIBUTING.md#pull-request-contract) for the PR contract and
+post-merge staging and release.
 
 ## License
 

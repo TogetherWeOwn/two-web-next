@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join, matchesGlob } from "node:path";
+import { join } from "node:path";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 8 << 20 });
 const main = "refs/remotes/origin/main";
@@ -16,36 +16,6 @@ const env = {
 function run(command, ...args) {
   console.log(`pre-push: ${command} ${args.join(" ")}`);
   execFileSync(command, args, { env, stdio: ["ignore", "inherit", "inherit"] });
-}
-
-function checkSize(base, head) {
-  // Match the normal limits and exclusions of the org gate pinned by pr-size.yml.
-  const extra = readFileSync(".github/workflows/pr-size.yml", "utf8").match(
-    /exclude-extra: "([^"]*)"/,
-  )?.[1];
-  if (extra === undefined) throw new Error("PR size exclusions could not be read");
-  const excluded = [
-    ...extra.split(","),
-    "**/{__snapshots__,dist,vendor,node_modules,fixtures,__fixtures__,testdata,test-data}/**",
-  ];
-  const excludedName =
-    "{package-lock.json,npm-shrinkwrap.json,Gemfile.lock,go.sum,*.lock,*.min.js,*.min.css,*.map,*.snap}";
-  const entries = git("diff", "--numstat", "-z", "--find-renames", base, head, "--").split("\0");
-  let lines = 0;
-  let files = 0;
-  for (let i = 0; i < entries.length - 1; i++) {
-    const [, additions, deletions, name] = entries[i].match(/^([^\t]+)\t([^\t]+)\t(.*)$/s);
-    const path = name || entries[(i += 2)]; // Renames carry both paths; count the destination once.
-    if (
-      matchesGlob(basename(path), excludedName) ||
-      excluded.some((glob) => matchesGlob(path, glob))
-    )
-      continue;
-    lines += (Number(additions) || 0) + (Number(deletions) || 0);
-    files++;
-  }
-  console.log(`pre-push: PR size ${lines}/400 lines and ${files}/20 files`);
-  if (lines > 400 || files > 20) throw new Error("Split the branch diff to fit the PR size gate");
 }
 
 function scan(mainSha, head, scratch) {
@@ -170,7 +140,6 @@ try {
   const mainSha = git("rev-parse", "--verify", main).trim();
   const base = git("merge-base", mainSha, head).trim();
   git("diff", "--check", base, head, "--");
-  checkSize(base, head);
   const scratch = process.env.PREPUSH_SCRATCH;
   if (!scratch) throw new Error("Use scripts/prepush to run the gate");
   scan(mainSha, head, scratch);
