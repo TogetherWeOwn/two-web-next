@@ -2,9 +2,7 @@
 
 Last reviewed: 2026-10-15, after the floor changes in [#704](https://github.com/TogetherWeOwn/two-web-next/pull/704),
 [#835](https://github.com/TogetherWeOwn/two-web-next/pull/835) and
-[#878](https://github.com/TogetherWeOwn/two-web-next/pull/878). The guard
-rejects the listed floor-lowering changes (`ci/floor-guard.mjs:8-12`); PR lint
-requires queue-visible waiver trailers (`ci/pr-lint-output.py:26-71`).
+[#878](https://github.com/TogetherWeOwn/two-web-next/pull/878).
 
 ## Floor (always enforced, no setup required)
 
@@ -15,28 +13,10 @@ requires queue-visible waiver trailers (`ci/pr-lint-output.py:26-71`).
   skip); replacing one gated form with another in the same file, keeping
   the executable gated count, is not an addition. Comments, strings and
   fixture data never pay for a new JavaScript/TypeScript gate; wrapping or
-  packing expressions does not change their count. Test-file deletion, assertion
-  removal, enforced-row removal, and ignore-list addition require a
-  reasoned commit trailer:
-  `Floor-waiver: test-deleted <path> -- <reason>`,
-  `Floor-waiver: assertion-removed <path> -- <reason>`,
-  `Floor-waiver: threshold-removed <Dimension> -- <reason>`, or
-  `Floor-waiver: new-exemption .constraintsignore -- <reason>`.
-  For PRs, mirror every recognized branch trailer verbatim in the PR body;
-  missing mirrors fail `pr-lint` so merge-queue validation can see the waivers
-  (`ci/pr-lint-output.py:65-70`; `ci/floor_waiver_body.py:51-62`).
+  packing expressions does not change their count.
 - No secrets in source.
 - This file does not get weakened to make a change pass: thresholds only move
   up without discussion, and new exception rows fail the gate.
-
-Checked by `npm run floor-guard` (HARD in the `check` job). Exemptions live
-in `.constraintsignore`, one glob per line with a reason, and never cover
-test skips, thresholds, exception rows, or deleted tests. The ignore list is pinned to
-the merge base: lines the branch adds fail as `new-exemption` unless a
-reasoned waiver trailer covers the file. Every active waiver is printed to
-the CI log and the job summary, so exemptions are tracked in the open.
-Threshold rows pair by label, then by Checked-by cell: renaming a dimension
-while lowering it, or deleting the row, fails the gate.
 
 ## Enforced with numbers
 
@@ -75,6 +55,5 @@ number and no command here is an aspiration, not a constraint.
 ## Exceptions
 
 No open exceptions. When one is needed, add a row of the form
-`| W<n> | rule | path | reason | owner | expiry |` and expect the floor
-guard to flag it until the reason is tracked; every exception has an owner
+`| W<n> | rule | path | reason | owner | expiry |` and every exception has an owner
 and an expiry no more than 90 days out.

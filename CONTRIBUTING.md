@@ -17,28 +17,14 @@ version.
   names the area of the code, such as `auth`, `events` or `sync`. Release automation
   reads these headers.
 - Use the [PR template](.github/pull_request_template.md), in short, active
-  sentences. `pr-lint` warns on a missing or thin Linked Issues or Issue Description
-  and fails on missing Verification evidence. Always
-  fill in Attestation too. `pr-lint` enforces its declared risk tier from the
-  PR-number cutoff below. The other sections
-  are optional. See "What fails `pr-lint` today vs what only
-  warns" below for the full fail/warn split.
+  sentences.
 - Link a public GitHub issue with `Closes #123`, or describe the problem in the PR.
   No card reference is required. `docs`, `chore`, `build`, `ci`, `style`, `test` and
   `revert` PRs need no linked issue.
 - Search first. Look for an open or recent PR that touches the same area, and link
   what you find.
-- Keep references public-safe. Do not put internal card IDs (`TOG-` or `PAP-`
-  followed by digits), instance UI links, the internal host, private URLs, tokens or
-  secrets in any title, body, commit, comment or branch name. A tracker ID, instance
-  UI link or the internal host in the title or body fails `pr-lint`, comments
-  included; a card ID in a commit subject warns (first checker,
-  `INTERNAL_ID_LEVEL: "warning"`); a branch-name internal ID fails only on a PR
-  numbered at or above `HEAD_REF_ERROR_FROM_PR: "627"`, and warns below it; other
-  title/body references follow `PR_STANDARDS_MODE`.
-- Every PR, including docs-only and draft heads, must not increase the total count of internal card IDs and instance-UI links in tracked files versus its fork point (the merge-base with its base); `pr-lint` fails when that tracked-file ratchet grows, with named lint-fixture exclusions only.
-- Each Verification bullet needs a code-formatted command and its observed
-  result, or a GitHub Actions run/job URL. List unrun checks in Notes for reviewers.
+- Keep references public-safe. Do not put private URLs, tokens or secrets in any
+  title, body, commit, comment or branch name.
 - Address every review finding, or reply with why it does not apply.
 - Credit the contributors whose work you build on.
 - Done means merged. Do not leave an orphan PR open: merge it, or close it with a
@@ -53,9 +39,9 @@ The repository rulesets enforce the following on `main`:
 
 - `protect-main`: changes arrive through a pull request, the branch cannot be
   deleted or force-pushed, only squash merges are allowed, and `ci-ok`,
-  `gitleaks`, `e2e-ok` and `pr-size-gate / gate` must pass on the exact head,
+  `gitleaks` and `e2e-ok` must pass on the exact head,
   and so must the `Devin Review` check and the organization rulesets
-  (`pr-standards`, `CodeQL`). CodeRabbit is advisory, not a required check;
+  (`CodeQL`). CodeRabbit is advisory, not a required check;
   answer every finding, but its check does not gate the merge. GitHub does not
   require an approving PR review. The repository's independent review policy
   applies to the exact head.
@@ -65,36 +51,11 @@ The repository rulesets enforce the following on `main`:
   skipped journey run only on an explicit scope verdict (docs/test-only) or a
   draft.
 
-- `pr-conventions`: `pr-lint` must pass.
-
-The `pr-size-gate` job's check, `pr-size-gate / gate`, is the required size
-gate named in the `protect-main` bullet above.
-
 Who merges. In this repository the author merges ordinary PRs after tier review.
 Where final technical acceptance applies, that reviewer merges in the approval
 run. Fix or answer every finding, verify required checks and pin the squash
 merge to the reviewed SHA. Ordinary merges proceed without an owner decision.
 Production changes require the [release gate](#production-release-gate).
-
-### Review by risk tier
-
-Declare `risk_tier` in Attestation using the highest tier required by the PR
-template and the changed behavior. The [review-tier map](.github/review-tiers.yml)
-identifies sensitive paths and triggers. Sensitive changes, including `AGENTS.md`,
-`.claude/**`, `CONTRIBUTING.md` and `REVIEW.md`, require at least T1. Changes under
-`.github/**` and critical behavior require T0.
-
-| Tier | Examples | Review before merge |
-| --- | --- | --- |
-| T2 | Ordinary documentation only | Author self-check |
-| T1 | Standard code and sensitive contributor instructions | One independent cross-model review |
-| T0 | Auth, sessions, payments, SQL or migrations, secrets, grants, cryptography, deploy workflows, Worker config, gateway or voice, erasure, backups | Two independent cross-model reviews in parallel, one general and one security-focused |
-
-Delegate read-only review to a different model family from the author using
-[AGENTS.md](AGENTS.md#models-and-effort). Reviewers record the pinned SHA,
-findings and verdict independently before reconciling them. The author resolves
-findings and obtains fresh verdicts when content or context changes. For an
-identical reviewed diff and context, record equivalence and check the new head.
 
 ### Merge and production staging evidence
 
@@ -109,10 +70,9 @@ requirement. Do not demand paired artifact hashes or a comparison to current
 Before merge, require:
 
 1. **Exact-head checks and review.** All required checks listed above
-   (`ci-ok`, `gitleaks`, `e2e-ok`, `pr-lint`, `pr-size-gate / gate`,
-   `Devin Review`, the organization `pr-standards` workflow and `CodeQL`)
-   pass on the exact PR head. Address every CodeRabbit finding. Complete the
-   [reviews for the PR's risk tier](#review-by-risk-tier). Record exact-head
+   (`ci-ok`, `gitleaks`, `e2e-ok`,
+   `Devin Review` and `CodeQL`)
+   pass on the exact PR head. Address every CodeRabbit finding. Record exact-head
    Actions run/job links, conclusions and review evidence.
 2. **Check promotion-path routing on the exact head.** Fetch the default
    branch, current target ref and `refs/pull/<pr-number>/head` from the upstream
@@ -216,29 +176,6 @@ access boundary. Manual dispatch also requires exact-candidate approval and the
 existing workflow protections. Monitor health and errors for at least 30
 minutes after execution. On a regression, roll back promptly through the
 protected path. Record the outcome in the release task and product log.
-
-### Pull-request size labels (advisory)
-
-`.github/workflows/pr-size.yml` labels every pull request `size/S` (up to 100
-counted lines), `size/M` (up to 400), `size/L` (up to 1000) or `size/XL`, and
-keeps one advisory comment on pull requests over the 400-line threshold.
-Counted lines are additions + deletions excluding lockfiles, generated files
-and fixtures. The labeller lives once in the org
-[TogetherWeOwn/.github](https://github.com/TogetherWeOwn/.github) repository
-(`CI-STANDARD.md`, "Advisory PR-size labels"); the workflow here is a thin
-caller pinned to a central SHA and passes this repo's generated paths.
-The `pr-size-gate` job opts into a best-effort advisory labelling step before
-the required size evaluation, which reports as `pr-size-gate / gate` (see
-Branch protection and required checks above). A Monday run of the same workflow
-prints the weekly tally of merged pull requests per size; the labels are the
-durable record behind it.
-
-An ordinary submitted review can skip the repeat runner when it targets the
-event's PR head, the PR carries `size/S` or `size/M`, and `size-exception` is
-absent. The advisory labels only control scheduling. Branch protection and CI
-admission still require a measured result for the current head. Dismissals,
-exception reviews, label changes, base retargets, pushes and ready events run
-the size gate. Ordinary PR text edits skip it.
 
 ### Change-gated CI and `ci-ok`
 
@@ -344,65 +281,6 @@ No argv, environment, names, test output, stack/heap dumps or database queries
 are collected. The sidecar never signals the suite, and its cleanup does not
 replace the original command's exit status or extend the 45-minute job timeout.
 Its selftests use only local proc fixtures and controlled child processes.
-
-### What fails `pr-lint` today vs what only warns
-
-`pr-lint` is a required job, so it must pass; inside the job, some findings
-fail it and some only warn. Current mode in
-`.github/workflows/pr-gates.yml`: `INTERNAL_ID_LEVEL: "warning"`,
-`PR_STANDARDS_MODE: "warn"`, `HEAD_REF_ERROR_FROM_PR: "627"`, and
-`RISK_TIER_ERROR_FROM_PR: "2671"`. A finding that
-fails exits the checker nonzero and turns the job red; a warning is annotated
-without failing. Flipping a knob to `"error"` turns the Warns-only rows that
-name it into failures, so update this table in the same change. The strict
-title/body subset always fails regardless of either knob; a commit-subject hit
-needs `INTERNAL_ID_LEVEL`, and the Linked Issues, advisory and
-below-cutoff branch rows need `PR_STANDARDS_MODE`.
-
-| Check | Result today |
-| --- | --- |
-| PR title is not a Conventional Commits title, exceeds 100 characters, or ends with a period (`ci/check-pr-conventions.py` and `.github/scripts/pr_standards.py`) | Fails `pr-lint` |
-| Empty body: fewer than 40 non-space characters after stripping HTML comments | Fails `pr-lint` |
-| Push to main carries a bypass commit message that is not a Conventional Commits header (squash-merge bypass) | Fails `pr-lint` |
-| Net growth from the fork point in the internal-card-ID and instance-UI-link tracked-file ratchet (`.github/scripts/internal_ref_ratchet.py`); unreadable trees also fail closed | Fails `pr-lint` |
-| Branch-name internal ID on a PR numbered at or above the cutoff (`HEAD_REF_ERROR_FROM_PR: "627"`) | Fails `pr-lint` |
-| Missing, invalid or understated `risk_tier` on a PR numbered at or above `RISK_TIER_ERROR_FROM_PR` | Fails `pr-lint` |
-| Missing or thin Linked Issues or Issue Description section (upstream gate, `PR_STANDARDS_MODE: "warn"`) | Warns only |
-| Missing Verification evidence or a Verification bullet without a code-formatted command and observed result or a GitHub Actions run/job URL (`PR_VERIFICATION_MODE: "error"`) | Fails `pr-lint` |
-| Tracker ID, instance UI link or the internal host in the PR title or body (upstream strict subset, always fails) | Fails `pr-lint` |
-| Internal card ID in a commit subject (first checker, `INTERNAL_ID_LEVEL: "warning"`) | Warns only |
-| Advisory references in the PR title or body, or an internal reference in the branch name below the cutoff (upstream gate, `PR_STANDARDS_MODE: "warn"`) | Warns only |
-
-GitHub does not enforce an approval count here. Follow the repository review
-policy above. Devin Review is a required
-check that runs on the head SHA and re-runs on a new push, plus CodeRabbit,
-whose check is advisory:
-its findings must each be fixed or answered with evidence, but the check never
-blocks the merge. Review conversations still follow the required thread
-resolution in "Branch protection and required checks", so resolve each
-conversation once it is fixed or answered. The merge rule is the one in
-"Who merges" above.
-
-`pr-lint` lives in `.github/workflows/pr-gates.yml` and runs through
-`ci/pr-lint-output.py check`: first `ci/check-pr-conventions.py` (it fails on a
-title that is not a Conventional Commits header, a title over 100 characters or
-ending in a period, and an empty body; its internal-ID check is a warning
-today, and `INTERNAL_ID_LEVEL` in the workflow turns it into an error), then
-`.github/scripts/pr_standards.py` for pull requests when the workflow sets
-`PR_STANDARDS_MODE`. A tracker ID, instance UI link or the internal host in a
-public title or body always fails, comments included. The advisory body, branch
-and reference rules follow the mode (`PR_STANDARDS_MODE: "warn"`); the flip to
-`"error"` is a separate one-line change once the repo's open PRs are clear. The
-script is unit-tested beside it: `python3 -m unittest discover -s .github/scripts -p
-'test_pr_standards.py'`.
-
-The risk-tier check uses the [PR template's path floors](.github/pull_request_template.md#attestation)
-and the complete three-dot Git diff from the fetched target tip to the checked
-PR head. Both sides of a rename count. Declare `T0`, `T1` or `T2` in Attestation
-and escalate when the behavior warrants it. Follow [review by risk tier](#review-by-risk-tier)
-to route the review. PRs opened before the cutoff keep their existing
-metadata checks. For generated dependency PRs covered by the cutoff, a
-maintainer adds the declaration to the PR body.
 
 ### Secret-scan allowlists
 

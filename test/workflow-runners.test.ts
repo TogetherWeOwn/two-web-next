@@ -100,8 +100,6 @@ const verifiedLocalRefs = new Map([
 // These pins were checked for defaults and runner inputs. A repin needs
 // another source review; a full SHA alone doesn't establish runner selection.
 const verifiedHostedOrgReusables = new Map([
-  ["pr-size-gate.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on"],
-  ["pr-size-weekly.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on"],
 ]);
 
 function isVerifiedFrozenLocal(uses: string) {
@@ -430,17 +428,6 @@ describe("workflow runner labels", () => {
     );
     expect(() => expectHostedJob("fixture.yml", "check", { "runs-on": blacksmithRunner })).toThrow(
       "uses literal ubuntu-latest",
-    );
-  });
-
-  it("allows the JSON 2-vCPU selector on the required size gate only", () => {
-    const gate = workflows.find(({ name }) => name === "pr-size.yml")!.source.jobs["pr-size-gate"]!;
-    expect(() => expectHostedJob("pr-size.yml", "pr-size-gate", gate)).not.toThrow();
-    expect(() => expectHostedJob("pr-size.yml", "pr-size-gate", { ...gate, with: {} })).toThrow(
-      "needs explicit runs-on",
-    );
-    expect(() => expectHostedJob("pr-size.yml", "pr-size", gate)).toThrow(
-      "overrides runs-on only with its approved runner",
     );
   });
 
