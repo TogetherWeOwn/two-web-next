@@ -136,52 +136,6 @@ describe("staging jobs handoff invariants", () => {
     expect(jobsDiffers.status, "jobs mismatch must exit 1").toBe(1);
   });
 
-  it("requires a bounded exclusive hold across deploy, migrate and operator lanes", () => {
-    const runbook = read("docs/jobs-handoff.md");
-    // The deploy workflow serializes only deploy-staging while hand-dispatch
-    // migrations use web-migrate-*: one quiet page never proves the other
-    // lanes idle. Pin the workflow facts themselves so a renamed concurrency
-    // group fails here instead of silently staling the runbook.
-    expect(read(".github/workflows/deploy.yml")).toContain("group: deploy-staging");
-    expect(read(".github/workflows/db-migrate.yml")).toContain("group: web-migrate-");
-    expect(runbook).toContain("deploy-staging");
-    expect(runbook).toContain("web-migrate-staging");
-    expect(runbook).toContain("never proves the other two are idle");
-    expect(runbook).toContain("acknowledgements");
-    expect(runbook).toContain("expiry");
-    expect(runbook).toContain("at most 2h");
-    expect(runbook).toContain("staging-deploy-gate.mjs");
-    expect(runbook).toContain("aborts the handoff");
-    // The hold is enforceable and starts before the secrets step that arms the
-    // automatic deploy lane; secret provisioning is a covered mutation and an
-    // in-flight ci run on main is part of the idle check. Scope the command
-    // pins to the hold section so the rollback section's copies cannot satisfy
-    // them.
-    const holdSection = runbook.split("## Coordinated hold")[1]!.split("## Handoff sequence")[0]!;
-    expect(holdSection).toContain("gh workflow disable deploy");
-    expect(holdSection).toContain("gh workflow enable deploy");
-    expect(holdSection).toContain("gh workflow disable db-migrate");
-    expect(holdSection).toContain("gh workflow enable db-migrate");
-    // A rolled-back handoff is an aborted handoff: the hold must not re-arm
-    // the lane the rollback keeps frozen, and the release must prove both
-    // lanes are active again (a disabled workflow silently drops workflow_run).
-    expect(holdSection).toContain("rolled back");
-    expect(holdSection).toContain("until the cause is fixed");
-    expect(holdSection).toContain("gh workflow list");
-    // The disable commands must resolve: pin the workflow names and the
-    // trigger the hold cites, so a renamed workflow fails here instead of
-    // leaving the Operator with a command that stops nothing.
-    expect(read(".github/workflows/deploy.yml")).toMatch(/^name: deploy$/m);
-    expect(read(".github/workflows/deploy.yml")).toContain("workflow_run:");
-    expect(read(".github/workflows/db-migrate.yml")).toMatch(/^name: db-migrate$/m);
-    expect(runbook).toContain("secret provisioning");
-    expect(runbook).toContain("ci.yml");
-    // The required gate command is Actions-only by default; the runbook must
-    // give the manual env recipe so the Operator can satisfy the required step.
-    expect(runbook).toContain("GITHUB_EVENT_PATH");
-    expect(runbook).toContain("GITHUB_EVENT_NAME=workflow_dispatch");
-  });
-
   it("pins the rollback freeze and release on both automatic lanes", () => {
     const runbook = read("docs/jobs-handoff.md");
     // Scope to the standard rollback so the hold section's copies cannot

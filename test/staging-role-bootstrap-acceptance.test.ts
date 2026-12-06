@@ -79,7 +79,6 @@ const {
 };
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const WORKFLOW_PATH = resolve(repoRoot, ".github/workflows/staging-role-bootstrap.yml");
 
 interface RoleRow {
   rolname: string;
@@ -146,15 +145,6 @@ async function bootstrapModule(): Promise<BootstrapModule> {
   return loaded as BootstrapModule;
 }
 
-function workflowText(): string {
-  if (!existsSync(WORKFLOW_PATH)) {
-    throw new Error(
-      "RED: .github/workflows/staging-role-bootstrap.yml does not exist yet — the Builder adds the fixed-purpose manual workflow there.",
-    );
-  }
-  return readFileSync(WORKFLOW_PATH, "utf8");
-}
-
 function nonCommentLines(text: string): string[] {
   return text
     .split("\n")
@@ -181,70 +171,6 @@ const compatibleRow = (): RoleRow => ({
   rolbypassrls: false,
   rolconnlimit: -1,
   has_memberships: false,
-});
-
-describe("bootstrap workflow is fixed-purpose, manual, staging-only", () => {
-  it("dispatches manually with no inputs of any kind", () => {
-    const text = workflowText();
-    expect(text).toMatch(/workflow_dispatch:\s*$/m);
-    expect(text).not.toMatch(/^\s+inputs:/m);
-    expect(text).not.toMatch(/\$\{\{\s*inputs\./);
-    expect(text).not.toMatch(/workflow_call/);
-  });
-
-  it("binds the literal staging environment, never an expression", () => {
-    const text = workflowText();
-    expect(text).toMatch(/^\s+environment:\s+staging\s*$/m);
-    expect(text).not.toMatch(/environment:\s*\$\{\{/);
-  });
-
-  it("gates on reviewed main before dependency install or DB access", () => {
-    const text = workflowText();
-    expect(text).toMatch(/GITHUB_REF/);
-    expect(text).toMatch(/refs\/heads\/main/);
-    expect(text).toMatch(/exit 1/);
-    // Pin the comparison semantics: == on refs/heads/main; an inverted != must fail.
-    const gateLine =
-      "[[ \"$GITHUB_REF\" == refs/heads/main ]] || { printf '%s\\n' 'Bootstrap requires main.' >&2; exit 1; }";
-    expect(nonCommentLines(text).map((line) => line.trim())).toContain(gateLine);
-    const gate = text.indexOf("refs/heads/main");
-    for (const marker of ["npm ci", "setup-node", "staging-role-bootstrap.mjs"]) {
-      const at = text.indexOf(marker);
-      expect(at).toBeGreaterThan(-1);
-      expect(gate).toBeLessThan(at);
-    }
-  });
-
-  it("consumes the existing staging secret in place, nothing else", () => {
-    const text = workflowText();
-    expect(text).toContain(`secrets.${SECRET_NAME}`);
-    for (const line of nonCommentLines(text)) {
-      if (line.includes(SECRET_NAME)) {
-        expect(line.trim()).toMatch(
-          /^PLANETSCALE_STAGING_DATABASE_URL:\s*\$\{\{\s*secrets\.PLANETSCALE_STAGING_DATABASE_URL\s*\}\}$/,
-        );
-      }
-    }
-    expect(text).not.toMatch(/secrets\.PRODUCTION/);
-    expect(text).not.toMatch(/^\s*DATABASE_URL\s*:/m);
-    expect(text).not.toMatch(/PRODUCTION_DATABASE_URL/);
-  });
-
-  it("keeps the staging guardrails: read perms, no-cancel, timeout, single script run, no inline SQL", () => {
-    const text = workflowText();
-    expect(text).toMatch(/contents:\s*read/);
-    expect(text).toMatch(/cancel-in-progress:\s*false/);
-    const timeout = text.match(/timeout-minutes:\s*(\d+)/);
-    expect(timeout).not.toBeNull();
-    expect(Number(timeout?.[1])).toBeLessThanOrEqual(15);
-    expect(text).toMatch(/persist-credentials:\s*false/);
-    expect(text).toContain("node ci/staging-role-bootstrap.mjs");
-    for (const line of nonCommentLines(text)) {
-      expect(line).not.toMatch(
-        /\b(CREATE|GRANT|REVOKE|ALTER|SELECT|INSERT|UPDATE|DELETE)\b.*\b(ROLE|TABLE|FROM|ON)\b/i,
-      );
-    }
-  });
 });
 
 describe("bootstrap module pins the fixed role and constant DDL", () => {

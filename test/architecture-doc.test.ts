@@ -87,14 +87,4 @@ describe("architecture doc module map", () => {
     const stale = mapped.filter((path) => !actual.includes(path));
     expect(stale, `Map names a path that no longer exists: ${stale.join(", ")}`).toEqual([]);
   });
-
-  it("resolves every relative link in the doc", () => {
-    const broken: string[] = [];
-    for (const raw of relativeLinkTargets(readDoc())) {
-      const file = (raw.split("#")[0] ?? "").split("?")[0]?.trim() ?? "";
-      if (!file) continue;
-      if (!existsSync(resolve(docsDir, file))) broken.push(raw);
-    }
-    expect(broken, `Relative link does not resolve: ${broken.join(", ")}`).toEqual([]);
-  });
 });

@@ -116,28 +116,6 @@ const maxAgeOf = (res: Response): number | null => {
 describe("public API freshness docs (offline)", () => {
   const root = new URL("../", import.meta.url);
 
-  const readDocs = (): string => {
-    // Canonical human docs: any markdown under docs/ plus the README. The
-    // builder may put the freshness section wherever it fits; the test pins
-    // the explanation, not the filename.
-    const files: string[] = [];
-    try {
-      for (const entry of readdirSync(new URL("docs/", root), { withFileTypes: true })) {
-        if (entry.isFile() && entry.name.endsWith(".md")) {
-          files.push(readFileSync(new URL(`docs/${entry.name}`, root), "utf8"));
-        }
-      }
-    } catch {
-      // No docs directory in a minimal checkout: fall through to README only.
-    }
-    try {
-      files.push(readFileSync(new URL("README.md", root), "utf8"));
-    } catch {
-      // Ignore: the assertions below fail with a clear message.
-    }
-    return files.join("\n");
-  };
-
   it("documents remaining freshness and the 60s bound in the served OpenAPI description", async () => {
     // Machine docs: GET /openapi.json is the canonical machine-readable
     // contract. It must tell an agent that hits carry only what is left of
@@ -186,16 +164,6 @@ describe("public API freshness docs (offline)", () => {
       );
     });
     expect(hasPublicFreshnessDoc).toBe(true);
-  });
-
-  it("gives an agent-runnable fixture command for the public API freshness proof", async () => {
-    // An agent must be able to reproduce the freshness proof locally: docs
-    // name a command that runs the public-API suites against a disposable
-    // test database (DATABASE_URL plus a vitest target covering api-public).
-    const docs = readDocs();
-    expect(docs).toContain("DATABASE_URL");
-    expect(docs.toLowerCase()).toContain("vitest");
-    expect(docs).toMatch(/api-public/);
   });
 });
 

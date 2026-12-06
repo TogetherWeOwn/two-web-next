@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   buildErrorRateQuery,
   parseErrorRateResponse,
-} from "../.github/actions/gradual-promote/gradual-promote.mjs";
+} from "./gradual-promote/gradual-promote.mjs";
 import { readRevision } from "../bin/revision-check.mjs";
 import { assertExpectedVersionId } from "../bin/smoke.mjs";
 import { STAGING_ORIGIN } from "./operator-constants.mjs";
