@@ -2443,11 +2443,14 @@ describe("Kit games browse anonymous payloads", () => {
     expect(data).toMatchObject({
       sort: "price",
       preset: "under-5",
-      filters: { theme: "Science fiction", themes: ["Fantasy", "Science fiction"] },
+      filters: {
+        theme: "Science fiction",
+        themes: ["Fantasy", "Science fiction"],
+        playtime: { hours: "20" },
+      },
       canonical: `${origin}/games?${query}&page=2`,
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
-      filters: { playtime: { hours: "20" } },
       sorts: expect.arrayContaining([
         { value: "name", label: "A–Z", href: `/games?${query}&sort=name`, current: false },
       ]),
