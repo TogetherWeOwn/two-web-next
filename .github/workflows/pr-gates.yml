@@ -416,7 +416,7 @@ jobs:
           def metadata_jobs(jobs):
               label = ["ubuntu-24.04"]
               return any(job.get("labels") == label for job in jobs) and all(
-                  (job["name"] in ("pr-lint", "gitleaks") and (
+                  (any(required_job(job, required) for required in IGNORED_EDIT) and (
                       job.get("labels") == label or (not job.get("labels") and did_not_run(job))))
                   or (job["name"] == "release-runner / provenance" and job.get("labels") == ["ubuntu-latest"]
                       and did_not_run(job))
@@ -439,10 +439,14 @@ jobs:
               return any(name in edit_names(required) for required in IGNORED_EDIT)
 
 
+          def required_job(job, required):
+              # A job cancelled before a runner can keep its literal name expression.
+              # Such a job holds no verdict, so the literal only counts when it never ran.
+              return job["name"] == required or (job["name"] in edit_names(required)[1:] and did_not_run(job))
+
+
           def scan_job(job):
-              # A gitleaks job cancelled before a runner can keep its literal name.
-              # Such a job holds no verdict, so it only counts when it never ran.
-              return job["name"] == "gitleaks" or (job["name"] in edit_names("gitleaks")[1:] and did_not_run(job))
+              return required_job(job, "gitleaks")
 
 
           def ignored_edit_jobs(jobs):

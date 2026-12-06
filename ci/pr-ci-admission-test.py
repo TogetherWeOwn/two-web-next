@@ -337,14 +337,14 @@ class AdmissionTest(TestCase):
             with patch.dict(literal[1], name="pr-gates ignored edit (other)"):
                 with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
                     lookup(stamp)
-        # An open-PR run cancelled before the scan got a runner can keep the literal
-        # gitleaks name. It holds no verdict, like a cancelled job named gitleaks.
+        # A run cancelled before the scan got a runner can keep the literal gitleaks
+        # name. It holds no verdict, like a cancelled job named gitleaks.
         for wrap in (lambda e: e, lambda e: "$" + "{{ " + e + " }}"):
             with self.subTest(literal_cancel=wrap("")):
                 name = wrap(self.edit_expression(scan_scope["CLOSED_EDIT"], "gitleaks",
                                                  scan_scope["IGNORED_EDIT"]["gitleaks"]))
                 lint, scan = add("pr-gates", "pr-lint", name)
-                lint.update(labels=["ubuntu-24.04"], conclusion="cancelled", runner_id=0, steps=[])
+                lint.update(labels=["ubuntu-latest"], conclusion="cancelled", runner_id=0, steps=[])
                 scan.update(conclusion="cancelled", runner_id=None, steps=[])
                 runs[-1]["conclusion"] = "cancelled"
                 self.assertIsNone(lookup(stamp))
@@ -354,6 +354,14 @@ class AdmissionTest(TestCase):
                 with patch.dict(scan, name="pr-gates ignored edit (scan)"):
                     with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
                         lookup(stamp)
+                # A metadata run (both jobs on the edit runner) holds no source verdict,
+                # so the lookup reuses the older source scan instead of rescanning.
+                with patch.dict(lint, labels=["ubuntu-24.04"]), patch.dict(scan, labels=["ubuntu-24.04"]):
+                    self.assertEqual(lookup(stamp), (stamp, 51, "synthetic"))
+                    with patch.dict(scan, runner_id=7):
+                        with self.assertRaisesRegex(ValueError, "latest source run did not finish"):
+                            lookup(stamp)
+                runs.pop()
 
         live = dict(pr, state="open", merge_commit_sha=merge_sha)
         scan_scope["verify_current"](lambda _: live, pr)
