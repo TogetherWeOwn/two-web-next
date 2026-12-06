@@ -3,11 +3,7 @@
 Members and visitors use the Games index to find games and check official-store offers.
 Game cards open the individual game pages. Search, filters and sort produce shareable results.
 
-On December 4, 2026, `page-read` retrieved the [GG.deals home](https://gg.deals/),
-[Games index](https://gg.deals/games/), and [Deals index](https://gg.deals/deals/)
-through the home-line browser tier. The home sequence was popular, new deals,
-best deals, lows, wishlisted games, featured offers, news, most wanted, new
-releases, upcoming games, gifts and subscriptions. Free games had a browse link.
+On December 4, 2026, `page-read` retrieved the [GG.deals home](https://gg.deals/), [Games index](https://gg.deals/games/), and [Deals index](https://gg.deals/deals/). The home sequence was popular, new deals, best deals, lows, wishlisted games, featured offers, news, most wanted, new releases, upcoming games, gifts and subscriptions. Free games had a browse link.
 
 | GG.deals section or control | Together We Own version | Decision and reason |
 | --- | --- | --- |
@@ -28,13 +24,4 @@ Discount order covers the first 100 eligible Steam offers. The landing page adds
 
 ## Production routing readback
 
-On December 4, 2026, the apex returned a plain Kit `404` for `GET /games`
-(Ray `a64d97bb8995f5c3-AMS`) and Kit HTML `200` for
-`GET /deals?view=games` (Ray `a64d97be6ca2fba2-AMS`). Shared staging
-returned Kit HTML `200` for `GET /games` (Ray `a64d97c08ba31cb1-AMS`).
-The active catalog packet predates the browse activation in
-[#3306](https://github.com/TogetherWeOwn/two-web-next/pull/3306). The Kit
-dispatcher requires `IGDB_GAMES_ENABLED` and `GAMES_INDEX_ENABLED` before it
-calls the index loader. The protected catalog packet on current main already
-enables both flags. The old directory permanently redirects once that index
-is enabled.
+On December 4, 2026, the apex returned a plain Kit `404` for `GET /games` (Ray `a64d97bb8995f5c3-AMS`) and Kit HTML `200` for `GET /deals?view=games` (Ray `a64d97be6ca2fba2-AMS`). Shared staging returned Kit HTML `200` for `GET /games` (Ray `a64d97c08ba31cb1-AMS`). The active catalog packet predates [#3306](https://github.com/TogetherWeOwn/two-web-next/pull/3306). The Kit dispatcher needs `IGDB_GAMES_ENABLED` and `GAMES_INDEX_ENABLED` before it calls the index loader; the protected catalog packet on main enables both. The old directory permanently redirects once the index is enabled.
