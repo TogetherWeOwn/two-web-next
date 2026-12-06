@@ -34,11 +34,13 @@ const releaseDay = (game: GdaGame) => {
 /** GDA's fields where it has them; an empty, missing or unusable field keeps the local value. */
 function gdaGameFields<G extends Game>(local: G, remote: GdaGame): Served<G, Game> {
   const meta = remote.display?.metadata;
+  const genres = meta?.genres?.map((genre) => genre.trim()).filter(Boolean);
+  const platforms = meta?.platforms?.map((platform) => platform.trim()).filter(Boolean);
   return {
     ...local,
-    name: remote.display?.name || local.name,
-    genres: meta?.genres?.length ? meta.genres : local.genres,
-    platforms: meta?.platforms?.length ? meta.platforms : local.platforms,
+    name: remote.display?.name?.trim() || local.name,
+    genres: genres?.length ? genres : local.genres,
+    platforms: platforms?.length ? platforms : local.platforms,
     releaseDate: releaseDay(remote) ?? local.releaseDate,
   };
 }
