@@ -79,11 +79,19 @@ describe("FAQ and Rules edge delivery", () => {
         range: "bytes=0-9",
         "x-two-island": "1",
         "cloudflare-workers-version-overrides": "fixture",
+        "cache-control": "no-cache",
+        pragma: "no-cache",
+        origin: "https://evil.example",
+        purpose: "prefetch",
+        "proxy-authorization": "Basic fixture",
+        "if-modified-since": "Mon, 01 Jan 2024 00:00:00 GMT",
+        "x-sveltekit-action": "true",
+        "cf-access-client-id": "fixture",
       }).map(([name, value]) => ["/faq", { headers: { [name]: value } }]),
     ] as Array<[string, RequestInit]>) {
       const request = new Request(APP_URL + path, init);
       const response = await fetch(request);
-      expect(origin).toHaveBeenLastCalledWith(request);
+      expect(origin.mock.lastCall?.[0]).toBe(request);
       expect(response.headers.has(CONTENT_EDGE_STATUS)).toBe(false);
     }
     expect(put).not.toHaveBeenCalled();
@@ -135,7 +143,7 @@ describe("FAQ and Rules edge delivery", () => {
       const request = navigation("/faq");
       expect((await fetch(request)).headers.has(CONTENT_EDGE_STATUS)).toBe(false);
       expect(origin).toHaveBeenCalledTimes(2);
-      expect(origin).toHaveBeenLastCalledWith(request);
+      expect(origin.mock.lastCall?.[0]).toBe(request);
       expect(put).not.toHaveBeenCalled();
     },
   );
@@ -167,7 +175,7 @@ describe("FAQ and Rules edge delivery", () => {
     env.CF_VERSION_METADATA.id = "";
     const request = navigation("/rules");
     expect((await fetch(request)).headers.has(CONTENT_EDGE_STATUS)).toBe(false);
-    expect(origin).toHaveBeenLastCalledWith(request);
+    expect(origin.mock.lastCall?.[0]).toBe(request);
   });
 
   it("falls back to an uncached render when the cache is unavailable", async () => {
