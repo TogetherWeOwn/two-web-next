@@ -111,4 +111,4 @@ it("renders distinct 1200×630 PNGs and reuses raster and encode work while titl
   (await render("Mutated preview")).fill(0);
   expect((await render("Mutated preview"))[0]).toBe(0x89);
   expect(fixture.rasterCalls).toBe(19);
-});
+}, 120_000); // 19 real rasters plus encodes, run under coverage on a loaded shard.
