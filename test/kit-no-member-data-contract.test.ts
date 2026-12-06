@@ -1958,11 +1958,17 @@ describe("Kit games browse anonymous payloads", () => {
     expect(data).toMatchObject({
       sort: "price",
       preset: "under-5",
-      filters: { theme: "Science fiction", themes: ["Fantasy", "Science fiction"] },
       canonical: `${origin}/games?${query}&page=2`,
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
-      filters: { genre: "Indie", otherGenres: ["RPG"], age: "12", sort: "price" },
+      filters: {
+        theme: "Science fiction",
+        themes: ["Fantasy", "Science fiction"],
+        genre: "Indie",
+        otherGenres: ["RPG"],
+        age: "12",
+        sort: "price",
+      },
       sorts: expect.arrayContaining([
         { value: "name", label: "A–Z", href: `/games?${query}&sort=name`, current: false },
       ]),
