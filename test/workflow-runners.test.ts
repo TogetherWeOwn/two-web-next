@@ -99,8 +99,7 @@ const verifiedLocalRefs = new Map([
 
 // These pins were checked for defaults and runner inputs. A repin needs
 // another source review; a full SHA alone doesn't establish runner selection.
-const verifiedHostedOrgReusables = new Map([
-]);
+const verifiedHostedOrgReusables = new Map([]);
 
 function isVerifiedFrozenLocal(uses: string) {
   const match = uses.match(frozenLocalCall);
