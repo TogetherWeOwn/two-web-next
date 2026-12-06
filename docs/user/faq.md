@@ -10,4 +10,4 @@ Sessions rotate and expire for safety. Sign in with Discord again.
 
 ## How do I delete my data?
 
-TODO(owner): how members ask for erasure (see [member erasure](../member-erasure.md) for the operator side).
+Open a private support ticket in the TWO Discord server, or message a moderator, and ask to be removed. A moderator deletes your data; there is no self-serve button yet. See the [privacy policy](https://togetherweown.com/privacy) for what is deleted.
