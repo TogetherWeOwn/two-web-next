@@ -126,6 +126,7 @@ export const TABLE_RIGHTS = Object.freeze({
   "public.game_deals": ["SELECT"],
   "public.game_price_history": [],
   "public.game_member_stats": ["INSERT", "SELECT", "UPDATE"],
+  "public.game_steam_chart_state": ["INSERT", "SELECT", "UPDATE(requested_at)"],
   "public.game_page_views": ["INSERT", "SELECT", "UPDATE(views)"],
   "public.game_steam_apps": ["INSERT", "SELECT", "UPDATE"],
   "public.game_steam_player_samples": ["DELETE", "INSERT", "SELECT"],
