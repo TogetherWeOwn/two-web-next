@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -1190,7 +1191,7 @@ describe("scrub selftest wiring", () => {
 describe("scope token boundary and verdict validation", () => {
   // The five PR workflows that classify a pull request before gating on the
   // verdict. In each one the token may only fetch inputs (the changed-file
-  // list plus the scope scripts at the PR's base commit); the step that runs
+  // list plus the scope scripts at the base under test); the step that runs
   // a script holds no token and publishes only validated verdicts.
   const workflows = [
     { file: "ci.yml", scriptName: "change-scope.sh" },
@@ -1217,7 +1218,11 @@ describe("scope token boundary and verdict validation", () => {
       const fetch = tokenSteps[0] ?? "";
       expect(fetch).toContain("pull_request.base.sha");
       expect(fetch).toContain(`ci/${scriptName}`);
-      expect(fetch).toMatch(/contents\/[^\s"]+\?ref=\$BASE_SHA/);
+      expect(fetch).toMatch(
+        file === "ci.yml" || file === "e2e.yml"
+          ? /contents\/[^\s"]+\?ref=\$script_ref"/
+          : /contents\/[^\s"]+\?ref=\$BASE_SHA"/,
+      );
       expect(fetch).toContain(
         file === "ci.yml" || file === "e2e.yml"
           ? "git show -s --format=%P HEAD"
@@ -1228,7 +1233,7 @@ describe("scope token boundary and verdict validation", () => {
     },
   );
 
-  it.each(["ci.yml", "e2e.yml"])("%s keeps both names of a merge-diff rename", (file) => {
+  it.each(["ci.yml", "e2e.yml"])("%s diffs and classifies against a verified base", (file) => {
     git("config", "user.name", "Scope Fixture");
     git("config", "user.email", "scope@example.test");
     git("commit", "-qm", "base");
@@ -1255,24 +1260,75 @@ describe("scope token boundary and verdict validation", () => {
     // The event can report a base that GitHub has since advanced past.
     const staleBase = spawnSync("git", ["rev-parse", "HEAD^1^1"], { cwd: repo, encoding: "utf8" });
     expect(staleBase.status, staleBase.stderr).toBe(0);
+    const stale = staleBase.stdout.trim();
+    // A fake gh answers the two compare calls: base.sha...merge base, then
+    // merge base...base branch tip. An empty answer is a failed API call.
+    const bin = join(runnerTemp, "fake-bin");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(
+      join(bin, "gh"),
+      [
+        "#!/usr/bin/env bash",
+        'echo "$2" >> "$RUNNER_TEMP/gh-calls"',
+        'case "$2" in *...heads/main) out="$GH_TIP" ;; *) out="$GH_NEWER" ;; esac',
+        '[ -n "$out" ] || exit 1',
+        'echo "$out"',
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
     const rows = join(runnerTemp, "pr-files.tsv");
-    for (const [baseSha, headSha, expected] of [
-      [base, head, "docs/moved.md\tsrc/app.ts\n"],
-      [staleBase.stdout.trim(), head, "docs/moved.md\tsrc/app.ts\n"],
-      [base, base, ""],
+    const ref = join(runnerTemp, "script-ref");
+    const calls = join(runnerTemp, "gh-calls");
+    const renamed = "docs/moved.md\tsrc/app.ts\n";
+    for (const [baseSha, headSha, newer, tip, expected, expectedRef] of [
+      [base, head, "", "", renamed, base],
+      [stale, head, "ahead", "identical", renamed, base],
+      [stale, head, "ahead", "ahead", renamed, base],
+      [stale, head, "ahead", "behind", "", stale],
+      [stale, head, "ahead", "diverged", "", stale],
+      [stale, head, "diverged", "identical", "", stale],
+      [stale, head, "ahead", "", "", stale],
+      [stale, head, "", "identical", "", stale],
+      [base, base, "", "", "", base],
     ]) {
-      const result = spawnSync("bash", ["-c", diff ?? ""], {
-        cwd: repo,
-        env: {
-          PATH: process.env.PATH,
-          RUNNER_TEMP: runnerTemp,
-          BASE_SHA: baseSha,
-          HEAD_SHA: headSha,
+      rmSync(calls, { force: true });
+      const result = spawnSync(
+        "bash",
+        ["-c", `${diff ?? ""}printf '%s\\n' "$script_ref" > "$RUNNER_TEMP/script-ref"\n`],
+        {
+          cwd: repo,
+          env: {
+            PATH: `${bin}:${process.env.PATH}`,
+            RUNNER_TEMP: runnerTemp,
+            REPO: "owner/repo",
+            BASE_SHA: baseSha,
+            BASE_REF: "main",
+            HEAD_SHA: headSha,
+            GH_NEWER: newer,
+            GH_TIP: tip,
+          },
+          encoding: "utf8",
         },
-        encoding: "utf8",
-      });
+      );
       expect(result.status, result.stderr).toBe(0);
       expect(readFileSync(rows, "utf8")).toBe(expected);
+      expect(readFileSync(ref, "utf8")).toBe(`${expectedRef}\n`);
+      // Only a merge onto a newer base asks the API anything.
+      const asked = existsSync(calls) ? readFileSync(calls, "utf8") : "";
+      if (baseSha === stale && headSha === head) {
+        expect(asked).toBe(
+          `repos/owner/repo/compare/${stale}...${base}\nrepos/owner/repo/compare/${base}...heads/main\n`,
+        );
+      } else {
+        expect(asked).toBe("");
+      }
+      if (file === "ci.yml") {
+        const kept = join(runnerTemp, "pr-diff-base");
+        const keptBase = existsSync(kept) ? readFileSync(kept, "utf8").trim() : "";
+        expect(keptBase).toBe(expected ? base : "");
+        rmSync(kept, { force: true });
+      }
     }
   });
 
