@@ -58,7 +58,6 @@
 // network, no workflow dispatch, no secret or environment changes.
 import { spawnSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
@@ -143,13 +142,6 @@ async function bootstrapModule(): Promise<BootstrapModule> {
     throw new Error("Failed to load ci/staging-role-bootstrap.mjs.", { cause: error });
   }
   return loaded as BootstrapModule;
-}
-
-function nonCommentLines(text: string): string[] {
-  return text
-    .split("\n")
-    .map((line) => line.replace(/#.*$/, ""))
-    .filter((line) => line.trim().length > 0);
 }
 
 const SECRET_NAME = "PLANETSCALE_STAGING_DATABASE_URL";

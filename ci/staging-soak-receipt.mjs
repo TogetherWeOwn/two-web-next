@@ -1,9 +1,6 @@
 import { addAbortListener } from "node:events";
 import { isDeepStrictEqual } from "node:util";
-import {
-  buildErrorRateQuery,
-  parseErrorRateResponse,
-} from "./gradual-promote/gradual-promote.mjs";
+import { buildErrorRateQuery, parseErrorRateResponse } from "./gradual-promote/gradual-promote.mjs";
 import { readRevision } from "../bin/revision-check.mjs";
 import { assertExpectedVersionId } from "../bin/smoke.mjs";
 import { STAGING_ORIGIN } from "./operator-constants.mjs";

@@ -588,7 +588,6 @@ const SMOKE_FIXTURES_IMPORTING_PROBE_KEY = [
   "test/smoke.test.mjs",
   "test/smoke-public-api-acceptance.test.mjs",
   "test/smoke-ordinary-traffic-identity-acceptance.test.mjs",
-  "test/promotion-smoke-identity-acceptance.test.mjs",
   "ci/gradual-promote-gate-acceptance.test.mjs",
 ];
 

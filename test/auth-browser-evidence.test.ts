@@ -70,7 +70,6 @@ function expectMachineReadableError(fn: () => void, suite: string, context: stri
 }
 
 describe("auth-browser evidence guard", () => {
-
   it("rejects a missing evidence directory", () => {
     const dir = mkdtempSync(join(tmpdir(), "auth-guard-"));
     rmSync(dir, { recursive: true, force: true });

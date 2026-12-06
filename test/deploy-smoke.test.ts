@@ -1,59 +1,7 @@
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// Tie the hermetic action mirror to the immutable production ref. A pin change
-// needs verified upstream hashes so local tests cannot cover stale code.
-const gradualPromoteHashesByRef: Record<
-  string,
-  { helper: string; manifest: string; gate: string; prePromotion?: string }
-> = {
-  "89c290be20c0044efaf6916f28341c76e75fff06": {
-    helper: "8f87a83d79cc24dacdb5a7247eb1ad67afa0dde71ce3d210980927fe681a320a",
-    manifest: "3ec491a337a484c5cdcb25695c6d0d9c48576a76a13c94453bd5ff98aa59b13a",
-    gate: "973d48bd7a0ee0c130a4842e4bd2441451791d1483abdef37fcd7a0895766914",
-  },
-  "8059ac2b121b63443db656b1e10e927b8af8133c": {
-    helper: "8f87a83d79cc24dacdb5a7247eb1ad67afa0dde71ce3d210980927fe681a320a",
-    manifest: "e2f34a41d902be69371342c1fbc37f6cabf07ddc697fe60c3ebf4278cd2ae92a",
-    gate: "629091bf134d50211759bca63b7b6fe7c812187c2858c9b369be237514d7b7bf",
-    prePromotion: "9d61c85f02c461fdd002a6c09ea2a0da6fe220f8ca6f27d7357b7b1413074bce",
-  },
-  "649943c1ed8a1af8f8760e075f3923237dd72e50": {
-    helper: "8f87a83d79cc24dacdb5a7247eb1ad67afa0dde71ce3d210980927fe681a320a",
-    manifest: "e2f34a41d902be69371342c1fbc37f6cabf07ddc697fe60c3ebf4278cd2ae92a",
-    gate: "629091bf134d50211759bca63b7b6fe7c812187c2858c9b369be237514d7b7bf",
-    prePromotion: "9d61c85f02c461fdd002a6c09ea2a0da6fe220f8ca6f27d7357b7b1413074bce",
-  },
-  d427f7212f478ea3823a605edb394b0722e152b5: {
-    helper: "8f87a83d79cc24dacdb5a7247eb1ad67afa0dde71ce3d210980927fe681a320a",
-    manifest: "a3ba59bdb2cd2a533a42e7b88df3e51feb6d757769c25f3a1b1b75ee450ec1b6",
-    gate: "973d48bd7a0ee0c130a4842e4bd2441451791d1483abdef37fcd7a0895766914",
-  },
-};
-
-function actionManifestSha256(content: string) {
-  const executableContent = content
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*#/.test(line) && line.trim() !== "")
-    .join("\n");
-  return createHash("sha256").update(executableContent).digest("hex");
-}
-
-// Execute the staging workflow's actual JSON-contract shell block with a fake
-// checker and sleep. The checker itself has loopback-fixture coverage in
-// test/json-smoke.test.mjs.
-type JsonSmokeLedger = {
-  summary: { total: number; passed: number; failed: number; skipped: number };
-  checks: { check: string; status: string; reason?: string }[];
-} | null;
-
 describe("staging readiness smoke docs contract (offline)", () => {
-
   it("states the strict staging posture in the runbook deploy section without liveness-only language", () => {
     const runbook = readFileSync("docs/runbook.md", "utf8");
     const at = runbook.indexOf("The final staging smoke runs");

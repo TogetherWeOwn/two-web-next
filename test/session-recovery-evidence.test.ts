@@ -61,7 +61,6 @@ function expectMachineReadableError(fn: () => void, suite: string, context: stri
 }
 
 describe("session-recovery evidence guard", () => {
-
   it("rejects a missing evidence directory", () => {
     const dir = mkdtempSync(join(tmpdir(), "recovery-guard-"));
     rmSync(dir, { recursive: true, force: true });

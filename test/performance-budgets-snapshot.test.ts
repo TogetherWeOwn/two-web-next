@@ -23,10 +23,6 @@ const qualityBudget = JSON.parse(
   mobilePerformance: number;
   categories: Record<string, number>;
 };
-const promotionResolver = readFileSync(
-  new URL("../ci/resolve-promotion-sha.mjs", import.meta.url),
-  "utf8",
-);
 // Comma-grouped thousands ("1,500 ms") and plain ("1500 ms") are the same bound.
 const flat = doc.replace(/,/g, "");
 const lineFor = (label: RegExp): string => {

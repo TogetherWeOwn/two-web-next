@@ -31,7 +31,7 @@ import { events, rsvps } from "../src/db/admin-schema";
 import { users } from "../src/db/schema";
 import type { Env } from "../src/env";
 import { API_PUBLIC_BOUNDS } from "../src/public-data/contracts";
-import type { PublicApiEventCollectionDto, PublicApiEventDto } from "../src/public-data/contracts";
+import type { PublicApiEventCollectionDto } from "../src/public-data/contracts";
 import {
   API_PUBLIC_CACHE_TTL_MS,
   __resetApiPublicCacheForTests,
@@ -114,8 +114,6 @@ const maxAgeOf = (res: Response): number | null => {
 // ---------------------------------------------------------------------------
 
 describe("public API freshness docs (offline)", () => {
-  const root = new URL("../", import.meta.url);
-
   it("documents remaining freshness and the 60s bound in the served OpenAPI description", async () => {
     // Machine docs: GET /openapi.json is the canonical machine-readable
     // contract. It must tell an agent that hits carry only what is left of
