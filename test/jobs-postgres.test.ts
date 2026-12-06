@@ -1278,7 +1278,7 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
           // Offers are read outside the paged derived table, so skipped rows never run them.
           const [statement = ""] = statements;
           const paged = statement.slice(
-            statement.indexOf("SELECT game.igdb_id"),
+            statement.indexOf("SELECT slug, name"),
             statement.lastIndexOf(") page"),
           );
           expect(paged).toContain("OFFSET");
