@@ -1270,7 +1270,7 @@ describe("scope token boundary and verdict validation", () => {
       [
         "#!/usr/bin/env bash",
         'echo "$2" >> "$RUNNER_TEMP/gh-calls"',
-        'case "$2" in *...heads/main) out="$GH_TIP" ;; *) out="$GH_NEWER" ;; esac',
+        'case "$2" in *...heads/main?per_page=1) out="$GH_TIP" ;; *) out="$GH_NEWER" ;; esac',
         '[ -n "$out" ] || exit 1',
         'echo "$out"',
         "",
@@ -1318,7 +1318,7 @@ describe("scope token boundary and verdict validation", () => {
       const asked = existsSync(calls) ? readFileSync(calls, "utf8") : "";
       if (baseSha === stale && headSha === head) {
         expect(asked).toBe(
-          `repos/owner/repo/compare/${stale}...${base}\nrepos/owner/repo/compare/${base}...heads/main\n`,
+          `repos/owner/repo/compare/${stale}...${base}?per_page=1\nrepos/owner/repo/compare/${base}...heads/main?per_page=1\n`,
         );
       } else {
         expect(asked).toBe("");

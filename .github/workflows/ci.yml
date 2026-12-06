@@ -198,8 +198,8 @@ jobs:
           elif [ "$merge_base" != "$BASE_SHA" ]; then
             # Classify with the scripts at that newer base, but only when it descends
             # from base.sha and is still on the base branch. Otherwise run everything.
-            newer="$(gh api "repos/$REPO/compare/$BASE_SHA...$merge_base" --jq .status || true)"
-            tip="$(gh api "repos/$REPO/compare/$merge_base...heads/$BASE_REF" --jq .status || true)"
+            newer="$(timeout 15s gh api "repos/$REPO/compare/$BASE_SHA...$merge_base?per_page=1" --jq .status || true)"
+            tip="$(timeout 15s gh api "repos/$REPO/compare/$merge_base...heads/$BASE_REF?per_page=1" --jq .status || true)"
             if [ "$newer" = ahead ] && { [ "$tip" = ahead ] || [ "$tip" = identical ]; }; then
               script_ref="$merge_base"
             else
