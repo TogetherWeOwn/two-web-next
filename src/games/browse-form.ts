@@ -3,6 +3,8 @@ import {
   GAMES_PRESETS,
   type GamesPreset,
   type GamesQuery,
+  formatGamesPrice,
+  parseGamesPriceInput,
   parseGamesQuery,
 } from "./browse-filters";
 
@@ -36,17 +38,29 @@ const RANGES = [
 // HTML number-input syntax, such as "10.00" or "2e3"; anything else is left for the parser to refuse.
 const NUMBER = /^\d*\.?\d+(e[+-]?\d+)?$/i;
 const isNumber = (values: string[]) => values.length === 1 && NUMBER.test(values[0] as string);
+const yearInput = (value: string) => {
+  const year = Number(value);
+  return NUMBER.test(value) && Number.isSafeInteger(year) ? String(year) : "";
+};
+const priceInput = (value: string) => formatGamesPrice(parseGamesPriceInput(value));
+const RANGE_INPUTS = {
+  from: yearInput,
+  to: yearInput,
+  price_min: priceInput,
+  price_max: priceInput,
+};
 
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
-  const blankable: string[] = [...RANGES.flat(), "when"];
+  const blankable: string[] = [...RANGES.flat(), "when", "tag"];
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
   for (const name of RANGES.flat()) {
-    const values = kept.getAll(name);
-    const n = Number(values[0]);
-    if (isNumber(values) && Number.isSafeInteger(n) && String(n) !== values[0]) {
-      kept.set(name, String(n));
+    const [value, repeat] = kept.getAll(name);
+    if (value === undefined || repeat !== undefined) continue;
+    const canonical = RANGE_INPUTS[name](value);
+    if (canonical && canonical !== value) {
+      kept.set(name, canonical);
       changed = true;
     }
   }
@@ -105,12 +119,15 @@ function refinementRemovals(query: GamesQuery, deals: boolean, sort: string) {
   });
 }
 
-const dollars = (cents: number | undefined, round: (n: number) => number) =>
-  cents === undefined ? "" : String(round(cents / 100));
-
 /** Form state from the effective filters, so the form never submits a contradicting preset. */
-export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string) {
+export function gamesFilterForm(
+  query: GamesQuery,
+  deals: boolean,
+  sort: string,
+  publishedThemes: readonly string[],
+) {
   const f = query.filters;
+  const [theme = "", ...otherThemes] = f.tag ?? [];
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
   const selectedPlatforms = new Set(f.platform);
   // Keep every selection and offer only as many more choices as the form can submit.
@@ -130,9 +147,8 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
         href: `/games?preset=${preset}`,
         current: preset === query.preset,
       })),
-    // Presets cap prices in cents ("Under $5" is up to $4.99); whole dollars round outward.
-    priceMin: dollars(f.priceMinCents, Math.floor),
-    priceMax: dollars(f.priceMaxCents, Math.ceil),
+    priceMin: formatGamesPrice(f.priceMinCents),
+    priceMax: formatGamesPrice(f.priceMaxCents),
     low: f.historicalLow === true,
     from: f.releasedFrom === undefined ? "" : String(f.releasedFrom),
     to: f.releasedTo === undefined ? "" : String(f.releasedTo),
@@ -144,9 +160,14 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
       ),
       ...[...selectedPlatforms].filter((n) => !LISTED.has(n)).map((n) => [n, n] as const),
     ].map(([name, label]) => ({ name, label, checked: selectedPlatforms.has(name) })),
+    theme,
+    // Keep themes from shared URLs editable, even when they drop out of the published catalog.
+    otherThemes,
+    themes: [...new Set([...publishedThemes, ...(theme ? [theme] : [])])]
+      .filter((name) => !otherThemes.includes(name))
+      .sort(),
     hidden: [
       ...(f.genre ?? []).map((value) => ["genre", value]),
-      ...(f.tag ?? []).map((value) => ["tag", value]),
       ...(f.age === undefined ? [] : [["age", String(f.age)]]),
       ...(f.critic === undefined ? [] : [["critic", String(f.critic)]]),
       ...(f.ttbHours === undefined ? [] : [["ttb", String(f.ttbHours)]]),

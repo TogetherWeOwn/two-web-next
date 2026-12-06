@@ -17,6 +17,7 @@ import { smoke } from "../bin/smoke.mjs";
 import { REQUIRED_PRODUCTION_SECRETS } from "./check-production-secrets.mjs";
 import { assertStagedAdminServing } from "./fixtures/kit-admin-serving.mjs";
 import { stagedAuthJourney } from "./fixtures/kit-auth-cutover.mjs";
+import { proveEventsEdge } from "./fixtures/kit-events-edge-proof.mjs";
 import {
   ADMIN_STAGING_CHECKS,
   AUTH_STAGING_CHECKS,
@@ -428,6 +429,7 @@ export async function exercise(
     wait = delay,
     checkAdmin = assertStagedAdminServing,
     authJourney = stagedAuthJourney,
+    checkEdge,
   } = {},
 ) {
   const catalog = profile === "catalog";
@@ -471,6 +473,10 @@ export async function exercise(
     run("versions", "deploy", `${kit}@100%`, "--yes");
     try {
       await capture(state, "kit", kit);
+      if (checkEdge) {
+        await checkEdge();
+        proof.eventsEdge = kit;
+      }
       for (let i = 0; i < 3; i++) {
         await wait(20_000);
         await ready(origin, prefixes, { version: kit, commit: identity.sourceSha, state });
@@ -574,12 +580,27 @@ export async function rehearseIsolatedCutover(
     phase = "same-script staged uploads";
     await deploy(dir, scratch, proof, origin, inputs, api, secrets, profile);
     phase = "exact readiness, route smoke and guarded undo";
-    await runChecks(proof, prefixes, owner, names, origin, dir, secrets, { profile, steamExtras });
+    const eventsEdge = process.env.QUALIFY_EVENTS_EDGE === "true";
+    assert.ok(!eventsEdge || catalog, "events edge qualification requires catalog");
+    const checkEdge = eventsEdge
+      ? () =>
+          proveEventsEdge({
+            proof,
+            origin,
+            owner,
+            api,
+            configPath: join(scratch, "events-edge.json"),
+            sessionSecret: secrets.SESSION_SECRET,
+          })
+      : undefined;
+    const checkOptions = { profile, steamExtras, checkEdge };
+    await runChecks(proof, prefixes, owner, names, origin, dir, secrets, checkOptions);
     publishProof = async () => {
       verifyStagingProof(proof, {
         ...identity,
         mode: profile === "all-off" ? "kit" : profile,
         gameReviews,
+        eventsEdge,
       });
       await writeFile(proofPath, JSON.stringify(proof), { flag: "wx" });
     };

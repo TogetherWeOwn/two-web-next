@@ -384,6 +384,7 @@ Confirm the staging Alerts SHA tag, retained cron spans and isolated failure rec
 With production approval, dispatch [deploy-production](https://github.com/TogetherWeOwn/two-web-next/actions/workflows/deploy-production.yml)
 in `alerts` mode with the qualified main SHA and the serving Alerts version as `cutover_undo_version`. Check for a canceled dispatch and retry if needed.
 In Workers Logs, watch `alerts.span` and the `span` on delivery receipts for 30 minutes.
+A probe `alerts.span` has `result`: `ok`, `timeout` (10 s deadline or aborted fetch), `transport_error`, `http_mismatch`, `wrong_origin` (`/up` only), `wrong_content_type` or `wrong_redirect` (`/login` only).
 Keep automatic tracing disabled to keep the webhook path out of logs.
 
 Production/cutover remains separately gated: staging probe success does not
