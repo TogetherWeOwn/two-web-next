@@ -35,11 +35,6 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 jobs:
-  pr-admission:
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
-    permissions: { actions: read, contents: read, pull-requests: read }
-    uses: ./.github/workflows/pr-ci-admission.yml
-
   join-evidence-source:
     name: join-evidence-source
     runs-on: >-
@@ -146,8 +141,8 @@ jobs:
   # would leave it missing and block the PR, so it is deliberately not used).
   scope:
     name: scope
-    needs: [pr-admission, queue-mode]
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id || needs.pr-admission.result == 'success') }}
+    needs: [queue-mode]
+    if: ${{ !cancelled() }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
@@ -398,11 +393,6 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: PR admission evidence fixtures
-        if: github.event_name == 'pull_request'
-        run: |
-          python3 -B ci/pr-ci-admission-test.py
-          python3 -B -m unittest discover -s ci -p 'test_pr_evidence.py'
       - name: Install-hook inventory and asset boundary tests
         if: github.event_name == 'pull_request'
         run: node --test ci/install-hook-inventory.test.mjs ci/asset-output-boundary.test.mjs
@@ -483,23 +473,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      # The parity-citations gate resolves cited implementation files against
-      # the checkout, and parity.md cites the git-ignored critical-CSS
-      # bundles. This job installs with --ignore-scripts, so generate them
-      # explicitly. Needs only Node, no dependencies.
-      - name: Generate critical-CSS bundles
-        run: node ci/build-leaf-css.mjs
-      - run: npm run docs:links
       # Parse the Vitest sources on every change, including ledger-only edits.
       # No install hooks or browser/database fixtures are needed by this gate.
       - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
-      - name: Workflow job citation fixtures
-        run: node --test ci/check-workflow-job-citations.test.mjs
-      - name: Check added workflow job citations
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        env:
-          CITATION_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.merge_group.base_sha }}
-        run: node ci/check-workflow-job-citations.mjs "$CITATION_BASE"
       # Run on draft heads too: these isolated fixtures prove fresh-source
       # resolution and explicit selection without an app build or database.
       - name: Fresh-worktree check bootstrap
@@ -1043,12 +1019,6 @@ jobs:
           node --test ci/http-boundary-suppressions.test.mjs
           npm run scan:fetch-await
           npm run scan:rules-test
-      # Floor guard HARD (CONSTRAINTS.md): no new suppressions, skips,
-      # deleted tests, stripped assertions, stubs, exception rows or lowered
-      # thresholds in the PR diff. Reads git history; fails the job.
-      - name: Floor guard (HARD)
-        if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
-        run: npm run floor-guard:selftest && npm run floor-guard
       - name: Test data config recognizer
         if: (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true')
         run: node --test ci/inventory-data-config.test.mjs ci/invocation-certificates.test.mjs

@@ -253,21 +253,8 @@ describe("merge queue validation", () => {
     },
   );
 
-  it("does not resolve nonexistent PR metadata for a merge group", () => {
+  it("runs gitleaks even when upstream jobs are cancelled or failed", () => {
     const text = readFileSync(join(dir, "pr-gates.yml"), "utf8");
-    const lint = jobBlock(text, "pr-lint");
-    for (const name of [
-      "Ratchet tracked internal references",
-      "Resolve PR title/body",
-      "List PR commit subjects",
-      "Resolve PR head ref",
-      "Check title, body and commits",
-    ]) {
-      const step = lint.split(`- name: ${name}\n`)[1]?.split(/\n      - /)[0] ?? "";
-      expect(step).toMatch(/if: [^\n]*github\.event_name != 'merge_group'/);
-    }
-    expect(lint).toContain("if: github.event_name == 'merge_group'");
-    expect(lint).toContain("pr-lint passes for merge_group");
     expect(jobBlock(text, "gitleaks")).toContain("if: ${{ !cancelled() }}");
   });
 

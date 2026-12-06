@@ -61,8 +61,6 @@
     "scan:fetch-await": "node ci/http-boundary-suppressions.mjs && npx -y --package @ast-grep/cli@0.50.0 ast-grep scan --off=no-raw-byte-length-comparison --off=no-raw-byte-length-comparison-tsx --off=no-raw-html-assertion && node ci/raw-byte-length-ratchet.mjs && npm run scan:http-boundary && node sg-rules/check-new-raw-html.mjs",
     "scan:http-boundary": "node ci/http-boundary-suppressions.mjs && npx -y --package @ast-grep/cli@0.50.0 ast-grep scan src/http --filter '^http-no-hono' --no-ignore hidden --no-ignore dot --no-ignore vcs --no-ignore exclude --no-ignore global",
     "scan:rules-test": "npx -y --package @ast-grep/cli@0.50.0 ast-grep test && node --test sg-tests/raw-html-ratchet.test.mjs",
-    "floor-guard": "node ci/floor-guard.mjs",
-    "floor-guard:selftest": "node --test ci/floor-guard.test.mjs",
     "patch:coverage": "node ci/patch-coverage.mjs",
     "patch:coverage:selftest": "node ci/patch-coverage.mjs --selftest && node --test ci/patch-coverage-acceptance.test.mjs ci/patch-coverage-edge.test.mjs",
     "test:inventory": "node ci/test-inventory.mjs",

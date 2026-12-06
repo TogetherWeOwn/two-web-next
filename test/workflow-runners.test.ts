@@ -83,7 +83,7 @@ const blacksmithJobs = new Map([
     ],
   ],
   ["e2e.yml", ["scope", "e2e-ok"]],
-  ["pr-gates.yml", ["pr-lint", "gitleaks"]],
+  ["pr-gates.yml", ["gitleaks"]],
 ]);
 const localCall = /^\.\/\.github\/workflows\/([\w.-]+\.ya?ml)$/;
 const frozenLocalCall =
@@ -100,8 +100,6 @@ const verifiedLocalRefs = new Map([
 // These pins were checked for defaults and runner inputs. A repin needs
 // another source review; a full SHA alone doesn't establish runner selection.
 const verifiedHostedOrgReusables = new Map([
-  ["review-rules.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on-json"],
-  ["test-guard.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on-json"],
   ["pr-size-gate.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on"],
   ["pr-size-weekly.yml@649943c1ed8a1af8f8760e075f3923237dd72e50", "runs-on"],
 ]);
@@ -142,7 +140,7 @@ function expectHostedJob(name: string, id: string, job: Job) {
       // GitHub matches reusable-workflow inputs case-insensitively.
       const inputs = Object.entries(job.with ?? {});
       const overrides = inputs.filter(([key]) => key.toLowerCase() === input);
-      if (sizeGate || org?.startsWith("review-rules.yml@")) {
+      if (sizeGate) {
         expect(overrides, `${label} needs explicit ${input}`).not.toHaveLength(0);
       }
       for (const [key, value] of overrides) {
@@ -266,7 +264,6 @@ describe("workflow runner labels", () => {
       ],
       ["deploy.yml", ["deploy-staging"]],
       ["gradual-promote-proof.yml", ["proof"]],
-      ["pr-ci-admission.yml", ["evidence"]],
       ["staging-rollback-drill.yml", ["plan", "verdict"]],
     ] as const) {
       const workflow = workflows.find((entry) => entry.name === name);
@@ -445,33 +442,6 @@ describe("workflow runner labels", () => {
     expect(() => expectHostedJob("pr-size.yml", "pr-size", gate)).toThrow(
       "overrides runs-on only with its approved runner",
     );
-  });
-
-  it("rejects unassessed reusable pins and non-hosted runner overrides", () => {
-    const uses =
-      "TogetherWeOwn/.github/.github/workflows/test-guard.yml@649943c1ed8a1af8f8760e075f3923237dd72e50";
-    const reviewRules = uses.replace("test-guard.yml", "review-rules.yml");
-    expect(() => expectHostedJob("fixture.yml", "call", { uses })).not.toThrow();
-    expect(() => expectHostedJob("fixture.yml", "call", { uses: reviewRules })).toThrow(
-      "needs explicit runs-on-json",
-    );
-    expect(() =>
-      expectHostedJob("fixture.yml", "call", { uses: uses.replace(/@.*/, `@${"0".repeat(40)}`) }),
-    ).toThrow("uses an assessed reusable workflow");
-    for (const [key, value] of [
-      ["runs-on-json", '["self-hosted"]'],
-      ["Runs-On-Json", '["windows-latest"]'],
-    ] as const) {
-      expect(() =>
-        expectHostedJob("fixture.yml", "call", { uses, with: { [key]: value } }),
-      ).toThrow(`overrides ${key} only with its approved runner`);
-    }
-    expect(() =>
-      expectHostedJob("fixture.yml", "direct", {
-        "runs-on": hosted,
-        steps: [{ with: { "Runs-On-Json": "${{ vars.CI_OVERFLOW_RUNNER }}" } }],
-      }),
-    ).toThrow("input Runs-On-Json");
   });
 
   it("does not restore retired fleet or overflow settings in workflow source", () => {

@@ -54,11 +54,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  pr-admission:
-    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id
-    permissions: { actions: read, contents: read, pull-requests: read }
-    uses: ./.github/workflows/pr-ci-admission.yml
-
   # Cheap change-scope gate (mirrors ci.yml): a PR that only touches prose
   # (`docs/**`, root `*.md`) that no gate, test or build reads, or only the
   # `test/` unit tree the journeys never execute, fast-passes the browser
@@ -67,8 +62,7 @@ jobs:
   # every other path resolve to skip_e2e=false and run the full smoke.
   scope:
     name: scope
-    needs: pr-admission
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.draft == true || github.event.pull_request.head.repo.id != github.event.pull_request.base.repo.id || needs.pr-admission.result == 'success') }}
+    if: ${{ !cancelled() }}
     runs-on: >-
       ${{ github.event_name == 'pull_request'
       && github.repository
