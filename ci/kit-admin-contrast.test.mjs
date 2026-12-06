@@ -147,7 +147,14 @@ async function assertEditorStatus(page, name, width) {
     await assertEditorAction(status.getByTestId("publish-event"), accent);
     const review = status.getByTestId("review-event");
     await assertEditorAction(review, surface);
-    assert.equal(await review.getAttribute("href"), `/e/${eventRow.eventKey}?review=1`);
+    // The browser may report the attribute resolved against the page origin.
+    assert.equal(
+      await review.evaluate((el) => {
+        const url = new URL(el.getAttribute("href"), location.href);
+        return url.pathname + url.search;
+      }),
+      `/e/${eventRow.eventKey}?review=1`,
+    );
   } else if (name === "event-edit-published") {
     assert.equal(await status.getByTestId("publish-event").count(), 0);
     await assertEditorAction(status.getByTestId("rsvp-reopen"), surface);
