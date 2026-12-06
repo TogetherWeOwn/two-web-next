@@ -61,11 +61,11 @@ describe("GDA read path", () => {
     const gamesClient = gdaReadClient(env);
     if (!dealsClient || !gamesClient) throw new Error("SSR clients expected");
 
-    expect(await gdaDeals(dealsClient, page.deals)).toEqual(page.deals);
+    expect((await gdaDeals(dealsClient, page.deals)).deals).toEqual(page.deals);
     await vi.advanceTimersByTimeAsync(1_999);
     expect(await gdaGamePage(gamesClient, page, 113112, "hades")).toEqual(page);
     expect(lastLog()).toMatchObject({ game: "limited", deals: { limited: 1 } });
-    expect(await gdaDeals(dealsClient, page.deals)).toEqual(page.deals);
+    expect((await gdaDeals(dealsClient, page.deals)).deals).toEqual(page.deals);
     expect(fetcher).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(1);
@@ -73,7 +73,10 @@ describe("GDA read path", () => {
       genres: ["Roguelike"],
       deals: [{ amount: 12.49 }, humble],
     });
-    expect(await gdaDeals(dealsClient, page.deals)).toMatchObject([{ amount: 12.49 }, humble]);
+    expect((await gdaDeals(dealsClient, page.deals)).deals).toMatchObject([
+      { amount: 12.49 },
+      humble,
+    ]);
     expect(fetcher).toHaveBeenCalledTimes(4);
   });
 
