@@ -9,7 +9,7 @@ TWO web is the Together We Own website on Cloudflare Workers: Discord sign-in, m
 - Member data stays private and survives every deploy: deployed names stay, migrations only append.
 - New pages land in the SvelteKit app; the Hono pages only shrink.
 
-## A note from TODO(owner): owner first name
+## A note from Ricky
 
 I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
 
