@@ -14,7 +14,12 @@ import {
   parseGamesQuery,
 } from "../../../../src/games/browse-filters";
 import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
-import { catalogDb, loadCatalogDeals, lowestGamePrices } from "../../../../src/games/catalog";
+import {
+  catalogDb,
+  listPublishedGameThemes,
+  loadCatalogDeals,
+  lowestGamePrices,
+} from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
@@ -146,8 +151,9 @@ export const load = (async ({ url, setHeaders }) => {
     filters: query?.filters,
     deals,
   });
-  const [{ games, hasNext }, discovery, prices] = await Promise.all([
+  const [{ games, hasNext }, themes, discovery, prices] = await Promise.all([
     listing,
+    query ? listPublishedGameThemes(db) : [],
     filtersOn && href === "/games" && !sortParam && !pageParam ? gamesDiscovery(db, deals) : null,
     deals
       ? listing.then(({ games }) =>
@@ -183,7 +189,7 @@ export const load = (async ({ url, setHeaders }) => {
     prevHref: page > 1 ? gamesIndexHref(sort, page - 1, query) : null,
     nextHref: hasNext ? gamesIndexHref(sort, page + 1, query) : null,
     canonical,
-    filters: query ? gamesFilterForm(query, deals, sort) : null,
+    filters: query ? gamesFilterForm(query, deals, sort, themes) : null,
     collection: collection && {
       ...collection,
       jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),

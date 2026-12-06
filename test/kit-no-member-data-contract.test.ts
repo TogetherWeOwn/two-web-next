@@ -1928,7 +1928,9 @@ describe("Kit games browse anonymous payloads", () => {
       [true, false],
       [false, true],
     ] as const) {
-      const execute = vi.fn().mockResolvedValueOnce(pageRows).mockResolvedValueOnce([offer]);
+      const execute = vi.fn().mockResolvedValueOnce(pageRows);
+      if (filters) execute.mockResolvedValueOnce([]);
+      if (deals) execute.mockResolvedValueOnce([offer]);
       useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
       const data = (await loads.gamesLoad(guestArgs(browse))) as {
         games: { slug: string; priceUsdCents: number | null }[];
@@ -1937,18 +1939,19 @@ describe("Kit games browse anonymous payloads", () => {
         deals ? 0 : null,
         ...Array(23).fill(null),
       ]);
-      expect(execute).toHaveBeenCalledTimes(deals ? 2 : 1);
+      const priceCall = filters ? 2 : 1;
+      expect(execute).toHaveBeenCalledTimes(priceCall + Number(deals));
       if (deals) {
-        const { params } = new PgDialect().sqlToQuery(execute.mock.calls[1]![0]);
+        const { params } = new PgDialect().sqlToQuery(execute.mock.calls[priceCall]![0]);
         expect(params.filter((p) => typeof p === "string" && p.startsWith("game-"))).toEqual(
           data.games.map(({ slug }) => slug),
         );
       }
     }
-    const execute = vi.fn().mockResolvedValueOnce([]);
+    const execute = vi.fn().mockResolvedValue([]);
     useEnv(filtersEnv(execute));
     expect(await loads.gamesLoad(guestArgs(browse))).toMatchObject({ games: [] });
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 
   it.each([false, true])(
@@ -1961,6 +1964,7 @@ describe("Kit games browse anonymous payloads", () => {
         .fn()
         .mockResolvedValue([])
         .mockResolvedValueOnce(rows)
+        .mockResolvedValueOnce([])
         .mockImplementationOnce(async () => {
           if (failUpcoming) throw new Error(PROBE_USERNAME);
           return [upcoming];
@@ -1989,19 +1993,30 @@ describe("Kit games browse anonymous payloads", () => {
     },
   );
 
-  it("canonicalises presets and filters and keeps them on sort and page links", async () => {
+  it("keeps published themes with other filters on sort and page links", async () => {
     const setHeaders = vi.fn();
-    useEnv(filtersEnv(vi.fn().mockResolvedValue(rows)));
+    const execute = vi
+      .fn()
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce([{ theme: "Science fiction" }, { theme: "Fantasy" }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValue([]);
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    useEnv(filtersEnv(execute));
     const data = (await loads.gamesLoad({
       ...guestArgs(
-        `${origin}/games?genre=RPG&genre=Indie&genre=RPG&preset=under-5&ref=x&ttb=20&age=12&page=2&platform=Xbox+Series+X%7CS`,
+        `${origin}/games?genre=RPG&genre=Indie&genre=RPG&preset=under-5&tag=Science+fiction&ref=x&ttb=20&age=12&page=2&platform=Xbox+Series+X%7CS`,
       ),
       setHeaders,
     })) as Record<string, unknown>;
-    const query = "preset=under-5&platform=Xbox+Series+X%7CS&genre=Indie&genre=RPG&age=12&ttb=20";
+    const query =
+      "preset=under-5&platform=Xbox+Series+X%7CS&genre=Indie&genre=RPG&tag=Science+fiction&age=12&ttb=20";
     expect(data).toMatchObject({
       sort: "price",
       preset: "under-5",
+      filters: { theme: "Science fiction", themes: ["Fantasy", "Science fiction"] },
       canonical: `${origin}/games?${query}&page=2`,
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
@@ -2009,6 +2024,7 @@ describe("Kit games browse anonymous payloads", () => {
         { value: "name", label: "A–Z", href: `/games?${query}&sort=name`, current: false },
       ]),
     });
+    expect(fetch).not.toHaveBeenCalled();
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
     const firstPage = vi.fn();
     await loads.gamesLoad({ ...guestArgs(`${origin}/games?genre=RPG`), setHeaders: firstPage });
