@@ -1202,7 +1202,19 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await load("made-up-game")).toBeNull();
     expect(await load("cached-blocked")).toBeNull();
     expect(queued).toHaveLength(0);
-    expect(await load("cached-allowed")).toEqual({
+    const readOnly = await loadCatalogGame(
+      fixture!.db,
+      "cached-allowed",
+      (job) => queued.push(job),
+      { enqueueHydration: false },
+    );
+    expect(queued).toHaveLength(0);
+    expect(
+      await sql`select igdb_id from igdb_sync_queue where igdb_id in (9000007, 9000008)`,
+    ).toEqual([]);
+    const game = await load("cached-allowed");
+    expect(game).toEqual(readOnly);
+    expect(game).toEqual({
       igdbId: 9000007,
       name: "Passage",
       summary: null,
