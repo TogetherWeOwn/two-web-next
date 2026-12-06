@@ -39,6 +39,9 @@ export const games = pgTable(
     staleAt: instant("stale_at"),
   },
   (t) => [
+    index("games_published_genres_idx")
+      .using("gin", t.genres)
+      .where(sql`${t.allowlisted} AND ${t.fetchedAt} IS NOT NULL`),
     check("games_igdb_id_positive", sql`${t.igdbId} > 0`),
     check("games_steam_app_id_valid", sql`${t.steamAppId} BETWEEN 1 AND 4294967295`),
     check("games_slug_valid", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`),
@@ -131,6 +134,12 @@ export const gameMemberStats = pgTable(
     check("game_member_stats_nonnegative", sql`${t.value} >= 0`),
   ],
 );
+
+// Latest successful request per chart, even when no catalog games are eligible.
+export const gameSteamChartState = pgTable("game_steam_chart_state", {
+  metric: text("metric").primaryKey(),
+  requestedAt: instant("requested_at").notNull(),
+});
 
 export const gamePageViews = pgTable(
   "game_page_views",

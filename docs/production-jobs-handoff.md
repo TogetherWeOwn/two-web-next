@@ -47,6 +47,12 @@ wrangler.jobs.jsonc --env production`, never in a file, PR, log or argv value:
   `queue.failing` alert, never acked as success). Confirm present before the
   attach step: `node ci/check-jobs-secrets.mjs --env=production` must pass
   (names only, fail-closed) or the transfer stops.
+- `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` — required while `env.production`
+  sets `IGDB_GAMES_ENABLED: "true"`. Without them the IGDB catalog sync throws
+  every ten minutes and the Jobs Worker only logs a warning. The custodian puts
+  the pair the production web Worker already holds, from stdin, with `npx
+  wrangler secret put <NAME> --config wrangler.jobs.jsonc --env production`.
+  The same check script requires them on the handoff and Jobs release paths.
 - `QA_AUTH_TOKEN` — never provision on production: it is the staging
   probe token, and `qaEnabled()` requires the staging `APP_URL` anyway.
 
@@ -109,6 +115,16 @@ Each sampled invocation adds up to one application span with a fixed
 handler outcome. A resolved queue handler can still retry individual
 messages. The scheduled span measures the primary handler, while catalog
 jobs registered separately with `waitUntil` keep their own diagnostics.
+
+For the natural midnight UTC retention run, filter Workers Logs for
+`jobs.prune.outcome` and `job = "model:prune"`. The record includes the release
+fields and `duration_ms`. `completed` means work committed, `empty` means a
+successful pass found nothing to prune, and `skipped` means another invocation
+held the advisory lock. `capped` means a drain hit the batch cap.
+`partial` means a failure followed or accompanied committed changes, including
+batches committed outside the advisory-lock transaction. `failed` means a
+failure with no confirmed committed changes. Failures take precedence over a
+cap in both the outcome and the existing scheduled paging.
 
 Use the next few scheduled ticks for readback. A tick can fall outside
 the sample. Compare seven-day Jobs log ingestion before and after the

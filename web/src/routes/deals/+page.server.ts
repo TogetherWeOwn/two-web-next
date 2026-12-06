@@ -61,7 +61,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   }
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
-  const deals = await readDealsHub(env, store, request.method === "GET", freeOnly);
+  const deals = await readDealsHub(env, store, request, freeOnly);
   // Filtered views and empty store pages stay out of the index.
   if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");

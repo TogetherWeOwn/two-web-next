@@ -194,6 +194,12 @@
       "tests": ["Kit static-leaf anonymous payloads"]
     },
     {
+      "id": "kit-payload-game-picker",
+      "route": "GET /tools/game-picker",
+      "binding": "web/src/routes/tools/game-picker/+page.server.ts",
+      "tests": ["Kit static-leaf anonymous payloads"]
+    },
+    {
       "id": "kit-payload-timezone-planner",
       "route": "GET /tools/timezone-planner",
       "binding": "web/src/routes/tools/timezone-planner/+page.server.ts",
@@ -538,6 +544,16 @@
     {
       "route": "GET /terms.md",
       "binding": "web/src/routes/terms.md/+server.ts",
+      "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
+    },
+    {
+      "route": "GET /tools/crossplay-checker.md",
+      "binding": "web/src/routes/tools/crossplay-checker.md/+server.ts",
+      "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
+    },
+    {
+      "route": "GET /tools/timezone-planner.md",
+      "binding": "web/src/routes/tools/timezone-planner.md/+server.ts",
       "reason": "Static Markdown has no Kit data representation. The installed Worker fixture compares the public response across both owners."
     },
     {

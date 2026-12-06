@@ -49,11 +49,11 @@ function dealsHref(store: string | null, freeOnly: boolean) {
   </Shell>
 {:else}
   {#if data.jsonLd}<JsonLd testid="catalog-jsonld" json={data.jsonLd} />{/if}
-  <Shell title={data.store ? `${data.store} game deals` : "Game deals"} canonical={data.canonical} theme="schedule" mainClass="events-page"
+  <Shell title={data.store ? `${data.store} game deals` : "Game deals"} canonical={data.canonical} theme="schedule" scheduleStyles={false} mainClass="deals-page"
     description={data.store
       ? `Current ${data.store} game deals and free games, with the lowest price Together We Own has recorded for each. Check the offer before you buy.`
       : "Compare game deals from verified stores, see the lowest price Together We Own has recorded, and check the current offer before you buy."}>
-    <h1>{data.store ? `${data.store} game deals` : "Game deals"}</h1>
+    <h1 class="deals-heading">{data.store ? `${data.store} game deals` : "Game deals"}</h1>
     {#if data.gamesEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
     <nav aria-label="Deals by store">
       {#if data.store}<a href={dealsHref(null, data.freeOnly)}>All game deals</a>{/if}
@@ -84,6 +84,18 @@ function dealsHref(store: string | null, freeOnly: boolean) {
 {/if}
 
 <style>
+  .deals-heading {
+    font-size: min(11.25vw, clamp(3rem, 7vw, 5rem));
+    margin: 0.5rem 0 1rem;
+  }
+
+  /* Include links rendered by the deal cards, disclosure and attribution. */
+  :global(.deals-page a:not(.btn)) {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .deals-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));

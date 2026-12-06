@@ -42,6 +42,7 @@ let {
   appUrl,
   games,
   gameFilter,
+  gameCatalogHref,
   past,
   gapPast,
   upcoming,
@@ -68,6 +69,7 @@ let {
   appUrl: string;
   games: string[];
   gameFilter: string | null;
+  gameCatalogHref?: string;
   past: CalendarPersistedCard[];
   gapPast: { eventKey: string; title: string; startsAt: Date; timezone: string; status: string }[];
   upcoming: CalendarListCard[];
@@ -113,7 +115,7 @@ let showPartial = $derived(
       {/if}
     </p>
   {/if}
-  <CalendarControls {state} {appUrl} {games} {gameFilter} {searching} pastCount={past.length} {emptyState} {hasVisibleResults} {outOfRange} {showPartial} {pageUnreadable} {searchMiss} {island} />
+  <CalendarControls {state} {appUrl} {games} {gameFilter} {gameCatalogHref} {searching} pastCount={past.length} {emptyState} {hasVisibleResults} {outOfRange} {showPartial} {pageUnreadable} {searchMiss} {island} />
   <p role="status" {...{ [EVENTS_CAL_FEEDBACK]: true }}></p>
   <div>
     <p role="status" data-testid={EVENTS_READ_STATUS_TESTID}></p>
