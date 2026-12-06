@@ -48,9 +48,9 @@ body:
       label: Steps to reproduce
       description: Provide a minimal, deterministic repro.
       placeholder: |
-1. Sign in with Discord on https://togetherweown.com
-2. Open an upcoming event and choose RSVP
-3. Reload the page
+        1. Sign in with Discord on https://togetherweown.com
+        2. Open an upcoming event and choose RSVP
+        3. Reload the page
 
     validations:
       required: true

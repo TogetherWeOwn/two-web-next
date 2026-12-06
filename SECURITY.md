@@ -1,7 +1,8 @@
 # Security
 
-Report vulnerabilities to [TODO(owner): security contact address (until then, report through https://github.com/TogetherWeOwn/two-web-next/security/advisories/new)](mailto:TODO(owner): security contact address (until then, report through https://github.com/TogetherWeOwn/two-web-next/security/advisories/new)). The
-[security policy](.github/SECURITY.md) covers disclosure and safe harbor.
+Report vulnerabilities privately through GitHub:
+[report a vulnerability](https://github.com/TogetherWeOwn/two-web-next/security/advisories/new). The
+[security policy](.github/SECURITY.md) covers disclosure.
 
 The rest of this file is for agents and maintainers auditing TWO web or triaging
 reports. It defines who is trusted with what, which boundaries a real finding
