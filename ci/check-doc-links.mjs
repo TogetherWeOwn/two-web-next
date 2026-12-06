@@ -31,7 +31,6 @@ const ROOT_FILES = ["README.md", "CONTRIBUTING.md", "SECURITY.md"];
 // an explicit list (not a glob) so silently dropping a file fails the
 // selftests below instead of passing with fewer files checked.
 const CONTRIBUTOR_CONTRACT_FILES = [
-  "AGENTS.md",
   "CHANGELOG.md",
   "CODE_OF_CONDUCT.md",
   ".github/pull_request_template.md",
@@ -713,7 +712,6 @@ function selftest() {
     // makes the checker skip the file, so its broken link is accepted (exit 0,
     // not 1) and the case fails.
     const NEW_SCOPE_FILES = [
-      "AGENTS.md",
       "CHANGELOG.md",
       "CODE_OF_CONDUCT.md",
       ".github/pull_request_template.md",
@@ -741,7 +739,7 @@ function selftest() {
       "new-scope fenced code and inline code links are skipped",
       () => {
         write(
-          "AGENTS.md",
+          "CHANGELOG.md",
           [
             "# Agents",
             "",

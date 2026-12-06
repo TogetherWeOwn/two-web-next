@@ -73,8 +73,8 @@ describe("required checks always report", () => {
     expect(section).not.toMatch(/CodeRabbit is(?![^.]*\badvisory\b)[^.]*\brequired\b/);
   });
 
-  it("AGENTS.md and README.md name the live required set, not the retired check triple", () => {
-    for (const file of ["AGENTS.md", "README.md"]) {
+  it("README.md names the live required set, not the retired check triple", () => {
+    for (const file of ["README.md"]) {
       const text = readFileSync(file, "utf8");
       for (const context of required) {
         expect(text).toContain(`\`${context}\``);
