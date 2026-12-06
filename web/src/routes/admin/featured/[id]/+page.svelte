@@ -32,9 +32,13 @@ const island =
   "script>";
 </script>
 
+<svelte:head>
+  <link rel="stylesheet" href="/featured-editor.css" />
+</svelte:head>
+
 <AdminShell restoredWrite={data.restoredWrite} title={`Edit ${data.view.title}`}>
-<section class="featured-form">
-  <h1>Edit {data.view.title}</h1>
+<section class="base-theme featured-form featured-editor">
+  <h1 id="featured-editor-heading">Edit {data.view.title}</h1>
   <section
     class="featured-preview"
     aria-labelledby="featured-preview-heading"
@@ -46,38 +50,49 @@ const island =
       <time datetime={data.view.checkedAt}>{data.view.checkedAt}</time> (UTC). Save changes to
       refresh this preview.
     </p>
-    <h3>Saved content preview</h3>
-    <article class="card" data-testid="featured-item">
-      <h3>{#if data.view.previewUrl}<a href={data.view.previewUrl}>{data.view.title}</a>{:else}{data.view.title}{/if}</h3>
-      {#if data.view.values.body}<p>{data.view.values.body}</p>{/if}
-      {#if data.view.imageSrc}<img
-        class="featured-image"
-        src={data.view.imageSrc}
-        alt={data.view.imageAlt}
-        width="640"
-        height="360"
-        loading="lazy"
-        decoding="async"
-        referrerpolicy="no-referrer"
-      />{/if}
-    </article>
-    <h3>Homepage eligibility at this check time</h3>
-    <p>
-      Status: <span
-        class={`featured-status featured-status-${data.view.status}`}
-        data-status={data.view.status}
-      >{data.view.status}</span>
-    </p>
-    <p>{data.view.eligibilityReason}</p>
-    <p>
-      Saved window (UTC): show from
-      {#if data.view.startsAt}<time datetime={data.view.startsAt}>{data.view.startsAt}</time>{:else}{data.view.startsAtLabel}{/if},
-      show until
-      {#if data.view.endsAt}<time datetime={data.view.endsAt}>{data.view.endsAt}</time>{:else}{data.view.endsAtLabel}{/if}.
-      {data.view.windowRules}
-    </p>
+    <div class="featured-preview-grid">
+      <div>
+        <h3>Saved content preview</h3>
+        <article class="card" data-testid="featured-item">
+          <h3>{#if data.view.previewUrl}<a href={data.view.previewUrl}>{data.view.title}</a>{:else}{data.view.title}{/if}</h3>
+          {#if data.view.values.body}<p>{data.view.values.body}</p>{/if}
+          {#if data.view.imageSrc}<img
+            class="featured-image"
+            src={data.view.imageSrc}
+            alt={data.view.imageAlt}
+            width="640"
+            height="360"
+            loading="lazy"
+            decoding="async"
+            referrerpolicy="no-referrer"
+          />{/if}
+        </article>
+      </div>
+      <div class="featured-eligibility">
+        <h3>Homepage eligibility at this check time</h3>
+        <p>
+          Status: <span
+            class={`featured-status featured-status-${data.view.status}`}
+            data-status={data.view.status}
+          >{data.view.status}</span>
+        </p>
+        <p>{data.view.eligibilityReason}</p>
+        <p>
+          <strong>Saved window (UTC)</strong>
+          <span class="featured-window-value">
+            Show from {#if data.view.startsAt}<time datetime={data.view.startsAt}>{data.view.startsAt}</time>{:else}{data.view.startsAtLabel}{/if}
+          </span>
+          <span class="featured-window-value">
+            Show until {#if data.view.endsAt}<time datetime={data.view.endsAt}>{data.view.endsAt}</time>{:else}{data.view.endsAtLabel}{/if}
+          </span>
+        </p>
+        <p>
+          {data.view.windowRules}
+        </p>
+      </div>
+    </div>
   </section>
-  <form method="post" action={`/admin/featured/${data.view.id}`} data-event-editor="">
+  <form method="post" action={`/admin/featured/${data.view.id}`} data-event-editor="" aria-labelledby="featured-editor-heading">
     <input type="hidden" name="saved_baseline" value={data.view.values.saved_baseline} />
     <!-- Native maxlength counts UTF-16 units and truncates supplementary
         characters early; the 255-code-point limits belong to the server
@@ -113,8 +128,8 @@ const island =
       </p>
     </div>
     <div class="field">
-      <label for="f-is-published">Published</label>
       <input id="f-is-published" name="is_published" type="checkbox" checked={data.view.values.is_published === "on"} />
+      <label for="f-is-published">Published</label>
     </div>
     <div class="field">
       <label for="f-position">Position (lower appears first)</label>
@@ -126,13 +141,15 @@ const island =
         value={data.view.values.position}
       />
     </div>
-    <div class="field">
-      <label for="f-starts-at">Show from (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)</label>
-      <input id="f-starts-at" name="starts_at" type="text" value={data.view.values.starts_at} />
-    </div>
-    <div class="field">
-      <label for="f-ends-at">Show until (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)</label>
-      <input id="f-ends-at" name="ends_at" type="text" value={data.view.values.ends_at} />
+    <div class="featured-window-fields" role="group" aria-label="Publication window (UTC)">
+      <div class="field">
+        <label for="f-starts-at">Show from (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)</label>
+        <input id="f-starts-at" name="starts_at" type="text" value={data.view.values.starts_at} />
+      </div>
+      <div class="field">
+        <label for="f-ends-at">Show until (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)</label>
+        <input id="f-ends-at" name="ends_at" type="text" value={data.view.values.ends_at} />
+      </div>
     </div>
     <div class="actions">
       <button type="submit" class="btn" data-testid="save-featured">Save</button>
@@ -140,12 +157,22 @@ const island =
     </div>
   </form>
   {@html '<p data-admin-save-status="" role="status" aria-live="polite" aria-atomic="true"></p>'}
-  <form method="post" action={`/admin/featured/${data.view.id}/delete`}>
-    <div class="actions">
-      <button type="submit" class="link" data-testid="delete-featured">
-        Delete this slot
-      </button>
-    </div>
+  <form
+    class="featured-delete"
+    method="post"
+    action={`/admin/featured/${data.view.id}/delete`}
+    aria-labelledby="featured-delete-button"
+  >
+    <p id="featured-delete-hint">Deleting permanently removes this slot from Featured.</p>
+    <button
+      type="submit"
+      class="link"
+      id="featured-delete-button"
+      aria-describedby="featured-delete-hint"
+      data-testid="delete-featured"
+    >
+      Delete this slot
+    </button>
   </form>
 </section>
 {@html island}

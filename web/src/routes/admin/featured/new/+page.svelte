@@ -16,8 +16,12 @@ let { data }: PageProps = $props();
 const island = '<script src="/islands/admin-event-editor.js" defer></' + "script>";
 </script>
 
+<svelte:head>
+  <link rel="stylesheet" href="/featured-editor.css" />
+</svelte:head>
+
 <AdminShell restoredWrite={data.restoredWrite} title="New featured slot">
-<section class="featured-form">
+<section class="base-theme featured-form featured-editor">
   <h1>New featured slot</h1>
   <form method="post" action="/admin/featured" data-event-editor="">
     <!-- Native maxlength counts UTF-16 units and truncates supplementary
@@ -54,8 +58,8 @@ const island = '<script src="/islands/admin-event-editor.js" defer></' + "script
       </p>
     </div>
     <div class="field">
-      <label for="f-is-published">Published</label>
       <input id="f-is-published" name="is_published" type="checkbox" />
+      <label for="f-is-published">Published</label>
     </div>
     <div class="field">
       <label for="f-position">Position (lower appears first)</label>
@@ -67,13 +71,15 @@ const island = '<script src="/islands/admin-event-editor.js" defer></' + "script
         value="0"
       />
     </div>
-    <div class="field">
-      <label for="f-starts-at">Show from (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)</label>
-      <input id="f-starts-at" name="starts_at" type="text" value="" />
-    </div>
-    <div class="field">
-      <label for="f-ends-at">Show until (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)</label>
-      <input id="f-ends-at" name="ends_at" type="text" value="" />
+    <div class="featured-window-fields" role="group" aria-label="Publication window (UTC)">
+      <div class="field">
+        <label for="f-starts-at">Show from (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)</label>
+        <input id="f-starts-at" name="starts_at" type="text" value="" />
+      </div>
+      <div class="field">
+        <label for="f-ends-at">Show until (UTC, YYYY-MM-DD HH:mm[:ss[.ffffff]], or empty)</label>
+        <input id="f-ends-at" name="ends_at" type="text" value="" />
+      </div>
     </div>
     <div class="actions">
       <button type="submit" class="btn" data-testid="save-featured">Create</button>

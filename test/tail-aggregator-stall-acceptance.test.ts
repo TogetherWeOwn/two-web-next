@@ -16,6 +16,7 @@
 // a result acknowledgement is two such attempts, so its total wait must
 // settle well within 65 s. A stalled attempt counts as a failed attempt,
 // so the acknowledgement still makes exactly one retry.
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AggregateTracker, DeliveryMute, HealthTracker, createTailWorker } from "../tail/worker";
 
@@ -77,12 +78,8 @@ function tracked(promise: Promise<unknown>) {
   return state;
 }
 
-// Let real async work (body streams, subtle crypto in alert parsing)
-// run to completion without moving the fake deadline clocks. Flush until
-// the tracked caller settles instead of a fixed turn count: subtle-crypto
-// threadpool time varies with host load, so a fixed count is flaky on a
-// loaded runner. The generous bound still fails fast on a hung
-// implementation.
+// Let real Response body streams make progress without advancing the fake
+// deadlines. Stop once the caller settles or the hang check is exhausted.
 async function flushAsync(state: { settled: boolean }): Promise<void> {
   for (let i = 0; i < 500 && !state.settled; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
@@ -125,6 +122,13 @@ beforeEach(() => {
   // Fake only the deadline clocks; leave setImmediate/queueMicrotask real
   // so Response body streams can still make progress.
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  // Keep the real fingerprint hash without queueing work in Node's thread pool.
+  vi.spyOn(crypto.subtle, "digest").mockImplementation(async (_algorithm, data) => {
+    const bytes = ArrayBuffer.isView(data)
+      ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+      : new Uint8Array(data);
+    return Uint8Array.from(createHash("sha256").update(bytes).digest()).buffer;
+  });
 });
 
 afterEach(() => {
@@ -189,16 +193,27 @@ describe("acceptance: stalled Tail aggregator never stalls fingerprint paging", 
   it("response headers followed by a stalled JSON body expire as one operation and the fingerprint page is delivered once", async () => {
     const send = vi.fn(async () => new Response(null, { status: 200 }));
     const { worker, contents } = makeWorker(() => t0, send);
+    const headers = deferred<Response>();
+    const json = vi.fn(() => new Promise<unknown>(() => {}));
     const stalledBody = {
       ok: true,
       status: 200,
-      json: () => new Promise<unknown>(() => {}),
+      json,
     };
-    const env = aggregatorEnv(async () => stalledBody as unknown as Response);
+    const env = aggregatorEnv(() => headers.promise);
     const run = worker.tail([alertTrace()], env);
     const state = tracked(run);
-    await vi.advanceTimersByTimeAsync(ONE_OPERATION_MS);
-    await flushAsync(state);
+
+    // Spend part of the five-second budget waiting for headers. The stalled
+    // body must still expire on the deadline measured from the request start.
+    await vi.advanceTimersByTimeAsync(2_000);
+    headers.resolve(stalledBody as unknown as Response);
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(json).toHaveBeenCalledTimes(1);
+    expect(state.settled).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
     expect(state.settled).toBe(true);
     await run;
     expect(contents()).toHaveLength(1);

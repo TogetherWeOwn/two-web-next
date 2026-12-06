@@ -586,6 +586,7 @@ test("policy scope pins exact proposal names against schema declarations", async
       "game_steam_apps",
       "game_steam_player_samples",
       "game_member_stats",
+      "game_steam_chart_state",
       "game_page_views",
       "store_affiliate_configs",
       "game_deals",
