@@ -27,6 +27,8 @@ on:
           - alerts
           - events-edge-enable
           - events-edge-disable
+          - privacy-edge-attach
+          - privacy-edge-detach
         default: ordinary
       cutover_pin:
         description: "Successful isolated staging run:attempt:manifest SHA-256 from its proof"
@@ -55,11 +57,6 @@ on:
       alerts_rollback_version:
         description: Previous Alerts Worker version to restore in Alerts mode
         type: string
-      privacy_edge:
-        description: "Attach the exact /privacy edge route to the already serving sha, or detach it for rollback"
-        type: choice
-        options: [unchanged, attach, detach]
-        default: unchanged
   workflow_run:
     workflows: [e2e-staging]
     types: [completed]
@@ -79,7 +76,7 @@ concurrency:
 
 jobs:
   alerts:
-    if: inputs.cutover_mode == 'alerts' && inputs.privacy_edge == 'unchanged' && github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next'
+    if: inputs.cutover_mode == 'alerts' && github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     environment: production
@@ -122,7 +119,7 @@ jobs:
         run: node ../policy/ci/production-alerts-release.mjs
 
   privacy-edge:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next' && inputs.cutover_mode == 'ordinary' && contains(fromJSON('["attach","detach"]'), inputs.privacy_edge)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected && github.repository == 'TogetherWeOwn/two-web-next' && contains(fromJSON('["privacy-edge-attach","privacy-edge-detach"]'), inputs.cutover_mode)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: production
@@ -139,7 +136,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - name: Verify the already serving candidate
-        if: inputs.privacy_edge == 'attach'
+        if: inputs.cutover_mode == 'privacy-edge-attach'
         run: |
           [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$DEPLOY_SHA" "$GITHUB_SHA"
@@ -153,7 +150,7 @@ jobs:
           PRODUCTION_AUTO_APPROVE: ${{ vars.PRODUCTION_AUTO_APPROVE }}
           PRODUCTION_HOLD_UNTIL: ${{ vars.PRODUCTION_HOLD_UNTIL }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.privacy_edge == 'attach'
+        if: inputs.cutover_mode == 'privacy-edge-attach'
         with:
           ref: ${{ inputs.sha }}
           persist-credentials: false
@@ -161,17 +158,17 @@ jobs:
       - name: Verify the mutation prerequisites
         run: |
           node ci/production-deploy-gate.mjs --credentials
-          if [[ "$PRIVACY_EDGE" == attach ]]; then
+          if [[ "$CUTOVER_MODE" == privacy-edge-attach ]]; then
             node ci/privacy-edge-smoke.mjs serving-sha
           fi
         env:
-          PRIVACY_EDGE: ${{ inputs.privacy_edge }}
+          CUTOVER_MODE: ${{ inputs.cutover_mode }}
           DEPLOY_SHA: ${{ inputs.sha }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       - name: Attach and verify the privacy route
         id: attach
-        if: inputs.privacy_edge == 'attach'
+        if: inputs.cutover_mode == 'privacy-edge-attach'
         timeout-minutes: 4
         run: |
           npx --no-install wrangler deploy --config edge/wrangler.privacy.jsonc
@@ -181,7 +178,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
       - name: Detach the privacy route for rollback
         if: >-
-          (success() && inputs.privacy_edge == 'detach') ||
+          (success() && inputs.cutover_mode == 'privacy-edge-detach') ||
           ((failure() || cancelled()) && contains(fromJSON('["failure","cancelled"]'), steps.attach.outcome))
         run: |
           npx --no-install wrangler delete two-web-privacy-edge-production --config edge/wrangler.privacy.jsonc
@@ -198,7 +195,8 @@ jobs:
     # from a failed or non-main staging run resolves nothing and skips cleanly.
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.cutover_mode != 'alerts' && inputs.cutover_mode != 'events-edge-disable' &&
-       (inputs.cutover_mode != 'events-edge-enable' || inputs.reissue_version == '') && inputs.privacy_edge == 'unchanged') ||
+       (inputs.cutover_mode != 'events-edge-enable' || inputs.reissue_version == '') &&
+       inputs.cutover_mode != 'privacy-edge-attach' && inputs.cutover_mode != 'privacy-edge-detach') ||
       github.event_name == 'schedule' ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&

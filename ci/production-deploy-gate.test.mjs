@@ -1105,7 +1105,7 @@ test("dispatches privacy, Alerts, and apex production changes independently", ()
     ref_protected: true,
     repository: "TogetherWeOwn/two-web-next",
   };
-  const selected = (cutover_mode, privacy_edge, context = github) =>
+  const selected = (cutover_mode, context = github) =>
     ["preflight", "alerts", "privacy-edge"].filter((job) => {
       const admit = new Function(
         "github",
@@ -1116,22 +1116,17 @@ test("dispatches privacy, Alerts, and apex production changes independently", ()
       );
       return admit(
         context,
-        { cutover_mode, privacy_edge },
+        { cutover_mode, reissue_version: "" },
         (values, value) => values.includes(value),
         JSON.parse,
       );
     });
-  assert.deepEqual(selected("catalog", "unchanged"), ["preflight"]);
-  assert.deepEqual(selected("alerts", "unchanged"), ["alerts"]);
-  for (const action of ["attach", "detach"]) {
-    assert.deepEqual(selected("ordinary", action), ["privacy-edge"]);
-    assert.deepEqual(selected("alerts", action), []);
-    assert.deepEqual(selected("catalog", action), []);
-    assert.deepEqual(selected("ordinary", action, { ...github, ref_protected: false }), []);
-    assert.deepEqual(
-      selected("ordinary", action, { ...github, repository: "fork/two-web-next" }),
-      [],
-    );
+  assert.deepEqual(selected("catalog"), ["preflight"]);
+  assert.deepEqual(selected("alerts"), ["alerts"]);
+  for (const mode of ["privacy-edge-attach", "privacy-edge-detach"]) {
+    assert.deepEqual(selected(mode), ["privacy-edge"]);
+    assert.deepEqual(selected(mode, { ...github, ref_protected: false }), []);
+    assert.deepEqual(selected(mode, { ...github, repository: "fork/two-web-next" }), []);
   }
 });
 

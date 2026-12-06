@@ -513,12 +513,11 @@ route ownership.
 
 After the reviewed Kit candidate containing the edge route config has passed
 staging and reached 100% in production, dispatch `deploy-production.yml` on `main` with
-`privacy_edge=attach` and `sha=<serving SHA>`. Keep `cutover_mode` at its default
-for both attach and detach. The protected job checks that SHA
+`cutover_mode=privacy-edge-attach` and `sha=<serving SHA>`. The protected job checks that SHA
 and verifies a warm Kit hit against the policy version in `/privacy.md`, the
 canonical, security headers and bypasses. A failed or cancelled attach triggers
 the detach step. If the run ends before cleanup succeeds, dispatch
-`privacy_edge=detach` from `main`.
+`cutover_mode=privacy-edge-detach` from `main`.
 
 Detach restores normal route ownership for all requests, including clean
 anonymous visits. Dispatch it before rolling the app back to a release that
