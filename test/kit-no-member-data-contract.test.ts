@@ -1472,29 +1472,33 @@ describe("Kit catalog anonymous payloads", () => {
       vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:15:00Z"));
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       vi.spyOn(console, "info").mockImplementation(() => {});
-      const fetcher = vi.fn(async (_url: string, init?: RequestInit) => {
+      const fetcher = vi.fn(async (requestUrl: string, init?: RequestInit) => {
         now = 100 + localMs + 76.25;
         expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${apiKey}`);
         if (upstream === "down") {
           return new Response(`failure at ${gdaUrl} for ${apiKey}`, { status: 503 });
         }
-        // The batch omits the second app, which the page keeps at its catalog offer.
+        // One batch names every app in the page; the second app is untracked and keeps its catalog offer.
+        const ids = (new URL(requestUrl).searchParams.get("ids") ?? "").split(",");
         return Response.json({
+          store: "steam",
           region: "us",
-          items: [
-            {
-              store: "steam",
-              productId: "481516",
-              prices: [
-                {
-                  region: "us",
-                  status: "priced",
-                  checkedAt: "2026-11-29T12:10:00Z",
-                  price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
-                },
-              ],
-            },
-          ],
+          items: ids.map((productId) =>
+            productId === "481516"
+              ? {
+                  store: "steam",
+                  productId,
+                  prices: [
+                    {
+                      region: "us",
+                      status: "priced",
+                      checkedAt: "2026-11-29T12:10:00Z",
+                      price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
+                    },
+                  ],
+                }
+              : { store: "steam", productId, prices: null, error: "not_tracked" },
+          ),
         });
       });
       vi.stubGlobal("fetch", fetcher);

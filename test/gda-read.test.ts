@@ -156,9 +156,8 @@ describe("GDA read path", () => {
 
   it("keeps a valid zero-price Steam offer on /deals", async () => {
     const { gda } = client(() => priced({ initialMinor: 0, finalMinor: 0 }));
-    expect(await gdaDeals(gda, [steam("1145360")])).toMatchObject([
-      { amount: 0, price: "USD 0.00", observedAt: NOW },
-    ]);
+    const { deals: served } = await gdaDeals(gda, [steam("1145360")]);
+    expect(served).toMatchObject([{ amount: 0, price: "USD 0.00", observedAt: NOW }]);
   });
 
   it("batches distinct app IDs by region and applies a shared quote to each original offer", async () => {
