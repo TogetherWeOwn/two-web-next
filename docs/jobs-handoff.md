@@ -5,7 +5,7 @@ Worker (`two-web-next`, `web/wrangler.staging.jsonc`) to the jobs Worker
 (`two-web-jobs`, `wrangler.jobs.jsonc`). Same queue names, same bindings, same
 payloads, same handlers (`handleQueue`/`handleScheduled` in `src/jobs/worker.ts`);
 no Effect, no renames. `test/jobs-worker-config.test.ts` and
-`test/jobs-handoff.test.ts` pin the split: exactly one consumer per queue and
+~~test/jobs-handoff.test.ts~~ pin the split: exactly one consumer per queue and
 one cron owner.
 
 ## What moves and what does not

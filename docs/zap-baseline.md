@@ -153,7 +153,7 @@ presentation, even in JSON mode; full reports are not published.
 Run the synthetic offline regression coverage with:
 
 ```sh
-npm test -- test/zap-scalar-verdict-acceptance.test.ts test/zap-gate.test.ts test/zap-scope-evidence-acceptance.test.ts test/zap-uri-admission.test.ts test/zap-retry-decision.test.ts
+npm test -- test/zap-uri-admission.test.ts
 ```
 
 These fixtures never start ZAP, access staging, mutate production or need a

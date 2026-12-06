@@ -5,8 +5,8 @@ import type { Sql } from "../sessions";
  * Bound on the per-bucket admission-lock wait. A held `web-throttle:` advisory
  * lock raises 55P03 with no hit charged rather than hanging a request behind
  * another isolate's admission. Sized above the ~1s held-lock windows pinned by
- * the concurrency suite and well inside the 4s busy bound in
- * `test/web-throttle-lock-busy.test.ts`.
+ * the concurrency suite. A busy bucket refuses with 429 (see
+ * `test/silent-fallback-throttle-acceptance.test.ts`).
  */
 export const WEB_THROTTLE_LOCK_TIMEOUT_MS = 2000;
 

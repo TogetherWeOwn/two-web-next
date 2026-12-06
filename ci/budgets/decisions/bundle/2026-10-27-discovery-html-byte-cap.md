@@ -26,7 +26,7 @@ x1.25.
   (57B margin). x1.25 would be 6148/2489.
 - Why: the same reader as above; the islands are standalone scripts, so
   the helper is duplicated and pinned to the contract constant by
-  `test/discovery-html-cap-mirror.test.ts`.
+  ~~test/discovery-html-cap-mirror.test.ts~~.
 
 ## Scope
 

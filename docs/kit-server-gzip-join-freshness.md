@@ -112,7 +112,7 @@ calendar/performance fixture suites report **214 passed, 25 skipped** with
 database environment bindings unset; the skipped database cases are not
 verified. Lint, typecheck, documentation links and floor guard pass. An initial
 invocation of a nonexistent `ci/lighthouse-admission.test.mjs` ran no tests;
-the tracked `test/lighthouse-navigation-admission-acceptance.test.mjs` passed
+the tracked ~~test/lighthouse-navigation-admission-acceptance.test.mjs~~ passed
 using Vitest. No implementation or test edit was needed.
 
 `context-pack --base origin/main` failed during its MCP initialization

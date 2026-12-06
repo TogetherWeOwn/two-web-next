@@ -155,7 +155,7 @@ not fail) unless marked HARD. All of them run on the existing runners only.
   `ts-probe-unbounded-buffer` targets a `wrangler/src/**` tree this repo does
   not have, so it is wired for parity but never fires here. Wiring the rules
   caught one live `expect(true).toBe(true)` placeholder in
-  `test/seo-headers.test.ts`, replaced with a mapping-table pin that asserts
+  ~~test/seo-headers.test.ts~~, replaced with a mapping-table pin that asserts
   every documented section exists in the file.
 - **Raw byte-length comparisons (HARD):** `npm run scan:fetch-await` checks
   authored application code, Node `.mjs` and `.js`, and Svelte script bodies

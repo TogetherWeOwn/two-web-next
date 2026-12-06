@@ -22,9 +22,6 @@ that schema when finished.
 From the repository root, with dependencies already installed:
 
 ```sh
-# Offline regressions: config binding boundary + runner startup bound
-./node_modules/.bin/vitest run test/worker-runner.test.ts test/hyperdrive-probe.test.ts
-
 # Finite local workerd/Miniflare → agent-testdb control leg
 bash spike/hyperdrive-semantics/worker-checks.sh
 ```

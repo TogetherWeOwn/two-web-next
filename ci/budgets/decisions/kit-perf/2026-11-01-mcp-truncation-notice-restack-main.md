@@ -4,7 +4,7 @@ PR #1976 restacked on main `3a8ebf6d` (the squash-merge of PR #1975).
 The restack merge had real conflicts in `ci/budget-fragments.test.mjs`,
 `ci/budgets/kit/server-js.json`, `ci/check-kit-perf.test.mjs`,
 `docs/machine-interface.md`, `src/mcp/server.ts`,
-`src/public-data/routes.ts` and `test/mcp-event-result-budget.test.ts`;
+`src/public-data/routes.ts` and ~~test/mcp-event-result-budget.test.ts~~;
 each was resolved by keeping the #1976 side (the notice-aware superset)
 over the merged #1975 content. This builds on the merged result-budget
 step ([2026-11-01-mcp-result-budget-rebase.md](2026-11-01-mcp-result-budget-rebase.md)).

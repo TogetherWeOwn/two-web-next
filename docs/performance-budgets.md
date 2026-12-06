@@ -249,7 +249,7 @@ Mobile screen 412 × 823, scale 1.75, simulated Slow 4G (150 ms RTT,
 1638.4 Kbps throughput) and 4× CPU slowdown are unchanged. The observed TTFB
 tripwire prevents Lantern's per-origin simulation from hiding slow HTML responses.
 `test/performance-ci.test.ts` pins mobile thresholds, the phone profile and route
-set. `test/performance-budgets-snapshot.test.ts` pins the documented thresholds
+set. ~~test/performance-budgets-snapshot.test.ts~~ pins the documented thresholds
 and category floors to their source configuration. `test/lighthouse-inventory.test.ts`
 fails when the worker allowlist (`ci/lighthouse-paths.ts`), the LHCI list and the
 admission list disagree, or when any of them drops one of the eight routes. The
@@ -626,14 +626,14 @@ live Discord read followed by a storage complete, every other request serving
 the stored snapshot. The request that owns a refresh runs claim, live read,
 then complete in sequence, so its worst case is about 4,000 ms
 (1,500 + 1,000 + 1,500). The bounds below
-restate the implemented constants; `test/performance-budgets-snapshot.test.ts`
+restate the implemented constants; ~~test/performance-budgets-snapshot.test.ts~~
 pins each documented number to its constant so drift fails CI.
 
 | Snapshot path | Budget | Enforced by |
 |---|---|---|
-| Snapshot cold-claim (each storage claim and complete) | 1,500 ms per operation | `DISCORD_STORE_DEADLINE_MS` in `src/events/discord-snapshot-postgres.ts`, asserted in `test/discord-snapshot-deadline.test.ts` |
-| Stale-serve (usable snapshot age from last success) | Fresh under 60,000 ms; serves stale while age is under 600,000 ms total | `DISCORD_CACHE_FRESH_MS` and `DISCORD_CACHE_STALE_MS` in `src/events/discord-snapshot.ts`, asserted in `test/discord-events-cache.test.ts` |
-| Refresh-lease (single-owner Discord refresh) | 5,000 ms | `DISCORD_REFRESH_LEASE_MS` in `src/events/discord-snapshot.ts`, asserted in `test/discord-events-cache.test.ts` and `test/discord-snapshot-postgres.test.ts` |
+| Snapshot cold-claim (each storage claim and complete) | 1,500 ms per operation | `DISCORD_STORE_DEADLINE_MS` in `src/events/discord-snapshot-postgres.ts`, asserted in ~~test/discord-snapshot-deadline.test.ts~~ |
+| Stale-serve (usable snapshot age from last success) | Fresh under 60,000 ms; serves stale while age is under 600,000 ms total | `DISCORD_CACHE_FRESH_MS` and `DISCORD_CACHE_STALE_MS` in `src/events/discord-snapshot.ts`, asserted in ~~test/discord-events-cache.test.ts~~ |
+| Refresh-lease (single-owner Discord refresh) | 5,000 ms | `DISCORD_REFRESH_LEASE_MS` in `src/events/discord-snapshot.ts`, asserted in ~~test/discord-events-cache.test.ts~~ and `test/discord-snapshot-postgres.test.ts` |
 
 The live Discord read inside a refresh has a 1,000 ms headers-and-body deadline
 (`DISCORD_READ_DEADLINE_MS` in `src/events/discord-transients-types.ts`, applied by `src/events/discord-transients-live.ts`). Storage

@@ -102,7 +102,6 @@ configuration and URL guards, and the attempt cap. Run them with:
 
 ```sh
 npx vitest run test/dashboard-operator-override-panel-acceptance.test.ts \
-  test/operator-override-transport-acceptance.test.ts \
   test/operator-override-panel-guards.test.ts
 ```
 

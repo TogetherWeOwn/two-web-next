@@ -246,13 +246,8 @@ improvement nor recovery.
 No query values, SQL, payloads, session/member identifiers or arbitrary labels
 enter this object. It adds no response header, endpoint, reads, cache bypass or
 refresh. Clock failure must not change the original result or rejection.
-Fixture-only check (no live access):
-
-```sh
-env -u DATABASE_URL -u BOT_DATABASE_URL -u LEGACY_DATABASE_URL \
-  -u AUDIT_IMPORT_TEST_DATABASE_URL \
-  npx vitest run test/calendar-phase-timing.acceptance.test.ts
-```
+The December 2026 test purge removed the fixture-only check
+(~~test/calendar-phase-timing.acceptance.test.ts~~).
 
 Rollback is a normally reviewed revert of this diagnostic source addition;
 there is no diagnostic data/schema/configuration state to undo.
@@ -652,17 +647,8 @@ No bucket suffix, member/Discord ID, IP, Host, URL, header, credential, cookie o
 body is logged. The earlier shared throttle warnings are unchanged and are not
 duplicated by these catches.
 
-Replay the logger-capture, real Hono admission and Kit-forwarding fixtures
-offline, without a database or network:
-
-```sh
-npx vitest run test/admission-degradation-observability-acceptance.test.ts --reporter=json --outputFile=/tmp/admission-observability.json
-```
-
-The native Vitest JSON summary records named cases, statuses, passed/failed/pending
-counts and failure details. Only zero failures with every named case executed is
-positive evidence. The explicit output path keeps generated reports out of the
-source tree. Repeating this command changes no runtime configuration or data.
+The December 2026 test purge removed the offline logger-capture fixtures for
+these warnings (~~test/admission-degradation-observability-acceptance.test.ts~~).
 
 ### Kit session-bridge and auth-status probe warnings
 
@@ -763,8 +749,7 @@ Agent check (fixtures only, proves fire/silent per branch):
 ```sh
 env -u DATABASE_URL -u AUDIT_IMPORT_TEST_DATABASE_URL \
   -u LEGACY_DATABASE_URL -u BOT_DATABASE_URL \
-  npx vitest run test/kit-public-read-503-alerts-acceptance.test.ts \
-  test/kit-public-read-503-alerts-pins.test.ts
+  npx vitest run test/kit-public-read-503-alerts-acceptance.test.ts
 ```
 
 ### Auth sign-in warnings
@@ -1098,7 +1083,7 @@ result before omission. Neither count is an uncapped eligible-row total.
 | --- | --- | --- | --- | --- |
 | `Sitemap events read.` | Exactly one outcome per handler read (`src/seo-responses.ts:9-29`): `no_binding` means no configured database handle, `acquire_failed` means acquisition rejected, `query_failed` means the acquired read rejected, and `ok` means the query succeeded, including a genuine empty result. | No page from this line alone. Failures warn and serve static fallback; `no_binding` and `ok` are informational. `ok` with `returned: 0` proves no renderable rows in this bounded read, not an outage; check omission warnings before calling it an empty schedule. | Group by `outcome` over the incident window. For acquisition/query failures, check configured binding and database health through the authorized operator; never substitute credentials. An all-static response with no outcome record is still inconclusive because of caching, sampling or retention. | `outcome` (fixed vocabulary above); failures only: `exception: ReadFailure` (fixed generic classification, never driver text/name); success only: `returned` (renderable count, 0–1000) |
 | `Event egress read reached capacity.` | The raw sitemap/feed SQL result hit `FEED_EGRESS_LIMIT` before JS filtering (`src/events/reads.ts:861-870,877-883,913-919`). The cap remains 1000; sitemap stays published-only, feeds keep their requested published/cancelled statuses and inclusive upcoming scope. Both order by `starts_at, id`. | No page: capacity evidence only, not proof of actual truncation, completeness or an exact omitted count. A 999-row result is silent; exactly 1000 and more than 1000 eligible rows are indistinguishable. | Group by `surface` over the window. Check separate malformed-row warnings; do not add a sentinel/count query, raise the cap, dump the table or replay the export. | `surface: sitemap` or `feed`, `limit: 1000`, `returned: 1000`; no truncated flag or omitted count |
-| `Event egress read refused oversized stored text.` | One or more rows in the capped result carried a stored value over its SQL byte budget, so those rows were refused whole (never truncated) before the text left the database; healthy siblings shipped unchanged (`sitemapEvents` and `listFeed` in `src/events/reads.ts`). Budgets are UTF-8 bytes via `octet_length`, each a write maximum at 4 bytes per character: event key 256 bytes (both surfaces); feed only: title 400 bytes, game 400 bytes, description 4000 bytes, timezone 256 bytes, location 1020 bytes, organizer name 2000 bytes. The sitemap fetches no other stored text; the feed fetches only the columns RSS, ICS and the Markdown list render. | No page: incomplete successful export, not an outage. A refused row keeps its slot under the cap (no refill read), and a refused row that is also date-poisoned counts here once, not again as unrenderable. | Note `surface`/`skipped` over the window. Find offenders with a bounded read-only check selecting only `id` and `octet_length(...)` of the budgeted columns within the same scope (sitemap: published; feed: the requested statuses, upcoming), never the text itself, a table dump or an export replay. Do not raise the budget or truncate in SQL; repair or retire the row with the data owner. Regression check on an approved disposable database only: `npx vitest run test/sitemap-egress-text-bound.test.ts test/feed-egress-text-bound.test.ts`. | `surface: sitemap` or `feed`, `skipped` (exact refused count, 1–1000), `code: stored-text-oversized`; no text, keys, URLs or SQL |
+| `Event egress read refused oversized stored text.` | One or more rows in the capped result carried a stored value over its SQL byte budget, so those rows were refused whole (never truncated) before the text left the database; healthy siblings shipped unchanged (`sitemapEvents` and `listFeed` in `src/events/reads.ts`). Budgets are UTF-8 bytes via `octet_length`, each a write maximum at 4 bytes per character: event key 256 bytes (both surfaces); feed only: title 400 bytes, game 400 bytes, description 4000 bytes, timezone 256 bytes, location 1020 bytes, organizer name 2000 bytes. The sitemap fetches no other stored text; the feed fetches only the columns RSS, ICS and the Markdown list render. | No page: incomplete successful export, not an outage. A refused row keeps its slot under the cap (no refill read), and a refused row that is also date-poisoned counts here once, not again as unrenderable. | Note `surface`/`skipped` over the window. Find offenders with a bounded read-only check selecting only `id` and `octet_length(...)` of the budgeted columns within the same scope (sitemap: published; feed: the requested statuses, upcoming), never the text itself, a table dump or an export replay. Do not raise the budget or truncate in SQL; repair or retire the row with the data owner. Regression check on an approved disposable database only: `npx vitest run ~~test/sitemap-egress-text-bound.test.ts~~ ~~test/feed-egress-text-bound.test.ts~~`. | `surface: sitemap` or `feed`, `skipped` (exact refused count, 1–1000), `code: stored-text-oversized`; no text, keys, URLs or SQL |
 | `listFeed skipped unrenderable rows.` | The read removed rows with an unrenderable `startsAt`/`endsAt` window, preserving good rows (`src/events/reads.ts:922-928`). A row invalid at both boundaries counts once. This does not validate builder-owned `updatedAt` or SEQUENCE and does not duplicate their warnings. | No page: incomplete successful collection, not a query failure. Fires once per read with nonzero omission, even when no valid rows survive. | Note the exact `skipped` count over the window and correlate capacity separately. Use only bounded read-only timestamp-window checks within the same status/upcoming scope; no live export replay, table dump or counter repair. | `skipped` (exact removed-row count, 1–1000; no identities) |
 | `eventsRss skipped rows with non-wire timestamps.` | One or more published or cancelled RSS rows had a `startsAt` or `endsAt` outside the four-digit RSS/ICS wire year range, so those items were omitted while healthy items shipped (`src/events/feeds.ts`). | No page: incomplete 200 export (or 304 after the body is built), not an outage. | Note the bounded `skipped` count; use the published/cancelled upcoming RSS query with tie-safe timestamp windows. The diagnostic carries no event key, title or description. | `skipped` count only |
 | `eventsRss excluded non-wire updatedAt from lastBuildDate.` | One or more non-wire `updatedAt` values were excluded from the RSS channel's `lastBuildDate`; affected items with wire-valid boundaries remain in the feed (`src/events/routes-feeds.ts`). The channel uses the latest wire-valid update, including pre-1970 dates, and falls back to the epoch only when none exists. | No page: metadata omission only; the feed remains 200 (or 304 after building). | Note the `skipped` count and check bounded read-only timestamp windows; do not replay the export. | `skipped` count only |
@@ -1397,7 +1382,7 @@ row), then joining the alert's `request_id` to its `http.request` 302 per
 # Focused request/correlation tests use fixtures only.
 env -u DATABASE_URL -u AUDIT_IMPORT_TEST_DATABASE_URL \
   -u LEGACY_DATABASE_URL -u BOT_DATABASE_URL \
-  npx vitest run test/request-log.test.ts test/request-correlation.test.ts test/alerts.test.ts
+  npx vitest run test/request-log.test.ts
 # First create a fresh run-owned database following README's database setup; replace the suffix.
 export TEST_DB=two_web_next_tog1234567890123456
 export DATABASE_URL="postgres://agent_test@agent-testdb:5432/${TEST_DB}"

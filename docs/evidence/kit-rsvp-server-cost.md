@@ -109,7 +109,7 @@ Executed checks:
 - Scratch `boundaries.mjs` calls the **unchanged checker** on the four preserved frozen outputs: **28/28 pass**. For each: original-cap verdict; proposed cap; one-step-less verdict; exact measured server gzip passes; one byte below actual server gzip rejects; one byte below actual raw rejects; one file below actual server count rejects. It also asserts the complete numeric-only diff and history-prefix preservation.
 - `node --test ci/check-kit-perf.test.mjs`: **13 passed, 0 skipped**.
 - `npm run kit-perf:selftest`: **6 passed**.
-- On the restored frozen feature, `vitest run test/rsvp-truthful-prompts-acceptance.test.ts test/kit-rsvp-truthful-prompts-acceptance.test.ts test/islands-rsvp-button.test.ts test/kit-event-detail-rsvp-companion-acceptance.test.ts`: **4 files, 107 tests passed**, no skipped cases. All test files are unchanged.
+- On the restored frozen feature, `vitest run test/rsvp-truthful-prompts-acceptance.test.ts test/kit-rsvp-truthful-prompts-acceptance.test.ts ~~test/islands-rsvp-button.test.ts~~ test/kit-event-detail-rsvp-companion-acceptance.test.ts`: **4 files, 107 tests passed**, no skipped cases. All test files are unchanged.
 
 The task artifact preserves build logs, before/after emitted output, per-file SHA-256/raw/gzip inventories, rejected trials, the extraction/build recipe and boundary harness. It is evidence, not a new CI/test implementation. No changed-test mapping is claimed.
 

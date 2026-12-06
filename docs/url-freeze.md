@@ -65,8 +65,8 @@ returns 303 to `/admin/featured`, including an already-unpublished no-op. Only a
 changed withdrawal writes the dirty publication audit and retires the guest
 homepage cache after commit.
 Endpoint and cache/row-state proofs live in
-`test/admin-featured-unpublish-acceptance.test.ts` and
-`test/admin-featured-unpublish-invariants.test.ts`. Installed Kit and Hono
+~~test/admin-featured-unpublish-acceptance.test.ts~~ and
+~~test/admin-featured-unpublish-invariants.test.ts~~. Installed Kit and Hono
 parity lives in `ci/fixtures/kit-admin-serving.mjs`.
 
 The featured editor submits `POST /admin/featured/:id/delete`. Kit serves native
@@ -187,7 +187,7 @@ to an error page, on the Next candidate in both phases.
 
 ## Current mounted registration inventory
 
-Guard: `test/route-inventory.test.ts`; snapshot: `test/fixtures/route-inventory.json`.
+Guard: ~~test/route-inventory.test.ts~~; snapshot: `test/fixtures/route-inventory.json`.
 This table records the current Worker, not an assertion that every legacy parity
 feature is finished. It includes `ALL` middleware and the RSVP 405 fallback.
 Stacked handlers at the same method/path are one entry; the exposure and throttle

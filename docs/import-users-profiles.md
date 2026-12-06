@@ -72,7 +72,7 @@ The verification diff tool tracked by [TOG-10835](/TOG/issues/TOG-10835) is not 
 # Focused fixture tests use the approved disposable test service.
 env -u AUDIT_IMPORT_TEST_DATABASE_URL -u LEGACY_DATABASE_URL -u BOT_DATABASE_URL \
   DATABASE_URL=postgres://agent_test@agent-testdb:5432/two_web_next \
-  npx vitest run test/import-users-profiles.test.ts test/import-users-profiles-encoding.test.ts
+  npx vitest run test/import-users-profiles.test.ts
 # First create a fresh run-owned database; replace the suffix each run.
 export TEST_DB=two_web_next_tog1234567890123456
 export DATABASE_URL="postgres://agent_test@agent-testdb:5432/${TEST_DB}"

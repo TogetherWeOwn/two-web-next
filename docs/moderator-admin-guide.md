@@ -900,7 +900,7 @@ For maintainers checking this guide:
   [missed-search widget](../src/events/search-log.ts) and
   [error pages](../src/error-pages.tsx): current homepage wiring and diagnostic copy.
 - [Admin tests](../test/admin.test.ts), [admin read tests](../test/admin-reads.test.ts)
-  and [event search tests](../test/event-search.test.ts): executable behavior checks.
+  and event search tests: executable behavior checks.
 - [Route ownership](../src/route-ownership.ts) and the
   [Kit parity gates](kit-parity-gates.md): which renderer owns each admin GET
   and the manifest-disable rollback. The `test/kit-*` suites pin each Kit

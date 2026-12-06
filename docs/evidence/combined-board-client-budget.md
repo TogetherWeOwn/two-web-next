@@ -146,7 +146,7 @@ source/acceptance diff from `5f4f1c659` to frozen candidate `723957121b65`:
 - `src/leaderboards/members.ts`
 - `src/leaderboards/pages.tsx`
 - `web/src/routes/leaderboards/members/+page.svelte`
-- `test/member-board-captions-empty-recovery-acceptance.test.ts`
+- ~~test/member-board-captions-empty-recovery-acceptance.test.ts~~
 
 The overlay applies cleanly. The feature's budget-history edit, screenshots
 and baselines are not build inputs and were not overlaid. No feature source

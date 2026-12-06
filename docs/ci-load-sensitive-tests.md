@@ -116,16 +116,11 @@ timing check to fake timers; do not retry the job until it passes.
 | Test | Limit | Why it stays |
 | --- | --- | --- |
 | `test/hot-path-indexes.test.ts` (1× 15 s) | 15 s per test | Bounds the event-scoped offer regression across both RSVP fixture sizes and transactional rollback |
-| `test/up-db.test.ts` (5× 10 s) | 10 s per test; elapsed `< 3500`/`< 4000` ms | Asserts the up-probe's own DB deadlines |
-| `test/db-ping-cli.test.mjs` (1× 10 s) | 10 s; elapsed `< 500`/`< 2500` ms | Asserts the CLI's probe and cleanup deadlines |
-| `test/counts-worker.test.ts` (4× 10 s) | 10 s per test | Bounds the miniflare counts Worker runs |
 | `test/remote-runner-isolation.test.ts:547` (1× 10 s) | 10 s; child exec 10 s | Asserts the runner's kill deadline |
 | `test/session-rotation-revocation-race.test.ts:230` (1× 10 s) | 10 s | Bounds the rotation/revocation race |
 | `test/agent-events-grant-admission-race.test.ts:142` | `expect.poll` 4 s | Waits for the blocked admission backend |
-| `test/home-events-db.test.ts` | elapsed `< 1500` ms | Home page DB read budget |
 | `test/featured.test.ts:296` | elapsed `< 2000` ms | Featured rail fail-open budget |
-| `test/worker-runner.test.ts:720` | elapsed `< 5000` ms | Worker request deadline |
-| `test/event-search.test.ts` | elapsed `< 1000`-`< 2000` ms | Search-log write/read deadlines (see below) |
+| ~~test/worker-runner.test.ts:720~~ | elapsed `< 5000` ms | Worker request deadline |
 | `test/event-ics-schema.test.ts` | 90 s; `drizzle-kit generate` 60 s | Spawns drizzle-kit, the slowest step on a loaded host |
 | `test/web-db-binding.test.ts:217` | 30 s | 31 sequential PATCH requests against the DB binding |
 | `test/admin-validation.property.test.ts` | hard 10 s | Seeded property suite; intentionally hard |
@@ -133,28 +128,19 @@ timing check to fake timers; do not retry the job until it passes.
 | `test/agent-events-shield.test.ts` "bounds the shield lock wait under contention" | elapsed `< 4000` ms | Proves the shield gives up on a held advisory lock with a retryable 503 (`lockWaitMs: 50`) instead of waiting for the holder |
 | `test/jobs-postgres.test.ts` "flight body queries run on the reserved tx (no max:1 deadlock)" | 3 s race timer | Detects the `max: 1` pool deadlock; a passing run finishes in milliseconds |
 | `test/jobs-postgres.test.ts` "overlapping cron invocations single-flight…", "different jobs do not block each other" | 200 ms / 100 ms sleeps | Give the first flight time to take its lock before the second starts; a longer pause is safe, a shorter one can let the second flight win |
-| `test/rsvp-lock-busy.test.ts` (queued control) | `expect.poll` 4 s | Waits for the waiter backend to queue on the member advisory lock before releasing, proving the wait-then-judge path rather than a race past the holder |
-| `test/agent-events-inner-lock-busy.test.ts` (busy cases) | 8 s `pg_stat_activity` poll | Waits for the measured backend to block on the held inner advisory lock before starting the 1 s database-side self-release, so CI-load pre-lock latency cannot spend the magnitude window; an admitted verdict without any observed block fails as a stall, distinct from the magnitude failure |
 | `test/human-throttle-concurrency.test.ts` "uses post-lock time for expiry…" | 1.1 s held lock vs 2 s `WEB_THROTTLE_LOCK_TIMEOUT_MS` | The admission must acquire the held lock before the 2 s timeout so the post-lock expiry read still charges; a much slower host would refuse with no hit and break the row-count asserts |
-| `test/alert-probe-disposal-acceptance.test.ts` (5× 3 s) | 3 s per test (`it.each` trailing literal) | The disposal probes assert the probe's own 2 s `timeoutMs` budget with exactly-once disposal per mode; 3 s bounds the five disposal-mode `it.each` blocks without tripping the 30 s default on a loaded host |
 | `test/admin-editor-expiry-departure.test.ts` (4× 20 s) | 20 s per test | Browser-driven expiry/departure flows (reloads with 5 s Playwright caps, session-expired veto, recovery landing); 20 s bounds the Chromium round-trips |
-| `test/jobs-worker-lifetime.test.ts` (3× 20 s) | 20 s per test | Successor-compensation and lease tests with pool shutdown, cron recovery and trigger-held INSERTs; 20 s bounds the database-held lock waits (the two 15 s `beforeEach`/`afterEach` hook limits are out of scope and uncounted) |
 | `test/import-audit-datestyle-db.test.ts` (1× 20 s) | 20 s per test | Full legacy-fixture replay (preview, apply, replay over two stamps) with the pooled-session `SET LOCAL` datestyle matrix; 20 s bounds the multi-pass replay |
 | `test/admin-keyed-mounted.test.ts` (1× 15 s) | 15 s per test | Forced-overlap roster/join rendezvous behind gated sensitive reads; 15 s bounds the two-gate handshake |
 | `test/keyed-member-reads.test.ts` (1× 15 s) | 15 s per test | Forced-overlap reads rendezvous after distinct sensitive reads; 15 s bounds the gate handshake |
 | `test/agent-events-shared.test.ts` (1× 15 s) | 15 s per test | A queued human publish serialized behind a real agent cancellation; 15 s bounds the cross-flight gate handshake |
-| `test/agent-events-event-key-control-bytes.test.ts` (3× 15 s) | 15 s per test | Advisory-lock equivalence and wait proofs (same null-key lock, owned-lock wait, lock-name hygiene); 15 s bounds the lock-wait handshakes |
-| `test/jobs-isolation.test.ts` (3× 15 s) | 15 s per test | PR68 single-flight tests with blocking-holder handshakes; 15 s bounds the holder/release rendezvous (the 15 s `beforeEach`/`afterEach` hook limits are out of scope and uncounted) |
 | `test/session-revocation-rotation.test.ts` (2× 15 s) | 15 s per test | Rotation/revocation race windows with `pg_sleep`-backed expiry; 15 s bounds the race settlement |
-| `test/queue-settlement-released-acceptance.test.ts` (1× 15 s) | 15 s per test | The hung released-stamp case must stay bounded yet fail open to retry; 15 s bounds the hung clock |
 | `ci/audit-lifecycle.test.mjs` (1× 20 s, 2× 2 s) | 20 s browser signal cleanup; 2 s child shutdown | The browser proof waits through 1.2 s disposal after a real signal before recording evidence; the two child-process probes bound shutdown for already-exited and running children |
-| `test/tail-build-attribution-acceptance.test.ts` (1× 15 s) | 15 s per test (options form) | A healthy response whose body stalls must still let a failing synthetic check page without attribution; 15 s bounds settlement of the Tail worker's independent body-read deadline |
 | `test/member-erasure-chained-rotation.test.ts` (1× 15 s) | 15 s per test | Held session-row locks force three fresh erasure passes across chained rotations; 15 s bounds the lock-wait handshakes and successor cleanup |
 | `test/member-erasure-inflight-rotation-acceptance.test.ts` (4× 15 s) | 15 s per test | Held-row rotation/erasure rendezvous, bystander isolation, queued-erasure ordering and rollback controls; 15 s bounds the database lock-wait handshakes and cleanup |
-| `test/prune-execution-budget-acceptance.test.ts` | 8,000 ms default JavaScript observation ceiling (2,000 ms lease controls) vs 5,000 ms DB-side lock/statement budget | Witnesses active DELETE waits through `pg_stat_activity` (`Lock` plus `pg_blocking_pids`, or `PgSleep`) and requires settlement before external release/cleanup; leaves margin beyond the DB cap while proving cancellation, restored settings and healthy-sibling commits |
 
-The lock-busy busy verdicts (`test/web-throttle-lock-busy.test.ts` and the
-busy cases in `test/rsvp-lock-busy.test.ts`) carry no JavaScript timing
+The lock-busy busy verdicts (~~test/web-throttle-lock-busy.test.ts~~ and the
+busy cases in ~~test/rsvp-lock-busy.test.ts~~) carry no JavaScript timing
 assert and need no row here: the holder handshake plus a direct await proves
 the configured database-side lock timeout fired, with the vitest test
 timeout as the backstop for an unbounded wait. Magnitude is pinned
@@ -177,7 +163,7 @@ client deadline (`FUNNEL_READ_DEADLINE_MS`, `LOG_READ_DEADLINE_MS`) is 1.5 s.
 The client deadline must outlast the DB-side cap plus the other widget's
 transaction. If it fires while a counted read is still pending, the
 member-read boundary refuses the whole page with 503.
-`test/event-search.test.ts` ("loaded host") pins this.
+~~test/event-search.test.ts~~ ("loaded host") pins this.
 
 ## Lock TTL proofs
 

@@ -113,8 +113,8 @@ branch: **not verified**.
 ## Current heartbeat verification (2026-09-30, review-fix leg)
 
 - `npm test` (full repo suite): **194 passed / 41 skipped, 17 files PASS**, 2
-  files skipped. Includes `test/hyperdrive-probe.test.ts` 17/17 (DB mocked)
-  and new `test/worker-runner.test.ts` 9/9 (offline config-boundary +
+  files skipped. Includes ~~test/hyperdrive-probe.test.ts~~ 17/17 (DB mocked)
+  and new ~~test/worker-runner.test.ts~~ 9/9 (offline config-boundary +
   startup-bound + wrapper-teardown regressions).
 - `tsc --noEmit`: **PASS**.
 - `python3 -B spike/hyperdrive-semantics/checks.py`: **3/3 PASS** against
@@ -131,7 +131,7 @@ branch: **not verified**.
   survivors on any runner exit (status preserved), on interruption (143), and
   on a 600 s expiry. Startup-bound behavior was verified offline (never-ready
   startup -> exit 2 in ~300 ms at 300 ms budget; nonzero-exit child reaping
-  and SIGTERM-interruption teardown confirmed via `test/worker-runner.test.ts`
+  and SIGTERM-interruption teardown confirmed via ~~test/worker-runner.test.ts~~
   with inert fakes; old-wrapper leak reproduced as negative control). No live
   Worker SQL result obtained; no staging/prod probe.
 - Runner syntax (`node --check`, `bash -n`) and `git diff --check`: **PASS**.
@@ -166,7 +166,7 @@ same branch; PR #44 left open, not merged.
   process group (`set -m`) and reaps survivors on any runner exit (exit status
   preserved), on interruption (exit 143), and on a 600 s expiry — the mechanism
   that actually terminates a hung startup, since a `Promise.race` alone cannot.
-- **Offline regressions** (`test/worker-runner.test.ts`, 9 tests, no
+- **Offline regressions** (~~test/worker-runner.test.ts~~, 9 tests, no
   Worker/DB/network): config uses `vars` not `hyperdrive`, pins the exact
   test-container URL with empty password, passes the real boundary validators
   (wrangler `validateVars` semantics + live `HyperdriveSchema` negative

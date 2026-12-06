@@ -59,6 +59,6 @@ measured sizes and exact ceilings, and reject one byte over each.
 
 Undo: revert the whole PR. The ErrorShell change, these fragment and
 oracle edits, this decision and
-`test/kit-outage-header-404-search-acceptance.test.ts` go together. That
+~~test/kit-outage-header-404-search-acceptance.test.ts~~ go together. That
 test expects "Open Discord" on 403, 429, 500 and 503, so it fails
 against the restored sign-in header if it stays behind.
