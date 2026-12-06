@@ -8,6 +8,7 @@ import {
   listPublishedGameThemes,
   loadCatalogDeals,
   loadCatalogGame,
+  loadCatalogStoreDeals,
   lowestGamePrices,
   relatedGames,
 } from "../src/games/catalog";
@@ -647,9 +648,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await sql`with steam_game as (
       insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
       values (9000009, 'earlier-steam', true, 'A Steam Game', now(), now() + interval '24 hours') returning igdb_id
-    ) insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
-      select igdb_id, 'steam', n::text, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
-      from steam_game cross join generate_series(1, 100) as offers(n)`;
+    ) insert into game_deals
+      (igdb_id, store_key, offer_key, currency, price_minor, product_url,
+        observed_at, valid_until, is_discounted)
+      select igdb_id, 'steam', 'sitemap-fixture-' || n, 'USD', 1999,
+        'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
+      from steam_game cross join generate_series(1, 101) as offers(n)`;
     // The seeded Impact deep link serves Humble offers without a feed link.
     expect(await loadCatalogDeals(fixture!.db, "catalog-deal")).toEqual([
       expect.objectContaining({
@@ -678,16 +682,35 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect.objectContaining({ href: "https://store.steampowered.com/app/1", sponsored: false }),
     );
     // A store page is not crowded out by another store's offers.
-    expect(await loadCatalogDeals(fixture!.db, undefined, "humble")).toEqual([
+    const humbleOffers = await loadCatalogDeals(fixture!.db, undefined, "humble");
+    expect(humbleOffers).toEqual([
       expect.objectContaining({ slug: "catalog-deal", sponsored: true }),
     ]);
     const steamOffers = await loadCatalogDeals(fixture!.db, undefined, "steam");
     expect(steamOffers).toHaveLength(100);
     expect(steamOffers.every((offer) => offer.store === "Steam")).toBe(true);
+    expect(await loadCatalogStoreDeals(fixture!.db)).toEqual([
+      { store: "humble", deals: humbleOffers },
+      { store: "steam", deals: steamOffers },
+    ]);
+
+    await sql`update store_affiliate_configs set enabled = false where store_key = 'humble-bundle'`;
+    try {
+      expect(await loadCatalogStoreDeals(fixture!.db)).toEqual([
+        { store: "humble", deals: [] },
+        { store: "steam", deals: steamOffers },
+      ]);
+    } finally {
+      await sql`update store_affiliate_configs set enabled = true where store_key = 'humble-bundle'`;
+    }
 
     await sql`update game_deals set is_discounted = false where igdb_id in (9000004, 9000009)`;
     expect(await loadCatalogDeals(fixture!.db)).toEqual([]);
     expect(await loadCatalogDeals(fixture!.db, "earlier-steam")).toHaveLength(100);
+    expect(await loadCatalogStoreDeals(fixture!.db)).toEqual([
+      { store: "humble", deals: [] },
+      { store: "steam", deals: [] },
+    ]);
 
     await sql`update store_affiliate_configs set affiliate_tag = null where store_key = 'humble-bundle'`;
     await sql`update game_deals set is_discounted = true,
