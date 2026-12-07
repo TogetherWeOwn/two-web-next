@@ -129,7 +129,9 @@ Worker logs as well as the pages.
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet
    built without that define.
-3. Use `production-jobs-release.yml` to release the Jobs config with both flags
+3. Release the Jobs config with both flags (the `production-jobs-release.yml`
+   workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520) and has no replacement yet, so this is a separately
+   authorized operator step; see [production-jobs-handoff.md](production-jobs-handoff.md))
    and the verified Steam map. Verify a successful scheduled refresh and a fresh
    Steam offer before enabling the Web price integration. The job runs every
    ten minutes and fetches 20 games per run, so the 27 launch games take two

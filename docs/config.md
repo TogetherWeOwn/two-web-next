@@ -41,23 +41,22 @@ PRs, logs or command arguments.
   declares the jobs **`env.production`** block (both production consumers and
   both production crons; see
   [production-jobs-handoff.md](./production-jobs-handoff.md)).
-  [`.github/workflows/deploy-production.yml`](../.github/workflows/deploy-production.yml)
-  promotes automatically on `e2e-staging` completion plus a daily schedule
-  backstop (keeping manual dispatch), gated by
-  `PRODUCTION_DEPLOY_ENABLED`, the live `production` Environment's protection,
-  exact-SHA CI and the Hyperdrive sentinel check, with a 30-minute staging
-  soak, already-live skip, pending-migration stop and `PRODUCTION_HOLD_UNTIL`.
-  Default selection (including an empty-SHA dispatch) also requires a known live
-  commit and verified forward ancestry before candidate checkout; behind,
-  divergent or unproven ancestry is refused. An explicit matching dispatch SHA
-  retains the separately authorized recovery route and all its other gates
-  ([ancestry contract](./runbook.md#default-promotion-ancestry-admission)).
-  By default, protection requires
-  reviewers with self-review prevented; with `PRODUCTION_AUTO_APPROVE=true`, the
-  gate instead requires a main-only deployment policy and successful staging
-  deploy and `e2e-staging` runs on the same SHA, with an executed, passing
-  `staging-quality` job. Neither the checked-in config nor the workflow
-  bypasses those gates: production deployment, DNS and database/queue
+  A stable [`release.yml`](../.github/workflows/release.yml) run promotes it
+  through `scripts/deploy.sh production` under the `production` Environment's
+  protection. The script refuses while production lacks this commit's
+  migrations (apply them first with
+  [`db-migrate.yml`](../.github/workflows/db-migrate.yml)), then uploads a
+  Version and promotes it 5/50/100% with smoke checks, rolling back on failure.
+  The old `deploy-production.yml`
+  ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520))
+  also enforced `PRODUCTION_DEPLOY_ENABLED`, a 30-minute staging soak, an
+  already-live skip, `PRODUCTION_HOLD_UNTIL`, forward-ancestry admission
+  ([ancestry contract](./runbook.md#default-promotion-ancestry-admission)) and,
+  with `PRODUCTION_AUTO_APPROVE=true`, successful staging deploy, `e2e-staging`
+  and `staging-quality` runs on the same SHA; the release flow does not run
+  those checks now.
+  Neither the checked-in config nor the release flow
+  bypasses the Environment protection: production deployment, DNS and database/queue
   provisioning each stay separately gated. There is no
   `env.staging` block. Do not infer isolation from a var's name or these labels.
 

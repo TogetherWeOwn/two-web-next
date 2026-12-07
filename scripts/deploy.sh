@@ -13,8 +13,8 @@
 #   7. check /up and /version report this commit, then smoke the public routes.
 #
 # Production (stable releases): togetherweown.com, Worker `two-web-next-production`.
-#   1. refuse when production lacks migrations this commit needs (migrations are
-#      applied out of band; this script never migrates production);
+#   1. refuse when production lacks migrations this commit needs (this script never
+#      migrates production; .github/workflows/db-migrate.yml applies them by hand);
 #   2. build the production bundle without deploying, check the Worker's secret
 #      names, the production moderator config and the alert Tail Worker;
 #   3. upload the version without touching routes, domains or cron triggers;
@@ -136,7 +136,10 @@ deploy_production() {
 
   : "${GITHUB_TOKEN:?GITHUB_TOKEN is required to read the migration journals}"
   export DEPLOY_SHA="$commit" CUTOVER_MODE=ordinary
-  node ci/production-deploy-gate.mjs --check-migrations
+  if ! node ci/production-deploy-gate.mjs --check-migrations; then
+    echo "Production lacks migrations this commit needs. Apply them with the db-migrate workflow (.github/workflows/db-migrate.yml, docs/db-migrations.md), then re-run this release." >&2
+    exit 1
+  fi
 
   npm run generate:first-party
   rm -rf dist-production
