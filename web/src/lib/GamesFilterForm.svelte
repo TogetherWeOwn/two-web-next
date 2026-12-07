@@ -117,21 +117,21 @@ let { form }: { form: GamesFilterFormModel } = $props();
   .refinements ul { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
   .refinements a {
     display: inline-block;
-    border: 1px solid var(--color-lobby-line);
+    border: 1px solid var(--border);
     border-radius: 999px;
-    background: var(--color-lobby-raised);
+    background: var(--g2);
     padding: 0.25rem 0.75rem;
     color: inherit;
   }
-  .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; accent-color: var(--color-lobby-accent); }
+  .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; accent-color: var(--ember); }
   .filters fieldset {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem 1rem;
     margin: 0;
-    border: 1px solid var(--color-lobby-line);
+    border: 1px solid var(--border);
     border-radius: 0.75rem;
-    background: var(--color-lobby-raised);
+    background: var(--g2);
     color: inherit;
     padding: 0.5rem 0.75rem 0.75rem;
   }
@@ -140,7 +140,19 @@ let { form }: { form: GamesFilterFormModel } = $props();
   .filters .choice { display: grid; align-content: start; gap: 0.25rem; min-inline-size: 0; }
   .filters select { min-block-size: 3rem; max-inline-size: 100%; font: inherit; }
   .filters small { max-inline-size: 30ch; }
-  .filters input[type="number"] { width: 5.5rem; }
+  .filters input[type="number"] {
+    width: 5.5rem;
+    background: var(--g0);
+    color: var(--t1);
+    border: 1px solid var(--t3);
+    border-radius: var(--radius-s);
+  }
+  .filters input:is([type="checkbox"], [type="radio"]):not(:focus-visible) {
+    outline: 1px solid var(--t3);
+    outline-offset: 1px;
+  }
+  .filters input[type="checkbox"] { border-radius: 2px; }
+  .filters input[type="radio"] { border-radius: 50%; }
   .review-field { display: grid; justify-items: start; gap: 0.375rem; }
   .review-field input { font: inherit; min-block-size: 2rem; }
   @media (pointer: coarse) { .review-field input { min-block-size: 3rem; } }
