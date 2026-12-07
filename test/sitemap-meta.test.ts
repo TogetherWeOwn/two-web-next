@@ -284,13 +284,19 @@ describe("Kit sitemap catalog and read admission", () => {
     const gdaFetch = vi.fn(async (_url: string) =>
       Response.json({
         store: "steam",
-        productId: "400",
-        prices: [
+        region: "us",
+        items: [
           {
-            region: "us",
-            status: "priced",
-            checkedAt: steamOffer.observed_at,
-            price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 2499 },
+            store: "steam",
+            productId: "400",
+            prices: [
+              {
+                region: "us",
+                status: "priced",
+                checkedAt: steamOffer.observed_at,
+                price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 2499 },
+              },
+            ],
           },
         ],
       }),
@@ -312,7 +318,7 @@ describe("Kit sitemap catalog and read admission", () => {
       expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
       expect(xml).not.toContain("?store=steam");
       expect(gdaFetch.mock.calls).toEqual([
-        ["https://gda.example.test/v1/prices/steam/400?region=us", expect.any(Object)],
+        ["https://gda.example.test/v1/prices/steam?ids=400&region=us", expect.any(Object)],
       ]);
       expect(info).toHaveBeenCalledWith(
         expect.objectContaining({ event: "gda_sitemap_read", deals: { ended: 1 } }),
