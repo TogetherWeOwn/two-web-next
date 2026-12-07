@@ -26,8 +26,7 @@ import {
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
-import { gdaClient } from "../../../../src/games/gda";
-import { discoveryDealCards, GDA_READ_TIMEOUT_MS } from "../../../../src/games/gda-read";
+import { discoveryDealCards, gdaReadClient } from "../../../../src/games/gda-read";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
 import { gamesIndexLinked } from "../../../../src/games/routes";
 import { canonicalUrl } from "../../../../src/seo";
@@ -70,7 +69,7 @@ async function readDiscoverySection<T>(section: string, read: Promise<T[]>): Pro
 }
 
 async function gamesDiscovery(db: Awaited<ReturnType<typeof catalogDb>>, deals: boolean) {
-  const client = deals ? gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS }) : null;
+  const client = deals ? gdaReadClient(env) : null;
   const releasePreview = (preset: "upcoming" | "new") =>
     readDiscoverySection(
       preset,

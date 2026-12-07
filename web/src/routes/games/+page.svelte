@@ -9,7 +9,9 @@ import type { PageProps } from "./$types";
 let { data }: PageProps = $props();
 
 const count = new Intl.NumberFormat("en");
-const released = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+const releaseDate = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" });
+// Catalog release dates are YYYY-MM-DD, so they can be compared as calendar dates.
+const todayUtc = new Date(Date.now()).toISOString().slice(0, 10);
 const usd = new Intl.NumberFormat("en", {
   style: "currency",
   currency: "USD",
@@ -46,7 +48,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
                   </p>
                   {#if game.recentLow}<p class="badges"><Tag variant="ok">Recent recorded low</Tag></p>{/if}
                 {:else if game.releaseDate}
-                  <p class="meta"><time datetime={game.releaseDate}>{released.format(new Date(game.releaseDate))}</time></p>
+                  <p class="meta">{game.releaseDate > todayUtc ? "Upcoming" : "Released"} <time datetime={game.releaseDate}>{releaseDate.format(new Date(game.releaseDate))}</time></p>
                 {/if}
               </div>
             </article>
@@ -109,7 +111,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
             {/if}
             <svelte:element this={data.discovery ? "h3" : "h2"} class="card-title"><a href={`/games/${game.slug}`}>{game.name}</a></svelte:element>
             {#if game.releaseDate}
-              <p class="meta">Released <time datetime={game.releaseDate}>{released.format(new Date(game.releaseDate))}</time></p>
+              <p class="meta">{game.releaseDate > todayUtc ? "Upcoming" : "Released"} <time datetime={game.releaseDate}>{releaseDate.format(new Date(game.releaseDate))}</time></p>
             {/if}
             {#if game.genres.length}<p class="meta">{game.genres.slice(0, 3).join(", ")}</p>{/if}
             {#if game.platforms.length}<p class="meta">{game.platforms.slice(0, 3).join(", ")}</p>{/if}
