@@ -174,7 +174,7 @@
         // The cron owner refreshes the same verified Steam products as staging.
         "IGDB_GAMES_ENABLED": "true",
         "DEALS_HUB_ENABLED": "true",
-        "DEALS_PRODUCT_MAP": "{\"steam\":{\"1091500\":1877,\"292030\":1942,\"1174180\":25076,\"413150\":17000,\"105600\":1879,\"892970\":104967,\"548430\":27134,\"632360\":28512,\"294100\":9789,\"1172620\":11137,\"374320\":11133,\"632470\":141540}}",
+        "DEALS_PRODUCT_MAP": "{\"steam\":{\"1091500\":1877,\"292030\":1942,\"1174180\":25076,\"413150\":17000,\"105600\":1879,\"892970\":104967,\"548430\":27134,\"632360\":28512,\"294100\":9789,\"1172620\":11137,\"374320\":11133,\"632470\":141540},\"indiegala\":{\"920210\":{\"igdbId\":119305,\"productUrl\":\"https://www.indiegala.com/store/game/lego-star-warstm-the-skywalker-saga/920210\"}}}",
         "GAME_EXTRAS_ENABLED": "true",
         "GAME_RANKS_ENABLED": "true",
         // Price alert delivery: the production guild, as in the web

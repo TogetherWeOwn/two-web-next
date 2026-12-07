@@ -300,6 +300,7 @@ exactly once.
 | `src/body-limit.ts` | http-guard |
 | `src/bot/` | bot |
 | `src/config-warn.ts` | observability |
+| `src/content-edge.ts` | content |
 | `src/counts.ts` | content |
 | `src/crossplay.ts` | content |
 | `src/css-dictionary.ts` | content |
