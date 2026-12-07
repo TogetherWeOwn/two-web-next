@@ -76,8 +76,8 @@ refreshes; heavy shared clients may receive 429 and should respect `Retry-After`
 
 ## CI loopback budget
 
-Off-edge requests carry no `CF-Connecting-IP`, so every suite in the `e2e.yml`
-`browser-smoke` job shares the one `events-read:anon` bucket on the disposable
+Off-edge requests carry no `CF-Connecting-IP`, so every suite in the `browser-smoke` job (from the `e2e.yml` workflow,
+[removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)) shares the one `events-read:anon` bucket on the disposable
 Postgres. The visual, journey, parity and perf suites run sequentially and
 issue well over 60 guarded reads inside a 60-second window, so whichever
 navigation lands past the budget gets a 429 with a matching URL and times out
