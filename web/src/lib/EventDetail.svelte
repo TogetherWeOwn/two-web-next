@@ -471,6 +471,8 @@ const detailIslands = $derived([
   @media (hover: hover) { .seat-action:not(.seat-action-primary):hover { background: var(--color-g3); } }
   .seat-action:focus-visible { outline: var(--focus-width) solid var(--color-focus-ring); outline-offset: var(--focus-offset); }
   .seat-card > .seat-action { width: 100%; margin-top: var(--space-3); }
+  @media (hover: hover) { .seat-action:hover { text-decoration: underline; } }
+  .seat-action:active { text-decoration: underline double; }
   @media (forced-colors: active) {
     .seat-action { border: 1px solid ButtonText; }
     .seat-action:focus-visible { outline-color: Highlight; }
