@@ -88,6 +88,11 @@ deploy_staging() {
 
   # Logs the live version (the rollback pointer); never fails the deploy.
   node bin/revision-check.mjs "$origin" || true
+  # Staging retains old dead letters until an operator discards them, so the smoke
+  # check below gates only on new ones. No readable count means no baseline, which
+  # keeps the strict "no dead letters" gate.
+  local failed_baseline
+  failed_baseline="$(curl -fsS --max-time 20 "$origin/up" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{const n=JSON.parse(s)?.queue?.failed;process.stdout.write(Number.isInteger(n)&&n>=0?String(n):"")})' 2>/dev/null || true)"
   node ci/check-jobs-secrets.mjs
   for q in "${queues[@]}"; do
     # "Already exists" is fine; a real permission error surfaces at deploy.
@@ -111,7 +116,7 @@ deploy_staging() {
 
   node bin/revision-check.mjs "$origin" "$commit"
   node bin/version-check.mjs "$origin" "$commit"
-  retry node bin/smoke.mjs "$origin" --fail-on-ready-wait-critical
+  retry node bin/smoke.mjs "$origin" --fail-on-ready-wait-critical ${failed_baseline:+--failed-baseline "$failed_baseline"}
 }
 
 worker="two-web-next-production"

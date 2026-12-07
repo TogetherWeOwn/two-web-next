@@ -123,6 +123,17 @@ let { form }: { form: GamesFilterFormModel } = $props();
       {/each}
     </fieldset>
   {/if}
+  {#if form.subscriptions.length}
+    <fieldset aria-describedby="subscriptions-scope">
+      <legend>Subscription</legend>
+      {#each form.subscriptions as item (item.name)}
+        <label for={`subscription-${item.name}`}>
+          <input id={`subscription-${item.name}`} type="checkbox" name="subscription" value={item.name} checked={item.checked} /> {item.label}
+        </label>
+      {/each}
+      <p id="subscriptions-scope">U.S. catalogs. Availability varies by plan and platform.</p>
+    </fieldset>
+  {/if}
   <p class="actions">
     <button type="submit" class="btn">Apply filters</button>
     {#if form.active}<a href="/games">Clear filters</a>{/if}
@@ -190,5 +201,6 @@ let { form }: { form: GamesFilterFormModel } = $props();
   .filters .critic-score { display: grid; justify-items: start; gap: 0.375rem; }
   .critic-score input { font: inherit; min-block-size: 3rem; padding-inline: 0.5rem; }
   .score-hint { color: var(--color-lobby-muted); font-size: 0.875rem; }
+  #subscriptions-scope { flex-basis: 100%; margin: 0; color: var(--color-lobby-muted); font-size: 0.875rem; }
   .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
 </style>
