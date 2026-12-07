@@ -11,8 +11,8 @@ import {
   loadCatalogDeals,
   loadCatalogGame,
   loadCatalogStoreDeals,
-  lowestVerifiedUsdPrice,
   loadSponsoredDeal,
+  lowestVerifiedUsdPrice,
   relatedGames,
 } from "../src/games/catalog";
 import { readCommunityRanks, refreshCommunityRanks } from "../src/games/community-ranks";
