@@ -166,6 +166,51 @@ describe("GDA read path", () => {
     });
   });
 
+  it.each([
+    ["after expiry", "2026-11-29T23:59:59.999Z"],
+    ["at expiry", "2026-11-30T00:00:00.000Z"],
+  ])("keeps local prices and low claims %s", async (_boundary, checkedAt) => {
+    const deals = [steam("1"), steam("2")].map((deal) => ({
+      ...deal,
+      observedAt: "2026-11-29T00:00:00.000Z",
+      price: "USD 19.99",
+    }));
+    const { gda } = client((id) => priced(id === "1" ? {} : { finalMinor: 2499 }, checkedAt));
+
+    expect(await gdaDeals(gda, deals, "/deals")).toEqual({ deals, outcome: "upstream_fallback" });
+    expect((await gdaGamePage(gda, { ...page, deals }, 113112, "hades")).deals).toEqual(deals);
+  });
+
+  it("replaces prices and drops ended sales from /deals just before expiry", async () => {
+    const deals = [steam("1"), steam("2")].map((deal) => ({
+      ...deal,
+      observedAt: "2026-11-29T00:00:00.000Z",
+    }));
+    const checkedAt = "2026-11-30T00:00:00.001Z";
+    const { gda } = client((id) => priced(id === "1" ? {} : { finalMinor: 2499 }, checkedAt));
+
+    const discounted = {
+      ...deals[0],
+      amount: 12.49,
+      price: "USD\u00a012.49",
+      historicalLow: null,
+      isHistoricalLow: false,
+      observedAt: checkedAt,
+      validUntil: "2026-12-03T00:00:00.001Z",
+    };
+    expect(await gdaDeals(gda, deals, "/deals")).toEqual({
+      deals: [discounted],
+      outcome: "upstream_success",
+    });
+    const game = await gdaGamePage(gda, { ...page, deals }, 113112, "hades");
+    expect(game.deals[0]).toEqual(discounted);
+    expect(game.deals[1]).toMatchObject({
+      amount: 24.99,
+      historicalLow: null,
+      isHistoricalLow: false,
+    });
+  });
+
   it("keeps a valid zero-price Steam offer on /deals", async () => {
     const { gda } = client(() => priced({ initialMinor: 0, finalMinor: 0 }));
     const { deals: served } = await gdaDeals(gda, [steam("1145360")], "/deals");
