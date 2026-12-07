@@ -45,6 +45,7 @@ export const GET: RequestHandler = async ({ request, cookies, url, locals, setHe
       collected,
       locals.restoredWrite === true && !island,
       request.headers.get("x-two-island") === "events-calendar",
+      locals.dealsLinked === true,
     );
     const response = new Response(rendered.body, {
       status: rendered.status,

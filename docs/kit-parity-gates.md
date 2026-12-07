@@ -330,7 +330,7 @@ installed proof. Cutover qualification runs the full installed proof there.
 
 ### All-off production configuration replay
 
-[XFS qualification](../.github/workflows/xfs-qualification.yml) replays the exact head and production origin on pure Hono and the installed Kit facade, using local assets, disposable Postgres and outbound stubs.
+XFS qualification (the `xfs-qualification.yml` workflow, [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520), so it no longer runs) replayed the exact head and production origin on pure Hono and the installed Kit facade, using local assets, disposable Postgres and outbound stubs.
 It retains both recordings, config/output hashes, the comparison and logs. Fixture admission failures and unapproved drift fail the run.
 For apex HTML served by the Kit Worker, the comparison requires the two Cloudflare beacon paths in `script-src` alongside the original Hono policy. It compares all other directives and headers against the recorded baseline.
 

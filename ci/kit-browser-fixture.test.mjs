@@ -544,6 +544,43 @@ if (query.order === 'desc') rows.reverse();
       await assertSort("Title", "descending");
       assert.deepEqual(await rowTitles(), ["Fixture night Zulu", "Fixture night Alpha"]);
       await capture("title-descending");
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const region = page.getByRole("region", { name: "Events list" });
+      const titleLink = table.getByRole("link", { name: "Sort by title ascending" });
+      const titleCell = table.locator("tbody tr:first-child td:first-child");
+      const metrics = () =>
+        region.evaluate((element) => ({
+          offset: element.scrollLeft,
+          width: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          viewportWidth: document.documentElement.clientWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          focusWidth: getComputedStyle(element).outlineWidth,
+          tokenWidth: getComputedStyle(element).getPropertyValue("--focus-width").trim(),
+        }));
+      await titleLink.focus();
+      await page.keyboard.press("Shift+Tab");
+      assert.equal(await region.evaluate((element) => element.matches(":focus-visible")), true);
+      const before = await metrics();
+      assert.equal(before.tokenWidth, "2px");
+      assert.equal(before.focusWidth, before.tokenWidth);
+      assert.equal(before.documentWidth, before.viewportWidth);
+      assert.ok(before.scrollWidth > before.width, "the table overflows inside its region");
+      const titleLeft = (await titleCell.boundingBox()).x;
+      await page.keyboard.press("ArrowRight");
+      await region.waitForFunction(
+        (element, offset) => element.scrollLeft > offset,
+        before.offset,
+        {
+          timeout: 5000,
+        },
+      );
+      assert.ok(Math.abs((await titleCell.boundingBox()).x - titleLeft) < 1, "title stays in view");
+      if (process.env.KIT_CALENDAR_EVIDENCE_DIR) {
+        const directory = join(process.env.KIT_CALENDAR_EVIDENCE_DIR, "admin-events-sort");
+        await page.screenshot({ path: join(directory, "390-keyboard-scroll.png") });
+      }
     },
   );
 });

@@ -253,19 +253,3 @@ describe("smoke machine verdict", () => {
     expect(result.stderr).toMatch(/ledger/i);
   });
 });
-
-describe("staging importer dry-run default", () => {
-  it("workflow still invokes every importer slice bare", () => {
-    const workflow = readFileSync(
-      join(repoRoot, ".github/workflows/staging-importer-dryrun.yml"),
-      "utf8",
-    );
-    const invocations = workflow.split("\n").filter((line) => line.includes("run_slice "));
-    for (const slice of ["users-profiles", "events-rsvps", "content-funnel", "audit"]) {
-      const lines = invocations.filter((line) => line.includes(`node bin/import/${slice}.mjs`));
-      expect(lines.length).toBe(1);
-      expect(lines[0].trim()).toBe(`run_slice ${slice} node bin/import/${slice}.mjs`);
-    }
-    for (const line of invocations) expect(line).not.toContain("--apply");
-  });
-});

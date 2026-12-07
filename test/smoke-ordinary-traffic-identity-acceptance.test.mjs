@@ -32,7 +32,7 @@ import { SMOKE_PROBE_KEY, SMOKE_SECURITY_TXT_EXPIRES, smoke } from "../bin/smoke
 //   step env (inputs -> env -> quoted shell variable), keeping queue-warning
 //   behavior, target-version secret preflight, admission and the shared
 //   concurrency group unchanged.
-// - docs/runbook.md (Production one-click workflow section) documents the
+// - docs/runbook.md (Production rollback section) documents the
 //   ordinary-traffic identity proof and its limit.
 // - Wire this file into the test:smoke script in package.json.
 //
@@ -377,94 +377,11 @@ test("CLI refuses a malformed or missing --expected-version-id value without pro
   assert.equal(requests.length, 0);
 });
 
-// --- Workflow wiring: the recorded input UUID reaches the verifier.
-
-async function rollbackSmokeStep() {
-  const workflow = await readFile(
-    new URL("../.github/workflows/rollback-production.yml", import.meta.url),
-    "utf8",
-  );
-  const start = workflow.indexOf("- name: Smoke test public routes on the rolled-back version");
-  assert.notEqual(start, -1, "rollback smoke step not found");
-  const step = workflow.slice(start);
-  const runAt = step.indexOf("run: |");
-  assert.notEqual(runAt, -1, "rollback smoke run block not found");
-  // The run block ends at the first line outside its indentation, so later
-  // jobs (rollback-notify) never leak into the extracted script.
-  const lines = step
-    .slice(runAt + "run: |".length)
-    .split("\n")
-    .slice(1);
-  const end = lines.findIndex((line) => line !== "" && !line.startsWith("          "));
-  const script = (end === -1 ? lines : lines.slice(0, end))
-    .filter((line) => line.startsWith("          "))
-    .map((line) => line.slice(10))
-    .join("\n");
-  return { step, script };
-}
-
-test("rollback workflow passes the recorded version to the smoke verifier inside the bounded retry loop, with no version override", async () => {
-  const { step, script } = await rollbackSmokeStep();
-  assert.match(script, /for i in 1 2 3 4 5 6; do/, script);
-  assert.match(script, /node bin\/smoke\.mjs "\$ROLLBACK_ORIGIN" "\$\{indexable\[@\]\}"/, script);
-  assert.match(script, /indexable=\(--allow-indexable\)/, script);
-  assert.match(step, /ROLLBACK_ORIGIN: \$\{\{ steps\.target\.outputs\.origin \}\}/, step);
-  assert.match(script, /--expected-version-id "\$ROLLBACK_VERSION_ID"/, script);
-  assert.doesNotMatch(script, /--version-override/, script);
-  assert.doesNotMatch(step, /Cloudflare-Workers-Version-Overrides/, step);
-  // The input travels inputs -> env -> quoted shell variable, never through
-  // expression interpolation in the run block (same rule as the other steps).
-  assert.match(step, /ROLLBACK_VERSION_ID: \$\{\{ inputs\.version_id \}\}/, step);
-  assert.doesNotMatch(script, /\$\{\{/, script);
-});
-
-async function runRollbackScript(t, serve) {
-  const { url, requests } = await stub(t, serve, { indexable: true });
-  const { script } = await rollbackSmokeStep();
-  // Hermetic extraction: same shell, loopback target, no real retry delay.
-  const hermetic = script.replaceAll("sleep 10", "sleep 0");
-  const result = await spawnCollect("bash", ["-c", hermetic], {
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      ROLLBACK_VERSION_ID: EXPECTED,
-      ROLLBACK_ORIGIN: url,
-      ROLLBACK_INDEXABLE: "true",
-      SMOKE_FAILED_BASELINE: "",
-      SMOKE_ALLOW_MISSING_BASELINE: "1",
-    },
-  });
-  return { ...result, requests };
-}
-
-test("extracted rollback smoke step fails after its bounded retries while a healthy wrong version serves ordinary traffic", async (t) => {
-  const result = await runRollbackScript(t, serveUp(healthyUp(WRONG)));
-  assert.equal(result.code, 1, result.output);
-  assert.match(result.output, /public-route smoke failed after rollback/);
-  assert.match(result.output, /FAIL \/up: expected revision\.version_id/);
-  // The bounded loop retried instead of accepting the first healthy answer.
-  assert.ok(result.requests.length >= 36, `requests=${result.requests.length}`);
-  assert.ok(result.requests.every((r) => r.override === undefined));
-});
-
-test("extracted rollback smoke step passes once propagation serves the recorded version", async (t) => {
-  let upHits = 0;
-  const result = await runRollbackScript(t, (route, res) => {
-    if (route === "/up") {
-      upHits += 1;
-      res.body = healthyUp(upHits === 1 ? WRONG : EXPECTED);
-    }
-  });
-  assert.equal(result.code, 0, result.output);
-  assert.match(result.output, /rollback smoke ok \(attempt 2\)/);
-  assert.ok(result.requests.every((r) => r.override === undefined));
-});
-
 // --- Runbook: the proof and its limit are documented where operators look.
 
 test("rollback runbook documents the ordinary-traffic identity proof and its limit", async () => {
   const runbook = await readFile(new URL("../docs/runbook.md", import.meta.url), "utf8");
-  const start = runbook.indexOf("#### Production (one-click workflow)");
+  const start = runbook.indexOf("#### Production\n");
   assert.notEqual(start, -1, "production rollback runbook section not found");
   const rest = runbook.slice(start);
   const end = rest.indexOf("\n#### ", 1);
