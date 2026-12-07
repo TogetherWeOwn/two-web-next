@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { createRouteEvidenceRequest } from "./route-evidence-github.mjs";
+import { afterEach, test, vi } from "vitest";
+import { createRouteEvidenceRequest } from "../ci/route-evidence-github.mjs";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const REFUSAL = "route evidence refused: GitHub metadata unavailable";
 const PATH = "/actions/runs/12/attempts/2";
@@ -37,15 +41,15 @@ const flush = async () => {
 const transportError = (cause = "other side closed") =>
   new TypeError("fetch failed", { cause: new Error(cause) });
 
-test("a timer abort is retried once under a fresh 10 s timer and then succeeds", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+test("a timer abort is retried once under a fresh 10 s timer and then succeeds", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const { request, calls, warnings } = client([stall, () => ok({ id: 12, run_attempt: 2 })]);
   const result = request(PATH);
   await flush();
-  t.mock.timers.tick(9_999);
+  vi.advanceTimersByTime(9_999);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].options.signal.aborted, false);
-  t.mock.timers.tick(1);
+  vi.advanceTimersByTime(1);
   assert.equal(calls[0].options.signal.aborted, true);
   assert.deepEqual(await result, { id: 12, run_attempt: 2 });
   assert.equal(calls.length, 2);
@@ -59,16 +63,16 @@ test("a timer abort is retried once under a fresh 10 s timer and then succeeds",
   assert.match(warnings[0], /attempt 1 of 2/);
 });
 
-test("two timeouts fail closed with the unchanged message and exactly two attempts", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+test("two timeouts fail closed with the unchanged message and exactly two attempts", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const { request, calls, warnings } = client([stall, stall]);
   const rejection = assert.rejects(request(PATH), { message: REFUSAL });
   await flush();
-  t.mock.timers.tick(10_000);
+  vi.advanceTimersByTime(10_000);
   await flush();
   assert.equal(calls.length, 2);
   assert.equal(calls[1].options.signal.aborted, false);
-  t.mock.timers.tick(10_000);
+  vi.advanceTimersByTime(10_000);
   await rejection;
   assert.equal(calls.length, 2);
   assert.equal(calls[0].options.signal.aborted, true);
