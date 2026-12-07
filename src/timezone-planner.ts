@@ -1,5 +1,5 @@
 export const PLANNER_PATH = "/tools/timezone-planner";
-export const PLANNER_MARKDOWN = `${PLANNER_PATH}.md`;
+export const PLANNER_MARKDOWN = `${PLANNER_PATH}.md` as const;
 export const PLANNER_TITLE = "Squad Timezone Overlap & Discord Timestamp Planner";
 export const PLANNER_DESCRIPTION =
   "Find shared evening gaming hours across two to four time zones, copy Discord timestamps, and share your squad’s plan with a single link.";

@@ -21,8 +21,8 @@ bot rewrite, framework ADR pending).
 
 Repository configuration routes the Worker through the `DB`
 Hyperdrive binding ([Wrangler config](../wrangler.jsonc)).
-The [backup workflow](../.github/workflows/db-backup.yml) schedules nightly
-staging backups using `PLANETSCALE_STAGING_DATABASE_URL`; an unset target secret skips the backup.
+The nightly backup workflow (`db-backup.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520), so no backup is
+scheduled now; [the backup script](../bin/db-backup.sh) still takes staging backups by hand using `PLANETSCALE_STAGING_DATABASE_URL`; an unset target secret skips the backup.
 The [backup script](../bin/db-backup.sh) defaults to `two-web-next-backups`
 with request jurisdiction `eu`. These defaults do not prove the live bucket's
 jurisdiction or contents, or that a backup has succeeded.
@@ -79,14 +79,14 @@ Rules:
 ## Apply web migrations
 
 The separately dispatched [db-migrate workflow](../.github/workflows/db-migrate.yml)
-is the sanctioned live web apply path, not `npm run db:migrate` from an agent
+(production only) is the sanctioned live production apply path, not `npm run db:migrate` from an agent
 workspace. Follow the [operator procedure and recovery gates](runbook.md#neon-web-schema-migrations-separate-operator-action).
 It loads the selected GitHub Environment secret, rejects disabled production,
 plans from the SQL journal/Drizzle ledger, records a pre-apply PITR timestamp,
 and applies transactionally. Staging and full-release verification require zero
 pending migrations. Production scoped readback verifies only the approved end,
-reports deferred migrations, and does not qualify a release. The staging
-`deploy.yml` runs the same script for `staging` after CI and before the Worker
+reports deferred migrations, and does not qualify a release. `scripts/deploy.sh staging` (run by the nightly [release.yml](../.github/workflows/release.yml))
+runs the same script for `staging` before the Worker
 deploy; live production execution always requires separate authorization and is
 never part of a Worker deploy.
 `npm run db:migrate:selftest` exercises only disposable local/CI databases.
@@ -305,8 +305,8 @@ owners or role memberships itself.
 
 ## Install or remove the readiness projection
 
-Use the [manual readiness workflow](../.github/workflows/db-readiness-projection.yml)
-after the [production release gate](../CONTRIBUTING.md#production-release-gate).
+The manual readiness workflow (`db-readiness-projection.yml`) was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); run its
+steps as a separately authorized operator action after the [production release gate](../CONTRIBUTING.md#production-release-gate).
 It uses the [shared definition](web-readiness-projection.sql) outside the Drizzle
 journal, and accepts only `1033_session-roles-checked-at` or `1037_waitlist-offers`
 as the exact ledger end. Keep `1038` deferred.
@@ -330,7 +330,7 @@ Install while the serving login can still read the base timestamp column.
 Before narrowing direct access, rehearse `/up` with the exact fallback Worker,
 direct timestamp access, and the view absent. For undo, restore that access and
 confirm the live binding. If another version serves, switch to the approved
-fallback through [protected Worker rollback](../.github/workflows/rollback-production.yml).
+fallback with `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
 Then dispatch the separately approved undo. It checks direct access, 100% fallback
 traffic, and healthy `/up` on the same ledger before dropping the view and schema with `RESTRICT`.
 Recheck `/up` and the ledger after the inverse.
@@ -445,8 +445,9 @@ yet provisioned; this PR changes no live role or credential):
 ## Backups
 
 Nightly `pg_dump -Fc` of the PlanetScale staging branch to R2 `two-web-next-backups`
-(EU-jurisdiction-pinned, jurisdiction immutable after creation). Staging is
-dumped nightly by the schedule; production is dumped only by manual dispatch
+(EU-jurisdiction-pinned, jurisdiction immutable after creation). Historical: the `db-backup.yml` workflow that ran this was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520), so nothing
+dumps on a schedule now. Staging was
+dumped nightly by the schedule; production was dumped only by manual dispatch
 with `target: production`, behind the `production` Environment:
 
 - Script: `bin/db-backup.sh` (`backup` | `promote-weekly` |
@@ -458,7 +459,7 @@ with `target: production`, behind the `production` Environment:
   `two-web-next-backups` (overridable via `BACKUP_BUCKET`).
 - `paperclip-backups` is explicitly out of scope for member-data dumps
   (jurisdiction `default` / location `ENAM`; must never receive them).
-- Schedule: `.github/workflows/db-backup.yml` — nightly `03:17Z` cron
+- Schedule (historical; `db-backup.yml` was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)): nightly `03:17Z` cron
   binds `environment: ${{ inputs.target || 'staging' }}`, so scheduled runs
   (which carry no inputs) always dump staging. A production dump is a manual
   `workflow_dispatch` with `target: production`, which binds the `production`
@@ -525,8 +526,8 @@ therefore not interchangeable with Next data: it is neither a backup of Next
 nor a data rollback target. Use the reviewed procedures:
 
 - **Worker code:** [Worker rollback](runbook.md#worker-rollback) to a
-  recorded known-good version ID; production uses the `rollback-production`
-  workflow. It does not undo migrations, data writes, Discord side effects,
+  recorded known-good version ID; production uses
+  `npx wrangler rollback <version-id> --name two-web-next-production --yes`. It does not undo migrations, data writes, Discord side effects,
   queue messages or external-resource changes.
   Promotion therefore refuses a candidate whose new migrations drop, rename,
   retype or tighten (`SET NOT NULL`) schema the live Worker may use, unless

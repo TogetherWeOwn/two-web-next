@@ -22,6 +22,7 @@ import {
 } from "./cron";
 import { consume } from "./consumer";
 import { trackingQueue } from "./ledger";
+import { logPruneOutcome, type PruneOutcome } from "./observation";
 import { pgPruneStores, pgQueueLedger, pgSingleFlight, pgUniqueLock } from "./postgres";
 import { V12_EFFECTIVE_AT } from "./retention";
 import type {
@@ -250,6 +251,9 @@ export async function handleScheduled(
 ): Promise<void> {
   setReleaseMetadata(env.CF_VERSION_METADATA);
   const startedAt = Date.now();
+  const pruneStarted = controller.cron === PRUNE_CRON ? performance.now() : undefined;
+  let pruneOutcome: PruneOutcome | undefined;
+  let pruneDispatchCommittedWork = false;
   let runningSteam = false;
   // Acquire inside the failure boundary: a setup throw (missing DB config or
   // a throwing driver construction) still pages once for a known cron, and a
@@ -277,13 +281,14 @@ export async function handleScheduled(
     // cap if the backlog is still over the ceiling.
     let pruneCapped = false;
     let pruneFailures: { error: unknown }[] = [];
+    let pruneHadWork = false;
     // Resolved partial failures: the pass committed with isolated keys failed
     // while healthy keys still dispatched. Reported here (not inside the
     // flight) so the page fires after the flight commits, like the prune-cap
     // precedent: a rolled-back pass pages only its real error from the catch
     // below, and a direct reconcileEvents call stays page-free.
     let reconcilePartialFailures = 0;
-    await runScheduled(controller.cron, pgSingleFlight(sqlClient), {
+    const ran = await runScheduled(controller.cron, pgSingleFlight(sqlClient), {
       // The reserved flight holds only the scheduler advisory lock during
       // dispatch. Event writes have a shorter transaction on the other pool,
       // so parent row locks are released before unrelated external sends.
@@ -306,8 +311,11 @@ export async function handleScheduled(
         // cleanup in finally never closes a client under an in-flight sweep.
         const dispatchPruneStores = pgPruneStores(dispatchClient, {
           accountRetention: env.ACCOUNT_GAME_RETENTION_ENABLED === "true",
+          reportCommittedWork: () => {
+            pruneDispatchCommittedWork = true;
+          },
         });
-        await pruneModelTables(
+        const counts = await pruneModelTables(
           {
             ...pgPruneStores(db, { reviewRetention: env.GAME_REVIEWS_ENABLED === "true" }),
             // The lock sweep deletes the exact rows acquire targets, so it
@@ -335,8 +343,16 @@ export async function handleScheduled(
             },
           },
         );
+        pruneHadWork = Object.values(counts).some((count) => count > 0);
       },
     });
+    if (pruneStarted !== undefined) {
+      const committedWork = pruneHadWork || pruneDispatchCommittedWork;
+      if (!ran) pruneOutcome = "skipped";
+      else if (pruneFailures.length > 0) pruneOutcome = committedWork ? "partial" : "failed";
+      else if (pruneCapped) pruneOutcome = "capped";
+      else pruneOutcome = committedWork ? "completed" : "empty";
+    }
     if (pruneFailures.length > 0) {
       // Partial failure with healthy tables committed: resolve the handler
       // (like the post-commit cap precedent) and page exactly once with the
@@ -383,6 +399,8 @@ export async function handleScheduled(
       }
     }
   } catch (err) {
+    // Keep an outcome already classified after the flight settled.
+    pruneOutcome ??= pruneDispatchCommittedWork ? "partial" : "failed";
     if (runningSteam) throw new Error("Scheduled Steam sync failed");
     // Direct paging signal for a failed scheduled run: one redacted line per
     // failed invocation, no source-side mute. The handler still rejects with
@@ -398,6 +416,8 @@ export async function handleScheduled(
     }
     throw err;
   } finally {
+    if (pruneStarted !== undefined)
+      logPruneOutcome(pruneOutcome ?? "failed", pruneStarted, env.CF_VERSION_METADATA);
     // Close only what was acquired, exactly once each. Cleanup failures are
     // swallowed so they never replace the original rejection.
     if (dispatchSql !== undefined) {

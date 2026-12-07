@@ -1492,7 +1492,7 @@ async function dispatchKitRequest(
     // Share Hono's season-first refusal before the API resolve or any reads.
     const context = new Context<{ Bindings: Env }>(event.request);
     const season = context.req.query("season") ?? null;
-    const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400);
+    const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400, requestId);
     return finishKitResponse(refused, event, deps, requestId);
   }
   // These API handlers own route-level admission, including any conditional
@@ -1796,6 +1796,15 @@ export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefi
       enabled: true,
       reads: "public",
     })),
+  };
+}
+
+export function kitGamePickerFamily(appUrl: string, emberFlag: string | undefined): KitApiFamily {
+  const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
+  return {
+    flag: production ? emberFlag : "true",
+    origin: appUrl,
+    routes: [{ method: "GET", path: "/tools/game-picker", enabled: true, reads: "public" }],
   };
 }
 
