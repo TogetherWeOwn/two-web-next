@@ -74,6 +74,10 @@ days with no activity, it is closed.
 Vouched contributors in [.github/VOUCHED.td](.github/VOUCHED.td) are exempt from this rule and from
 the open PR limit. The [feature PR limit](#vouched-features) still applies to them.
 
+Every merge to `main` deploys production with no approval after the merge, so a PR must be ready to
+ship when it merges. A migration must be safe for the version still serving, and `Check` fails one that
+drops or renames a table or column or adds a `NOT NULL` column without a default.
+
 ## Bans
 
 - If we decide that you spam us with automation, you will be banned.

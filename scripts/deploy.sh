@@ -1,42 +1,26 @@
 #!/usr/bin/env bash
-# Deploys TWO web for the release workflow: scripts/deploy.sh staging|production <commit>.
-#
-# Staging (nightly releases): next.togetherweown.com.
-#   1. refuse while STAGING_MIGRATION_HOLD is not exactly "false";
-#   2. build the minified public assets (drift fails closed) and the Kit Worker (web/);
-#   3. moderator role-config preflight;
-#   4. apply the staging Drizzle migrations (ci/db-migrate.mjs plan, apply, verify);
-#   5. check the jobs Worker's BOT_* secret names, make sure both queues exist;
-#   6. deploy the alert Tail Worker, then the Kit Worker (web/wrangler.staging.jsonc,
-#      `two-web-next`), detach its queue consumers, then deploy the jobs Worker
-#      (wrangler.jobs.jsonc, `two-web-jobs`), which owns the queues and crons;
-#   7. check /up and /version report this commit, then smoke the public routes.
-#
-# Production (stable releases): togetherweown.com, Worker `two-web-next-production`.
-#   1. refuse when production lacks migrations this commit needs (this script never
-#      migrates production; .github/workflows/db-migrate.yml applies them by hand);
-#   2. build the production bundle without deploying, check the Worker's secret
-#      names, the production moderator config and the alert Tail Worker;
-#   3. upload the version without touching routes, domains or cron triggers;
+# Deploys production for .github/workflows/deploy-production.yml: scripts/deploy.sh <commit>.
+# Every merge to main runs this; nothing else gates it. togetherweown.com, Worker
+# `two-web-next-production` (the Kit app in web/).
+#   1. build the minified public assets (drift fails closed) and the Kit Worker;
+#      check the web and jobs Worker secret names, the moderator config and the
+#      alert Tail Worker;
+#   2. apply the Drizzle migrations (ci/db-migrate.mjs plan, apply, verify). They
+#      must be expand-only: the Check workflow refuses a drop, rename or bare NOT NULL;
+#   3. upload the Kit version without touching routes, domains or cron triggers.
+#      Route-family and catalog vars stay as live (ci/production-kit-config.mjs);
 #   4. promote it 5% -> 50% -> 100% with a smoke check and a live error-rate check
-#      at every step, rolling back to the version that was live before on any failure.
+#      at every step, rolling back to the version that was live before on any failure;
+#   5. deploy the alert Tail Worker and the Jobs Worker (queues and crons).
+# Roll forward by merging a fix or a revert: each merge deploys. A failed promotion
+# already restored the previous version.
 #
-# Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID for the target environment.
-# Staging also needs PLANETSCALE_STAGING_DATABASE_URL and STAGING_MIGRATION_HOLD=false;
-# production needs GITHUB_TOKEN (reads the migration journals). The release workflow
-# runs a final /up check after this script.
+# Needs CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, PRODUCTION_DATABASE_URL and
+# PRODUCTION_MIGRATION_IDENTITY_SHA256 for production.
 set -euo pipefail
 
-usage="usage: scripts/deploy.sh staging|production <commit>"
-env_name="${1:?$usage}"
-commit="${2:?$usage}"
-case "$env_name" in
-  staging | production) ;;
-  *)
-    echo "Unknown environment: $env_name" >&2
-    exit 2
-    ;;
-esac
+usage="usage: scripts/deploy.sh <commit>"
+commit="${1:?$usage}"
 if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
   echo "Commit must be a full 40-character lowercase SHA, got: $commit" >&2
   exit 2
@@ -64,61 +48,6 @@ retry() {
   return 1
 }
 
-deploy_staging() {
-  local origin="https://next.togetherweown.com"
-  local queues=(two-sync-event two-internal-action)
-  local q out
-
-  if [ "${STAGING_MIGRATION_HOLD:-}" != false ]; then
-    echo 'Staging migrations are held (STAGING_MIGRATION_HOLD is not exactly "false"); refusing to deploy.' >&2
-    exit 1
-  fi
-
-  npm run generate:first-party
-  npm run build:assets:check
-  npm run build --prefix web
-  npm run check:worker-moderators
-
-  # The Worker's /up gate and event queries need this commit's schema, so migrate
-  # before the first Cloudflare change: a failed plan, apply or verify stops here.
-  export MIGRATION_TARGET=staging GITHUB_SHA="$commit"
-  node ci/db-migrate.mjs plan
-  node ci/db-migrate.mjs apply
-  node ci/db-migrate.mjs verify
-
-  # Logs the live version (the rollback pointer); never fails the deploy.
-  node bin/revision-check.mjs "$origin" || true
-  # Staging retains old dead letters until an operator discards them, so the smoke
-  # check below gates only on new ones. No readable count means no baseline, which
-  # keeps the strict "no dead letters" gate.
-  local failed_baseline
-  failed_baseline="$(curl -fsS --max-time 20 "$origin/up" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{const n=JSON.parse(s)?.queue?.failed;process.stdout.write(Number.isInteger(n)&&n>=0?String(n):"")})' 2>/dev/null || true)"
-  node ci/check-jobs-secrets.mjs
-  for q in "${queues[@]}"; do
-    # "Already exists" is fine; a real permission error surfaces at deploy.
-    npx wrangler queues create "$q" || true
-  done
-
-  # The app's tail_consumers binding needs the Tail Worker to exist first.
-  npx wrangler deploy --config tail/wrangler.jsonc --tag "$commit"
-  npx wrangler deploy --config web/wrangler.staging.jsonc --tag "$commit"
-  # Wrangler never removes a consumer dropped from the config, so detach the web
-  # Worker before the jobs Worker attaches; two consumers must never exist.
-  for q in "${queues[@]}"; do
-    out="$(npx wrangler queues consumer list "$q")"
-    if printf '%s' "$out" | grep -q "two-web-next"; then
-      npx wrangler queues consumer remove "$q" two-web-next
-    else
-      echo "no two-web-next consumer on $q"
-    fi
-  done
-  npx wrangler deploy --config wrangler.jobs.jsonc --tag "$commit"
-
-  node bin/revision-check.mjs "$origin" "$commit"
-  node bin/version-check.mjs "$origin" "$commit"
-  retry node bin/smoke.mjs "$origin" --fail-on-ready-wait-critical ${failed_baseline:+--failed-baseline "$failed_baseline"}
-}
-
 worker="two-web-next-production"
 prev=""
 
@@ -137,27 +66,34 @@ deploy_production() {
   local domain="togetherweown.com"
   local tag="${commit}-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
   local promote="ci/gradual-promote"
+  local kit_config="web/wrangler.production.deploy.jsonc"
   local new pct finished_at
   local -a spec
 
-  : "${GITHUB_TOKEN:?GITHUB_TOKEN is required to read the migration journals}"
-  export DEPLOY_SHA="$commit" CUTOVER_MODE=ordinary
-  if ! node ci/production-deploy-gate.mjs --check-migrations; then
-    echo "Production lacks migrations this commit needs. Apply them with the db-migrate workflow (.github/workflows/db-migrate.yml, docs/db-migrations.md), then re-run this release." >&2
-    exit 1
-  fi
+  : "${PRODUCTION_DATABASE_URL:?PRODUCTION_DATABASE_URL is required}"
+  : "${PRODUCTION_MIGRATION_IDENTITY_SHA256:?PRODUCTION_MIGRATION_IDENTITY_SHA256 is required}"
 
   npm run generate:first-party
-  rm -rf dist-production
-  npx wrangler deploy --dry-run --env production --outdir dist-production --metafile dist-production/bundle-meta.json
+  npm run build:assets:check
+  npm run build --prefix web
   node ci/check-production-secrets.mjs
+  node ci/check-jobs-secrets.mjs --env=production
   npm run check:worker-moderators-production
   # The app's tail_consumers binding needs the production alert Tail Worker.
   npx wrangler deployments list --name two-web-next-alerts-production --json >/dev/null
 
+  # Migrations only expand (the Check workflow refuses a drop, rename or bare NOT
+  # NULL), so the version still serving traffic keeps working while they apply.
+  export MIGRATION_TARGET=production GITHUB_SHA="$commit"
+  node ci/db-migrate.mjs plan
+  node ci/db-migrate.mjs apply
+  node ci/db-migrate.mjs verify
+
   # Uploading a version never changes routes, custom domains or cron triggers (a
   # full deploy retries domain provisioning on the apex and fails).
-  npx wrangler versions upload --env production --tag "$tag" --no-bundle dist-production/worker.js
+  node ci/production-kit-config.mjs web/wrangler.production.jsonc "$kit_config"
+  npx wrangler versions upload --config "$kit_config" --tag "$tag"
+  rm -f "$kit_config"
 
   prev="$(npx wrangler deployments list --env production --name "$worker" --json |
     node "$promote/gradual-promote.mjs" --capture-rollback-target)"
@@ -190,6 +126,11 @@ deploy_production() {
   done
   trap - EXIT INT TERM
   echo "$worker serves $new at 100%"
+
+  # Neither Worker has routes, so a full deploy is domain-safe. They follow the web
+  # Worker: a failure here leaves the web version live and fails the run.
+  npx wrangler deploy --config tail/wrangler.jsonc --env production --tag "$commit"
+  npx wrangler deploy --config wrangler.jobs.jsonc --env production --tag "$commit"
 }
 
-"deploy_$env_name"
+deploy_production
