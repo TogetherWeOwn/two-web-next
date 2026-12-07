@@ -141,10 +141,10 @@ describe("staging jobs handoff invariants", () => {
     // Scope to the standard rollback so the hold section's copies cannot
     // satisfy these pins (and vice versa).
     const rollbackSection = runbook.split("## Rollback")[1]!.split("### First install")[0]!;
-    expect(rollbackSection).toContain("gh workflow disable deploy");
-    expect(rollbackSection).toContain("gh workflow disable db-migrate");
-    expect(rollbackSection).toContain("gh workflow enable deploy");
-    expect(rollbackSection).toContain("gh workflow enable db-migrate");
+    expect(rollbackSection).toContain("gh workflow disable release.yml");
+    expect(rollbackSection).toContain("gh workflow disable db-migrate.yml");
+    expect(rollbackSection).toContain("gh workflow enable release.yml");
+    expect(rollbackSection).toContain("gh workflow enable db-migrate.yml");
     // A rolled-back handoff must not strand the migrate lane disabled: the
     // release re-enables both lanes once the cause is fixed and proves it.
     expect(rollbackSection).toContain("after the cause is fixed");
@@ -153,13 +153,13 @@ describe("staging jobs handoff invariants", () => {
     // rollback carries the hold's in-flight check, or a surviving run
     // re-attaches two-web-jobs after the manual moves.
     // Address workflows by file name: the workflow-name lookup stops resolving
-    // once the lane is disabled, so the bare `--workflow deploy` form fails the
+    // once the lane is disabled, so the bare `--workflow release` form fails the
     // Operator exactly when the check matters. The negative pins below fail on
     // that form (and the matching ci one).
     expect(rollbackSection).toContain("gh run list");
-    expect(rollbackSection).toContain("--workflow deploy.yml");
+    expect(rollbackSection).toContain("--workflow release.yml");
     expect(rollbackSection).toContain("--workflow ci.yml");
-    expect(rollbackSection).not.toMatch(/--workflow deploy(?!\.yml)/);
+    expect(rollbackSection).not.toMatch(/--workflow (?:deploy|release)(?!\.yml)/);
     expect(rollbackSection).not.toMatch(/--workflow ci(?!\.yml)/);
     // Filtering on one queued status misses the run the deploy-staging
     // concurrency group holds as pending: list every non-terminal run.
@@ -175,7 +175,7 @@ describe("staging jobs handoff invariants", () => {
     // Pin the full list commands: a --status flag or a dropped --json field
     // silently narrows the check, and substring pins stay green through both.
     expect(rollbackSection).toContain(
-      "gh run list --workflow deploy.yml --branch main --json databaseId,status,headBranch",
+      "gh run list --workflow release.yml --branch main --json databaseId,status,headBranch",
     );
     expect(rollbackSection).toContain(
       "gh run list --workflow ci.yml --branch main --json databaseId,status,headBranch",
@@ -204,7 +204,7 @@ describe("staging jobs handoff invariants", () => {
     // approval gate or changing runtime/config authority.
     expect(rollbackSection).not.toContain("production is pre-cutover");
     expect(rollbackSection).toContain("production is live");
-    expect(rollbackSection).toContain("covers the production target");
+    expect(rollbackSection).toContain("freeze covers production");
     expect(rollbackSection).toContain("Coordinate the window explicitly");
     expect(rollbackSection).toContain("not a new approval gate");
     expect(rollbackSection).toContain("or config authority changes");

@@ -32,7 +32,7 @@ import { SMOKE_PROBE_KEY, SMOKE_SECURITY_TXT_EXPIRES, smoke } from "../bin/smoke
 //   step env (inputs -> env -> quoted shell variable), keeping queue-warning
 //   behavior, target-version secret preflight, admission and the shared
 //   concurrency group unchanged.
-// - docs/runbook.md (Production one-click workflow section) documents the
+// - docs/runbook.md (Production rollback section) documents the
 //   ordinary-traffic identity proof and its limit.
 // - Wire this file into the test:smoke script in package.json.
 //
@@ -381,7 +381,7 @@ test("CLI refuses a malformed or missing --expected-version-id value without pro
 
 test("rollback runbook documents the ordinary-traffic identity proof and its limit", async () => {
   const runbook = await readFile(new URL("../docs/runbook.md", import.meta.url), "utf8");
-  const start = runbook.indexOf("#### Production (one-click workflow)");
+  const start = runbook.indexOf("#### Production\n");
   assert.notEqual(start, -1, "production rollback runbook section not found");
   const rest = runbook.slice(start);
   const end = rest.indexOf("\n#### ", 1);
