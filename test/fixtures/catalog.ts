@@ -113,6 +113,7 @@ export const catalogPayloads = [
       catalogTitle: "Example Game",
       slug: "example-game",
       dealsEnabled: false,
+      gamesBrowseHref: null,
       deals: [],
       hasAffiliateLinks: false,
       summary: "A fixture game.",
@@ -157,6 +158,7 @@ export const catalogPayloads = [
     },
     expected: {
       gamesEnabled: false,
+      gamesBrowseHref: null,
       directory: null,
       store: null,
       storeSlug: null,

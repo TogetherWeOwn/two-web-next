@@ -232,6 +232,9 @@ node ci/check-production-triggers.mjs
 # terminally and the backlog leaves the queue needing manual replay.
 node ci/check-jobs-secrets.mjs --env=production
 
+# production-jobs-handoff.yml was removed with the old setup layer (#3520) and
+# is not replaced yet: its `gh workflow run` steps below need a separately
+# authorized operator run until it is.
 # Use the CI-verified checkout for the commit serving production /up. Require
 # the protected preflight to pass before step 2 and record its run URL.
 DEPLOY_SHA="$(git rev-parse HEAD)" || exit 1
@@ -403,9 +406,15 @@ Later production trigger changes go through [runbook.md](./runbook.md)
 trigger kind without touching the apex.
 
 After the [release gate](../CONTRIBUTING.md#production-release-gate) passes, dispatch
-[production-jobs-release.yml](../.github/workflows/production-jobs-release.yml) from
+`production-jobs-release.yml` ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until it is replaced, a separately authorized operator release) from
 protected `main` with the staged `sha` and serving `expected_version` UUID. Record the
 run and both UUIDs. Watch Jobs and Web health for at least 30 minutes.
+
+For the first Jobs release with an IndieGala product map, set
+`provision_gda=true`. The protected job projects the Game Data API URL and key
+from the production Environment's `PRODUCTION_WORKER_SECRET_UPDATES` into the
+uploaded version. Check the sponsored redirect before enabling IndieGala and
+record the offer and Worker allocation in the release task.
 
 Before retrying a failed allocation, run `wrangler deployments list --name two-web-jobs-production`.
 For rollback, verify schema and retention compatibility. Pass the previous UUID as

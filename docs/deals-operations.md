@@ -46,6 +46,16 @@ HTTPS merchant export. The adapter expects a JSON array of entries with
 `regularPriceCents` and an ISO `expiresAt`. Check this contract against the
 merchant export before enabling the program.
 
+For IndieGala, map each verified Game Data API product ID to the catalog's
+IGDB ID and the canonical `/store/game/` product URL, in the same shape as
+the Humble map. The Jobs Worker reads the first page of US IndieGala discounts
+from the Game Data API with its `GDA_API_URL` and `GDA_API_KEY` bindings.
+Only a current USD discount whose product ID and canonical URL match the map
+is eligible. The published `GET /v1/deals` contract defines the filters and
+the `items` response. Set the approved referral with `link_method=param` and
+`param_name=ref` through the moderator settings and verify the sponsored link
+from a published game page. [Game Data API OpenAPI contract](https://game-data-api-production.5150.workers.dev/v1/openapi.json)
+
 ## Change affiliate settings
 
 A signed-in moderator can read `GET /admin/affiliate-programs` and submit a
@@ -60,8 +70,8 @@ is written in the same transaction as its audit entry. The audit records whether
 an affiliate tag or link template was present and omits its value.
 
 Every Game Data API store has a row; only Humble Bundle and Steam start
-enabled. Public offers come only from the Humble Bundle, Steam and 2Game feeds
-for now, so other stores' settings prepare links for Game Data API offers. To
+enabled. Public offers come from the Humble Bundle, Steam, 2Game and mapped
+IndieGala feeds. Other store settings prepare links for future feed adapters. To
 add a store, PATCH its store key (lowercase, hyphenated, at most 32 characters)
 with a `name` and `product_hosts` (lowercase ASCII DNS names). It is created disabled;
 enable it with a second PATCH. Names are create-only. Product links must be
@@ -106,9 +116,9 @@ API read) serves that store. Never add keyshops or grey-market stores.
 | `humble-bundle` | Impact, media partner 4850778 | Enabled, `network_template` `https://humblebundleinc.sjv.io/c/4850778/2059850/25796?u={url_encoded}`. A feed row's own Impact link still wins. |
 | `gog`, `fanatical`, `gamersgate`, `voidu`, `guildwars2` | CJ, CID 8145233, PID 101949788 | Disabled. Advertisers 5877442, 5002882, 2821123, 5018082, 4120297. After approval set `https://www.anrdoezrs.net/click-101949788-<ad ID>?url={url_encoded}`. |
 | `gmg`, `ubisoft`, `eshop`, `2game` | Impact, account 4850778 | Disabled; campaign IDs pending. |
-| `indiegala` | Tapfiliate (3% store, 15% bundles) | Disabled; referral ID pending, then `param`. |
+| `indiegala` | Tapfiliate (3% store, 15% bundles) | Disabled by the seed. Use `param` with `ref` and the approved referral value. |
 
-Awin has no store programs yet; its click host is already allowlisted.
+The Awin click host is allowlisted for approved programmes.
 
 ## Open the public hub
 
@@ -129,7 +139,9 @@ Worker logs as well as the pages.
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet
    built without that define.
-3. Use `production-jobs-release.yml` to release the Jobs config with both flags
+3. Release the Jobs config with both flags (the `production-jobs-release.yml`
+   workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520) and has no replacement yet, so this is a separately
+   authorized operator step; see [production-jobs-handoff.md](production-jobs-handoff.md))
    and the verified Steam map. Verify a successful scheduled refresh and a fresh
    Steam offer before enabling the Web price integration. The job runs every
    ten minutes and fetches 20 games per run, so the 27 launch games take two

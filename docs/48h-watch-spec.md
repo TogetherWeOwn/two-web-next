@@ -196,9 +196,11 @@ before owner-sensitive actions. These recipes are read-only.
 6. **Lighthouse artifact.** The `lighthouse-<sha>` GitHub artifact (14 days)
    with assertion results; thresholds live in `ci/lighthouserc.cjs`.
 7. **GitHub Actions.** Required `ci-ok`, `gitleaks`, `e2e-ok`, `pr-lint` on
-   the exact head; `deploy-production` `/up` smoke; `e2e-staging` journeys for the
-   staging comparison. Production rollback is the one-click
-   `rollback-production` workflow to the recorded version ID.
+   the exact head; the `/up` smoke in `scripts/deploy.sh production` (stable
+   `release.yml`). The `e2e-staging` journeys and the one-click rollback workflow
+   were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); production rollback is
+   `npx wrangler rollback <version-id> --name two-web-next-production --yes`
+   to the recorded version ID.
 8. **Version-settle telemetry (rollback proof only).** The `served_versions`
    helper in the runbook queries Worker telemetry by `$metadata.service`
    over windows of 40 s or less. As printed it filters staging

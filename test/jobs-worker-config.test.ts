@@ -135,7 +135,8 @@ describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
     const stagingSteam = JSON.parse(jobs.vars.DEALS_PRODUCT_MAP).steam;
     const productionMap = JSON.parse(production?.vars?.DEALS_PRODUCT_MAP ?? "{}");
     expect(stagingSteam["1091500"]).toBe(1877);
-    expect(productionMap).toEqual({ steam: stagingSteam });
+    expect(productionMap.steam).toEqual(stagingSteam);
+    expect(Object.keys(productionMap).sort()).toEqual(["indiegala", "steam"]);
   });
 
   it("is a routeless production Worker that owns both production crons", () => {

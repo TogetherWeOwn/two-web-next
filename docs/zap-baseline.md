@@ -1,11 +1,11 @@
 # OWASP ZAP baseline (staging)
 
-`.github/workflows/zap-staging.yml` runs the official ZAP image's
+The `zap-staging.yml` workflow ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); nothing runs it now) ran the official ZAP image's
 `zap-baseline.py` (passive rules, 3-minute spider) against the staging Worker,
 `https://next.togetherweown.com`. It never targets production: the job refuses
 any other host.
 
-- **After every staging deploy:** `e2e-staging.yml` calls it as the
+- **After every staging deploy (historical):** the removed `e2e-staging.yml` called it as the
   `zap-baseline` job. If the gate fails, the e2e-staging run fails, and
   `ci/resolve-promotion-sha.mjs` and `ci/production-deploy-gate.mjs` will not
   promote that commit to production.
