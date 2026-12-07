@@ -1,4 +1,4 @@
-import { parseWindowStartIso } from "../.github/actions/gradual-promote/gradual-promote.mjs";
+import { parseWindowStartIso } from "./gradual-promote/gradual-promote.mjs";
 import { EXPECTED_VERSION_ID_PATTERN } from "../bin/smoke.mjs";
 import { isSha } from "./staging-provenance.mjs";
 

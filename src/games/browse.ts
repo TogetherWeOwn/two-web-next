@@ -112,6 +112,37 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
         AND stat.metric = ${rankSort.metric} AND stat.valid_until > now()
         AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`
       : sql`(SELECT NULL::bigint AS rank)`;
+  const whereClause = sql`WHERE ${where}`;
+  const order = sql`ORDER BY ${orderBy[sort]}`;
+  const pagination = sql`${order}
+    LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`;
+  const card = sql`slug, name, cover_url, genres, platforms`;
+  const releaseDate = sql`to_char(game.release_date, 'YYYY-MM-DD') AS release_date`;
+  // These sorts can page before reading counts. The extra row only signals the next page.
+  const pageCounts = community && (sort === "name" || sort === "release");
+  const query = pageCounts
+    ? sql`
+      WITH page_candidates AS MATERIALIZED (
+        SELECT ${card}, game.release_date, game.igdb_id, game.steam_app_id
+        FROM games game
+        ${offer}
+        ${whereClause}
+        ${pagination}
+      )
+      SELECT ${card}, ${releaseDate},
+        CASE WHEN row_number() OVER (${order}) <= ${GAMES_INDEX_PAGE_SIZE}
+          THEN ${communityCounts} END AS community,
+        NULL::text AS rank
+      FROM page_candidates game
+      ${order}`
+    : sql`
+      SELECT ${card}, ${releaseDate}, community, ranked.rank::text AS rank
+      FROM games game
+      ${offer}
+      CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
+      CROSS JOIN LATERAL ${ranked} ranked
+      ${whereClause}
+      ${pagination}`;
   const rows = await db.execute<{
     slug: string;
     name: string;
@@ -121,16 +152,7 @@ export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
     release_date: string | null;
     community: CommunityCounts | null;
     rank: string | null;
-  }>(sql`
-    SELECT slug, name, cover_url, genres, platforms,
-      to_char(release_date, 'YYYY-MM-DD') AS release_date, community, ranked.rank::text AS rank
-    FROM games game
-      ${offer}
-      CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
-      CROSS JOIN LATERAL ${ranked} ranked
-    WHERE ${where}
-    ORDER BY ${orderBy[sort]}
-    LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`);
+  }>(query);
   return {
     games: rows.slice(0, GAMES_INDEX_PAGE_SIZE).map((row) => ({
       slug: row.slug,

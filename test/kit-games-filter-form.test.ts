@@ -4,9 +4,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { build } from "esbuild";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { Db } from "../src/db";
+import { listGamesIndex } from "../src/games/browse";
 import { GAMES_PRESETS, type GamesPreset, parseGamesQuery } from "../src/games/browse-filters";
 import {
   type GamesFilterFormModel,
@@ -67,6 +71,13 @@ function gamesInputs(html: string) {
   expect(attr(form, "action")).toBe("/games");
   return elements(form).flatMap((element) => {
     const name = attr(element, "name");
+    if (element.tagName === "select" && name && !disabled(element)) {
+      // A browser submits the selected option, or the first one when none is marked.
+      const options = elements(element).filter((option) => option.tagName === "option");
+      const chosen = options.find((option) => attr(option, "selected") !== undefined) ?? options[0];
+      const value = chosen ? (attr(chosen, "value") ?? "") : "";
+      return [{ name, type: "select", value, choice: false, checked: false }];
+    }
     const type = attr(element, "type") ?? "text";
     if (
       element.tagName !== "input" ||
@@ -89,12 +100,12 @@ function submitted(inputs: ReturnType<typeof gamesInputs>): [string, string][] {
     .map(({ name, value }) => [name, value]);
 }
 
-function load(search: string, deals = true) {
+function load(search: string, deals = true, themes: string[] = []) {
   const query = parseGamesQuery(new URLSearchParams(search), deals);
   if (!query) throw new Error(`unparsed: ${search}`);
   const sort =
     new URLSearchParams(search).get("sort") ?? GAMES_PRESETS[query.preset ?? "popular"].sort;
-  return gamesFilterForm(query, deals, sort);
+  return gamesFilterForm(query, deals, sort, themes);
 }
 
 /** Submits edited fields the way the loader receives them, after its redirect. */
@@ -122,32 +133,87 @@ describe("Kit games filter form round trip", () => {
     expect(submitted(gamesInputs(html))).toEqual([["platform", "Game & Watch"]]);
   });
 
+  it.each([
+    ["under-5", 500, "platform", "Mac", { platform: ["Mac"] }],
+    ["under-5", 500, "when", "new", { when: "new" }],
+    ["under-10", 1000, "platform", "Mac", { platform: ["Mac"] }],
+    ["under-10", 1000, "when", "new", { when: "new" }],
+  ] as const)(
+    "keeps %s below %i cents after applying %s",
+    async (preset, boundary, name, value, filter) => {
+      const fields = submitted(gamesInputs(renderForm(load(`preset=${preset}`))));
+      const { query } = resubmit(edit(fields, name, [value]));
+      expect(query?.filters).toMatchObject({ ...filter, priceMaxCents: boundary - 1 });
+      const execute = vi.fn().mockResolvedValue([]);
+      await listGamesIndex({ execute } as unknown as Db, {
+        community: false,
+        deals: true,
+        filters: query?.filters,
+        page: 1,
+        sort: "price",
+      });
+      expect(execute).toHaveBeenCalledTimes(1);
+      const { sql, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+      // The ceiling can apply to the selected minimum or to offers before aggregation.
+      const binding = /\b(?:offer\.usd_price|d\.price_minor) <= \$(\d+)/.exec(sql)?.[1];
+      if (!binding) throw new Error("Missing bound price ceiling in the Games query");
+      const cap = params[Number(binding) - 1];
+      if (typeof cap !== "number") throw new Error("Expected a numeric price cap");
+      using db = new DatabaseSync(":memory:");
+      const offers = db.prepare(`WITH offer(usd_price) AS (VALUES ($below), ($boundary))
+      SELECT usd_price FROM offer WHERE usd_price <= $cap ORDER BY usd_price`);
+      expect(offers.all({ $below: boundary - 1, $boundary: boundary, $cap: cap })).toEqual([
+        { usd_price: boundary - 1 },
+      ]);
+    },
+  );
+
   it.each(Object.keys(GAMES_PRESETS) as GamesPreset[])("resubmits %s unchanged", (preset) => {
     const fields = submitted(gamesInputs(renderForm(load(`preset=${preset}`))));
     const { query } = resubmit(fields);
     expect(query).not.toBeNull();
     expect(fields.some(([key]) => key === "preset")).toBe(false);
-    const { priceMaxCents, ...rest } = GAMES_PRESETS[preset].filters as Record<string, unknown>;
-    expect(query?.filters).toMatchObject(rest);
-    if (priceMaxCents !== undefined) {
-      // Whole dollars round outward: "Under $5" resubmits as up to $5.00.
-      expect(query?.filters.priceMaxCents).toBe(Math.ceil((priceMaxCents as number) / 100) * 100);
-    }
+    expect(query?.filters).toEqual(GAMES_PRESETS[preset].filters);
   });
 
-  it("keeps hidden list filters, the sort and the release choice on resubmit", () => {
+  it("keeps selected themes, hidden filters, the sort and the release on resubmit", () => {
     const fields = submitted(
       gamesInputs(
-        renderForm(load("preset=upcoming&genre=RPG&tag=Fantasy&age=12&critic=70&ttb=20&sort=name")),
+        renderForm(
+          load(
+            "preset=upcoming&genre=RPG&tag=Fantasy&tag=Old+theme&age=12&critic=70&ttb=20&sort=name",
+            true,
+            ["Horror", "Fantasy"],
+          ),
+        ),
       ),
     );
     const { query } = resubmit(fields);
-    expect(query?.filters).toMatchObject({ when: "upcoming", genre: ["RPG"], tag: ["Fantasy"] });
+    expect(query?.filters).toMatchObject({
+      when: "upcoming",
+      genre: ["RPG"],
+      tag: ["Fantasy", "Old theme"],
+    });
     expect(query?.filters).toMatchObject({ age: 12, critic: 70, ttbHours: 20 });
     expect(fields).toContainEqual(["sort", "name"]);
     // Choosing "Any time" clears the collection's release window.
     const cleared = resubmit(edit(fields, "when", [""]));
     expect(cleared.query?.filters.when).toBeUndefined();
+  });
+
+  it("submits a published theme with other filters and drops the blank choice", () => {
+    const html = renderForm(load("platform=Mac", false, ["Science fiction", "Fantasy", "Fantasy"]));
+    expect(html).toMatch(/<select name="tag"[^>]*>/);
+    expect(html).toMatch(/<option value="" selected(?:="")?>Any theme<\/option>/);
+    expect(html.match(/<option value="Fantasy">/g)).toHaveLength(1);
+    expect(html).toMatch(/<option value="Science fiction">/);
+    const fields = submitted(gamesInputs(html));
+    expect(resubmit(edit(fields, "tag", ["Science fiction"]), false).query?.filters).toEqual({
+      platform: ["Mac"],
+      tag: ["Science fiction"],
+    });
+    expect(resubmit(fields, false).query?.filters).toEqual({ platform: ["Mac"] });
+    expect(renderForm(load("", false))).not.toContain('name="tag"');
   });
 
   it.each([
@@ -192,9 +258,20 @@ describe("Kit games filter form round trip", () => {
     const years = resubmit(edit(edit(fields, "from", ["2025.0"]), "to", ["2e3"]));
     expect(years.query?.filters).toMatchObject({ releasedFrom: 2000, releasedTo: 2025 });
     const price = resubmit(edit(fields, "price_min", ["10.00"]));
-    expect(price.query?.filters).toMatchObject({ priceMinCents: 1000, priceMaxCents: 1000 });
+    expect(price.query?.filters).toMatchObject({ priceMinCents: 999, priceMaxCents: 1000 });
     const above = resubmit(edit(fields, "price_min", ["20"]));
-    expect(above.query?.filters).toMatchObject({ priceMinCents: 1000, priceMaxCents: 2000 });
+    expect(above.query?.filters).toMatchObject({ priceMinCents: 999, priceMaxCents: 2000 });
+  });
+
+  it("round-trips an edited ceiling and lets the visitor clear it", () => {
+    const fields = submitted(gamesInputs(renderForm(load("preset=under-5"))));
+    const changed = resubmit(edit(fields, "price_max", ["5.00"]));
+    expect(changed.query?.filters).toEqual({ priceMaxCents: 500 });
+    expect(changed.query?.params).toContainEqual(["price_max", "5"]);
+    const fraction = resubmit(edit(fields, "price_max", ["5e-2"]));
+    expect(fraction.query?.filters).toEqual({ priceMaxCents: 5 });
+    expect(fraction.query?.params).toContainEqual(["price_max", "0.05"]);
+    expect(resubmit(edit(fields, "price_max", [""])).query?.filters).toEqual({});
   });
 
   it("leaves out price and pre-order controls without the deals flag", () => {

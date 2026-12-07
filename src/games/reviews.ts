@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lte, or, type SQLWrapper, sql } from "drizzle-orm";
 import { audit, boundModeratorWrite } from "../admin/store-shared";
 import type { Db } from "../db";
 import { keyedMemberRead } from "../member-reads";
@@ -51,53 +51,93 @@ export function parseReviewInput(value: unknown): ReviewInput | null {
 
 /** The game page's reviews: the public feed, plus the caller's own review only when they may write. */
 export async function reviewSection(
-  store: Pick<ReturnType<typeof gameReviewStore>, "publicReviews" | "ownReview">,
+  store: Pick<ReturnType<typeof gameReviewStore>, "publicReviews" | "memberReviews">,
   member: string | number,
   slug: string,
 ) {
-  const writer = typeof member === "string";
-  const own = writer ? await store.ownReview(member, slug) : null;
-  return { ...(await store.publicReviews(slug)), writer, own };
+  if (typeof member === "string") {
+    return { ...(await store.memberReviews(member, slug)), writer: true };
+  }
+  return { ...(await store.publicReviews(slug)), writer: false, own: null };
+}
+
+function publicReviewRows(db: Db, igdbId: SQLWrapper) {
+  // Window aggregates run before LIMIT, so the score always matches the full visible set.
+  return db
+    .select({
+      id: gameReviews.id,
+      rating: gameReviews.rating,
+      body: gameReviews.body,
+      createdAt: gameReviews.createdAt,
+      total: sql<number>`count(*) OVER ()`.mapWith(Number).as("total"),
+      average: sql<string>`avg(${gameReviews.rating}) OVER ()`.as("average"),
+    })
+    .from(gameReviews)
+    .where(and(eq(gameReviews.igdbId, igdbId), eq(gameReviews.status, "visible")))
+    .orderBy(desc(gameReviews.createdAt), asc(gameReviews.id))
+    .limit(PUBLIC_REVIEWS_LIMIT);
+}
+
+function publicReviewFeed(rows: Awaited<ReturnType<typeof publicReviewRows>>) {
+  const total = rows[0]?.total ?? 0;
+  const score =
+    total >= MIN_REVIEWS_FOR_SCORE
+      ? { average: Math.round(Number(rows[0]!.average) * 10) / 10, count: total }
+      : null;
+  return { score, reviews: rows.map(({ total: _t, average: _a, ...review }) => review) };
+}
+
+function ownReviewRow(db: Db, memberId: string, igdbId: SQLWrapper) {
+  return db
+    .select({
+      id: gameReviews.id,
+      rating: gameReviews.rating,
+      body: gameReviews.body,
+      status: gameReviews.status,
+    })
+    .from(gameReviews)
+    .where(and(eq(gameReviews.memberId, memberId), eq(gameReviews.igdbId, igdbId)))
+    .limit(1);
 }
 
 export function gameReviewStore(db: Db) {
   return {
     /** Visible reviews and the aggregate score for one published game, from one snapshot. */
     async publicReviews(slug: string) {
-      // Window aggregates run before LIMIT, so the score always matches the full visible set.
+      return publicReviewFeed(await publicReviewRows(db, gameId(slug)));
+    },
+
+    /** Read the visible feed and the writer's own review of the same published game. */
+    async memberReviews(memberId: string, slug: string) {
+      const visible = publicReviewRows(db, games.igdbId).as("visible_reviews");
+      const own = ownReviewRow(db, memberId, games.igdbId).as("own_review");
       const rows = await db
         .select({
-          id: gameReviews.id,
-          rating: gameReviews.rating,
-          body: gameReviews.body,
-          createdAt: gameReviews.createdAt,
-          total: sql<number>`count(*) OVER ()`.mapWith(Number),
-          average: sql<string>`avg(${gameReviews.rating}) OVER ()`,
+          review: {
+            id: visible.id,
+            rating: visible.rating,
+            body: visible.body,
+            createdAt: visible.createdAt,
+            total: visible.total,
+            average: visible.average,
+          },
+          own: { id: own.id, rating: own.rating, body: own.body, status: own.status },
         })
-        .from(gameReviews)
-        .where(and(eq(gameReviews.igdbId, gameId(slug)), eq(gameReviews.status, "visible")))
-        .orderBy(desc(gameReviews.createdAt), asc(gameReviews.id))
-        .limit(PUBLIC_REVIEWS_LIMIT);
-      const total = rows[0]?.total ?? 0;
-      const score =
-        total >= MIN_REVIEWS_FOR_SCORE
-          ? { average: Math.round(Number(rows[0]!.average) * 10) / 10, count: total }
-          : null;
-      return { score, reviews: rows.map(({ total: _t, average: _a, ...review }) => review) };
+        .from(games)
+        // Anchor on the game so either projection can be empty independently.
+        .leftJoinLateral(visible, sql`true`)
+        .leftJoinLateral(own, sql`true`)
+        .where(and(eq(games.slug, slug), published))
+        .orderBy(desc(visible.createdAt), asc(visible.id));
+      return {
+        ...publicReviewFeed(rows.flatMap(({ review }) => (review ? [review] : []))),
+        own: rows[0]?.own ?? null,
+      };
     },
 
     /** The caller's own review of a published game in any status, for their edit form only. */
     async ownReview(memberId: string, slug: string) {
-      const [row] = await db
-        .select({
-          id: gameReviews.id,
-          rating: gameReviews.rating,
-          body: gameReviews.body,
-          status: gameReviews.status,
-        })
-        .from(gameReviews)
-        .where(and(eq(gameReviews.memberId, memberId), eq(gameReviews.igdbId, gameId(slug))))
-        .limit(1);
+      const [row] = await ownReviewRow(db, memberId, gameId(slug));
       return row ?? null;
     },
 

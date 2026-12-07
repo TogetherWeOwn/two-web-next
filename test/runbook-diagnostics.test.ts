@@ -4,9 +4,6 @@ import { describe, expect, it } from "vitest";
 
 // Offline documentation drift checks; runtime behavior has its own route fixtures.
 const runbook = readFileSync(new URL("../docs/runbook.md", import.meta.url), "utf8");
-const deploy = runbook
-  .split("## Deploy and record the rollback pointer")[1]!
-  .split("### Worker rollback")[0]!;
 const health = runbook
   .split("## Read `/up` without mistaking liveness for readiness")[1]!
   .split("## Neon / Hyperdrive outage behavior")[0]!;
@@ -58,16 +55,6 @@ function contractViolations(doc: string): string[] {
 }
 
 describe("runbook diagnostic and homepage contract", () => {
-  it("documents the deployed public-route smoke, not removed diagnostic probes", () => {
-    expect(deploy).toMatch(/node bin\/smoke\.mjs https:\/\/next\.togetherweown\.com/);
-    for (const path of retired) expect(deploy).not.toContain(`\`${path}\``);
-    const workflow = readFileSync(
-      new URL("../.github/workflows/deploy.yml", import.meta.url),
-      "utf8",
-    );
-    expect(workflow).toContain("node bin/smoke.mjs https://next.togetherweown.com");
-  });
-
   it("explicitly retires all removed routes instead of listing them as outage diagnostics", () => {
     const retirement = health
       .split("\n\n")

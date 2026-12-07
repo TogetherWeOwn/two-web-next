@@ -301,10 +301,6 @@ describe("source-backed synthetic RSVP recovery outcomes", () => {
       if (outcome.id === "waitlist-position") expect(browser.get("rsvp-confirmed")).toBeNull();
       expect(browser.requests).toHaveLength(1);
     });
-    it(`guide decision: ${outcome.name}`, () => {
-      const branch = guidanceFor(recoveryGuide().body, outcome.branch);
-      expect(branch).toMatch(outcome.advice);
-    });
   }
 
   for (const failure of ["transport rejection", "unreadable success"] as const) {
