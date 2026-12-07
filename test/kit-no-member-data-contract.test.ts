@@ -2495,14 +2495,18 @@ describe("Kit games browse anonymous payloads", () => {
     expect(data).toMatchObject({
       sort: "price",
       preset: "under-5",
-      filters: {
-        theme: "Science fiction",
-        themes: ["Fantasy", "Science fiction"],
-        playtime: { hours: "20" },
-      },
       canonical: `${origin}/games?${query}&page=2`,
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
+      filters: {
+        theme: "Science fiction",
+        themes: ["Fantasy", "Science fiction"],
+        genre: "Indie",
+        otherGenres: ["RPG"],
+        playtime: { hours: "20" },
+        age: "12",
+        sort: "price",
+      },
       sorts: expect.arrayContaining([
         { value: "name", label: "A–Z", href: `/games?${query}&sort=name`, current: false },
       ]),
@@ -2571,7 +2575,7 @@ describe("Kit games browse anonymous payloads", () => {
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [
-      "preset=bogus|preset=new&preset=new|critic=101|age=13|genre=%20x",
+      "preset=bogus|preset=new&preset=new|critic=101|age=13|age=&age=12|genre=%20x",
       "ttb=0|ttb=501|ttb=1.5|ttb=0x10|ttb=5&ttb=10|ttb=&ttb=10",
       "price_min=1.005|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
       "price_max=4.9900000000000000001|price_max=1000.01|price_max=-0.01|price_max=5e999|price_max=5e-999|price_max=5&price_max=4.99",
@@ -2736,6 +2740,8 @@ describe("Kit games browse anonymous payloads", () => {
         "genre=Role-playing+%28RPG%29&page=1",
         "genre=Shooter&genre=Indie",
         "genre=Shooter&platform=PC",
+        "genre=Shooter&age=12",
+        "age=12",
         "genre=Unlisted",
       ]) {
         const { data, noindex } = await load(query);

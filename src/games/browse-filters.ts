@@ -2,6 +2,7 @@ import { type SQL, sql } from "drizzle-orm";
 import { freshSteamReviews } from "./worldwide-popularity";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
+export const GAMES_FILTER_AGES = ["3", "7", "12", "16", "18"] as const;
 export const GAMES_FILTER_LIST_LIMIT = 8;
 export const GAMES_TTB_HOURS = { min: 1, max: 500 } as const;
 
@@ -51,7 +52,8 @@ export function isGamesFilterLabel(value: unknown): value is string {
   return typeof value === "string" && value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value);
 }
 const label = (value: string) => (isGamesFilterLabel(value) ? value : undefined);
-const ages = (value: string) => (/^(3|7|12|16|18)$/.test(value) ? Number(value) : undefined);
+const ages = (value: string) =>
+  GAMES_FILTER_AGES.some((age) => age === value) ? Number(value) : undefined;
 const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
 
 /** Reads HTML number-input syntax as exact USD cents within the $0–$1000 range. */

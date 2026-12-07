@@ -16,6 +16,35 @@ let { form }: { form: GamesFilterFormModel } = $props();
 <form class="filters" method="get" action="/games" aria-label="Filter games">
   {#if form.sort}<input type="hidden" name="sort" value={form.sort} />{/if}
   {#each form.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
+  <fieldset>
+    <legend>Game details</legend>
+    <div class="choice">
+      <label for="games-genre">Genre</label>
+      <select id="games-genre" name="genre">
+        <option value="" selected={!form.genre}>Any genre</option>
+        {#each form.genres as genre (genre)}
+          <option value={genre} selected={genre === form.genre}>{genre}</option>
+        {/each}
+      </select>
+      {#if form.otherGenres.length}
+        <div class="choice" role="group" aria-label="Other selected genres">
+          {#each form.otherGenres as genre (genre)}
+            <label><input type="checkbox" name="genre" value={genre} checked /> {genre}</label>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <div class="choice">
+      <label for="games-age">Player age</label>
+      <select id="games-age" name="age" aria-describedby="games-age-help">
+        <option value="" selected={!form.age}>Any age</option>
+        {#each form.ages as age (age)}
+          <option value={age} selected={age === form.age}>{age} years</option>
+        {/each}
+      </select>
+      <small id="games-age-help">An age limit uses the strictest recognized PEGI or ESRB rating and excludes unrated games.</small>
+    </div>
+  </fieldset>
   {#if form.deals}
     <fieldset>
       <legend>Price (USD)</legend>
@@ -108,6 +137,9 @@ let { form }: { form: GamesFilterFormModel } = $props();
   }
   .filters legend { padding-inline: 0.25rem; font-weight: 700; }
   .filters label { display: inline-flex; align-items: center; gap: 0.375rem; }
+  .filters .choice { display: grid; align-content: start; gap: 0.25rem; min-inline-size: 0; }
+  .filters select { min-block-size: 3rem; max-inline-size: 100%; font: inherit; }
+  .filters small { max-inline-size: 30ch; }
   .filters input[type="number"] { width: 5.5rem; }
   .review-field { display: grid; justify-items: start; gap: 0.375rem; }
   .review-field input { font: inherit; min-block-size: 2rem; }

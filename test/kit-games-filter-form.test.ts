@@ -18,7 +18,7 @@ import {
   normalizeGamesSearch,
 } from "../src/games/browse-form";
 import { eightUnlistedPlatforms, mixedPlatforms } from "./fixtures/catalog";
-import { attr, disabled, elements, firstForm } from "./helpers/kit-edit-controls";
+import { attr, disabled, elements, firstForm, textOf } from "./helpers/kit-edit-controls";
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -64,7 +64,7 @@ export const renderForm = (form) => render(Form, { props: { form } }).body;`,
   rmSync(scratch, { recursive: true, force: true });
 }, 120000);
 
-/** Read the Games form's nested inputs, including repeated platform names. */
+/** Read the Games form's nested inputs and menus, including repeated platform names. */
 function gamesInputs(html: string) {
   const form = firstForm(html);
   expect(attr(form, "method")).toBe("get");
@@ -196,9 +196,59 @@ describe("Kit games filter form round trip", () => {
     });
     expect(query?.filters).toMatchObject({ age: 12, critic: 70, ttbHours: 20 });
     expect(fields).toContainEqual(["sort", "name"]);
+    expect(fields.some(([name]) => name === "page")).toBe(false);
     // Choosing "Any time" clears the collection's release window.
     const cleared = resubmit(edit(fields, "when", [""]));
     expect(cleared.query?.filters.when).toBeUndefined();
+  });
+
+  it("submits native genre and age choices and clears both with Any", () => {
+    const html = renderForm(load("", false));
+    expect(html).toMatch(/<form\b[^>]*\bmethod="get"\s+action="\/games"/);
+    expect(html).toContain('<option value="Role-playing (RPG)">');
+    expect(html).toContain('<option value="12">12 years</option>');
+    const defaults = submitted(gamesInputs(html));
+    expect(defaults).toEqual(
+      expect.arrayContaining([
+        ["genre", ""],
+        ["age", ""],
+      ]),
+    );
+    expect(resubmit(defaults, false).query?.filters).toEqual({});
+
+    const chosen = edit(edit(defaults, "genre", ["Role-playing (RPG)"]), "age", ["12"]);
+    expect(resubmit(chosen, false).query?.filters).toEqual({
+      genre: ["Role-playing (RPG)"],
+      age: 12,
+    });
+
+    const restored = submitted(gamesInputs(renderForm(load("genre=Unlisted&age=12", false))));
+    expect(restored).toEqual(
+      expect.arrayContaining([
+        ["genre", "Unlisted"],
+        ["age", "12"],
+      ]),
+    );
+    const cleared = edit(edit(restored, "genre", [""]), "age", [""]);
+    expect(resubmit(cleared, false).query?.filters).toEqual({});
+  });
+
+  it("round-trips eight URL genres and can clear the menu while keeping the others", () => {
+    const genres = [
+      "Adventure",
+      "Arcade",
+      "Card & Board Game",
+      "Indie",
+      "MOBA",
+      "RPG",
+      "Shooter",
+      "Strategy",
+    ];
+    const search = new URLSearchParams(genres.map((genre) => ["genre", genre]));
+    const fields = submitted(gamesInputs(renderForm(load(search.toString()))));
+    expect(resubmit(fields).query?.filters.genre).toEqual(genres);
+    const cleared = resubmit(edit(fields, "genre", ["", ...genres.slice(1)]));
+    expect(cleared.query?.filters.genre).toEqual(genres.slice(1));
   });
 
   it("submits a published theme with other filters and drops the blank choice", () => {
