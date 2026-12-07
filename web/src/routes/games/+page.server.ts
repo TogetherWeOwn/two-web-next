@@ -38,6 +38,7 @@ const SORT_LABELS = {
   soonest: "Releasing soonest",
   price: "Lowest price",
   "most-played": "Most played (Global)",
+  "top-sellers": "Top sellers (Global)",
   "most-wanted": "Most wanted (Community)",
 } satisfies Record<GamesIndexSort, string>;
 

@@ -1448,6 +1448,7 @@ describe("Kit catalog anonymous payloads", () => {
           ? [
               rank("global", "rank_steam_most_played", "3"),
               rank("global", "rank_steam_peak_players", "7"),
+              rank("global", "rank_steam_top_sellers", "5"),
             ]
           : [];
         if (params.includes("rank_community_most_wanted")) {
@@ -1484,6 +1485,12 @@ describe("Kit catalog anonymous payloads", () => {
             key: "rank_steam_peak_players",
             rank: 7,
             sortHref: indexEnabled ? "/games?sort=most-played" : undefined,
+          }),
+          expect.objectContaining({
+            key: "rank_steam_top_sellers",
+            rank: 5,
+            source: "Steam Charts",
+            sortHref: indexEnabled ? "/games?sort=top-sellers" : undefined,
           }),
         ]);
         expect(data.ranks?.community).toEqual(
@@ -1617,31 +1624,74 @@ describe("Kit catalog anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, nofollow" });
   });
 
-  it("GET /deals?view=games paginates the public projection and normalizes its canonical", async () => {
-    const origin = "https://next.example.test";
-    const execute = vi.fn().mockResolvedValue(
-      Array.from({ length: 101 }, (_, i) => ({
-        slug: `game-${i}`,
-        name: `Game ${i}`,
-        poisonedMember: PROBE_USERNAME,
-      })),
-    );
-    useEnv(
-      baseEnv({ IGDB_GAMES_ENABLED: "true", DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }),
-    );
-    const data = await loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=2&ref=example`));
-    expect(data).toMatchObject({
-      canonical: `${origin}/deals?view=games&page=2`,
-      directory: { page: 2, hasNext: true },
-    });
-    expect(data.directory).toMatchObject({ games: expect.any(Array) });
-    expect((data.directory as { games: unknown[] }).games).toHaveLength(100);
-    assertNoMemberBytes(serializePayload(data), "/deals?view=games");
-    await expect(
-      loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=02`)),
-    ).rejects.toMatchObject({ status: 404 });
-    expect(execute).toHaveBeenCalledTimes(1);
-  });
+  it.each([
+    ["true", "true", "true", "/games"],
+    ["true", "false", "true", "/deals?view=games"],
+    ["true", "true", "false", "/games"],
+    ["true", "false", "false", null],
+    ["false", "true", "true", null],
+  ])(
+    "GET /games/:slug and /deals choose the browse link with games=%s index=%s deals=%s",
+    async (games, index, deals, href) => {
+      const [game] = catalogPayloads;
+      const origin = "https://next.example.test";
+      const flags = {
+        IGDB_GAMES_ENABLED: games,
+        GAMES_INDEX_ENABLED: index,
+        DEALS_HUB_ENABLED: deals,
+      };
+      if (deals === "true") {
+        useEnv(baseEnv({ ...flags, ADMIN_DB: { execute: async () => [] } }));
+        const data = await loads.dealsLoad(guestArgs(`${origin}/deals`));
+        expect(data.gamesBrowseHref).toBe(href);
+      }
+      if (games === "true") {
+        const execute = vi.fn().mockResolvedValueOnce([game.row]).mockResolvedValue([]);
+        useEnv(baseEnv({ ...flags, ADMIN_DB: { execute } }));
+        const data = await loads.gameLoad({
+          ...guestArgs(`${origin}${game.path}`),
+          params: { slug: "example-game" },
+        });
+        expect(data.gamesBrowseHref).toBe(href);
+      }
+    },
+  );
+
+  it.each(["true", "false"])(
+    "GET /deals?view=games preserves pagination and canonical with the index %s",
+    async (index) => {
+      const origin = "https://next.example.test";
+      const execute = vi.fn().mockResolvedValue(
+        Array.from({ length: 101 }, (_, i) => ({
+          slug: `game-${i}`,
+          name: `Game ${i}`,
+          poisonedMember: PROBE_USERNAME,
+        })),
+      );
+      useEnv(
+        baseEnv({
+          IGDB_GAMES_ENABLED: "true",
+          GAMES_INDEX_ENABLED: index,
+          DEALS_HUB_ENABLED: "true",
+          ADMIN_DB: { execute },
+        }),
+      );
+      const data = await loads.dealsLoad(
+        guestArgs(`${origin}/deals?view=games&page=2&ref=example`),
+      );
+      expect(data).toMatchObject({
+        canonical: `${origin}/deals?view=games&page=2`,
+        directory: { page: 2, hasNext: true },
+      });
+      expect(data.directory).toMatchObject({ games: expect.any(Array) });
+      expect((data.directory as { games: unknown[] }).games).toHaveLength(100);
+      assertNoMemberBytes(serializePayload(data), "/deals?view=games");
+      await expect(
+        loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=02`)),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
 
   const storeOrigin = "https://next.example.test";
   const storeOffer = catalogPayloads[1];
@@ -2317,6 +2367,7 @@ describe("Kit games browse anonymous payloads", () => {
       "page=1000",
       "sort=price",
       "sort=most-played",
+      "sort=top-sellers",
       "sort=most-wanted",
       "sort=name&sort=name",
       "page=1&page=2",
@@ -2667,7 +2718,21 @@ describe("Kit games browse anonymous payloads", () => {
       games: { rank?: string | null }[];
     };
     expect(played.games.map((game) => game.rank)).toEqual(["Global #7", "Global #1500", null]);
+    // Global Top sellers needs no Community origin.
     const mirror = "https://mirror.example.test";
+    const sellers = (await loads.gamesLoad(guestArgs(`${mirror}/games?sort=top-sellers`))) as {
+      games: { rank?: string | null }[];
+      rank: unknown;
+    };
+    expect(sellers.games.map((game) => game.rank)).toEqual(["Global #7", "Global #1500", null]);
+    expect(sellers.rank).toMatchObject({
+      label: "Top sellers",
+      scope: "global",
+      detail: "Steam Top Sellers",
+      source: "Steam Charts",
+      url: "https://store.steampowered.com/charts/topselling/global",
+    });
+    assertNoMemberBytes(serializePayload(sellers), "/games");
     const listed = (await loads.gamesLoad(guestArgs(`${mirror}/games`))) as {
       sorts: { value: string }[];
       games: object[];
@@ -2677,8 +2742,22 @@ describe("Kit games browse anonymous payloads", () => {
       "release",
       "name",
       "most-played",
+      "top-sellers",
     ]);
     expect(listed.games[0]).not.toHaveProperty("rank");
+    execute.mockClear();
+    const mirrorPlayed = (await loads.gamesLoad(guestArgs(`${mirror}/games?sort=most-played`))) as {
+      games: { rank?: string | null; community: unknown }[];
+    };
+    expect(mirrorPlayed.games[0]).toMatchObject({ rank: "Global #7", community: null });
+    expect(execute).toHaveBeenCalledOnce();
+    const { sql: statement, params } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(params).toEqual(expect.arrayContaining(["global", "rank_steam_peak_players"]));
+    expect(statement).toContain("stat.value AS rank");
+    expect(statement).toContain("ranked.rank::text AS rank");
+    expect(params).not.toContain("community");
+    expect(statement).not.toMatch(/'community'|rank_community|played_this_month/);
+
     execute.mockClear();
     await expect(
       loads.gamesLoad(guestArgs(`${mirror}/games?sort=most-wanted`)),
@@ -2686,18 +2765,22 @@ describe("Kit games browse anonymous payloads", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 
-  it("keeps a rank sort on preset, canonical and page links", async () => {
-    const execute = vi.fn().mockResolvedValue(rows);
-    useEnv(baseEnv({ ...on, GAME_RANKS_ENABLED: "true", ADMIN_DB: { execute } }));
-    const query = "preset=acclaimed&sort=most-played";
-    const data = await loads.gamesLoad(guestArgs(`${origin}/games?${query}&page=2`));
-    expect(data).toMatchObject({
-      sort: "most-played",
-      canonical: `${origin}/games?${query}&page=2`,
-      prevHref: `/games?${query}`,
-      nextHref: `/games?${query}&page=3`,
-    });
-  });
+  it.each(["most-played", "top-sellers"])(
+    "keeps the %s rank sort on preset, filter form, canonical and page links",
+    async (sort) => {
+      const execute = vi.fn().mockResolvedValue(rows);
+      useEnv(baseEnv({ ...on, GAME_RANKS_ENABLED: "true", ADMIN_DB: { execute } }));
+      const query = `preset=acclaimed&sort=${sort}`;
+      const data = await loads.gamesLoad(guestArgs(`${origin}/games?${query}&page=2`));
+      expect(data).toMatchObject({
+        sort,
+        canonical: `${origin}/games?${query}&page=2`,
+        prevHref: `/games?${query}`,
+        nextHref: `/games?${query}&page=3`,
+        filters: { sort },
+      });
+    },
+  );
 
   it("keeps the minimum Steam rating on sort and page links without exposing Community data", async () => {
     const execute = vi.fn().mockResolvedValue(rows);

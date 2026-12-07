@@ -15,12 +15,14 @@ export const GAMES_INDEX_PAGE_SIZE = 24;
 export const GAMES_INDEX_SORTS = ["popular", "release", "name"] as const;
 // Community sorts order by the published tier, so the order shows no more than the tag.
 const communityTierSql = sql`CASE ${sql.raw(
-  COMMUNITY_TIERS.map((tier) => `WHEN min(stat.value) <= ${tier} THEN ${tier}`).join(" "),
+  COMMUNITY_TIERS.map((tier) => `WHEN stat.value <= ${tier} THEN ${tier}`).join(" "),
 )} END`;
 
-// Each rank sort orders by one batch-computed rank of its scope.
+// Each rank sort orders by one precomputed rank of its scope.
 export const GAMES_RANK_SORTS = {
   "most-played": { label: "Most played", scope: "global", metric: "rank_steam_peak_players" },
+  // Steam's own daily chart position, read from the jobs Worker's snapshot.
+  "top-sellers": { label: "Top sellers", scope: "global", metric: "rank_steam_top_sellers" },
   "most-wanted": { label: "Most wanted", scope: "community", metric: "rank_community_most_wanted" },
 } as const;
 export type GamesRankSort = keyof typeof GAMES_RANK_SORTS;
@@ -40,6 +42,7 @@ const orderBy = {
   soonest: sql`game.release_date <= current_date, abs(game.release_date - current_date), game.name, game.slug`,
   price: sql`offer.usd_price ASC NULLS LAST, game.name, game.slug`,
   "most-played": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
+  "top-sellers": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
   "most-wanted": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
 } satisfies Record<GamesIndexSort, unknown>;
 
@@ -88,15 +91,19 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
   const rankSort = Object.hasOwn(GAMES_RANK_SORTS, sort)
     ? GAMES_RANK_SORTS[sort as GamesRankSort]
     : null;
+  // The stats primary key gives each game at most one row for this scope and metric.
   // Community ranks stay unread where members cannot manage their opt-out.
-  const ranked =
+  const rankJoin =
     rankSort && (rankSort.scope === "global" || community)
-      ? sql`(SELECT ${rankSort.scope === "community" ? communityTierSql : sql`min(stat.value)`} AS rank
-      FROM game_member_stats stat
-      WHERE stat.igdb_id = game.igdb_id AND stat.scope = ${rankSort.scope}
-        AND stat.metric = ${rankSort.metric} AND stat.valid_until > now()
-        AND (stat.source_app_id IS NULL OR stat.source_app_id = game.steam_app_id))`
-      : sql`(SELECT NULL::bigint AS rank)`;
+      ? sql`LEFT JOIN (
+        SELECT stat.igdb_id, stat.source_app_id,
+          ${rankSort.scope === "community" ? communityTierSql : sql`stat.value`} AS rank
+        FROM game_member_stats stat
+        WHERE stat.scope = ${rankSort.scope} AND stat.metric = ${rankSort.metric}
+          AND stat.value IS NOT NULL AND stat.valid_until > now()
+      ) ranked ON ranked.igdb_id = game.igdb_id
+        AND (ranked.source_app_id IS NULL OR ranked.source_app_id = game.steam_app_id)`
+      : sql`CROSS JOIN (SELECT NULL::bigint AS rank) ranked`;
   const whereClause = sql`WHERE ${sql.join(where, sql` AND `)}`;
   const order = sql`ORDER BY ${orderBy[sort]}`;
   const pagination = sql`${order}
@@ -125,7 +132,7 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
       FROM games game
       ${offer}
       CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
-      CROSS JOIN LATERAL ${ranked} ranked
+      ${rankJoin}
       ${whereClause}
       ${pagination}`;
   const rows = await db.execute<{

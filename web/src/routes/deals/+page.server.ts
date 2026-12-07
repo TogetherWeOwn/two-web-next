@@ -10,6 +10,7 @@ import {
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
 import { readDealsHub } from "../../../../src/games/deals-hub";
+import { gamesBrowseHref } from "../../../../src/games/routes";
 import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
@@ -88,6 +89,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
     stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
     freeOnly,
     gamesEnabled,
+    gamesBrowseHref: gamesBrowseHref(env),
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     jsonLd: freeOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
