@@ -111,9 +111,12 @@ deploy_production() {
   export ERROR_RATE_WINDOW_MINUTES=10 ERROR_RATE_SOAK_SECONDS=30
   export ERROR_RATE_ATTEMPTS=2 ERROR_RATE_RETRY_SECONDS=30
   for pct in 5 50 100; do
-    mapfile -t spec < <(node "$promote/gradual-promote.mjs" --deploy-spec "$tag" "$pct" "$prev")
     PROMOTION_PERCENTAGE="$pct" node "$promote/pre-promotion-check.mjs"
-    npx wrangler versions deploy --env production --name "$worker" "${spec[0]}" --version-tag "${spec[1]}" --yes
+    # By version id, not --version-tag: wrangler 4.161 resolves a tag through the
+    # deployable-versions list and then crashes on the 100% step.
+    specs=("$new@$pct")
+    if [ "$pct" != 100 ]; then specs=("$prev@$((100 - pct))" "$new@$pct"); fi
+    npx wrangler versions deploy --env production --name "$worker" "${specs[@]}" --yes
 
     # Pin the smoke check to the new version, so a 5% canary is tested directly.
     retry node bin/smoke.mjs "https://$domain" --allow-indexable --version-override "$worker=\"$new\""
