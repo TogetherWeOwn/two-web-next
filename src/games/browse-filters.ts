@@ -32,6 +32,7 @@ export const GAMES_PRESETS = {
   popular: { sort: "popular", filters: {} },
   new: { sort: "release", filters: { when: "new" } },
   upcoming: { sort: "soonest", filters: { when: "upcoming" } },
+  preorders: { sort: "soonest", filters: { preorder: true }, deals: true },
   "under-5": { sort: "price", filters: { priceMaxCents: 499 }, deals: true },
   "under-10": { sort: "price", filters: { priceMaxCents: 999 }, deals: true },
   free: { sort: "popular", filters: { priceMaxCents: 0 }, deals: true },

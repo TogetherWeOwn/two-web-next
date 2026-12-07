@@ -61,6 +61,51 @@ afterEach(() => {
 // tests pin that the ten-minute age classification is evaluated once at fill
 // time and never recomputed inside the warm-cache window.
 describe("warm-cache freshness boundary", () => {
+  it("shares the settled row across readers while each projection keeps its freshness rules", async () => {
+    state.live[0]!.counts_updated_at = new Date(NOW - 299_999);
+    await expect(counts.readCounts(env)).resolves.toMatchObject({ memberCount: 84 });
+    await expect(counts.readKitHomeCounts(env, undefined)).resolves.toMatchObject({
+      counts: { memberCount: 84 },
+      countsSnapshot: { memberCount: 84, stale: false },
+    });
+    vi.setSystemTime(NOW + 1);
+    await expect(counts.readKitHomeCounts(env, undefined)).resolves.toMatchObject({
+      counts: { memberCount: 84 },
+      countsSnapshot: { memberCount: 84, stale: true },
+    });
+    expect(state.liveQueries).toBe(1);
+    expect(state.ranksQueries).toBe(1);
+
+    const other = { ...env, BOT_DATABASE_URL: "postgres://fixture.test/other" };
+    state.live[0]!.human_member_count = "55";
+    await expect(counts.readKitHomeCounts(other, undefined)).resolves.toMatchObject({
+      counts: { memberCount: 55 },
+      countsSnapshot: { memberCount: 55, stale: true },
+    });
+    await expect(counts.readCounts(other)).resolves.toMatchObject({ memberCount: 55 });
+    expect(state.liveQueries).toBe(2);
+    expect(state.ranksQueries).toBe(2);
+  });
+
+  it("logs one live-counts query per cold fill for a valid request id only", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    await counts.readKitHomeCounts(env, "0123456789abcdef-CDG");
+    await counts.readKitHomeCounts(env, "0123456789abcdef-CDG");
+    expect(state.liveQueries).toBe(1);
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(info.mock.calls[0]?.[0]))).toMatchObject({
+      event: "home_live_counts_query",
+      route: "/",
+      request_id: "0123456789abcdef-CDG",
+    });
+
+    info.mockClear();
+    const other = { ...env, BOT_DATABASE_URL: "postgres://fixture.test/other" };
+    await counts.readKitHomeCounts(other, "not a safe id\n");
+    expect(state.liveQueries).toBe(2);
+    expect(info).not.toHaveBeenCalled();
+  });
+
   it("pins a fresh classification past the age threshold until TTL expiry", async () => {
     // Fill when the snapshot is 9m59s old: fresh by one second.
     state.live[0]!.counts_updated_at = new Date(NOW - 599_000);

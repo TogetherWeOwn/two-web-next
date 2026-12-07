@@ -260,7 +260,7 @@ measures the same eight routes on its allowlisted origin with the same threshold
 
 The guest gates above never cover member/admin latency: the fixture worker
 refuses authenticated requests by design, so the personalized reads get their
-own gate in the browser-smoke job (`.github/workflows/e2e.yml`), after the
+own gate in the browser-smoke job (`e2e.yml`, [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)), after the
 critical journeys on the same seeded disposable Postgres:
 
 | Journey | Request | Session | Budget (server response) |

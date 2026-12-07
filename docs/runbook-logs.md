@@ -21,6 +21,8 @@ the registered route and the request ID sent in the response.
    pages show the same value as their **Support reference**, so a member can
    copy it without developer tools. The 429 and 503 JSON envelopes carry it as
    `request_id`. The join-flow recovery page shows the same value as its **Support reference**.
+   The Hotzones bad-season (400) and unknown-signal (404) pages and the member
+   board's rejected-filter (400) page show it too.
 2. Open **Cloudflare dashboard → Workers & Pages → two-web-next → Observability**.
    Choose a time window around the report and the correct deployed Worker.
 3. Search the log message for the exact ID (for example,

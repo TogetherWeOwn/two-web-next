@@ -368,7 +368,8 @@ configuration silently drops outbound work; it is not a successful probe.
    `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc`.
    Enter it through the secure prompt, never a command argument, repo file or
    issue comment. Do not create/rotate/export credentials to run this drill.
-3. Deploy the app through `.github/workflows/deploy.yml`, which builds and
+3. Deploy the app through `scripts/deploy.sh staging` (run by the nightly
+   [release.yml](../.github/workflows/release.yml)), which builds and
    deploys `web/wrangler.staging.jsonc` after deploying the Tail Worker. That
    Kit staging config attaches `tail_consumers: [{ service:
    "two-web-next-alerts" }]`; the workflow also retains the exact-SHA gate,
@@ -381,8 +382,7 @@ configuration silently drops outbound work; it is not a successful probe.
    webhook delivery evidence.
 
 Confirm the staging Alerts SHA tag, retained cron spans and isolated failure receipts with zero canary hits.
-With production approval, dispatch [deploy-production](https://github.com/TogetherWeOwn/two-web-next/actions/workflows/deploy-production.yml)
-in `alerts` mode with the qualified main SHA and the serving Alerts version as `cutover_undo_version`. Check for a canceled dispatch and retry if needed.
+With production approval, run a stable [release.yml](../.github/workflows/release.yml) release of the qualified main SHA; `scripts/deploy.sh production` checks the Alerts Tail Worker before promoting. The old `deploy-production` `alerts` mode and its `cutover_undo_version` input were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); an Alerts Worker change needs a separately authorized `wrangler` deploy.
 In Workers Logs, watch `alerts.span` and the `span` on delivery receipts for 30 minutes.
 A probe `alerts.span` has `result`: `ok`, `timeout` (10 s deadline or aborted fetch), `transport_error`, `http_mismatch`, `wrong_origin` (`/up` only), `wrong_content_type` or `wrong_redirect` (`/login` only).
 Keep automatic tracing disabled to keep the webhook path out of logs.
