@@ -214,6 +214,26 @@ env -u DATABASE_URL -u BOT_DATABASE_URL -u LEGACY_DATABASE_URL \
 Rollback is a normally reviewed revert of this diagnostic source addition;
 there is no diagnostic data/schema/configuration state to undo.
 
+## IGDB image proxy latency
+
+Filter the existing `http.request` events by the registered route
+`/igdb-images/:size/:filename`. Admitted proxy requests add `igdb_image`
+with the fields below.
+
+| Field | Outcomes | Elapsed time in `duration_ms` |
+| --- | --- | --- |
+| `igdb_image.cache` | `hit` for a usable cached image, `miss` for an absent or unusable entry, `error` for a Cache API open or lookup failure | From cache open through lookup or failure |
+| `igdb_image.upstream` | `ok` for a usable image response, `not_found` for an upstream 404, `error` for a failed fetch or unusable response | From fetch start until response headers or fetch failure |
+
+A hit has only the cache field. A miss shows whether the wait was in cache
+lookup or upstream response time. Background cache writes and response body
+transfer are outside these timings. Validation refusals omit `igdb_image`.
+A failed compact cover (`t_cover_small_2x`) is logged with status 307,
+because it redirects to the large cover, and `error_class` null. Find it by
+`igdb_image.upstream` `not_found` or `error`, not by a 4xx or 5xx status.
+The fields carry fixed outcomes and elapsed milliseconds. Use the existing
+`request_id`, `colo` and `release` to correlate events.
+
 ## Sync-event retry-cause diagnostics
 
 The queue consumer emits one `sync retry classified` warning per
