@@ -12,8 +12,8 @@
 }
 .review-actions .actions{flex-wrap:wrap}.review-actions form{margin:0}.review-actions button:disabled{opacity:.65;cursor:not-allowed}
 body.event-theme :is(.event-hero,.event-meta,.event-attendee-grid li,.event-related-grid a,.event-gone .card){background-color:var(--g2)}
-body.event-theme .event-hero [data-testid=event-cancelled]{background:var(--warn-bg);border-color:var(--warn);color:var(--warn)}
-body.event-theme .event-hero [data-testid=event-ongoing]{background:var(--live-bg);border-color:var(--live);color:var(--live)}
+body.event-theme .event-hero [data-testid=event-cancelled]{background:color-mix(in srgb,var(--warn) 12%,var(--g2));border-color:var(--warn);color:var(--warn)}
+body.event-theme .event-hero [data-testid=event-ongoing]{background:color-mix(in srgb,var(--live) 12%,var(--g2));border-color:var(--live);color:var(--live)}
 body.event-theme :is(.event-gone .btn,.event-rsvp>section>a,.event-rsvp button:not([data-action=withdraw]):enabled):not(:hover){background-image:linear-gradient(135deg,var(--accent-hi),var(--brand))}
 @media(max-width:40rem){
 .review-actions .actions{flex-direction:column}.review-actions .actions>*,.review-actions .btn{width:100%;text-align:center}
