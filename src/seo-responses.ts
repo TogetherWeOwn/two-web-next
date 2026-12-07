@@ -17,8 +17,7 @@ import {
   gamesGenreHref,
   indexedGamesCollections,
 } from "./games/collection-pages";
-import { gdaClient } from "./games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals } from "./games/gda-read";
+import { gdaDeals, gdaReadClient } from "./games/gda-read";
 import { catalogNotFound, gameSlugFromPath } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
 import {
@@ -86,7 +85,7 @@ async function dealsSitemapUrls(env: Env): Promise<SitemapUrl[]> {
     const db = await dbFor({ env });
     if (!db) return urls;
     const stores = await loadCatalogStoreDeals(db);
-    const gda = gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+    const gda = gdaReadClient(env);
     for (const { store, deals } of stores) {
       if (!deals.length || (gda && !(await gdaDeals(gda, deals, "sitemap")).deals.length)) continue;
       urls.push({
