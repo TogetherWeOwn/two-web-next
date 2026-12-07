@@ -1,6 +1,28 @@
 import { durationSince } from "../http/request-observation";
 import { releaseFields, type VersionMetadata } from "../release-tag";
 
+export type PruneOutcome = "completed" | "empty" | "skipped" | "capped" | "partial" | "failed";
+
+export function logPruneOutcome(
+  outcome: PruneOutcome,
+  started: number,
+  metadata: VersionMetadata,
+): void {
+  try {
+    console.info(
+      JSON.stringify({
+        event: "jobs.prune.outcome",
+        job: "model:prune",
+        outcome,
+        duration_ms: durationSince(started),
+        ...releaseFields(metadata),
+      }),
+    );
+  } catch {
+    // Logging must preserve the handler's result and retry behavior.
+  }
+}
+
 /** Record only the handler result. Individual job retries and failures have separate diagnostics. */
 export async function observeJobsHandler(
   trigger: "queue" | "scheduled",

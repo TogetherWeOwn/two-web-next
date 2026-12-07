@@ -18,10 +18,14 @@ private runner fleet separately.
   `pr-ci-admission.yml` share a concurrency lane for each PR. One job can
   poll on a GitHub runner for up to 24 minutes while the other queues.
   Each job independently verifies the current lint, scan and size evidence.
-- `ci.yml` can select `boat` for `kit-browser-calendar` when `CI_HEAVY_RUNNER`
-  is `boat`, the pull request head belongs to this repository, and both the
-  original and triggering actors match the Boat allowlist. Fork pull requests,
-  all other events, and missing or disabled capacity use `ubuntu-latest`.
+- When `CI_HEAVY_RUNNER=boat`, trusted main pushes, eligible merge groups and
+  guarded credential-free release checks use Boat. Deploy jobs and checks that
+  use GitHub Environments or deploy credentials stay on GitHub-hosted runners.
+  Both actors must be allowlisted. Merge groups also require a verified queue
+  prefix of same-repository PRs by trusted authors.
+  Ordinary PR routing is unchanged except for the project App on
+  `kit-browser-calendar`. Forks and failed provenance checks use GitHub-hosted
+  runners. The visual smoke retains its Ubuntu 24.04 runner.
 - The platform capacity switch updates `CI_HEAVY_RUNNER` for newly queued
   runs. If Boat pauses a job after GitHub has assigned its label, wait for the
   switch to show `ubuntu-latest` before requeuing CI. Contact the CI platform

@@ -1,10 +1,78 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { parse } from "yaml";
 import { lintWorkflows, projectWorkflow } from "./workflow-lint.mjs";
+
+test("Boat requires trusted same-repository provenance for the whole merge group", (t) => {
+  const workflow = parse(
+    readFileSync(new URL("../.github/workflows/release-runner.yml", import.meta.url), "utf8"),
+  );
+  const [{ run }] = workflow.jobs.provenance.steps;
+  const repo = "TogetherWeOwn/two-web-next";
+  const [main, first, last] = ["a", "b", "c"].map((char) => char.repeat(40));
+  const entry = (base, head, login = "togetherweown", type = "Bot", isCrossRepository = false) => ({
+    baseCommit: { oid: base },
+    headCommit: { oid: head },
+    pullRequest: {
+      author: { __typename: type, login },
+      isCrossRepository,
+      state: "OPEN",
+      headRepository: { nameWithOwner: repo },
+    },
+  });
+  const prefix = [entry(main, first), entry(first, last)];
+  const directory = mkdtempSync(join(tmpdir(), "release-runner-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const output = join(directory, "output");
+  const gh = `gh() {
+    local query="$4"
+    for selection in 'target { oid }' 'baseCommit { oid }' 'headCommit { oid }' \
+      'entries(first: 100)' 'author { __typename login }' 'isCrossRepository' 'state' 'headRepository { nameWithOwner }'; do
+      [[ "$query" == *"$selection"* ]] || return 1
+    done
+    cat
+  }`;
+  for (const [label, nodes, expected, trusted = "true", event = "merge_group"] of [
+    ["untrusted run skips the query", prefix, false, "false"],
+    ["trusted main push", [], true, "true", "push"],
+    ["complete same-repository prefix", prefix, true],
+    ["earlier entry is a fork", [entry(main, first, "Rick7C2", "User", true), prefix[1]], false],
+    [
+      "earlier author is untrusted",
+      [entry(main, first, "togetherweown", "User"), prefix[1]],
+      false,
+    ],
+    ["earlier entry is missing", [prefix[1]], false],
+    ["queue head has changed", [prefix[0]], false],
+  ]) {
+    const response = {
+      data: { repository: { ref: { target: { oid: main } }, mergeQueue: { entries: { nodes } } } },
+    };
+    writeFileSync(output, "");
+    const result = spawnSync(
+      "bash",
+      ["--noprofile", "--norc", "-euo", "pipefail", "-c", `${gh}\n${run}`],
+      {
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_OUTPUT: output,
+          MERGE_SHA: last,
+          GITHUB_REPOSITORY: repo,
+          GITHUB_EVENT_NAME: event,
+          TRUSTED: trusted,
+        },
+        input: JSON.stringify(response),
+        encoding: "utf8",
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(readFileSync(output, "utf8"), `eligible=${expected}\n`, label);
+  }
+});
 
 const workflow = (
   concurrency,
@@ -157,4 +225,30 @@ test("driver preserves linter failures and refuses an empty inventory", () => {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+// Provenance runs on push and merge_group, where the staging deploy gate needs
+// it to succeed, and is skipped on pull_request, where Gitleaks reuse needs a
+// metadata-only run (a PR body edit) to show it did not run.
+test("release provenance state matches the Gitleaks metadata-reuse rule", () => {
+  const read = (name) =>
+    parse(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8"));
+  const { if: condition } = read("release-runner.yml").jobs.provenance;
+  assert.equal(condition, "github.event_name != 'pull_request'");
+  const script = read("pr-gates.yml").jobs.gitleaks.steps[0].run;
+  const rule = script.slice(script.indexOf("def did_not_run"), script.indexOf("def source_scan"));
+  assert.match(rule, /def metadata_jobs\(jobs\):/);
+  const ran = { conclusion: "success", runner_id: 7, steps: [{ name: "check" }] };
+  const job = (name, labels, state = ran) => ({ name, labels, status: "completed", ...state });
+  const python = `import json, sys\n${rule}\nprint(metadata_jobs(json.load(sys.stdin)))`;
+  const metadata = (state) => {
+    const jobs = [job("pr-lint", ["ubuntu-24.04"]), job("gitleaks", ["ubuntu-24.04"])];
+    jobs.push(job("release-runner / provenance", ["ubuntu-latest"], state));
+    const input = JSON.stringify(jobs);
+    return spawnSync("python3", ["-I", "-c", python], { input, encoding: "utf8" }).stdout.trim();
+  };
+  const skipped = { conclusion: "skipped", runner_id: 0, steps: [] };
+  // A same-head body edit is metadata only while provenance stays skipped.
+  assert.equal(metadata(skipped), "True");
+  assert.equal(metadata(ran), "False");
 });

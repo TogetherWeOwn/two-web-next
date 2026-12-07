@@ -123,6 +123,14 @@ npm ci --include=dev
 cp .dev.vars.example .dev.vars   # local settings only; never commit this file
 ```
 
+For many local worktrees on one machine, `scripts/worktree-install.sh` installs
+root and `web/` dependencies from the same lockfiles but hardlinks them from a
+shared store under `~/.cache/two-web-next/nm-store`, so each extra worktree adds
+about 15 MB instead of about 1.2 GB (Linux only; elsewhere it runs plain
+`npm ci`). Shared files are read-only. Delete `node_modules` and run `npm ci`
+when you need a private, writable copy, and run the script with `--refresh` if
+a shared file was ever changed. CI keeps using plain `npm ci`.
+
 The root and `web/` npm configurations disable lifecycle scripts by default.
 After a frozen install, check the tracked token adapters and generate the ignored
 critical-CSS module explicitly **from the repository root before tests or bundling**:
@@ -233,8 +241,10 @@ content, and documented per-event URLs are fetchable or marked templates.
 npx vitest run test/machine-docs-followable-links-acceptance.test.ts test/ai-friendly-md.test.ts
 ```
 
-When the Deals hub is enabled on Kit, `/llms.txt` also links `/deals.md`. The
-Markdown alternate lists the hub's verified offers and links back to `/deals`.
+On Kit, `/llms.txt` links the public `/games` catalog and credits IGDB when
+`IGDB_GAMES_ENABLED` and `GAMES_INDEX_ENABLED` are both `true`. The separate
+`DEALS_HUB_ENABLED` flag controls discovery of `/deals` and `/deals.md`.
+The `/deals.md` alternate lists the hub's verified offers and links back to `/deals`.
 
 ## Coverage ratchet
 

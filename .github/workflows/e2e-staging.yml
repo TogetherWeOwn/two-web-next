@@ -69,13 +69,19 @@ jobs:
         id: candidate
         run: node ci/staging-provenance.mjs candidate
       - name: Require a main-ancestor candidate
+        id: ancestry
         env:
           CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
-        run: git merge-base --is-ancestor "$CANDIDATE_SHA" origin/main
+        run: |
+          set -euo pipefail
+          main_sha=$(git rev-parse --verify refs/remotes/origin/main)
+          git merge-base --is-ancestor "$CANDIDATE_SHA" "$main_sha"
+          echo "main_sha=$main_sha" >> "$GITHUB_OUTPUT"
       - name: Check serving staging identity
         id: identity
         env:
           CANDIDATE_SHA: ${{ steps.candidate.outputs.sha }}
+          MAIN_SHA: ${{ steps.ancestry.outputs.main_sha }}
         run: node ci/staging-provenance.mjs preflight "$CANDIDATE_SHA"
       # Diff the validated candidate as data; keep scope code on the trusted
       # workflow revision. Never execute candidate code in this privileged job.
@@ -113,6 +119,7 @@ jobs:
           STAGING_CANDIDATE: ${{ steps.candidate.outputs.sha }}
           STAGING_SKIP_E2E: ${{ steps.scope.outputs.skip_e2e }}
           STAGING_SUPERSEDING_SHA: ${{ steps.identity.outputs.superseding_sha }}
+          STAGING_SUPERSEDING_MAIN_SHA: ${{ steps.identity.outputs.superseding_main_sha }}
         run: node ci/staging-receipt.mjs e2e
 
   # OWASP ZAP passive scan of the deployed staging Worker (zap-staging.yml).

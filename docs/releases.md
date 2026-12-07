@@ -106,8 +106,10 @@ Without them, discovery reads one page of at most 100 main runs of the canonical
 workflow and at most 20 candidates with a receipt for this SHA. An exhausted
 list, unreadable or malformed evidence, or an ambiguous artifact refuses. API
 responses are capped at 1 MiB, archives at 64 KiB, receipts at 4 KiB, each
-subprocess at 15 seconds and the proof at two minutes. No second credential is
-tried.
+subprocess at 15 seconds and the proof at two minutes. A GitHub read that fails
+with HTTP 429, a 5xx or a timeout is retried at most twice with a short backoff,
+inside those same bounds; any other failure and every check stays terminal and
+refuses. No second credential is tried.
 
 The producing run may be globally **failed** because its release job failed, or
 still **in progress** inside its release call. Both still count: the successful

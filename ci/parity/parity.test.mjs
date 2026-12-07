@@ -130,7 +130,10 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
       ...extra,
     },
   });
-  const asset = { ...safe, "cache-control": "public, max-age=0, must-revalidate" };
+  // Hono answers with the asset layer default; the Kit edge adds the five-minute
+  // TTL from web/_headers on /styles.css and the other listed paths.
+  const honoAsset = { ...safe, "cache-control": "public, max-age=0, must-revalidate" };
+  const asset = { ...safe, "cache-control": "public, max-age=300" };
   const missingAsset = {
     ...safe,
     [name]: "script-src 'self'",
@@ -152,14 +155,14 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
   const worker = { route: "/*", tailLabel: "[redacted]" };
   const baseline = {
     ...Object.fromEntries(
-      reads.map((id) => [id, row(200, { ...asset, "x-request-id": "<masked>" }, worker)]),
+      reads.map((id) => [id, row(200, { ...honoAsset, "x-request-id": "<masked>" }, worker)]),
     ),
     POST: row(404, { ...safe, "x-request-id": "<masked>" }, worker),
     "GET path:trailing-slash": row(404, missingAsset, worker),
   };
   const good = {
     ...Object.fromEntries(reads.map((id) => [id, row(200, asset)])),
-    POST: row(405, safe, { body: { kind: "empty" } }),
+    POST: row(405, asset, { body: { kind: "empty" } }),
     "GET path:trailing-slash": row(
       404,
       {
@@ -180,11 +183,52 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
     ).failures.map(({ key, field }) => `${key.split("#")[1]} ${field}`);
   assert.deepEqual(compare(good), []);
   // A read that ran the Worker, or that changed any header or byte, fails.
-  assert.deepEqual(compare({ ...good, GET: baseline.GET }), ["GET edge"]);
-  const workerRefusal = row(405, safe, { body: { kind: "empty" }, route: "/*" });
+  assert.deepEqual(compare({ ...good, GET: baseline.GET }), [
+    "GET edge",
+    "GET headers.cache-control",
+  ]);
+  const workerRefusal = row(405, asset, { body: { kind: "empty" }, route: "/*" });
   assert.deepEqual(compare({ ...good, POST: workerRefusal }), ["POST edge"]);
   const cache = { ...asset, "cache-control": "public, max-age=31536000, immutable" };
   assert.deepEqual(compare({ ...good, HEAD: row(200, cache) }), ["HEAD headers.cache-control"]);
+  // The TTL is exact: the old default, a longer TTL or extra directives all fail.
+  for (const value of [
+    "public, max-age=0, must-revalidate",
+    "public, max-age=3600",
+    "public, max-age=300, stale-while-revalidate=60",
+    "public, max-age=300, immutable",
+  ])
+    assert.deepEqual(compare({ ...good, HEAD: row(200, { ...asset, "cache-control": value }) }), [
+      "HEAD headers.cache-control",
+    ]);
+  // Only the listed paths change. /og-1200x630.png keeps the default and a stray
+  // five-minute TTL on it fails, as does a refusal without the TTL on /styles.css.
+  const og = "/og-1200x630.png";
+  const compareOg = (headers) =>
+    compareEdgeAssets(
+      new Map([[`static/${slug(og)}`, baseline]]),
+      new Map([
+        [
+          `static/${slug(og)}`,
+          {
+            ...good,
+            ...Object.fromEntries(reads.map((id) => [id, row(200, headers)])),
+            POST: row(405, safe, { body: { kind: "empty" } }),
+          },
+        ],
+      ]),
+      [og],
+      Object.keys(safe),
+      csp,
+    ).failures.map(({ key, field }) => `${key.split("#")[1]} ${field}`);
+  assert.deepEqual(compareOg(honoAsset), []);
+  assert.deepEqual(
+    compareOg(asset),
+    reads.map((id) => `${id} headers.cache-control`),
+  );
+  assert.deepEqual(compare({ ...good, POST: row(405, safe, { body: { kind: "empty" } }) }), [
+    "POST headers.cache-control",
+  ]);
   const robots = { ...asset, "x-robots-tag": "noindex" };
   assert.deepEqual(compare({ ...good, HEAD: row(200, robots) }), ["HEAD headers.x-robots-tag"]);
   const text = row(200, asset, { body: { sha256: "b" } });
@@ -199,6 +243,7 @@ test("edge assets need identical reads without the Worker and 405 refusals with 
     "POST status",
     "POST body",
     "POST headers.x-frame-options",
+    "POST headers.cache-control",
   ]);
   // A refusal carries only the file's own policy: no cache or robots drift.
   const drift = { ...safe, "cache-control": "public, max-age=31536000, immutable" };

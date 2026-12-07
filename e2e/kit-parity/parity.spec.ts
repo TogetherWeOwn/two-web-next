@@ -4609,10 +4609,51 @@ test("native Kit crossplay checker shares and restores a party selection without
     await expect(
       page.getByRole("heading", { name: "PS5, Xbox & PC Crossplay Checker" }),
     ).toBeVisible();
+    const form = page.getByRole("form", { name: "Find compatible games" });
+    const query = page.getByLabel("Game title");
+    const platforms = page.getByLabel("Platforms playing together");
+    for (const panel of [
+      form,
+      page.locator(".crossplay-results > li").first(),
+      page.getByRole("region", { name: "Find your next squad" }),
+    ]) {
+      await expect(panel).toHaveCSS("background-image", /^linear-gradient\(/);
+      await expect(panel).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+    }
+    for (const field of [query, platforms]) {
+      await expect(field).toHaveCSS("background-color", "rgb(28, 22, 20)");
+      await expect(field).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+      await expect(field).toHaveCSS("border-top-style", "solid");
+      await expect(field).toHaveCSS("border-top-width", "1px");
+    }
     await capture("catalog");
 
-    await page.getByLabel("Game title").fill("galactic");
-    await page.getByLabel("Platforms playing together").selectOption("xbox-pc");
+    await query.focus();
+    await page.keyboard.press("Tab");
+    await expect(platforms).toBeFocused();
+    await expect(platforms).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("keyboard-focus");
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(form).toHaveCSS("background-image", "none");
+    await expect(form).toHaveCSS("border-top-style", "solid");
+    const highlight = await page.evaluate(() => {
+      const sample = document.createElement("span");
+      sample.style.forcedColorAdjust = "none";
+      sample.style.color = "Highlight";
+      document.body.appendChild(sample);
+      const color = getComputedStyle(sample).color;
+      sample.remove();
+      return color;
+    });
+    await expect(platforms).toHaveCSS("outline-color", highlight);
+    await expect(platforms).toHaveCSS("outline-style", "solid");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("forced-colors");
+    await page.emulateMedia({ forcedColors: "none" });
+
+    await query.fill("galactic");
+    await platforms.selectOption("xbox-pc");
     await page.getByLabel("Squad size").selectOption("4");
     await page.getByLabel("Play mode").selectOption("coop");
     await page.getByRole("button", { name: "Check crossplay" }).click();
@@ -4741,6 +4782,71 @@ test("Kit SSR timezone planner preserves a shared start and enhances it under CS
       contentType: "image/png",
     });
   }
+});
+
+test("timezone planner keeps controls readable through focus and date validation", async ({
+  page,
+}) => {
+  const response = await page.goto(
+    `${KIT_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=us-west&region=us-mountain&region=us-east`,
+  );
+  expect(response?.status()).toBe(200);
+  expect(response?.headers()["x-two-renderer"]).toBe("kit");
+
+  const planner = page.locator(".timezone-planner");
+  const date = planner.locator("#planner-date");
+  const copy = planner.getByRole("button", { name: "Copy full date and time" });
+  const firstRegion = planner.getByRole("combobox", { name: "Player 1", exact: true });
+
+  await expect(planner.locator("[data-overlap]")).toHaveText(
+    "Sat, 8:00 PM CST – Sat, 11:00 PM CST",
+  );
+  await expect(planner.locator(".planner-local-times dd:visible")).toHaveCount(4);
+  await expect(planner.locator(".planner-timestamps code")).toHaveCount(3);
+  await expect(planner.getByRole("link", { name: "Join TWO Discord" })).toHaveAttribute(
+    "href",
+    "/join?source=seo_tool_timezone",
+  );
+  await expect(planner.getByRole("link", { name: "Browse events" })).toHaveAttribute(
+    "href",
+    "/events",
+  );
+  await expect(firstRegion).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+  await expect(copy).toHaveCSS("color", "rgb(246, 241, 234)");
+  const { violations } = await new AxeBuilder({ page })
+    .include(".timezone-planner")
+    .withRules(["color-contrast"])
+    .analyze();
+  expect(violations).toEqual([]);
+
+  await firstRegion.focus();
+  await page.keyboard.press("Tab");
+  const secondRegion = planner.getByRole("combobox", { name: "Player 2", exact: true });
+  await expect(secondRegion).toBeFocused();
+  await expect(secondRegion).toHaveCSS("outline-width", "2px");
+  await expect(secondRegion).toHaveCSS("outline-style", "solid");
+  await expect(secondRegion).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+
+  await date.fill("");
+  await date.press("Enter");
+  await expect(date).toBeFocused();
+  await expect(date).toHaveCSS("border-top-color", "rgb(255, 122, 107)");
+  await expect(date).toHaveCSS("outline-style", "solid");
+  await expect(date).toHaveCSS("outline-width", "2px");
+
+  await page.emulateMedia({ forcedColors: "active" });
+  const highlight = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "Highlight";
+    document.body.appendChild(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(date).toHaveCSS("border-top-style", "dashed");
+  await expect(date).toHaveCSS("outline-style", "solid");
+  await expect(date).toHaveCSS("outline-width", "2px");
+  await expect(date).toHaveCSS("outline-color", highlight);
 });
 
 test("Hono planner shares four regions and copies Discord timestamps without a network request", async ({
