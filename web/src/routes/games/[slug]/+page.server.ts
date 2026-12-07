@@ -13,11 +13,7 @@ import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaClient } from "../../../../../src/games/gda";
 import { GDA_READ_TIMEOUT_MS, gdaGamePage } from "../../../../../src/games/gda-read";
-import {
-  gamePriceBlock,
-  loadGamePriceInputs,
-  priceBlockOffers,
-} from "../../../../../src/games/price-block";
+import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath, gamesBrowseHref } from "../../../../../src/games/routes";
 import { gameExtrasEnabled, logFailure } from "../../../../../src/games/store-extras";
@@ -76,11 +72,11 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const [game, prices, upcomingEvents] = await Promise.all([
-    gda ? gdaGamePage(gda, local, igdbId, slug, locals.requestId) : local,
-    env.GAME_PRICES_ENABLED === "true"
-      ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
-      : null,
+  const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
+  const [{ game, prices }, upcomingEvents] = await Promise.all([
+    gda
+      ? gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId)
+      : { game: local, prices: null },
     upcomingEventsRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
