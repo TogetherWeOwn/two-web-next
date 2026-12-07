@@ -151,16 +151,21 @@ describe("game review API", () => {
   it("adds the caller's own review to the page only for a writing member", async () => {
     const feed = { score: null, reviews: [] };
     const own = { id: REVIEW, rating: 2, body: "Mine", status: "hidden" as const };
-    const store = { publicReviews: vi.fn(async () => feed), ownReview: vi.fn(async () => own) };
+    const store = {
+      publicReviews: vi.fn(async () => feed),
+      memberReviews: vi.fn(async () => ({ ...feed, own })),
+    };
     for (const visitor of [401, 403, 503])
       expect(await reviewSection(store, visitor, "hades")).toEqual({
         ...feed,
         writer: false,
         own: null,
       });
-    expect(store.ownReview).not.toHaveBeenCalled();
+    expect(store.memberReviews).not.toHaveBeenCalled();
+    store.publicReviews.mockClear();
     expect(await reviewSection(store, "member-1", "hades")).toEqual({ ...feed, writer: true, own });
-    expect(store.ownReview).toHaveBeenCalledWith("member-1", "hades");
+    expect(store.memberReviews).toHaveBeenCalledWith("member-1", "hades");
+    expect(store.publicReviews).not.toHaveBeenCalled();
   });
 
   it("dispatches the form POST to Kit and refuses a foreign Origin before the endpoint", async () => {

@@ -218,8 +218,8 @@ describe("Kit admin route group: thin guard binding, shared reads", () => {
     // for the keyboard users the regions were added for. Deleting the style
     // block must fail this test.
     const page = read("web/src/routes/admin/+page.svelte");
-    expect(page).toContain(".admin-table-scroll:focus-visible");
-    expect(page).toContain("outline-color: currentColor");
+    expect(page).toMatch(/\.admin-table-scroll\)?:focus-visible/);
+    expect(page).toContain("outline: var(--focus-width) solid var(--color-lobby-focus)");
   });
 
   it("admin chrome is responsive, labelled, skippable and never indexed", () => {

@@ -160,7 +160,13 @@ const hasFacts = $derived(
 
   <header class="game-hero">
     {#if data.coverUrl}
-      <img class="game-cover" src={data.coverUrl} alt="" width="264" height="374" fetchpriority="high" referrerpolicy="no-referrer" />
+      {@const cover = data.coverUrl.replace("/t_cover_big/", "/t_cover_small/")}
+      {@const retinaCover = data.coverUrl.replace("/t_cover_big/", "/t_cover_small_2x/")}
+      <picture class="game-cover">
+        <!-- Both 17vw and the 5rem minimum track must fit within 90px. The second width check compares 5rem with 90px. -->
+        <source media="(max-width: 528px) and (max-width: calc(100vw + 90px - 5rem)) and (max-resolution: 2dppx)" srcset={`${cover} 1x, ${retinaCover} 2x`} />
+        <img src={data.coverUrl} alt="" width="264" height="374" fetchpriority="high" referrerpolicy="no-referrer" />
+      </picture>
     {/if}
     <h1 class="wrap-anywhere">{data.name}</h1>
   </header>
@@ -169,6 +175,15 @@ const hasFacts = $derived(
   {#if data.prices || (data.dealsEnabled && data.deals.length)}
     <GamePriceBlock block={data.prices} deals={data.dealsEnabled ? data.deals : []} />
     {#if data.dealsEnabled}<p><a href="/deals">Browse all game deals</a></p>{/if}
+  {:else if data.dealsEnabled}
+    <section aria-labelledby="game-deals">
+      <h2 id="game-deals">Store offers</h2>
+      <p>There are no verified offers for this game right now.</p>
+      {#if data.steamFallbackUrl}
+        <p class="wrap-anywhere"><a href={data.steamFallbackUrl} rel="noreferrer">{data.name} on Steam</a></p>
+      {/if}
+      <p><a href="/deals">Browse all game deals</a></p>
+    </section>
   {/if}
 
   {#if data.wishlistEnabled}
@@ -379,11 +394,16 @@ const hasFacts = $derived(
     margin: 0;
   }
 
-  .game-cover, .gallery img {
+  .game-cover img, .gallery img {
     display: block;
     width: 100%;
     height: auto;
     border-radius: 0.5rem;
+  }
+
+  .game-cover img {
+    aspect-ratio: 264 / 374;
+    object-fit: contain;
   }
 
   .gallery a {

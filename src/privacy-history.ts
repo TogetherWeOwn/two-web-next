@@ -44,7 +44,7 @@
 // first v5 selector commit below, whose public blob URL was read without
 // authentication. v1-v4 are production-unverified (tracked file, lower number,
 // staging deploy or draft announcement is not publication evidence). Version 7
-// was an unpublished draft, and v13 is current.
+// was an unpublished draft, and v14 is current.
 //
 // Maintainer note: add an entry only with fresh production-publication
 // evidence (deploy/release/SHA linkage back to a served policy body), a full
@@ -66,6 +66,13 @@ export type PublishedPolicyVersion = {
 };
 
 export const PREVIOUS_PUBLISHED_POLICIES: readonly PublishedPolicyVersion[] = [
+  {
+    id: "v13",
+    version: 13,
+    sourcePath: "content/privacy-policy-v13.md",
+    sourceCommit: "ccd4ecb5e5437c743812a421681f25ce91e8a8b7",
+    href: "https://github.com/TogetherWeOwn/two-web-next/blob/ccd4ecb5e5437c743812a421681f25ce91e8a8b7/content/privacy-policy-v13.md",
+  },
   {
     id: "v12",
     version: 12,

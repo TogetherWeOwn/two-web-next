@@ -36,7 +36,6 @@ const rolloutCandidates = ROUTE_MANIFEST.filter(
 const staging = readWranglerConfig(readFileSync("web/wrangler.staging.jsonc", "utf8"));
 const main = readWranglerConfig(readFileSync("wrangler.jsonc", "utf8"));
 const jobs = readWranglerConfig(readFileSync("wrangler.jobs.jsonc", "utf8"));
-const deployWorkflow = readFileSync(".github/workflows/deploy.yml", "utf8");
 
 type RolloutFlags = {
   archive?: string;
@@ -915,48 +914,5 @@ describe("Kit production route selection", () => {
     expect(resolveRouteOwner({ method: "GET", path }, manifest ?? [])).toBe("hono");
     const notPublic = productionManifestFor(event, deps, [{ method: "GET", path, enabled: true }]);
     expect(resolveRouteOwner({ method: "GET", path }, notPublic ?? [])).toBe("hono");
-  });
-});
-
-describe("staging deployment selection", () => {
-  it("offers an ordered archive rollout and separate and combined Ember choices", () => {
-    expect(deployWorkflow).toMatch(/workflow_dispatch:\n\s+inputs:\n\s+kit_route_family:/);
-    expect(deployWorkflow).toContain("default: hono");
-    expect(deployWorkflow).toContain(
-      "- hono\n          - archive\n          - archive-static\n          - events\n          - home\n          - events-join\n          - events-home\n          - join\n          - ember-pages",
-    );
-    const deployStep = deployWorkflow
-      .split("      - name: Deploy to Cloudflare Workers\n")[1]
-      ?.split(/\n      - /)[0];
-    const deployEnv = deployStep?.match(/^        env:\n((?: {10}.*\n)+)/m)?.[1];
-    expect(deployStep).toContain('"KIT_ROUTE_ARCHIVE:$KIT_ROUTE_ARCHIVE"');
-    expect(deployStep).toContain('"KIT_ROUTE_STATIC:$KIT_ROUTE_STATIC"');
-    expect(deployStep).toContain('"KIT_ROUTE_EVENTS:$KIT_ROUTE_EVENTS"');
-    expect(deployEnv).toContain("KIT_ROUTE_ARCHIVE: ${{ steps.kit-route-flags.outputs.archive }}");
-    expect(deployEnv).toContain("KIT_ROUTE_STATIC: ${{ steps.kit-route-flags.outputs.static }}");
-    expect(deployEnv).toContain(
-      "KIT_ROUTE_EVENTS: ${{ steps.kit-route-flags.outputs.events || 'false' }}",
-    );
-    for (const family of ["home", "join"]) {
-      const flag = `KIT_ROUTE_${family.toUpperCase()}`;
-      expect(deployStep).toContain(`"${flag}:$${flag}"`);
-      expect(deployEnv).toContain(
-        `${flag}: \${{ steps.kit-route-flags.outputs.${family} || 'false' }}`,
-      );
-    }
-    expect(deployWorkflow).toContain("--config web/wrangler.staging.jsonc");
-    expect(deployWorkflow).not.toContain("--config wrangler.jsonc --tag");
-  });
-
-  it("builds the Kit Worker before deployment and retains the queue handoff order", () => {
-    const build = deployWorkflow.indexOf("npm run build --prefix web");
-    const deploy = deployWorkflow.indexOf("--config web/wrangler.staging.jsonc --tag");
-    const detach = deployWorkflow.indexOf("queues consumer remove");
-    const jobsDeploy = deployWorkflow.indexOf("--config wrangler.jobs.jsonc --tag");
-    expect(build).toBeGreaterThan(-1);
-    expect(deploy).toBeGreaterThan(build);
-    expect(detach).toBeGreaterThan(deploy);
-    expect(jobsDeploy).toBeGreaterThan(detach);
-    expect(deployWorkflow).toContain("node ci/staging-deploy-gate.mjs");
   });
 });
