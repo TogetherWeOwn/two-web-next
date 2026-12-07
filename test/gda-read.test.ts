@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GDA_BATCH_MAX, type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
-import {
-  discoveryDealCards,
-  GDA_READ_DEAL_LIMIT,
-  gdaDeals,
-  gdaGamePage,
-} from "../src/games/gda-read";
+import { discoveryDealCards, gdaDeals, gdaGamePage } from "../src/games/gda-read";
 
 const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
 const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
