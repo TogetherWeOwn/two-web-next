@@ -368,12 +368,10 @@ configuration silently drops outbound work; it is not a successful probe.
    `npx wrangler secret put OPS_ALERT_WEBHOOK_URL --config tail/wrangler.jsonc`.
    Enter it through the secure prompt, never a command argument, repo file or
    issue comment. Do not create/rotate/export credentials to run this drill.
-3. Deploy the app through `scripts/deploy.sh staging` (run by the nightly
-   [release.yml](../.github/workflows/release.yml)), which builds and
-   deploys `web/wrangler.staging.jsonc` after deploying the Tail Worker. That
+3. Deploy the app to staging by hand with `npx wrangler deploy --config web/wrangler.staging.jsonc`
+   after deploying the Tail Worker (staging no longer deploys on its own). That
    Kit staging config attaches `tail_consumers: [{ service:
-   "two-web-next-alerts" }]`; the workflow also retains the exact-SHA gate,
-   version tag and consumer handoff. Do not deploy the Kit preview config as
+   "two-web-next-alerts" }]`. Do not deploy the Kit preview config as
    staging. CI dry-run builds both the staging Kit config and the preview config.
 4. Verify the deployed app revision, exact `next.togetherweown.com` target,
    staging Hyperdrive binding and the attachment in Cloudflare. Run the probe
@@ -382,7 +380,7 @@ configuration silently drops outbound work; it is not a successful probe.
    webhook delivery evidence.
 
 Confirm the staging Alerts SHA tag, retained cron spans and isolated failure receipts with zero canary hits.
-With production approval, run a stable [release.yml](../.github/workflows/release.yml) release of the qualified main SHA; `scripts/deploy.sh production` checks the Alerts Tail Worker before promoting. The old `deploy-production` `alerts` mode and its `cutover_undo_version` input were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); an Alerts Worker change needs a separately authorized `wrangler` deploy.
+Merging to `main` deploys production, and `scripts/deploy.sh` checks the Alerts Tail Worker before promoting and redeploys it afterwards. The old `deploy-production` `alerts` mode and its `cutover_undo_version` input were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
 In Workers Logs, watch `alerts.span` and the `span` on delivery receipts for 30 minutes.
 A probe `alerts.span` has `result`: `ok`, `timeout` (10 s deadline or aborted fetch), `transport_error`, `http_mismatch`, `wrong_origin` (`/up` only), `wrong_content_type` or `wrong_redirect` (`/login` only).
 Keep automatic tracing disabled to keep the webhook path out of logs.

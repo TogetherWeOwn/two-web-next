@@ -48,20 +48,10 @@ const mainEnv = {
 const script = fileURLToPath(new URL("./db-migrate.mjs", import.meta.url));
 const source = fileURLToPath(new URL("../drizzle", import.meta.url));
 const journal = JSON.parse(readFileSync(join(source, "meta/_journal.json"), "utf8"));
-const tags = journal.entries.map((entry) => entry.tag);
-// Within the runner's 3-hour cap for the whole selftest run.
-const applyNotAfter = new Date(Date.now() + 2 * 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
 const productionEnv = {
   MIGRATION_TARGET: "production",
-  PRODUCTION_DEPLOY_ENABLED: "true",
-  GITHUB_RUN_ATTEMPT: "1",
   GITHUB_SHA: "a".repeat(40),
-  PRODUCTION_MIGRATION_APPROVED_SHA: "a".repeat(40),
   PRODUCTION_MIGRATION_IDENTITY_SHA256: "b".repeat(64),
-  PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: tags.join(","),
-  PRODUCTION_MIGRATION_APPLY_NOT_AFTER: applyNotAfter,
-  PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: applyNotAfter,
-  PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: tags.join(","),
 };
 const identityHash = (database, role) =>
   createHash("sha256").update(database).update(Buffer.of(0)).update(role).digest("hex");
@@ -548,91 +538,6 @@ async function setExactGlobalSequenceDefault(client) {
   await client.unsafe("ALTER DEFAULT PRIVILEGES REVOKE ALL ON SEQUENCES FROM CURRENT_USER");
 }
 
-test("the workflow's actual shell gate denies disabled production and non-main refs", () => {
-  const workflow = readFileSync(
-    new URL("../.github/workflows/db-migrate.yml", import.meta.url),
-    "utf8",
-  );
-  const gateAt = workflow.indexOf("      - name: Ref and production enable gate");
-  const nextStepAt = workflow.indexOf("\n      - ", gateAt + 1);
-  assert.ok(
-    gateAt >= 0 && nextStepAt > gateAt && nextStepAt < workflow.indexOf("actions/checkout"),
-    "workflow gate must be a distinct step before checkout",
-  );
-  const gate = workflow.slice(gateAt, nextStepAt).split("        run: |\n")[1];
-  assert.ok(gate, "workflow gate must have a Bash script before checkout");
-  const script = gate
-    .split("\n")
-    .map((line) => line.slice(10))
-    .join("\n");
-  for (const flag of ["", "false", "TRUE"]) {
-    const result = spawnSync("bash", ["-c", script], {
-      env: {
-        ...process.env,
-        ...mainEnv,
-        MIGRATION_TARGET: "production",
-        PRODUCTION_DEPLOY_ENABLED: flag,
-      },
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /Production migrations are disabled/);
-  }
-  assert.equal(
-    spawnSync("bash", ["-c", script], {
-      env: {
-        ...process.env,
-        ...mainEnv,
-        ...productionEnv,
-      },
-    }).status,
-    0,
-  );
-  assert.equal(
-    spawnSync("bash", ["-c", script], {
-      env: { ...process.env, ...mainEnv, GITHUB_REF: "refs/heads/topic" },
-    }).status,
-    1,
-  );
-  const stagingReadback = spawnSync("bash", ["-c", script], {
-    env: { ...process.env, ...mainEnv, READBACK_ONLY: "true" },
-    encoding: "utf8",
-  });
-  assert.equal(stagingReadback.status, 1);
-  assert.match(stagingReadback.stderr, /Readback-only is production-only/);
-  const productionReadback = spawnSync("bash", ["-c", script], {
-    env: { ...process.env, ...mainEnv, ...productionEnv, READBACK_ONLY: "true" },
-    encoding: "utf8",
-  });
-  assert.equal(productionReadback.status, 0, productionReadback.stderr);
-  assert.ok(workflow.includes("    runs-on: ubuntu-latest\n"));
-  assert.match(workflow, /environment: \$\{\{ inputs.target \}\}/);
-  assert.match(workflow, /cancel-in-progress: false/);
-  assert.match(workflow, /bash ci\/check-migration-numbers.sh/);
-  for (const mode of ["plan", "apply", "verify"])
-    assert.ok(workflow.includes(`node ci/db-migrate.mjs ${mode}`));
-});
-
-test("production is denied before connection for unset, false or non-exact flags", async () => {
-  for (const flag of [undefined, "", "false", "TRUE", "1"]) {
-    const env = { ...mainEnv, MIGRATION_TARGET: "production", PRODUCTION_DEPLOY_ENABLED: flag };
-    await assert.rejects(runMigration("apply", env), /PRODUCTION_DEPLOY_ENABLED=true/);
-  }
-  const result = spawnSync(process.execPath, [script, "apply"], {
-    env: {
-      ...process.env,
-      ...mainEnv,
-      MIGRATION_TARGET: "production",
-      PRODUCTION_DEPLOY_ENABLED: "",
-      PRODUCTION_DATABASE_URL: "postgres://stub:DO_NOT_ECHO@invalid.test/db",
-    },
-    encoding: "utf8",
-  });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /PRODUCTION_DEPLOY_ENABLED=true/);
-  assert.doesNotMatch(result.stdout + result.stderr, /DO_NOT_ECHO|invalid.test/);
-});
-
 test("target/ref/secret/TLS/direct-endpoint checks are fail-closed without fallback", () => {
   assert.throws(() => migrationConfig({ ...mainEnv, MIGRATION_TARGET: "other" }), /Target/);
   assert.throws(() => migrationConfig({ ...mainEnv, GITHUB_REF: "refs/heads/topic" }), /main/);
@@ -867,303 +772,6 @@ test("fresh database: plan is read-only, apply includes bootstraps, zero-pending
   });
 });
 
-async function withJournalPrefix(callback) {
-  const scratch = mkdtempSync(
-    join(process.env.PAPERCLIP_RUN_SCRATCH_DIR ?? tmpdir(), "web-migrate-selftest-"),
-  );
-  try {
-    mkdirSync(join(scratch, "meta"));
-    for (const entry of journal.entries)
-      copyFileSync(join(source, `${entry.tag}.sql`), join(scratch, `${entry.tag}.sql`));
-    await callback(async (client, length) => {
-      const prefix = { ...journal, entries: journal.entries.slice(0, length) };
-      writeFileSync(join(scratch, "meta/_journal.json"), JSON.stringify(prefix));
-      await migrate(drizzle(client), { migrationsFolder: scratch });
-    });
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
-  }
-}
-
-const approvedTags = tags.slice(-4);
-const approvedPrefixLength = tags.length - approvedTags.length;
-const scopeRefusal = /pending tags do not match the approved scope/;
-
-async function approvedScopeEnv(client, scope = approvedTags) {
-  const [{ db, role }] = await client`select current_database() as db, session_user as role`;
-  return {
-    ...productionEnv,
-    PRODUCTION_MIGRATION_IDENTITY_SHA256: identityHash(db, role),
-    PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: scope.join(","),
-    PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: scope.join(","),
-  };
-}
-
-test("production checks attempt, deadline and scope before applying the approved suffix", async () => {
-  await withJournalPrefix(async (seedPrefix) => {
-    await fixture(async ({ client, run, output }) => {
-      await seedPrefix(client, approvedPrefixLength);
-      assert.equal((await run("plan")).length, approvedTags.length);
-      const approved = await approvedScopeEnv(client);
-      const before = await migrationState(client);
-      for (const pin of [
-        undefined,
-        "",
-        approvedTags.join(", "),
-        [...approvedTags].reverse().join(","),
-        [approvedTags[0], approvedTags[2]].join(","),
-        [...approvedTags, approvedTags.at(-1)].join(","),
-        [...approvedTags.slice(0, -1), "9999_unknown"].join(","),
-      ]) {
-        await assert.rejects(
-          run("apply", { ...approved, PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: pin }),
-          /scope must pin an exact contiguous segment/,
-        );
-      }
-      assert.deepEqual(await migrationState(client), before);
-      const deadline = (value) => ({
-        PRODUCTION_MIGRATION_APPLY_NOT_AFTER: value,
-        PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: value,
-      });
-      const expired = { ...approved, ...deadline("2000-01-01T00:00:00Z") };
-      const replaced = /does not match this dispatch/;
-      const invalidDeadline = /requires PRODUCTION_MIGRATION_APPLY_NOT_AFTER in UTC/;
-      for (const [overrides, refusal] of [
-        [{ GITHUB_RUN_ATTEMPT: "2" }, /requires run attempt 1/],
-        [{ GITHUB_RUN_ATTEMPT: undefined }, /requires run attempt 1/],
-        [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: undefined }, invalidDeadline],
-        [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00+00:00" }, invalidDeadline],
-        [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-01-01T00:00:00Z\n" }, invalidDeadline],
-        [{ PRODUCTION_MIGRATION_APPLY_NOT_AFTER: "2099-02-29T00:00:00Z" }, invalidDeadline],
-        [{ PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: undefined }, replaced],
-        [{ PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: "2000-01-01T00:00:00Z" }, replaced],
-        [{ PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: undefined }, /approved_pending_tags/],
-        [
-          { PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: approvedTags.slice(0, -1).join(",") },
-          /approved_pending_tags/,
-        ],
-      ]) {
-        output.length = 0;
-        await assert.rejects(run("apply", { ...approved, ...overrides }), refusal);
-        assert.deepEqual(output, []);
-        assert.deepEqual(await migrationState(client), before);
-      }
-      const farFuture = { ...approved, ...deadline("2099-01-01T00:00:00Z") };
-      for (const [deadlineEnv, refusal] of [
-        [expired, /apply deadline has passed/],
-        [farFuture, /more than 3 hours away/],
-      ]) {
-        output.length = 0;
-        await assert.rejects(run("apply", deadlineEnv), refusal);
-        assert.ok(output.some((line) => line.startsWith("Pending in approved scope:")));
-        assert.ok(!output.some((line) => line.startsWith("Pre-migration PITR timestamp")));
-        assert.deepEqual(await migrationState(client), before);
-      }
-
-      const readback = { ...expired, GITHUB_RUN_ATTEMPT: "2" };
-      assert.deepEqual(
-        (await run("plan", readback)).map((entry) => entry.tag),
-        approvedTags,
-      );
-      await assert.rejects(run("verify", approved), /remain pending/);
-      await run("apply", approved);
-      assert.equal((await migrationState(client)).ledger.length, tags.length);
-      assert.equal((await run("verify-scope", readback)).length, 0);
-      assert.equal((await run("verify", approved)).length, 0);
-      await assert.rejects(run("apply", approved), scopeRefusal);
-      await client`update drizzle.__drizzle_migrations set hash = 'edited' where id = 1`;
-      await assert.rejects(run("apply"), /exact prefix/);
-    });
-  });
-});
-
-async function migrationState(client) {
-  return {
-    columns: [
-      ...(await client`
-      select c.relname, a.attname from pg_attribute a
-      join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname in ('public', 'drizzle') and a.attnum > 0 and not a.attisdropped
-      order by n.nspname, c.relname, a.attnum`),
-    ],
-    ledger: [...(await client`select * from drizzle.__drizzle_migrations order by id`)],
-    sequence: [
-      ...(await client`select last_value, is_called from drizzle.__drizzle_migrations_id_seq`),
-    ],
-  };
-}
-
-test("production applies and reads back a bounded range without applying the deferred tail", async () => {
-  const start = tags.indexOf("1034_event-echoes");
-  const end = tags.indexOf("1038_announcement-send-claims");
-  assert.ok(start > 0 && end - start === 4);
-  const scope = tags.slice(start, end);
-  const deferred = tags.slice(end);
-  await withJournalPrefix(async (seedPrefix) => {
-    await fixture(async ({ client, run, output }) => {
-      const approved = await approvedScopeEnv(client, scope);
-      await seedPrefix(client, start - 1);
-      const earlier = await migrationState(client);
-      await assert.rejects(run("apply", approved), scopeRefusal);
-      assert.deepEqual(await migrationState(client), earlier);
-
-      await seedPrefix(client, start);
-      const before = await migrationState(client);
-      const overlap = await approvedScopeEnv(client, tags.slice(start - 1, end));
-      await assert.rejects(run("apply", overlap), scopeRefusal);
-      await assert.rejects(
-        run("verify-scope", approved),
-        /ledger has not reached the approved end/,
-      );
-      assert.deepEqual(
-        (await run("plan", approved)).map((entry) => entry.tag),
-        scope,
-      );
-      assert.deepEqual(await migrationState(client), before);
-
-      const [first] = before.ledger;
-      const refusesEditedHash = async (mode) => {
-        await client`update drizzle.__drizzle_migrations set hash = 'edited' where id = ${first.id}`;
-        const edited = await migrationState(client);
-        output.length = 0;
-        await assert.rejects(run(mode, approved), /not an exact prefix/);
-        assert.ok(!output.some((line) => line.startsWith("Pre-migration PITR timestamp")));
-        assert.deepEqual(await migrationState(client), edited);
-        await client`update drizzle.__drizzle_migrations set hash = ${first.hash} where id = ${first.id}`;
-      };
-      await refusesEditedHash("apply");
-
-      // The SQL succeeds, but the final ledger insert is silently skipped.
-      // Only the in-transaction end check can catch that before committing DDL.
-      await client.unsafe(`create function drizzle.skip_approved_end() returns trigger
-        language plpgsql as $$ begin
-          if new.created_at = ${journal.entries[end - 1].when} then return null; end if;
-          return new;
-        end; $$`);
-      await client`create trigger skip_approved_end before insert on drizzle.__drizzle_migrations
-        for each row execute function drizzle.skip_approved_end()`;
-      output.length = 0;
-      await assert.rejects(run("apply", approved), /ledger has not reached the approved end/);
-      assert.ok(!output.some((line) => line.startsWith("Scoped apply:")));
-      const rolledBack = await migrationState(client);
-      assert.deepEqual(rolledBack.ledger, before.ledger);
-      assert.deepEqual(rolledBack.columns, before.columns);
-      await client`drop trigger skip_approved_end on drizzle.__drizzle_migrations`;
-      await client`drop function drizzle.skip_approved_end()`;
-
-      for (const mode of ["apply", "verify-scope"]) {
-        output.length = 0;
-        assert.deepEqual(
-          (await run(mode, approved)).map((entry) => entry.tag),
-          deferred,
-        );
-        assert.ok(output.includes(`Deferred web migrations: ${deferred.join(", ")}.`));
-        assert.ok(!output.some((line) => line.includes("zero pending web migrations")));
-      }
-      const after = await migrationState(client);
-      assert.deepEqual(after.ledger.slice(0, start), before.ledger);
-      assert.deepEqual(
-        after.ledger.slice(start).map((row) => Number(row.created_at)),
-        journal.entries.slice(start, end).map((entry) => entry.when),
-      );
-      const [{ tailTable }] =
-        await client`select to_regclass('public.announcement_send_claims') as "tailTable"`;
-      assert.equal(tailTable, null);
-      await refusesEditedHash("verify-scope");
-      await assert.rejects(run("verify", approved), /remain pending/);
-      await assert.rejects(run("apply", approved), scopeRefusal);
-      assert.deepEqual(await migrationState(client), after);
-
-      await seedPrefix(client, end + 1);
-      const later = await migrationState(client);
-      await assert.rejects(
-        run("verify-scope", approved),
-        /ledger has advanced past the approved end/,
-      );
-      assert.deepEqual(await migrationState(client), later);
-    });
-  });
-});
-
-test("production refuses earlier and later exact prefixes, including drift after plan, without writes", async () => {
-  await withJournalPrefix(async (seedPrefix) => {
-    await fixture(async ({ client, run, output }) => {
-      const approved = await approvedScopeEnv(client);
-      const assertRefused = async (...modes) => {
-        const before = await migrationState(client);
-        output.length = 0;
-        for (const mode of modes) await assert.rejects(run(mode, approved), scopeRefusal);
-        assert.ok(!output.some((line) => line.startsWith("Pre-migration PITR timestamp")));
-        assert.deepEqual(await migrationState(client), before);
-      };
-
-      await seedPrefix(client, approvedPrefixLength - 1);
-      await assertRefused("plan", "apply");
-      await seedPrefix(client, approvedPrefixLength);
-      assert.deepEqual(
-        (await run("plan", approved)).map((entry) => entry.tag),
-        approvedTags,
-      );
-      await seedPrefix(client, approvedPrefixLength + 1);
-      // The changed prefix must not be checked until apply holds the lock.
-      await client.begin(async (transaction) => {
-        await transaction`select pg_advisory_xact_lock(11161001)`;
-        await assert.rejects(
-          run("apply", approved),
-          /Another web migration holds the database lock/,
-        );
-      });
-      await assertRefused("apply", "plan");
-      await assert.rejects(run("verify", approved), /remain pending/);
-    });
-  });
-});
-
-test("production apply sees a prefix committed between identity and lock despite a repeatable-read default", async () => {
-  await withJournalPrefix(async (seedPrefix) => {
-    await fixture(async ({ client, run, env, output }) => {
-      await seedPrefix(client, approvedPrefixLength);
-      const approved = await approvedScopeEnv(client);
-      const [{ db }] = await client`select current_database() as db`;
-      await client`alter database ${client(db)} set default_transaction_isolation to 'repeatable read'`;
-      assert.deepEqual(
-        (await run("plan", approved)).map((entry) => entry.tag),
-        approvedTags,
-      );
-      output.length = 0;
-      let committedState;
-      await assert.rejects(
-        runMigration(
-          "apply",
-          { ...env, ...approved },
-          {
-            testDatabase: true,
-            report: async (line) => {
-              output.push(line);
-              if (line !== "Production migration database and role identity matched.") return;
-              // The runner awaits this report before attempting its lock. Hold
-              // the same advisory lock around the other writer's Drizzle commit.
-              const [{ acquired }] =
-                await client`select pg_try_advisory_lock(11161001) as acquired`;
-              assert.equal(acquired, true);
-              try {
-                await seedPrefix(client, approvedPrefixLength + 1);
-                committedState = await migrationState(client);
-              } finally {
-                await client`select pg_advisory_unlock(11161001)`;
-              }
-            },
-          },
-        ),
-        scopeRefusal,
-      );
-      assert.equal(committedState?.ledger.length, approvedPrefixLength + 1);
-      assert.ok(!output.some((line) => line.startsWith("Pre-migration PITR timestamp")));
-      assert.deepEqual(await migrationState(client), committedState);
-    });
-  });
-});
-
 test("production refuses a missing pin before access and a changed identity before DDL", async () => {
   for (const pin of [undefined, "", "DO_NOT_ECHO"]) {
     await assert.rejects(
@@ -1227,7 +835,7 @@ test("production refuses a missing pin before access and a changed identity befo
   });
 });
 
-test("production plan and both verification modes check identity inside the journal transaction", async () => {
+test("production plan, apply-verify and verify check identity inside the journal transaction", async () => {
   await fixture(async ({ client, env }) => {
     const [{ db, role }] = await client`select current_database() as db, session_user as role`;
     const approved = {
@@ -1250,8 +858,7 @@ test("production plan and both verification modes check identity inside the jour
       });
     assert.equal((await run("plan")).length, journal.entries.length);
     await assert.rejects(run("verify"), /remain pending/);
-    await assert.rejects(run("verify-scope"), /ledger has not reached the approved end/);
-    assert.deepEqual(checked, ["plan", "verify", "verify-scope"]);
+    assert.deepEqual(checked, ["plan", "verify"]);
   });
 });
 
@@ -2619,11 +2226,8 @@ assert.deepEqual(state.statements, [
    ORDER BY 1
 `)},
   "select to_regclass(?) as ledger",
-  ${JSON.stringify(`with sample as (select clock_timestamp() as at)
-        select to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as timestamp,
-          at <= ?::timestamptz as ok,
-          ?::timestamptz <= at + interval '3 hours' as bounded
-        from sample`)},
+  ${JSON.stringify(`select to_char(
+        clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as timestamp`)},
 ]);
 assert.ok(reports.includes("Pending: ${journal.entries.length} (${journal.entries.map((entry) => entry.tag).join(", ")})"));
 assert.ok(!reports.includes("Post-check: zero pending web migrations."));
