@@ -46,11 +46,7 @@ const hono = "11111111-1111-1111-1111-111111111111";
 const kit = "22222222-2222-2222-2222-222222222222";
 const identity = { sourceSha, runId: "21", runAttempt: "3", digest };
 const inputs = await sourceInputs();
-// Keep the offline rehearsal usable after the repository adds later migrations.
-const cutoverEnd = inputs.journal.findIndex(
-  ({ tag }) => tag === "1054_game-review-decision-retention",
-);
-const ledgerJournal = inputs.journal.slice(0, cutoverEnd + 1);
+const ledgerJournal = inputs.journal;
 
 test("cutover minification keeps names, exports, and legal comments", async () => {
   const source = `
@@ -1184,15 +1180,23 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
     1037: timestamps.slice(0, 38),
   });
   const catalog = ledgerPrefixes(ledgerJournal, "catalog");
-  assert.deepEqual(catalog, { 1054: timestamps });
+  assert.deepEqual(catalog, { 1057: timestamps });
   assert.deepEqual(ledgerPrefixes(ledgerJournal.slice(0, -1), "catalog"), {
-    1053: timestamps.slice(0, -1),
+    1056: timestamps.slice(0, -1),
   });
+  const withGenresIndex = inputs.journal.slice(
+    0,
+    inputs.journal.findIndex(({ tag }) => tag === "1056_games-published-genres-index") + 1,
+  );
+  assert.deepEqual(ledgerPrefixes(withGenresIndex, "catalog"), {
+    1056: withGenresIndex.map(({ when }) => when),
+  });
+  assert.deepEqual(ledgerPrefixes(withGenresIndex), ledgerPrefixes(ledgerJournal));
   const ready = { db: "ok", pending_migrations: 0, migration_ledger: timestamps };
-  assert.equal(verifyReady(200, ready, catalog), "1054");
+  assert.equal(verifyReady(200, ready, catalog), "1057");
   assert.throws(
     () => verifyReady(200, { ...ready, migration_ledger: timestamps.slice(0, -1) }, catalog),
-    /1054/,
+    /1057/,
   );
   for (const [mode, lastTag] of [
     ["reissue", "1038_announcement-send-claims"],
@@ -1204,7 +1208,7 @@ test("cutover ledger requires the canonical pre-1033 journal", async (t) => {
   }
   const last = ledgerJournal.at(-1);
   assert.throws(
-    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1054_later", when: last.when + 1 }]),
+    () => ledgerPrefixes([...ledgerJournal, { ...last, tag: "1058_later", when: last.when + 1 }]),
     /approved cutover window/,
   );
   const unorderedTail = structuredClone(ledgerJournal);
@@ -1880,6 +1884,9 @@ test("isolated cutover proof requires both exact versions and six healthy transi
     /review flag differs/,
   );
   assert.throws(() => verifyStagingProof(auth, catalogPin));
+  const edgePin = { ...catalogPin, eventsEdge: true };
+  verifyStagingProof({ ...catalog, eventsEdge: kit }, edgePin);
+  assert.throws(() => verifyStagingProof(catalog, edgePin), /exact events edge proof/);
 });
 
 test("the web and scheduled Workers both receive the game ranks flag", async () => {

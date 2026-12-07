@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { parseWindowStartIso } from "../.github/actions/gradual-promote/gradual-promote.mjs";
+import { parseWindowStartIso } from "./gradual-promote/gradual-promote.mjs";
 
 const REFUSED = "Staging E2E reservation binding refused";
 

@@ -224,6 +224,14 @@
     {
       "path": "drizzle/1055_member-alert-emails.sql",
       "sha256": "4a1fcc4eb3ddd7d5401e74a89621cc23bc52049840d3cc64f148cba8344ccb85"
+    },
+    {
+      "path": "drizzle/1056_games-published-genres-index.sql",
+      "sha256": "a11ec176b4f06417c2f9cd223fc69dab02d2e5cd4a26f3fada3c36491c5390ce"
+    },
+    {
+      "path": "drizzle/1057_game-steam-chart-state.sql",
+      "sha256": "e302e9f1c6ccd494e21fd2e7eac1e87498dcc5be186a41e6a82a70b4c4664933"
     }
   ]
 }

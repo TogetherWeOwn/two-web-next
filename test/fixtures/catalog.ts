@@ -1,5 +1,24 @@
 import { cachedGame } from "./igdb";
 
+export const eightUnlistedPlatforms = [
+  "Amiga",
+  "Atari 2600",
+  "Dreamcast",
+  "Game & Watch",
+  "Nintendo 64",
+  "PlayStation Vita",
+  "Sega Saturn",
+  "Wii U",
+];
+
+export const mixedPlatforms = [
+  "Dreamcast",
+  "Game & Watch",
+  "Nintendo Switch",
+  "Wii U",
+  "Xbox Series X|S",
+];
+
 const bothFlags = { games: "true", deals: "true" };
 
 export const catalogRefusals = [

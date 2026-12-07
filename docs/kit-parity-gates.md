@@ -104,7 +104,8 @@ claim of journey parity:
    generated-asset budgets against the measured baselines)
 5. `node ci/kit-worker-e2e.mjs` (built Worker archive route; `/about` and
    `/faq` Kit marker, public cache header, CSP leaf hash and zero-stylesheet
-   contract; API dispatch, cross-origin form refusal and public favicon)
+   contract; API dispatch, cross-origin form refusal, public favicon and the
+   native event-read benchmark below)
 
 Steps 1–5 spend no logins. Step 3 runs in unit mode in CI: no workflow sets
 the preview URLs or `KIT_PARITY_QA_TOKEN`. Preview-mode member-board checks
@@ -121,6 +122,45 @@ asserting the acceptance contract below. CI also covers shared helper
 branches through the canonical `/hotzones` fixture in the step-3 unit contract
 and the hot-zone Vitest suites. Preview fetches are operator-run evidence, not
 CI evidence.
+
+### Native event-read benchmark
+
+The built Worker fixture measures anonymous HTML `GET /e/:key` through the
+native Kit dispatcher using its existing loopback detail flag. It seeds a
+published event in disposable Postgres and requires a Kit-marked 200 with the
+seeded title for every sample. Each trial starts a fresh Worker at each latency
+level. Cold is its first event request after static readiness, and warm is the
+immediate repeat to that Worker with a warm isolate. Postgres stays running
+across trials. Either request can open new database connections.
+
+The receipt counts PostgreSQL `CommandComplete` frames per request, including
+transaction control. Separately, it estimates critical-path DB round trips by
+dividing the difference in minimum full-response latency at 0 and 16 ms of
+added TCP round-trip latency by the measured added delay. Each Worker's
+proxy is calibrated with five sequential `select 1` exchanges, and the receipt
+records `calibratedRttDeltaMs`. The estimate includes PostgreSQL
+startup and authentication exchanges for each new connection on the critical
+path. It reflects the fixture's direct Postgres connection behavior. Use the
+reported connection counts when comparing runs, since Hyperdrive pools
+upstream connections. Pipelined and concurrent commands can share a round
+trip. The receipt includes three samples per phase and latency, the fastest
+sample at each latency used for the estimate, and elapsed time to response
+headers and full body. Fastest samples with neither SQL statements nor
+connections report zero round trips. If those samples did different DB work
+(`comparable: false`), or DB work occurred and latency did not increase, the
+receipt reports an inconclusive estimate (`null`) and retains the samples.
+
+CI runs the benchmark in a dedicated `check` step after Worker parity and
+stores the JSON receipt in the job summary, logs, and `kit-event-read-benchmark`
+artifact. `sourceSha` identifies the Git checkout, and `pullRequestHeadSha`
+identifies the head on PR runs. A revision field is `null` when its source is
+unavailable. CI connects directly to the `check` job's Postgres service. To
+run locally, use a built Kit Worker and a dedicated, migrated disposable
+`kit_event_benchmark` database owned by the `kit_event_benchmark` role with
+the fixture password `ci`.
+Set `KIT_WORKER_TEST_DATABASE_URL` to that database on `127.0.0.1` with an
+explicit port, then run `node ci/kit-worker-e2e.mjs --event-read-benchmark`.
+The runner writes `artifacts/kit-event-read-benchmark.json`.
 
 ### Voice and games rendered acceptance contract
 
@@ -290,7 +330,7 @@ installed proof. Cutover qualification runs the full installed proof there.
 
 ### All-off production configuration replay
 
-[XFS qualification](../.github/workflows/xfs-qualification.yml) replays the exact head and production origin on pure Hono and the installed Kit facade, using local assets, disposable Postgres and outbound stubs.
+XFS qualification (the `xfs-qualification.yml` workflow, [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520), so it no longer runs) replayed the exact head and production origin on pure Hono and the installed Kit facade, using local assets, disposable Postgres and outbound stubs.
 It retains both recordings, config/output hashes, the comparison and logs. Fixture admission failures and unapproved drift fail the run.
 For apex HTML served by the Kit Worker, the comparison requires the two Cloudflare beacon paths in `script-src` alongside the original Hono policy. It compares all other directives and headers against the recorded baseline.
 
@@ -467,7 +507,7 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
   Worker at desktop (1280×800) and mobile (390×844), before mutable journeys:
   exactly three seeded upcoming rows and the zero-RSVP count must be present.
   The imported viewer suite uses offline Hono/Kit SSR fixtures with served CSS,
-  aborts every browser request, and needs no live login or DB. Its 16 cases
+  aborts every browser request, and needs no live login or DB. Its 16 snapshot cases
   cross Hono/Kit × overall/relative × both widths × forced colors none/active.
   `member-board-viewer-<twin>-<scope>-<viewport>-<forcedColors>.png` is a
   viewport-only capture after scrolling, not a full-page capture. Assertions
@@ -475,6 +515,10 @@ too: `KIT_WORKER_ORIGIN`, else derived from `KIT_WORKER_PORT` (the port
   readable sticky headers, opaque headers in normal colors, viewer visibility
   and no document overflow. These are fixture visual proofs, not authenticated
   deployed-board acceptance.
+- Four additional fixture cases cover Events and Rooms Sparked at both widths.
+  They check the visible `(you)` label in normal and forced colors, sticky
+  header position after scrolling, and AA contrast for the header, viewer row,
+  and empty and unavailable panels in the Ember palette.
 - Separately, [`parity.spec.ts`](../e2e/kit-parity/parity.spec.ts) captures
   full-page `member-board-<view>-<viewport>.png` images against the built Kit
   Worker for default/relative (populated QA member) and season/activity (empty)

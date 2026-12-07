@@ -20,10 +20,13 @@ function breadcrumbs(canonical: string, trail: { name: string; path: string }[])
 }
 
 type SeoOffer = Pick<CatalogDeal, "store" | "amount" | "currency" | "href"> & {
+  /** Affiliate-routed offer: its href is a network URL that crawlers must not index. */
+  sponsored?: boolean;
   validUntil?: string | null;
 };
 
-function offerNode(offer: SeoOffer) {
+/** Sponsored offers point at the page itself; the visible card routes through /deals?out=<id>. */
+function offerNode(offer: SeoOffer, canonical: string) {
   return {
     "@type": "Offer",
     seller: { "@type": "Organization", name: offer.store },
@@ -32,7 +35,8 @@ function offerNode(offer: SeoOffer) {
     ...(offer.validUntil
       ? { priceValidUntil: offer.validUntil.slice(0, 10), validThrough: offer.validUntil }
       : {}),
-    url: offer.href,
+    availability: "https://schema.org/InStock",
+    url: offer.sponsored ? canonical : offer.href,
   };
 }
 
@@ -47,14 +51,14 @@ function groupOffers<T extends SeoOffer & { slug?: string }>(offers: T[], by: "c
   return grouped;
 }
 
-function aggregateOffers(offers: SeoOffer[]) {
+function aggregateOffers(offers: SeoOffer[], canonical: string) {
   const aggregates = Array.from(groupOffers(offers, "currency"), ([currency, priced]) => ({
     "@type": "AggregateOffer",
     priceCurrency: currency,
     lowPrice: Math.min(...priced.map((offer) => offer.amount)),
     highPrice: Math.max(...priced.map((offer) => offer.amount)),
     offerCount: priced.length,
-    offers: priced.map(offerNode),
+    offers: priced.map((offer) => offerNode(offer, canonical)),
   }));
   return aggregates.length === 1 ? aggregates[0] : aggregates;
 }
@@ -136,7 +140,7 @@ export function gameJsonLd(
         ...(game.genres.length ? { genre: game.genres } : {}),
         ...(game.platforms.length ? { gamePlatform: game.platforms } : {}),
         ...(game.releaseDate ? { datePublished: game.releaseDate } : {}),
-        ...(allOffers.length ? { offers: aggregateOffers(allOffers) } : {}),
+        ...(allOffers.length ? { offers: aggregateOffers(allOffers, canonical) } : {}),
       },
     ],
   });
@@ -173,7 +177,7 @@ export function dealsJsonLd(
                 name: deal.game,
                 ...(gamesEnabled ? { "@id": `${gameUrl}#game`, url: gameUrl } : {}),
                 ...(deal.coverUrl ? { image: new URL(deal.coverUrl, canonical).href } : {}),
-                offers: aggregateOffers([deal, ...otherOffers]),
+                offers: aggregateOffers([deal, ...otherOffers], canonical),
               },
             };
           }),

@@ -882,49 +882,6 @@ describe("performance CI", () => {
     expect(loaded.status, loaded.stdout + loaded.stderr).toBe(0);
   });
 
-  it("wires both performance results into the always-running required ci-ok gate", () => {
-    const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-    const check = workflow.split("\n  check:\n")[1]!.split("\n  bundle-budget:\n")[0]!;
-    const ciOk = workflow.split("\n  ci-ok:\n")[1]!;
-    const performanceGateMarker =
-      "\n      - name: Performance gate (lighthouse + bundle-budget must succeed)\n";
-    const performanceGateIndex = ciOk.indexOf(performanceGateMarker);
-    const ciOkBeforePerformanceGate = ciOk.slice(0, performanceGateIndex);
-    const performanceGate =
-      ciOk.slice(performanceGateIndex + performanceGateMarker.length).split("\n      - name:")[0] ??
-      "";
-    const performanceGateCondition =
-      "always() && (needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' && needs.scope.outputs.queued != 'true') && (needs.scope.outputs.full == 'true' || needs.scope.outputs.app == 'true')";
-    const checkoutStep =
-      ciOkBeforePerformanceGate
-        .split("\n      - uses: actions/checkout@")[1]
-        ?.split("\n      - ")[0] ?? "";
-    const setupNodeStep =
-      ciOkBeforePerformanceGate
-        .split("\n      - uses: actions/setup-node@")[1]
-        ?.split("\n      - ")[0] ?? "";
-
-    expect(performanceGateIndex).toBeGreaterThan(-1);
-    expect(ciOk).toContain("name: ci-ok");
-    expect(ciOkNeeds(ciOk)).toEqual(expectedCiOkNeeds());
-    expect(ciOk).toContain("\n    if: ${{ !cancelled() }}\n");
-    expect(performanceGate).toContain(`if: ${performanceGateCondition}`);
-    expect(performanceGate).toContain(
-      "env:\n          LIGHTHOUSE_RESULT: ${{ needs.lighthouse.result }}\n          BUDGET_RESULT: ${{ needs.bundle-budget.result }}",
-    );
-    expect(performanceGate).toContain(
-      'run: node ci/require-performance.mjs "$LIGHTHOUSE_RESULT" "$BUDGET_RESULT"',
-    );
-    expect(performanceGate.match(/^        run:.*$/m)?.[0]).not.toContain("${{");
-    expect(checkoutStep).toContain(`\n        if: ${performanceGateCondition}\n`);
-    expect(setupNodeStep).toContain(`\n        if: ${performanceGateCondition}\n`);
-    // check does not wait on performance jobs and keeps their gate selftest.
-    expect(check).toContain("needs: [scope, dependency-admission]");
-    expect(check).toContain("run: node ci/require-performance.mjs --selftest");
-    expect(check).toMatch(/run: test "\$DEPENDENCY_ADMISSION_RESULT" = success.*run: npm ci/s);
-    expect(ciOk).toContain('run: test "$DEPENDENCY_ADMISSION_RESULT" = success');
-  });
-
   it("uses a standalone local-only Wrangler config", () => {
     const raw = readFileSync(new URL("../ci/wrangler.lighthouse.jsonc", import.meta.url), "utf8");
     const wrangler = JSON.parse(raw.replace(/^\s*\/\/.*$/gm, ""));

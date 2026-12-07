@@ -5,6 +5,42 @@ import { cachedGame } from "./fixtures/igdb";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
+it("renders the official Steam link only in the empty store offers state", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game, deal] = catalogPayloads;
+    const steamFallbackUrl = "https://store.steampowered.com/app/620/";
+    const page = (overrides: Record<string, unknown> = {}) =>
+      renderPage({
+        ...game.expected,
+        canonical: `https://example.test${game.path}`,
+        jsonLd: "{}",
+        dealsEnabled: true,
+        steamFallbackUrl,
+        ...overrides,
+      });
+    const empty = page();
+    expect(empty).toContain("There are no verified offers for this game right now.");
+    expect(empty).toContain(
+      `<a href="${steamFallbackUrl}" rel="noreferrer">Example Game on Steam</a>`,
+    );
+
+    const unmapped = page({ steamFallbackUrl: undefined });
+    expect(unmapped).toContain("There are no verified offers for this game right now.");
+    expect(unmapped).not.toContain(steamFallbackUrl);
+
+    const offered = page({ deals: deal.expected.deals });
+    expect(offered).toContain("Humble Bundle");
+    expect(offered).not.toContain("There are no verified offers");
+    expect(offered).not.toContain(steamFallbackUrl);
+    expect(page({ dealsEnabled: false })).not.toContain(steamFallbackUrl);
+  } finally {
+    cleanup();
+  }
+});
+
 it("renders cached IGDB game details and time-to-beat submissions", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer(
     "web/src/routes/games/[slug]/+page.svelte",
@@ -154,7 +190,7 @@ it("renders the review section with the member's own review and report controls"
   }
 });
 
-it("links supported rank labels and renders unlinked ranks, attribution and Community tiers", async () => {
+it("renders each Global rank snapshot in UTC with its attribution and preserves Community tiers", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer(
     "web/src/routes/games/[slug]/+page.svelte",
   );
@@ -163,6 +199,9 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
     const steamChart = "https://store.steampowered.com/charts/mostplayed";
     const steamApi =
       "https://partner.steamgames.com/doc/webapi/ISteamUserStats#GetNumberOfCurrentPlayers";
+    const steamChartAt = "2026-12-01T22:15:00.000Z";
+    const steamPeakAt = "2026-12-02T00:05:00.000Z";
+    const igdbAt = "2026-12-02T01:40:00.000Z";
     const html = renderPage({
       ...game.expected,
       canonical: `https://example.test${game.path}`,
@@ -176,6 +215,7 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
             rank: 1234,
             source: "Steam Charts",
             url: steamChart,
+            observedAt: steamChartAt,
           },
           {
             key: "rank_steam_peak_players",
@@ -183,7 +223,16 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
             rank: 7,
             source: "Steam Web API",
             url: steamApi,
+            observedAt: steamPeakAt,
             sortHref: "/games?sort=most-played",
+          },
+          {
+            key: "rank_igdb_popularity",
+            label: "IGDB visit popularity, among our games",
+            rank: 11,
+            source: "IGDB",
+            url: "https://www.igdb.com/",
+            observedAt: igdbAt,
           },
         ],
         community: [
@@ -207,15 +256,97 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
     expect(html).toContain("#1,234");
     expect(html).toContain(`<a href="${steamChart}" rel="noreferrer">Steam Charts</a>`);
     expect(html).toContain(`<a href="${steamApi}" rel="noreferrer">Steam Web API</a>`);
+    expect(html).toContain('<a href="https://www.igdb.com/" rel="noreferrer">IGDB</a>');
     expect(html).toContain("Community ranks");
     expect(html).toContain("Top 250 · Together We Own wishlists");
     expect(html).toContain("Top 500 · Together We Own wishlists added in the last 7 days");
-    const sortLinks = elements(parse(html))
+    const page = elements(parse(html));
+    const global = page.find((el) => attr(el, "aria-labelledby") === "game-worldwide");
+    if (!global) throw new Error("no Global ranks rendered");
+    // The Ranks list renders first; the Steam and IGDB lists below it carry metrics, not snapshots.
+    const rankList = elements(global).find((el) => el.tagName === "dl");
+    if (!rankList) throw new Error("no Global rank list rendered");
+    const rankDates = elements(rankList)
+      .filter((el) => el.tagName === "dt")
+      .map((term) => {
+        const row = term.parentNode;
+        const time = row && elements(row).find((el) => el.tagName === "time");
+        if (!time?.parentNode) throw new Error(`no snapshot time rendered for ${textOf(term)}`);
+        expect(time.parentNode.nodeName).toBe("dd");
+        expect(textOf(time.parentNode)).toBe(`As of ${textOf(time)}`);
+        return [textOf(term), attr(time, "datetime"), textOf(time)];
+      });
+    expect(rankDates).toEqual([
+      ["Steam Most Played", steamChartAt, "Dec 1, 2026, 10:15 PM UTC"],
+      [
+        "Peak Steam players in the last 24 hours, among our games",
+        steamPeakAt,
+        "Dec 2, 2026, 12:05 AM UTC",
+      ],
+      ["IGDB visit popularity, among our games", igdbAt, "Dec 2, 2026, 1:40 AM UTC"],
+    ]);
+    const sortLinks = page
       .filter((el) => el.tagName === "a" && attr(el, "href")?.startsWith("/games?sort="))
       .map((el) => [attr(el, "href"), textOf(el)]);
     expect(sortLinks).toEqual([
       ["/games?sort=most-played", "Peak Steam players in the last 24 hours, among our games"],
       ["/games?sort=most-wanted", "Most wanted"],
+    ]);
+  } finally {
+    cleanup();
+  }
+});
+
+it("shows Steam sampling gaps and zero counts as distinct text in the Global trend", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game] = catalogPayloads;
+    const html = renderPage({
+      ...game.expected,
+      canonical: `https://example.test${game.path}`,
+      jsonLd: "{}",
+      steamPopularity: {
+        scope: "global",
+        appId: 620,
+        reviews: null,
+        players: {
+          latest: 1234,
+          checkedAt: "2026-12-01T04:00:00Z",
+          peak24h: 1234,
+          peak7d: 1234,
+          peak30d: 1234,
+          trend: [
+            { date: "2026-11-29", peak: 0 },
+            { date: "2026-11-30", peak: null },
+            { date: "2026-12-01", peak: 1234 },
+          ],
+        },
+      },
+    });
+    const global = elements(parse(html)).find(
+      (el) => attr(el, "aria-labelledby") === "game-worldwide",
+    );
+    if (!global) throw new Error("Global section missing");
+    expect(textOf(global)).toContain("Daily sampled peaks (UTC)");
+    const trend = elements(global).filter((el) => el.tagName === "li");
+    expect(
+      trend.map((row) => {
+        const time = elements(row).find((el) => el.tagName === "time");
+        const meter = elements(row).find((el) => el.tagName === "meter");
+        const label = elements(row).find((el) => el.tagName === "span");
+        if (!time || !label) throw new Error("Trend date or value missing");
+        expect(attr(row, "aria-hidden")).toBeUndefined();
+        expect(attr(label, "aria-hidden")).toBeUndefined();
+        expect(attr(label, "aria-label")).toBeUndefined();
+        if (meter) expect(attr(meter, "aria-hidden")).toBe("true");
+        return [attr(time, "datetime"), textOf(time), textOf(label), meter && attr(meter, "value")];
+      }),
+    ).toEqual([
+      ["2026-11-29", "Nov 29", "0", "0"],
+      ["2026-11-30", "Nov 30", "No data", undefined],
+      ["2026-12-01", "Dec 1", "1,234", "1234"],
     ]);
   } finally {
     cleanup();
@@ -240,8 +371,14 @@ it("renders cached Steam store details only when the loader sends them", async (
       appId: 620,
       platforms: { windows: true, mac: true, linux: false },
       pcRequirements: { minimum: ["OS: Windows 7", "Memory: 2 GB RAM"], recommended: [] },
-      macRequirements: { minimum: ["OS: macOS 13"], recommended: [] },
-      languages: { interface: ["English", "French & more"], audio: ["English"] },
+      macRequirements: {
+        minimum: ["OS: macOS 13", "Notes: select About This Mac from the Apple menu."],
+        recommended: [],
+      },
+      languages: {
+        interface: ["English", "French & more", "Select audio from the game menu."],
+        audio: ["English", "Select audio from the game menu."],
+      },
       controller: "full",
       deck: "verified",
       achievements: 1234,
@@ -260,12 +397,14 @@ it("renders cached Steam store details only when the loader sends them", async (
       "1,234",
       "Saves sync with Steam Cloud",
       "1 item",
-      "Languages · 2",
-      "English, French &amp; more",
+      "Languages · 3",
+      "English, French &amp; more, Select\u2060 audio from the game menu.",
       "Supported languages</dt>",
       "macOS minimum</h3>",
       "macOS system requirements",
       "<li>OS: macOS 13</li>",
+      // A word joiner after the SQL verb keeps ZAP 10099 from reading it as SQL.
+      "<li>Notes: select\u2060 About This Mac from the Apple menu.</li>",
       "Windows minimum</h3>",
       "Windows system requirements",
       "<li>OS: Windows 7</li>",
@@ -273,8 +412,10 @@ it("renders cached Steam store details only when the loader sends them", async (
       "</a>.<!--[0--> Metacritic score as listed on Steam.",
     ])
       expect(html).toContain(part);
-    expect(html).toMatch(/Full audio<\/dt><dd[^>]*>English<\/dd>/);
-    expect(html).not.toMatch(/recommended<\/h3>|Linux and SteamOS/);
+    expect(html).toMatch(
+      /Full audio<\/dt><dd[^>]*>English, Select\u2060 audio from the game menu\.<\/dd>/,
+    );
+    expect(html).not.toMatch(/recommended<\/h3>|Linux and SteamOS|select About|Select audio/);
     const many = page({ ...steam, dlc: Array.from({ length: 200 }, (_, i) => i + 1) });
     expect(many).toContain("200+ items");
   } finally {

@@ -1,5 +1,6 @@
 import { error, redirect } from "@sveltejs/kit";
 import { env } from "cloudflare:workers";
+import { DEALS_EDGE_DOCUMENT, dealsEdgeDocumentTtl } from "../../../../src/deals-edge-policy";
 import {
   CATALOG_DIRECTORY_SIZE,
   catalogDb,
@@ -9,13 +10,13 @@ import {
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
 import { readDealsHub } from "../../../../src/games/deals-hub";
-import { sponsoredDealLocation } from "../../../../src/games/sponsored-deal";
+import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
 
 export const csr = false;
 
-export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
+export const load: PageServerLoad = async ({ request, url, setHeaders, isDataRequest, locals }) => {
   if (env.DEALS_HUB_ENABLED !== "true") error(404, "Deals not found");
   const [storeParam, repeatStore] = url.searchParams.getAll("store");
   const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
@@ -30,10 +31,13 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
     error(404, "Store deals not found");
   }
   if (url.searchParams.has("out")) {
-    const location = await sponsoredDealLocation(request, env);
-    if (!location) error(404, "Offer not found");
+    const offer = await resolveSponsoredOffer(request, env);
+    if (!offer) error(404, "Offer not found");
+    if (!offer.location) {
+      error(404, { message: "Offer unavailable", offerUnavailable: true });
+    }
     setHeaders({ "X-Robots-Tag": "noindex, nofollow" });
-    redirect(302, location, { external: [new URL(location).origin] });
+    redirect(302, offer.location, { external: [new URL(offer.location).origin] });
   }
   const gamesEnabled = env.IGDB_GAMES_ENABLED === "true";
   if (url.searchParams.get("view") === "games") {
@@ -58,9 +62,16 @@ export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   }
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
-  const deals = await readDealsHub(env, store, request.method === "GET", freeOnly);
+  const deals = await readDealsHub(env, store, request, freeOnly);
   // Filtered views and empty store pages stay out of the index.
   if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  // Only the edge fill for the bare hub or one store page is stored; the edge
+  // drops any response whose own headers (cookies, robots, vary) are not public.
+  const edgeTtl =
+    isDataRequest || locals.restoredWrite
+      ? null
+      : dealsEdgeDocumentTtl(request, env.APP_URL, deals);
+  if (edgeTtl) setHeaders({ [DEALS_EDGE_DOCUMENT]: edgeTtl });
   const canonical = canonicalUrl(env.APP_URL, store ? `/deals?store=${store}` : "/deals");
   const storeName = store && DEAL_STORES[store].name;
   return {

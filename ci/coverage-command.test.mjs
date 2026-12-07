@@ -48,20 +48,26 @@ test("Kit browser shards partition the fixture workload and fail closed in ci-ok
     ref: "${{ github.sha }}",
     "persist-credentials": false,
   });
-  assert.deepEqual(fixture.steps[5], {
-    name: "Install Kit parity Chromium",
-    run: "npx playwright install --with-deps --only-shell chromium",
-  });
+  assert.deepEqual(
+    fixture.steps.find((step) => step.name === "Install Kit parity Chromium"),
+    {
+      name: "Install Kit parity Chromium",
+      run: "npx playwright install --with-deps --only-shell chromium",
+    },
+  );
+  // Shared setup: everything through the Chromium install.
+  const setup = fixture.steps.findIndex((step) => step.name === "Install Kit parity Chromium") + 1;
+  assert(setup > 0);
   for (const [id, variable, testCommand] of shards) {
     const shard = jobs[id];
     assert.deepEqual(shard.needs, ["scope"]);
     assert.equal(shard.if, fixture.if);
     assert.equal(shard["timeout-minutes"], 30);
     assert.deepEqual(shard.container, fixture.container);
-    assert.deepEqual(shard.steps.slice(0, 6), fixture.steps.slice(0, 6));
-    assert.equal(shard.steps[6].run, testCommand);
+    assert.deepEqual(shard.steps.slice(0, setup), fixture.steps.slice(0, setup));
+    assert.equal(shard.steps[setup].run, testCommand);
     assert(!jobs.check.steps.some((step) => step.run?.includes(testCommand)));
-    for (const step of shard.steps.slice(0, 7)) assert.equal(step.if, undefined);
+    for (const step of shard.steps.slice(0, setup + 1)) assert.equal(step.if, undefined);
     for (const part of [shard, ...shard.steps]) assert.equal(part["continue-on-error"], undefined);
     assert(ok.needs.includes(id));
     assert.equal(env[variable], `\${{ needs.${id}.result }}`);
@@ -71,8 +77,8 @@ test("Kit browser shards partition the fixture workload and fail closed in ci-ok
     ["kit-browser-fixture", "kit-admin-event-fixture"],
     ["kit-browser-calendar", "kit-calendar-fixture"],
   ]) {
-    const [, , , , , , testStep, evidence] = jobs[id].steps;
-    assert.equal(jobs[id].steps.length, 8);
+    const [testStep, evidence] = jobs[id].steps.slice(setup);
+    assert.equal(jobs[id].steps.length, setup + 2);
     assert.deepEqual(testStep.env, { KIT_CALENDAR_EVIDENCE_DIR: "artifacts/kit-calendar" });
     assert.match(evidence.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/);
     assert.equal(evidence.if, "${{ !cancelled() }}");
@@ -146,18 +152,27 @@ for (const name of ${JSON.stringify(names)}) {
     ["kit-browser-lifeline", ["Lifeline example"]],
   ]) {
     await writeFile(executed, "");
-    const run = spawnSync("sh", ["-c", jobs[id].steps[6].run], {
-      cwd,
-      encoding: "utf8",
-      // Do not inherit NODE_TEST_CONTEXT from this outer test runner.
-      env: { PATH: process.env.PATH },
-    });
+    const run = spawnSync(
+      "sh",
+      ["-c", jobs[id].steps.find((step) => step.run?.startsWith("node --test")).run],
+      {
+        cwd,
+        encoding: "utf8",
+        // Do not inherit NODE_TEST_CONTEXT from this outer test runner.
+        env: { PATH: process.env.PATH },
+      },
+    );
     assert.equal(run.status, 0, `${id}: ${run.stdout}\n${run.stderr}`);
     assert.deepEqual((await readFile(executed, "utf8")).trim().split("\n").sort(), cases, id);
   }
 
   const dir = join(cwd, upload.with.path);
-  const verify = () => spawnSync("sh", ["-c", lifeline.steps[7].run], { cwd, env: {} }).status;
+  const verify = () =>
+    spawnSync(
+      "sh",
+      ["-c", lifeline.steps.find((step) => step.name === "Verify Lifeline screenshots").run],
+      { cwd, env: {} },
+    ).status;
   assert.equal(verify(), 1);
   await mkdir(dir, { recursive: true });
   for (const state of ["upcoming", "frozen", "cancelled", "ended"])
@@ -173,6 +188,7 @@ for (const name of ${JSON.stringify(names)}) {
     APP: "false",
     WORKER: "false",
     DB: "false",
+    SKIP_UI_AUDITS: "false",
     CHECK_RESULT: "success",
     A11Y_RESULT: "success",
     LIGHTHOUSE_RESULT: "success",
@@ -284,21 +300,70 @@ test("coverage replay rejects hidden entries and blobs without coverage", async 
   reject(/vitest-1\.json: missing or empty coverage map/);
 });
 
-test("all split installs require successful dependency admission", () => {
+test("coverage waits for successful static checks after dependency admission", () => {
+  const { jobs } = parse(workflow);
   for (const id of ["static-check", "coverage-shard", "coverage-merge"]) {
-    const extra = id === "coverage-merge" ? ", coverage-shard" : "";
-    assert(job(id).includes(`    needs: [scope, dependency-admission${extra}]\n`), id);
-    const condition = job(id)
-      .split("\n")
-      .find((line) => line.startsWith("    if: "));
-    assert.equal(
-      condition?.replace(" && needs.scope.outputs.isolated != 'true'", ""),
-      "    if: ${{ !cancelled() && needs.scope.result == 'success' && needs.dependency-admission.result == 'success' && needs.scope.outputs.docs_only != 'true' && needs.scope.outputs.draft != 'true' }}",
+    const coverage = id !== "static-check";
+    const dependencies = [
+      "scope",
+      "dependency-admission",
+      ...(coverage ? ["static-check"] : []),
+      ...(id === "coverage-merge" ? ["coverage-shard"] : []),
+    ];
+    assert.deepEqual(jobs[id].needs, dependencies, id);
+    const conditions = [
+      "!cancelled()",
+      "needs.scope.result == 'success'",
+      "needs.dependency-admission.result == 'success'",
+      ...(coverage ? ["needs.static-check.result == 'success'"] : []),
+      "needs.scope.outputs.docs_only != 'true'",
+      "needs.scope.outputs.draft != 'true'",
+      ...(coverage ? ["needs.scope.outputs.isolated != 'true'"] : []),
+    ];
+    assert.equal(jobs[id].if, "${{ " + conditions.join(" && ") + " }}", id);
+  }
+});
+
+test("PR workflow caches restore shared inputs and only main saves them", async () => {
+  const workflows = [
+    "ci",
+    "e2e",
+    "event-share-evidence",
+    "kit-browser-fixture",
+    "mutation-roles-wall-time",
+  ];
+  const saves = new Map();
+  const restores = [];
+  for (const name of workflows) {
+    const yaml = await readFile(
+      new URL(`../.github/workflows/${name}.yml`, import.meta.url),
+      "utf8",
     );
-    assert.equal(
-      condition?.includes("needs.scope.outputs.isolated != 'true'"),
-      id !== "static-check",
+    for (const [id, { steps = [] }] of Object.entries(parse(yaml).jobs)) {
+      for (const step of steps) {
+        assert.equal(step.with?.cache, undefined, name);
+        assert.doesNotMatch(step.uses ?? "", /^actions\/cache@/, name);
+        if (step.uses?.startsWith("actions/cache/save@")) {
+          assert.equal(`${name}/${id}`, "ci/check");
+          assert.match(step.if, /^github\.ref == 'refs\/heads\/main' && /);
+          assert.ok(!saves.has(step.with.path));
+          saves.set(step.with.path, step.with.key);
+        }
+        if (step.uses?.startsWith("actions/cache/restore@")) {
+          restores.push(step.with);
+        }
+      }
+    }
+  }
+  assert.deepEqual([...saves.keys()].sort(), ["~/.cache/ms-playwright", "~/.npm/_cacache"]);
+  for (const config of restores) {
+    assert.equal(config.key, saves.get(config.path));
+    const prefix = config["restore-keys"].trim();
+    assert.match(
+      config.key.slice(prefix.length),
+      /^\$\{\{ hashFiles\('package-lock\.json'.*\) \}\}$/,
     );
+    assert.ok(config.key.startsWith(prefix));
   }
 });
 
@@ -477,7 +542,7 @@ const UPLOAD = "Upload coverage report";
 
 function evaluateGuard(guard, { jobFailed, scope, reportPresent, stepOutcomes }) {
   const expression = guard.replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1");
-  const tokens = expression.match(/'[^']*'|[A-Za-z_][\w.]*\(?|!=|==|&&|\|\||[()!]|\)/g) ?? [];
+  const tokens = expression.match(/'[^']*'|[A-Za-z_][\w.-]*\(?|!=|==|&&|\|\||[()!]|\)/g) ?? [];
   assert.equal(tokens.join(""), expression.replace(/\s+/g, ""), `unsupported guard: ${guard}`);
   // Actions wraps an `if:` that names no status function in an implicit success().
   const implicitSuccess = !tokens.some((token) =>
@@ -507,6 +572,9 @@ function evaluateGuard(guard, { jobFailed, scope, reportPresent, stepOutcomes })
     }
     const step = token.match(/^steps\.([\w-]+)\.outcome$/);
     if (step) return stepOutcomes.get(step[1]) ?? "";
+    // These guards model pull_request runs: main-only cache saves stay off.
+    if (token === "github.ref") return "refs/pull/1/merge";
+    if (/^steps\.[\w-]+\.outputs\.[\w-]+$/.test(token)) return "";
     if (token === "env.KIT_CSS_FAILURE_DIR") return stepOutcomes.get("kit_css") ? "present" : "";
     const output = token.match(/^needs\.scope\.outputs\.(\w+)$/);
     assert(output, `unsupported guard token ${token}: ${guard}`);
@@ -605,6 +673,24 @@ test("bounded CSS evidence is collected only after the Kit budget fails", () => 
   assert.match(collectStep, /env -i PATH="\$PATH" node ci\/kit-css-collect\.mjs/);
   assert.match(uploadStep, /retention-days: 3/);
   assert.match(uploadStep, /if-no-files-found: error/);
+});
+
+test("the event benchmark follows Worker parity and its receipt needs a passing benchmark", () => {
+  const parity = "Kit Worker runtime fixture (disposable Postgres, fake Discord)";
+  const bench = "Native Kit event read benchmark (disposable Postgres)";
+  const receipt = "Retain native Kit event read benchmark receipt";
+  assert.equal(simulateCheckJob({ scope: codeScope }).get(receipt), "success");
+  const afterParity = simulateCheckJob({ failing: parity, scope: codeScope });
+  assert.equal(afterParity.get(bench), "success");
+  assert.equal(simulateCheckJob({ failing: bench, scope: codeScope }).get(receipt), "skipped");
+  for (const scope of [
+    { ...codeScope, docs_only: "true" },
+    { ...codeScope, draft: "true" },
+    { ...codeScope, full: "false", app: "false", worker: "false" },
+  ]) {
+    const outcomes = simulateCheckJob({ scope });
+    for (const label of [bench, receipt]) assert.equal(outcomes.get(label), "skipped", label);
+  }
 });
 
 test("the shipping Kit route step reports overages but still fails on bad measurements", () => {
