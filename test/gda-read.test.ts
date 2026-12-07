@@ -410,9 +410,14 @@ describe("GDA read path", () => {
     });
     // Without a usable quote the offer is served untouched, with no new fields.
     const stale = steam("1145360");
-    const kept = await gdaGamePage(client(() => "down").gda, { ...page, deals: [stale] }, 1, "h");
-    expect(kept.game.deals[0]).toBe(stale);
-    expect(kept.game.deals[0]).not.toHaveProperty("regularPrice");
+    const { game: kept } = await gdaGamePage(
+      client(() => "down").gda,
+      { ...page, deals: [stale] },
+      1,
+      "h",
+    );
+    expect(kept.deals[0]).toBe(stale);
+    expect(kept.deals[0]).not.toHaveProperty("regularPrice");
     const other = await serve({ currency: "EUR" });
     expect(other).toBe(offer);
     // Stale and exponent-mismatched quotes also keep the same object.
