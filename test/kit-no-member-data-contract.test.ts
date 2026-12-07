@@ -62,8 +62,10 @@ import { loadEventsPage } from "../src/kit-events";
 import { renderEventsHtml } from "../src/kit-events-html";
 import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
-import { dispatchHookRequest } from "../src/route-ownership";
 import type { MemberView } from "../src/profiles/store";
+import { PLANNER_PATH, PLANNER_VARY } from "../src/timezone-planner";
+import { renderPlannerWithEdgeCache } from "../src/timezone-planner-edge";
+import { dispatchHookRequest } from "../src/route-ownership";
 import type { PublicEvent } from "../src/events/reads";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
@@ -2541,7 +2543,11 @@ describe("Kit games browse anonymous payloads", () => {
     expect(data).toMatchObject({
       sort: "price",
       preset: "under-5",
-      filters: { theme: "Science fiction", themes: ["Fantasy", "Science fiction"] },
+      filters: {
+        theme: "Science fiction",
+        themes: ["Fantasy", "Science fiction"],
+        playtime: { hours: "20" },
+      },
       canonical: `${origin}/games?${query}&page=2`,
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
@@ -2581,10 +2587,40 @@ describe("Kit games browse anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 
+  it("links each refinement's removal to page one of the remaining query on any result count", async () => {
+    const search = "preset=under-5&price_max=20&platform=Linux&platform=Mac&sort=name";
+    for (const [result, page] of [
+      [rows, "&page=2"],
+      [[], ""],
+    ] as const) {
+      useEnv(filtersEnv(vi.fn().mockResolvedValue(result)));
+      const setHeaders = vi.fn();
+      const data = await loads.gamesLoad({
+        ...guestArgs(`${origin}/games?${search}${page}`),
+        setHeaders,
+      });
+      expect(data).toMatchObject({
+        canonical: `${origin}/games?${search}${page}`,
+        filters: {
+          removals: [
+            {
+              label: "Up to $20",
+              href: "/games?preset=under-5&platform=Linux&platform=Mac&sort=name",
+            },
+            { label: "Linux", href: "/games?preset=under-5&price_max=20&platform=Mac&sort=name" },
+            { label: "Mac", href: "/games?preset=under-5&price_max=20&platform=Linux&sort=name" },
+          ],
+        },
+      });
+      expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    }
+  });
+
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [
-      "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
+      "preset=bogus|preset=new&preset=new|critic=101|age=13|genre=%20x",
+      "ttb=0|ttb=501|ttb=1.5|ttb=0x10|ttb=5&ttb=10|ttb=&ttb=10",
       "price_min=1.005|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
       "price_max=4.9900000000000000001|price_max=1000.01|price_max=-0.01|price_max=5e999|price_max=5e-999|price_max=5&price_max=4.99",
       "review_min=-1|review_min=101|review_min=79.5|review_min=0x50|review_min=80&review_min=80|review_min=&review_min=80",
@@ -2701,6 +2737,8 @@ describe("Kit games browse anonymous payloads", () => {
         "preset=acclaimed&sort=name",
         "preset=acclaimed&page=2",
         "preset=acclaimed&genre=RPG",
+        "preset=acclaimed&ttb=20",
+        "ttb=20",
         "preset=popular",
         "genre=RPG",
       ]) {
@@ -2914,6 +2952,16 @@ describe("Kit games browse anonymous payloads", () => {
       location: "/games",
     });
     await expect(
+      loads.gamesLoad(guestArgs(`${origin}/games?ttb=&genre=RPG&sort=name`)),
+    ).rejects.toMatchObject({
+      status: 303,
+      location: "/games?genre=RPG&sort=name",
+    });
+    await expect(loads.gamesLoad(guestArgs(`${origin}/games?ttb=05`))).rejects.toMatchObject({
+      status: 303,
+      location: "/games?ttb=5",
+    });
+    await expect(
       loads.gamesLoad(guestArgs(`${origin}/games?from=2025&to=2020&price_min=10&price_max=5.0`)),
     ).rejects.toMatchObject({
       status: 303,
@@ -3024,6 +3072,7 @@ describe("Kit static-leaf anonymous payloads", () => {
     url.searchParams.set("region", PROBE_EMAIL);
     const payload = serializePayload(
       await loads.plannerLoad({
+        request: new Request(url),
         url,
         locals: { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } },
         setHeaders: vi.fn(),
@@ -3031,6 +3080,37 @@ describe("Kit static-leaf anonymous payloads", () => {
     );
     expect(payload).toContain("data-timezone-planner");
     assertNoMemberBytes(payload, `GET ${url.pathname}`);
+  });
+
+  it("GET /tools/timezone-planner caches by build and Central Saturday", async () => {
+    const entries = new Map<string, Response>();
+    let now = Date.parse("2027-07-11T04:59:58Z");
+    const headers = {
+      "cache-control": "private, no-store",
+      "content-type": "text/html",
+      "content-security-policy": "script-src 'self'",
+      vary: PLANNER_VARY,
+    };
+    const send = (version: number) =>
+      renderPlannerWithEdgeCache(
+        new Request(`https://togetherweown.com${PLANNER_PATH}`),
+        { id: `${version}1111111-2222-4333-8444-555555555555` },
+        () => {},
+        async () => new Response("planner", { headers }),
+        async () => ({
+          match: async (key) => entries.get(new Request(key).url)?.clone(),
+          put: async (key, response) => void entries.set(new Request(key).url, response),
+        }),
+        () => now,
+      );
+    expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    const hit = await send(1);
+    expect(hit.headers.get("x-two-planner-cache")).toBe("hit");
+    expect(hit.headers.get("cache-control")).toBe("private, no-store");
+    now += 2000;
+    expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect((await send(1)).headers.get("cache-control")).toBe("private, max-age=300");
+    expect((await send(2)).headers.get("x-two-planner-cache")).toBe("miss");
   });
 
   it("GET /tools/crossplay-checker omits identity locals and unmatched search text", async () => {
