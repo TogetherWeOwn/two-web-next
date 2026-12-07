@@ -8,9 +8,8 @@ const bypassHeaders = (
   "purpose sec-purpose x-moz origin cloudflare-workers-version-overrides"
 ).split(" ");
 
-export function isAboutEdgeRequest(request: Request, appUrl: string): boolean {
-  if (request.method !== "GET" || request.url !== `${appUrl}/about`) return false;
-  const url = new URL(request.url);
+/** Shared viewer gate: an anonymous, plain document navigation on an https URL. */
+export function isEdgeDocumentViewer(request: Request, url: URL): boolean {
   const { headers } = request;
   const host = headers.get("host");
   const dest = headers.get("sec-fetch-dest");
@@ -24,4 +23,9 @@ export function isAboutEdgeRequest(request: Request, appUrl: string): boolean {
     (accept === null || /^(?:\*\/\*|text\/html(?:\s*,.*)?)$/i.test(accept)) &&
     !bypassHeaders.some((name) => headers.has(name))
   );
+}
+
+export function isAboutEdgeRequest(request: Request, appUrl: string): boolean {
+  if (request.method !== "GET" || request.url !== `${appUrl}/about`) return false;
+  return isEdgeDocumentViewer(request, new URL(request.url));
 }

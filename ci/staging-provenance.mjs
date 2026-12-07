@@ -205,10 +205,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (eventName !== "workflow_run" && eventName !== "workflow_dispatch") {
         throw new Error("Invalid staging qualification trigger");
       }
-      // Only a valid mismatch can skip automatic qualification. Manual runs
-      // and failed observations still require the checker jobs' own evidence.
+      const mainSha = process.env.MAIN_SHA;
+      if (eventName === "workflow_run" && !isSha(mainSha)) {
+        throw new Error("Invalid main SHA for staging qualification");
+      }
+      // The workflow already proved ancestry against this exact main tip.
+      // This also catches runs created after their main push pruned the queue.
+      const supersedingMainSha =
+        eventName === "workflow_run" && mainSha !== expected ? mainSha : "";
+      // A confirmed staging mismatch can also skip automatic qualification.
       const identity =
-        eventName === "workflow_run"
+        eventName === "workflow_run" && !supersedingMainSha
           ? await readStagingIdentity().catch(() => {
               console.warn(
                 "::warning::Staging identity unavailable in preflight. Continuing with qualification checks.",
@@ -219,7 +226,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const supersedingSha = identity && identity.sha !== expected ? identity.sha : "";
       appendFileSync(
         process.env.GITHUB_OUTPUT,
-        `superseded=${Boolean(supersedingSha)}\nsuperseding_sha=${supersedingSha}\n`,
+        `superseded=${Boolean(supersedingMainSha || supersedingSha)}\nsuperseding_sha=${supersedingSha}\nsuperseding_main_sha=${supersedingMainSha}\n`,
       );
     } else if (
       command === "observe" &&

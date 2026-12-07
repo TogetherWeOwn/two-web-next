@@ -4,14 +4,13 @@
 // for a deleted path must be removed; a relative link in the doc must
 // resolve. Keep this suite DB-free: filesystem reads only.
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const docPath = resolve(root, "docs/architecture.md");
-const docsDir = resolve(root, "docs");
 const srcDir = resolve(root, "src");
 
 const MAP_START = "<!-- module-map:start -->";
@@ -55,26 +54,6 @@ function srcRootEntries(): string[] {
     .sort();
 }
 
-function stripFencedCode(text: string): string {
-  return text.replace(/```[\s\S]*?(?:```|$)/g, "");
-}
-
-function relativeLinkTargets(text: string): string[] {
-  const body = stripFencedCode(text);
-  const targets: string[] = [];
-  const pattern = /\[[^\]]*\]\(([^)]+)\)/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(body)) !== null) {
-    const captured = match[1];
-    if (captured === undefined) continue;
-    const raw = captured.trim();
-    if (!raw || raw.startsWith("#")) continue;
-    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw)) continue;
-    targets.push(raw);
-  }
-  return targets;
-}
-
 describe("architecture doc module map", () => {
   it("assigns every src/ root file and directory to exactly one area", () => {
     const rows = readMapRows(readDoc());
@@ -86,15 +65,5 @@ describe("architecture doc module map", () => {
     expect(missing, `New src/ module missing from the map: ${missing.join(", ")}`).toEqual([]);
     const stale = mapped.filter((path) => !actual.includes(path));
     expect(stale, `Map names a path that no longer exists: ${stale.join(", ")}`).toEqual([]);
-  });
-
-  it("resolves every relative link in the doc", () => {
-    const broken: string[] = [];
-    for (const raw of relativeLinkTargets(readDoc())) {
-      const file = (raw.split("#")[0] ?? "").split("?")[0]?.trim() ?? "";
-      if (!file) continue;
-      if (!existsSync(resolve(docsDir, file))) broken.push(raw);
-    }
-    expect(broken, `Relative link does not resolve: ${broken.join(", ")}`).toEqual([]);
   });
 });

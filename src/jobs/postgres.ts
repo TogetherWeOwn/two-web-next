@@ -61,7 +61,15 @@ export function pgSingleFlight(sql: Sql): SingleFlight {
  */
 export function pgPruneStores(
   sql: TxClient | Sql,
-  { reviewRetention = false, accountRetention = false } = {},
+  {
+    reviewRetention = false,
+    accountRetention = false,
+    reportCommittedWork,
+  }: {
+    reviewRetention?: boolean;
+    accountRetention?: boolean;
+    reportCommittedWork?: () => void;
+  } = {},
 ): PruneStores {
   // Table names cannot be parameterized in postgres.js tagged templates, so
   // each age-pruned table gets its own static statement (same MassPrunable
@@ -104,10 +112,16 @@ export function pgPruneStores(
       return candidate.savepoint((client) => bounded(client, work));
     return candidate.begin((client) => bounded(client, work));
   };
+  const runBatch = async (work: (client: TxClient | Sql) => Promise<number>): Promise<number> => {
+    const count = await withBoundary(work);
+    // Pool batches can survive both a later batch failure and a flight rollback.
+    if (count > 0 && typeof candidate.savepoint !== "function") reportCommittedWork?.();
+    return count;
+  };
   const ageTable = (
     statement: (client: TxClient | Sql, at: Date) => Promise<number>,
   ): AgePrunedTable => ({
-    pruneOlderThan: (at) => withBoundary((client) => statement(client, at)),
+    pruneOlderThan: (at) => runBatch((client) => statement(client, at)),
     isolate:
       typeof candidate.savepoint === "function"
         ? (work) => withBoundary((client) => work((at) => statement(client, at)))
@@ -116,7 +130,7 @@ export function pgPruneStores(
   const expiryTable = (
     statement: (client: TxClient | Sql, at: Date) => Promise<number>,
   ): SessionSweeper => ({
-    sweepExpired: (at) => withBoundary((client) => statement(client, at)),
+    sweepExpired: (at) => runBatch((client) => statement(client, at)),
     isolate:
       typeof candidate.savepoint === "function"
         ? (work) => withBoundary((client) => work((at) => statement(client, at)))
