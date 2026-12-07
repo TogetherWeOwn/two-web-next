@@ -181,15 +181,11 @@ describe("GDA read path", () => {
     const usd = steam("21");
     const aud = { ...steam("22"), currency: "AUD" };
     const invalid = { ...steam("23"), href: "https://example.test/app/23/" };
-    const { deals: served } = await gdaDeals(gda, [
-      steam("20"),
-      eur,
-      duplicate,
-      humble,
-      usd,
-      aud,
-      invalid,
-    ], "/deals");
+    const { deals: served } = await gdaDeals(
+      gda,
+      [steam("20"), eur, duplicate, humble, usd, aud, invalid],
+      "/deals",
+    );
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
       "https://gda.example/v1/prices/steam?ids=20,21&region=us",
       "https://gda.example/v1/prices/steam?ids=20&region=de",
