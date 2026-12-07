@@ -108,7 +108,7 @@ async function gamesDiscovery(db: Awaited<ReturnType<typeof catalogDb>>, deals: 
   };
 }
 
-export const load: PageServerLoad = async ({ url, setHeaders }) => {
+export const load = (async ({ url, setHeaders }) => {
   if (!gamesIndexLinked(env.IGDB_GAMES_ENABLED, env.GAMES_INDEX_ENABLED)) {
     error(404, "Games not found");
   }
@@ -196,4 +196,4 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
       jsonLd: gamesCollectionJsonLd(canonical, collection.title, games),
     },
   };
-};
+}) satisfies PageServerLoad;
