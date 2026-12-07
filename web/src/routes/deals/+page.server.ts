@@ -10,6 +10,7 @@ import {
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
 import { readDealsHub } from "../../../../src/games/deals-hub";
+import { gamesBrowseHref } from "../../../../src/games/routes";
 import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
@@ -62,7 +63,13 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   }
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
-  const deals = await readDealsHub(env, store, request, freeOnly);
+  const deals = await readDealsHub(
+    env,
+    { route: "/deals", requestId: locals.requestId },
+    store,
+    request,
+    freeOnly,
+  );
   // Filtered views and empty store pages stay out of the index.
   if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
   // Only the edge fill for the bare hub or one store page is stored; the edge
@@ -82,6 +89,7 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
     stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
     freeOnly,
     gamesEnabled,
+    gamesBrowseHref: gamesBrowseHref(env),
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
     jsonLd: freeOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
