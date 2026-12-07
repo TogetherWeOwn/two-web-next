@@ -130,7 +130,7 @@ export function readAnonCache(
   key: string,
   source: AnonCacheSource,
   now: number = Date.now(),
-): (Omit<AnonEntry, "source" | "expiresAt"> & { maxAgeSeconds: number }) | null {
+): (Omit<AnonEntry, "source"> & { maxAgeSeconds: number }) | null {
   const hit = entries.get(key);
   if (!hit) return null;
   if (now >= hit.expiresAt) {
@@ -145,6 +145,7 @@ export function readAnonCache(
     cacheControl: hit.cacheControl,
     vary: hit.vary,
     body: hit.body,
+    expiresAt: hit.expiresAt,
     maxAgeSeconds: Math.max(1, Math.ceil((hit.expiresAt - now) / 1000)),
   };
 }

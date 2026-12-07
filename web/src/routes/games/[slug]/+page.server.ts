@@ -13,10 +13,9 @@ import {
   loadGamePriceInputs,
   priceBlockOffers,
 } from "../../../../../src/games/price-block";
-import { readGameRankDisplay } from "../../../../../src/games/rank-display";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath } from "../../../../../src/games/routes";
-import { logFailure, steamStoreExtras, viaDb } from "../../../../../src/games/store-extras";
+import { gameExtrasEnabled } from "../../../../../src/games/store-extras";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
 import { gameReviewsFor } from "#lib/server/game-reviews.ts";
@@ -34,6 +33,9 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     error(404, "Game not found");
   const db = await catalogDb(env);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
+  const isGet = request.method === "GET";
+  // Publish snapshots only where members can manage their opt-out.
+  const membersVisible = steamLinkingOrigin(env) === url.origin;
   const found = await loadCatalogGame(
     db,
     slug,
@@ -48,34 +50,25 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
         }),
       );
     },
-    dealsEnabled,
-    request.method === "GET",
+    {
+      includeOffers: dealsEnabled,
+      countView: isGet,
+      enqueueHydration: isGet,
+      includeSteamStore: isGet && gameExtrasEnabled(env),
+      rankScope:
+        env.GAME_RANKS_ENABLED === "true" ? (membersVisible ? "community" : "global") : undefined,
+    },
   );
   if (!found) error(404, "Game not found");
   // The IGDB id joins the Game Data API only; it stays out of the page data.
-  const { igdbId, steamAppId, ...local } = found;
+  const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
-  const gda = request.method === "GET" && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  // Publish snapshots only where members can manage their opt-out.
-  const membersVisible = steamLinkingOrigin(env) === url.origin;
-  const ranksRead =
-    env.GAME_RANKS_ENABLED === "true" ? readGameRankDisplay(db, igdbId, membersVisible) : null;
-  const [game, prices, steamStore, ranks] = await Promise.all([
+  const gda = isGet && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+  const [game, prices] = await Promise.all([
     gda ? gdaGamePage(gda, local, igdbId, slug) : local,
     env.GAME_PRICES_ENABLED === "true"
       ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
       : null,
-    steamAppId && request.method === "GET"
-      ? // Cache read only: the jobs Worker refreshes rows. A failed read only hides the section.
-        steamStoreExtras(viaDb(db), env, steamAppId).then(
-          (extras) => extras && { appId: steamAppId, ...extras },
-          (failure) => {
-            logFailure("steam_read", failure);
-            return null;
-          },
-        )
-      : null,
-    ranksRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
   const about = [
@@ -107,6 +100,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       },
     }),
     ...(steamStore && { steamStore }),
+    ...(dealsEnabled &&
+      !deals.length &&
+      !priceOffers.length &&
+      steamAppId && {
+        steamFallbackUrl: `https://store.steampowered.com/app/${steamAppId}/`,
+      }),
     slug,
     dealsEnabled,
     about,

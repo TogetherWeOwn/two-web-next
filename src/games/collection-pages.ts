@@ -1,9 +1,9 @@
 import type { Env } from "../env";
 import { GAMES_PRESETS, type GamesPreset } from "./browse-filters";
 
-type CollectionPreset = Exclude<GamesPreset, "popular">;
+type CollectionPreset = Exclude<GamesPreset, "popular" | "preorders">;
 
-/** Search landing copy for each browse preset; `popular` is the plain `/games` page. */
+/** Search landing copy for indexed presets. Pre-orders are a browse-only shortcut. */
 export const GAMES_COLLECTION_PAGES = {
   new: {
     title: "New game releases",
