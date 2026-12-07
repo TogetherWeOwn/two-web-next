@@ -62,6 +62,8 @@ import { renderEventsHtml } from "../src/kit-events-html";
 import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
+import { PLANNER_PATH, PLANNER_VARY } from "../src/timezone-planner";
+import { renderPlannerWithEdgeCache } from "../src/timezone-planner-edge";
 import { dispatchHookRequest } from "../src/route-ownership";
 import type { PublicEvent } from "../src/events/reads";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
@@ -2983,6 +2985,7 @@ describe("Kit static-leaf anonymous payloads", () => {
     url.searchParams.set("region", PROBE_EMAIL);
     const payload = serializePayload(
       await loads.plannerLoad({
+        request: new Request(url),
         url,
         locals: { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } },
         setHeaders: vi.fn(),
@@ -2990,6 +2993,37 @@ describe("Kit static-leaf anonymous payloads", () => {
     );
     expect(payload).toContain("data-timezone-planner");
     assertNoMemberBytes(payload, `GET ${url.pathname}`);
+  });
+
+  it("GET /tools/timezone-planner caches by build and Central Saturday", async () => {
+    const entries = new Map<string, Response>();
+    let now = Date.parse("2027-07-11T04:59:58Z");
+    const headers = {
+      "cache-control": "private, no-store",
+      "content-type": "text/html",
+      "content-security-policy": "script-src 'self'",
+      vary: PLANNER_VARY,
+    };
+    const send = (version: number) =>
+      renderPlannerWithEdgeCache(
+        new Request(`https://togetherweown.com${PLANNER_PATH}`),
+        { id: `${version}1111111-2222-4333-8444-555555555555` },
+        () => {},
+        async () => new Response("planner", { headers }),
+        async () => ({
+          match: async (key) => entries.get(new Request(key).url)?.clone(),
+          put: async (key, response) => void entries.set(new Request(key).url, response),
+        }),
+        () => now,
+      );
+    expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    const hit = await send(1);
+    expect(hit.headers.get("x-two-planner-cache")).toBe("hit");
+    expect(hit.headers.get("cache-control")).toBe("private, no-store");
+    now += 2000;
+    expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect((await send(1)).headers.get("cache-control")).toBe("private, max-age=300");
+    expect((await send(2)).headers.get("x-two-planner-cache")).toBe("miss");
   });
 
   it("GET /tools/crossplay-checker omits identity locals and unmatched search text", async () => {
