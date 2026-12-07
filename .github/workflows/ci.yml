@@ -1,0 +1,192 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Skips jobs a pull request cannot affect: a documentation or repository
+  # metadata change runs nothing, and a change under a test directory skips the build.
+  # .github/scripts/ci-changes.cjs maps changed files to the gates below. Pushes to
+  # main still run every job. Detection fails open: if the diff cannot be
+  # resolved, or a path is not listed there, everything runs.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      typecheck: ${{ steps.detect.outputs.typecheck }}
+      build: ${{ steps.detect.outputs.build }}
+      test: ${{ steps.detect.outputs.test }}
+    steps:
+      # Only the script and its action; it reads the diff, not the sources.
+      # Depth 2 brings the base commit the change is diffed against.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 2
+          sparse-checkout: |
+            /.github/scripts/ci-changes.cjs
+            /.github/actions/ci-changes/
+          sparse-checkout-cone-mode: false
+
+      - name: Detect affected jobs
+        id: detect
+        uses: ./.github/actions/ci-changes
+
+  # Lint and the build each get a runner so they run side by side.
+  # Lint always runs: it checks every file, docs included. The `Check` job at the
+  # end of this file passes only when every other job passes or was skipped by `changes`.
+  lint:
+    name: Lint
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Reject repository-owned PR assets
+        run: |
+          files="$(git ls-files .github/pr-assets)"
+          if test -n "$files"; then
+            printf 'PR evidence must be uploaded to GitHub, not committed:\n%s\n' "$files" >&2
+            exit 1
+          fi
+
+      # The release scripts and the workflow safety rules are tested like any code
+      # (the template repo runs the same node --test over .github/scripts in its Test job).
+      - name: Test workflow scripts
+        run: node --test .github/scripts/*.test.cjs
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Check formatting
+        run: |
+          make fmt
+          git diff --exit-code
+
+      - name: Check lints
+        run: make lint
+
+  build:
+    name: Build and Typecheck
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.outputs.build != 'false' || needs.changes.outputs.typecheck != 'false') }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
+    # Two npm installs, svelte-check and the SvelteKit build.
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      # Typecheck and build share one target, so they run one after the other; each
+      # reports on its own so neither result hides the other.
+      - name: Typecheck
+        id: typecheck
+        if: ${{ !cancelled() && needs.changes.outputs.typecheck != 'false' }}
+        timeout-minutes: 10
+        run: make typecheck
+
+      - name: Build
+        if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
+        run: make build
+
+  # The database suites need Postgres 17. Each shard runs in a container with two
+  # disposable Postgres services, one per Vitest worker, because live suites truncate
+  # shared tables (vitest.config.ts, test/helpers/ci-vitest-postgres.ts).
+  # ci/vitest-postgres.sh forwards the services to the hosts the suites expect,
+  # creates the runtime role twice (it must be idempotent) and applies migrations.
+  test:
+    name: Test (${{ matrix.shard }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.test != 'false' }}
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    container:
+      image: node:24-bookworm@sha256:9d266751ca3d7fdbe651c878ffd5ad0a42fed49a18c283509267c97f025b7496 # 24.22.3-bookworm
+    services:
+      postgres:
+        image: postgres:17@sha256:0d938e975177bef9f1f61f3f9dbcf2e0aa0a139568f66d3415ed8892eb97f6ac # 17.12-trixie
+        env:
+          POSTGRES_PASSWORD: ci
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      postgres-worker-2:
+        image: postgres:17@sha256:0d938e975177bef9f1f61f3f9dbcf2e0aa0a139568f66d3415ed8892eb97f6ac # 17.12-trixie
+        env:
+          POSTGRES_PASSWORD: ci
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Forward and verify the Postgres services
+        run: bash ci/vitest-postgres.sh forward
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+
+      - name: Prepare and migrate the test databases
+        run: bash ci/vitest-postgres.sh prepare
+
+      - name: Test
+        env:
+          CI_VITEST_POSTGRES_WORKERS: "2"
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: make test-unit VITEST_ARGS="--shard=$SHARD/$SHARDS --reporter=dot"
+
+      # The node:test smoke fixtures and the tier-0 suite need no database and run once.
+      - name: Smoke and tier-0 tests
+        if: ${{ matrix.shard == 1 }}
+        run: make test-smoke test-tier0
+
+  # Branch protection requires this job by its name, `Check`. It fails when any
+  # other job fails, is cancelled, or is skipped without a reason, so splitting
+  # or resharding jobs needs no ruleset change. Add every new job to `needs`.
+  # `always()` rather than `!cancelled()`: a skipped job reports success to
+  # branch protection, so a cancelled run must still produce a failing check.
+  check:
+    name: Check
+    if: ${{ always() }}
+    needs:
+      [
+        changes,
+        lint,
+        build,
+        test,
+      ]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # A job may skip only when `changes` said every gate it represents was
+          # not needed. Gates are keyed by job name, except merged Build.
+          echo "$RESULTS" | jq -e '.changes.outputs as $gates
+            | {build: ["build", "typecheck"]} as $renamed
+            | all(to_entries[];
+                .value.result == "success"
+                or (.value.result == "skipped"
+                  and (($renamed[.key] // [.key]) | all(.[]; $gates[.] == "false"))))' > /dev/null

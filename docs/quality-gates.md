@@ -55,8 +55,8 @@ not fail) unless marked HARD. All of them run on the existing runners only.
 - **Mutation nightly (non-blocking):** `ci/mutation-sessions-join.mjs` weakens
   one auth check at a time and runs the hermetic kill suite; survivors are
   coverage gaps in the report artifact, never a red build.
-- **Focused mutation (HARD):** `.github/workflows/mutation-roles-wall-time.yml`
-  fails on new applicable survivors. See the [focused mutation gate](#focused-mutation-gate).
+- **Focused mutation (HARD, not run now):** the `mutation-roles-wall-time.yml`
+  workflow ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)) failed on new applicable survivors. See the [focused mutation gate](#focused-mutation-gate).
 - **Test inventory (HARD):** `ci/test-inventory.mjs` fails the job when a
   `*.test.ts` / `*.test.mjs` file is reachable from no CI job. The same
   step gates Playwright specs: every `e2e/**/*.spec.ts` and
