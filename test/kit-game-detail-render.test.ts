@@ -467,3 +467,57 @@ it("links genres that have a landing page and leaves the rest as text", async ()
     cleanup();
   }
 });
+
+it("puts official offers and price history ahead of game information and media", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game, deal] = catalogPayloads;
+    const base = { ...game.expected, canonical: `https://example.test${game.path}`, jsonLd: "{}" };
+    const html = renderPage({
+      ...base,
+      dealsEnabled: true,
+      deals: deal.expected.deals,
+      wishlistEnabled: true,
+      priceAlertsEnabled: true,
+      details: { ...base.details, screenshots: [{ image_id: "sc1234", width: 1024, height: 768 }] },
+    });
+    const main = elements(parse(html)).find((el) => el.tagName === "main");
+    const headings = elements(main!)
+      .filter((el) => /^h[12]$/.test(el.tagName))
+      .map(textOf);
+    expect(headings.slice(0, 7)).toEqual([
+      "Example Game",
+      "Official store offers",
+      "Price history",
+      "Game details",
+      "Official sites and social links",
+      "About Example Game",
+      "Media",
+    ]);
+    expect(html).toMatch(/<table aria-labelledby="game-prices"(?: |>)/);
+    expect(html).toContain(`href="/deals?out=${deal.row.id}&amp;source=game"`);
+    expect(html).toMatch(
+      /id="game-price-history"[\s\S]*Manage wishlist and price alerts[\s\S]*id="game-facts"/,
+    );
+    expect(html).toContain("View on IGDB.com");
+    expect(html).toContain("Game data by IGDB.com");
+    const sparse = renderPage({
+      ...base,
+      dealsEnabled: true,
+      details: null,
+      reviews: {
+        score: null,
+        reviews: [],
+        writer: false,
+        own: null,
+      },
+    });
+    expect(sparse).not.toMatch(
+      /id="(?:game-prices|game-price-history|game-media|game-editions|game-reviews)"|Manage your wishlist/,
+    );
+  } finally {
+    cleanup();
+  }
+});
