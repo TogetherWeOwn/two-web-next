@@ -213,9 +213,15 @@ const editorIsland =
       background: var(--color-danger-bg);
     }
 
+    /* The :is() wrapper keeps this selector clear of the source guard against event directives. */
     :is(.editor-action):not(.primary):hover,
     .editor-status .rsvp-review :is(summary, .btn):hover {
       text-decoration-line: underline;
+    }
+
+    .admin-table :is(th, td) {
+      overflow-wrap: normal;
+      word-break: normal;
     }
 
     .editor-status .rsvp-review {
