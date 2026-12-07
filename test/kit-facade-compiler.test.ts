@@ -65,6 +65,10 @@ describe("inactive Kit facade compiler", () => {
               path: "data:text/javascript,export function connect(){throw new Error('unexpected connect')}",
               external: true,
             }));
+            plugin.onResolve({ filter: /^cloudflare:workers$/ }, () => ({
+              path: "data:text/javascript,export class WorkerEntrypoint {}",
+              external: true,
+            }));
             plugin.onResolve({ filter: /^\.\/kit-adapter\.js$/ }, () => ({
               path: "adapter",
               namespace: "fixture",

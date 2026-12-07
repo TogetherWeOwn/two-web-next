@@ -1,14 +1,15 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
-import { type SQL, type SQLWrapper, sql as query } from "drizzle-orm";
+import { SQL, type SQLWrapper, sql as query } from "drizzle-orm";
 import {
   GAMES_INDEX_PAGE_SIZE,
   GAMES_RANK_SORTS,
   type GamesIndexSort,
+  hasGamesIndexMatch,
   listGamesIndex,
 } from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
-import type { GamesFilters } from "../src/games/browse-filters";
+import { GAMES_PRESETS, type GamesFilters } from "../src/games/browse-filters";
 import {
   listPublishedGameThemes,
   loadCatalogDeals,
@@ -1949,6 +1950,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await slugs({ tag: ["Fantasy"], platform: ["PC"] })).toEqual(["filter-a"]);
       expect(await slugs({ age: 12 })).toEqual(["filter-a"]);
       expect(await slugs({ age: 3 })).toEqual(["filter-a"]);
+      expect(await slugs({ age: 16, genre: ["RPG"], platform: ["PC"] })).toEqual([
+        "filter-a",
+        "filter-c",
+      ]);
+      expect(await slugs({ age: 18 })).toEqual(all.slice(0, 3));
       expect(await slugs({ critic: 85 }, "critic")).toEqual(["filter-a"]);
       expect(await slugs({}, "critic")).toEqual(all);
       expect(await slugs({ ttbHours: 10 })).toEqual(["filter-a"]);
@@ -1965,6 +1971,64 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     } finally {
       await sql`delete from game_deals where igdb_id between 9000081 and 9000084`;
       await sql`delete from games where igdb_id between 9000081 and 9000084`;
+    }
+  });
+
+  it("probes collection eligibility with browse parity and a one-row unsorted plan", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const { client, db } = isolated;
+    try {
+      await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, release_date, details)
+        select 9300000 + n, 'plan-game-' || n, 'Plan Game ' || n, true, now(), now() + interval '24 hours', current_date - 1,
+          '{"critics":{"score":85}}'::jsonb from generate_series(1, 64) n`;
+      await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, release_date)
+        values (9300065, 'plan-unlisted', 'Unlisted', false, now(), now() + interval '24 hours', current_date + 1),
+               (9300066, 'plan-unfetched', null, true, null, null, current_date + 1)`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        select igdb_id, 'steam', 'plan-' || igdb_id, 'USD', case when igdb_id <= 9300064 then 499 else 0 end,
+          'https://store.steampowered.com/app/1', now(), now() + interval '1 day'
+        from games where igdb_id between 9300001 and 9300066`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        values (9300001, 'steam', 'foreign', 'GBP', 0, 'https://store.steampowered.com/app/1', now(), now() + interval '1 day'),
+          (9300001, 'steam', 'expired', 'USD', 0, 'https://store.steampowered.com/app/1', now() - interval '2 days', now() - interval '1 day')`;
+      await client`analyze games`;
+      await client`analyze game_deals`;
+
+      const execute = vi.spyOn(db, "execute");
+      const latestPlan = async () => {
+        const statement = execute.mock.calls.at(-1)?.[0];
+        if (!(statement instanceof SQL)) throw new Error("Expected a catalog SQL statement");
+        const rows = await db.execute<{ "QUERY PLAN": { Plan: { "Actual Rows": number } }[] }>(
+          query`EXPLAIN (ANALYZE, FORMAT JSON) ${statement}`,
+        );
+        return rows[0]!["QUERY PLAN"][0]!.Plan;
+      };
+      for (const [preset, { sort, filters }] of Object.entries(GAMES_PRESETS)) {
+        const browse = await listGamesIndex(db, {
+          sort,
+          page: 1,
+          community: false,
+          filters,
+          deals: true,
+        });
+        const measurePlan = preset === "popular" || preset === "under-5";
+        const browsePlan = measurePlan ? await latestPlan() : undefined;
+        const eligible = await hasGamesIndexMatch(db, filters, true);
+        expect(eligible, preset).toBe(browse.games.length > 0);
+        expect(eligible, preset).toBe(!["free", "upcoming", "preorders"].includes(preset));
+        if (browsePlan) {
+          const probePlan = await latestPlan();
+          expect(browsePlan["Actual Rows"], preset).toBe(25);
+          expect(probePlan["Actual Rows"], preset).toBe(1);
+          if (preset === "under-5") expect(JSON.stringify(browsePlan)).toContain('"Sort Key"');
+          expect(JSON.stringify(probePlan), preset).not.toContain('"Sort Key"');
+        }
+      }
+      expect(await hasGamesIndexMatch(db, GAMES_PRESETS["under-5"].filters, false)).toBe(false);
+    } finally {
+      await isolated.dispose();
     }
   });
 

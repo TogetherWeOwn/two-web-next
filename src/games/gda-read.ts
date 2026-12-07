@@ -16,8 +16,6 @@ import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "
 // `gda_read` record of labels only. Community counts and other stores stay TWO web's.
 
 export const GDA_READ_TIMEOUT_MS = 800; // A page waits, so shorter than the client default.
-// No batch price lookup yet; five plus the game lookup fit a Worker's six open connections.
-export const GDA_READ_DEAL_LIMIT = 5;
 /** GDA serves a priced quote for up to 72 hours after its last check. */
 const GDA_QUOTE_TTL_MS = 72 * 3_600_000;
 const NO_LOW_CLAIM = { historicalLow: null, isHistoricalLow: false };
@@ -88,34 +86,51 @@ async function readDeals<D extends Deal>(
   deals: readonly D[],
   salesOnly = false,
 ) {
-  const tally: Record<string, number> = {};
-  let budget = GDA_READ_DEAL_LIMIT;
-  let usedFallback = false;
-  const served = await Promise.all(
-    deals.map(async (deal): Promise<Served<D, Deal> | null> => {
-      // A network link wraps the verified Steam page; price the page it carries.
-      const page = networkDestination(deal.href) ?? deal.href;
-      const appId = deal.store.toLowerCase() === "steam" ? steamAppId(page) : null;
-      const region = REGION_BY_CURRENCY[deal.currency];
-      if (!appId || !region || budget === 0) return deal;
-      budget--;
-      const result = await client.steamPrices(appId, region);
-      const [label, offer] = result.ok
-        ? quote(deal, result.data, region, salesOnly)
-        : [result.reason, deal];
-      // Reusing the input offer means the lookup supplied no usable update.
-      if (offer === deal) usedFallback = true;
-      tally[label] = (tally[label] ?? 0) + 1;
-      return offer;
-    }),
+  // The catalog query returns at most 100 offers, which fits in one batch per region.
+  const idsByRegion = new Map<GdaRegion, Set<string>>();
+  const offers = deals.map((deal) => {
+    // A network link wraps the verified Steam page; price the page it carries.
+    const appId =
+      deal.store.toLowerCase() === "steam"
+        ? steamAppId(networkDestination(deal.href) ?? deal.href)
+        : null;
+    const region = REGION_BY_CURRENCY[deal.currency];
+    if (!appId || !region) return { deal, lookup: null };
+    const ids = idsByRegion.get(region) ?? new Set<string>();
+    ids.add(appId);
+    idsByRegion.set(region, ids);
+    return { deal, lookup: { appId, region } };
+  });
+  // Start all lookups together so each uses the same page deadline, including
+  // any time Cloudflare queues a connection while waiting for response headers.
+  const batches = new Map(
+    await Promise.all(
+      [...idsByRegion].map(
+        async ([region, ids]) => [region, await client.steamPricesBatch([...ids], region)] as const,
+      ),
+    ),
   );
+  const tally: Record<string, number> = {};
+  const served: Served<D, Deal>[] = [];
+  let usedFallback = false;
+  for (const { deal, lookup } of offers) {
+    const batch = lookup && batches.get(lookup.region);
+    if (!lookup || !batch) {
+      served.push(deal);
+      continue;
+    }
+    const remote = batch.ok ? batch.data.get(lookup.appId) : null;
+    const [label, offer] = remote
+      ? quote(deal, remote, lookup.region, salesOnly)
+      : [batch.ok ? "not_found" : batch.reason, deal];
+    // Reusing the input offer means the lookup supplied no usable update.
+    if (offer === deal) usedFallback = true;
+    tally[label] = (tally[label] ?? 0) + 1;
+    if (offer !== null) served.push(offer);
+  }
   const outcome: DealsReadOutcome =
-    budget === GDA_READ_DEAL_LIMIT
-      ? "local_only"
-      : usedFallback
-        ? "upstream_fallback"
-        : "upstream_success";
-  return { deals: served.filter((deal) => deal !== null), tally, outcome };
+    idsByRegion.size === 0 ? "local_only" : usedFallback ? "upstream_fallback" : "upstream_success";
+  return { deals: served, tally, outcome };
 }
 
 function log(

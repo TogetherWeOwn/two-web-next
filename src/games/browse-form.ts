@@ -1,4 +1,5 @@
 import {
+  GAMES_FILTER_AGES,
   GAMES_FILTER_LIST_LIMIT,
   GAMES_PRESETS,
   GAMES_TTB_HOURS,
@@ -8,6 +9,7 @@ import {
   parseGamesPriceInput,
   parseGamesQuery,
 } from "./browse-filters";
+import { GAMES_GENRE_PAGES } from "./collection-pages";
 
 const PRESET_LABELS: Record<GamesPreset, string> = {
   popular: "Popular",
@@ -56,10 +58,10 @@ const RANGE_INPUTS = {
 
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
-  const blankable: string[] = [...RANGES.flat(), "when", "tag"];
+  const blankable: string[] = [...RANGES.flat(), "when", "genre", "tag"];
   // Keep repeated thresholds intact so the parser can reject them, even with a blank value.
-  if (search.getAll("review_min").length === 1) blankable.push("review_min");
-  if (search.getAll("ttb").length === 1) blankable.push("ttb");
+  for (const name of ["age", "review_min", "ttb"])
+    if (search.getAll(name).length === 1) blankable.push(name);
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
   for (const name of [...RANGES.flat(), "review_min", "ttb"] as const) {
@@ -136,6 +138,11 @@ export function gamesFilterForm(
   const f = query.filters;
   const [theme = "", ...otherThemes] = f.tag ?? [];
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
+  const [genre = "", ...otherGenres] = f.genre ?? [];
+  const genres = new Set(Object.keys(GAMES_GENRE_PAGES));
+  // Keep the first URL genre in the menu and make the other URL genres removable.
+  if (genre) genres.add(genre);
+  for (const name of otherGenres) genres.delete(name);
   const selectedPlatforms = new Set(f.platform);
   // Keep every selection and offer only as many more choices as the form can submit.
   const optionalPlatforms = GAMES_FORM_PLATFORMS.filter(
@@ -162,6 +169,11 @@ export function gamesFilterForm(
     when: f.when ?? "",
     reviewMin: f.reviewBand === undefined ? "" : String(f.reviewBand),
     preorder: f.preorder === true,
+    genre,
+    genres: [...genres],
+    otherGenres,
+    age: f.age === undefined ? "" : String(f.age),
+    ages: GAMES_FILTER_AGES,
     playtime: {
       ...GAMES_TTB_HOURS,
       hours: f.ttbHours === undefined ? "" : String(f.ttbHours),
@@ -178,11 +190,10 @@ export function gamesFilterForm(
     themes: [...new Set([...publishedThemes, ...(theme ? [theme] : [])])]
       .filter((name) => !otherThemes.includes(name))
       .sort(),
-    hidden: [
-      ...(f.genre ?? []).map((value) => ["genre", value]),
-      ...(f.age === undefined ? [] : [["age", String(f.age)]]),
-      ...(f.critic === undefined ? [] : [["critic", String(f.critic)]]),
-    ] as [string, string][],
+    hidden: [...(f.critic === undefined ? [] : [["critic", String(f.critic)]])] as [
+      string,
+      string,
+    ][],
     active: query.params.length > 0,
     removals: refinementRemovals(query, deals, sort),
   };
