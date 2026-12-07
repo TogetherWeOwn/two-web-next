@@ -9,6 +9,7 @@ const resolvedKey = "e2e00000-0000-4000-8000-00000000b001";
 const open = `${list}/${openKey}`;
 const resolved = `${list}/${resolvedKey}`;
 const focusOutline = "rgb(255, 156, 54) solid 3px";
+const detailFocusOutline = "rgb(255, 156, 54) solid 2px";
 const attendance = "/admin/attendance";
 
 async function expectReadOnlyLayout(page: Page) {
@@ -97,6 +98,7 @@ for (const { size } of PARITY_VIEWPORTS) {
     await withModeratorFixture(browser, "kit", size, async ({ page, sql, navigate, capture }) => {
       async function check(name: string, path: string, status: number, heading: string) {
         await navigate(path, status, heading);
+        const detail = status === 200 && (path === open || path === resolved);
         if (name === "open") {
           await expect(page.getByRole("combobox", { name: "Resolution" })).toBeVisible();
           expect(
@@ -112,7 +114,21 @@ for (const { size } of PARITY_VIEWPORTS) {
         await page.keyboard.press("Tab");
         for (const link of await page.getByRole("link", { name: /^(Back to|Retry)/ }).all()) {
           await link.focus();
-          await expect(link).toHaveCSS("outline", focusOutline);
+          await expect(link).toHaveCSS("outline", detail ? detailFocusOutline : focusOutline);
+        }
+      }
+
+      async function expectDetail(key: string, status: "Open" | "Resolved", days: number) {
+        const main = page.getByRole("main");
+        await expect(main.getByText(status, { exact: true })).toBeVisible();
+        await expect(main.locator("code")).toHaveText(key);
+        const times = main.locator("time");
+        await expect(times).toHaveCount(days);
+        for (let day = 1; day <= days; day++) {
+          const time = times.nth(day - 1);
+          await expect(time).toHaveText(`2030-01-0${day} 00:00:00`);
+          await expect(time).toHaveAttribute("datetime", `2030-01-0${day}T00:00:00.000Z`);
+          expect(await time.evaluate((el) => el.getClientRects().length)).toBe(1);
         }
       }
 
@@ -220,10 +236,24 @@ for (const { size } of PARITY_VIEWPORTS) {
           await expect(link).toHaveCSS("outline", focusOutline);
         }
         await check("open", open, 200, "event.upsert");
+        await expectDetail(openKey, "Open", 2);
         await expect(page.getByText("Delivery was not confirmed.")).toBeVisible();
-        await page.getByRole("button", { name: "Stamp resolved" }).scrollIntoViewIfNeeded();
+        await page.keyboard.press("Tab");
+        const resolution = page.getByRole("combobox", { name: "Resolution" });
+        await expect(resolution).toBeFocused();
+        await expect(resolution).toHaveCSS("outline", detailFocusOutline);
+        await capture("reconciliation-focus-resolution");
+        await page.keyboard.press("Tab");
+        const stamp = page.getByRole("button", { name: "Stamp resolved" });
+        await expect(stamp).toBeFocused();
+        await expect(stamp).toHaveCSS("outline", detailFocusOutline);
+        await stamp.scrollIntoViewIfNeeded();
         await capture("reconciliation-open-form");
         await check("resolved", resolved, 200, "announcement.post");
+        await expectDetail(resolvedKey, "Resolved", 3);
+        await expect(
+          page.getByText("Read-only. Resolved keys stay as audit evidence."),
+        ).toBeVisible();
         await expect(page.getByText("Superseded")).toBeVisible();
         await check("missing", `${list}/not-a-key`, 404, "Reconciliation record not found");
         await submitFixture("unknown", 400, "Resolution not recorded", "invalid-resolution");
@@ -264,13 +294,29 @@ for (const { size } of PARITY_VIEWPORTS) {
         expect(await receipts()).toHaveLength(priorReceipts);
         await sql`drop trigger e2e_reconciliation_receipt_fail on activity_log`;
 
+        await withModeratorFixture(
+          browser,
+          "kit",
+          size,
+          async ({ page: nativePage, navigate: nativeNavigate }) => {
+            await nativeNavigate(open, 200, "event.upsert");
+            await nativePage
+              .getByRole("combobox", { name: "Resolution" })
+              .selectOption("confirmed");
+            const saved = nativePage.waitForResponse(
+              (response) => response.request().method() === "POST",
+            );
+            await nativePage.getByRole("button", { name: "Stamp resolved" }).click();
+            const response = await saved;
+            expect(response.status()).toBe(303);
+            expect(response.headers().location).toBe(open);
+            await expect(nativePage.getByText("Confirmed", { exact: true })).toBeVisible();
+            await expect(nativePage.locator("main form")).toHaveCount(0);
+          },
+          { javaScriptEnabled: false },
+        );
+
         await navigate(open, 200, "event.upsert");
-        await page.getByRole("combobox", { name: "Resolution" }).selectOption("confirmed");
-        const saved = page.waitForResponse((response) => response.request().method() === "POST");
-        await page.getByRole("button", { name: "Stamp resolved" }).click();
-        const response = await saved;
-        expect(response.status()).toBe(303);
-        expect(response.headers().location).toBe(open);
         const conclusion = page.getByText("Confirmed", { exact: true });
         await expect(conclusion).toBeVisible();
         await expectReadOnlyLayout(page);

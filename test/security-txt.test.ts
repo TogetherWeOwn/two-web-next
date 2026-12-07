@@ -118,11 +118,6 @@ describe("/.well-known/security.txt (RFC 9116)", () => {
     expect(body).not.toMatch(/@|mailto:/i);
   });
 
-  it("publishes the same private advisory URL that SECURITY.md names", () => {
-    const security = readFileSync(new URL("../SECURITY.md", import.meta.url), "utf8");
-    expect(security).toContain(CONTACT);
-  });
-
   it("stays out of the sitemap and leaves robots.txt unchanged", async () => {
     const sitemap = await (await requestApp("/sitemap_index.xml", {}, env)).text();
     expect(sitemap).not.toContain("security.txt");

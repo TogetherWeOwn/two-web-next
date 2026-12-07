@@ -12,6 +12,7 @@ const PRESET_LABELS: Record<GamesPreset, string> = {
   popular: "Popular",
   new: "New releases",
   upcoming: "Upcoming",
+  preorders: "Pre-orders",
   "under-5": "Under $5",
   "under-10": "Under $10",
   free: "Free",

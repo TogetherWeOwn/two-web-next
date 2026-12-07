@@ -12,7 +12,9 @@
       "!!**/dist",
       "!!drizzle/meta",
       "!package-lock.json",
-      "!test/fixtures/parity/hono-*"
+      "!test/fixtures/parity/hono-*",
+      "!!.github",
+      "!.coderabbit.config.ts"
     ]
   },
   "formatter": {

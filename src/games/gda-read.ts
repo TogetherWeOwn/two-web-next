@@ -110,14 +110,22 @@ async function readDeals<D extends Deal>(
   return { deals: served.filter((deal) => deal !== null), tally, outcome };
 }
 
-const log = (slug: string | null, game: string[] | string | null, deals: Record<string, number>) =>
-  console.info({ event: "gda_read", slug, game, deals });
+const log = (
+  slug: string | null,
+  game: string[] | string | null,
+  deals: Record<string, number>,
+  event = "gda_read",
+) => console.info({ event, slug, game, deals });
 
 /** /deals: Steam offers priced by GDA where it can, minus sales GDA has seen end. Never throws. */
-export async function gdaDeals<D extends Deal>(client: GdaClient, deals: readonly D[]) {
+export async function gdaDeals<D extends Deal>(
+  client: GdaClient,
+  deals: readonly D[],
+  source: "page" | "sitemap" = "page",
+) {
   try {
     const { deals: served, tally, outcome } = await readDeals(client, deals, true);
-    log(null, null, tally);
+    log(null, null, tally, source === "sitemap" ? "gda_sitemap_read" : "gda_read");
     return { deals: served, outcome };
   } catch {
     return { deals: [...deals], outcome: "upstream_fallback" as const };
