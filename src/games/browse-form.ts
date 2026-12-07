@@ -54,17 +54,18 @@ const RANGE_INPUTS = {
   price_min: priceInput,
   price_max: priceInput,
   review_min: yearInput,
+  critic: yearInput,
 };
 
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const blankable: string[] = [...RANGES.flat(), "when", "genre", "tag"];
   // Keep repeated thresholds intact so the parser can reject them, even with a blank value.
-  for (const name of ["age", "review_min", "ttb"])
+  for (const name of ["age", "review_min", "ttb", "critic"])
     if (search.getAll(name).length === 1) blankable.push(name);
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
-  for (const name of [...RANGES.flat(), "review_min", "ttb"] as const) {
+  for (const name of [...RANGES.flat(), "review_min", "ttb", "critic"] as const) {
     const [value, repeat] = kept.getAll(name);
     if (value === undefined || repeat !== undefined) continue;
     const canonical = RANGE_INPUTS[name](value);
@@ -178,6 +179,7 @@ export function gamesFilterForm(
       ...GAMES_TTB_HOURS,
       hours: f.ttbHours === undefined ? "" : String(f.ttbHours),
     },
+    critic: f.critic === undefined ? "" : String(f.critic),
     platforms: [
       ...GAMES_FORM_PLATFORMS.filter(
         (item) => selectedPlatforms.has(item[0]) || optionalPlatforms.includes(item),
@@ -190,10 +192,7 @@ export function gamesFilterForm(
     themes: [...new Set([...publishedThemes, ...(theme ? [theme] : [])])]
       .filter((name) => !otherThemes.includes(name))
       .sort(),
-    hidden: [...(f.critic === undefined ? [] : [["critic", String(f.critic)]])] as [
-      string,
-      string,
-    ][],
+    hidden: [] as [string, string][],
     active: query.params.length > 0,
     removals: refinementRemovals(query, deals, sort),
   };
