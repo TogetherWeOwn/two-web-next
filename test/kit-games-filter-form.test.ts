@@ -331,4 +331,22 @@ describe("Kit games filter form round trip", () => {
     }
     expect(resubmit(submitted(gamesInputs(html)), false).query).not.toBeNull();
   });
+
+  it("submits, restores and clears the minimum Steam review percentage without deals", () => {
+    const html = renderForm(load("review_min=80&sort=name&page=2", false));
+    expect(html).toMatch(/for="review-min"[^>]*>Minimum positive \(%\)</);
+    expect(html).toContain('name="review_min" min="0" max="100" step="1"');
+    const fields = submitted(gamesInputs(html));
+    expect(fields).toContainEqual(["review_min", "80"]);
+    expect(fields).toContainEqual(["sort", "name"]);
+    expect(new URLSearchParams(fields).has("page")).toBe(false);
+    expect(resubmit(fields, false).query?.filters).toEqual({ reviewBand: 80 });
+    expect(resubmit(edit(fields, "review_min", ["8e1"]), false).query?.params).toEqual([
+      ["review_min", "80"],
+    ]);
+    expect(resubmit(edit(fields, "review_min", ["0"]), false).query?.filters).toEqual({
+      reviewBand: 0,
+    });
+    expect(resubmit(edit(fields, "review_min", [""]), false).query?.filters).toEqual({});
+  });
 });
