@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db";
 import {
   criticScore,
@@ -6,7 +6,7 @@ import {
   type GamesFilters,
   gamesFilterSql,
 } from "./browse-filters";
-import { liveOffer } from "./catalog";
+import { type CardOffer, gameCardOffers, liveOffer, lowestVerifiedUsdPrice } from "./catalog";
 import { type CommunityCounts, communityCounts } from "./community-counts";
 import { cachedIgdbCover } from "./igdb-images";
 import { COMMUNITY_TIERS, rankText } from "./rank-display";
@@ -31,20 +31,34 @@ export type GamesIndexSort =
   | (typeof GAMES_FILTER_SORTS)[number]
   | GamesRankSort;
 
+type SortKey = readonly [SQL, ("DESC NULLS LAST" | "ASC NULLS LAST")?];
+const last = "DESC NULLS LAST";
+const first = "ASC NULLS LAST";
 // Popularity orders by the published, rounded count only, so ranks never
-// reveal a count below the small-count threshold.
-const orderBy = {
-  popular: sql`(community->>'owned')::bigint DESC NULLS LAST, game.name, game.slug`,
-  release: sql`game.release_date DESC NULLS LAST, game.name, game.slug`,
-  name: sql`game.name, game.slug`,
-  critic: sql`${criticScore} DESC NULLS LAST, game.name, game.slug`,
+// reveal a count below the small-count threshold. Name and slug break ties.
+const sortKeys = {
+  popular: [[sql`(community->>'owned')::bigint`, last]],
+  release: [[sql`game.release_date`, last]],
+  name: [],
+  critic: [[criticScore, last]],
   // Upcoming releases first, soonest first, then past releases, newest first.
-  soonest: sql`game.release_date <= current_date, abs(game.release_date - current_date), game.name, game.slug`,
-  price: sql`offer.usd_price ASC NULLS LAST, game.name, game.slug`,
-  "most-played": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
-  "top-sellers": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
-  "most-wanted": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
-} satisfies Record<GamesIndexSort, unknown>;
+  soonest: [[sql`game.release_date <= current_date`], [sql`abs(game.release_date - current_date)`]],
+  price: [[sql`offer.usd_price`, first]],
+  "most-played": [[sql`ranked.rank`, first]],
+  "top-sellers": [[sql`ranked.rank`, first]],
+  "most-wanted": [[sql`ranked.rank`, first]],
+} satisfies Record<GamesIndexSort, readonly SortKey[]>;
+
+function orderKeys(sort: GamesIndexSort): readonly SortKey[] {
+  return [...sortKeys[sort], [sql`game.name`], [sql`game.slug`]];
+}
+
+function orderBy(keys: readonly SortKey[], column = (expr: SQL, _i: number) => expr) {
+  return sql.join(
+    keys.map(([expr, dir], i) => sql`${column(expr, i)}${dir ? sql.raw(` ${dir}`) : sql``}`),
+    sql`, `,
+  );
+}
 
 type GamesIndexOptions = {
   sort: GamesIndexSort;
@@ -52,10 +66,10 @@ type GamesIndexOptions = {
   community: boolean;
   filters?: GamesFilters;
   deals?: boolean;
+  includeCardPrices?: boolean;
 };
 
-export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesIndexOptions) {
-  const { sort, page, community, filters = {}, deals = false } = options;
+function gamesIndexMatch(filters: GamesFilters, deals: boolean, sort?: GamesIndexSort) {
   const { priceMinCents, priceMaxCents, historicalLow, preorder } = filters;
   const gameFilters = gamesFilterSql(filters);
   const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gameFilters];
@@ -78,16 +92,37 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
     WHERE d.currency = 'USD' AND ${liveOffer}
       ${historicalLow ? sql`AND d.is_historical_low` : sql``}
       ${priceMaxCents !== undefined ? sql`AND d.price_minor <= ${priceMaxCents}` : sql``}`;
-  // Browse the full catalog with one grouped scan. For requests that filter
-  // games first, keep the offer lookup keyed by each matching title.
+  // Browse the full catalog with one grouped scan. Keep the lookup keyed by
+  // game for filtered browse and unsorted existence probes.
   const offer =
     !deals || !needsUsdPrice
       ? sql`CROSS JOIN LATERAL (SELECT NULL::int AS usd_price) offer`
-      : gameFilters.length > 0
+      : sort === undefined || gameFilters.length > 0
         ? sql`CROSS JOIN LATERAL (SELECT min(d.price_minor) AS usd_price
           ${usdOffers} AND d.igdb_id = game.igdb_id) offer`
         : sql`LEFT JOIN (SELECT d.igdb_id, min(d.price_minor) AS usd_price
           ${usdOffers} GROUP BY d.igdb_id) offer ON offer.igdb_id = game.igdb_id`;
+  return { offer, where: sql.join(where, sql` AND `) };
+}
+
+export async function hasGamesIndexMatch(
+  db: Pick<Db, "execute">,
+  filters: GamesFilters,
+  deals: boolean,
+) {
+  const { offer, where } = gamesIndexMatch(filters, deals);
+  const rows = await db.execute(sql`
+    SELECT 1 FROM games game
+      ${offer}
+    WHERE ${where}
+    LIMIT 1`);
+  return rows.length > 0;
+}
+
+export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesIndexOptions) {
+  const { sort, page, community, filters = {}, deals = false } = options;
+  const includeCardPrices = deals && options.includeCardPrices;
+  const { offer, where } = gamesIndexMatch(filters, deals, sort);
   const rankSort = Object.hasOwn(GAMES_RANK_SORTS, sort)
     ? GAMES_RANK_SORTS[sort as GamesRankSort]
     : null;
@@ -104,12 +139,22 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
       ) ranked ON ranked.igdb_id = game.igdb_id
         AND (ranked.source_app_id IS NULL OR ranked.source_app_id = game.steam_app_id)`
       : sql`CROSS JOIN (SELECT NULL::bigint AS rank) ranked`;
-  const whereClause = sql`WHERE ${sql.join(where, sql` AND `)}`;
-  const order = sql`ORDER BY ${orderBy[sort]}`;
+  const whereClause = sql`WHERE ${where}`;
+  const keys = orderKeys(sort);
+  const order = sql`ORDER BY ${orderBy(keys)}`;
   const pagination = sql`${order}
     LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`;
   const card = sql`slug, name, cover_url, genres, platforms`;
   const releaseDate = sql`to_char(game.release_date, 'YYYY-MM-DD') AS release_date`;
+  // OFFSET still evaluates the projection for every skipped row, so card offers
+  // are read only for the rows of the page. The page carries its sort keys, so
+  // the catalog keeps its bounded top-N sort and the page reuses that order.
+  const pageKeys = includeCardPrices
+    ? sql`, game.igdb_id, ${sql.join(
+        keys.map(([expr], i) => sql`${expr} AS ${sql.raw(`sort_${i}`)}`),
+        sql`, `,
+      )}`
+    : sql``;
   // These sorts can page before reading counts. The extra row only signals the next page.
   const pageCounts = community && (sort === "name" || sort === "release");
   const query = pageCounts
@@ -121,14 +166,14 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
         ${whereClause}
         ${pagination}
       )
-      SELECT ${card}, ${releaseDate},
+      SELECT ${card}, ${releaseDate}${pageKeys},
         CASE WHEN row_number() OVER (${order}) <= ${GAMES_INDEX_PAGE_SIZE}
           THEN ${communityCounts} END AS community,
         NULL::text AS rank
       FROM page_candidates game
       ${order}`
     : sql`
-      SELECT ${card}, ${releaseDate}, community, ranked.rank::text AS rank
+      SELECT ${card}, ${releaseDate}, community, ranked.rank::text AS rank${pageKeys}
       FROM games game
       ${offer}
       CROSS JOIN LATERAL (SELECT ${community ? communityCounts : sql`NULL::json`} AS community) counts
@@ -144,7 +189,14 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
     release_date: string | null;
     community: CommunityCounts | null;
     rank: string | null;
-  }>(query);
+    card_offers?: CardOffer[] | null;
+  }>(
+    includeCardPrices
+      ? sql`SELECT page.*, ${gameCardOffers(sql`page.igdb_id`)} AS card_offers
+        FROM (${query}) page
+        ORDER BY ${orderBy(keys, (_expr, i) => sql.raw(`page.sort_${i}`))}`
+      : query,
+  );
   return {
     games: rows.slice(0, GAMES_INDEX_PAGE_SIZE).map((row) => ({
       slug: row.slug,
@@ -157,6 +209,7 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
       ...(rankSort && {
         rank: rankText(rankSort.scope, row.rank == null ? null : Number(row.rank)),
       }),
+      priceUsdCents: includeCardPrices ? lowestVerifiedUsdPrice(row.card_offers ?? null) : null,
     })),
     hasNext: rows.length > GAMES_INDEX_PAGE_SIZE,
   };

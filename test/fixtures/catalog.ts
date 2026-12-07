@@ -133,6 +133,7 @@ export const catalogPayloads = [
       prices: null,
       reviews: null,
       reviewNotice: null,
+      upcomingEvents: [],
       search: { title: "Example Game", description: "Example Game · A fixture game." },
     },
   },
@@ -162,6 +163,7 @@ export const catalogPayloads = [
       store: null,
       storeSlug: null,
       freeOnly: false,
+      lowOnly: false,
       stores: [
         { slug: "humble", name: "Humble Bundle" },
         { slug: "steam", name: "Steam" },

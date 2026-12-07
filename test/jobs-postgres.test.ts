@@ -1,21 +1,24 @@
 // route-inventory: PATCH /admin/affiliate-programs/:store
 import { createHash } from "node:crypto";
-import { type SQL, type SQLWrapper, sql as query } from "drizzle-orm";
+import { SQL, type SQLWrapper, sql as query } from "drizzle-orm";
 import {
   GAMES_INDEX_PAGE_SIZE,
   GAMES_RANK_SORTS,
   type GamesIndexSort,
+  hasGamesIndexMatch,
   listGamesIndex,
 } from "../src/games/browse";
 import { accountGameLists } from "../src/games/account-lists";
-import type { GamesFilters } from "../src/games/browse-filters";
+import { GAMES_PRESETS, type GamesFilters } from "../src/games/browse-filters";
 import {
+  type CardOffer,
+  gameCardOffers,
   listPublishedGameThemes,
   loadCatalogDeals,
   loadCatalogGame,
   loadCatalogStoreDeals,
   loadSponsoredDeal,
-  lowestGamePrices,
+  lowestVerifiedUsdPrice,
   relatedGames,
 } from "../src/games/catalog";
 import { type CommunityCounts, communityCounts } from "../src/games/community-counts";
@@ -49,6 +52,7 @@ import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 import { registerJobsServerTimeoutsAcceptance } from "./helpers/jobs-server-timeouts-acceptance";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 import { cookieFor, env, MEMBER, MODERATOR } from "./helpers/member-data";
+import { createMemberDataFixture } from "./helpers/member-data-db";
 
 const HUMBLE_IMPACT = "https://humblebundleinc.sjv.io/c/4850778/2059850/25796";
 
@@ -1985,6 +1989,115 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it("reads priced browse pages in one statement with the two-statement results", async () => {
+    const statements: string[] = [];
+    // Migrations seed catalog rows with small igdb_ids, so the fixture games sit above them.
+    const base = 9_400_000;
+    const { client, db, dispose } = await createMemberDataFixture(process.env.DATABASE_URL!, {
+      onStatement: (statement) => statements.push(statement),
+    });
+    try {
+      await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, steam_app_id)
+        select n + ${base}::int, 'card-' || lpad(n::text, 2, '0'), 'Card ' || lpad(least(n, 25)::text, 2, '0'),
+          true, now(), now() + interval '1 day', n
+        from generate_series(1, ${GAMES_INDEX_PAGE_SIZE + 2}::int) as n`;
+      await client`insert into game_member_stats (igdb_id, scope, metric, value, source_app_id, observed_at, valid_until)
+        values (${base + 1}, 'community', 'owned', 13, 1, now(), now() + interval '1 day'),
+          (${base + 2}, 'community', 'owned', 9, 2, now(), now() + interval '1 day')`;
+      await client`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        values (${base + 1}, 'steam', 'valid-usd', 'USD', 399, 'https://store.steampowered.com/app/1', now(), now() + interval '1 day'),
+          (${base + 1}, 'steam', 'bad-link', 'USD', 1, 'https://invalid.example/app/1', now(), now() + interval '1 day'),
+          (${base + 3}, 'steam', 'gbp-only', 'GBP', 99, 'https://store.steampowered.com/app/3', now(), now() + interval '1 day'),
+          (${base + 25}, 'steam', 'free', 'USD', 0, 'https://store.steampowered.com/app/25', now(), now() + interval '1 day')`;
+      // UUID order puts the only USD candidate below the detail cap for card 2.
+      await client`insert into game_deals (id, igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        select ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid, ${base + 2}, 'steam',
+          'capped-' || n, case when n <= 100 then 'GBP' else 'USD' end, 99,
+          'https://store.steampowered.com/app/2', now(), now() + interval '1 day'
+        from generate_series(1, 101) as n`;
+
+      const capped = await loadCatalogDeals(db, "card-02");
+      expect(capped).toHaveLength(100);
+      expect(capped.every(({ currency }) => currency === "GBP")).toBe(true);
+
+      for (const community of [true, false]) {
+        for (const page of [1, 2]) {
+          const options = { sort: "popular", page, community, deals: true } as const;
+          statements.length = 0;
+          const baseline = await listGamesIndex(db, options);
+          // The two-statement shape: page, then card offers for the visible slugs.
+          const prices = await db.execute<{ slug: string; card_offers: CardOffer[] | null }>(query`
+            SELECT slug, ${gameCardOffers(query`game.igdb_id`)} AS card_offers FROM games game
+            WHERE slug IN (${query.join(
+              baseline.games.map(({ slug }) => query`${slug}`),
+              query`, `,
+            )})`);
+          expect(statements).toHaveLength(2);
+          const pricesBySlug = new Map(
+            prices.map(({ slug, card_offers }) => [slug, lowestVerifiedUsdPrice(card_offers)]),
+          );
+          // Check against an independent path: the cheapest USD offer each detail page shows.
+          for (const { slug } of baseline.games) {
+            const usd = (await loadCatalogDeals(db, slug)).filter((d) => d.currency === "USD");
+            const shown = usd.length
+              ? Math.min(...usd.map((d) => Math.round(d.amount * 100)))
+              : null;
+            expect([slug, pricesBySlug.get(slug)]).toEqual([slug, shown]);
+          }
+
+          statements.length = 0;
+          const result = await listGamesIndex(db, { ...options, includeCardPrices: true });
+          expect(statements).toHaveLength(1);
+          // Offers are read outside the paged derived table, so skipped rows never run them.
+          const [statement = ""] = statements;
+          const paged = statement.slice(
+            statement.indexOf("SELECT slug, name"),
+            statement.lastIndexOf(") page"),
+          );
+          expect(paged).toContain("OFFSET");
+          expect(paged).not.toContain("game_deals");
+          expect(statement).toContain("g.igdb_id = page.igdb_id");
+          expect(result).toEqual({
+            games: baseline.games.map((game) => ({
+              ...game,
+              priceUsdCents: pricesBySlug.get(game.slug),
+            })),
+            hasNext: page === 1,
+          });
+          if (page === 1) {
+            expect(result.games).toHaveLength(GAMES_INDEX_PAGE_SIZE);
+            expect(result.games[0]).toMatchObject({
+              slug: "card-01",
+              priceUsdCents: 399,
+              community: community ? { owned: 10 } : null,
+            });
+            expect(result.games.slice(1).map(({ priceUsdCents }) => priceUsdCents)).toEqual(
+              Array(GAMES_INDEX_PAGE_SIZE - 1).fill(null),
+            );
+            expect(result.games[1]?.community).toBeNull();
+          } else {
+            expect(result.games.map(({ slug, priceUsdCents }) => [slug, priceUsdCents])).toEqual([
+              ["card-25", 0],
+              ["card-26", null],
+            ]);
+          }
+        }
+      }
+      statements.length = 0;
+      const off = await listGamesIndex(db, {
+        sort: "popular",
+        page: 1,
+        community: false,
+        includeCardPrices: true,
+      });
+      expect(off.games.every(({ priceUsdCents }) => priceUsdCents === null)).toBe(true);
+      expect(statements).toHaveLength(1);
+      expect(statements[0]).not.toMatch(/game_deals|store_affiliate_configs/);
+    } finally {
+      await dispose();
+    }
+  });
+
   it("filters published games by live USD price, release, labels, ratings, critics and length", async () => {
     const details = (
       pegi: string,
@@ -2064,6 +2177,11 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(await slugs({ tag: ["Fantasy"], platform: ["PC"] })).toEqual(["filter-a"]);
       expect(await slugs({ age: 12 })).toEqual(["filter-a"]);
       expect(await slugs({ age: 3 })).toEqual(["filter-a"]);
+      expect(await slugs({ age: 16, genre: ["RPG"], platform: ["PC"] })).toEqual([
+        "filter-a",
+        "filter-c",
+      ]);
+      expect(await slugs({ age: 18 })).toEqual(all.slice(0, 3));
       expect(await slugs({ critic: 85 }, "critic")).toEqual(["filter-a"]);
       expect(await slugs({}, "critic")).toEqual(all);
       expect(await slugs({ ttbHours: 10 })).toEqual(["filter-a"]);
@@ -2071,15 +2189,88 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
         values (9000081, 'steam', 'f-bad-link', 'USD', 1, 'https://invalid.example/app/1', now(), now() + interval '1 day'),
           (9000083, 'steam', 'f-future', 'USD', 1, 'https://store.steampowered.com/app/3', now() + interval '1 hour', now() + interval '1 day')`;
-      expect(await lowestGamePrices(fixture!.db, all.slice(0, 3))).toEqual(
-        new Map([
-          ["filter-a", 399],
-          ["filter-b", 0],
-        ]),
-      );
+      const filteredCards = async (filters: GamesFilters) => {
+        const { games } = await listGamesIndex(fixture!.db, {
+          sort: "price",
+          page: 1,
+          community: false,
+          filters,
+          deals: true,
+          includeCardPrices: true,
+        });
+        return games
+          .filter(({ slug }) => slug.startsWith("filter-"))
+          .map(({ slug, priceUsdCents }) => [slug, priceUsdCents]);
+      };
+      expect(await filteredCards({ priceMaxCents: 1 })).toEqual([
+        ["filter-b", 0],
+        ["filter-d", 0],
+        ["filter-a", 399],
+      ]);
+      expect(
+        await filteredCards({ genre: ["RPG"], priceMinCents: 500, historicalLow: true }),
+      ).toEqual([["filter-a", 399]]);
     } finally {
       await sql`delete from game_deals where igdb_id between 9000081 and 9000084`;
       await sql`delete from games where igdb_id between 9000081 and 9000084`;
+    }
+  });
+
+  it("probes collection eligibility with browse parity and a one-row unsorted plan", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    const { client, db } = isolated;
+    try {
+      await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, release_date, details)
+        select 9300000 + n, 'plan-game-' || n, 'Plan Game ' || n, true, now(), now() + interval '24 hours', current_date - 1,
+          '{"critics":{"score":85}}'::jsonb from generate_series(1, 64) n`;
+      await client`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, release_date)
+        values (9300065, 'plan-unlisted', 'Unlisted', false, now(), now() + interval '24 hours', current_date + 1),
+               (9300066, 'plan-unfetched', null, true, null, null, current_date + 1)`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        select igdb_id, 'steam', 'plan-' || igdb_id, 'USD', case when igdb_id <= 9300064 then 499 else 0 end,
+          'https://store.steampowered.com/app/1', now(), now() + interval '1 day'
+        from games where igdb_id between 9300001 and 9300066`;
+      await client`insert into game_deals
+        (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until)
+        values (9300001, 'steam', 'foreign', 'GBP', 0, 'https://store.steampowered.com/app/1', now(), now() + interval '1 day'),
+          (9300001, 'steam', 'expired', 'USD', 0, 'https://store.steampowered.com/app/1', now() - interval '2 days', now() - interval '1 day')`;
+      await client`analyze games`;
+      await client`analyze game_deals`;
+
+      const execute = vi.spyOn(db, "execute");
+      const latestPlan = async () => {
+        const statement = execute.mock.calls.at(-1)?.[0];
+        if (!(statement instanceof SQL)) throw new Error("Expected a catalog SQL statement");
+        const rows = await db.execute<{ "QUERY PLAN": { Plan: { "Actual Rows": number } }[] }>(
+          query`EXPLAIN (ANALYZE, FORMAT JSON) ${statement}`,
+        );
+        return rows[0]!["QUERY PLAN"][0]!.Plan;
+      };
+      for (const [preset, { sort, filters }] of Object.entries(GAMES_PRESETS)) {
+        const browse = await listGamesIndex(db, {
+          sort,
+          page: 1,
+          community: false,
+          filters,
+          deals: true,
+        });
+        const measurePlan = preset === "popular" || preset === "under-5";
+        const browsePlan = measurePlan ? await latestPlan() : undefined;
+        const eligible = await hasGamesIndexMatch(db, filters, true);
+        expect(eligible, preset).toBe(browse.games.length > 0);
+        expect(eligible, preset).toBe(!["free", "upcoming", "preorders"].includes(preset));
+        if (browsePlan) {
+          const probePlan = await latestPlan();
+          expect(browsePlan["Actual Rows"], preset).toBe(25);
+          expect(probePlan["Actual Rows"], preset).toBe(1);
+          if (preset === "under-5") expect(JSON.stringify(browsePlan)).toContain('"Sort Key"');
+          expect(JSON.stringify(probePlan), preset).not.toContain('"Sort Key"');
+        }
+      }
+      expect(await hasGamesIndexMatch(db, GAMES_PRESETS["under-5"].filters, false)).toBe(false);
+    } finally {
+      await isolated.dispose();
     }
   });
 
@@ -2101,6 +2292,44 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect(themes).not.toContain("3");
     } finally {
       await sql`delete from games where igdb_id between 9000091 and 9000095`;
+    }
+  });
+
+  it("matches published games with a positive main-story estimate within the playtime budget", async () => {
+    await sql`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, genres, details)
+      select id, slug, slug, published, now(), now() + interval '1 day', '{Playtime fixture}', detail::jsonb
+      from (values
+        (9000110, 'playtime-at-cap', true, '{"timeToBeat":{"main":3600,"extras":7200}}'),
+        (9000111, 'playtime-over-cap', true, '{"timeToBeat":{"main":3601}}'),
+        (9000112, 'playtime-zero', true, '{"timeToBeat":{"main":0}}'),
+        (9000113, 'playtime-extras-only', true, '{"timeToBeat":{"extras":900}}'),
+        (9000114, 'playtime-missing', true, '{}'),
+        (9000115, 'playtime-no-estimate', true, '{"timeToBeat":null}'),
+        (9000116, 'playtime-unpublished', false, '{"timeToBeat":{"main":900}}'),
+        (9000117, 'playtime-under-cap', true, '{"timeToBeat":{"main":900}}')
+      ) as sample(id, slug, published, detail)`;
+    try {
+      const slugs = async (filters: GamesFilters) => {
+        const { games } = await listGamesIndex(fixture!.db, {
+          sort: "name",
+          page: 1,
+          community: false,
+          filters: { genre: ["Playtime fixture"], ...filters },
+        });
+        return games.map(({ slug }) => slug);
+      };
+      expect(await slugs({ ttbHours: 1 })).toEqual(["playtime-at-cap", "playtime-under-cap"]);
+      expect(await slugs({})).toEqual([
+        "playtime-at-cap",
+        "playtime-extras-only",
+        "playtime-missing",
+        "playtime-no-estimate",
+        "playtime-over-cap",
+        "playtime-under-cap",
+        "playtime-zero",
+      ]);
+    } finally {
+      await sql`delete from games where igdb_id between 9000110 and 9000117`;
     }
   });
 

@@ -59,6 +59,7 @@ export async function buildCutoverApps(root) {
           bundle.onLoad({ filter: /^workers$/, namespace: "cutover-fixture" }, () => ({
             contents: `
               export let env;
+              export class WorkerEntrypoint {}
               export function setEnv(bindings) { env = bindings; }
               export function waitUntil(promise) { void promise; }
             `,

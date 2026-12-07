@@ -4,9 +4,47 @@ import type { GamesFilterFormModel } from "../../../src/games/browse-form";
 let { form }: { form: GamesFilterFormModel } = $props();
 </script>
 
+{#if form.removals.length}
+  <nav class="refinements" aria-label="Active filters">
+    <ul>
+      {#each form.removals as item (item.href)}
+        <li><a href={item.href}><span class="sr-only">Remove filter:</span> {item.label} <span aria-hidden="true">×</span></a></li>
+      {/each}
+    </ul>
+  </nav>
+{/if}
 <form class="filters" method="get" action="/games" aria-label="Filter games">
   {#if form.sort}<input type="hidden" name="sort" value={form.sort} />{/if}
   {#each form.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
+  <fieldset>
+    <legend>Game details</legend>
+    <div class="choice">
+      <label for="games-genre">Genre</label>
+      <select id="games-genre" name="genre">
+        <option value="" selected={!form.genre}>Any genre</option>
+        {#each form.genres as genre (genre)}
+          <option value={genre} selected={genre === form.genre}>{genre}</option>
+        {/each}
+      </select>
+      {#if form.otherGenres.length}
+        <div class="choice" role="group" aria-label="Other selected genres">
+          {#each form.otherGenres as genre (genre)}
+            <label><input type="checkbox" name="genre" value={genre} checked /> {genre}</label>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <div class="choice">
+      <label for="games-age">Player age</label>
+      <select id="games-age" name="age" aria-describedby="games-age-help">
+        <option value="" selected={!form.age}>Any age</option>
+        {#each form.ages as age (age)}
+          <option value={age} selected={age === form.age}>{age} years</option>
+        {/each}
+      </select>
+      <small id="games-age-help">An age limit uses the strictest recognized PEGI or ESRB rating and excludes unrated games.</small>
+    </div>
+  </fieldset>
   {#if form.deals}
     <fieldset>
       <legend>Price (USD)</legend>
@@ -15,6 +53,22 @@ let { form }: { form: GamesFilterFormModel } = $props();
       <label><input type="checkbox" name="low" value="1" checked={form.low} /> Historical lows only</label>
     </fieldset>
   {/if}
+  <fieldset class="playtime">
+    <legend>Playtime</legend>
+    <label for="games-ttb">Max main story (hours)</label>
+    <span class="hint" id="games-ttb-hint">{form.playtime.min}–{form.playtime.max} hours. Leave blank to clear.</span>
+    <input
+      id="games-ttb"
+      type="number"
+      name="ttb"
+      min={form.playtime.min}
+      max={form.playtime.max}
+      step="1"
+      inputmode="numeric"
+      aria-describedby="games-ttb-hint"
+      value={form.playtime.hours}
+    />
+  </fieldset>
   <fieldset>
     <legend>Release</legend>
     <label>From year <input type="number" name="from" min="1970" max="2100" step="1" inputmode="numeric" value={form.from} /></label>
@@ -60,7 +114,16 @@ let { form }: { form: GamesFilterFormModel } = $props();
 </form>
 
 <style>
-  .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; }
+  .refinements ul { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+  .refinements a {
+    display: inline-block;
+    border: 1px solid var(--color-lobby-line);
+    border-radius: 999px;
+    background: var(--color-lobby-raised);
+    padding: 0.25rem 0.75rem;
+    color: inherit;
+  }
+  .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; accent-color: var(--color-lobby-accent); }
   .filters fieldset {
     display: flex;
     flex-wrap: wrap;
@@ -74,6 +137,9 @@ let { form }: { form: GamesFilterFormModel } = $props();
   }
   .filters legend { padding-inline: 0.25rem; font-weight: 700; }
   .filters label { display: inline-flex; align-items: center; gap: 0.375rem; }
+  .filters .choice { display: grid; align-content: start; gap: 0.25rem; min-inline-size: 0; }
+  .filters select { min-block-size: 3rem; max-inline-size: 100%; font: inherit; }
+  .filters small { max-inline-size: 30ch; }
   .filters input[type="number"] { width: 5.5rem; }
   .review-field { display: grid; justify-items: start; gap: 0.375rem; }
   .review-field input { font: inherit; min-block-size: 2rem; }
@@ -84,5 +150,14 @@ let { form }: { form: GamesFilterFormModel } = $props();
   @media (pointer: coarse) {
     .themes select { min-block-size: 3rem; }
   }
+  .filters .playtime {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    min-inline-size: 0;
+  }
+  .playtime input { grid-column: 2; grid-row: 1 / span 2; font: inherit; min-block-size: 3rem; padding-inline: 0.5rem; }
+  .playtime .hint { grid-column: 1; color: var(--color-lobby-muted); font-size: 0.875rem; }
   .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
 </style>

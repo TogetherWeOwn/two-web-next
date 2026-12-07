@@ -32,6 +32,11 @@ export const FAQS: Array<{
         "Is there an application, interview, or skill requirement?",
         "No application, no interview, no tryout. Everyone starts as a Prospect: show up a few times, play, become a Member. The ladder records trust and time, not grind.",
       ],
+      [
+        "Can friends on PS5, Xbox and PC play with us?",
+        "Often, but it depends on the game: some titles let all three platforms squad up, others keep them in separate pools. Check your game in the crossplay checker before you bring a friend along.",
+        { label: "Crossplay checker", href: "/tools/crossplay-checker" },
+      ],
     ],
   },
   {
@@ -81,6 +86,11 @@ export const FAQS: Array<{
         "On Events or Past events, open “How to subscribe to the calendar”. " +
           SUBSCRIPTION_GUIDANCE.join(" ").replace("feed URL below", "feed URL shown there"),
         { label: "Events page", href: "/events" },
+      ],
+      [
+        "What time is an event in my time zone?",
+        "Each event page shows its start with the host's time zone and UTC offset, and its “Show in my device timezone” button converts that to your own clock. To compare evening hours across two to four of the planner's ten common regions, use the timezone planner. It also copies Discord timestamps that show in each reader's local time.",
+        { label: "Timezone planner", href: "/tools/timezone-planner" },
       ],
       [
         "How do I RSVP, and what do the answers mean?",

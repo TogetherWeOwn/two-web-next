@@ -19,7 +19,7 @@ const usd = new Intl.NumberFormat("en", {
 
 {#if data.collection}<JsonLd testid="catalog-jsonld" json={data.collection.jsonLd} />{/if}
 <Shell title={data.collection?.title ?? (data.page > 1 ? `Games · page ${data.page}` : "Games")} canonical={data.canonical}
-  theme="schedule" mainClass="events-page"
+  theme="schedule" scheduleStyles={false} mainClass="games-page"
   description={data.collection?.description ?? "Browse games on Together We Own with genres, platforms, release dates and how many members own or play each one."}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
   <h1>{data.collection?.title ?? "Games"}</h1>
@@ -101,6 +101,16 @@ const usd = new Intl.NumberFormat("en", {
 </Shell>
 
 <style>
+  h1 {
+    font-size: min(11.25vw, clamp(3rem, 7vw, 5rem));
+    margin: 0.5rem 0 1rem;
+  }
+  /* Include Clear filters, which is rendered by GamesFilterForm. */
+  :global(.games-page a:not(.btn)) {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
   .sorts, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1rem; }
   .sorts a[aria-current="true"] { font-weight: 700; text-decoration: none; }
   .label { color: var(--color-lobby-muted); font-size: 0.875rem; }
@@ -115,7 +125,7 @@ const usd = new Intl.NumberFormat("en", {
     height: 100%;
     border: 1px solid var(--color-lobby-line);
     border-radius: 0.75rem;
-    background: var(--color-lobby-raised);
+    background: var(--color-lobby-raised) var(--ember-panel);
     padding: 0.75rem;
   }
   img, .cover {
