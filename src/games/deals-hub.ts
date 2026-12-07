@@ -2,8 +2,7 @@ import type { Env } from "../env";
 import { observeDealsRead } from "../http/request-observation";
 import { canonicalUrl } from "../seo";
 import { type CatalogDeal, catalogDb, type DealStoreSlug, loadCatalogDeals } from "./catalog";
-import { gdaClient } from "./gda";
-import { GDA_READ_TIMEOUT_MS, type GdaDealsRoute, gdaDeals } from "./gda-read";
+import { type GdaDealsRoute, gdaDeals, gdaReadClient } from "./gda-read";
 
 export async function readDealsHub(
   env: Env,
@@ -18,7 +17,7 @@ export async function readDealsHub(
     async () => loadCatalogDeals(await catalogDb(env), undefined, store, freeOnly),
     (local) => {
       const withGda = !request || request.method === "GET";
-      const gda = withGda && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+      const gda = withGda && gdaReadClient(env);
       if (gda) return gdaDeals(gda, local, correlation.route, correlation.requestId);
     },
   );

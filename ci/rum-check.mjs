@@ -8,6 +8,7 @@
 // collection health separately from a metric breach. Default runs are diagnostic.
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { parseHttpDateMs } from "../src/http-date.ts";
 
 const aggregateQuery = (
   fields,
@@ -242,46 +243,14 @@ function emitSummary(md) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`);
 }
 
-function httpDateMs(header) {
-  let canonical = header;
-  const rfc850 =
-    /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(
-      header,
-    );
-  const asctime =
-    /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) (\d{2}| [1-9]) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(
-      header,
-    );
-  if (rfc850) {
-    const [, weekday, day, month, shortYear, time] = rfc850;
-    const latest = new Date();
-    latest.setUTCFullYear(latest.getUTCFullYear() + 50);
-    let year = Math.floor(latest.getUTCFullYear() / 100) * 100 + Number(shortYear);
-    // HTTP's obsolete two-digit year means the most recent past century if >50 years ahead.
-    if (new Date(`${day} ${month} ${year} ${time} GMT`).getTime() > latest.getTime()) year -= 100;
-    canonical = `${weekday.slice(0, 3)}, ${day} ${month} ${year} ${time} GMT`;
-  } else if (asctime) {
-    const [, weekday, month, day, time, year] = asctime;
-    canonical = `${weekday}, ${day.trim().padStart(2, "0")} ${month} ${year} ${time} GMT`;
-  }
-  if (
-    !/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(
-      canonical,
-    )
-  )
-    return NaN;
-  const date = new Date(canonical);
-  // Round-trip rejects normalized invalid dates as well as arbitrary numeric fragments.
-  return date.toUTCString() === canonical ? date.getTime() : NaN;
-}
-
 function rateLimitWaitMs(header) {
   let wait = RUM_RATE_LIMIT_COOLDOWN_MS;
   if (typeof header === "string" && /^\d+$/.test(header)) {
     // Overflow is excessive, not malformed: do not fall back to an earlier retry.
     wait = Number(header) * 1000;
   } else if (typeof header === "string") {
-    const remaining = httpDateMs(header) - Date.now();
+    const now = Date.now();
+    const remaining = parseHttpDateMs(header, now) - now;
     if (remaining > 0) wait = remaining;
   }
   if (wait > RUM_MAX_RATE_LIMIT_WAIT_MS) return null;

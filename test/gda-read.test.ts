@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GDA_BATCH_MAX, type GdaGame, type GdaPrice, gdaClient } from "../src/games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals, gdaGamePage } from "../src/games/gda-read";
+import { GDA_READ_TIMEOUT_MS, gdaDeals, gdaGamePage, gdaReadClient } from "../src/games/gda-read";
 import { priceBlockOffers } from "../src/games/price-block";
 import { APP_ID, CHANGED, CHECKED, change, history, latest } from "./fixtures/gda-steam-history";
 
@@ -34,6 +34,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 type HistoryReply = (signal?: AbortSignal | null) => Response | Promise<Response>;
@@ -82,6 +83,53 @@ function client(
 const lastLog = () => info.mock.calls.at(-1)?.[0];
 
 describe("GDA read path", () => {
+  it("serves verified local offers on both pages until the cooldown expires", async () => {
+    vi.useFakeTimers({ now: new Date(NOW) });
+    const { fetcher } = client();
+    fetcher.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "retry-after": "2" } }),
+    );
+    vi.stubGlobal("fetch", fetcher);
+    const dealsClient = gdaReadClient(env);
+    const gamesClient = gdaReadClient(env);
+    if (!dealsClient || !gamesClient) throw new Error("SSR clients expected");
+
+    expect((await gdaDeals(dealsClient, page.deals, "/deals")).deals).toEqual(page.deals);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect((await gdaGamePage(gamesClient, page, 113112, "hades")).game).toEqual(page);
+    expect(lastLog()).toMatchObject({ game: "limited", deals: { limited: 1 } });
+    expect((await gdaDeals(dealsClient, page.deals, "/deals")).deals).toEqual(page.deals);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await gdaGamePage(gamesClient, page, 113112, "hades")).game).toMatchObject({
+      genres: ["Roguelike"],
+      deals: [{ amount: 12.49 }, humble],
+    });
+    expect((await gdaDeals(dealsClient, page.deals, "/deals")).deals).toMatchObject([
+      { amount: 12.49 },
+      humble,
+    ]);
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the 800 ms page deadline when the upstream transport stalls", async () => {
+    vi.useFakeTimers({ now: new Date(NOW) });
+    const fetcher = vi.fn<typeof fetch>(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", fetcher);
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const gda = gdaReadClient(env);
+    if (!gda) throw new Error("SSR client expected");
+    const settled = vi.fn();
+    const served = gdaGamePage(gda, page, 113112, "hades").then(settled);
+    await vi.advanceTimersByTimeAsync(799);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalledWith({ game: page, prices: null });
+    await served;
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it("serves GDA fields and a fresher Steam quote, keeping what GDA lacks", async () => {
     const { gda, fetcher } = client();
     const { game: served, prices } = await gdaGamePage(gda, page, 113112, "hades");
@@ -199,7 +247,7 @@ describe("GDA read path", () => {
     const { gda } = client((id) => priced(id === "1" ? {} : { finalMinor: 2499 }, checkedAt));
 
     expect(await gdaDeals(gda, deals, "/deals")).toEqual({ deals, outcome: "upstream_fallback" });
-    expect((await gdaGamePage(gda, { ...page, deals }, 113112, "hades")).deals).toEqual(deals);
+    expect((await gdaGamePage(gda, { ...page, deals }, 113112, "hades")).game.deals).toEqual(deals);
   });
 
   it("replaces prices and drops ended sales from /deals just before expiry", async () => {
@@ -225,7 +273,7 @@ describe("GDA read path", () => {
       deals: [discounted],
       outcome: "upstream_success",
     });
-    const game = await gdaGamePage(gda, { ...page, deals }, 113112, "hades");
+    const { game } = await gdaGamePage(gda, { ...page, deals }, 113112, "hades");
     expect(game.deals[0]).toEqual(discounted);
     expect(game.deals[1]).toMatchObject({
       amount: 24.99,

@@ -2,7 +2,13 @@ import { safeRequestId } from "../http/request-log";
 import type { DealsReadOutcome } from "../http/request-observation";
 import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
-import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
+import {
+  type GdaClient,
+  type GdaGame,
+  type GdaRegion,
+  type GdaSteamPrices,
+  gdaClient,
+} from "./gda";
 import { compareGame, compareSteamPrice, REGION_BY_CURRENCY, steamAppId } from "./gda-parity";
 import { type GamePriceBlock, type GamePriceInput, gamePriceBlock } from "./price-block";
 
@@ -14,6 +20,13 @@ export const GDA_READ_TIMEOUT_MS = 800; // A page waits, so shorter than the cli
 /** GDA serves a priced quote for up to 72 hours after its last check. */
 const GDA_QUOTE_TTL_MS = 72 * 3_600_000;
 const NO_LOW_CLAIM = { historicalLow: null, isHistoricalLow: false };
+
+// Every page in this isolate uses the same configured GDA customer quota.
+const readCooldown = { until: 0 };
+
+export function gdaReadClient(env: Parameters<typeof gdaClient>[0]) {
+  return gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS, cooldown: readCooldown });
+}
 
 type Deal = Pick<CatalogDeal, "store" | "href" | "currency" | "amount" | "price" | DealClaim>;
 type DealClaim =
