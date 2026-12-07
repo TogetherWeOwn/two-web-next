@@ -332,7 +332,7 @@ export function gdaClient(env: GdaEnv, options: Options = {}): GdaClient | null 
   }
 
   // One deadline bounds the caller's whole wait, even if the transport ignores the signal.
-  function withinDeadline<T>(
+  async function withinDeadline<T>(
     run: (signal: AbortSignal) => Promise<GdaResult<T>>,
     requestTimeoutMs = timeoutMs,
   ): Promise<GdaResult<T>> {

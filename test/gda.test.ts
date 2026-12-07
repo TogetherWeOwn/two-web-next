@@ -156,6 +156,16 @@ describe("Game Data API client", () => {
     igdb_id: "113112",
   };
 
+  it("fails subscription reads closed during a rate-limit cooldown", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "10" } }));
+    const client = gdaClient(env, { fetcher, cooldown: { until: 0 } });
+    await client?.steamPrices("1145360", "us");
+    expect(await client?.subscriptionGameIds("ps-plus")).toEqual({ ok: false, reason: "limited" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   it("follows US membership cursors and deduplicates base EA Play games across pages", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
