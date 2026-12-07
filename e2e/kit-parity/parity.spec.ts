@@ -2361,7 +2361,8 @@ test("Kit calendar styles survive a swap into the old document", async ({ page }
   const selected = page.locator("nav.segments").getByTestId("events-view-calendar");
   await expect(selected).toHaveAttribute("aria-current", "page");
   await expect(selected).toHaveCSS("gap", "8px");
-  await expect(selected).toHaveCSS("background-color", "rgb(46, 36, 32)");
+  await expect(selected).toHaveCSS("background-color", "rgb(255, 156, 54)");
+  await expect(selected).toHaveCSS("color", "rgb(29, 11, 0)");
   await page.getByTestId("events-view-list").click();
   const row = page.getByTestId("event-card").first();
   await expect(row.locator(".schedule-when")).toBeVisible();

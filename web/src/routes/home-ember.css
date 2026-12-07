@@ -52,8 +52,26 @@
 .ember-home-menu summary {
   cursor: pointer;
   padding-inline: var(--space-2);
-  border: 1px solid var(--color-hair2);
+  border: 1px solid var(--t3);
   border-radius: var(--radius-pill);
+}
+.ember-home-menu[open] summary {
+  background: var(--ember);
+  color: var(--on-accent);
+}
+@media (hover: hover) {
+  .ember-home-menu summary:hover {
+    text-decoration: underline;
+  }
+}
+.ember-home-menu summary:active {
+  text-decoration: underline double;
+}
+@media (forced-colors: active) {
+  .ember-home-menu[open] summary {
+    border-color: Highlight;
+    text-decoration-line: underline;
+  }
 }
 .base-theme .ember-home-main .hero.kit-home {
   display: grid;
