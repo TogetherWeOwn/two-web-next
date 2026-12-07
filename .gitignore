@@ -1,10 +1,21 @@
+.DS_Store
+*.log
+.env*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.logs/
+.plans/
+.t3
+.idea/
+build/
+dist/
 node_modules/
 .wrangler/
-dist/
+.svelte-kit/
 .dev.vars*
 !.dev.vars.example
-.env*
-*.log
 coverage/
 e2e/.dev.vars
 e2e/staging/.auth/
@@ -19,12 +30,7 @@ artifacts/
 dist-tail/
 dist-tail-production/
 __pycache__/
-# Generated critical-CSS bundles (ci/build-leaf-css.mjs output): build output,
-# regenerated on every install via postinstall. Never commit; the drift suite
-# (test/leaf-css-drift.test.ts) is the gate that bytes match the sources.
+# Generated critical-CSS bundles (ci/build-leaf-css.mjs output), rebuilt before every
+# dev, test, typecheck and build; test/leaf-css-drift.test.ts checks they match the sources.
 src/*-critical-css.ts
-# bin/local-ci.sh scratch output (blob reports, logs, container HOME).
-.local-ci/
-# Claude Code local settings (absolute host paths, per-machine permissions).
-# Never commit; the checked-in .claude/agents/ roles are the shared config.
 .claude/settings.local.json

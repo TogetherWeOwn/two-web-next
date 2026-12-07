@@ -2,8 +2,8 @@
 
 Cloudflare Web Analytics measures real visitors: the edge injects its
 cookieless beacon into eligible HTML responses, and the beacon reports to
-same-origin `/cdn-cgi/rum`. `.github/workflows/rum-web-vitals.yml`
-reads the last 24 hours nightly (04:23 UTC) through the Cloudflare GraphQL
+same-origin `/cdn-cgi/rum`. The `rum-web-vitals.yml` workflow ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520);
+nothing runs it now) read the last 24 hours nightly (04:23 UTC) through the Cloudflare GraphQL
 Analytics API and fails when a 75th percentile exceeds its budget in
 `ci/rum-budget.json`:
 

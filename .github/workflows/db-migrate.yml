@@ -1,0 +1,126 @@
+name: db-migrate
+
+# Applies the web Drizzle migrations to production by hand. Staging migrates in
+# scripts/deploy.sh during every nightly release; production never does, so a
+# stable release refuses until this workflow has applied what it needs
+# (docs/db-migrations.md). Run it from main after the plan is approved and the
+# production Environment pins are set:
+#   PRODUCTION_MIGRATION_APPROVED_SHA          the main commit this run checks out
+#   PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS the exact journal tags to apply
+#   PRODUCTION_MIGRATION_APPLY_NOT_AFTER       UTC deadline, YYYY-MM-DDTHH:MM:SSZ
+# The dispatch inputs must repeat the tags and deadline, so a queued run can never
+# adopt pins that were replaced for a later approval.
+on:
+  workflow_dispatch:
+    inputs:
+      approved_pending_tags:
+        description: Must equal PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS
+        type: string
+        required: true
+      apply_not_after:
+        description: Must equal PRODUCTION_MIGRATION_APPLY_NOT_AFTER (YYYY-MM-DDTHH:MM:SSZ)
+        type: string
+        required: true
+      readback_only:
+        description: Only read back the approved range; apply nothing
+        type: boolean
+        default: false
+
+permissions: {}
+
+# Never cancel an in-flight schema change; the script also takes a database lock.
+concurrency:
+  group: production-db-migrate
+  cancel-in-progress: false
+
+jobs:
+  # Runs without the Environment, so it sees only repository and organization
+  # values: the scope pins must live on the protected production Environment.
+  scope-preflight:
+    name: Scope preflight
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Reject production migration pins outside the production Environment
+        env:
+          PRODUCTION_MIGRATION_APPROVED_SHA: ${{ vars.PRODUCTION_MIGRATION_APPROVED_SHA }}
+          PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: ${{ vars.PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS }}
+          PRODUCTION_MIGRATION_APPLY_NOT_AFTER: ${{ vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER }}
+          PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
+        run: |
+          set -euo pipefail
+          for name in PRODUCTION_MIGRATION_APPROVED_SHA PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS PRODUCTION_MIGRATION_APPLY_NOT_AFTER PRODUCTION_MIGRATION_IDENTITY_SHA256; do
+            if [ -n "${!name:-}" ]; then
+              echo "$name must be set only on the production Environment, not the repository or organization." >&2
+              exit 1
+            fi
+          done
+
+  migrate:
+    name: Migrate production
+    needs: scope-preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+    env:
+      MIGRATION_TARGET: production
+      PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+      PRODUCTION_MIGRATION_APPROVED_SHA: ${{ vars.PRODUCTION_MIGRATION_APPROVED_SHA }}
+      PRODUCTION_MIGRATION_IDENTITY_SHA256: ${{ vars.PRODUCTION_MIGRATION_IDENTITY_SHA256 }}
+      PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS: ${{ vars.PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS }}
+      PRODUCTION_MIGRATION_APPLY_NOT_AFTER: ${{ vars.PRODUCTION_MIGRATION_APPLY_NOT_AFTER }}
+      PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS: ${{ inputs.approved_pending_tags }}
+      PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER: ${{ inputs.apply_not_after }}
+    steps:
+      # ci/db-migrate.mjs repeats every check; this one stops before checkout or
+      # database access.
+      - name: Ref and production enable gate
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "Migrations require main." >&2; exit 1; }
+          [ "${PRODUCTION_DEPLOY_ENABLED:-}" = true ] || { echo "Production migrations are disabled." >&2; exit 1; }
+          if [[ ! "${PRODUCTION_MIGRATION_APPROVED_SHA:-}" =~ ^[a-f0-9]{40}$ || "$PRODUCTION_MIGRATION_APPROVED_SHA" != "$GITHUB_SHA" ]]; then
+            echo "PRODUCTION_MIGRATION_APPROVED_SHA is missing, malformed or does not match this run's commit." >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # No dependency cache: this job holds the production database URL, and a
+      # cache written by any branch must never feed it.
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Migration snapshot chain (local files, no credentials)
+        run: node ci/check-snapshot-chain.mjs
+
+      - name: Plan (read-only journal diff, no DDL)
+        if: ${{ !inputs.readback_only }}
+        env:
+          PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: node ci/db-migrate.mjs plan
+
+      - name: Record PITR timestamp, apply and verify under the database lock
+        if: ${{ !inputs.readback_only }}
+        env:
+          PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: node ci/db-migrate.mjs apply
+
+      - name: Read back the approved range
+        env:
+          PRODUCTION_DATABASE_URL: ${{ secrets.PRODUCTION_DATABASE_URL }}
+        run: node ci/db-migrate.mjs verify-scope
