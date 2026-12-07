@@ -10,6 +10,7 @@ import {
   parseGamesQuery,
 } from "./browse-filters";
 import { GAMES_GENRE_PAGES } from "./collection-pages";
+import { SUBSCRIPTION_SERVICES } from "./subscription-services";
 
 const PRESET_LABELS: Record<GamesPreset, string> = {
   popular: "Popular",
@@ -135,6 +136,7 @@ export function gamesFilterForm(
   deals: boolean,
   sort: string,
   publishedThemes: readonly string[],
+  subscriptionsOn: boolean,
 ) {
   const f = query.filters;
   const [theme = "", ...otherThemes] = f.tag ?? [];
@@ -192,6 +194,13 @@ export function gamesFilterForm(
     themes: [...new Set([...publishedThemes, ...(theme ? [theme] : [])])]
       .filter((name) => !otherThemes.includes(name))
       .sort(),
+    subscriptions: subscriptionsOn
+      ? Object.entries(SUBSCRIPTION_SERVICES).map(([name, label]) => ({
+          name,
+          label,
+          checked: f.subscription?.some((selected) => selected === name) ?? false,
+        }))
+      : [],
     hidden: [] as [string, string][],
     active: query.params.length > 0,
     removals: refinementRemovals(query, deals, sort),

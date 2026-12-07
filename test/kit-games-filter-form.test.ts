@@ -100,12 +100,12 @@ function submitted(inputs: ReturnType<typeof gamesInputs>): [string, string][] {
     .map(({ name, value }) => [name, value]);
 }
 
-function load(search: string, deals = true, themes: string[] = []) {
+function load(search: string, deals = true, themes: string[] = [], subscriptions = true) {
   const query = parseGamesQuery(new URLSearchParams(search), deals);
   if (!query) throw new Error(`unparsed: ${search}`);
   const sort =
     new URLSearchParams(search).get("sort") ?? GAMES_PRESETS[query.preset ?? "popular"].sort;
-  return gamesFilterForm(query, deals, sort, themes);
+  return gamesFilterForm(query, deals, sort, themes, subscriptions);
 }
 
 /** Submits edited fields the way the loader receives them, after its redirect. */
@@ -410,6 +410,27 @@ describe("Kit games filter form round trip", () => {
       reviewBand: 0,
     });
     expect(resubmit(edit(fields, "review_min", [""]), false).query?.filters).toEqual({});
+  });
+
+  it("round-trips subscription selections with the existing filters and no deals flag", () => {
+    const form = renderForm(
+      load("platform=Linux&subscription=game-pass&subscription=ps-plus", false),
+    );
+    expect(form).toMatch(/<legend\b[^>]*>Subscription<\/legend>/);
+    expect(form).toContain("Game Pass Ultimate");
+    expect(form).toContain("U.S. catalogs.");
+    expect(renderForm(load("", false, [], false))).not.toContain('name="subscription"');
+    const fields = submitted(gamesInputs(form));
+    expect(fields.filter(([name]) => name === "subscription")).toEqual([
+      ["subscription", "game-pass"],
+      ["subscription", "ps-plus"],
+    ]);
+    expect(resubmit(fields, false).query?.filters).toEqual({
+      platform: ["Linux"],
+      subscription: ["game-pass", "ps-plus"],
+    });
+    const cleared = resubmit(edit(fields, "subscription", []), false);
+    expect(cleared.query?.filters).toEqual({ platform: ["Linux"] });
   });
 });
 

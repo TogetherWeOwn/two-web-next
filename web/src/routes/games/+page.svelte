@@ -79,6 +79,8 @@ const usd = new Intl.NumberFormat("en", {
         </li>
       {/each}
     </ul>
+  {:else if data.clearSubscriptionHref}
+    <p>Subscription results are temporarily unavailable. Try again or <a href={data.clearSubscriptionHref}>clear subscription filters</a>.</p>
   {:else if data.filters?.active}
     <p>No games match these filters.</p>
   {:else}
