@@ -12,13 +12,14 @@ function imageError(status: 404 | 502) {
 }
 
 function unavailableImage(suffix: string, status: 404 | 502) {
-  if (!suffix.startsWith("/t_cover_small_2x/")) return imageError(status);
+  const fallback = suffix.replace(/^\/t_cover_small(?:_2x)?\//, "/t_cover_big/");
+  if (fallback === suffix) return imageError(status);
   // A selected picture source does not fall back when its request fails.
   return new Response(null, {
     status: 307,
     headers: {
       "Cache-Control": "no-store",
-      Location: IGDB_IMAGE_PATH + suffix.replace("/t_cover_small_2x/", "/t_cover_big/"),
+      Location: IGDB_IMAGE_PATH + fallback,
     },
   });
 }

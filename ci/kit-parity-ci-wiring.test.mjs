@@ -10,6 +10,11 @@ import {
   normalizeKitViewerRow,
 } from "../e2e/kit-parity/member-board-viewer-row.mjs";
 import {
+  benchmarkDatabase,
+  countBackendFrames,
+  summarize,
+} from "./fixtures/kit-event-read-benchmark.mjs";
+import {
   stopCompletedWorkers,
   withPublicVoiceBrowserWorkers,
   withWorkerCleanup,
@@ -21,6 +26,90 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const job = workflow.split("\n  check:\n")[1]?.split(/\n  [\w-]+:\n/)[0] ?? "";
 const e2eWorkflow = readFileSync(new URL("../.github/workflows/e2e.yml", import.meta.url), "utf8");
+
+test("the hosted check runs the focused event benchmark after parity and uploads the receipt", () => {
+  const steps = job.split(/\n      - /);
+  const parity = steps.findIndex((step) => step.startsWith("name: Kit Worker runtime fixture "));
+  const benchmark = steps.findIndex((step) =>
+    step.startsWith("name: Native Kit event read benchmark "),
+  );
+  assert.ok(parity >= 0 && parity < benchmark);
+  assert.match(steps[benchmark], /run: node ci\/kit-worker-e2e\.mjs --event-read-benchmark\n/);
+  assert.match(steps[benchmark + 1], /path: artifacts\/kit-event-read-benchmark\.json\n/);
+});
+
+test("event benchmark estimates round trips from calibrated delay and flags unequal DB work", () => {
+  const row = (injectedRttMs, calibratedRttMs, elapsedMs, sqlStatements = 4) => ({
+    phase: "cold",
+    injectedRttMs,
+    calibratedRttMs,
+    elapsedMs,
+    sqlStatements,
+    dbConnections: 1,
+  });
+  const low = [row(0, 1, 30), row(0, 1, 20), row(0, 1, 25)];
+  const high = [row(16, 21, 200), row(16, 21, 220), row(16, 21, 210)];
+  const ok = summarize([...low, ...high], "cold");
+  assert.equal(ok.calibratedRttDeltaMs, 20);
+  assert.equal(ok.estimatedDbRoundTrips, 9);
+  assert.equal(ok.comparable, true);
+  high[0].sqlStatements = 5;
+  const mixed = summarize([...low, ...high], "cold");
+  assert.equal(mixed.comparable, false);
+  assert.equal(mixed.estimatedDbRoundTrips, null);
+  const flat = summarize([...low, ...low.map((r) => ({ ...r, injectedRttMs: 16 }))], "cold");
+  assert.equal(flat.estimatedDbRoundTrips, null);
+});
+
+test("event benchmark accepts only the job service and the named local fixture", () => {
+  const hosted = {
+    CI: "true",
+    GITHUB_ACTIONS: "true",
+    GITHUB_REPOSITORY: "TogetherWeOwn/two-web-next",
+    GITHUB_JOB: "check",
+  };
+  const service = "postgres://postgres:ci@localhost:5432/postgres";
+  const local = "postgres://kit_event_benchmark:ci@127.0.0.1:55432/kit_event_benchmark";
+  assert.equal(benchmarkDatabase(service, hosted).hostname, "postgres");
+  assert.equal(benchmarkDatabase(local, {}).search, "?sslmode=disable");
+  for (const [url, env] of [
+    [service, {}],
+    [service, { ...hosted, GITHUB_JOB: "another-job" }],
+    [local, hosted],
+    [`${local}?host=example.com`, {}],
+    [local.replace(":ci@", ":other@"), {}],
+    [local.replace("127.0.0.1", "example.com"), {}],
+    [local.replace(/\/kit_event_benchmark$/, "/postgres"), {}],
+  ]) {
+    assert.throws(() => benchmarkDatabase(url, env), /requires the CI Postgres service/);
+  }
+});
+
+test("event benchmark counts only complete PostgreSQL command and error frames", () => {
+  function frame(type, body) {
+    const header = Buffer.alloc(5);
+    header.write(type);
+    header.writeUInt32BE(4 + Buffer.byteLength(body), 1);
+    return Buffer.concat([header, Buffer.from(body)]);
+  }
+  const complete = Buffer.concat([
+    frame("D", "C in a row is data"),
+    frame("C", "SELECT 1\0"),
+    frame("C", "COMMIT\0"),
+    frame("Z", "I"),
+    frame("E", "synthetic failure\0"),
+  ]);
+  for (let split = 1; split < complete.length; split += 1) {
+    const totals = { statements: 0, errors: 0 };
+    const count = countBackendFrames(totals);
+    count(complete.subarray(0, split));
+    assert.equal(totals.errors, 0, "a partial error frame does not count");
+    count(complete.subarray(split));
+    assert.deepEqual(totals, { statements: 2, errors: 1 });
+  }
+  const count = countBackendFrames({ statements: 0, errors: 0 });
+  assert.throws(() => count(Buffer.from([67, 0, 0, 0, 3])), /invalid fixture PostgreSQL frame/);
+});
 
 test("fixture boundaries await closure of completed Workers and retain shared Workers", async () => {
   const signals = [];
@@ -226,7 +315,7 @@ test("public voice browser Worker lifecycle preserves the original error through
   const runner = readFileSync(new URL("./kit-worker-e2e.mjs", import.meta.url), "utf8");
   assert.match(
     runner,
-    /const runProof = liveSocketOnly\s*\?\s*runInstalledLive\s*:\s*installedAdminRsvp\s*\?\s*runAdminRsvpControls\s*:\s*runWorkerParity;/,
+    /const runProof = eventBenchmarkOnly\s*\?\s*runEventReadBenchmark\s*:\s*liveSocketOnly\s*\?\s*runInstalledLive\s*:\s*installedAdminRsvp\s*\?\s*runAdminRsvpControls\s*:\s*runWorkerParity;/,
   );
   assert.match(runner, /await withWorkerCleanup\(runProof, async \(failed\) => \{/);
 });

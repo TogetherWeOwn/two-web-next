@@ -52,7 +52,9 @@ export async function compileKitFacade(adapterSource, { productionCutover = fals
   // The other facade profile intercepts live socket and ingress requests.
   const entry = productionCutover
     ? `import jobs from ${sourcePath("jobs-worker.ts")};
+import { createPrivacyEntrypoint } from ${sourcePath("privacy-edge-entrypoint.ts")};
 const worker = createKitWorkerFacade(adapter);
+export const PrivacyEdge = createPrivacyEntrypoint(worker);
 export default Object.assign(worker, { queue: jobs.queue, scheduled: jobs.scheduled });`
     : `import { handleLiveRequest } from ${sourcePath("live/socket-route.ts")};
 export { LiveGuildHub } from ${sourcePath("live/guild-hub.ts")};
@@ -73,7 +75,7 @@ ${entry}
     target: "es2022",
     conditions: ["workerd"],
     alias: Object.fromEntries(builtinModules.map((id) => [id, id.replace(/^(node:)?/, "node:")])),
-    external: ["./kit-adapter.js", "cloudflare:sockets", "node:*"],
+    external: ["./kit-adapter.js", "cloudflare:sockets", "cloudflare:workers", "node:*"],
     write: false,
     logLevel: "silent",
   });

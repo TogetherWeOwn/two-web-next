@@ -21,6 +21,8 @@ the registered route and the request ID sent in the response.
    pages show the same value as their **Support reference**, so a member can
    copy it without developer tools. The 429 and 503 JSON envelopes carry it as
    `request_id`. The join-flow recovery page shows the same value as its **Support reference**.
+   The Hotzones bad-season (400) and unknown-signal (404) pages and the member
+   board's rejected-filter (400) page show it too.
 2. Open **Cloudflare dashboard → Workers & Pages → two-web-next → Observability**.
    Choose a time window around the report and the correct deployed Worker.
 3. Search the log message for the exact ID (for example,
@@ -46,6 +48,49 @@ through retries and terminal failure alerts. Old messages and scheduled jobs
 may have no originating HTTP request ID. Do not interpret a missing ID as a
 successful job. The W8 event-sync carrier and W13 queue-ledger carrier both
 propagate it; it is not a deduplication key and does not change job execution.
+
+## Official-store price sync
+
+Select the active cron owner in Workers Logs. Staging uses `two-web-jobs`.
+Production uses `two-web-next-production` until the
+[Jobs handoff](production-jobs-handoff.md), then `two-web-jobs-production`.
+Deals sync is enabled on staging. The job runs every ten minutes where
+`DEALS_HUB_ENABLED` is `true`.
+
+Filter `event` for `deals.sync.run` across all log levels. Inspect the latest
+observed summary by `scheduled_time` (UTC epoch milliseconds), regardless of
+its `committed` count.
+Use the latest summary with `committed > 0` as the freshness baseline. The
+records use warning level if writing at info level throws. A run can finish
+with Cloudflare outcome `ok` when a store failed because catalog job rejections
+are isolated from the shared scheduled handler.
+
+| Run `outcome` | Meaning |
+| --- | --- |
+| `committed` | At least one store committed prices and every enabled official store finished without error. |
+| `empty` | Zero prices committed and zero stores failed. `stores_configured: 0` means no official store was enabled. |
+| `partial_failure` | At least one store failed and at least one finished. `committed` can be zero if the stores that finished had no accepted writes. |
+| `all_failed` | Every enabled official store failed. |
+
+Use the summary's `run_id` to find the corresponding `deals.sync.store`
+records. The ID is unique to an invocation, including a replay of the same
+scheduled time. Filter `$workers.requestId` for the Cloudflare invocation
+record and any other logs from that invocation. Each run emits up to three
+store records, one per enabled key
+from `humble-bundle`, `steam`, and `2game`. `fetched` counts prices returned by
+the feed loader and `committed` counts prices accepted by the completed
+transaction. A store with `outcome: empty`, positive `fetched`, and zero
+`committed` had prices to write but the write accepted none. Compare
+`committed` by `store` across successive scheduled times to find a feed that
+stopped refreshing. Records contain only the fixed labels, counts, run ID and
+the summary's schedule and validated release fields.
+
+For `partial_failure` or `all_failed`, the same Workers Logs invocation also
+contains `Catalog job failed.` with `job: deals`. When invocation sampling is
+enabled, as on the production Jobs Worker, a missing invocation can be a
+sampling gap. If an invocation is present without a summary, check the
+catalog warning for a setup or store-selection failure and confirm the flag.
+The next scheduled run uses the existing cadence and retry behavior.
 
 ## Kit readiness span
 
@@ -88,6 +133,32 @@ pacing state, so it leaves `deferred` at zero.
 The result carries only the event, outcome and three counts. Errors that
 prevent a drain from settling still use the Jobs Worker's class-only catalog
 warning. An invocation with the IGDB flag off emits no drain result.
+
+## Deals read timing
+
+The Kit offer listing at `/deals`, including store listings, adds a
+`deals_read` object to its existing `http.request` record after a completed
+catalog read.
+
+| Key | Meaning |
+| --- | --- |
+| `local_ms` | Wall time to open the catalog handle, read offers and project them for the page |
+| `upstream_ms` | Wall time for the optional Game Data API price lookup and its offer selection, including fallback handling |
+| `outcome` | `local_only` when no lookup ran, `upstream_success` when every attempted lookup supplied a usable quote or ended-sale decision, or `upstream_fallback` when any attempted lookup kept the local offer or the upstream read failed |
+
+The phases are in milliseconds, rounded to hundredths and capped at 60,000.
+A missing timing means the phase was skipped or its clock reading was unusable.
+The directory view and outgoing offer redirects use separate read paths. The
+outer `duration_ms` still covers the full request. The payload is limited to the
+outcome and the two timings, with the existing Workers Logs sampling.
+
+After deployment, make one ordinary anonymous `GET /deals` on
+`https://togetherweown.com`. Record the UTC time, HTTP status and
+`x-request-id`. Search saved Workers Logs for that exact ID on
+`two-web-next-production` and confirm the `http.request` row has status 200,
+route `/deals`, the deployed release and a `deals_read` outcome with its
+expected timings. Use offline fixtures to exercise the other outcomes and
+check the event for sensitive bytes.
 
 ## Staging calendar phase attribution
 
@@ -557,10 +628,10 @@ invent request correlation fields.
 
 | Message | Trigger | Member impact | Severity | First read-only check | Fields carried | Security boundary |
 | --- | --- | --- | --- | --- | --- | --- |
-| `kit session bridge unavailable; rendering without locals.` | The optional read-only session bridge (`sessionFor`) rejected after a Kit ownership decision and before `resolve` (`src/route-ownership.ts:1504-1515`). The bridge merges one session decision into `event.locals`; on failure locals stay guest-equivalent and `viewerOf` names no viewer (`src/route-ownership.ts:701-704`). | Protected member contents are refused: the member-read render fails closed with the bridged (unknown) viewer (`test/kit-member-dispatch.test.ts:269`). Public Kit pages render as guest. | No page. Guest-equivalent render or sanitized refusal is the designed outcome, not an outage signal on its own. | Filter the exact message over the incident window; join by time window to `http.request` route/status (member-route refusal). Confirm effective ownership in `ROUTE_MANIFEST` (`src/route-ownership.ts`) via `decideRoute`/`decideOwner`, and read the bridge/session configuration in `src/kit-session.ts:311-336` and [`SESSION_SECRET`](config.md#session_secret-strength-and-rotation). Store-outage warns from the bridge/session legs themselves live in [Kit session-store outage warnings](#kit-session-store-outage-warnings). | `exception` (class name only, never the message) | The bridge session read runs outside the member-read boundary (it is not member data); the render stays inside it, so protected contents are refused after bridge failure. Never request cookie values to investigate. |
-| `kit auth-status probe unavailable; rendering without probe cookie.` | The optional probe-cookie provider (`authStatusCookieFor`) rejected after the response was already rendered: `GET`, status 200, `text/html`, with authenticated locals, on an `/admin` document (moderator locals), a released full homepage, or a released full member document (`/leaderboards/members`, `/profile`, `/members/:user`) (`src/route-ownership.ts:1587-1642`; signer `kitAuthStatusCookieFor`, `src/kit-session.ts:446-485`). | None on authorization: the successful admin HTML response is served as rendered, without the probe cookie (`test/kit-member-dispatch.test.ts:222`). Other responses never call the probe. | No page. A missing optional cookie is not a privilege change, and probe failure never implies de-authentication. | Filter the exact message over the incident window; correlate by time window to the successful `GET` for `/admin`, `/`, or the member document. Confirm the probe preconditions and the manifest `enabled` flag in source. Never request cookie values; do not invent request correlation fields. | `exception` (class name only, never the message) | The probe cookie decorates an already-authorized response: probe failure retains that response and never removes authentication. Carries the exception class only, per [privacy and boundaries](#privacy-and-boundaries). |
-| `kit document rotation unavailable; rendering without renewal.` | The sliding renewal threw after released authenticated HTML: `GET /` (200, not a data request) or `GET /e/:key` (200 or 403, except the attendees-live fragment re-read) (`renewHome`, `src/route-ownership.ts:1579-1586`; `releasedEventDetailRenewsSession`, `src/route-ownership.ts:1052-1064`; the renewal append at `src/route-ownership.ts:1654-1671`). Only a store failure throws — expected non-rotations return null instead (`src/kit-session.ts:357-381`). | None on the served page: the released home or detail page stands as rendered, without renewal (`test/kit-event-detail-session-renewal.test.ts:502`). The old row stays live — rotate is one atomic statement — so the next rotating read retries with the live bearer. Only released eligible GET documents renew; refused home reads and HEAD do not. | No page. A skipped sliding renewal is not a de-authentication: the live bearer keeps its remaining lifetime and the next rotating read renews it. | Filter the exact message on the Kit Worker over the incident window. Use method, route and status from the Worker invocation or the reported response when available (GET `/` 200 or `/e/:key` 200/403). Confirm the route-specific gate in `renewHome` or `releasedEventDetailRenewsSession` in `src/route-ownership.ts`; then `SELECT count(*) FROM web_sessions` to confirm the table is readable, and check database health with the [alert runbook](runbook-alerts.md); a shared store failure also warns on the admin twin `kit admin renewal unavailable; rendering without renewal.` row below. Never request cookie values; do not invent request correlation fields. | `exception` (class name only, never the message) | Renewal re-verifies the presented bearer — forged locals rotate nothing (`test/kit-event-detail-session-renewal.test.ts:536`) — and a failed renewal mints nothing: the live row stays live and the authorized page stands. Carries the exception class only, per [privacy and boundaries](#privacy-and-boundaries). |
-| `kit admin renewal unavailable; rendering without renewal.` | The rotating admin renewal (`adminRenewalFor`) threw after Kit released a `GET` response for an authenticated moderator: a 200 or 404 HTML admin document or a 301 from either legacy event alias (`/admin/events/create` and `/admin/events/:key/edit`). `releasedAdminRenewsSession` (`src/route-ownership.ts:1072-1088`) checks the response before renewal (`src/route-ownership.ts:1678-1695`). Only a store failure throws — expected non-rotations (non-moderator, anonymous, unverifiable bearer, grace read, lost race) return null instead (`kitAdminRenewalFor`, `src/kit-session.ts:404-443`). | None on the served page: the released admin page or redirect stands without renewal (`test/kit-admin-session-renewal.test.ts:685`; a 404 likewise, `test/kit-admin-renewal-404.test.ts:235`). The old row stays live — rotate is one atomic statement — so the next rotating admin read retries with the live bearer. HEAD requests, guest bounces, 403s and 503s leave the bearer as is. | No page. A skipped admin renewal is not a de-authentication: the live bearer keeps its remaining lifetime (the 24h lineage cap is unaffected) and the next rotating admin read renews it. | Filter the exact message over the incident window; join by time window to `http.request` (GET `/admin` route, 200/404, or the exact alias, 301) and check the sibling `kit document rotation unavailable; rendering without renewal.` row above, since a shared store failure warns on both. Confirm the renewal preconditions in `releasedAdminRenewsSession`, then `SELECT count(*) FROM web_sessions` to confirm the table is readable, and check database health with the [alert runbook](runbook-alerts.md). Never request cookie values; do not invent request correlation fields. | `exception` (class name only, never the message) | Renewal re-verifies the presented bearer — forged locals with a tampered bearer rotate nothing (`test/kit-admin-session-renewal.test.ts:852`) — re-reads the live row and re-gates on its moderator bit, and a failed renewal mints nothing: the live row and authorized response stand. Carries the exception class only, per [privacy and boundaries](#privacy-and-boundaries). |
+| `kit session bridge unavailable; rendering without locals.` | The optional read-only session bridge (`sessionFor`) rejected after a Kit ownership decision and before `resolve` (`src/route-ownership.ts:1518-1529`). The bridge merges one session decision into `event.locals`; on failure locals stay guest-equivalent and `viewerOf` names no viewer (`src/route-ownership.ts:703-706`). | Protected member contents are refused: the member-read render fails closed with the bridged (unknown) viewer (`test/kit-member-dispatch.test.ts:269`). Public Kit pages render as guest. | No page. Guest-equivalent render or sanitized refusal is the designed outcome, not an outage signal on its own. | Filter the exact message over the incident window; join by time window to `http.request` route/status (member-route refusal). Confirm effective ownership in `ROUTE_MANIFEST` (`src/route-ownership.ts`) via `decideRoute`/`decideOwner`, and read the bridge/session configuration in `src/kit-session.ts:311-336` and [`SESSION_SECRET`](config.md#session_secret-strength-and-rotation). Store-outage warns from the bridge/session legs themselves live in [Kit session-store outage warnings](#kit-session-store-outage-warnings). | `exception` (class name only, never the message) | The bridge session read runs outside the member-read boundary (it is not member data); the render stays inside it, so protected contents are refused after bridge failure. Never request cookie values to investigate. |
+| `kit auth-status probe unavailable; rendering without probe cookie.` | The optional probe-cookie provider (`authStatusCookieFor`) rejected after the response was already rendered: `GET`, status 200, `text/html`, with authenticated locals, on an `/admin` document (moderator locals), a released full homepage, or a released full member document (`/leaderboards/members`, `/profile`, `/members/:user`) (`src/route-ownership.ts:1601-1656`; signer `kitAuthStatusCookieFor`, `src/kit-session.ts:446-485`). | None on authorization: the successful admin HTML response is served as rendered, without the probe cookie (`test/kit-member-dispatch.test.ts:222`). Other responses never call the probe. | No page. A missing optional cookie is not a privilege change, and probe failure never implies de-authentication. | Filter the exact message over the incident window; correlate by time window to the successful `GET` for `/admin`, `/`, or the member document. Confirm the probe preconditions and the manifest `enabled` flag in source. Never request cookie values; do not invent request correlation fields. | `exception` (class name only, never the message) | The probe cookie decorates an already-authorized response: probe failure retains that response and never removes authentication. Carries the exception class only, per [privacy and boundaries](#privacy-and-boundaries). |
+| `kit document rotation unavailable; rendering without renewal.` | The sliding renewal threw after released authenticated HTML: `GET /` (200, not a data request) or `GET /e/:key` (200 or 403, except the attendees-live fragment re-read) (`renewHome`, `src/route-ownership.ts:1593-1600`; `releasedEventDetailRenewsSession`, `src/route-ownership.ts:1054-1066`; the renewal append at `src/route-ownership.ts:1668-1685`). Only a store failure throws — expected non-rotations return null instead (`src/kit-session.ts:357-381`). | None on the served page: the released home or detail page stands as rendered, without renewal (`test/kit-event-detail-session-renewal.test.ts:502`). The old row stays live — rotate is one atomic statement — so the next rotating read retries with the live bearer. Only released eligible GET documents renew; refused home reads and HEAD do not. | No page. A skipped sliding renewal is not a de-authentication: the live bearer keeps its remaining lifetime and the next rotating read renews it. | Filter the exact message on the Kit Worker over the incident window. Use method, route and status from the Worker invocation or the reported response when available (GET `/` 200 or `/e/:key` 200/403). Confirm the route-specific gate in `renewHome` or `releasedEventDetailRenewsSession` in `src/route-ownership.ts`; then `SELECT count(*) FROM web_sessions` to confirm the table is readable, and check database health with the [alert runbook](runbook-alerts.md); a shared store failure also warns on the admin twin `kit admin renewal unavailable; rendering without renewal.` row below. Never request cookie values; do not invent request correlation fields. | `exception` (class name only, never the message) | Renewal re-verifies the presented bearer — forged locals rotate nothing (`test/kit-event-detail-session-renewal.test.ts:536`) — and a failed renewal mints nothing: the live row stays live and the authorized page stands. Carries the exception class only, per [privacy and boundaries](#privacy-and-boundaries). |
+| `kit admin renewal unavailable; rendering without renewal.` | The rotating admin renewal (`adminRenewalFor`) threw after Kit released a `GET` response for an authenticated moderator: a 200 or 404 HTML admin document or a 301 from either legacy event alias (`/admin/events/create` and `/admin/events/:key/edit`). `releasedAdminRenewsSession` (`src/route-ownership.ts:1074-1090`) checks the response before renewal (`src/route-ownership.ts:1692-1709`). Only a store failure throws — expected non-rotations (non-moderator, anonymous, unverifiable bearer, grace read, lost race) return null instead (`kitAdminRenewalFor`, `src/kit-session.ts:404-443`). | None on the served page: the released admin page or redirect stands without renewal (`test/kit-admin-session-renewal.test.ts:685`; a 404 likewise, `test/kit-admin-renewal-404.test.ts:235`). The old row stays live — rotate is one atomic statement — so the next rotating admin read retries with the live bearer. HEAD requests, guest bounces, 403s and 503s leave the bearer as is. | No page. A skipped admin renewal is not a de-authentication: the live bearer keeps its remaining lifetime (the 24h lineage cap is unaffected) and the next rotating admin read renews it. | Filter the exact message over the incident window; join by time window to `http.request` (GET `/admin` route, 200/404, or the exact alias, 301) and check the sibling `kit document rotation unavailable; rendering without renewal.` row above, since a shared store failure warns on both. Confirm the renewal preconditions in `releasedAdminRenewsSession`, then `SELECT count(*) FROM web_sessions` to confirm the table is readable, and check database health with the [alert runbook](runbook-alerts.md). Never request cookie values; do not invent request correlation fields. | `exception` (class name only, never the message) | Renewal re-verifies the presented bearer — forged locals with a tampered bearer rotate nothing (`test/kit-admin-session-renewal.test.ts:852`) — re-reads the live row and re-gates on its moderator bit, and a failed renewal mints nothing: the live row and authorized response stand. Carries the exception class only, per [privacy and boundaries](#privacy-and-boundaries). |
 
 Kit rollout context: admin shells and manifest-`enabled` rollback in
 [Kit admin shells](moderator-admin-guide.md#kit-admin-shells-shipped-join-attempts-pair-kit-served);

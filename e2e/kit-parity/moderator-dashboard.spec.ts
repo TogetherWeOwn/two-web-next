@@ -9,6 +9,7 @@ const resolvedKey = "e2e00000-0000-4000-8000-00000000b001";
 const open = `${list}/${openKey}`;
 const resolved = `${list}/${resolvedKey}`;
 const focusOutline = "rgb(255, 156, 54) solid 3px";
+const detailFocusOutline = "rgb(255, 156, 54) solid 2px";
 const attendance = "/admin/attendance";
 
 async function expectReadOnlyLayout(page: Page) {
@@ -97,6 +98,7 @@ for (const { size } of PARITY_VIEWPORTS) {
     await withModeratorFixture(browser, "kit", size, async ({ page, sql, navigate, capture }) => {
       async function check(name: string, path: string, status: number, heading: string) {
         await navigate(path, status, heading);
+        const detail = status === 200 && (path === open || path === resolved);
         if (name === "open") {
           await expect(page.getByRole("combobox", { name: "Resolution" })).toBeVisible();
           expect(
@@ -112,7 +114,21 @@ for (const { size } of PARITY_VIEWPORTS) {
         await page.keyboard.press("Tab");
         for (const link of await page.getByRole("link", { name: /^(Back to|Retry)/ }).all()) {
           await link.focus();
-          await expect(link).toHaveCSS("outline", focusOutline);
+          await expect(link).toHaveCSS("outline", detail ? detailFocusOutline : focusOutline);
+        }
+      }
+
+      async function expectDetail(key: string, status: "Open" | "Resolved", days: number) {
+        const main = page.getByRole("main");
+        await expect(main.getByText(status, { exact: true })).toBeVisible();
+        await expect(main.locator("code")).toHaveText(key);
+        const times = main.locator("time");
+        await expect(times).toHaveCount(days);
+        for (let day = 1; day <= days; day++) {
+          const time = times.nth(day - 1);
+          await expect(time).toHaveText(`2030-01-0${day} 00:00:00`);
+          await expect(time).toHaveAttribute("datetime", `2030-01-0${day}T00:00:00.000Z`);
+          expect(await time.evaluate((el) => el.getClientRects().length)).toBe(1);
         }
       }
 
@@ -155,30 +171,89 @@ for (const { size } of PARITY_VIEWPORTS) {
       const priorReceipts = (await receipts()).length;
       await check("empty", list, 200, "Reconciliation");
       await expect(page.getByText("No open intents recorded.")).toBeVisible();
+      await expect(page.getByText("No resolved intents recorded.")).toBeVisible();
+      await expect(page.getByRole("table")).toHaveCount(0);
+      const scrollHint = "Focus the table and use the arrow keys to scroll sideways.";
+      await expect(page.getByText(scrollHint, { exact: true })).toHaveCount(0);
       await sql`insert into bot_reconciliation_intents
         (idempotency_key, verb, subject, attempts, first_seen_at, last_attempt_at, resolved_at, resolution)
-        values (${openKey}, 'event.upsert', 'synthetic_open', 2, '2030-01-01', '2030-01-02', null, null),
-          (${resolvedKey}, 'announcement.post', 'synthetic_resolved', 1, '2030-01-01', '2030-01-02', '2030-01-03', 'superseded')`;
+        values (${openKey}, 'event.upsert', 'synthetic_open', 2, '2030-01-01T00:00:00Z', '2030-01-02T00:00:00Z', null, null),
+          (${resolvedKey}, 'announcement.post', 'synthetic_resolved', 1, '2030-01-01T00:00:00Z', '2030-01-02T00:00:00Z', '2030-01-03T00:00:00Z', 'superseded')`;
       try {
         await check("populated", list, 200, "Reconciliation");
-        await expect(page.locator(`a[href='${resolved}']`)).toBeVisible();
-        for (const name of ["Open intents", "Recently resolved"]) {
-          await page.keyboard.press("Tab");
+        await expect(page.locator("main h2")).toHaveText(["Open intents", "Recently resolved"]);
+        const lists = [
+          {
+            name: "Open intents",
+            href: open,
+            dateHeader: "First recorded (UTC)",
+            day: "2030-01-01",
+            stateHeader: "Last outcome",
+            state: "—",
+            captureName: "open",
+          },
+          {
+            name: "Recently resolved",
+            href: resolved,
+            dateHeader: "Resolved (UTC)",
+            day: "2030-01-03",
+            stateHeader: "Resolution",
+            state: "Superseded",
+            captureName: "resolved",
+          },
+        ];
+        for (const { name, href, dateHeader, day, stateHeader, state, captureName } of lists) {
           const region = page.getByRole("region", { name });
-          await expect(region.getByRole("link")).toBeFocused();
-          await expect(region.getByRole("link")).toHaveCSS("outline", focusOutline);
-          await capture(`reconciliation-focus-${name === "Open intents" ? "open" : "resolved"}`);
+          const link = region.getByRole("link");
+          await expect(link).toHaveAttribute("href", href);
+          await expect(region.getByRole("columnheader")).toHaveText([
+            "Change",
+            dateHeader,
+            "Subject",
+            stateHeader,
+          ]);
+          await expect(region.getByRole("cell", { name: state, exact: true })).toBeVisible();
+          const time = region.locator("time");
+          await expect(time).toHaveText(`${day} 00:00:00`);
+          await expect(time).toHaveAttribute("datetime", `${day}T00:00:00.000Z`);
+
+          await page.keyboard.press("Tab");
+          await expect(region).toBeFocused();
+          await expect(region).toHaveAccessibleDescription(scrollHint);
+          await expect(region).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+          await expect(region).toHaveCSS("outline-style", "solid");
           if (size.width === 390) {
+            await expect(
+              page.getByText(scrollHint, { exact: true }).filter({ visible: true }),
+            ).toHaveCount(2);
             const start = await region.evaluate((el) => el.scrollLeft);
             await page.keyboard.press("ArrowRight");
             await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(start);
           }
+          await capture(`reconciliation-focus-${captureName}`);
+          await page.keyboard.press("Tab");
+          await expect(link).toBeFocused();
+          await expect(link).toHaveCSS("outline", focusOutline);
         }
         await check("open", open, 200, "event.upsert");
+        await expectDetail(openKey, "Open", 2);
         await expect(page.getByText("Delivery was not confirmed.")).toBeVisible();
-        await page.getByRole("button", { name: "Stamp resolved" }).scrollIntoViewIfNeeded();
+        await page.keyboard.press("Tab");
+        const resolution = page.getByRole("combobox", { name: "Resolution" });
+        await expect(resolution).toBeFocused();
+        await expect(resolution).toHaveCSS("outline", detailFocusOutline);
+        await capture("reconciliation-focus-resolution");
+        await page.keyboard.press("Tab");
+        const stamp = page.getByRole("button", { name: "Stamp resolved" });
+        await expect(stamp).toBeFocused();
+        await expect(stamp).toHaveCSS("outline", detailFocusOutline);
+        await stamp.scrollIntoViewIfNeeded();
         await capture("reconciliation-open-form");
         await check("resolved", resolved, 200, "announcement.post");
+        await expectDetail(resolvedKey, "Resolved", 3);
+        await expect(
+          page.getByText("Read-only. Resolved keys stay as audit evidence."),
+        ).toBeVisible();
         await expect(page.getByText("Superseded")).toBeVisible();
         await check("missing", `${list}/not-a-key`, 404, "Reconciliation record not found");
         await submitFixture("unknown", 400, "Resolution not recorded", "invalid-resolution");
@@ -219,13 +294,29 @@ for (const { size } of PARITY_VIEWPORTS) {
         expect(await receipts()).toHaveLength(priorReceipts);
         await sql`drop trigger e2e_reconciliation_receipt_fail on activity_log`;
 
+        await withModeratorFixture(
+          browser,
+          "kit",
+          size,
+          async ({ page: nativePage, navigate: nativeNavigate }) => {
+            await nativeNavigate(open, 200, "event.upsert");
+            await nativePage
+              .getByRole("combobox", { name: "Resolution" })
+              .selectOption("confirmed");
+            const saved = nativePage.waitForResponse(
+              (response) => response.request().method() === "POST",
+            );
+            await nativePage.getByRole("button", { name: "Stamp resolved" }).click();
+            const response = await saved;
+            expect(response.status()).toBe(303);
+            expect(response.headers().location).toBe(open);
+            await expect(nativePage.getByText("Confirmed", { exact: true })).toBeVisible();
+            await expect(nativePage.locator("main form")).toHaveCount(0);
+          },
+          { javaScriptEnabled: false },
+        );
+
         await navigate(open, 200, "event.upsert");
-        await page.getByRole("combobox", { name: "Resolution" }).selectOption("confirmed");
-        const saved = page.waitForResponse((response) => response.request().method() === "POST");
-        await page.getByRole("button", { name: "Stamp resolved" }).click();
-        const response = await saved;
-        expect(response.status()).toBe(303);
-        expect(response.headers().location).toBe(open);
         const conclusion = page.getByText("Confirmed", { exact: true });
         await expect(conclusion).toBeVisible();
         await expectReadOnlyLayout(page);
@@ -243,6 +334,12 @@ for (const { size } of PARITY_VIEWPORTS) {
             properties: { resolution: { before: null, after: "confirmed" } },
           },
         ]);
+        await navigate(list, 200, "Reconciliation");
+        await expect(page.getByText("No open intents recorded.")).toBeVisible();
+        await expect(page.getByRole("region", { name: "Open intents" })).toHaveCount(0);
+        await expect(
+          page.getByRole("region", { name: "Recently resolved" }).getByRole("link"),
+        ).toHaveCount(2);
       } finally {
         // Keep append-only receipts until the disposable CI database is destroyed.
         await sql.begin(async (tx) => {
