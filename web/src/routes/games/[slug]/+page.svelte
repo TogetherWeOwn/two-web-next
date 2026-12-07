@@ -17,6 +17,17 @@ let { data }: PageProps = $props();
 const details: GameDetails | null = $derived(data.details);
 const community: CommunityCounts | null = $derived(data.community);
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
+// Pinned to UTC so the server HTML does not depend on the host zone.
+const eventFormat = new Intl.DateTimeFormat("en", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "UTC",
+  timeZoneName: "short",
+});
 const numberFormat = new Intl.NumberFormat("en");
 // IGDB's screenshot preset returns 555 × 312 for large originals. The compact
 // preset fits the original into 284 × 160 without cropping.
@@ -258,6 +269,20 @@ const hasFacts = $derived(
           <ul class="wrap-anywhere">
             {#each data.related as game (game.slug)}
               <li><a href={`/games/${game.slug}`}>{game.name}</a></li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+
+      {#if data.upcomingEvents.length}
+        <section aria-labelledby="game-events">
+          <h2 id="game-events">Upcoming {data.name} events</h2>
+          <ul>
+            {#each data.upcomingEvents as event (event.eventKey)}
+              <li>
+                <a href={`/e/${encodeURIComponent(event.eventKey)}`}>{event.title}</a>
+                <br /><time datetime={event.startsAt}>{eventFormat.format(new Date(event.startsAt))}</time>
+              </li>
             {/each}
           </ul>
         </section>
