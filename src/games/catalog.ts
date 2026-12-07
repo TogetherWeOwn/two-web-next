@@ -178,9 +178,11 @@ function offerLink(offer: Offer) {
 
 // An offer from game_deals d and store_affiliate_configs s that the site may show now.
 export const liveOffer = sql`s.enabled
-  AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'))
+  AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'), ('indiegala', 'direct'))
   AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL
     OR s.link_method = 'network_template')
+  AND (s.store_key <> 'indiegala' OR (s.link_method = 'param' AND s.param_name = 'ref'
+    AND s.affiliate_tag IS NOT NULL))
   AND d.observed_at <= now() AND d.valid_until > now()`;
 
 const saleOffer = sql`(d.is_discounted OR d.price_minor = 0)`;
