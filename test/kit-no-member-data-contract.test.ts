@@ -1895,6 +1895,56 @@ describe("Kit catalog anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 
+  it("GET /deals?price=low lists only recorded-low offers, noindexed with the unfiltered canonical", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(storeOffer.row.observed_at));
+    const low = { ...storeOffer.row, is_historical_low: true, historical_low_cents: 1999 };
+    const other = { ...storeOffer.row, id: "d1f0c0de-0000-4000-8000-000000000002" };
+    const execute = vi.fn(async (_query: SQL) => [low, other]);
+    const setHeaders = vi.fn();
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const data = await loads.dealsLoad({
+      ...guestArgs(`${storeOrigin}/deals?store=humble&price=low`),
+      setHeaders,
+    });
+    expect(data).toMatchObject({
+      storeSlug: "humble",
+      freeOnly: false,
+      lowOnly: true,
+      canonical: `${storeOrigin}/deals?store=humble`,
+      deals: [expect.objectContaining({ id: low.id, isHistoricalLow: true, sponsored: true })],
+      hasAffiliateLinks: true,
+      jsonLd: null,
+    });
+    expect((data as { deals: unknown[] }).deals).toHaveLength(1);
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    const { sql: text } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(text).toContain("AND (d.is_discounted OR d.price_minor = 0)");
+  });
+
+  it.each(["price=low&price=low", "price=low&price=free", "price=cheap", "price="])(
+    "GET /deals?%s falls back to all prices",
+    async (search) => {
+      const low = { ...storeOffer.row, is_historical_low: true };
+      const execute = vi.fn(async () => [low, storeOffer.row]);
+      const setHeaders = vi.fn();
+      useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+      const data = await loads.dealsLoad({
+        ...guestArgs(`${storeOrigin}/deals?${search}`),
+        setHeaders,
+      });
+      expect(data).toMatchObject({ freeOnly: false, lowOnly: false, jsonLd: expect.any(String) });
+      expect(setHeaders).not.toHaveBeenCalled();
+    },
+  );
+
+  it("GET /deals?price=low with no recorded-low offers is empty", async () => {
+    useEnv(
+      baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute: async () => [storeOffer.row] } }),
+    );
+    const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=low`));
+    expect(data).toMatchObject({ lowOnly: true, deals: [], hasAffiliateLinks: false });
+  });
+
   it("GET /deals?price=free drops a Steam offer repriced above zero", async () => {
     const row = {
       ...storeOffer.row,

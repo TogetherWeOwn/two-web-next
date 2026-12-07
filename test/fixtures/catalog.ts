@@ -162,6 +162,7 @@ export const catalogPayloads = [
       store: null,
       storeSlug: null,
       freeOnly: false,
+      lowOnly: false,
       stores: [
         { slug: "humble", name: "Humble Bundle" },
         { slug: "steam", name: "Steam" },

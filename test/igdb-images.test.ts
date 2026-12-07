@@ -485,6 +485,19 @@ it("renders shareable free-filter links, sponsored disclosure and a clear empty 
     expect(empty).toContain("There are no verified free Humble Bundle offers right now.");
     expect(empty).toMatch(/href="\/deals\?store=humble"[^>]*>Show all prices/);
     expect(empty).not.toContain("Some links on this page are affiliate links.");
+
+    const low = renderPage({ ...data, freeOnly: false, lowOnly: true });
+    expect(low).toMatch(
+      /href="\/deals\?store=humble&amp;price=low" aria-current="true"[^>]*>At recorded low/,
+    );
+    expect(low).toMatch(/href="\/deals\?store=humble"[^>]*>All prices/);
+    expect(low).toMatch(/href="\/deals\?store=steam&amp;price=low"[^>]*>Steam deals/);
+    expect(low).not.toContain('data-testid="catalog-jsonld"');
+    const lowEmpty = renderPage({ ...data, freeOnly: false, lowOnly: true, deals: [] });
+    expect(lowEmpty).toContain(
+      "There are no verified recorded-low Humble Bundle offers right now.",
+    );
+    expect(lowEmpty).toMatch(/href="\/deals\?store=humble"[^>]*>Show all prices/);
   } finally {
     cleanup();
   }
