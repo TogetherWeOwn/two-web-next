@@ -62,4 +62,4 @@ byte over each.
 Undo: revert the whole PR. The helper, both renderers, these fragment
 and oracle edits, this decision and the recovery cases in
 `test/admin-activity-log.test.ts` and
-`test/kit-activity-log-render.test.mjs` go together.
+~~test/kit-activity-log-render.test.mjs~~ go together.

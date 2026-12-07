@@ -101,14 +101,9 @@ do not compare deliberately random unnamed plans for byte equality.
 
 ## Offline verification
 
-```sh
-npx vitest run test/internal-action-discovery-dry-run-acceptance.test.ts
-```
-
-This hermetic subprocess matrix uses synthetic configuration and transport
-fixtures, observes zero help/preview effects, and exercises real apply code
-only against fake responses with sockets denied. It needs no credentials,
-network or database; it is not live staging or deployment evidence.
+The December 2026 test purge removed the hermetic offline matrix
+(~~test/internal-action-discovery-dry-run-acceptance.test.ts~~). No offline
+verification of the probe tools remains.
 
 ## Live-proof boundary
 

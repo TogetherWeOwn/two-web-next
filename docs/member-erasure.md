@@ -88,7 +88,7 @@ additive `ok: true` (`stampsPerPass` replaces `deletesPerPass` for revocation).
 `--help` exits 0 without configuration and prints usage plus this shared table.
 
 The table is defined once in `bin/operator-cli-errors.mjs`, rendered by both
-help commands and checked here by `test/operator-cli-error-table.test.mjs`.
+help commands.
 
 | Code | Exit | Message | Next action |
 | --- | --- | --- | --- |

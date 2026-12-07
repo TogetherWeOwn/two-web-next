@@ -127,20 +127,12 @@ node --import ./bin/ts-hook.mjs bin/role-audit.mjs --unknown=SYNTHETIC_ARGV_MARK
 # Fixture contents: {"vars":{},"env":{"fixture":{"vars":{}}}}
 node --import ./bin/ts-hook.mjs bin/check-moderators.mjs \
   --config=./fixture.jsonc --env=fixture --json
-
-npx vitest run test/operator-probe-refusals-acceptance.test.ts \
-  test/operator-probe-errors.test.ts test/probes.test.ts test/role-audit.test.ts
 ```
 
-The acceptance suite pins schema/tool IDs, exact error fields, nonretryable and
-actionable repairs, both stream owners, 0/1/2 exits and nonreflection with two
-sentinels. Refusals are at most 1,024 bytes; each help is at most 3,072 bytes and
-links this contract (at most 12,288 bytes). Child-only network and filesystem
-mutation tripwires record attempted effects even if caught: both counters must
-stay zero. Controls pin unchanged human verdict bytes, JSON shapes, guild
-binding, no config fallback and bounded drift output. Supplemental tests pin
-the documented code taxonomy and UTF-8 byte bounds. This is offline evidence,
-not a live-role or deployment receipt.
+The December 2026 test purge removed most operator probe CLI suites.
+`test/moderator-owner-pair-acceptance.test.ts` still pins the `check-moderators`
+owner-pair verdict; the rest of this contract has no automated test, so run the
+commands above to check it by hand. This is offline evidence, not a live-role or deployment receipt.
 
 `--dry-run` and replay IDs are **N/A**, not undocumented modes: these comparisons
 already have no network, database or mutation operation to preview or replay.

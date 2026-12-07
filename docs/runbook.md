@@ -143,14 +143,14 @@ self-tests, cutover self-tests and smoke self-tests. It unsets `DATABASE_URL`,
 `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_*` variables and `PG*` settings
 for every child. Conditional SQL suites then skip, including the fixed
 agent-testdb control in `test/staging-fixed-agent-testdb.test.ts` enabled solely
-by `W1_AGENT_TESTDB=1`. `test/review-p1-verify.test.ts` gates its live-DB proofs
-behind the same skip and keeps its P1-3 refusal proofs offline, so Vitest runs
-without exclusions. The command accepts no extra arguments, and
+by `W1_AGENT_TESTDB=1`. Vitest runs without exclusions. The command accepts no extra arguments, and
 reports success as **limited evidence**, not a substitute for exact-head CI with
 service-container DB coverage. Appending flags to the full shell-chain `check`
 script sends them to its final cutover command, not the earlier Vitest command.
 
-Full `npm run check`, coverage thresholds and required CI gates are unchanged.
+Full `npm run check` and required CI gates are unchanged. The December 2026 test
+purge lowered the coverage floors in `vitest.config.ts`, and CI's unit shards do
+not run with `--coverage`, so a green CI run does not enforce them.
 Full database verification must use a fresh, run-owned `two_web_next_tog<digits>`
 database on `agent-testdb` with the migrated schema, never the shared
 `two_web_next` database nor a live service; follow the canonical setup in
@@ -2059,10 +2059,7 @@ production DBs or credentials for tests. The contract is [src/up.ts](../src/up.t
 
 ```bash
 env -u DATABASE_URL -u CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_DB \
-  npm run test -- test/up.test.ts test/deploy-smoke.test.ts \
-    test/db-ping.test.ts test/runbook-diagnostics.test.ts
-DATABASE_URL=postgres://agent_test@agent-testdb:5432/two_web_next \
-  npm run test -- test/up-db.test.ts
+  npm run test -- test/up.test.ts test/db-ping.test.ts test/runbook-diagnostics.test.ts
 ```
 
 Readiness shipped in [#111](https://github.com/TogetherWeOwn/two-web-next/pull/111)
@@ -2175,7 +2172,7 @@ Sources: [src/index.tsx](../src/index.tsx), [auth routes](../src/auth/routes.ts)
 not conditional on an unmerged outage fix. Offline evidence:
 [session/event failure fixtures](../test/home-events.test.ts),
 [counts failure fixtures](../test/home-counts.test.ts) and
-[DB-construction/featured failure fixtures](../test/featured-outage.test.ts).
+DB-construction/featured failure fixtures.
 These are local doubles, not deployed outage acceptance.
 
 Shared human throttles and profile throttles fail open on store error; the shared

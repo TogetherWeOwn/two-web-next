@@ -164,10 +164,10 @@ remain separate; this guide adds no moderator repair powers.
   and withdrawal status handling.
 - [RSVP service](../src/events/rsvp.ts) and [FIFO allocation](../src/events/waitlist.ts):
   one answer per member/event, current policy, released seats and promotion.
-- [Synthetic outcome matrix](../test/rsvp-recovery-outcome-matrix-acceptance.test.ts):
+- Synthetic outcome matrix:
   saved/pending, mirrored, waitlisted, promoted-on-reload, unknown transport or
   unreadable response, expired, throttled, paused, ended and cancelled fixtures.
   These execute the shipped browser code with synthetic responses; they are not
   live writes, database race verification or proof of notification delivery.
-- [Shared FAQ acceptance](../test/faq-rsvp-recovery-acceptance.test.ts): Hono,
+- Shared FAQ acceptance: Hono,
   compiled Kit and Markdown guidance, guide links and bounded support decisions.

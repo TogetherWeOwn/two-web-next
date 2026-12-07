@@ -53,9 +53,7 @@ real routes. A mutation case proves a handler inserted before the guard fails th
 audit. It sends a JSON-preferring foreign-origin request to every concrete unsafe
 route/method (including the ALL RSVP fallback), with a signed moderator cookie and
 a filled honeypot; each must return the same 403 without reading or changing
-sessions. `test/negotiated-guard-upload-acceptance.test.ts` additionally pins
-branded browser refusals, Accept preference, unchanged machine envelopes and
-preservation of existing `Vary` dimensions.
+sessions.
 Unit cases cover all four methods, missing/null/malformed origins, scheme/port
 mismatch, same-site Fetch Metadata, alternate request hosts, invalid config,
 both admitted header forms, safe methods and exact exemption boundaries.

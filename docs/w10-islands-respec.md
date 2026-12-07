@@ -6,7 +6,7 @@
 `tests/Feature/Profile/*`. This doc re-expresses them; nothing is ported verbatim
 because there is no Livewire protocol on Workers.
 **Executable contract:** `src/islands/contracts.ts` + `test/islands-*.test.ts` +
-`test/islands-no-livewire.test.ts`. If this doc and the contract disagree, the
+~~test/islands-no-livewire.test.ts~~. If this doc and the contract disagree, the
 contract wins and this doc gets fixed.
 
 ## 0. Architecture (all five islands)
@@ -46,7 +46,7 @@ Legacy: `GoingCount.php` + `going-count.blade.php` + `GoingCountTest.php` (TOG-7
   without another request. A hung read aborts at the owned ~5 s deadline
   (`GOING_COUNT_READ_DEADLINE_MS`, fetch headers plus JSON body); the badge keeps
   its last known-good numbers, qualified as stale. Executable: `test/islands-going-count*.test.ts`,
-  `test/going-count-stale-retry-acceptance.test.ts`.
+  ~~test/going-count-stale-retry-acceptance.test.ts~~.
 
 ## 2. RsvpButton (slice 2, on the frozen W8/W9 routes)
 

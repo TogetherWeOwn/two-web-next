@@ -28,7 +28,7 @@ feature composition, not x1.25 bloat.
 - New ceiling 8704 raw: one 512B step (352B margin). Gzip stays 2048.
 - Why: review-dialog and notice styling for the same slice, including
   the responsive rules the shipped pin requires.
-- Paired pin: `test/profile-theme.test.ts` `css.length < 8000` moves to
+- Paired pin: ~~test/profile-theme.test.ts~~ `css.length < 8000` moves to
   `< 8500` with this ceiling; it still fails closed above the new raw
   ceiling (8704 > 8500 keeps the pin tighter than the budget).
 

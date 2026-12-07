@@ -91,11 +91,11 @@ outside the compared fields:
   therefore a named-key mismatch (or a missing key when the refused batch wrote
   nothing), never excluded and never a MATCH. Splitting machine-owned events
   into Next's `agent_events` remains a separately authorized migration.
-  `test/import-verify-importers.test.ts` runs the real importers into the
+  ~~test/import-verify-importers.test.ts~~ runs the real importers into the
   verifier and asserts zero diffs and gaps for these tables.
 - Audit evidence has no unresolved mapping. `audit.mjs` copies every column added
   by `1011_legacy-audit-evidence.sql` (`docs/audit-import.md`), the baseline
-  compares each one, and `test/import-verify-audit.test.ts` runs the real importer
+  compares each one, and ~~test/import-verify-audit.test.ts~~ runs the real importer
   into the verifier and asserts zero diffs and empty gaps for these five tables.
   The importer's dispositions are explicit, not silent drops:
   - Morph and user references keep their legacy internal IDs. `subject_id`,
@@ -272,15 +272,12 @@ The historical, non-actionable cutover record is
 ## Tests
 
 ```sh
-# Focused two-schema CLI/database fixture; guard runs before driver construction.
-DATABASE_URL=postgres://agent_test@agent-testdb:5432/two_web_next \
-  npm test -- test/import-verify.test.ts
-
 # Full repo check without an inherited DB URL (live suites skip explicitly).
 env -u DATABASE_URL npm run check
 ```
 
-The focused fixture owns randomly named legacy/Next schemas, loads synthetic
+The December 2026 test purge removed the focused two-schema fixture
+(~~test/import-verify.test.ts~~); this paragraph records what it covered. The fixture owned randomly named legacy/Next schemas, loads synthetic
 legacy DDL and canonical Next migrations, uses raw driver pools separate from
 Drizzle serializers, and removes only its own schemas/scratch files. It tests
 exit 0, missing/extra/changed rows exit 1, simultaneous diffs at equal row counts,
@@ -288,8 +285,7 @@ batch boundaries, sample truncation, opaque bigint/composite/unicode keys,
 microseconds, SQL NULL versus JSON null, nested numeric-scale canonicalization,
 unknown-age retention rows, required/optional channel-binding DSNs, duplicate/NULL
 keys, read-only enforcement, redacted errors, display-name precedence with NULL/empty
-fallbacks, and baseline-map query compatibility. `test/import-verify-chain.test.ts`
-runs all four importers in slice order into one synthetic fixture and asserts
-the CLI exits 0 with empty `mappingGaps` on all twelve tables.
-CI runs this same test on
-its service container; no real member records are present.
+fallbacks, and baseline-map query compatibility. The purge also removed
+~~test/import-verify-chain.test.ts~~, which ran all four importers in slice order
+into one synthetic fixture and asserted empty `mappingGaps` on all twelve tables.
+Green CI no longer proves that end-to-end reconciliation.
