@@ -166,8 +166,9 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
     align-items: center;
   }
   .sorts, .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-block: 1rem; }
-  .sorts a[aria-current="true"] { font-weight: 700; text-decoration: none; }
-  .label { color: var(--color-lobby-muted); font-size: 0.875rem; }
+  .sorts a[aria-current="true"] { color: var(--t1); font-weight: 700; text-decoration: underline 2px var(--ember); }
+  .sorts a:active { text-decoration-style: double; }
+  .label { color: var(--t2); font-size: 0.875rem; }
   .shelf { margin-block: 1.5rem; }
   .shelf-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1rem; }
   .games {
@@ -179,9 +180,9 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
   }
   .game-card {
     height: 100%;
-    border: 1px solid var(--color-lobby-line);
+    border: 1px solid var(--border);
     border-radius: 0.75rem;
-    background: var(--color-lobby-raised) var(--ember-panel);
+    background: var(--g2) var(--ember-panel);
     padding: 0.75rem;
   }
   img, .cover {
@@ -193,7 +194,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
     border-radius: 0.5rem;
     margin-block-end: 0.75rem;
   }
-  .cover { border: 1px dashed var(--color-lobby-line); }
+  .cover { border: 1px dashed var(--border); }
   .card-title { font-size: 1.05rem; line-height: 1.2; overflow-wrap: anywhere; margin: 0 0 0.5rem; }
   .featured .games { grid-template-columns: 1fr; }
   .featured .game-card {
