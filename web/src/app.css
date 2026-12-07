@@ -54,6 +54,34 @@ html body {
   color: var(--color-lobby-ink);
 }
 
+/* Styled-shell site footer: the pinned Ember footer roles (vendor/design-kit
+ * tokens.css canvas, hair-1, tertiary text, link and focus ring) through the
+ * .base-theme variables. Content leaves strip this sheet and keep the leaf
+ * CSS footer. These selectors outrank the theme.css footer, link and focus rules. */
+.base-theme footer.site-footer {
+  background: var(--g0);
+  border-top: 1px solid var(--color-hair1);
+  color: var(--t3);
+}
+.base-theme footer.site-footer nav a {
+  color: var(--ember);
+}
+.base-theme footer.site-footer nav a:hover {
+  color: var(--accent-hi);
+}
+.base-theme footer.site-footer a:focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+@media (forced-colors: active) {
+  .base-theme footer.site-footer {
+    border-top-color: CanvasText;
+  }
+  .base-theme footer.site-footer a:focus-visible {
+    outline-color: Highlight;
+  }
+}
+
 /* Hono keeps its light admin palette. Kit's shared admin chrome adapts only
  * help/footer ink and the repeat surface to the root layout's dark canvas.
  * The light ink is set directly on those elements: overriding --muted on the

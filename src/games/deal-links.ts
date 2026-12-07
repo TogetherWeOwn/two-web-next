@@ -13,6 +13,10 @@ const stores: Record<DealStore, { hosts: string[]; path: RegExp }> = {
     hosts: ["2game.com", "www.2game.com"],
     path: /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?[a-z0-9]+(?:-[a-z0-9]+)*\/?$/,
   },
+  indiegala: {
+    hosts: ["www.indiegala.com"],
+    path: /^\/store\/game\/[a-z0-9]+(?:-[a-z0-9]+)*\/[0-9A-Za-z_]{1,48}$/,
+  },
 };
 
 export function httpsUrl(raw: unknown): URL | null {

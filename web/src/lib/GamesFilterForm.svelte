@@ -30,6 +30,15 @@ let { form }: { form: GamesFilterFormModel } = $props();
       <label><input type="checkbox" name="platform" value={item.name} checked={item.checked} /> {item.label}</label>
     {/each}
   </fieldset>
+  <fieldset>
+    <legend>Steam reviews</legend>
+    <div class="review-field">
+      <label for="review-min">Minimum positive (%)</label>
+      <input id="review-min" type="number" name="review_min" min="0" max="100" step="1" inputmode="numeric"
+        value={form.reviewMin} aria-describedby="review-min-hint" />
+      <small id="review-min-hint">Requires reviews checked in the past 24 hours.</small>
+    </div>
+  </fieldset>
   {#if form.themes.length}
     <fieldset class="themes">
       <legend id="games-themes-label">Themes</legend>
@@ -51,7 +60,7 @@ let { form }: { form: GamesFilterFormModel } = $props();
 </form>
 
 <style>
-  .filters { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; }
+  .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; }
   .filters fieldset {
     display: flex;
     flex-wrap: wrap;
@@ -66,6 +75,9 @@ let { form }: { form: GamesFilterFormModel } = $props();
   .filters legend { padding-inline: 0.25rem; font-weight: 700; }
   .filters label { display: inline-flex; align-items: center; gap: 0.375rem; }
   .filters input[type="number"] { width: 5.5rem; }
+  .review-field { display: grid; justify-items: start; gap: 0.375rem; }
+  .review-field input { font: inherit; min-block-size: 2rem; }
+  @media (pointer: coarse) { .review-field input { min-block-size: 3rem; } }
   .themes { min-inline-size: 0; max-inline-size: 100%; }
   .themes select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2rem; font: inherit; }
   .themes label { overflow-wrap: anywhere; }
