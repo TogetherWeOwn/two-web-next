@@ -9,6 +9,7 @@ import {
   loadCatalogDeals,
   loadCatalogGame,
   loadCatalogStoreDeals,
+  loadSponsoredDeal,
   lowestGamePrices,
   relatedGames,
 } from "../src/games/catalog";
@@ -721,6 +722,25 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     const link = new URL(tracked!.href);
     expect(link.origin).toBe("https://humblebundle.sjv.io");
     expect(link.searchParams.get("u")).toBe("https://www.humblebundle.com/store/catalog-deal");
+
+    const indieGala = "https://www.indiegala.com/store/game/example-game/123";
+    const [indie] = await sql<{ id: string }[]>`insert into game_deals
+      (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
+      values (9000004, 'indiegala', '123', 'USD', 999, ${indieGala}, now(), now() + interval '30 minutes', true)
+      returning id`;
+    expect(await loadSponsoredDeal(fixture!.db, indie!.id)).toBeNull();
+    await sql`update store_affiliate_configs set enabled = true, link_method = 'param',
+      param_name = 'ref', affiliate_tag = 'fixture' where store_key = 'indiegala'`;
+    expect(await loadCatalogDeals(fixture!.db)).toContainEqual(
+      expect.objectContaining({ href: `${indieGala}?ref=fixture`, sponsored: true }),
+    );
+    expect(await loadSponsoredDeal(fixture!.db, indie!.id)).toEqual({
+      href: `${indieGala}?ref=fixture`,
+      slug: "catalog-deal",
+      store: "indiegala",
+    });
+    await sql`update store_affiliate_configs set enabled = false where store_key = 'indiegala'`;
+    expect(await loadSponsoredDeal(fixture!.db, indie!.id)).toBeNull();
   });
 
   it("filters verified zero-price offers before the hub and store limits", async () => {
@@ -997,10 +1017,17 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       [{ product_hosts: ["xn--a.example"] }, "gog"],
       [{ product_hosts: ["192.168.0.1"] }, "gog"],
       [{ product_hosts: ["shop.example"] }, "steam"],
+      [{ enabled: true, link_method: "none" }, "indiegala"],
+      [{ ...patch, link_method: "param", param_name: "partner" }, "indiegala"],
     ] as const)
       expect((await update(body, { store })).status).toBe(
         store === "Bad_Key" || store === "missing-store" ? 404 : 400,
       );
+    expect(
+      (await update({ ...patch, link_method: "param", param_name: "ref" }, { store: "indiegala" }))
+        .status,
+    ).toBe(200);
+    expect((await update({ enabled: false }, { store: "indiegala" })).status).toBe(200);
     expect(
       await sql`select 1 from store_affiliate_configs where store_key in ('new-store', 'live-store')`,
     ).toEqual([]);
@@ -1376,6 +1403,57 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       "browse-f",
     ]);
     expect(hidden.every(({ community }) => community === null)).toBe(true);
+  });
+
+  it("filters by the exact positive share of fresh reviews for the current Steam app", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    try {
+      await isolated.db.transaction(async (db) => {
+        // One transaction keeps now() fixed so the 24-hour boundary is exact.
+        // The isolated schema carries the migration seed catalog; clear it.
+        await db.execute(query`truncate games, game_steam_apps cascade`);
+        await db.execute(query`insert into game_steam_apps (app_id, review_total, review_positive, reviews_fetched_at)
+          values (1, 2000000000, 1599999999, now()),
+            (2, 2000000000, 1600000000, now() - interval '24 hours' + interval '1 microsecond'),
+            (3, 2000000000, 1600000001, now()),
+            (4, 1, 1, now()), (5, 1, 0, now()), (6, 0, 0, now()),
+            (7, 1, 1, now() - interval '24 hours'),
+            (8, 1, 1, now() - interval '25 hours'),
+            (9, 1, 1, null), (10, null, null, now()), (11, 1, null, now())`);
+        await db.execute(query`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, steam_app_id)
+          select id, slug, case when hydrated then slug end, published,
+            case when hydrated then now() end, case when hydrated then now() + interval '1 day' end, app_id
+          from (values
+            (1, 'below', true, true, 1), (2, 'exact', true, true, 2), (3, 'above', true, true, 3),
+            (4, 'perfect', true, true, 4), (5, 'zero-positive', true, true, 5), (6, 'zero-reviews', true, true, 6),
+            (7, 'at-cutoff', true, true, 7), (8, 'stale', true, true, 8), (9, 'no-timestamp', true, true, 9),
+            (10, 'no-counts', true, true, 10), (11, 'no-positive-count', true, true, 11),
+            (12, 'no-summary', true, true, 12), (13, 'no-app', true, true, null),
+            (14, 'unpublished', false, true, 4), (15, 'unhydrated', true, false, 4)
+          ) as fixture(id, slug, published, hydrated, app_id)`);
+
+        const slugs = async (filters: GamesFilters = {}) =>
+          (
+            await listGamesIndex(db, { sort: "name", page: 1, community: false, filters })
+          ).games.map(({ slug }) => slug);
+        expect(await slugs()).toHaveLength(13);
+        expect(await slugs({ reviewBand: 0 })).toEqual([
+          "above",
+          "below",
+          "exact",
+          "perfect",
+          "zero-positive",
+        ]);
+        expect(await slugs({ reviewBand: 80 })).toEqual(["above", "exact", "perfect"]);
+        expect(await slugs({ reviewBand: 81 })).toEqual(["perfect"]);
+        expect(await slugs({ reviewBand: 100 })).toEqual(["perfect"]);
+
+        await db.execute(query`update games set steam_app_id = 12 where slug = 'perfect'`);
+        expect(await slugs({ reviewBand: 100 })).toEqual([]);
+      });
+    } finally {
+      await isolated.dispose();
+    }
   });
 
   it("reads public Community counts only for displayed name and release cards", async () => {

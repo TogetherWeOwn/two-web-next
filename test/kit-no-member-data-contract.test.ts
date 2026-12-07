@@ -62,6 +62,7 @@ import { renderEventsHtml } from "../src/kit-events-html";
 import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
+import { dispatchHookRequest } from "../src/route-ownership";
 import type { PublicEvent } from "../src/events/reads";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
@@ -379,7 +380,7 @@ type BundleLoads = {
   gameShare: (args: { request: Request; params: { slug: string } }) => Promise<Response>;
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
-  dealsMarkdown: (args: Pick<AnyLoadArgs, "request">) => Promise<Response>;
+  dealsMarkdown: (args: Pick<AnyLoadArgs, "request" | "locals">) => Promise<Response>;
   observeHttpRequest: typeof import("../src/http/request-observation").observeHttpRequest;
   dispatchHookRequest: typeof import("../src/route-ownership").dispatchHookRequest;
   aboutLoad: AnyLoad;
@@ -1933,6 +1934,7 @@ describe("Kit Deals Markdown anonymous payload", () => {
   const markdown = (method: string, search = "", headers?: HeadersInit) =>
     loads.dealsMarkdown({
       request: new Request(`${origin}/deals.md${search}`, { method, headers }),
+      locals: {},
     });
 
   it("mirrors public hub offers with disclosure, canonical, staging noindex and a bodyless HEAD", async () => {
@@ -2141,6 +2143,127 @@ describe("Kit Deals Markdown anonymous payload", () => {
   });
 });
 
+describe("Kit catalog anonymous payloads", () => {
+  it.each([
+    [
+      "/games/example-game",
+      "/games/:slug",
+      "Example Game",
+      { slug: "example-game", game: "upstream", deals: {} },
+    ],
+    ["/deals", "/deals", "12.49", { slug: null, game: null, deals: { finalMinor: 1 } }],
+    ["/deals.md", "/deals.md", "19.99", { slug: null, game: null, deals: { upstream: 1 } }],
+  ])(
+    "GET %s records one safe GDA event using the response's support reference",
+    async (path, route, served, outcome) => {
+      const [game, deal] = catalogPayloads;
+      const offer = {
+        ...deal.row,
+        name: "Steam",
+        storeKey: "steam",
+        network: "steam",
+        linkMethod: "none",
+        product_url: "https://store.steampowered.com/app/620/",
+        productHosts: ["store.steampowered.com"],
+      };
+      const checkedAt = "2026-11-29T12:15:00.000Z";
+      vi.spyOn(Date, "now").mockReturnValue(Date.parse(checkedAt));
+      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+      const fetcher = vi.fn(async () =>
+        route === "/deals"
+          ? Response.json({
+              store: "steam",
+              productId: "620",
+              prices: [
+                {
+                  region: "us",
+                  checkedAt,
+                  status: "priced",
+                  price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
+                },
+              ],
+            })
+          : new Response("private provider error", { status: 503 }),
+      );
+      vi.stubGlobal("fetch", fetcher);
+      const appUrl = "https://next.example.test";
+      const url = new URL(`${path}?ref=private-query`, appUrl);
+      const gameDetail = route === "/games/:slug";
+      const ray = "0123456789abcdef-LHR";
+      const request = async (enabled: string) => {
+        useEnv(
+          baseEnv({
+            IGDB_GAMES_ENABLED: "true",
+            DEALS_HUB_ENABLED: gameDetail ? "false" : "true",
+            GDA_ENABLED: enabled,
+            GDA_API_URL: "https://gda.example.test",
+            GDA_API_KEY: "fixture-gda-key",
+            ADMIN_DB: { execute: async () => [gameDetail ? game.row : offer] },
+          }),
+        );
+        return dispatchHookRequest(
+          {
+            url,
+            request: new Request(url, {
+              headers: {
+                "cf-ray": ray,
+                "x-request-id": "fedcba9876543210-LHR",
+                authorization: "Bearer fixture-request-header",
+              },
+            }),
+            route: null,
+            locals: {},
+          },
+          {
+            appUrl,
+            catalog: { games: "true", deals: "true" },
+            honoFetch: async () => {
+              throw new Error("Expected the Kit route");
+            },
+            resolve: async ({ request, locals }) => {
+              const args = {
+                ...guestArgs(url.href),
+                request,
+                locals: locals as AnyLoadArgs["locals"],
+              };
+              if (route === "/deals.md") return loads.dealsMarkdown(args);
+              return Response.json(
+                gameDetail
+                  ? await loads.gameLoad({ ...args, params: { slug: "example-game" } })
+                  : await loads.dealsLoad(args),
+              );
+            },
+          },
+        );
+      };
+
+      const enabled = await request("true");
+      expect(enabled.status).toBe(200);
+      expect(await enabled.text()).toContain(served);
+      expect(fetcher).toHaveBeenCalledOnce();
+      expect(enabled.headers.get("x-request-id")).toBe(ray);
+      expect(info.mock.calls).toEqual([
+        [
+          {
+            event: "gda_read",
+            route,
+            request_id: enabled.headers.get("x-request-id"),
+            ...outcome,
+          },
+        ],
+      ]);
+
+      info.mockClear();
+      fetcher.mockClear();
+      const disabled = await request("false");
+      expect(disabled.status).toBe(200);
+      expect(await disabled.text()).toContain(gameDetail ? "Example Game" : "19.99");
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(info).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("Kit games browse anonymous payloads", () => {
   const origin = "https://next.example.test";
   const card = { slug: "game-0", name: "Game 0", coverUrl: null, genres: [], platforms: [] };
@@ -2344,6 +2467,7 @@ describe("Kit games browse anonymous payloads", () => {
       "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
       "price_min=1.005|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
       "price_max=4.9900000000000000001|price_max=1000.01|price_max=-0.01|price_max=5e999|price_max=5e-999|price_max=5&price_max=4.99",
+      "review_min=-1|review_min=101|review_min=79.5|review_min=0x50|review_min=80&review_min=80|review_min=&review_min=80",
     ];
     const cases = [
       ...["preset=free", "sort=price", "low=1", "price_max=4.99"].map(
@@ -2575,6 +2699,41 @@ describe("Kit games browse anonymous payloads", () => {
     });
   });
 
+  it("keeps the minimum Steam rating on sort and page links without exposing Community data", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    useEnv(baseEnv({ ...on, STEAM_LINKING_ENABLED: "true", ADMIN_DB: { execute } }));
+    const mirror = "https://mirror.example.test";
+    const search = "review_min=80&sort=name&page=2";
+    const setHeaders = vi.fn();
+    const data = (await loads.gamesLoad({
+      ...guestArgs(`${mirror}/games?${search}`),
+      setHeaders,
+    })) as { games: unknown[] };
+    expect(data).toMatchObject({
+      canonical: `${origin}/games?${search}`,
+      filters: { reviewMin: "80", sort: "name", active: true },
+      prevHref: "/games?review_min=80&sort=name",
+      nextHref: "/games?review_min=80&sort=name&page=3",
+      sorts: expect.arrayContaining([
+        {
+          value: "release",
+          label: "Newest",
+          href: "/games?review_min=80&sort=release",
+          current: false,
+        },
+      ]),
+    });
+    expect(data.games).toHaveLength(24);
+    expect(data.games[0]).toEqual({
+      ...card,
+      releaseDate: null,
+      community: null,
+      priceUsdCents: null,
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    assertNoMemberBytes(serializePayload(data), "/games");
+  });
+
   it("ignores filter parameters while the filters flag is off", async () => {
     const execute = vi.fn().mockResolvedValue(rows);
     useEnv(
@@ -2586,7 +2745,9 @@ describe("Kit games browse anonymous payloads", () => {
       status: 404,
     });
     expect(data).toMatchObject({ filters: null });
-    const blank = await loads.gamesLoad(guestArgs(`${origin}/games?price_max=&when=`));
+    const blank = await loads.gamesLoad(
+      guestArgs(`${origin}/games?price_max=&when=&review_min=bad`),
+    );
     expect(blank).toMatchObject({ filters: null });
   });
 

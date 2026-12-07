@@ -416,7 +416,8 @@ export function renderBoundary(status, message, url, routeId) {
   const renderUrl = (route: AdminRoute): string => new URL(route.path, APP_URL).href;
 
   function dashboardLinkPattern(link: ListLink): RegExp {
-    return new RegExp(`<a href="${link.href}">\\s*${link.label}\\s*</a>`);
+    // Scoped styles may add a class after href; href and label stay exact.
+    return new RegExp(`<a href="${link.href}"(?:\\s[^>]*)?>\\s*${link.label}\\s*</a>`);
   }
 
   function expectAdminChrome(

@@ -51,7 +51,7 @@ type GamesIndexOptions = {
   deals?: boolean;
 };
 
-export async function listGamesIndex(db: Db, options: GamesIndexOptions) {
+export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesIndexOptions) {
   const { sort, page, community, filters = {}, deals = false } = options;
   const { priceMinCents, priceMaxCents, historicalLow, preorder } = filters;
   const gameFilters = gamesFilterSql(filters);

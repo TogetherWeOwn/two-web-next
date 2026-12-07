@@ -1,5 +1,5 @@
 import type { JobsEnv } from "../env";
-import { humbleImpactUrl, merchantHttpsUrl, merchantProductUrl } from "./deal-links";
+import { httpsUrl, humbleImpactUrl, merchantHttpsUrl, merchantProductUrl } from "./deal-links";
 import type { DealStore, StorePrice } from "./deal-prices";
 
 const LIMIT = 12;
@@ -21,6 +21,8 @@ type DealFeedEnv = Pick<
   | "IMPACT_HUMBLE_CATALOG_ID"
   | "IMPACT_HUMBLE_CAMPAIGN_ID"
   | "TWO_GAME_FEED_URL"
+  | "GDA_API_URL"
+  | "GDA_API_KEY"
 >;
 
 function products(raw: string | undefined, store: DealStore): Product[] {
@@ -194,6 +196,41 @@ async function twoGamePrices(
   return [...offers.values()];
 }
 
+async function indieGalaPrices(
+  setup: DealFeedEnv,
+  mapped: Product[],
+  now: number,
+  fetcher: typeof fetch,
+) {
+  const base = httpsUrl(setup.GDA_API_URL);
+  if (!base || !setup.GDA_API_KEY) throw new Error("IndieGala Game Data API configuration missing");
+  const url = new URL("/v1/deals?store=indiegala&region=us&currency=USD&limit=100", base);
+  const page = record(await fetchJson(fetcher, url, `Bearer ${setup.GDA_API_KEY}`));
+  const items: unknown = page.items;
+  if (!Array.isArray(items) || items.length > 100) throw new Error("Invalid IndieGala deals feed");
+  const byId = new Map(mapped.map((product) => [product.offerKey, product]));
+  const offers = new Map<string, StorePrice>();
+  for (const row of items) {
+    const item = record(row);
+    const productId = item.productId;
+    const product = typeof productId === "string" ? byId.get(productId) : undefined;
+    const amount = record(item.price);
+    if (
+      !product ||
+      item.store !== "indiegala" ||
+      item.region !== "us" ||
+      item.status !== "priced" ||
+      amount.currency !== "USD" ||
+      amount.exponent !== 2 ||
+      merchantProductUrl("indiegala", item.storeUrl)?.href !== product.productUrl
+    )
+      continue;
+    const offer = price(product, now, amount.finalMinor, amount.initialMinor);
+    if (offer?.discounted) offers.set(product.offerKey, offer);
+  }
+  return [...offers.values()];
+}
+
 export async function fetchStorePrices(
   store: DealStore,
   setup: DealFeedEnv,
@@ -204,6 +241,7 @@ export async function fetchStorePrices(
   if (!mapped.length) return [];
   const now = observedAt.getTime();
   if (store === "2game") return twoGamePrices(setup.TWO_GAME_FEED_URL, mapped, now, fetcher);
+  if (store === "indiegala") return indieGalaPrices(setup, mapped, now, fetcher);
   const load =
     store === "humble-bundle"
       ? impactSource(setup, now, fetcher)
