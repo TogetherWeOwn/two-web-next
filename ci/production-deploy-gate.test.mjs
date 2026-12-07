@@ -2813,7 +2813,7 @@ test("live ledger read rejects non-2xx responses before reading the body", async
 test("pending migrations stop the promotion with a migrator-blocked error (CLI)", () => {
   // The workflow step message must name db-migrate.yml and the blocker.
   const gate = readFileSync(new URL("./production-deploy-gate.mjs", import.meta.url), "utf8");
-  assert.match(gate, /run db-migrate\.yml \(target production\) first/);
+  assert.match(gate, /run db-migrate\.yml first/);
   assert.match(gate, /least-privilege migrator/);
 });
 
@@ -2984,7 +2984,7 @@ test("check-migrations CLI stops manual dispatch until db-migrate plus audited c
   const stopped = spawnGateCli(["--check-migrations"], base, journals);
   assert.equal(stopped.status, 1);
   assert.match(stopped.stderr, /0001_b/);
-  assert.match(stopped.stderr, /run db-migrate\.yml \(target production\) first/);
+  assert.match(stopped.stderr, /run db-migrate\.yml first/);
   assert.match(stopped.stderr, /migrations_applied=true/);
   // The workflow renders the boolean input default as the string "false",
   // so only the exact "true" confirmation releases the stop.
@@ -2994,7 +2994,7 @@ test("check-migrations CLI stops manual dispatch until db-migrate plus audited c
     journals,
   );
   assert.equal(defaulted.status, 1);
-  assert.match(defaulted.stderr, /run db-migrate\.yml \(target production\) first/);
+  assert.match(defaulted.stderr, /run db-migrate\.yml first/);
   // After db-migrate applied the entries, the operator-confirmed re-dispatch
   // continues with an audited log line naming the pending tags.
   const continued = spawnGateCli(
@@ -3199,7 +3199,7 @@ test("check-migrations CLI halts closed with a ledger reason when the ledger is 
   );
   assert.equal(manual.status, 1);
   assert.match(manual.stderr, /ledger/i);
-  assert.match(manual.stderr, /run db-migrate\.yml \(target production\) first/);
+  assert.match(manual.stderr, /run db-migrate\.yml first/);
   assert.match(manual.stderr, /migrations_applied=true/);
 });
 

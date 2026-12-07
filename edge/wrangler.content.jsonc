@@ -1,0 +1,13 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "ts-two-web-next-contentbuild-edge",
+  "main": "content-worker.ts",
+  "compatibility_date": "2026-09-29",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "services": [{ "binding": "ORIGIN", "service": "ts-two-web-next-contentbuild-kit" }],
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
+  "observability": { "enabled": true, "redact_query_string": true, "traces": { "enabled": false } },
+  "vars": { "APP_URL": "https://ts-two-web-next-contentbuild-edge.example.workers.dev" }
+}

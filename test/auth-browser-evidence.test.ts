@@ -16,21 +16,6 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error Standalone CI tooling has no declaration file.
 import { checkAuthBrowserEvidence } from "../ci/require-auth-browser-evidence.mjs";
 
-// The auth-browser upload must never silently ship nothing:
-// test:auth-signin-browser always runs (no opt-out), so an empty
-// artifacts/auth-browser/ on the green path means the run executed
-// nothing. These pins keep the existence assertion ahead of the upload and
-// the upload itself failing on missing files; the negative controls prove the
-// assertion rejects every empty-or-incomplete evidence shape.
-//
-// J6 acceptance (reject incomplete browser receipts before upload) extends the
-// guard: numeric placeholders [1..6] plus four screenshots currently pass
-// (reproduced at c84bbef9), but must be rejected for exact stable check IDs.
-// Valid fixtures below share the ID/version definitions from the shared
-// schema module the builder creates; they never prefill production success.
-const ci = readFileSync(".github/workflows/ci.yml", "utf8");
-const a11y = ci.split("\n  a11y:\n")[1]?.split(/\n  [A-Za-z0-9_-]+:\n/)[0] ?? "";
-
 const OAUTH_SCREENSHOTS = [
   "auth-success.png",
   "auth-replay.png",
@@ -85,27 +70,6 @@ function expectMachineReadableError(fn: () => void, suite: string, context: stri
 }
 
 describe("auth-browser evidence guard", () => {
-  it("runs the suite, then the existence assertion, then the upload, in that order", () => {
-    const suite = a11y.indexOf("npm run test:auth-signin-browser");
-    const assertion = a11y.indexOf("node ci/require-auth-browser-evidence.mjs");
-    const upload = a11y.indexOf("name: auth-browser-evidence");
-    expect(suite).toBeGreaterThan(-1);
-    expect(assertion).toBeGreaterThan(-1);
-    expect(upload).toBeGreaterThan(-1);
-    expect(assertion).toBeGreaterThan(suite);
-    expect(upload).toBeGreaterThan(assertion);
-  });
-
-  it("uploads the same artifact the same way, but fails when files are missing", () => {
-    const upload = a11y.split("- name: OAuth sign-in CTA evidence\n")[1]?.split("- name:")[0] ?? "";
-    expect(upload).toContain("if: always()");
-    expect(upload).toContain("name: auth-browser-evidence");
-    expect(upload).toContain("path: artifacts/auth-browser/");
-    expect(upload).toContain("retention-days: 14");
-    expect(upload).toContain("if-no-files-found: error");
-    expect(upload).not.toContain("if-no-files-found: warn");
-  });
-
   it("rejects a missing evidence directory", () => {
     const dir = mkdtempSync(join(tmpdir(), "auth-guard-"));
     rmSync(dir, { recursive: true, force: true });

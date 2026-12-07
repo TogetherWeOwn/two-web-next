@@ -3,10 +3,11 @@ import { observeDealsRead } from "../http/request-observation";
 import { canonicalUrl } from "../seo";
 import { type CatalogDeal, catalogDb, type DealStoreSlug, loadCatalogDeals } from "./catalog";
 import { gdaClient } from "./gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals } from "./gda-read";
+import { GDA_READ_TIMEOUT_MS, type GdaDealsRoute, gdaDeals } from "./gda-read";
 
 export async function readDealsHub(
   env: Env,
+  correlation: { route: GdaDealsRoute; requestId: string | undefined },
   store?: DealStoreSlug,
   request?: Request,
   freeOnly = false,
@@ -17,14 +18,15 @@ export async function readDealsHub(
     (local) => {
       const withGda = !request || request.method === "GET";
       const gda = withGda && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-      if (gda) return gdaDeals(gda, local);
+      if (gda) return gdaDeals(gda, local, correlation.route, correlation.requestId);
     },
   );
-  if (!freeOnly) return deals;
-
-  // A newer quote can make a catalog offer paid. A quote can also expire during the read.
+  // Any offer can expire while the read waits on the Game Data API, including a local fallback.
+  // A newer quote can also make a catalog offer paid, which only the Free view rules out.
   const now = Date.now();
-  return deals.filter((deal) => deal.amount === 0 && Date.parse(deal.validUntil) > now);
+  return deals.filter(
+    (deal) => Date.parse(deal.validUntil) > now && (!freeOnly || deal.amount === 0),
+  );
 }
 
 const offerLabel = (label: string) =>

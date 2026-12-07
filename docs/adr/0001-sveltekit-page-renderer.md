@@ -14,7 +14,7 @@ SvelteKit tree in [`web/`](../../web/) is a strangler. Its hook asks the
 method-aware manifest in [`src/route-ownership.ts`](../../src/route-ownership.ts)
 which renderer owns each request, and it hands every other request to the
 unchanged in-process Hono app. The Kit Worker runs on the preview Worker and,
-through [`deploy.yml`](../../.github/workflows/deploy.yml) and
+through [`scripts/deploy.sh`](../../scripts/deploy.sh) (nightly [`release.yml`](../../.github/workflows/release.yml)) and
 [`web/wrangler.staging.jsonc`](../../web/wrangler.staging.jsonc), on staging.
 Staging admits only the archive and static families (`stagingManifestFor`).
 No production request is Kit-rendered today.

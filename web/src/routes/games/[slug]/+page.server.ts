@@ -14,7 +14,7 @@ import {
   priceBlockOffers,
 } from "../../../../../src/games/price-block";
 import { reviewNotice } from "../../../../../src/games/review-view";
-import { gameSlugFromPath } from "../../../../../src/games/routes";
+import { gameSlugFromPath, gamesBrowseHref } from "../../../../../src/games/routes";
 import { gameExtrasEnabled } from "../../../../../src/games/store-extras";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
@@ -53,6 +53,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     {
       includeOffers: dealsEnabled,
       countView: isGet,
+      enqueueHydration: isGet,
       includeSteamStore: isGet && gameExtrasEnabled(env),
       rankScope:
         env.GAME_RANKS_ENABLED === "true" ? (membersVisible ? "community" : "global") : undefined,
@@ -60,11 +61,11 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   );
   if (!found) error(404, "Game not found");
   // The IGDB id joins the Game Data API only; it stays out of the page data.
-  const { igdbId, steamAppId: _steamAppId, ranks, steamStore, ...local } = found;
+  const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
   const [game, prices] = await Promise.all([
-    gda ? gdaGamePage(gda, local, igdbId, slug) : local,
+    gda ? gdaGamePage(gda, local, igdbId, slug, locals.requestId) : local,
     env.GAME_PRICES_ENABLED === "true"
       ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
       : null,
@@ -99,9 +100,16 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       },
     }),
     ...(steamStore && { steamStore }),
+    ...(dealsEnabled &&
+      !deals.length &&
+      !priceOffers.length &&
+      steamAppId && {
+        steamFallbackUrl: `https://store.steampowered.com/app/${steamAppId}/`,
+      }),
     slug,
     dealsEnabled,
     about,
+    gamesBrowseHref: gamesBrowseHref(env),
     genreLinks: gameGenreLinks(env, genres, local.genres),
     crossplay: crossplay
       ? {

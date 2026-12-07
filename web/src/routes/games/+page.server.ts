@@ -23,6 +23,7 @@ import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
+import { gamesIndexLinked } from "../../../../src/games/routes";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -37,6 +38,7 @@ const SORT_LABELS = {
   soonest: "Releasing soonest",
   price: "Lowest price",
   "most-played": "Most played (Global)",
+  "top-sellers": "Top sellers (Global)",
   "most-wanted": "Most wanted (Community)",
 } satisfies Record<GamesIndexSort, string>;
 
@@ -64,7 +66,7 @@ function gamesIndexHref(sort: GamesIndexSort, page = 1, query?: GamesQuery) {
 }
 
 export const load: PageServerLoad = async ({ url, setHeaders }) => {
-  if (env.IGDB_GAMES_ENABLED !== "true" || env.GAMES_INDEX_ENABLED !== "true") {
+  if (!gamesIndexLinked(env.IGDB_GAMES_ENABLED, env.GAMES_INDEX_ENABLED)) {
     error(404, "Games not found");
   }
   const deals = env.DEALS_HUB_ENABLED === "true";
