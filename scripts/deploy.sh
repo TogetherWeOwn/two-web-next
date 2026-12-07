@@ -108,7 +108,8 @@ deploy_production() {
 
   export WORKER_NAME="$worker" VERSION_TAG="$tag" PREV_VERSION="$prev" NEW_VERSION="$new"
   export ERROR_RATE_THRESHOLD=0.05 ERROR_RATE_MIN_REQUESTS=20
-  export ERROR_RATE_WINDOW_MINUTES=10 ERROR_RATE_SOAK_SECONDS=60
+  export ERROR_RATE_WINDOW_MINUTES=10 ERROR_RATE_SOAK_SECONDS=30
+  export ERROR_RATE_ATTEMPTS=2 ERROR_RATE_RETRY_SECONDS=30
   for pct in 5 50 100; do
     mapfile -t spec < <(node "$promote/gradual-promote.mjs" --deploy-spec "$tag" "$pct" "$prev")
     PROMOTION_PERCENTAGE="$pct" node "$promote/pre-promotion-check.mjs"

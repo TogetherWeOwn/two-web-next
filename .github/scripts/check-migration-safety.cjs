@@ -13,12 +13,19 @@ function violations(sql) {
   if (/^[ \t]*--[ \t]*contract:[ \t]*\S/im.test(sql)) return [];
   const found = [];
   const body = withoutComments(sql);
-  if (/\bDROP\s+(?:TABLE|COLUMN)\b/i.test(body)) found.push("drops a table or column");
+  if (
+    /\bDROP\s+(?:TABLE|COLUMN)\b/i.test(body) ||
+    /\bALTER\s+TABLE\b[^;]*?,\s*DROP\s+(?!CONSTRAINT\b|DEFAULT\b|NOT\b|IDENTITY\b|EXPRESSION\b)/i.test(body) ||
+    /\bALTER\s+TABLE\b[^;]*?\bDROP\s+(?!CONSTRAINT\b|DEFAULT\b|NOT\b|IDENTITY\b|EXPRESSION\b|COLUMN\b|TABLE\b)/i.test(body)
+  )
+    found.push("drops a table or column");
   if (/\bALTER\s+TABLE\b[^;]*?\bRENAME\s+(?:TO|COLUMN)\b/i.test(body))
     found.push("renames a table or column");
   if (/\bALTER\s+COLUMN\b[^;]*?\bSET\s+NOT\s+NULL\b/i.test(body))
     found.push("adds NOT NULL to an existing column");
-  for (const [, , clause] of body.matchAll(/\bADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?("[^"]+"|\w+)([^,;]*)/gi)) {
+  if (/\bALTER\s+COLUMN\b[^;]*?\bTYPE\b/i.test(body)) found.push("changes a column type");
+  const addColumn = /\bADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"[^"]+"|\w+)((?:[^;,]|,(?!\s*(?:ADD|DROP|ALTER|RENAME)\b))*)/gi;
+  for (const [, clause] of body.matchAll(addColumn)) {
     if (/\bNOT\s+NULL\b/i.test(clause) && !/\bDEFAULT\b/i.test(clause))
       found.push("adds a NOT NULL column without a default");
   }

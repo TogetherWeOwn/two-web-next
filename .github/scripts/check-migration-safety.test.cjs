@@ -14,6 +14,10 @@ ALTER TABLE "t" ADD COLUMN "b" text;
 CREATE INDEX "i" ON "t" ("a");`),
     [],
   );
+  assert.deepEqual(
+    violations('ALTER TABLE "t" ADD COLUMN "a" numeric(10, 2) DEFAULT 0 NOT NULL, ADD COLUMN "b" text, DROP CONSTRAINT "c";'),
+    [],
+  );
 });
 
 test("drop, rename and NOT NULL without default fail", () => {
@@ -24,6 +28,9 @@ test("drop, rename and NOT NULL without default fail", () => {
     'ALTER TABLE "t" RENAME TO "u";',
     'ALTER TABLE "t" ADD COLUMN "a" text NOT NULL;',
     'ALTER TABLE "t" ALTER COLUMN "a" SET NOT NULL;',
+    'ALTER TABLE "t" DROP "a";',
+    'ALTER TABLE "t" ALTER COLUMN "a" SET DATA TYPE bigint;',
+    'ALTER TABLE "t" ADD COLUMN "a" numeric(10, 2) NOT NULL;',
   ])
     assert.equal(violations(sql).length, 1, sql);
 });

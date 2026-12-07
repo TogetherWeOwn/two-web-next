@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
 const liveOwned =
-  /^(?:KIT_ROUTE_.+|DEALS_.+|DISCORD_LIVE_SOCKET_ENABLED|GAME_EXTRAS_ENABLED|GAME_RANKS_ENABLED|GAME_REVIEWS_ENABLED|IGDB_GAMES_ENABLED)$/;
+  /^(?:KIT_ROUTE_.+|DEALS_.+|GAMES_.+|DISCORD_LIVE_SOCKET_ENABLED|GAME_EXTRAS_ENABLED|GAME_RANKS_ENABLED|GAME_REVIEWS_ENABLED|IGDB_GAMES_ENABLED)$/;
 
 export function productionKitConfig(config) {
   if (config.keep_vars !== true) throw new Error("The production Kit config must keep_vars.");

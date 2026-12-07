@@ -2,8 +2,8 @@ name: Deploy preview
 
 # Labeling a same-repository PR `preview` deploys it as the Worker
 # ts-two-web-next-pr<n> on workers.dev, and every later push redeploys it.
-# This job runs the PR's own code with the staging Cloudflare credentials, so only
-# people who can label a PR can start one. Teardown is in preview-cleanup.yml and
+# This job runs the PR's own code with the staging credentials, so it is limited to
+# same-repository PRs (people with write access) and never runs for forks. Teardown is in preview-cleanup.yml and
 # never runs PR code.
 on:
   pull_request:
