@@ -146,9 +146,10 @@ export function gamesFilterForm(
     themes: [...new Set([...publishedThemes, ...(theme ? [theme] : [])])]
       .filter((name) => !otherThemes.includes(name))
       .sort(),
-    hidden: [
-      ...(f.critic === undefined ? [] : [["critic", String(f.critic)]]),
-    ] as [string, string][],
+    hidden: [...(f.critic === undefined ? [] : [["critic", String(f.critic)]])] as [
+      string,
+      string,
+    ][],
     active: query.params.length > 0,
   };
 }
