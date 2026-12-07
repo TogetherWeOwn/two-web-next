@@ -45,6 +45,22 @@ let { form }: { form: GamesFilterFormModel } = $props();
       <small id="games-age-help">An age limit uses the strictest recognized PEGI or ESRB rating and excludes unrated games.</small>
     </div>
   </fieldset>
+  <fieldset class="critic-score">
+    <legend>IGDB critic score</legend>
+    <label for="games-critic">Minimum (1–100)</label>
+    <input
+      id="games-critic"
+      type="number"
+      name="critic"
+      min="1"
+      max="100"
+      step="1"
+      inputmode="numeric"
+      value={form.critic}
+      aria-describedby="games-critic-hint"
+    />
+    <span id="games-critic-hint" class="score-hint">Leave blank to include unrated games.</span>
+  </fieldset>
   {#if form.deals}
     <fieldset>
       <legend>Price (USD)</legend>
@@ -159,5 +175,8 @@ let { form }: { form: GamesFilterFormModel } = $props();
   }
   .playtime input { grid-column: 2; grid-row: 1 / span 2; font: inherit; min-block-size: 3rem; padding-inline: 0.5rem; }
   .playtime .hint { grid-column: 1; color: var(--color-lobby-muted); font-size: 0.875rem; }
+  .filters .critic-score { display: grid; justify-items: start; gap: 0.375rem; }
+  .critic-score input { font: inherit; min-block-size: 3rem; padding-inline: 0.5rem; }
+  .score-hint { color: var(--color-lobby-muted); font-size: 0.875rem; }
   .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
 </style>

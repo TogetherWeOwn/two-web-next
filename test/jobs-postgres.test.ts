@@ -2091,6 +2091,49 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     }
   });
 
+  it("applies the critic floor with platform and sort before paginating", async () => {
+    const platform = "Critic fixture PC";
+    await sql`insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at, platforms, details)
+      select 9000100 + n, 'critic-fixture-' || n, true, 'Critic ' || lpad(n::text, 2, '0'),
+        now(), now() + interval '1 day', array[platform],
+        case when score is not null then jsonb_build_object('critics', jsonb_build_object('score', score)) end
+      from (
+        select n, ${platform}::text as platform, 85 as score from generate_series(1, 24) as rated(n)
+        union all values (25, ${platform}, 100), (26, ${platform}, 84), (27, ${platform}, null), (28, 'Other platform', 100)
+      ) as ratings`;
+    try {
+      const browse = async (sort: GamesIndexSort, page: number, critic?: number) => {
+        const { games, hasNext } = await listGamesIndex(fixture!.db, {
+          sort,
+          page,
+          community: false,
+          filters: { platform: [platform], critic },
+        });
+        return { slugs: games.map(({ slug }) => slug), hasNext };
+      };
+      const first = await browse("critic", 1, 85);
+      expect(first.slugs).toEqual([
+        "critic-fixture-25",
+        ...Array.from({ length: 23 }, (_, i) => `critic-fixture-${i + 1}`),
+      ]);
+      expect(first.hasNext).toBe(true);
+      expect(await browse("critic", 2, 85)).toEqual({
+        slugs: ["critic-fixture-24"],
+        hasNext: false,
+      });
+      expect(await browse("name", 2, 85)).toEqual({
+        slugs: ["critic-fixture-25"],
+        hasNext: false,
+      });
+      expect(await browse("critic", 2)).toEqual({
+        slugs: ["critic-fixture-24", "critic-fixture-26", "critic-fixture-27"],
+        hasNext: false,
+      });
+    } finally {
+      await sql`delete from games where igdb_id between 9000101 and 9000128`;
+    }
+  });
+
   it("links published games that share the most genres, never itself or unpublished games", async () => {
     await sql`insert into games (igdb_id, slug, allowlisted, name, genres, fetched_at, stale_at) values
       (9000011, 'related-source', true, 'Source', '{Puzzle,Indie}', now(), now() + interval '1 day'),

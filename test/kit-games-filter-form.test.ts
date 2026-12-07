@@ -266,6 +266,35 @@ describe("Kit games filter form round trip", () => {
     expect(renderForm(load("", false))).not.toContain('name="tag"');
   });
 
+  it("sets, edits and clears the visible critic floor with a GET submission", () => {
+    const form = renderForm(load("platform=Mac&sort=name", false));
+    expect(form).toContain('for="games-critic"');
+    expect(form).toContain('type="number" name="critic" min="1" max="100" step="1"');
+    const fields = submitted(gamesInputs(form));
+    expect(fields.filter(([name]) => name === "critic")).toEqual([["critic", ""]]);
+    expect(resubmit(edit(fields, "critic", ["7e1"]), false).query?.filters).toEqual({
+      platform: ["Mac"],
+      critic: 70,
+    });
+
+    const preset = submitted(
+      gamesInputs(renderForm(load("preset=acclaimed&platform=Mac&sort=name"))),
+    );
+    expect(preset.filter(([name]) => name === "critic")).toEqual([["critic", "85"]]);
+    expect(preset).toContainEqual(["sort", "name"]);
+    expect(resubmit(edit(preset, "critic", ["90.0"])).query?.filters).toEqual({
+      platform: ["Mac"],
+      critic: 90,
+    });
+    const shared = submitted(
+      gamesInputs(renderForm(load("preset=acclaimed&critic=90&platform=Mac&sort=name"))),
+    );
+    expect(shared.filter(([name]) => name === "critic")).toEqual([["critic", "90"]]);
+    const cleared = edit(shared, "critic", [""]);
+    expect(cleared).toContainEqual(["sort", "name"]);
+    expect(resubmit(cleared).query?.filters).toEqual({ platform: ["Mac"] });
+  });
+
   it.each([
     { selection: "eight unlisted platforms", platforms: eightUnlistedPlatforms },
     { selection: "listed and unlisted platforms", platforms: mixedPlatforms },
