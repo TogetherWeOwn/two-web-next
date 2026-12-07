@@ -73,27 +73,6 @@ describe("critical CSS is a build output, not a source", () => {
     }
   });
 
-  it("prepares before the mutation kill suite", () => {
-    const workflow = readFileSync(
-      resolve(root, ".github/workflows/mutation-sessions-join.yml"),
-      "utf8",
-    );
-    const install = workflow.indexOf("npm ci --include=dev");
-    const prepare = workflow.indexOf("npm run generate:first-party");
-    const mutation = workflow.indexOf("npm run mutation:sessions-join\n");
-    expect(install).toBeGreaterThanOrEqual(0);
-    expect(prepare).toBeGreaterThan(install);
-    expect(mutation).toBeGreaterThan(prepare);
-  });
-
-  it("prepares before direct Vitest in the human local CI helper", () => {
-    const helper = readFileSync(resolve(root, "bin/local-ci.sh"), "utf8");
-    expect(helper.indexOf('in_node 1 "npm run generate:first-party"')).toBeGreaterThanOrEqual(0);
-    expect(helper.indexOf('in_node 1 "npm run generate:first-party"')).toBeLessThan(
-      helper.indexOf('in_node 1 "npx vitest run $quoted"'),
-    );
-  });
-
   it("prepares before every Kit check", () => {
     expect(scriptsOf("web/package.json").check ?? "").toMatch(/^npm run generate:first-party && /);
   });

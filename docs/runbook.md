@@ -67,7 +67,8 @@ Not an incident entry: [Final import and reconcile](#final-import-and-reconcile)
 (scheduled quarterly review, not incident response) and
 [security.txt expiry review and renewal](#securitytxt-expiry-review-and-renewal) and
 [Enable game reviews on the catalog](#enable-game-reviews-on-the-catalog) and
-[About edge cache](#about-edge-cache) (isolated qualification)
+[About edge cache](#about-edge-cache) (isolated qualification) and
+[Deals edge cache](#deals-edge-cache) (isolated qualification)
 are not incident entries; read those sections directly when that work is authorized.
 
 ## Safety and escalation
@@ -2187,16 +2188,14 @@ staging consumers, crons, owner and Tail Worker; `env.production` queues,
 consumers, crons, owner and Tail Worker) and `wrangler.jsonc` (top-level
 staging producers, `env.production` producers, Tail Worker and origin). The
 web `env.production` only produces: both production consumers and both crons
-are declared on the jobs Worker, and readiness still reads the web Worker's
-`/up` (jobs has no fetch handler). They are expectations only: confirm
-every target with authorized live readback before containment — `queues info`,
+are on the jobs Worker after the
+[2026-12-04 handoff](production-jobs-handoff.md#production-handoff-record).
+Readiness still reads the web Worker's `/up` (jobs has no fetch handler).
+Confirm every target with authorized live readback before containment — `queues info`,
 `consumer list`, `deployments status` and `GET /up` on the environment's
-readiness origin. Never assume the live transfer has completed: a Worker
-Version promotion never applies triggers, so live consumers and crons can
-still sit on `two-web-next-production` until the sequenced Operator transfer
-in [production-jobs-handoff.md](production-jobs-handoff.md) completes. If
-readback shows the web Worker as the live consumer owner, stop and reconcile
-per [Production trigger reconciliation](#production-trigger-reconciliation-manual-domain-safe)
+readiness origin. Worker Version promotions leave triggers as configured in
+Cloudflare. If readback shows the web Worker as the live consumer owner, stop
+and reconcile per [Production trigger reconciliation](#production-trigger-reconciliation-manual-domain-safe)
 before any owner-sensitive step.
 Production incident guidance never silently defaults to staging targets.
 
@@ -2233,8 +2232,8 @@ Production incident guidance never silently defaults to staging targets.
   npx --no-install wrangler queues consumer list two-web-next-production-internal-action
   npx --no-install wrangler deployments status --name two-web-jobs-production --json
   curl -sS --max-time 10 https://togetherweown.com/up
-  # Live consumers may still sit on two-web-next-production until the sequenced
-  # transfer completes: readback decides, never this checked-in name.
+  # Confirm live ownership from the readback. Reconcile if the web Worker
+  # owns either consumer.
   # Tail paging source for production: two-web-next-alerts-production.
 )
 ```
@@ -2684,3 +2683,29 @@ a cold miss and warm hit with the same hash in a previously warm location. A
 new edge version makes every old key unreachable across all locations.
 A production rollout requires protected deploy, route and rollback workflows
 that coordinate the Kit version with the edge cache namespace.
+
+## Deals edge cache
+
+`edge/deals-worker.ts` reuses the About edge pattern for the signed-out `/deals`
+hub and `/deals?store=<slug>` pages. Cache API entries are local to each
+location, keyed by URL and edge version, and live at most 60 seconds. The origin
+grants the TTL in `x-two-deals-edge-document` only to the fixed-header fill. The
+grant shrinks to one second before the soonest offer `valid_until` and is withheld
+near expiry, so a cached page does not show an expired offer. A page rendered
+while the price service was unavailable can stay cached for up to 60 seconds, and
+a Kit-only deploy or flag change does not clear entries before they expire. Responses carry
+`Cache-Control: private, no-store` and `x-two-deals-cache: HIT|MISS`.
+
+The Worker bypasses the cache for any cookie, authorization, GPC, conditional,
+range or prefetch header, any method but GET, and any query other than one
+`store` slug: the `?out=` redirect, `?view=games` and `?price=free` all go
+straight to the origin. It never stores a `Set-Cookie`, `Location`, nonce-CSP,
+unexpected-`Vary`, non-host-robots or non-200 response.
+
+Qualify as in [About edge cache](#about-edge-cache), bundling with
+`npx wrangler deploy --dry-run --config edge/wrangler.deals.jsonc`. Compare MISS and
+HIT bodies and headers against a cookie-bearing request.
+
+Rollback is one step: remove the `togetherweown.com/deals*` route from the edge
+Worker. Traffic reaches the Kit Worker directly with the same document; cached
+entries expire within 60 seconds and need no purge.

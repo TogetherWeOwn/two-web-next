@@ -12,6 +12,10 @@ export function dealsHubLinked(flag: string | undefined): boolean {
   return catalogBuildEnabled() && flag === "true";
 }
 
+export function gamesIndexLinked(games: string | undefined, index: string | undefined): boolean {
+  return catalogBuildEnabled() && games === "true" && index === "true";
+}
+
 const catalogPrefix = /^\/(?:deals|games(?:[./]|$))/;
 export function catalogNamespace(path: string): boolean {
   if (catalogPrefix.test(path)) return true;
