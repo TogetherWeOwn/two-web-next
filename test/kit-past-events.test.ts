@@ -611,6 +611,37 @@ describe("Kit archive request log", () => {
     },
   );
 
+  it("keeps the completed query timing when a later header write fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const request = new Request("https://example.test/events/past", {
+      headers: { "cf-ray": "0123456789abcde6-IAD" },
+    });
+    let writes = 0;
+    const response = await observeHttpRequest(request, { tag, id: version }, async () => {
+      try {
+        await loadPastArchivePage({
+          env,
+          request,
+          pageParam: null,
+          queryParam: null,
+          setHeaders: () => {
+            if (++writes === 1) throw new Error("fixture header failure");
+          },
+          dbForFn: async () => ({}) as never,
+          listPastFn: async () => ({ rows: [], hasMore: false, totalPages: 1 }),
+        });
+        return new Response("unexpected success");
+      } catch {
+        return new Response("unavailable", { status: 503 });
+      }
+    });
+    expect(response.status).toBe(503);
+    expect(writes).toBe(2);
+    const record = JSON.parse(log.mock.calls[0]?.[0]);
+    expect(record.past_archive_read).toMatchObject({ mode: "browse", outcome: "ok" });
+  });
+
   it("times a failed query without logging its contents", async () => {
     const { send } = fixture("query");
     const { response, archiveRead } = await send("0123456789abcde5-IAD", search);
