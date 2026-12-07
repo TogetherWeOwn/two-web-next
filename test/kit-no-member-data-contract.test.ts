@@ -2495,9 +2495,18 @@ describe("Kit games browse anonymous payloads", () => {
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
 
-  it("reads prices once for the visible cards only, with or without browse filters", async () => {
-    const pageRows = rows.map((game, i) => ({ ...game, slug: `game-${i}` }));
-    const offer = { ...catalogPayloads[1].row, slug: "game-0", price_minor: 0 };
+  it("reads and links verified card prices in one statement, with or without browse filters", async ({
+    onTestFinished,
+  }) => {
+    const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+    const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+    onTestFinished(cleanup);
+    const offer = { ...catalogPayloads[1].row, price_minor: 0 };
+    const pageRows = rows.map((game, i) => ({
+      ...game,
+      slug: `game-${i}`,
+      card_offers: i === 0 || i === 24 ? [offer] : null,
+    }));
     for (const [deals, filters] of [
       [true, true],
       [true, false],
@@ -2505,7 +2514,6 @@ describe("Kit games browse anonymous payloads", () => {
     ] as const) {
       const execute = vi.fn().mockResolvedValueOnce(pageRows);
       if (filters) execute.mockResolvedValueOnce([]);
-      if (deals) execute.mockResolvedValueOnce([offer]);
       useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
       const data = (await loads.gamesLoad(guestArgs(`${origin}/games`))) as {
         games: { slug: string; priceUsdCents: number | null }[];
@@ -2514,14 +2522,17 @@ describe("Kit games browse anonymous payloads", () => {
         deals ? 0 : null,
         ...Array(23).fill(null),
       ]);
-      const priceCall = filters ? 2 : 1;
-      expect(execute).toHaveBeenCalledTimes(priceCall + Number(deals));
-      if (deals) {
-        const { params } = new PgDialect().sqlToQuery(execute.mock.calls[priceCall]![0]);
-        expect(params.filter((p) => typeof p === "string" && p.startsWith("game-"))).toEqual(
-          data.games.map(({ slug }) => slug),
-        );
-      }
+      expect(execute).toHaveBeenCalledTimes(1 + Number(filters));
+      const { sql } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+      expect(sql.includes("game_deals")).toBe(deals);
+      expect(serializePayload(data)).not.toContain(offer.product_url);
+      const links = elements(parse(renderPage(data))).filter(
+        (node) => node.tagName === "a" && attr(node, "href")?.endsWith("#game-deals"),
+      );
+      expect(links.map((link) => attr(link, "href"))).toEqual(
+        deals ? ["/games/game-0#game-deals"] : [],
+      );
+      if (deals) expect(textOf(links[0]!)).toContain("From USD\u00a00.00");
     }
     const execute = vi.fn().mockResolvedValue([]);
     useEnv(filtersEnv(execute));
