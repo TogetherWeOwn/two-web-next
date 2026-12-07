@@ -2593,6 +2593,58 @@ describe("Kit games browse anonymous payloads", () => {
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
 
+  it("renders release dates on shared filter URLs across UTC midnight", async () => {
+    const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+    const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+    try {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-05T23:59:59Z"));
+      const fixtureRows = [
+        { ...row, slug: "future", release_date: "2026-12-06" },
+        { ...row, slug: "today", release_date: "2026-12-05" },
+        { ...row, slug: "past", release_date: "2026-12-04" },
+        { ...row, slug: "unknown" },
+      ];
+      const render = async (search: string, results: typeof fixtureRows) => {
+        const execute = vi.fn().mockResolvedValueOnce(results).mockResolvedValueOnce([]);
+        useEnv(filtersEnv(execute));
+        const data = await loads.gamesLoad(guestArgs(`${origin}/games?${search}`));
+        return elements(parse(renderPage(data)))
+          .filter((el) => el.tagName === "article")
+          .map((article) => {
+            const nodes = elements(article);
+            const time = nodes.find((el) => el.tagName === "time");
+            return {
+              href: attr(nodes.find((el) => el.tagName === "a")!, "href"),
+              date: time && attr(time, "datetime"),
+              label: time?.parentNode && textOf(time.parentNode),
+            };
+          });
+      };
+      const upcoming = { href: "/games/future", date: "2026-12-06", label: "Upcoming Dec 6, 2026" };
+      for (const search of [
+        "preset=upcoming",
+        "when=upcoming&sort=name",
+        "preorder=1&sort=soonest",
+      ]) {
+        expect(await render(search, fixtureRows.slice(0, 1))).toEqual([upcoming]);
+      }
+      const existing = [
+        { href: "/games/today", date: "2026-12-05", label: "Released Dec 5, 2026" },
+        { href: "/games/past", date: "2026-12-04", label: "Released Dec 4, 2026" },
+        { href: "/games/unknown", date: undefined, label: undefined },
+      ];
+      expect(await render("genre=RPG", fixtureRows)).toEqual([upcoming, ...existing]);
+
+      clock.mockReturnValue(Date.parse("2026-12-06T00:00:00Z"));
+      expect(await render("genre=RPG", fixtureRows)).toEqual([
+        { ...upcoming, label: "Released Dec 6, 2026" },
+        ...existing,
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
   it("reads and links verified card prices in one statement, with or without browse filters", async ({
     onTestFinished,
   }) => {
