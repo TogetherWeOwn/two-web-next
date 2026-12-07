@@ -177,6 +177,15 @@ describe("installWorkerFacade", () => {
           },
         ],
       ]);
+      const sampler = warnings.mock.calls.find(
+        ([entry]) => entry?.event === "steam_popularity",
+      )?.[0];
+      const failure = warnings.mock.calls.find(
+        ([, details]) => details?.job === "steam-popularity",
+      );
+      expect(sampler?.outcome).toBe("failed");
+      expect(sampler?.invocation_id).toMatch(/^[0-9a-f-]{36}$/);
+      expect(failure?.[1].invocation_id).toBe(sampler.invocation_id);
       const snapshotWarnings = warnings.mock.calls.filter(
         ([line]) => typeof line === "string" && line.startsWith('{"event":"game_stats.refresh",'),
       );
