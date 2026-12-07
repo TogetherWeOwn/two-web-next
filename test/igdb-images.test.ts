@@ -277,7 +277,7 @@ it.each([
     const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? "";
     const isDetail = path === "games/[slug]";
     expect(html.includes('href="/schedule-theme.css"')).toBe(
-      path !== "deals" || ("directory" in data && !!data.directory),
+      path === "games/[slug]" || (path === "deals" && "directory" in data && !!data.directory),
     );
     expect(footer.match(credit)).toHaveLength(1);
     expect(main.match(credit) ?? []).toHaveLength(isDetail ? 0 : 1);
