@@ -190,11 +190,12 @@ describe("runbook queue incident targets by environment", () => {
     expect(queueSection).toMatch(/queues info/);
     expect(queueSection).toMatch(/consumer list/);
     expect(queueSection).toMatch(/deployments status/);
-    // Never assume the live transfer has completed: a Version promotion never
-    // applies triggers, so live can still sit on the web Worker.
-    expect(queueSection).toMatch(/never assume.*live transfer/i);
-    expect(queueSection).toMatch(/promotion never applies triggers/i);
-    expect(queueSection).toMatch(/production-jobs-handoff\.md/);
+    // The handoff is recorded, but live readback still decides: a Version
+    // promotion leaves triggers unchanged, so drift back to the web Worker
+    // must be detected and reconciled, never assumed away.
+    expect(queueSection).toMatch(/promotions leave triggers as configured/i);
+    expect(queueSection).toMatch(/production-jobs-handoff\.md#production-handoff-record/);
+    expect(queueSection).toMatch(/web Worker as the live consumer owner, stop\s+and reconcile/);
     expect(queueSection).toContain(`\`${productionOwner}\``);
   });
 

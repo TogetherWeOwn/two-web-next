@@ -1,6 +1,6 @@
 # Daily staging explorer and QA routine
 
-`.github/workflows/explore-staging.yml` crawls the staging Worker
+The `explore-staging.yml` workflow ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); nothing runs it now) crawled the staging Worker
 (`https://next.togetherweown.com`) every day at 05:17 UTC as a guest, at desktop
 (1280×800) and mobile (390×844) widths, following same-origin links breadth-first
 (up to 40 pages per width, small pagination only). Sign-in, Discord, admin,

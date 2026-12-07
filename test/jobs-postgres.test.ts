@@ -10,6 +10,7 @@ import {
   listPublishedGameThemes,
   loadCatalogDeals,
   loadCatalogGame,
+  loadCatalogStoreDeals,
   lowestVerifiedUsdPrice,
   relatedGames,
 } from "../src/games/catalog";
@@ -650,9 +651,12 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     await sql`with steam_game as (
       insert into games (igdb_id, slug, allowlisted, name, fetched_at, stale_at)
       values (9000009, 'earlier-steam', true, 'A Steam Game', now(), now() + interval '24 hours') returning igdb_id
-    ) insert into game_deals (igdb_id, store_key, offer_key, currency, price_minor, product_url, observed_at, valid_until, is_discounted)
-      select igdb_id, 'steam', n::text, 'USD', 1999, 'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
-      from steam_game cross join generate_series(1, 100) as offers(n)`;
+    ) insert into game_deals
+      (igdb_id, store_key, offer_key, currency, price_minor, product_url,
+        observed_at, valid_until, is_discounted)
+      select igdb_id, 'steam', 'sitemap-fixture-' || n, 'USD', 1999,
+        'https://store.steampowered.com/app/1', now(), now() + interval '1 hour', true
+      from steam_game cross join generate_series(1, 101) as offers(n)`;
     // The seeded Impact deep link serves Humble offers without a feed link.
     expect(await loadCatalogDeals(fixture!.db, "catalog-deal")).toEqual([
       expect.objectContaining({
@@ -681,16 +685,35 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       expect.objectContaining({ href: "https://store.steampowered.com/app/1", sponsored: false }),
     );
     // A store page is not crowded out by another store's offers.
-    expect(await loadCatalogDeals(fixture!.db, undefined, "humble")).toEqual([
+    const humbleOffers = await loadCatalogDeals(fixture!.db, undefined, "humble");
+    expect(humbleOffers).toEqual([
       expect.objectContaining({ slug: "catalog-deal", sponsored: true }),
     ]);
     const steamOffers = await loadCatalogDeals(fixture!.db, undefined, "steam");
     expect(steamOffers).toHaveLength(100);
     expect(steamOffers.every((offer) => offer.store === "Steam")).toBe(true);
+    expect(await loadCatalogStoreDeals(fixture!.db)).toEqual([
+      { store: "humble", deals: humbleOffers },
+      { store: "steam", deals: steamOffers },
+    ]);
+
+    await sql`update store_affiliate_configs set enabled = false where store_key = 'humble-bundle'`;
+    try {
+      expect(await loadCatalogStoreDeals(fixture!.db)).toEqual([
+        { store: "humble", deals: [] },
+        { store: "steam", deals: steamOffers },
+      ]);
+    } finally {
+      await sql`update store_affiliate_configs set enabled = true where store_key = 'humble-bundle'`;
+    }
 
     await sql`update game_deals set is_discounted = false where igdb_id in (9000004, 9000009)`;
     expect(await loadCatalogDeals(fixture!.db)).toEqual([]);
     expect(await loadCatalogDeals(fixture!.db, "earlier-steam")).toHaveLength(100);
+    expect(await loadCatalogStoreDeals(fixture!.db)).toEqual([
+      { store: "humble", deals: [] },
+      { store: "steam", deals: [] },
+    ]);
 
     await sql`update store_affiliate_configs set affiliate_tag = null where store_key = 'humble-bundle'`;
     await sql`update game_deals set is_discounted = true,
@@ -827,6 +850,61 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
       await sql`select h.price_minor from game_price_history h join game_deals d on h.deal_id = d.id
         where d.igdb_id = 9000005 order by h.observed_at`,
     ).toEqual([{ price_minor: 300 }, { price_minor: 500 }]);
+  });
+
+  it("refreshes unchanged offers while appending only first prices and transitions", async () => {
+    const igdbId = 9000010;
+    await sql`insert into games (igdb_id, slug, allowlisted) values
+      (${igdbId}, 'refreshed-catalog-price', true)`;
+    const now = Date.now() + 1000;
+    const observations = [300, 300, 200, 200, 300, 300].map((priceMinor, index) => ({
+      observedAt: new Date(now + index * 1000),
+      price: {
+        igdbId,
+        offerKey: "104",
+        priceMinor,
+        productUrl: `https://store.steampowered.com/app/104/?refresh=${index}`,
+        affiliateUrl: index === 0 ? "https://example.com/offer/104" : undefined,
+        discounted: index === 0,
+        validUntil: new Date(now + index * 1000 + 600_000),
+      },
+    }));
+
+    for (const { observedAt, price } of observations) {
+      expect(await recordStorePrices(sql, "steam", observedAt, [price])).toBe(1);
+      expect(
+        await sql`select observed_at, valid_until, price_minor, product_url, affiliate_url,
+          is_discounted from game_deals where igdb_id = ${igdbId}`,
+      ).toEqual([
+        {
+          observed_at: observedAt,
+          valid_until: price.validUntil,
+          price_minor: price.priceMinor,
+          product_url: price.productUrl,
+          affiliate_url: price.affiliateUrl ?? null,
+          is_discounted: price.discounted,
+        },
+      ]);
+    }
+    expect(
+      await recordStorePrices(sql, "steam", observations[3]!.observedAt, [
+        { ...observations[3]!.price, priceMinor: 100 },
+      ]),
+    ).toBe(0);
+    expect(
+      await sql`select h.observed_at, h.price_minor
+        from game_price_history h join game_deals d on h.deal_id = d.id
+        where d.igdb_id = ${igdbId} order by h.observed_at`,
+    ).toEqual(
+      [0, 2, 4].map((index) => ({
+        observed_at: observations[index]!.observedAt,
+        price_minor: observations[index]!.price.priceMinor,
+      })),
+    );
+    expect(
+      await sql`select historical_low_cents, is_historical_low from game_deals
+        where igdb_id = ${igdbId}`,
+    ).toEqual([{ historical_low_cents: 200, is_historical_low: false }]);
   });
 
   it("lets only moderators configure affiliate programs and audits committed settings", async () => {
@@ -1150,7 +1228,19 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(await load("made-up-game")).toBeNull();
     expect(await load("cached-blocked")).toBeNull();
     expect(queued).toHaveLength(0);
-    expect(await load("cached-allowed")).toEqual({
+    const readOnly = await loadCatalogGame(
+      fixture!.db,
+      "cached-allowed",
+      (job) => queued.push(job),
+      { enqueueHydration: false },
+    );
+    expect(queued).toHaveLength(0);
+    expect(
+      await sql`select igdb_id from igdb_sync_queue where igdb_id in (9000007, 9000008)`,
+    ).toEqual([]);
+    const game = await load("cached-allowed");
+    expect(game).toEqual(readOnly);
+    expect(game).toEqual({
       igdbId: 9000007,
       name: "Passage",
       summary: null,

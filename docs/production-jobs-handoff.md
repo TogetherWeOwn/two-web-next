@@ -1,7 +1,31 @@
 # Production jobs handoff runbook: two-web-next-production → two-web-jobs-production
 
-One-time transfer of the production queue consumers and cron schedules from
-the web Worker (`two-web-next-production`, `wrangler.jsonc`
+## Production handoff record
+
+The handoff completed on 2026-12-04 at 16:41 UTC. The protected preflight and
+attach runs qualified commit `f78ed552d81006be969ac59ea53dd950583841fd` and
+deployed Jobs version `340b5d54-4207-4f1d-8b54-f34f438f6f15`.
+See the [preflight](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47376508226),
+[attach job](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47377852385/job/145197627443)
+and [staging smoke](https://github.com/TogetherWeOwn/two-web-next/actions/runs/47350813167).
+
+On 2026-12-05, `node ci/check-production-triggers.mjs` found no drift. Jobs held
+both cron schedules and was the sole consumer on each production queue, with
+delivery active on both. The web Worker held no schedules. Production `/up`
+returned healthy with zero pending and delayed jobs.
+
+Workers Logs showed the last web reconciliation at 16:40 UTC and all 99 Jobs
+reconciliations from 16:50 through 09:10 UTC the next day, plus the 00:00 UTC
+prune. Each scheduled slot completed once with outcome `ok`. The Jobs log
+window contained no queue invocations, so queue ownership and delivery state
+were verified through Cloudflare's queue API. Use the
+[steady-state release workflow](#steady-state-after-the-transfer) for future
+Jobs version changes.
+
+## Original transfer procedure
+
+The one-time procedure below moved the production queue consumers and cron
+schedules from the web Worker (`two-web-next-production`, `wrangler.jsonc`
 `env.production`) to the jobs Worker (`two-web-jobs-production`,
 `wrangler.jobs.jsonc` `env.production`). Same queue names, same bindings,
 same payloads, same handlers (`handleQueue`/`handleScheduled` in
@@ -208,6 +232,9 @@ node ci/check-production-triggers.mjs
 # terminally and the backlog leaves the queue needing manual replay.
 node ci/check-jobs-secrets.mjs --env=production
 
+# production-jobs-handoff.yml was removed with the old setup layer (#3520) and
+# is not replaced yet: its `gh workflow run` steps below need a separately
+# authorized operator run until it is.
 # Use the CI-verified checkout for the commit serving production /up. Require
 # the protected preflight to pass before step 2 and record its run URL.
 DEPLOY_SHA="$(git rev-parse HEAD)" || exit 1
@@ -379,7 +406,7 @@ Later production trigger changes go through [runbook.md](./runbook.md)
 trigger kind without touching the apex.
 
 After the [release gate](../CONTRIBUTING.md#production-release-gate) passes, dispatch
-[production-jobs-release.yml](../.github/workflows/production-jobs-release.yml) from
+`production-jobs-release.yml` ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); until it is replaced, a separately authorized operator release) from
 protected `main` with the staged `sha` and serving `expected_version` UUID. Record the
 run and both UUIDs. Watch Jobs and Web health for at least 30 minutes.
 

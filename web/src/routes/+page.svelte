@@ -2,6 +2,7 @@
 import "./home-presentation.css";
 import "./home-ember.css";
 import Button from "#lib/Button.svelte";
+import { dealsLink } from "#lib/catalog-nav.ts";
 import EmberFooter from "#lib/EmberFooter.svelte";
 import JsonLd from "#lib/JsonLd.svelte";
 import LiveSentence from "#lib/LiveSentence.svelte";
@@ -31,6 +32,7 @@ const publicVoiceIsland = '<script src="/islands/kit-public-voice.js" defer></' 
 // Kit passes only its usual page props. The offline render fixture passes
 // an audience projection separately; the shipped load never produces one.
 let { data, voice }: PageProps & { voice?: VoiceView } = $props();
+const dealsLinked = dealsLink();
 const {
   session,
   sessionUnavailable,
@@ -106,6 +108,7 @@ const nextVoiceEvent = $derived.by(() => {
   <nav aria-label="Primary">
     <a href="/events">Events</a>
     {#if session?.member}<a href="/leaderboards/members">Leaderboard</a>{/if}
+    {#if dealsLinked()}<a href="/deals">Game deals</a>{/if}
     <a href="/about">About</a>
   </nav>
 {/snippet}
