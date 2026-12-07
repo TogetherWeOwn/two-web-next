@@ -67,11 +67,19 @@ type GamesIndexOptions = {
   filters?: GamesFilters;
   deals?: boolean;
   includeCardPrices?: boolean;
+  subscriptionIds?: number[];
 };
 
-function gamesIndexMatch(filters: GamesFilters, deals: boolean, sort?: GamesIndexSort) {
+function gamesIndexMatch(
+  filters: GamesFilters,
+  deals: boolean,
+  sort?: GamesIndexSort,
+  subscriptionIds?: number[],
+) {
   const { priceMinCents, priceMaxCents, historicalLow, preorder } = filters;
   const gameFilters = gamesFilterSql(filters);
+  if (subscriptionIds)
+    gameFilters.push(sql`game.igdb_id = ANY(${sql.param(subscriptionIds)}::int[])`);
   const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gameFilters];
   const needsUsdPrice =
     sort === "price" || priceMinCents !== undefined || priceMaxCents !== undefined || historicalLow;
@@ -120,9 +128,10 @@ export async function hasGamesIndexMatch(
 }
 
 export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesIndexOptions) {
-  const { sort, page, community, filters = {}, deals = false } = options;
+  const { sort, page, community, filters = {}, deals = false, subscriptionIds } = options;
+  if (subscriptionIds?.length === 0) return { games: [], hasNext: false };
   const includeCardPrices = deals && options.includeCardPrices;
-  const { offer, where } = gamesIndexMatch(filters, deals, sort);
+  const { offer, where } = gamesIndexMatch(filters, deals, sort, subscriptionIds);
   const rankSort = Object.hasOwn(GAMES_RANK_SORTS, sort)
     ? GAMES_RANK_SORTS[sort as GamesRankSort]
     : null;
