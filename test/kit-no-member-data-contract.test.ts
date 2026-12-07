@@ -1894,6 +1894,7 @@ describe("Kit catalog anonymous payloads", () => {
   });
 
   it("GET /deals?price=low lists only recorded-low offers, noindexed with the unfiltered canonical", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(storeOffer.row.observed_at));
     const low = { ...storeOffer.row, is_historical_low: true, historical_low_cents: 1999 };
     const other = { ...storeOffer.row, id: "d1f0c0de-0000-4000-8000-000000000002" };
     const execute = vi.fn(async (_query: SQL) => [low, other]);
