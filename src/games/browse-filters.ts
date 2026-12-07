@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { freshSteamReviews } from "./worldwide-popularity";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
 export const GAMES_FILTER_LIST_LIMIT = 8;
@@ -17,9 +18,9 @@ export type GamesFilters = {
   age?: number;
   critic?: number;
   ttbHours?: number;
-  // Reserved: Steam Deck status and the Steam review band need the Steam store data slice.
+  reviewBand?: number;
+  // Reserved: Steam Deck status needs the Steam store data slice.
   deck?: never;
-  reviewBand?: never;
   // Reserved: subscription membership needs the subscription catalog slice.
   subscription?: never;
 };
@@ -91,6 +92,7 @@ const PARAMS = [
   ["age", "age", ages, false, false],
   ["critic", "critic", int(1, 100), false, false],
   ["ttb", "ttbHours", int(1, 500), false, false],
+  ["review_min", "reviewBand", int(0, 100), false, false],
 ] as const;
 
 export type GamesQuery = { preset?: GamesPreset; filters: GamesFilters; params: string[][] };
@@ -161,6 +163,15 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   if (filters.critic !== undefined) where.push(sql`${criticScore} >= ${filters.critic}`);
   if (filters.ttbHours !== undefined) {
     where.push(sql`(game.details->'timeToBeat'->>'main')::int <= ${filters.ttbHours * 3600}`);
+  }
+  if (filters.reviewBand !== undefined) {
+    // Compare the exact share, widening before multiplication for large review totals.
+    where.push(sql`EXISTS (
+      SELECT 1 FROM game_steam_apps steam
+      WHERE steam.app_id = game.steam_app_id AND ${freshSteamReviews}
+        AND steam.review_total > 0
+        AND steam.review_positive::bigint * 100 >= steam.review_total::bigint * ${filters.reviewBand}::bigint
+    )`);
   }
   return where;
 }

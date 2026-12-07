@@ -1405,6 +1405,57 @@ describe.skipIf(!process.env.DATABASE_URL)("postgres single-flight + unique lock
     expect(hidden.every(({ community }) => community === null)).toBe(true);
   });
 
+  it("filters by the exact positive share of fresh reviews for the current Steam app", async () => {
+    const isolated = await createJobsFixture(process.env.DATABASE_URL!);
+    try {
+      await isolated.db.transaction(async (db) => {
+        // One transaction keeps now() fixed so the 24-hour boundary is exact.
+        // The isolated schema carries the migration seed catalog; clear it.
+        await db.execute(query`truncate games, game_steam_apps cascade`);
+        await db.execute(query`insert into game_steam_apps (app_id, review_total, review_positive, reviews_fetched_at)
+          values (1, 2000000000, 1599999999, now()),
+            (2, 2000000000, 1600000000, now() - interval '24 hours' + interval '1 microsecond'),
+            (3, 2000000000, 1600000001, now()),
+            (4, 1, 1, now()), (5, 1, 0, now()), (6, 0, 0, now()),
+            (7, 1, 1, now() - interval '24 hours'),
+            (8, 1, 1, now() - interval '25 hours'),
+            (9, 1, 1, null), (10, null, null, now()), (11, 1, null, now())`);
+        await db.execute(query`insert into games (igdb_id, slug, name, allowlisted, fetched_at, stale_at, steam_app_id)
+          select id, slug, case when hydrated then slug end, published,
+            case when hydrated then now() end, case when hydrated then now() + interval '1 day' end, app_id
+          from (values
+            (1, 'below', true, true, 1), (2, 'exact', true, true, 2), (3, 'above', true, true, 3),
+            (4, 'perfect', true, true, 4), (5, 'zero-positive', true, true, 5), (6, 'zero-reviews', true, true, 6),
+            (7, 'at-cutoff', true, true, 7), (8, 'stale', true, true, 8), (9, 'no-timestamp', true, true, 9),
+            (10, 'no-counts', true, true, 10), (11, 'no-positive-count', true, true, 11),
+            (12, 'no-summary', true, true, 12), (13, 'no-app', true, true, null),
+            (14, 'unpublished', false, true, 4), (15, 'unhydrated', true, false, 4)
+          ) as fixture(id, slug, published, hydrated, app_id)`);
+
+        const slugs = async (filters: GamesFilters = {}) =>
+          (
+            await listGamesIndex(db, { sort: "name", page: 1, community: false, filters })
+          ).games.map(({ slug }) => slug);
+        expect(await slugs()).toHaveLength(13);
+        expect(await slugs({ reviewBand: 0 })).toEqual([
+          "above",
+          "below",
+          "exact",
+          "perfect",
+          "zero-positive",
+        ]);
+        expect(await slugs({ reviewBand: 80 })).toEqual(["above", "exact", "perfect"]);
+        expect(await slugs({ reviewBand: 81 })).toEqual(["perfect"]);
+        expect(await slugs({ reviewBand: 100 })).toEqual(["perfect"]);
+
+        await db.execute(query`update games set steam_app_id = 12 where slug = 'perfect'`);
+        expect(await slugs({ reviewBand: 100 })).toEqual([]);
+      });
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
   it("reads public Community counts only for displayed name and release cards", async () => {
     const isolated = await createJobsFixture(process.env.DATABASE_URL!);
     const client = isolated.client;
