@@ -15,6 +15,12 @@ const repo = fileURLToPath(new URL("..", import.meta.url));
 
 export const KIT_RUN_WORKER_FIRST = false;
 
+// Unhashed public/ paths that web/_headers gives `Cache-Control: public,
+// max-age=300`. The header test pins the rules to this pattern and the parity
+// compare expects the TTL on exactly these paths.
+export const SHORT_TTL_ASSET =
+  /^\/(?:[^/]+\.css|islands\/[^/]+\.js|icons\/[^/]+\.png|favicon\.svg|favicon\.ico|logo\.svg|site\.webmanifest)$/;
+
 const STATIC_EXTENSION = /\.(?:css|js|woff2|png|svg|ico|webmanifest|txt)$/;
 
 export function publicAssetPaths(root = join(repo, "public")) {
