@@ -301,11 +301,14 @@ jobs:
       - name: Install dependencies
         run: make deps
 
-      # Wrangler reads the account and token from the staging environment.
+      # Wrangler reads the account and token from the staging environment's secrets;
+      # the staging migrations need its database URL and an explicit hold release.
       - name: Deploy to staging
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PLANETSCALE_STAGING_DATABASE_URL: ${{ secrets.PLANETSCALE_STAGING_DATABASE_URL }}
+          STAGING_MIGRATION_HOLD: ${{ vars.STAGING_MIGRATION_HOLD }}
         run: ./scripts/deploy.sh staging "$RELEASE_SHA"
 
       - name: Smoke test staging
@@ -320,7 +323,8 @@ jobs:
     needs: [preflight, quality, test]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.preflight.outputs.release_channel == 'stable' }}
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_HEAVY_RUNNER == 'boat' && 'boat' || 'ubuntu-24.04' }}
-    timeout-minutes: 30
+    # Three promotion stages, each with smoke and live error-rate checks.
+    timeout-minutes: 45
     environment: production
     permissions:
       contents: read
@@ -350,11 +354,13 @@ jobs:
       - name: Install dependencies
         run: make deps
 
-      # Wrangler reads the account and token from the production environment.
+      # Wrangler uses the production-only account and token. The token also reads the
+      # migration journals that decide whether production has every migration it needs.
       - name: Deploy to production
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.PRODUCTION_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.PRODUCTION_CLOUDFLARE_API_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: ./scripts/deploy.sh production "$RELEASE_SHA"
 
       - name: Smoke test production

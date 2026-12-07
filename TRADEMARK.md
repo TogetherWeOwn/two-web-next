@@ -26,7 +26,9 @@ Using the TWO web name, wordmark, logo, icons, or branding in your own projects 
 
 The only official TWO web websites and distributions are:
 
-- Websites: <https://togetherweown.com> and the TWO Discord server. TODO(owner): other official accounts.
+- Websites: <https://togetherweown.com> and <https://two.gg>.
+- The TWO Discord server (<https://discord.gg/4GwEDNRTtx>).
+- Source code: the [TogetherWeOwn GitHub organization](https://github.com/TogetherWeOwn).
 
 ## Contact
 
