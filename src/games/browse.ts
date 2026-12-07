@@ -21,6 +21,8 @@ const communityTierSql = sql`CASE ${sql.raw(
 // Each rank sort orders by one precomputed rank of its scope.
 export const GAMES_RANK_SORTS = {
   "most-played": { label: "Most played", scope: "global", metric: "rank_steam_peak_players" },
+  // Steam's own daily chart position, read from the jobs Worker's snapshot.
+  "top-sellers": { label: "Top sellers", scope: "global", metric: "rank_steam_top_sellers" },
   "most-wanted": { label: "Most wanted", scope: "community", metric: "rank_community_most_wanted" },
 } as const;
 export type GamesRankSort = keyof typeof GAMES_RANK_SORTS;
@@ -40,6 +42,7 @@ const orderBy = {
   soonest: sql`game.release_date <= current_date, abs(game.release_date - current_date), game.name, game.slug`,
   price: sql`offer.usd_price ASC NULLS LAST, game.name, game.slug`,
   "most-played": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
+  "top-sellers": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
   "most-wanted": sql`ranked.rank ASC NULLS LAST, game.name, game.slug`,
 } satisfies Record<GamesIndexSort, unknown>;
 
