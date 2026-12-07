@@ -199,7 +199,7 @@ describe("GDA read path", () => {
     const { gda } = client((id) => priced(id === "1" ? {} : { finalMinor: 2499 }, checkedAt));
 
     expect(await gdaDeals(gda, deals, "/deals")).toEqual({ deals, outcome: "upstream_fallback" });
-    expect((await gdaGamePage(gda, { ...page, deals }, 113112, "hades")).deals).toEqual(deals);
+    expect((await gdaGamePage(gda, { ...page, deals }, 113112, "hades")).game.deals).toEqual(deals);
   });
 
   it("replaces prices and drops ended sales from /deals just before expiry", async () => {
@@ -223,7 +223,7 @@ describe("GDA read path", () => {
       deals: [discounted],
       outcome: "upstream_success",
     });
-    const game = await gdaGamePage(gda, { ...page, deals }, 113112, "hades");
+    const { game } = await gdaGamePage(gda, { ...page, deals }, 113112, "hades");
     expect(game.deals[0]).toEqual(discounted);
     expect(game.deals[1]).toMatchObject({
       amount: 24.99,
