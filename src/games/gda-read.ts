@@ -121,7 +121,14 @@ function log(
   event = "gda_read",
 ) {
   const id = safeRequestId(requestId);
-  console.info({ event, ...(route && { route }), ...(id && { request_id: id }), slug, game, deals });
+  console.info({
+    event,
+    ...(route && { route }),
+    ...(id && { request_id: id }),
+    slug,
+    game,
+    deals,
+  });
 }
 
 /** /deals: Steam offers priced by GDA where it can, minus sales GDA has seen end. Never throws. */
