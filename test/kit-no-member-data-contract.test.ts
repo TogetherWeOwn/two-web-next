@@ -2799,7 +2799,7 @@ describe("Kit games browse anonymous payloads", () => {
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [
-      "preset=bogus|preset=new&preset=new|critic=101|age=13|age=&age=12|genre=%20x",
+      "preset=bogus|preset=new&preset=new|critic=101|critic=0|critic=85.5|critic=85&critic=|age=13|age=&age=12|genre=%20x",
       "ttb=0|ttb=501|ttb=1.5|ttb=0x10|ttb=5&ttb=10|ttb=&ttb=10",
       "price_min=1.005|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
       "price_max=4.9900000000000000001|price_max=1000.01|price_max=-0.01|price_max=5e999|price_max=5e-999|price_max=5&price_max=4.99",
@@ -2919,6 +2919,9 @@ describe("Kit games browse anonymous payloads", () => {
         "preset=acclaimed&genre=RPG",
         "preset=acclaimed&ttb=20",
         "ttb=20",
+        "preset=acclaimed&critic=85",
+        "preset=acclaimed&critic=90",
+        "critic=85",
         "preset=popular",
         "genre=RPG",
       ]) {
@@ -2937,6 +2940,10 @@ describe("Kit games browse anonymous payloads", () => {
       useEnv(collectionsEnv(vi.fn().mockResolvedValue(rows), false));
       const acclaimed = await load("preset=acclaimed");
       expect(acclaimed.noindex).toBe(false);
+      expect(acclaimed.data).toMatchObject({
+        canonical: `${origin}/games?preset=acclaimed`,
+        filters: { critic: "85" },
+      });
       await expect(load("preset=free")).rejects.toMatchObject({ status: 404 });
     });
 
@@ -3106,6 +3113,26 @@ describe("Kit games browse anonymous payloads", () => {
     assertNoMemberBytes(serializePayload(data), "/games");
   });
 
+  it("keeps the submitted critic floor with platform, sort and pagination", async () => {
+    const execute = vi.fn().mockResolvedValue(rows);
+    const setHeaders = vi.fn();
+    useEnv(filtersEnv(execute, false));
+    const query = "platform=Mac&critic=90&sort=name";
+    const data = await loads.gamesLoad({
+      ...guestArgs(`${origin}/games?${query}&page=2`),
+      setHeaders,
+    });
+    expect(data).toMatchObject({
+      canonical: `${origin}/games?${query}&page=2`,
+      filters: { critic: "90", sort: "name" },
+      prevHref: `/games?${query}`,
+      nextHref: `/games?${query}&page=3`,
+    });
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    const sql = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(sql.params).toEqual(["Mac", 90, 25, 24]);
+  });
+
   it("ignores filter parameters while the filters flag is off", async () => {
     const execute = vi.fn().mockResolvedValue(rows);
     useEnv(
@@ -3127,7 +3154,9 @@ describe("Kit games browse anonymous payloads", () => {
     const execute = vi.fn();
     useEnv(filtersEnv(execute));
     await expect(
-      loads.gamesLoad(guestArgs(`${origin}/games?price_min=&price_max=10&when=&platform=Mac`)),
+      loads.gamesLoad(
+        guestArgs(`${origin}/games?price_min=&price_max=10&when=&critic=&platform=Mac`),
+      ),
     ).rejects.toMatchObject({ status: 303, location: "/games?price_max=10&platform=Mac" });
     await expect(loads.gamesLoad(guestArgs(`${origin}/games?when=`))).rejects.toMatchObject({
       status: 303,
