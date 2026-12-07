@@ -13,12 +13,18 @@ export type HttpResult = ReleaseFields & {
 
 export type SponsoredDealOutcome = "rejected" | "unavailable" | "lookup_failed" | "redirected";
 
+export type IgdbImageObservation = {
+  cache: { outcome: "hit" | "miss" | "error"; duration_ms: number };
+  upstream?: { outcome: "ok" | "not_found" | "error"; duration_ms: number };
+};
+
 type Observation = {
   request: Request;
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
   sponsoredDealOutcome?: SponsoredDealOutcome;
+  igdbImage?: IgdbImageObservation;
   dealsRead?: { outcome: DealsReadOutcome; local_ms?: number; upstream_ms?: number };
   onCompletion: Array<(result: HttpResult) => void>;
 };
@@ -68,6 +74,11 @@ export function setObservedRoute(request: Request, route: string, phases?: objec
 export function setObservedSponsoredDealOutcome(request: Request, outcome: SponsoredDealOutcome) {
   const active = observations.getStore();
   if (active?.request === request) active.sponsoredDealOutcome = outcome;
+}
+
+export function recordIgdbImage(request: Request, image: IgdbImageObservation): void {
+  const active = observations.getStore();
+  if (active?.request === request) active.igdbImage = image;
 }
 
 // Keep only known Worker bundle filenames and numeric source positions. Never
@@ -197,6 +208,7 @@ export async function observeHttpRequest(
           ...(active.sponsoredDealOutcome
             ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
             : {}),
+          ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
           ...(active.route === "/deals" && active.dealsRead
             ? { deals_read: active.dealsRead }
             : {}),
