@@ -156,7 +156,7 @@ const hasFacts = $derived(
   description={data.search.description}
   shareImage={{ url: data.canonical + GAME_SHARE_IMAGE_SUFFIX, alt: `${data.catalogTitle} on Together We Own` }}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
-  {#if data.dealsEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
+  {#if data.gamesBrowseHref}<p><a href={data.gamesBrowseHref}>Browse all games</a></p>{/if}
 
   <header class="game-hero">
     {#if data.coverUrl}

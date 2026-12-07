@@ -410,6 +410,12 @@ After the [release gate](../CONTRIBUTING.md#production-release-gate) passes, dis
 protected `main` with the staged `sha` and serving `expected_version` UUID. Record the
 run and both UUIDs. Watch Jobs and Web health for at least 30 minutes.
 
+For the first Jobs release with an IndieGala product map, set
+`provision_gda=true`. The protected job projects the Game Data API URL and key
+from the production Environment's `PRODUCTION_WORKER_SECRET_UPDATES` into the
+uploaded version. Check the sponsored redirect before enabling IndieGala and
+record the offer and Worker allocation in the release task.
+
 Before retrying a failed allocation, run `wrangler deployments list --name two-web-jobs-production`.
 For rollback, verify schema and retention compatibility. Pass the previous UUID as
 `rollback_version`, its commit as `sha`, and the serving UUID as `expected_version`.

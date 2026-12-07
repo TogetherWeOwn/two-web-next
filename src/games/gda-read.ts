@@ -1,3 +1,4 @@
+import { safeRequestId } from "../http/request-log";
 import type { DealsReadOutcome } from "../http/request-observation";
 import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
@@ -19,6 +20,7 @@ type Deal = Pick<CatalogDeal, "store" | "href" | "currency" | "amount" | "price"
 type DealClaim = "historicalLow" | "isHistoricalLow" | "observedAt" | "validUntil";
 type Game = { name: string; genres: string[]; platforms: string[]; releaseDate: string | null };
 type Served<T, Base> = Omit<T, keyof Base> & Base;
+export type GdaDealsRoute = "/deals" | "/deals.md";
 
 const currencyFormat = (currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency, currencyDisplay: "code" });
@@ -110,22 +112,36 @@ async function readDeals<D extends Deal>(
   return { deals: served.filter((deal) => deal !== null), tally, outcome };
 }
 
-const log = (
+function log(
+  route: GdaDealsRoute | "/games/:slug" | null,
+  requestId: string | undefined,
   slug: string | null,
   game: string[] | string | null,
   deals: Record<string, number>,
   event = "gda_read",
-) => console.info({ event, slug, game, deals });
+) {
+  const id = safeRequestId(requestId);
+  console.info({
+    event,
+    ...(route && { route }),
+    ...(id && { request_id: id }),
+    slug,
+    game,
+    deals,
+  });
+}
 
 /** /deals: Steam offers priced by GDA where it can, minus sales GDA has seen end. Never throws. */
 export async function gdaDeals<D extends Deal>(
   client: GdaClient,
   deals: readonly D[],
-  source: "page" | "sitemap" = "page",
+  route: GdaDealsRoute | "sitemap",
+  requestId?: string,
 ) {
   try {
     const { deals: served, tally, outcome } = await readDeals(client, deals, true);
-    log(null, null, tally, source === "sitemap" ? "gda_sitemap_read" : "gda_read");
+    if (route === "sitemap") log(null, undefined, null, null, tally, "gda_sitemap_read");
+    else log(route, requestId, null, null, tally);
     return { deals: served, outcome };
   } catch {
     return { deals: [...deals], outcome: "upstream_fallback" as const };
@@ -138,13 +154,20 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   local: G,
   igdbId: number,
   slug: string,
+  requestId?: string,
 ): Promise<Served<G, Game>> {
   try {
     const [remote, { deals, tally }] = await Promise.all([
       client.gameByIgdbId(igdbId),
       readDeals(client, local.deals),
     ]);
-    log(slug, remote.ok ? compareGame(local, remote.data) : remote.reason, tally);
+    log(
+      "/games/:slug",
+      requestId,
+      slug,
+      remote.ok ? compareGame(local, remote.data) : remote.reason,
+      tally,
+    );
     return { ...(remote.ok ? gdaGameFields(local, remote.data) : local), deals };
   } catch {
     return local;
