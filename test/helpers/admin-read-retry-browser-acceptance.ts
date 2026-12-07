@@ -7,12 +7,26 @@ import { fileURLToPath, URL } from "node:url";
 import type { Browser } from "playwright";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
+  twoColorFocusRing,
+  twoColorTextLink,
+  twoRaised,
+  twoSizeFocusOffset,
+  twoSizeFocusWidth,
+} from "../../vendor/design-kit/tokens";
+import {
+  ADMIN_RETRY_CANARY,
   ADMIN_RETRY_ORIGIN,
   type AdminBoundary,
   type AdminRetryKit,
   compileAdminRetryKit,
   retryPage,
 } from "./admin-read-retry-acceptance";
+
+const REQUEST_ID = "01J9X7Q2M4W0B3D6F8H1K3N5P7";
+
+function cssRgb(hex: string): string {
+  return `rgb(${[1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+}
 
 export function registerAdminReadRetryBrowserAcceptance(getBrowser: () => Browser): void {
   describe("admin failed-read retry: native keyboard/no-JS recovery", () => {
@@ -63,6 +77,10 @@ export function registerAdminReadRetryBrowserAcceptance(getBrowser: () => Browse
             });
             try {
               const requests: { url: string; method: string; postData: string | null }[] = [];
+              const fixture = {
+                ...retryPage(status, path, routeId),
+                data: { requestId: REQUEST_ID },
+              };
               await context.route("**/*", async (route) => {
                 const request = route.request();
                 const url = new URL(request.url());
@@ -77,7 +95,7 @@ export function registerAdminReadRetryBrowserAcceptance(getBrowser: () => Browse
                   method: request.method(),
                   postData: request.postData(),
                 });
-                const { head, body } = kit.render(boundary, retryPage(status, path, routeId));
+                const { head, body } = kit.render(boundary, fixture);
                 await route.fulfill({
                   status: requests.length === 1 ? status : 200,
                   contentType: "text/html; charset=utf-8",
@@ -88,7 +106,8 @@ export function registerAdminReadRetryBrowserAcceptance(getBrowser: () => Browse
                 });
               });
               const page = await context.newPage();
-              await page.goto(`${ADMIN_RETRY_ORIGIN}${path}`);
+              const initialResponse = await page.goto(`${ADMIN_RETRY_ORIGIN}${path}`);
+              expect(initialResponse?.status()).toBe(status);
               expect(requests).toEqual([
                 { url: `${ADMIN_RETRY_ORIGIN}${path}`, method: "GET", postData: null },
               ]);
@@ -105,8 +124,6 @@ export function registerAdminReadRetryBrowserAcceptance(getBrowser: () => Browse
                 await retry.count(),
                 "the failed GET needs a native Retry loading anchor, except on 404",
               ).toBe(status === 404 ? 0 : 1);
-              // Existing 404 list exits calibrate the entire keyboard/GET harness
-              // on unchanged code; only the new transient retry is RED.
               const recovery =
                 status === 404
                   ? page.getByRole("link", {
@@ -124,6 +141,45 @@ export function registerAdminReadRetryBrowserAcceptance(getBrowser: () => Browse
               expect(box?.width).toBeGreaterThan(0);
               expect(box!.x).toBeGreaterThanOrEqual(0);
               expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+              if (boundary === "admin") {
+                const panel = page.getByRole("region", {
+                  name:
+                    status === 404
+                      ? "Event not found"
+                      : status === 503
+                        ? "Admin temporarily unavailable"
+                        : "Something went wrong",
+                });
+                const actions = panel.getByRole("navigation", { name: "Error recovery" });
+                expect(await actions.getByRole("link").allTextContents()).toEqual([
+                  status === 404 ? "Back to events" : "Retry loading",
+                  "Back to the dashboard",
+                ]);
+                expect(
+                  await panel.evaluate(
+                    (element) =>
+                      element.ownerDocument.defaultView?.getComputedStyle(element).backgroundColor,
+                  ),
+                ).toBe(cssRgb(twoRaised));
+                expect(
+                  await recovery.evaluate(
+                    (element) => element.ownerDocument.defaultView?.getComputedStyle(element).color,
+                  ),
+                ).toBe(cssRgb(twoColorTextLink));
+                expect(await panel.textContent()).not.toContain(ADMIN_RETRY_CANARY);
+
+                const reference = panel.getByTestId("error-support-reference");
+                expect(await reference.textContent()).toBe(REQUEST_ID);
+                const referenceBox = await reference.boundingBox();
+                expect(referenceBox!.x).toBeGreaterThanOrEqual(0);
+                expect(referenceBox!.x + referenceBox!.width).toBeLessThanOrEqual(width);
+                await reference.click();
+                expect(
+                  await reference.evaluate((element) =>
+                    element.ownerDocument.getSelection()?.toString(),
+                  ),
+                ).toBe(REQUEST_ID);
+              }
               let keyboardReachedRecovery = false;
               for (let tab = 0; tab < 25; tab += 1) {
                 await page.keyboard.press("Tab");
@@ -136,6 +192,26 @@ export function registerAdminReadRetryBrowserAcceptance(getBrowser: () => Browse
                 keyboardReachedRecovery,
                 "the recovery link participates in native keyboard focus order",
               ).toBe(true);
+              if (boundary === "admin") {
+                expect(
+                  await recovery.evaluate((element) => {
+                    const style = element.ownerDocument.defaultView!.getComputedStyle(element);
+                    return {
+                      focused: element.matches(":focus-visible"),
+                      color: style.outlineColor,
+                      style: style.outlineStyle,
+                      width: style.outlineWidth,
+                      offset: style.outlineOffset,
+                    };
+                  }),
+                ).toEqual({
+                  focused: true,
+                  color: cssRgb(twoColorFocusRing),
+                  style: "solid",
+                  width: twoSizeFocusWidth,
+                  offset: twoSizeFocusOffset,
+                });
+              }
               await Promise.all([
                 page.waitForResponse(
                   (response) =>
