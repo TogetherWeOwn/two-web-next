@@ -197,6 +197,8 @@ describe("GDA read path", () => {
       isHistoricalLow: false,
       observedAt: checkedAt,
       validUntil: "2026-12-03T00:00:00.001Z",
+      regularPrice: "USD\u00a024.99",
+      percentOff: 50,
     };
     expect(await gdaDeals(gda, deals, "/deals")).toEqual({
       deals: [discounted],
@@ -295,16 +297,20 @@ describe("GDA read path", () => {
     const other = await serve({ currency: "EUR" });
     expect(other).toBe(offer);
     // Stale and exponent-mismatched quotes also keep the same object.
-    const old = await gdaDeals(client(() => priced({}, "2026-12-01T00:00:00.000Z")).gda, [offer]);
-    expect(old[0]).toBe(offer);
-    const wrong = await gdaDeals(client(() => priced({ exponent: 3 })).gda, [offer]);
-    expect(wrong[0]).toBe(offer);
+    const old = await gdaDeals(
+      client(() => priced({}, "2026-12-01T00:00:00.000Z")).gda,
+      [offer],
+      "/deals",
+    );
+    expect(old.deals[0]).toBe(offer);
+    const wrong = await gdaDeals(client(() => priced({ exponent: 3 })).gda, [offer], "/deals");
+    expect(wrong.deals[0]).toBe(offer);
   });
 
   it("rounds the percent off and never shows 100% for a paid offer", async () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.parse(NOW));
     const serve = async (amount: Amount) =>
-      (await gdaDeals(client(() => priced(amount)).gda, [steam("1145360")]))[0];
+      (await gdaDeals(client(() => priced(amount)).gda, [steam("1145360")], "/deals")).deals[0];
 
     expect(await serve({ initialMinor: 1000, finalMinor: 995 })).toMatchObject({ percentOff: 1 });
     expect(await serve({ initialMinor: 299, finalMinor: 1 })).toMatchObject({
