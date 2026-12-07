@@ -11,6 +11,8 @@ export type HttpResult = ReleaseFields & {
   error_class: string | null;
 };
 
+export type SponsoredDealOutcome = "rejected" | "unavailable" | "lookup_failed" | "redirected";
+
 export type IgdbImageObservation = {
   cache: { outcome: "hit" | "miss" | "error"; duration_ms: number };
   upstream?: { outcome: "ok" | "not_found" | "error"; duration_ms: number };
@@ -26,6 +28,7 @@ type Observation = {
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  sponsoredDealOutcome?: SponsoredDealOutcome;
   igdbImage?: IgdbImageObservation;
   dealsRead?: { outcome: DealsReadOutcome; local_ms?: number; upstream_ms?: number };
   hotzonesRead?: HotzonesReadObservation;
@@ -72,6 +75,11 @@ export function setObservedRoute(request: Request, route: string, phases?: objec
   active.route = route;
   if (phases) active.phases = phases;
   return true;
+}
+
+export function setObservedSponsoredDealOutcome(request: Request, outcome: SponsoredDealOutcome) {
+  const active = observations.getStore();
+  if (active?.request === request) active.sponsoredDealOutcome = outcome;
 }
 
 export function recordIgdbImage(request: Request, image: IgdbImageObservation): void {
@@ -208,6 +216,9 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.sponsoredDealOutcome
+            ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
+            : {}),
           ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
           ...(active.route === "/deals" && active.dealsRead
             ? { deals_read: active.dealsRead }
