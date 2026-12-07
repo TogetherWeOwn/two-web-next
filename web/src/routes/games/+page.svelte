@@ -149,6 +149,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
       <p>{data.rank.label} ranks games by {data.rank.source}. Community ranks count member accounts, skip opted-out accounts and show only as Top 100, 250, 500 or 1,000.</p>
     {/if}
   {/if}
+  <IgdbAttribution />
 </Shell>
 
 <style>
