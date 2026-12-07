@@ -2599,12 +2599,11 @@ describe("Kit games browse anonymous payloads", () => {
   };
 
   it("filters by the union of selected subscription catalogs before pagination", async () => {
-    const offer = { ...catalogPayloads[1].row, slug: card.slug, price_minor: 0 };
+    const offer = { ...catalogPayloads[1].row, price_minor: 0 };
     const execute = vi
       .fn()
-      .mockResolvedValueOnce(rows)
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([offer]);
+      .mockResolvedValueOnce(rows.map((game) => ({ ...game, card_offers: [offer] })))
+      .mockResolvedValueOnce([]);
     const setHeaders = vi.fn();
     const fetcher = vi.fn(async (url: string) => {
       const ea = new URL(url).pathname === "/v1/subscriptions/ea-play/games";
@@ -2638,8 +2637,9 @@ describe("Kit games browse anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
     expect(setHeaders).toHaveBeenCalledWith({ "cache-control": "no-store" });
     const sql = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
-    expect(sql.sql).toMatch(/AND game\.igdb_id = ANY\(\$2::int\[\]\)[\s\S]*LIMIT/);
-    expect(sql.params).toEqual(["Linux", [1, 2, 3], 25, 24]);
+    expect(sql.sql).toMatch(/AND game\.igdb_id = ANY\(\$\d+::int\[\]\)[\s\S]*LIMIT/);
+    // The page filters, sorts and limits first; card offers are read only for that page.
+    expect(sql.params.slice(-4)).toEqual(["Linux", [1, 2, 3], 25, 24]);
 
     const off = vi.fn().mockResolvedValue(rows);
     enable(off, "false");
