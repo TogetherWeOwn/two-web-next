@@ -179,7 +179,9 @@ function offerLink(offer: Offer) {
 }
 
 const liveStore = sql`s.enabled
-  AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'))`;
+  AND (s.store_key, s.network) IN ((${HUMBLE_STORE_KEY}, 'humble'), ('steam', 'steam'), ('2game', '2game'), ('indiegala', 'direct'))
+  AND (s.store_key <> 'indiegala' OR (s.link_method = 'param' AND s.param_name = 'ref'
+    AND s.affiliate_tag IS NOT NULL))`;
 
 const currentOffer = sql`d.observed_at <= now() AND d.valid_until > now()
   AND (s.store_key <> ${HUMBLE_STORE_KEY} OR d.affiliate_url IS NOT NULL OR s.affiliate_tag IS NOT NULL

@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 import { PER_REQUEST_STATEMENT_TIMEOUT_LOCAL } from "../db/connection";
 
-export const DEAL_STORES = ["humble-bundle", "steam", "2game"] as const;
+export const DEAL_STORES = ["humble-bundle", "steam", "2game", "indiegala"] as const;
 export type DealStore = (typeof DEAL_STORES)[number];
 
 export type StorePrice = {
