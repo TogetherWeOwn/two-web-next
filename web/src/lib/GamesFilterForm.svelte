@@ -39,6 +39,20 @@ let { form }: { form: GamesFilterFormModel } = $props();
       <small id="review-min-hint">Requires reviews checked in the past 24 hours.</small>
     </div>
   </fieldset>
+  {#if form.themes.length}
+    <fieldset class="themes">
+      <legend id="games-themes-label">Themes</legend>
+      <select name="tag" aria-labelledby="games-themes-label">
+        <option value="" selected={!form.theme}>{form.otherThemes.length ? "No additional theme" : "Any theme"}</option>
+        {#each form.themes as theme (theme)}
+          <option value={theme} selected={theme === form.theme}>{theme}</option>
+        {/each}
+      </select>
+      {#each form.otherThemes as theme (theme)}
+        <label><input type="checkbox" name="tag" value={theme} checked /> {theme}</label>
+      {/each}
+    </fieldset>
+  {/if}
   <p class="actions">
     <button type="submit" class="btn">Apply filters</button>
     {#if form.active}<a href="/games">Clear filters</a>{/if}
@@ -64,5 +78,11 @@ let { form }: { form: GamesFilterFormModel } = $props();
   .review-field { display: grid; justify-items: start; gap: 0.375rem; }
   .review-field input { font: inherit; min-block-size: 2rem; }
   @media (pointer: coarse) { .review-field input { min-block-size: 3rem; } }
+  .themes { min-inline-size: 0; max-inline-size: 100%; }
+  .themes select { min-inline-size: 0; max-inline-size: 100%; min-block-size: 2rem; font: inherit; }
+  .themes label { overflow-wrap: anywhere; }
+  @media (pointer: coarse) {
+    .themes select { min-block-size: 3rem; }
+  }
   .filters .actions { flex-basis: 100%; display: flex; align-items: center; gap: 1rem; }
 </style>

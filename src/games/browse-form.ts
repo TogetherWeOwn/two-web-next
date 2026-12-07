@@ -11,6 +11,7 @@ const PRESET_LABELS: Record<GamesPreset, string> = {
   popular: "Popular",
   new: "New releases",
   upcoming: "Upcoming",
+  preorders: "Pre-orders",
   "under-5": "Under $5",
   "under-10": "Under $10",
   free: "Free",
@@ -52,7 +53,7 @@ const RANGE_INPUTS = {
 
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
-  const blankable: string[] = [...RANGES.flat(), "when"];
+  const blankable: string[] = [...RANGES.flat(), "when", "tag"];
   // Keep repeated thresholds intact so the parser can reject them, even with a blank value.
   if (search.getAll("review_min").length === 1) blankable.push("review_min");
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
@@ -79,8 +80,14 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
 }
 
 /** Form state from the effective filters, so the form never submits a contradicting preset. */
-export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string) {
+export function gamesFilterForm(
+  query: GamesQuery,
+  deals: boolean,
+  sort: string,
+  publishedThemes: readonly string[],
+) {
   const f = query.filters;
+  const [theme = "", ...otherThemes] = f.tag ?? [];
   const presets = Object.keys(GAMES_PRESETS) as GamesPreset[];
   const selectedPlatforms = new Set(f.platform);
   // Keep every selection and offer only as many more choices as the form can submit.
@@ -114,9 +121,14 @@ export function gamesFilterForm(query: GamesQuery, deals: boolean, sort: string)
       ),
       ...[...selectedPlatforms].filter((n) => !LISTED.has(n)).map((n) => [n, n] as const),
     ].map(([name, label]) => ({ name, label, checked: selectedPlatforms.has(name) })),
+    theme,
+    // Keep themes from shared URLs editable, even when they drop out of the published catalog.
+    otherThemes,
+    themes: [...new Set([...publishedThemes, ...(theme ? [theme] : [])])]
+      .filter((name) => !otherThemes.includes(name))
+      .sort(),
     hidden: [
       ...(f.genre ?? []).map((value) => ["genre", value]),
-      ...(f.tag ?? []).map((value) => ["tag", value]),
       ...(f.age === undefined ? [] : [["age", String(f.age)]]),
       ...(f.critic === undefined ? [] : [["critic", String(f.critic)]]),
       ...(f.ttbHours === undefined ? [] : [["ttb", String(f.ttbHours)]]),

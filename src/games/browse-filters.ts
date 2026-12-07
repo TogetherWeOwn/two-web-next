@@ -32,6 +32,7 @@ export const GAMES_PRESETS = {
   popular: { sort: "popular", filters: {} },
   new: { sort: "release", filters: { when: "new" } },
   upcoming: { sort: "soonest", filters: { when: "upcoming" } },
+  preorders: { sort: "soonest", filters: { preorder: true }, deals: true },
   "under-5": { sort: "price", filters: { priceMaxCents: 499 }, deals: true },
   "under-10": { sort: "price", filters: { priceMaxCents: 999 }, deals: true },
   free: { sort: "popular", filters: { priceMaxCents: 0 }, deals: true },
@@ -45,8 +46,10 @@ const int = (min: number, max: number) => (value: string) => {
 };
 const yes = (value: string) => (value === "1" ? true : undefined);
 // Catalog labels are stored verbatim (for example "Xbox Series X|S"); values stay bound parameters.
-const label = (value: string) =>
-  value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value) ? value : undefined;
+export function isGamesFilterLabel(value: unknown): value is string {
+  return typeof value === "string" && value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value);
+}
+const label = (value: string) => (isGamesFilterLabel(value) ? value : undefined);
 const ages = (value: string) => (/^(3|7|12|16|18)$/.test(value) ? Number(value) : undefined);
 const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
 
