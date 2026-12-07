@@ -4,6 +4,15 @@ import type { GamesFilterFormModel } from "../../../src/games/browse-form";
 let { form }: { form: GamesFilterFormModel } = $props();
 </script>
 
+{#if form.removals.length}
+  <nav class="refinements" aria-label="Active filters">
+    <ul>
+      {#each form.removals as item (item.href)}
+        <li><a href={item.href}><span class="sr-only">Remove filter:</span> {item.label} <span aria-hidden="true">×</span></a></li>
+      {/each}
+    </ul>
+  </nav>
+{/if}
 <form class="filters" method="get" action="/games" aria-label="Filter games">
   {#if form.sort}<input type="hidden" name="sort" value={form.sort} />{/if}
   {#each form.hidden as [name, value], i (i)}<input type="hidden" {name} {value} />{/each}
@@ -76,6 +85,15 @@ let { form }: { form: GamesFilterFormModel } = $props();
 </form>
 
 <style>
+  .refinements ul { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+  .refinements a {
+    display: inline-block;
+    border: 1px solid var(--color-lobby-line);
+    border-radius: 999px;
+    background: var(--color-lobby-raised);
+    padding: 0.25rem 0.75rem;
+    color: inherit;
+  }
   .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; }
   .filters fieldset {
     display: flex;

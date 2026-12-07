@@ -2487,6 +2487,35 @@ describe("Kit games browse anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 
+  it("links each refinement's removal to page one of the remaining query on any result count", async () => {
+    const search = "preset=under-5&price_max=20&platform=Linux&platform=Mac&sort=name";
+    for (const [result, page] of [
+      [rows, "&page=2"],
+      [[], ""],
+    ] as const) {
+      useEnv(filtersEnv(vi.fn().mockResolvedValue(result)));
+      const setHeaders = vi.fn();
+      const data = await loads.gamesLoad({
+        ...guestArgs(`${origin}/games?${search}${page}`),
+        setHeaders,
+      });
+      expect(data).toMatchObject({
+        canonical: `${origin}/games?${search}${page}`,
+        filters: {
+          removals: [
+            {
+              label: "Up to $20",
+              href: "/games?preset=under-5&platform=Linux&platform=Mac&sort=name",
+            },
+            { label: "Linux", href: "/games?preset=under-5&price_max=20&platform=Mac&sort=name" },
+            { label: "Mac", href: "/games?preset=under-5&price_max=20&platform=Linux&sort=name" },
+          ],
+        },
+      });
+      expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    }
+  });
+
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [
