@@ -131,7 +131,7 @@ export function renderNotFoundDocument(suggestions: SuggestedEvent[] = []): Prom
   return renderErrorDocument(<NotFoundPage suggestions={suggestions} />);
 }
 
-const SupportReference: FC<{ reference?: string }> = ({ reference }) =>
+export const SupportReference: FC<{ reference?: string }> = ({ reference }) =>
   reference ? (
     <p class="support-reference">
       Support reference: <code data-testid="error-support-reference">{reference}</code>

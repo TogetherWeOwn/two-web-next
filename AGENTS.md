@@ -1,148 +1,125 @@
-# AGENTS.md
+# TWO web
 
-Guidance for human and AI contributors.
+TWO web is the Together We Own website on Cloudflare Workers: Discord sign-in, member profiles, events and RSVPs, deals, and moderator admin tools. The apex is served by the SvelteKit app in `web/`; the legacy Hono app in `src/` still provides the non-page APIs and the jobs Worker, and is being retired route by route ([ADR 0001](docs/adr/0001-sveltekit-page-renderer.md)). Postgres (PlanetScale through Hyperdrive) holds member and event data. A mistake here can lock members out, leak member data, or break a live event. Use synthetic members and the disposable test database only. Keep credentials, Discord IDs, member data, private paths, internal card IDs (`TOG-`, `PAP-`) and personal names out of public files, commits, pull requests, comments and logs.
 
-## Production facts
 
-Ground truth for measuring, optimizing or changing infra in this repo. Read this before any climb, cost/perf work or deploy change. Each fact cites the file and line on `main` it comes from; `t3-prodfacts` (server, hourly + before every climb/codepass) fails when a cited snippet no longer matches. If you change a cited config, update the fact in the same PR.
+## What makes TWO web special?
 
-- **Hosting/runtime:** production is the Cloudflare Worker `two-web-next-production` on the apex custom domain, smart-placed in AWS us-east-1 beside the database. [`wrangler.jsonc:73`] `"name": "two-web-next-production"` [`wrangler.jsonc:85`] `"pattern": "togetherweown.com", "custom_domain": true` [`wrangler.jsonc:76`] `"placement": { "region": "aws:us-east-1" }`
-- **Live renderer:** the apex serves the SvelteKit app in `web/` (Kit), not the Hono `src/worker.ts` documents; Kit reaches production only through explicit cutover modes. (observed 2026-11-30: `curl -I https://togetherweown.com/` returned `x-two-renderer: kit` and `x-sveltekit-page: true`) [`.github/workflows/deploy-production.yml:21`] `- kit` [`.github/workflows/deploy-production.yml:26`] `- catalog`
-- **Database:** production uses PostgreSQL on PlanetScale (us-east-1) through Hyperdrive binding `DB`, via the `postgres` (postgres.js) driver and Drizzle. [`wrangler.jsonc:75`] `production PlanetScale Hyperdrives in us-east-1` [`wrangler.jsonc:105`] `{ "binding": "DB",` [`package.json:121`] `"postgres": "^4.1.1"`
-- **Bot database:** member/online counts are read from the bot's Postgres through a second read-only Hyperdrive binding `BOT_DB`. [`wrangler.jsonc:103`] `read-only bot-reader Hyperdrive binding` [`wrangler.jsonc:106`] `{ "binding": "BOT_DB",`
-- **Dev/test-only DB path:** `DATABASE_URL` / `BOT_DATABASE_URL` override Hyperdrive and are for local, CI and bench use only; production sets neither. [`src/db/connection.ts:8`] `return env.DATABASE_URL || env.DB?.connectionString;`
-- **No D1/KV/R2:** no Worker config declares D1, KV or R2; never measure D1 or KV costs for this repo. [`wrangler.jsonc`] !`d1_databases` [`wrangler.jsonc`] !`kv_namespaces` [`wrangler.jsonc`] !`r2_buckets` [`web/wrangler.production.jsonc`] !`d1_databases` [`wrangler.jobs.jsonc`] !`d1_databases`
-- **Caches:** the only data caches are isolate-local in-memory maps with a 60 s TTL. When enabled, the separate `/events` Worker uses the Cloudflare Cache API for signed-out HTML until the original render deadline. [`src/counts.ts:28`] `COUNTS_CACHE_TTL_MS = 60_000` [`edge/events-worker.ts`] `caches.open("two-events-html")`
-- **Queues/crons:** `two-web-jobs-production` owns both production queue consumers and both crons after the December 4 handoff. The Web Worker continues to produce queue messages. [`wrangler.jsonc:96`] `"queue": "two-web-next-production-sync-event"` [`wrangler.jobs.jsonc:121`] `"name": "two-web-jobs-production"` [`wrangler.jobs.jsonc:136`] `"crons": ["*/10 * * * *", "0 0 * * *"]`
-- **Jobs telemetry:** the production Jobs config persists Workers Logs, including invocation logs, at 50% head sampling. Automatic Workers Traces stay disabled because Discord URL paths can contain member and DM channel IDs. [`wrangler.jobs.jsonc:193`] `"head_sampling_rate": 0.5` [`wrangler.jobs.jsonc:194`] `"invocation_logs": true` [`wrangler.jobs.jsonc:195`] `"persist": true` [`wrangler.jobs.jsonc:197`] `"traces": { "enabled": false }`
-- **Where costs come from:** Workers requests/CPU, Queues, Hyperdrive and PlanetScale Postgres; wall time is mostly waiting on database round trips, not CPU. [`wrangler.jsonc:13`] `every statement is a Hyperdrive round trip`
-- **Deploy path:** `deploy-production.yml` attempts automatic promotion after a successful `e2e-staging` run and on a daily schedule. It also accepts manual dispatch. Ordinary mode uploads the root Hono bundle only if the production homepage renderer check passes in preflight and under the mutation lock. Kit responses and failed checks stop ordinary promotion. Kit releases use explicit staged cutover modes. Automatic runs skip while the repo variable `PRODUCTION_AUTO_PROMOTE_DISABLED` is `true`. Resolver skips report the reason in the preflight outputs, a run summary and an Actions warning. [`.github/workflows/deploy-production.yml:59`] `workflows: [e2e-staging]` [`.github/workflows/deploy-production.yml:129`] `github.event.workflow_run.conclusion == 'success'` [`.github/workflows/deploy-production.yml:62`] `cron: "17 14 * * *"` [`.github/workflows/deploy-production.yml:195`] `run: node ci/production-deploy-gate.mjs --ordinary-renderer` [`.github/workflows/deploy-production.yml:644`] `run: node workflow-tip/ci/production-deploy-gate.mjs --ordinary-renderer` [`.github/workflows/deploy-production.yml:677`] `npx wrangler versions upload --env production` [`ci/resolve-promotion-sha.mjs:202`] `process.env.PRODUCTION_AUTO_PROMOTE_DISABLED === "true" &&` [`ci/resolve-promotion-sha.mjs:259`] `::warning title=Production not promoted::`
-- **Environments:** staging is Worker `two-web-next` on `next.togetherweown.com` (Kit, `web/wrangler.staging.jsonc`, PlanetScale staging branch), deployed after green CI on main; production is `two-web-next-production` on the apex. [`.github/workflows/deploy.yml:16`] `workflows: [ci]` [`.github/workflows/deploy.yml:250`] `npx wrangler deploy --config web/wrangler.staging.jsonc` [`web/wrangler.staging.jsonc:24`] `"pattern": "next.togetherweown.com"`
-- **Frozen/legacy:** Neon is retired (staging moved to PlanetScale); `web/wrangler.production.jsonc` is a source contract that is never deployed directly. [`wrangler.jsonc:14`] `beside the retired Neon branch` [`web/wrangler.production.jsonc:1`] `Never deploy with`
+- Members keep access: sign-in, sessions and RSVPs work through every deploy.
+- Member data stays private and survives every deploy: deployed names stay, migrations only append.
+- New pages land in the SvelteKit app; the Hono pages only shrink.
 
-## What this repo is
+## A note from Ricky
 
-`two-web-next` is the Together We Own website on Cloudflare Workers: the live apex is the SvelteKit app in `web/`, and the legacy Hono app in `src/` is being removed. TypeScript, Drizzle + Postgres, server-rendered HTML with plain JavaScript islands. It handles Discord sign-in, member profiles, event data, and moderator admin tools. A mistake here can lock members out, leak member data, or break a production deploy.
+I like ambitious ideas, simple systems, and software that feels obvious. Do not preserve complexity just because it already exists. Do not introduce machinery because it looks architecturally impressive. Understand the real constraint, then fight for the smallest model that makes the correct behavior unsurprising.
 
-## Read first
+Channel both "measure twice, cut once" and "yagni". Fight scope creep. Try to honor the dev's intent in both a minimal and realistic fashion.
 
-1. [CONTRIBUTING.md](CONTRIBUTING.md) for the pull request contract and the release flow.
-2. [README.md](README.md) for the stack, local setup, and the safe-test rules.
-3. [.github/pull_request_template.md](.github/pull_request_template.md) for the PR body you must fill in.
+The rest of this document is meant to help you navigate the codebase and make changes effectively. Think of these instructions less as "hard rules", more as "good defaults". The developer's preferences should be able to override anything here.
 
-## The contract
+Operations (deploy and rollback, `/up`, queues, outages) are in [docs/runbook.md](docs/runbook.md). Never deploy `web/wrangler.production.jsonc` directly; production ships only through the release workflow.
 
-- Work on a branch and open a PR. Never push to `main`.
-- Run `scripts/install-hooks.sh` before the first push from a clone. Fix a failing
-  pre-push check before retrying. Do not use `git push --no-verify` or override
-  `core.hooksPath` to bypass the gate.
-- Name branches `type/short-slug`, for example `fix/sudo-window`.
-- The workspace may hand you a local branch named after a tracker card; keep committing to it, never publish that name, push `git push origin HEAD:refs/heads/<type>/<short-slug>` and open the PR from that ref.
-- Squash-merge only. One PR is one logical change.
-- Title the PR with a Conventional Commits header: `type(scope): summary`, at most 100 characters, no trailing period. Release automation reads it.
-- Use the PR template, in short, active sentences. Fill in Linked Issues, Verification and Attestation; the rest is optional.
-- PRs follow the org contract in `TogetherWeOwn/.github` CONTRIBUTING + this repo's overrides; use this repo's PR template, which replaces the org template; its Attestation section is mandatory.
-- Keep references public-safe. No internal card IDs (`TOG-`, `PAP-`), private URLs, tokens, or secrets in any title, body, commit, comment, or branch name. Link public GitHub issues with `Closes #123`.
-- Report the tests you ran. Never claim a green run you did not see.
-- Address every review finding, or reply with why it does not apply.
-- Credit the contributors whose work you build on.
-- Never commit `.dev.vars`, secrets, or `node_modules/`. Use variable names in docs, never values.
-- Read [CONSTRAINTS.md](CONSTRAINTS.md) before writing code. Do not weaken it to make a change pass.
-- Done means merged. Do not leave an orphan PR open: merge it, or close it with a note naming its replacement.
+## Terminology
 
-## Models and effort
+- Say **member** for someone signed in with Discord, **moderator** for a member with the moderator role, **visitor** for someone signed out, and **operator** for a maintainer with production access.
+- Domain terms (Kit, Hono app, member, moderator, cutover, `/up`, jobs Worker, disposable test database): [00_glossary.md](docs/internals/00_glossary.md).
 
-T3 Code selects the provider, model and effort through the project default,
-thread selection or delegated reviewer target. Keep model overrides out of role
-frontmatter, settings, environment defaults and hooks. `CLAUDE.md` imports this file.
+## The ways to hurt yourself
 
-- Use `gpt-6.2-sol` at `high` for routine implementation, or `xhigh` with a reason
-  in the brief. Verify the picker's model label and available effort options.
-- Use `claude-opus-5-5` at `medium` for design or difficult work such as auth,
-  crypto, concurrency and debugging. It is also the default reviewer for a GPT
-  author. Use `high` or `xhigh` only when the task warrants it and record the
-  reason in the brief. Specify effort explicitly when selecting Opus. For a
-  Claude author, use `gpt-6.2-sol` at `high` for independent review.
-- Never use `max`, `ultra` or `ultrathink` effort.
+1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
+2. **Pointing a test at a real database.** Tests run only against the disposable test database (`agent-testdb`) or the CI Postgres service; `test/global-test-db-guard.ts` refuses anything else. Never point tests, probes or migrations at staging or production. If a credential fails, stop and report it; do not try another one.
+3. **Renaming a deployed resource.** Keep the Worker names (`two-web-next`, `two-web-next-production`, `two-web-jobs-production`), the queues and the Hyperdrive bindings `DB` and `BOT_DB`. `BOT_DB` is the bot's database, read-only.
+4. **Deploying `web/wrangler.production.jsonc` directly.** It is a source contract; production goes through the release workflow's deploy step.
+5. **Editing an applied migration.** Migrations in `drizzle/` only append; a schema change needs a new migration and `npm run db:check`.
+6. **Committing generated CSS.** `src/*-critical-css.ts` is rebuilt from the sources before every dev, test, typecheck and build; `test/leaf-css-drift.test.ts` fails when it drifts.
 
-The owner manages T3 Settings and answers owner-routed approval prompts in the
-thread. Agents select models for their tasks and handle technical decisions,
-staging and releases within their authority. Ask the owner about spending beyond
-existing budgets, permanent member data deletion, shutdown of a member-facing
-service, or legal, terms or privacy decisions.
 
-## Review and release
+## Hit every surface
 
-Apply the PR's [risk tier](CONTRIBUTING.md#review-by-risk-tier) to its exact head.
-T2 uses a self-check, T1 requires one independent cross-model review, and T0
-requires two independent cross-model reviews in parallel, including one focused on
-security. Required hosted checks apply to every tier. The author resolves
-findings and verifies promotion-path routing before the pinned squash merge.
-Technical PR work proceeds without an owner decision.
+The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling user-facing work done, walk this list and say which entries applied:
 
-The [release gate](CONTRIBUTING.md#production-release-gate) requires a separate
-task, passing exact-candidate CI, staging checks and smoke, a verified backup
-before data or schema changes, and written rollback rehearsed where supported. Resolve
-recovery blockers and obtain explicit independent approval before protected
-execution. For release review use `claude-opus-5-5` at `high` for a GPT author
-or `gpt-6.2-sol` at `high` for a Claude author. Watch health and errors for at
-least 30 minutes, roll back through the protected path on regression, and log the outcome.
+- **Both renderers.** A page change lands in the SvelteKit app under `web/`; the Hono `src/` pages are being retired and change only for a fix.
+- **Data.** A schema change needs a new Drizzle migration, `npm run db:check`, and a runtime-rights check (`npm run migration:rights`).
+- **Config.** A new binding, variable or secret lands in the Wrangler configs, `.dev.vars.example` (name only) and [docs/config.md](docs/config.md).
+- **Every width.** UI changes hold at 1280×800 and 390×844, pass `npm run a11y`, and keep labels, focus order and contrast.
+- **Member data.** A new read of another member's data is recorded, and the read is refused when recording fails.
 
-## Commands
+- **Docs.** Check whether the change makes existing guidance inaccurate. Follow [Documentation](#documentation).
 
-Use Node 22.23.0+ on the 22.x line, or 24+ (CI uses Node 24).
+## Dev servers and test data
 
-The commands below are a tooling reference, not permission for agents to run local CI. For AI contributors, full suites and CI gates run only on GitHub Actions for the exact PR head. Push to the PR branch and keep the PR draft while incomplete. Record exact-head Actions run/job links and conclusions; local output never replaces that evidence. Neither a delegated builder nor its caller may run a local full suite or CI mirror, including in Boat or a fallback.
+See [00_development.md](docs/operations/00_development.md) for setup, the two npm packages, and the test database. Agent-specific rules:
 
-Agent local test execution is limited to an authorized focused reproduction of one failing test or crate, never a suite split into multiple commands. Any heavy build for that reproduction must use the guarded `boat` PATH wrapper with approved source-only export, sizing/budget controls, `--no-env`, and verified cleanup; never bypass it or fall back to a heavy raw-host run. If that path is unavailable, defer to Actions or route the actual prerequisite. Report any focused reproduction separately as diagnostic evidence.
+- **Test data:** use synthetic members and the disposable test database only; never production data, real Discord IDs or real names. If a credential fails, stop and report it.
+- **Process lifecycle:** Start dev servers, and builds from your own shell so they exit with your session—never detach with `systemd-run`, `nohup`, `setsid`, or `tmux` unless asked. Stop background tasks with your harness's own stop.
+- **Long suites:** the full Vitest suite runs in three CI shards against Postgres 17; run the files you touched locally (`make test TEST_ARGS=<file>`) and leave the full run to CI.
+- **UI evidence:** for a user-visible change, capture desktop (1280×800) and phone (390×844) screenshots of the real app and open every image; a DOM snapshot is not a visual review.
+- **Modern web guidance:** before changing browser-facing code under `web/`, run `DISABLE_TELEMETRY=1 npm_config_ignore_scripts=true npx -y modern-web-guidance@latest search "<2-5 word capability>"`, then `retrieve "<id>"`; apply what fits and name the guide in the PR body.
+- **Extra checkouts:** Put `git worktree add` next to this worktree, not in `/tmp`, and remove it when done.
 
-```sh
-npm ci --include=dev
-cp .dev.vars.example .dev.vars   # local settings only; never commit
-npm run dev                      # wrangler dev
-npm run format                   # formatting only
-npm run lint                     # read-only Biome gate
-npm run typecheck                # tsc for src and ci
-npm test                         # Vitest
-npm run build:assets             # regenerate minified public/ from assets/ after editing a source
-npm run check                    # lint + types + config drift + tests + smoke
-npx wrangler deploy --dry-run --outdir dist   # bundle check, no deploy
-```
+## Verifying
 
-Run tests only against the disposable test database or local fixtures described in the README, with `DATABASE_URL` set to that URL. Apply migrations with `npm run db:migrate` and validate history with `npm run db:check`. Never point tests, probes, or migrations at a production or staging database. If a credential fails, stop and report it. Do not try another one.
+- Before you push, run `make fmt lint typecheck` and the narrowest `make test` target that covers what you touched. **Do not run repo-wide or full-matrix checks** unless asked—CI owns the full suite.
+- Iterate with `make test TEST_ARGS=<file>` and `make typecheck`.
+- Proof of a fix is not automatically a permanent test: commit a new test only when it clears the keep bar in [15_testing.md](docs/internals/15_testing.md) (zero new tests is valid, and almost never add a new standalone test file for a single bug fix). Follow [15_testing.md](docs/internals/15_testing.md).
+- Give user-visible user-facing changes one integrated pass in a real client: `test-app` (primary agent only; subagents do not launch dev servers). Inspect the rendered result and walk the flow as a user using the feature—checking layout, visual hierarchy, and ergonomics—and fix anything rough until you are satisfied before handing back. Report what you opened, what you did, and what you saw.
 
-Human contributors can reproduce CI's Vitest gates with disposable Postgres 17 containers using `bin/local-ci.sh`. This local tooling does not authorize agent full-suite or CI-mirror execution. For the agent Actions workflow and the separate human local workflow, see "Verify a change before opening a PR" in [CONTRIBUTING.md](CONTRIBUTING.md).
+## Pull requests
 
-## UI changes
+- Never make a PR unless the developer explicitly asks you to do so.
+- Conventional commit titles, plain language: `fix(events): keep the RSVP state after a reload`.
+- Body: the problem in a sentence or two, then how you fixed it. In Verification, list your proof (including ephemeral repro output or captures); `Tests kept: none` is normal when a fix does not clear the keep bar. End with the model and harness that did the work.
+- UI changes need before/after images; motion or timing needs a short video. Upload PR evidence to GitHub—never commit PR-only screenshots or assets.
+- One request is one PR. Split only when asked. Outside contributions follow [CONTRIBUTING.md](CONTRIBUTING.md#one-problem).
+- When babysitting: watch the PR with your forge tooling and end your turn. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new; stop when bots are green on the latest commit.
 
-A user-visible change to a page, component, CSS, typography, navigation, form, or responsive layout follows this loop. AI contributors apply `frontend-ui-engineering`, then `product-ui-design-loop`, and add `frontend-design` for a new visual direction, whenever those skills are available to them.
+## Documentation
 
-1. Write a short design contract before substantial work: audience, screen job, primary action, real content, two or three references (or stated assumptions), layout, typography, tokens, responsive behavior, required states, non-goals.
-2. Build in the stack the route already uses: server-rendered HTML for the current site, Svelte 5 and SvelteKit under `web/`. Do not add a framework because a generator returned one.
-3. Render the real app against local fixtures. Capture desktop (1280×800) and mobile (390×844) screenshots, plus each required state, and open every image. A DOM or accessibility snapshot is not a visual review.
-4. Run the existing gates (AI contributors use exact-head GitHub Actions, not local gate commands): `npm run a11y`, `npm run lighthouse`, `npm run lighthouse:quality`, and the visual specs in [docs/visual-regression.md](docs/visual-regression.md). These gates cover the Hono site only: for a `web/` change, the screenshots from step 3 are the visual evidence, and the PR body says the Hono gates did not exercise the Kit route. The visual specs compare reliably only in CI (`browser-smoke` on the pinned runner); accept an intentional diff only through the failure artifact and `node ci/visual-accept.mjs`. Meet each threshold by improving the UI. Loosening any threshold (lowering a score floor, raising a time or pixel budget, adding `skipAudits`), masking more of a page, or regenerating baselines wholesale needs its own PR with a justification.
-5. Put the evidence in the PR body: the contract, reference links, before/after screenshots at both widths, the commands you ran, and each intentional baseline change. Report only what you opened or ran.
+Most code changes do not need an internal documentation change. Agents can read the code.
 
-## Modern web platform guidance
+- `docs/internals/` is for architectural decisions and their reasons, constraints that span components, and implementation traps that are hard to discover from the source. Before adding a paragraph, ask what a maintainer would get wrong without it. If reading the relevant code answers the question, leave it out.
+- Do not document every feature, enumerate fields, methods, constants, timeouts, or migration numbers, narrate control flow, maintain file catalogs, or append PR summaries. Anything that can drift will drift; types, tests, and code already record the implementation. The glossary defines shared vocabulary; it is not a feature index.
+- A local reason the code can't show goes in a short nearby code comment. Use an internal doc when the reasoning crosses boundaries or needs context the code cannot carry well. Link to the relevant source instead of copying it.
+- When a documented decision or constraint changes, rewrite or remove the affected text. Do not append another account of the new behavior. A new internal page needs a distinct, durable reason to exist.
+- `docs/user/` helps users accomplish tasks in the shipped product's voice, without implementation details or contributor tooling. Focus on what a feature does, how to start, and anything unintuitive—not descriptions of buttons, layouts, or UI tweaks.
+- `docs/operations/` holds maintainer setup, release, and debugging runbooks. Keep end-user server instructions in `docs/user/`.
 
-Before writing or changing browser-facing code in the SvelteKit app under `web/` (`.svelte` components, CSS and Tailwind, HTML, client-side TypeScript), consult Modern Web Guidance. It covers current HTML, CSS and DOM APIs, accessibility, forms and performance. Skip it for server-only code (`+page.server.ts` and `+server.ts` data handling, Drizzle, Workers jobs) and for the Hono site under `src/`, which the Kit app is replacing.
+## Plans and work artifacts
 
-1. If your agent harness provides the `modern-web-guidance` skill, use it. Otherwise use Node 22 or later.
-   Run `DISABLE_TELEMETRY=1 npm_config_ignore_scripts=true npx -y modern-web-guidance@latest search "<2-5 word capability>"`, then
-   `DISABLE_TELEMETRY=1 npm_config_ignore_scripts=true npx -y modern-web-guidance@latest retrieve "<id>"`.
-   Search one capability at a time (for example `"light dismiss dialog"`), without framework or app names.
-2. Apply only the retrieved guidance that fits the task. Keep existing behavior, copy, design tokens and
-   the stack the route already uses; record any guide you followed in the PR body.
-3. The guidance never overrides [CONSTRAINTS.md](CONSTRAINTS.md), this file, or a project decision. If they
-   conflict, follow the project and note the conflict in the PR.
+- Do not commit implementation plans, research notes, or agent scratch files (keep temporary material outside the worktree).
+- Track active maintainer work in its GitHub issue or project item; external proposals belong in Ideas discussions. A merged PR is the implementation record.
 
-## Definition of done
+## Where code lives
 
-- Behavior matches the request.
-- Tests and the `npm run check` gates pass on GitHub Actions for the exact PR head, with run/job links recorded. AI contributors do not run local full suites or CI mirrors; local focused reproduction is diagnostic only. Human local verification follows CONTRIBUTING.md.
-- A UI change carries the evidence listed under UI changes.
-- `ci-ok`, `gitleaks`, `e2e-ok`, `pr-lint` and the other [required checks](CONTRIBUTING.md#branch-protection-and-required-checks) are green on the exact head SHA that merges. Complete the repository's independent review for the declared tier.
-- Every review finding is fixed, or answered with evidence.
-- Follow [CONTRIBUTING.md](CONTRIBUTING.md#merge-and-production-staging-evidence) to verify exact-head promotion-path routing. Obtain fresh review for changed content or review context.
-- Pin the squash merge to the reviewed head and record the reviewed head and resulting squash SHA. Production release requires separate exact-SHA qualification and approval.
-- The PR is squash-merged, and the docs it made stale are updated.
+- `web/`: the SvelteKit app that serves the apex (`two-web-next` on staging, `two-web-next-production` in production). A separate npm package with its own lockfile.
+- `src/`: the Hono Worker (non-page APIs, sign-in, profiles, events, admin, queues) and the jobs Worker entry (`src/jobs/worker.ts`).
+- `drizzle/`, `sql/`, `migrations.lock`: Postgres schema, migrations and the migration ownership lock.
+- `edge/`, `tail/`: the `/events` edge Worker and the tail Worker.
+- `lib/`, `integrations/`, `vendor/`, `content/`, `assets/`, `public/`: shared modules, third-party clients, vendored code, site copy and static assets (`npm run build:assets` minifies `assets/` into `public/`).
+- `ci/`: build helpers (critical CSS, ember tokens), checks and the product's own gates, plus `ci/disposable-runtime-role.sql` for the test database.
+- `bin/`: operator CLIs (smoke, moderator checks, staging seed). Production-touching runs need the owner's approval.
+- `test/`, `tier0/`, `e2e/`: Vitest suites, the report-only tier-0 suite, and Playwright specs.
+
+
+### Internal docs by area
+
+Read the matching doc before changing code in that area; code review enforces them.
+
+| Area | Read first |
+| ---- | ---------- |
+| Architecture | [architecture.md](docs/architecture.md), [00_glossary.md](docs/internals/00_glossary.md), [ADR 0001](docs/adr/0001-sveltekit-page-renderer.md) |
+| Sign-in, sessions, member data | [threat-model.md](docs/threat-model.md), [member-erasure.md](docs/member-erasure.md) |
+| Database, migrations | [db-migrations.md](docs/db-migrations.md), [db-outage-matrix.md](docs/db-outage-matrix.md) |
+| Configuration, bindings, secrets | [config.md](docs/config.md) |
+| Deploy, rollback, queues | [runbook.md](docs/runbook.md), [03_release.md](docs/operations/03_release.md) |
+| Moving routes to Kit | [cutover-gates.md](docs/cutover-gates.md), [kit-parity-gates.md](docs/kit-parity-gates.md) |
+| Testing | [15_testing.md](docs/internals/15_testing.md) |
+
+## Taste
+
+- Keep the boundaries: pages render in the SvelteKit app, the Hono Worker keeps the APIs, queues and jobs, and all data goes through Postgres via Hyperdrive.
+- Inferred types over annotations where the language allows it. Escape hatches around the type system are the enemy.
+- Default to no comment. Write one only for a constraint, external quirk, or invariant the code can't show (1–4 lines max; reviewers enforce this).
+- UI holds at 1280×800 and 390×844, keeps labels, focus order and contrast, and matches the TWO design tokens (`ci/build-ember-tokens.mjs`).
+- Security matters, but do not over-index on dev-mode or maintainer-only features. Read [SECURITY.md](SECURITY.md) before auditing or triaging reports.
+- If a rule here fights the task in front of you, say so loudly and get a human sign-off before breaking it.

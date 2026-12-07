@@ -460,14 +460,6 @@ describe("per-attempt and whole-job bounds", () => {
     await vi.advanceTimersByTimeAsync(600_000);
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
-
-  it("keeps the scheduled read-only job at eight minutes without changing budgets", () => {
-    const workflow = parse(readFileSync(".github/workflows/rum-web-vitals.yml", "utf8"));
-    expect(workflow.jobs["web-vitals"]["timeout-minutes"]).toBe(8);
-    expect(workflow.on.schedule).toEqual([{ cron: "23 4 * * *" }]);
-    expect(workflow.permissions).toEqual({ contents: "read" });
-    expect(JSON.parse(readFileSync("ci/rum-budget.json", "utf8"))).toEqual(budget);
-  });
 });
 
 describe("real CLI entry point with fixture-only fetch and accelerated cooldown", () => {

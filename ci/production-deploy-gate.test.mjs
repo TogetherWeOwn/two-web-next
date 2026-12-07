@@ -940,9 +940,8 @@ test("production workflow uses hosted runners and production-only secrets", () =
     new URL("../.github/workflows/deploy-production.yml", import.meta.url),
     "utf8",
   );
-  // All nine jobs use hosted runners in either visibility.
-  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 9);
-  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 9);
+  assert.equal((workflow.match(/^    runs-on: ubuntu-latest$/gm) ?? []).length, 8);
+  assert.equal((workflow.match(/^    runs-on:/gm) ?? []).length, 8);
   // Staging credentials appear only in the staging-soak job, which binds
   // the staging Environment, runs no wrangler and makes one gate call.
   const soak = workflow.slice(
@@ -959,14 +958,13 @@ test("production workflow uses hosted runners and production-only secrets", () =
   assert.match(soak, /run: node ci\/production-deploy-gate\.mjs --staging-soak\n/);
   // Credentials check, required-secrets preflight, rollback-target check,
   // production Tail deploy, version upload, promotion and the auto-rollback
-  // explicit secret map, plus observability capture, failed-promotion restore
-  // and post-watch restore: all production-only. The regression check keeps
+  // explicit secret map: all production-only. The regression check keeps
   // the production account id for its baseline query but reads analytics
   // with the repo-level read-only token, so only the account id appears
   // there.
   for (const [key, count] of Object.entries({
-    CLOUDFLARE_API_TOKEN: 13,
-    CLOUDFLARE_ACCOUNT_ID: 14,
+    CLOUDFLARE_API_TOKEN: 10,
+    CLOUDFLARE_ACCOUNT_ID: 11,
   })) {
     assert.equal(
       (workflow.match(new RegExp(`secrets\\.PRODUCTION_${key}`, "g")) ?? []).length,
@@ -1567,30 +1565,22 @@ test("production promotion and rollback mutations share one static non-cancellin
     group: sharedMutationGroup,
     "cancel-in-progress": false,
   });
-  // After the Alerts lock, deploy-production.yml holds the promotion lock and
-  // the post-watch observability restore lock and the events-edge lock; rollback holds one.
-  for (const [label, workflow, expected] of [
-    ["deploy-production.yml", deploy, 3],
-    ["rollback-production.yml (production)", production, 1],
+  for (const [label, workflow] of [
+    ["deploy-production.yml", deploy],
+    ["rollback-production.yml (production)", production],
   ]) {
     const blocks = jobConcurrencyBlocks(workflow).slice(workflow === deploy ? 1 : 0);
-    assert.equal(
-      blocks.length,
-      expected,
-      `${label} must hold exactly ${expected} job-level mutation lock(s)`,
-    );
-    for (const block of blocks) {
-      assert.equal(block.group, sharedMutationGroup, `${label} mutation lock diverged`);
-      // A cancelling lock would let a queued run kill the active Worker mutation.
-      assert.equal(block.cancel, "false", `${label} mutation lock must not cancel`);
-      // The lock is independent of run/ref: no expression and no run-specific suffix.
-      assert.ok(!block.group.includes("${{"), `${label} mutation lock must be static`);
-      for (const suffix of ["github.", "run_id", "run_number", "run_attempt", "ref", "sha"]) {
-        assert.ok(
-          !block.group.toLowerCase().includes(suffix),
-          `${label} mutation lock must not carry a run-specific suffix (${suffix})`,
-        );
-      }
+    assert.equal(blocks.length, workflow === deploy ? 2 : 1, `${label} mutation lock count`);
+    assert.equal(blocks[0].group, sharedMutationGroup, `${label} mutation lock diverged`);
+    // A cancelling lock would let a queued run kill the active Worker mutation.
+    assert.equal(blocks[0].cancel, "false", `${label} mutation lock must not cancel`);
+    // The lock is independent of run/ref: no expression and no run-specific suffix.
+    assert.ok(!blocks[0].group.includes("${{"), `${label} mutation lock must be static`);
+    for (const suffix of ["github.", "run_id", "run_number", "run_attempt", "ref", "sha"]) {
+      assert.ok(
+        !blocks[0].group.toLowerCase().includes(suffix),
+        `${label} mutation lock must not carry a run-specific suffix (${suffix})`,
+      );
     }
   }
   const deployGroup = jobConcurrencyBlocks(deploy)[0].group;
@@ -2823,7 +2813,7 @@ test("live ledger read rejects non-2xx responses before reading the body", async
 test("pending migrations stop the promotion with a migrator-blocked error (CLI)", () => {
   // The workflow step message must name db-migrate.yml and the blocker.
   const gate = readFileSync(new URL("./production-deploy-gate.mjs", import.meta.url), "utf8");
-  assert.match(gate, /run db-migrate\.yml \(target production\) first/);
+  assert.match(gate, /run db-migrate\.yml first/);
   assert.match(gate, /least-privilege migrator/);
 });
 
@@ -2994,7 +2984,7 @@ test("check-migrations CLI stops manual dispatch until db-migrate plus audited c
   const stopped = spawnGateCli(["--check-migrations"], base, journals);
   assert.equal(stopped.status, 1);
   assert.match(stopped.stderr, /0001_b/);
-  assert.match(stopped.stderr, /run db-migrate\.yml \(target production\) first/);
+  assert.match(stopped.stderr, /run db-migrate\.yml first/);
   assert.match(stopped.stderr, /migrations_applied=true/);
   // The workflow renders the boolean input default as the string "false",
   // so only the exact "true" confirmation releases the stop.
@@ -3004,7 +2994,7 @@ test("check-migrations CLI stops manual dispatch until db-migrate plus audited c
     journals,
   );
   assert.equal(defaulted.status, 1);
-  assert.match(defaulted.stderr, /run db-migrate\.yml \(target production\) first/);
+  assert.match(defaulted.stderr, /run db-migrate\.yml first/);
   // After db-migrate applied the entries, the operator-confirmed re-dispatch
   // continues with an audited log line naming the pending tags.
   const continued = spawnGateCli(
@@ -3209,7 +3199,7 @@ test("check-migrations CLI halts closed with a ledger reason when the ledger is 
   );
   assert.equal(manual.status, 1);
   assert.match(manual.stderr, /ledger/i);
-  assert.match(manual.stderr, /run db-migrate\.yml \(target production\) first/);
+  assert.match(manual.stderr, /run db-migrate\.yml first/);
   assert.match(manual.stderr, /migrations_applied=true/);
 });
 

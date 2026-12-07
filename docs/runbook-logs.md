@@ -21,6 +21,8 @@ the registered route and the request ID sent in the response.
    pages show the same value as their **Support reference**, so a member can
    copy it without developer tools. The 429 and 503 JSON envelopes carry it as
    `request_id`. The join-flow recovery page shows the same value as its **Support reference**.
+   The Hotzones bad-season (400) and unknown-signal (404) pages and the member
+   board's rejected-filter (400) page show it too.
 2. Open **Cloudflare dashboard → Workers & Pages → two-web-next → Observability**.
    Choose a time window around the report and the correct deployed Worker.
 3. Search the log message for the exact ID (for example,
@@ -134,21 +136,17 @@ The result carries only the event, outcome and three counts. Errors that
 prevent a drain from settling still use the Jobs Worker's class-only catalog
 warning. An invocation with the IGDB flag off emits no drain result.
 
-## Apex trace promotion and rollback
+## Apex traces and rollback
 
-The protected production workflow requires `ci/check-production-triggers.mjs`
-to pass before promoting a build that enables apex Traces. Both crons and both
-queue consumers must belong to `two-web-jobs-production`. Jobs keeps automatic
-Traces disabled because Discord delivery uses identifiers in fetch URL paths.
-Sampled apex spans can include the signed-in member's Discord ID from guild
-joins or role lookups, as disclosed in the [privacy policy](https://togetherweown.com/privacy).
+Jobs keeps automatic Traces disabled because Discord delivery uses identifiers
+in fetch URL paths. Sampled apex spans can include the signed-in member's
+Discord ID from guild joins or role lookups, as disclosed in the
+[privacy policy](https://togetherweown.com/privacy).
 
-The workflow captures the observability profile under the production mutation
-lock before promotion. Cloudflare stores that profile outside Worker versions.
-If promotion fails or the post-deploy watch detects a regression, the workflow
-restores the captured profile and checks it against Cloudflare's settings API.
-During a manual traffic rollback, read back the apex observability profile
-separately before declaring recovery complete.
+Cloudflare stores the Worker observability profile outside Worker versions, so
+a traffic rollback does not revert it. After any rollback, read back the apex
+observability profile in the Cloudflare dashboard or settings API, and confirm
+it matches `wrangler.jsonc` before declaring recovery complete.
 
 ## Deals read timing
 

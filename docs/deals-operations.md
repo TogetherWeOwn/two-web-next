@@ -129,7 +129,9 @@ Worker logs as well as the pages.
    `__TWO_WEB_1033_COMPAT__` keeps the catalog routes and sitemap entries off
    whatever the flags say, so production needs the full journal and a packet
    built without that define.
-3. Use `production-jobs-release.yml` to release the Jobs config with both flags
+3. Release the Jobs config with both flags (the `production-jobs-release.yml`
+   workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520) and has no replacement yet, so this is a separately
+   authorized operator step; see [production-jobs-handoff.md](production-jobs-handoff.md))
    and the verified Steam map. Verify a successful scheduled refresh and a fresh
    Steam offer before enabling the Web price integration. The job runs every
    ten minutes and fetches 20 games per run, so the 27 launch games take two
@@ -154,4 +156,6 @@ Keep CheapShark and ITAD links as provided.
 
 Prices are US dollars and expire within 30 minutes of an observation or sooner
 if the merchant reports an earlier expiry. Historical lows are TWO's own
-observations for each game, store and currency.
+observations for each game, store and currency. The hub, merchant views and
+`/deals.md` drop any offer whose `validUntil` has passed by the end of the
+read, including a local fallback served when the Game Data API is off or fails.
