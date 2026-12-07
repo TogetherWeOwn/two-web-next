@@ -16,6 +16,11 @@ export type IgdbImageObservation = {
   upstream?: { outcome: "ok" | "not_found" | "error"; duration_ms: number };
 };
 
+export type HotzonesReadObservation = {
+  outcome: "completed" | "failed";
+  phase_ms: Partial<Record<"db_handle" | "joins_grid" | "board_view", number>>;
+};
+
 type Observation = {
   request: Request;
   route: string;
@@ -23,6 +28,7 @@ type Observation = {
   phases?: object;
   igdbImage?: IgdbImageObservation;
   dealsRead?: { outcome: DealsReadOutcome; local_ms?: number; upstream_ms?: number };
+  hotzonesRead?: HotzonesReadObservation;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
@@ -71,6 +77,11 @@ export function setObservedRoute(request: Request, route: string, phases?: objec
 export function recordIgdbImage(request: Request, image: IgdbImageObservation): void {
   const active = observations.getStore();
   if (active?.request === request) active.igdbImage = image;
+}
+
+export function setObservedHotzonesRead(read: HotzonesReadObservation): void {
+  const active = observations.getStore();
+  if (active) active.hotzonesRead = read;
 }
 
 // Keep only known Worker bundle filenames and numeric source positions. Never
@@ -201,6 +212,7 @@ export async function observeHttpRequest(
           ...(active.route === "/deals" && active.dealsRead
             ? { deals_read: active.dealsRead }
             : {}),
+          ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {
