@@ -1,3 +1,4 @@
+import type { DealsReadOutcome } from "../http/request-observation";
 import { networkDestination } from "./affiliate";
 import type { CatalogDeal } from "./catalog";
 import type { GdaClient, GdaGame, GdaRegion, GdaSteamPrices } from "./gda";
@@ -33,11 +34,13 @@ const releaseDay = (game: GdaGame) => {
 /** GDA's fields where it has them; an empty, missing or unusable field keeps the local value. */
 function gdaGameFields<G extends Game>(local: G, remote: GdaGame): Served<G, Game> {
   const meta = remote.display?.metadata;
+  const genres = meta?.genres?.map((genre) => genre.trim()).filter(Boolean);
+  const platforms = meta?.platforms?.map((platform) => platform.trim()).filter(Boolean);
   return {
     ...local,
-    name: remote.display?.name || local.name,
-    genres: meta?.genres?.length ? meta.genres : local.genres,
-    platforms: meta?.platforms?.length ? meta.platforms : local.platforms,
+    name: remote.display?.name?.trim() || local.name,
+    genres: genres?.length ? genres : local.genres,
+    platforms: platforms?.length ? platforms : local.platforms,
     releaseDate: releaseDay(remote) ?? local.releaseDate,
   };
 }
@@ -79,35 +82,53 @@ async function readDeals<D extends Deal>(
 ) {
   const tally: Record<string, number> = {};
   let budget = GDA_READ_DEAL_LIMIT;
+  let usedFallback = false;
   const served = await Promise.all(
     deals.map(async (deal): Promise<Served<D, Deal> | null> => {
       // A network link wraps the verified Steam page; price the page it carries.
       const page = networkDestination(deal.href) ?? deal.href;
       const appId = deal.store.toLowerCase() === "steam" ? steamAppId(page) : null;
       const region = REGION_BY_CURRENCY[deal.currency];
-      if (!appId || !region || budget-- <= 0) return deal;
+      if (!appId || !region || budget === 0) return deal;
+      budget--;
       const result = await client.steamPrices(appId, region);
       const [label, offer] = result.ok
         ? quote(deal, result.data, region, salesOnly)
         : [result.reason, deal];
+      // Reusing the input offer means the lookup supplied no usable update.
+      if (offer === deal) usedFallback = true;
       tally[label] = (tally[label] ?? 0) + 1;
       return offer;
     }),
   );
-  return [served.filter((deal) => deal !== null), tally] as const;
+  const outcome: DealsReadOutcome =
+    budget === GDA_READ_DEAL_LIMIT
+      ? "local_only"
+      : usedFallback
+        ? "upstream_fallback"
+        : "upstream_success";
+  return { deals: served.filter((deal) => deal !== null), tally, outcome };
 }
 
-const log = (slug: string | null, game: string[] | string | null, deals: Record<string, number>) =>
-  console.info({ event: "gda_read", slug, game, deals });
+const log = (
+  slug: string | null,
+  game: string[] | string | null,
+  deals: Record<string, number>,
+  event = "gda_read",
+) => console.info({ event, slug, game, deals });
 
 /** /deals: Steam offers priced by GDA where it can, minus sales GDA has seen end. Never throws. */
-export async function gdaDeals<D extends Deal>(client: GdaClient, deals: readonly D[]) {
+export async function gdaDeals<D extends Deal>(
+  client: GdaClient,
+  deals: readonly D[],
+  source: "page" | "sitemap" = "page",
+) {
   try {
-    const [served, tally] = await readDeals(client, deals, true);
-    log(null, null, tally);
-    return served;
+    const { deals: served, tally, outcome } = await readDeals(client, deals, true);
+    log(null, null, tally, source === "sitemap" ? "gda_sitemap_read" : "gda_read");
+    return { deals: served, outcome };
   } catch {
-    return [...deals];
+    return { deals: [...deals], outcome: "upstream_fallback" as const };
   }
 }
 
@@ -119,7 +140,7 @@ export async function gdaGamePage<G extends Game & { deals: readonly Deal[] }>(
   slug: string,
 ): Promise<Served<G, Game>> {
   try {
-    const [remote, [deals, tally]] = await Promise.all([
+    const [remote, { deals, tally }] = await Promise.all([
       client.gameByIgdbId(igdbId),
       readDeals(client, local.deals),
     ]);

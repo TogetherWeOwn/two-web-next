@@ -48,3 +48,31 @@
 # one path segment, so only /fonts/<name>.woff2 gets the year-long header.
 /fonts/:file.woff2
   Cache-Control: public, max-age=31536000, immutable
+
+# Unhashed public/ files: a five-minute shared-and-browser TTL so a repeat view
+# skips the render-blocking revalidation round trips (the asset layer default is
+# public, max-age=0, must-revalidate). No stale-while-revalidate and no
+# immutable: these names are not content-hashed, so a deploy reaches returning
+# visitors within five minutes and a stale stylesheet can pair with new HTML for
+# that long. One-segment placeholders and literal paths, exactly as the font
+# rule; /_app/*, the pinned fonts and /og-1200x630.png keep their own policy.
+/:file.css
+  Cache-Control: public, max-age=300
+
+/islands/:file.js
+  Cache-Control: public, max-age=300
+
+/icons/:file.png
+  Cache-Control: public, max-age=300
+
+/favicon.svg
+  Cache-Control: public, max-age=300
+
+/favicon.ico
+  Cache-Control: public, max-age=300
+
+/logo.svg
+  Cache-Control: public, max-age=300
+
+/site.webmanifest
+  Cache-Control: public, max-age=300

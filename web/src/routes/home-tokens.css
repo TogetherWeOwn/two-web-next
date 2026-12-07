@@ -1,0 +1,83 @@
+/* Keep the shared brand ramp below the Kit theme's surface and text roles. */
+@import "../../../public/theme-tokens.css" layer(home-brand);
+
+/* Home uses this subset of vendor/design-kit/tokens.css (v0.3.1).
+ * Keep values in sync with the pin, including the reduced-motion overrides.
+ * Includes reads by the home hero, shared footer, voice panel, and avatars. */
+.ember-home {
+  --two-color-hair-1: rgba(255, 236, 220, 0.08);
+  --two-color-text-primary: #f6f1ea;
+  --two-color-text-secondary: #d2c7bd;
+  --two-color-text-tertiary: #a89a8e;
+  --two-color-text-accent: var(--color-brand-ember);
+  --two-color-text-link: var(--color-brand-ember);
+  --two-color-grad-magenta: var(--color-brand-magenta);
+  --two-color-grad-violet: var(--color-brand-violet);
+  --two-color-avatar-text: #ffffff;
+  --two-color-avatar-0: #ab4e00;
+  --two-color-avatar-1: var(--color-brand-violet);
+  --two-color-avatar-2: #b9001c;
+  --two-color-avatar-3: #430093;
+  --two-color-avatar-4: #822800;
+  --two-color-avatar-5: #dc0037;
+  --two-color-avatar-6: #4d00a1;
+  --two-color-avatar-7: #7a2bd1;
+  --two-color-avatar-8: #9a3b00;
+  --two-color-avatar-9: #3a0086;
+  --two-color-avatar-10: #c2185b;
+  --two-color-avatar-11: #5e35b1;
+  --two-color-bg-canvas: #15100f;
+  --two-color-bg-surface: #1c1614;
+  --two-color-bg-raised: #241c19;
+  --two-color-bg-overlay: #2e2420;
+  --two-color-line-hairline: rgba(255, 236, 220, 0.08);
+  --two-color-accent-default: var(--color-brand-ember);
+  --two-color-accent-hover: #ffaa47;
+  --two-color-focus-ring: var(--color-brand-ember);
+  --two-color-state-ok: #5fd39a;
+  --two-color-state-warn: #f2c14e;
+  --two-space-2: 8px;
+  --two-space-3: 12px;
+  --two-space-5: 20px;
+  --two-space-6: 24px;
+  --two-space-7: 32px;
+  --two-space-inset-room: 14px;
+  --two-radius-s: 6px;
+  --two-radius-m: 10px;
+  --two-radius-l: 16px;
+  --two-radius-pill: 999px;
+  --two-font-size-hero: clamp(40px, 6.1vw, 82px);
+  --two-font-size-body: 16px;
+  --two-font-size-small: 14px;
+  --two-font-size-label: 12px;
+  --two-font-size-ui: 15px;
+  --two-tracking-display: -0.04em;
+  --two-size-target-min: 24px;
+  --two-size-avatar-xs: 24px;
+  --two-size-avatar-md: 36px;
+  --two-size-avatar-lg: 44px;
+  --two-size-live-dot: 7px;
+  --two-size-box-stroke: 2px;
+  --two-layout-container: 1240px;
+  --two-layout-gutter-wide: 40px;
+  --two-layout-gutter-compact: 20px;
+  --two-layout-hero-panel: 400px;
+  --two-font-display: Mona Sans, system-ui, sans-serif;
+  --two-font-accent: Instrument Serif, Georgia, serif;
+  --two-font-data: Fragment Mono, ui-monospace, monospace;
+  --two-font-weight-regular: 400;
+  --two-font-weight-display: 560;
+  --two-font-weight-semibold: 600;
+  --two-line-height-display: 0.98;
+  --two-line-height-label: 1.4;
+  --two-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --two-motion-duration-enter: 500ms;
+  --two-motion-distance-enter: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ember-home {
+    --two-motion-ease: linear;
+    --two-motion-duration-enter: 0ms;
+  }
+}

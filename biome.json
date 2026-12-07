@@ -12,7 +12,9 @@
       "!!**/dist",
       "!!drizzle/meta",
       "!package-lock.json",
-      "!test/fixtures/parity/hono-*"
+      "!test/fixtures/parity/hono-*",
+      "!!.github",
+      "!.coderabbit.config.ts"
     ]
   },
   "formatter": {
@@ -87,6 +89,7 @@
         "assets/admin-theme.css",
         "public/styles.css",
         "public/admin-rsvp-review.css",
+        "public/featured-editor.css",
         "public/admin-theme.css",
         "public/theme.css",
         "public/kit-site-header.css",
@@ -94,6 +97,7 @@
         "public/profile-theme.css",
         "public/schedule-theme.css",
         "public/event-theme.css",
+        "public/timezone-planner.css",
         "ci/a11y.mjs",
         "ci/featured-proof/**",
         "public/islands/**",

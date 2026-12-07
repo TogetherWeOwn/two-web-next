@@ -99,12 +99,13 @@ export async function stagingReceipt(
   }
 
   const supersedingSha = env.STAGING_SUPERSEDING_SHA;
-  const superseded =
-    e2e &&
-    env.GITHUB_EVENT_NAME === "workflow_run" &&
-    isSha(candidate) &&
-    isSha(supersedingSha) &&
-    supersedingSha !== candidate;
+  const supersedingMainSha = env.STAGING_SUPERSEDING_MAIN_SHA;
+  const automaticCandidate = e2e && env.GITHUB_EVENT_NAME === "workflow_run" && isSha(candidate);
+  const supersededOnMain =
+    automaticCandidate && isSha(supersedingMainSha) && supersedingMainSha !== candidate;
+  const supersededOnStaging =
+    automaticCandidate && isSha(supersedingSha) && supersedingSha !== candidate;
+  const superseded = supersededOnMain || supersededOnStaging;
   const shouldObserve =
     !superseded &&
     isSha(candidate) &&
@@ -140,7 +141,9 @@ export async function stagingReceipt(
     soak = "This manual E2E run is ineligible for automatic promotion";
   } else if (e2e && env.GITHUB_RUN_ATTEMPT !== "1") {
     soak = "This E2E rerun disqualifies the commit and blocks candidates with older runs";
-  } else if (superseded) {
+  } else if (supersededOnMain) {
+    soak = "This E2E run is ineligible (a newer commit is on main)";
+  } else if (supersededOnStaging) {
     soak = "This E2E run is ineligible (staging serves a different commit)";
   } else if (e2e && env.STAGING_SKIP_E2E === "true") {
     soak = "This E2E run is ineligible (journeys scope-skipped)";
@@ -173,9 +176,10 @@ export async function stagingReceipt(
     `- Workflow trigger SHA (run head) ${sha(env.GITHUB_SHA)}`,
     `- ${provenance}`,
     `- Candidate source ${sha(candidate)}`,
+    ...(supersededOnMain ? [`- Superseding main SHA ${sha(supersedingMainSha)}`] : []),
     `- Live /up source ${sha(revision?.commit)}, Worker version ${versionId ? `\`${versionId}\`` : "unavailable"}`,
     `- Live /up readiness ${readiness}`,
-    `- Live /version source ${sha(superseded ? supersedingSha : version?.sha)}${version ? `, deployed at \`${version.deployedAt}\`` : ""}`,
+    `- Live /version source ${sha(supersededOnStaging ? supersedingSha : version?.sha)}${version ? `, deployed at \`${version.deployedAt}\`` : ""}`,
     `- Identity receipt ${identityVerdict}`,
     `- **Soak eligibility** ${soak}`,
     "",

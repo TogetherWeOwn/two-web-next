@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { expect } from "@playwright/test";
 import { checkMobileReviewKeyboard } from "./kit-game-review-controls.mjs";
 import {
   homeEvidencePage,
@@ -235,6 +236,127 @@ test("Kit home hero presents its heading and action at desktop and mobile widths
   });
 });
 
+test("Ember deal cards retain visible keyboard focus and AA contrast on hub and store views", {
+  timeout: 240_000,
+}, async () => {
+  const direct = {
+    name: "View on Steam for Signal Ridge",
+    href: "https://store.steampowered.com/app/1",
+    rel: "noopener",
+    price: "USD 0.00",
+  };
+  const sponsored = {
+    name: "View on Humble Bundle for Harbor Atlas",
+    href: "/deals?out=0ed54391-822e-48da-a8e3-d848695e9907&source=",
+    rel: "sponsored nofollow noreferrer noopener",
+    price: "USD 19.99",
+  };
+  const views = [
+    { source: "hub", search: "", offers: [direct, sponsored] },
+    { source: "store", search: "?store=steam", offers: [direct] },
+    { source: "store", search: "?store=humble", offers: [sponsored] },
+  ];
+  await withKitOfflineBrowser(
+    {
+      page: `<script lang="ts">
+      import DealsFixture from "../../../../test/fixtures/kit-deals-route.svelte";
+      let { data } = $props();
+    </script><DealsFixture {data} />`,
+      pageServer: 'export const load = ({ url }) => ({ store: url.searchParams.get("store") });',
+      searches: views.map(({ search }) => search),
+    },
+    async ({ page, open }) => {
+      for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 390, height: 844 },
+      ]) {
+        await page.setViewportSize(viewport);
+        for (const { source, search, offers } of views) {
+          await open(search);
+          const disclosure = page.getByText("Some links on this page are affiliate links.", {
+            exact: false,
+          });
+          await expect(disclosure).toHaveCount(Number(offers.includes(sponsored)));
+          if (offers.includes(sponsored)) {
+            await expect(disclosure.getByRole("link")).toHaveAttribute("href", "/terms");
+          }
+          for (const offer of offers) {
+            const link = page.getByRole("link", { name: offer.name, exact: true });
+            const card = page.getByRole("article").filter({ has: link });
+            const href = offer === sponsored ? offer.href + source : offer.href;
+            await expect(link).toHaveAttribute("href", href);
+            await expect(link).toHaveAttribute("rel", offer.rel);
+            await expect(card.locator(".price")).toHaveText(offer.price);
+            await expect(card.locator("time")).toHaveAttribute(
+              "datetime",
+              "2026-10-20T12:00:00.000Z",
+            );
+            await expect(
+              card.getByText("Verify the current price at the store.", { exact: false }),
+            ).toBeVisible();
+            await card.getByRole("heading").getByRole("link").focus();
+            await page.keyboard.press("Tab");
+            await expect(link).toBeFocused();
+            await expect(link).toHaveCSS("outline-style", "solid");
+            await expect(link).toHaveCSS("outline-width", "2px");
+            await expect(link).toHaveCSS("outline-offset", "3px");
+            assert.ok((await link.boundingBox()).height >= 44);
+            const ratios = await link.evaluate((element) => {
+              const contrast = (a, b) => {
+                const luminance = (color) =>
+                  color
+                    .match(/\d+/g)
+                    .map(Number)
+                    .map((channel) => channel / 255)
+                    .map((channel) =>
+                      channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+                    )
+                    .reduce(
+                      (sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index],
+                      0,
+                    );
+                const values = [luminance(a), luminance(b)];
+                return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
+              };
+              const card = element.closest("article");
+              const panel = getComputedStyle(card).backgroundColor;
+              const action = getComputedStyle(element);
+              const price = getComputedStyle(card.querySelector(".price")).color;
+              const checked = getComputedStyle(card.querySelector("time")).color;
+              const disclosure = document.querySelector(".affiliate-disclosure");
+              const text = [
+                contrast(price, panel),
+                contrast(checked, panel),
+                contrast(action.color, action.backgroundColor),
+              ];
+              if (disclosure) {
+                const style = getComputedStyle(disclosure);
+                text.push(contrast(style.color, style.backgroundColor));
+                text.push(
+                  contrast(
+                    getComputedStyle(disclosure.querySelector("a")).color,
+                    style.backgroundColor,
+                  ),
+                );
+              }
+              return {
+                text,
+                fill: contrast(action.backgroundColor, panel),
+                focus: contrast(action.outlineColor, panel),
+              };
+            });
+            assert.ok(
+              ratios.text.every((ratio) => ratio >= 4.5),
+              JSON.stringify(ratios),
+            );
+            assert.ok(ratios.fill >= 3 && ratios.focus >= 3, JSON.stringify(ratios));
+          }
+        }
+      }
+    },
+  );
+});
+
 test("Kit offline fixture fixes the server render clock", async () => {
   await withKitOfflineBrowser(
     { now: Date.UTC(2030, 0, 2), page: "<p>{new Date().toISOString()}</p>" },
@@ -422,6 +544,43 @@ if (query.order === 'desc') rows.reverse();
       await assertSort("Title", "descending");
       assert.deepEqual(await rowTitles(), ["Fixture night Zulu", "Fixture night Alpha"]);
       await capture("title-descending");
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const region = page.getByRole("region", { name: "Events list" });
+      const titleLink = table.getByRole("link", { name: "Sort by title ascending" });
+      const titleCell = table.locator("tbody tr:first-child td:first-child");
+      const metrics = () =>
+        region.evaluate((element) => ({
+          offset: element.scrollLeft,
+          width: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          viewportWidth: document.documentElement.clientWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          focusWidth: getComputedStyle(element).outlineWidth,
+          tokenWidth: getComputedStyle(element).getPropertyValue("--focus-width").trim(),
+        }));
+      await titleLink.focus();
+      await page.keyboard.press("Shift+Tab");
+      assert.equal(await region.evaluate((element) => element.matches(":focus-visible")), true);
+      const before = await metrics();
+      assert.equal(before.tokenWidth, "2px");
+      assert.equal(before.focusWidth, before.tokenWidth);
+      assert.equal(before.documentWidth, before.viewportWidth);
+      assert.ok(before.scrollWidth > before.width, "the table overflows inside its region");
+      const titleLeft = (await titleCell.boundingBox()).x;
+      await page.keyboard.press("ArrowRight");
+      await region.waitForFunction(
+        (element, offset) => element.scrollLeft > offset,
+        before.offset,
+        {
+          timeout: 5000,
+        },
+      );
+      assert.ok(Math.abs((await titleCell.boundingBox()).x - titleLeft) < 1, "title stays in view");
+      if (process.env.KIT_CALENDAR_EVIDENCE_DIR) {
+        const directory = join(process.env.KIT_CALENDAR_EVIDENCE_DIR, "admin-events-sort");
+        await page.screenshot({ path: join(directory, "390-keyboard-scroll.png") });
+      }
     },
   );
 });
