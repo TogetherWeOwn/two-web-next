@@ -57,6 +57,7 @@ import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import { priorGrid } from "../src/hotzones/aggregates";
 import { dealsMarkdown } from "../src/games/deals-hub";
+import type { observeHttpRequest } from "../src/http/request-observation";
 import { loadEventsPage } from "../src/kit-events";
 import { renderEventsHtml } from "../src/kit-events-html";
 import { loadMembersBoardData } from "../src/kit-members";
@@ -383,7 +384,7 @@ type BundleLoads = {
   gamesLoad: AnyLoad;
   dealsLoad: AnyLoad;
   dealsMarkdown: (args: Pick<AnyLoadArgs, "request" | "locals">) => Promise<Response>;
-  observeHttpRequest: typeof import("../src/http/request-observation").observeHttpRequest;
+  observeHttpRequest: typeof observeHttpRequest;
   dispatchHookRequest: typeof import("../src/route-ownership").dispatchHookRequest;
   aboutLoad: AnyLoad;
   faqLoad: AnyLoad;
@@ -401,7 +402,7 @@ type SharedStub = {
   env: Record<string, unknown>;
   pending: Promise<unknown>[];
   waitUntil: (work: Promise<unknown>) => void;
-  kitError: (status: number, message: string) => never;
+  kitError: (status: number, body: string | { message: string }) => never;
   kitRedirect: (status: number, location: string) => never;
   kitRead: (file: string) => Response;
 };
@@ -446,8 +447,9 @@ beforeAll(async () => {
     waitUntil: (work: Promise<unknown>) => {
       pending.push(work);
     },
-    kitError: (status: number, message: string): never => {
-      throw Object.assign(new Error(message), { status });
+    kitError: (status: number, input: string | { message: string }): never => {
+      const body = typeof input === "string" ? { message: input } : input;
+      throw Object.assign(new Error(body.message), { status, body });
     },
     kitRedirect: (status: number, location: string): never => {
       throw Object.assign(new Error("redirect"), { status, location });
@@ -1627,6 +1629,102 @@ describe("Kit catalog anonymous payloads", () => {
   });
 
   it.each([
+    ["rejected selector", "GET", "?out=bad-selector&source=hub", "?1", "rejected", 404, 0],
+    ["mixed store", "GET", "&store=humble", "?1", "rejected", 404, 0],
+    ["missing offer", "GET", "", "?1", "unavailable", 404, 1],
+    ["lookup error", "GET", "", "?1", "lookup_failed", 500, 1],
+    ["verified offer", "GET", "", "?1", "redirected", 302, 1],
+    ["passive navigation", "GET", "", "", undefined, 302, 1],
+    ["HEAD", "HEAD", "", "?1", undefined, 302, 1],
+  ] as const)(
+    "GET /deals sponsored redirect telemetry and its controls (%s)",
+    async (_case, method, query, activation, outcome, status, reads) => {
+      const { row, expected } = catalogPayloads[1];
+      const appUrl = "https://next.example.test";
+      const lookupError = new Error("fixture database credential");
+      const execute = vi.fn().mockResolvedValue(status === 404 ? [] : [row]);
+      if (status === 500) execute.mockRejectedValue(lookupError);
+      useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+
+      const search = query.startsWith("?") ? query : `?out=${row.id}&source=hub${query}`;
+      const url = new URL(`${appUrl}/deals${search}&url=https://merchant-override.example/`);
+      const ray = "0123456789abcdef-IAD";
+      const request = new Request(url, {
+        method,
+        headers: {
+          "cf-ray": ray,
+          "x-request-id": "untrusted-request-id",
+          Cookie: "session=fixture-cookie",
+          "Sec-Fetch-Mode": "navigate",
+          ...(activation ? { "Sec-Fetch-User": activation } : {}),
+        },
+      });
+      const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const click = vi.spyOn(console, "info").mockImplementation(() => undefined);
+      const response = await loads.observeHttpRequest(
+        request,
+        undefined,
+        () =>
+          dispatchHookRequest(
+            { url, request, route: { id: "/deals" }, locals: {} },
+            {
+              appUrl,
+              catalog: { deals: "true" },
+              honoFetch: vi.fn(),
+              resolve: async () => {
+                try {
+                  await loads.dealsLoad({ ...guestArgs(url.href), request });
+                  return new Response();
+                } catch (error) {
+                  if (error === lookupError) return new Response(null, { status: 500 });
+                  if (outcome === "unavailable") {
+                    expect(error).toMatchObject({
+                      body: { message: "Offer unavailable", offerUnavailable: true },
+                    });
+                  }
+                  const kitError = error as { status: number; location?: string };
+                  return new Response(null, {
+                    status: kitError.status,
+                    headers: kitError.location ? { Location: kitError.location } : undefined,
+                  });
+                }
+              },
+            },
+          ),
+        "/deals",
+      );
+
+      expect(response.status).toBe(status);
+      expect(response.headers.get("x-request-id")).toBe(ray);
+      expect(response.headers.get("location")).toBe(status === 302 ? expected.deals[0].href : null);
+      expect(execute).toHaveBeenCalledTimes(reads);
+      expect(click).toHaveBeenCalledTimes(Number(outcome === "redirected"));
+      expect(log).toHaveBeenCalledOnce();
+      const line = log.mock.calls[0]![0];
+      const record = JSON.parse(line);
+      expect(record).toMatchObject({
+        event: "http.request",
+        route: "/deals",
+        status,
+        request_id: ray,
+      });
+      if (outcome) expect(record).toHaveProperty("sponsored_deal_outcome", outcome);
+      else expect(record).not.toHaveProperty("sponsored_deal_outcome");
+      for (const privateValue of [
+        row.id,
+        row.product_url,
+        expected.deals[0].href,
+        "bad-selector",
+        "merchant-override.example",
+        "untrusted-request-id",
+        "fixture-cookie",
+        lookupError.message,
+      ])
+        expect(line).not.toContain(privateValue);
+    },
+  );
+
+  it.each([
     ["true", "true", "true", "/games"],
     ["true", "false", "true", "/deals?view=games"],
     ["true", "true", "false", "/games"],
@@ -2513,10 +2611,19 @@ describe("Kit games browse anonymous payloads", () => {
   const filtersEnv = (execute: unknown, deals = true) =>
     baseEnv({ ...on, DEALS_HUB_ENABLED: String(deals), ADMIN_DB: { execute } });
 
-  it("reads prices once for the visible cards only, with or without browse filters", async () => {
+  it("reads and links verified card prices in one statement, with or without browse filters", async ({
+    onTestFinished,
+  }) => {
+    const { createKitSsrRenderer } = await import("./helpers/kit-ssr-render");
+    const { renderPage, cleanup } = await createKitSsrRenderer("web/src/routes/games/+page.svelte");
+    onTestFinished(cleanup);
     const browse = `${origin}/games?sort=release`;
-    const pageRows = rows.map((game, i) => ({ ...game, slug: `game-${i}` }));
-    const offer = { ...catalogPayloads[1].row, slug: "game-0", price_minor: 0 };
+    const offer = { ...catalogPayloads[1].row, price_minor: 0 };
+    const pageRows = rows.map((game, i) => ({
+      ...game,
+      slug: `game-${i}`,
+      card_offers: i === 0 || i === 24 ? [offer] : null,
+    }));
     for (const [deals, filters] of [
       [true, true],
       [true, false],
@@ -2524,7 +2631,6 @@ describe("Kit games browse anonymous payloads", () => {
     ] as const) {
       const execute = vi.fn().mockResolvedValueOnce(pageRows);
       if (filters) execute.mockResolvedValueOnce([]);
-      if (deals) execute.mockResolvedValueOnce([offer]);
       useEnv({ ...filtersEnv(execute, deals), GAMES_FILTERS_ENABLED: String(filters) });
       const data = (await loads.gamesLoad(guestArgs(browse))) as {
         games: { slug: string; priceUsdCents: number | null }[];
@@ -2533,14 +2639,17 @@ describe("Kit games browse anonymous payloads", () => {
         deals ? 0 : null,
         ...Array(23).fill(null),
       ]);
-      const priceCall = filters ? 2 : 1;
-      expect(execute).toHaveBeenCalledTimes(priceCall + Number(deals));
-      if (deals) {
-        const { params } = new PgDialect().sqlToQuery(execute.mock.calls[priceCall]![0]);
-        expect(params.filter((p) => typeof p === "string" && p.startsWith("game-"))).toEqual(
-          data.games.map(({ slug }) => slug),
-        );
-      }
+      expect(execute).toHaveBeenCalledTimes(1 + Number(filters));
+      const { sql } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+      expect(sql.includes("game_deals")).toBe(deals);
+      expect(serializePayload(data)).not.toContain(offer.product_url);
+      const links = elements(parse(renderPage(data))).filter(
+        (node) => node.tagName === "a" && attr(node, "href")?.endsWith("#game-deals"),
+      );
+      expect(links.map((link) => attr(link, "href"))).toEqual(
+        deals ? ["/games/game-0#game-deals"] : [],
+      );
+      if (deals) expect(textOf(links[0]!)).toContain("From USD\u00a00.00");
     }
     const execute = vi.fn().mockResolvedValue([]);
     useEnv(filtersEnv(execute));

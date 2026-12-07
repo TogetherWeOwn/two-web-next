@@ -6,6 +6,7 @@ import {
   accountGameListsEnabled,
   accountPriceAlertsEnabled,
 } from "../../../../../src/games/account-list-route";
+import { listGameUpcoming } from "../../../../../src/events/reads";
 import { GAMES_RANK_SORTS } from "../../../../../src/games/browse";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
@@ -19,7 +20,7 @@ import {
 } from "../../../../../src/games/price-block";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath, gamesBrowseHref } from "../../../../../src/games/routes";
-import { gameExtrasEnabled } from "../../../../../src/games/store-extras";
+import { gameExtrasEnabled, logFailure } from "../../../../../src/games/store-extras";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
 import { gameReviewsFor } from "#lib/server/game-reviews.ts";
@@ -40,6 +41,13 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const isGet = request.method === "GET";
   // Publish snapshots only where members can manage their opt-out.
   const membersVisible = steamLinkingOrigin(env) === url.origin;
+  // Public published rows only, issued beside the catalog read: the slug resolves
+  // the exact game name in SQL, so no round trip waits on the other. A failed
+  // read hides the section.
+  const upcomingEventsRead = listGameUpcoming(db, slug).catch((failure) => {
+    logFailure("game_events_read", failure);
+    return [];
+  });
   const found = await loadCatalogGame(
     db,
     slug,
@@ -68,11 +76,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const [game, prices] = await Promise.all([
+  const [game, prices, upcomingEvents] = await Promise.all([
     gda ? gdaGamePage(gda, local, igdbId, slug, locals.requestId) : local,
     env.GAME_PRICES_ENABLED === "true"
       ? loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now()))
       : null,
+    upcomingEventsRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
   const about = [
@@ -104,6 +113,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       },
     }),
     ...(steamStore && { steamStore }),
+    upcomingEvents: upcomingEvents.map(({ eventKey, title, startsAt, endsAt }) => ({
+      eventKey,
+      title,
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+    })),
     ...(dealsEnabled &&
       !deals.length &&
       !priceOffers.length &&

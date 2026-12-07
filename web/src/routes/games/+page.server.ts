@@ -22,7 +22,6 @@ import {
   catalogDb,
   listPublishedGameThemes,
   loadCatalogDeals,
-  lowestGamePrices,
 } from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
@@ -139,25 +138,17 @@ export const load = (async ({ url, setHeaders }) => {
   const page = Number(pageParam ?? "1");
   const href = gamesIndexHref(sort, page, query);
   const db = await catalogDb(env);
-  const listing = listGamesIndex(db, {
-    sort,
-    page,
-    community,
-    filters: query?.filters,
-    deals,
-  });
-  const [{ games, hasNext }, themes, discovery, prices] = await Promise.all([
-    listing,
+  const [{ games, hasNext }, themes, discovery] = await Promise.all([
+    listGamesIndex(db, {
+      sort,
+      page,
+      community,
+      filters: query?.filters,
+      deals,
+      includeCardPrices: true,
+    }),
     query ? listPublishedGameThemes(db) : [],
     filtersOn && href === "/games" && !sortParam && !pageParam ? gamesDiscovery(db, deals) : null,
-    deals
-      ? listing.then(({ games }) =>
-          lowestGamePrices(
-            db,
-            games.map(({ slug }) => slug),
-          ),
-        )
-      : null,
   ]);
   if (!games.length && page > 1) error(404, "Games page not found");
   if (community) setHeaders({ "cache-control": "no-store" });
@@ -169,7 +160,7 @@ export const load = (async ({ url, setHeaders }) => {
   }
   const canonical = canonicalUrl(env.APP_URL, href);
   return {
-    games: games.map((game) => ({ ...game, priceUsdCents: prices?.get(game.slug) ?? null })),
+    games,
     discovery,
     sort,
     page,

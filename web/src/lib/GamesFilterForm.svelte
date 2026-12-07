@@ -123,7 +123,7 @@ let { form }: { form: GamesFilterFormModel } = $props();
     padding: 0.25rem 0.75rem;
     color: inherit;
   }
-  .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; }
+  .filters { display: flex; flex-wrap: wrap; align-items: start; gap: 0.75rem; margin-block: 1rem; accent-color: var(--color-lobby-accent); }
   .filters fieldset {
     display: flex;
     flex-wrap: wrap;

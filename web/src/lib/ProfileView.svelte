@@ -572,6 +572,9 @@ const editorIsland = '<script src="/islands/member-profile.js" defer></' + "scri
   .profile-theme .profile-editor {
     background: var(--g1); border-color: var(--color-hair2); border-radius: var(--radius-l);
   }
+  .profile-theme .profile-panel {
+    background-image: var(--ember-panel);
+  }
   .profile-theme #edit-heading, .profile-theme #profile-privacy-heading {
     font-weight: var(--font-weight-display); text-transform: none;
   }

@@ -153,23 +153,26 @@ export const relatedGames = sql`(
       LIMIT (${CATALOG_RELATED_SIZE} - (SELECT count(*) FROM matches)))
   ) r)`;
 
-type Offer = AffiliateConfig & {
+export type CardOffer = AffiliateConfig & {
+  price_minor: number;
+  currency: string;
+  product_url: string;
+  affiliate_url: string | null;
+};
+
+type Offer = CardOffer & {
   name: string;
   id: string;
   game: string;
   slug: string;
   cover_url: string | null;
-  price_minor: number;
-  currency: string;
-  product_url: string;
-  affiliate_url: string | null;
   historical_low_cents: number | null;
   is_historical_low: boolean;
   observed_at: Date | string;
   valid_until: Date | string;
 };
 
-function offerLink(offer: Offer) {
+function offerLink(offer: CardOffer) {
   const href = affiliateProductUrl(offer.product_url, offer, offer.affiliate_url);
   // Any configured affiliate method is disclosed and routed as sponsored.
   const sponsored = offer.storeKey === HUMBLE_STORE_KEY || offer.linkMethod !== "none";
@@ -185,49 +188,44 @@ export const liveOffer = sql`s.enabled
     AND s.affiliate_tag IS NOT NULL))
   AND d.observed_at <= now() AND d.valid_until > now()`;
 
+const cardOfferFields = sql`d.price_minor, d.currency, d.product_url, d.affiliate_url,
+  s.store_key AS "storeKey", s.network, s.enabled,
+  s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate",
+  s.link_method AS "linkMethod", s.param_name AS "paramName",
+  s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"`;
+
 const saleOffer = sql`(d.is_discounted OR d.price_minor = 0)`;
 const storeOfferOrder = sql`g.name, d.id`;
 
 function offerQuery(
   filter: ReturnType<typeof sql>,
   order = sql`row_number() OVER (PARTITION BY s.store_key ORDER BY ${storeOfferOrder}), s.store_key`,
+  fields = sql`d.id, g.name AS game, g.slug, g.cover_url, s.name,
+    d.historical_low_cents, d.is_historical_low, d.observed_at, d.valid_until, ${cardOfferFields}`,
 ) {
   return sql`
-    SELECT d.id, g.name AS game, g.slug, g.cover_url, d.price_minor, d.currency, d.product_url,
-      d.affiliate_url,
-      d.historical_low_cents, d.is_historical_low, d.observed_at, d.valid_until,
-      s.name, s.store_key AS "storeKey", s.network, s.enabled,
-      s.affiliate_tag AS "affiliateTag", s.utm_template AS "utmTemplate",
-      s.link_method AS "linkMethod", s.param_name AS "paramName",
-      s.link_template AS "linkTemplate", s.product_hosts AS "productHosts"
+    SELECT ${fields}
     FROM game_deals d JOIN games g USING (igdb_id) JOIN store_affiliate_configs s USING (store_key)
     WHERE g.allowlisted AND g.fetched_at IS NOT NULL AND ${liveOffer} AND ${filter}
     ORDER BY ${order}
     LIMIT 100`;
 }
 
-/** Lowest USD price among the verified offers on each requested game detail page. */
-export async function lowestGamePrices(db: Db, slugs: readonly string[]) {
-  const prices = new Map<string, number>();
-  if (!slugs.length) return prices;
+// Apply currency after the detail page's cap so the card can only advertise
+// an offer its destination can show.
+export function gameCardOffers(gameId: ReturnType<typeof sql>) {
+  return sql`(SELECT json_agg(offer)
+    FROM (${offerQuery(sql`g.igdb_id = ${gameId}`, undefined, cardOfferFields)}) offer WHERE currency = 'USD')`;
+}
 
-  // Use the detail page's bounded candidate set so a card only advertises an
-  // offer its destination can show. Currency is applied after that bound.
-  const offers = await db.execute<Offer>(sql`
-    SELECT offer.* FROM games page_game
-    CROSS JOIN LATERAL (${offerQuery(sql`g.igdb_id = page_game.igdb_id`)}) offer
-    WHERE page_game.slug IN (${sql.join(
-      slugs.map((slug) => sql`${slug}`),
-      sql`, `,
-    )})
-      AND offer.currency = 'USD'`);
-  for (const offer of offers) {
-    const previous = prices.get(offer.slug);
-    if ((previous === undefined || offer.price_minor < previous) && offerLink(offer)) {
-      prices.set(offer.slug, offer.price_minor);
+export function lowestVerifiedUsdPrice(offers: readonly CardOffer[] | null) {
+  let price: number | null = null;
+  for (const offer of offers ?? []) {
+    if ((price === null || offer.price_minor < price) && offerLink(offer)) {
+      price = offer.price_minor;
     }
   }
-  return prices;
+  return price;
 }
 
 function renderOffer(offer: Offer) {

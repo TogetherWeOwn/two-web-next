@@ -15,6 +15,7 @@ import {
   sql,
   type SQL,
 } from "drizzle-orm";
+import { games as catalogGames } from "../db/catalog-schema";
 import type { Db } from "../db/index";
 import { containsControlCharacters } from "../admin/validation-shared";
 import {
@@ -439,6 +440,48 @@ export async function listHomeUpcoming(db: Db, now = new Date()): Promise<HomeEv
       }),
     );
   });
+}
+
+export const GAME_UPCOMING_LIMIT = 3;
+
+export type GameUpcomingEvent = Pick<PublicEvent, "eventKey" | "title" | "startsAt" | "endsAt">;
+
+/** Next published events whose stored game is exactly the catalog name of the
+ * published game with this slug, soonest first. The name resolves inside the
+ * statement, so a caller can issue it beside the catalog read instead of after
+ * it. One bounded read of public columns: no RSVP aggregate, no organizer, so a
+ * cached game page carries no member data. Drafts, cancelled and past rows
+ * never match `published`; an unknown slug matches nothing. */
+export async function listGameUpcoming(
+  db: Pick<Db, "select">,
+  slug: string,
+  now = new Date(),
+): Promise<GameUpcomingEvent[]> {
+  const catalogName = db
+    .select({ name: catalogGames.name })
+    .from(catalogGames)
+    .where(and(eq(catalogGames.slug, slug), eq(catalogGames.allowlisted, true)))
+    .limit(1);
+  const rows = await db
+    .select({
+      eventKey: events.eventKey,
+      title: events.title,
+      startsAt: events.startsAt,
+      endsAt: events.endsAt,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.game, catalogName),
+        eq(events.status, PUBLIC_EVENT_STATUS),
+        gte(events.endsAt, now),
+        finiteEventWindow,
+        homeRenderableWindow,
+      ),
+    )
+    .orderBy(asc(events.startsAt), asc(events.id))
+    .limit(GAME_UPCOMING_LIMIT);
+  return rows.filter(isRenderableEventWindow);
 }
 
 /**

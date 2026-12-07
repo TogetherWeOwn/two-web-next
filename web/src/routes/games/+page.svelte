@@ -179,7 +179,7 @@ const popular = $derived(data.games.filter((game) => game.community?.owned).slic
     height: 100%;
     border: 1px solid var(--color-lobby-line);
     border-radius: 0.75rem;
-    background: var(--color-lobby-raised);
+    background: var(--color-lobby-raised) var(--ember-panel);
     padding: 0.75rem;
   }
   img, .cover {
