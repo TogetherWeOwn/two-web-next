@@ -94,6 +94,23 @@ each program's parameters against its contract before enabling it. Example:
   "link_template": "https://example.sjv.io/c/<id>/<ad>/<campaign>?u={url_encoded}&subId1={sub_id}" }
 ```
 
+### Support a sponsored link report
+
+Search production Workers Logs for the response's support reference or
+`x-request-id`. On the `http.request` record for `/deals`, read
+`sponsored_deal_outcome`:
+
+| Outcome | Meaning |
+| --- | --- |
+| `rejected` | The redirect parameters failed validation before the offer lookup. |
+| `unavailable` | The lookup found no offer eligible for a sponsored redirect. |
+| `lookup_failed` | Acquiring the catalog database or looking up the offer raised an error. Read `status` and `error_class` on the same record. |
+| `redirected` | A verified sponsored destination was selected. |
+
+The field appears for `GET` navigations with `Sec-Fetch-Mode: navigate` and
+`Sec-Fetch-User: ?1`. It holds only the route pattern and the fixed outcome.
+Conversion counts stay on the existing `catalog_affiliate_click` event.
+
 ### Affiliate accounts
 
 Migration `1053` seeds these rows in `store_affiliate_configs`. Only Humble
