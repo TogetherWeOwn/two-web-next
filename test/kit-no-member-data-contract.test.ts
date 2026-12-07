@@ -1617,31 +1617,74 @@ describe("Kit catalog anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, nofollow" });
   });
 
-  it("GET /deals?view=games paginates the public projection and normalizes its canonical", async () => {
-    const origin = "https://next.example.test";
-    const execute = vi.fn().mockResolvedValue(
-      Array.from({ length: 101 }, (_, i) => ({
-        slug: `game-${i}`,
-        name: `Game ${i}`,
-        poisonedMember: PROBE_USERNAME,
-      })),
-    );
-    useEnv(
-      baseEnv({ IGDB_GAMES_ENABLED: "true", DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }),
-    );
-    const data = await loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=2&ref=example`));
-    expect(data).toMatchObject({
-      canonical: `${origin}/deals?view=games&page=2`,
-      directory: { page: 2, hasNext: true },
-    });
-    expect(data.directory).toMatchObject({ games: expect.any(Array) });
-    expect((data.directory as { games: unknown[] }).games).toHaveLength(100);
-    assertNoMemberBytes(serializePayload(data), "/deals?view=games");
-    await expect(
-      loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=02`)),
-    ).rejects.toMatchObject({ status: 404 });
-    expect(execute).toHaveBeenCalledTimes(1);
-  });
+  it.each([
+    ["true", "true", "true", "/games"],
+    ["true", "false", "true", "/deals?view=games"],
+    ["true", "true", "false", "/games"],
+    ["true", "false", "false", null],
+    ["false", "true", "true", null],
+  ])(
+    "GET /games/:slug and /deals choose the browse link with games=%s index=%s deals=%s",
+    async (games, index, deals, href) => {
+      const [game] = catalogPayloads;
+      const origin = "https://next.example.test";
+      const flags = {
+        IGDB_GAMES_ENABLED: games,
+        GAMES_INDEX_ENABLED: index,
+        DEALS_HUB_ENABLED: deals,
+      };
+      if (deals === "true") {
+        useEnv(baseEnv({ ...flags, ADMIN_DB: { execute: async () => [] } }));
+        const data = await loads.dealsLoad(guestArgs(`${origin}/deals`));
+        expect(data.gamesBrowseHref).toBe(href);
+      }
+      if (games === "true") {
+        const execute = vi.fn().mockResolvedValueOnce([game.row]).mockResolvedValue([]);
+        useEnv(baseEnv({ ...flags, ADMIN_DB: { execute } }));
+        const data = await loads.gameLoad({
+          ...guestArgs(`${origin}${game.path}`),
+          params: { slug: "example-game" },
+        });
+        expect(data.gamesBrowseHref).toBe(href);
+      }
+    },
+  );
+
+  it.each(["true", "false"])(
+    "GET /deals?view=games preserves pagination and canonical with the index %s",
+    async (index) => {
+      const origin = "https://next.example.test";
+      const execute = vi.fn().mockResolvedValue(
+        Array.from({ length: 101 }, (_, i) => ({
+          slug: `game-${i}`,
+          name: `Game ${i}`,
+          poisonedMember: PROBE_USERNAME,
+        })),
+      );
+      useEnv(
+        baseEnv({
+          IGDB_GAMES_ENABLED: "true",
+          GAMES_INDEX_ENABLED: index,
+          DEALS_HUB_ENABLED: "true",
+          ADMIN_DB: { execute },
+        }),
+      );
+      const data = await loads.dealsLoad(
+        guestArgs(`${origin}/deals?view=games&page=2&ref=example`),
+      );
+      expect(data).toMatchObject({
+        canonical: `${origin}/deals?view=games&page=2`,
+        directory: { page: 2, hasNext: true },
+      });
+      expect(data.directory).toMatchObject({ games: expect.any(Array) });
+      expect((data.directory as { games: unknown[] }).games).toHaveLength(100);
+      assertNoMemberBytes(serializePayload(data), "/deals?view=games");
+      await expect(
+        loads.dealsLoad(guestArgs(`${origin}/deals?view=games&page=02`)),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(execute).toHaveBeenCalledTimes(1);
+    },
+  );
 
   const storeOrigin = "https://next.example.test";
   const storeOffer = catalogPayloads[1];
