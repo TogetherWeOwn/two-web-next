@@ -148,7 +148,9 @@ let { model }: { model: EventGoneModel } = $props();
   .next-date-link:focus-visible { outline: var(--focus-width) solid var(--color-focus-ring); outline-offset: var(--focus-offset); }
   @media (hover: hover) {
     .next-date-link:hover { background: var(--color-g3); }
+    .next-date-link:hover { text-decoration: underline; }
   }
+  .next-date-link:active { text-decoration: underline double; }
   @media (forced-colors: active) {
     .next-date-link { border: 1px solid ButtonText; }
     .next-date-link:focus-visible { outline-color: Highlight; }

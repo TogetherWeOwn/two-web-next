@@ -74,6 +74,7 @@ deploy_staging() {
     exit 1
   fi
 
+  npm run generate:first-party
   npm run build:assets:check
   npm run build --prefix web
   npm run check:worker-moderators

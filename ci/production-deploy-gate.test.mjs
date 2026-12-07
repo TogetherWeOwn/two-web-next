@@ -1555,6 +1555,11 @@ test("production promotion and rollback mutations share one static non-cancellin
     [rollbackSelector],
   );
   const production = rollback.replace(rollbackSelector, sharedMutationGroup);
+  const planner = repoText("../.github/workflows/deploy-timezone-planner-edge.yml");
+  assert.deepEqual(Object.keys(parse(planner).on), ["workflow_dispatch"]);
+  assert.match(planner, /^    environment: production$/m);
+  assert.doesNotMatch(planner, /secrets\.CLOUDFLARE_/);
+  assert.deepEqual(jobConcurrencyBlocks(planner), jobConcurrencyBlocks(production));
   const staging = readFileSync(new URL("../.github/workflows/deploy.yml", import.meta.url), "utf8");
   assert.deepEqual(
     jobConcurrencyBlocks(staging).map((block) => block.group),

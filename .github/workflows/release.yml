@@ -258,6 +258,7 @@ jobs:
 
       - name: Test
         run: |
+          npm run generate:first-party
           make test-smoke
           make test-tier0
 

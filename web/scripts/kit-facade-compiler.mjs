@@ -58,12 +58,15 @@ export const PrivacyEdge = createPrivacyEntrypoint(worker);
 export default Object.assign(worker, { queue: jobs.queue, scheduled: jobs.scheduled });`
     : `import { handleLiveRequest } from ${sourcePath("live/socket-route.ts")};
 export { LiveGuildHub } from ${sourcePath("live/guild-hub.ts")};
-export default createKitWorkerFacade(adapter, undefined, handleLiveRequest);`;
+const worker = createKitWorkerFacade(adapter, undefined, handleLiveRequest);
+export default worker;`;
   const result = await build({
     stdin: {
       contents: `import adapter from "./kit-adapter.js";
 import { createKitWorkerFacade } from ${sourcePath("kit-worker-facade.ts")};
+import { createPlannerEntrypoint } from ${sourcePath("timezone-planner-entrypoint.ts")};
 ${entry}
+export const PlannerEdge = createPlannerEntrypoint(worker);
 `,
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
       loader: "js",
@@ -75,7 +78,7 @@ ${entry}
     target: "es2022",
     conditions: ["workerd"],
     alias: Object.fromEntries(builtinModules.map((id) => [id, id.replace(/^(node:)?/, "node:")])),
-    external: ["./kit-adapter.js", "cloudflare:sockets", "cloudflare:workers", "node:*"],
+    external: ["./kit-adapter.js", "cloudflare:*", "node:*"],
     write: false,
     logLevel: "silent",
   });

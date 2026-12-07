@@ -10,15 +10,14 @@ import {
   listVerifiedGameSlugs,
   loadCatalogStoreDeals,
 } from "./games/catalog";
-import { listGamesIndex } from "./games/browse";
+import { hasGamesIndexMatch } from "./games/browse";
 import { GAMES_PRESETS } from "./games/browse-filters";
 import {
   GAMES_GENRE_PAGES,
   gamesGenreHref,
   indexedGamesCollections,
 } from "./games/collection-pages";
-import { gdaClient } from "./games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaDeals } from "./games/gda-read";
+import { gdaDeals, gdaReadClient } from "./games/gda-read";
 import { catalogNotFound, gameSlugFromPath } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
 import {
@@ -86,7 +85,7 @@ async function dealsSitemapUrls(env: Env): Promise<SitemapUrl[]> {
     const db = await dbFor({ env });
     if (!db) return urls;
     const stores = await loadCatalogStoreDeals(db);
-    const gda = gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+    const gda = gdaReadClient(env);
     for (const { store, deals } of stores) {
       if (!deals.length || (gda && !(await gdaDeals(gda, deals, "sitemap")).deals.length)) continue;
       urls.push({
@@ -129,17 +128,9 @@ async function gamesCollectionSitemapUrls(env: Env): Promise<SitemapUrl[]> {
     const genreNames = Object.keys(GAMES_GENRE_PAGES);
     const [listed, genres] = await Promise.allSettled([
       Promise.all(
-        pages.map(async (preset) => {
-          const { sort, filters } = preset ? GAMES_PRESETS[preset] : GAMES_PRESETS.popular;
-          const { games } = await listGamesIndex(db, {
-            sort,
-            page: 1,
-            community: false,
-            filters: preset ? filters : undefined,
-            deals,
-          });
-          return games.length > 0;
-        }),
+        pages.map((preset) =>
+          hasGamesIndexMatch(db, GAMES_PRESETS[preset ?? "popular"].filters, deals),
+        ),
       ),
       listPublishedGameGenres(db, genreNames),
     ]);
