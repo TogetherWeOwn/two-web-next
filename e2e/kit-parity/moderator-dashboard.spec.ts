@@ -10,6 +10,7 @@ const open = `${list}/${openKey}`;
 const resolved = `${list}/${resolvedKey}`;
 const focusOutline = "rgb(255, 156, 54) solid 3px";
 const detailFocusOutline = "rgb(255, 156, 54) solid 2px";
+// The shared admin read-error view uses the same Ember focus role with a 3px offset.
 const attendance = "/admin/attendance";
 
 async function expectReadOnlyLayout(page: Page) {
@@ -114,7 +115,9 @@ for (const { size } of PARITY_VIEWPORTS) {
         await page.keyboard.press("Tab");
         for (const link of await page.getByRole("link", { name: /^(Back to|Retry)/ }).all()) {
           await link.focus();
-          await expect(link).toHaveCSS("outline", detail ? detailFocusOutline : focusOutline);
+          const ember = detail || status >= 400;
+          await expect(link).toHaveCSS("outline", ember ? detailFocusOutline : focusOutline);
+          if (status >= 400) await expect(link).toHaveCSS("outline-offset", "3px");
         }
       }
 

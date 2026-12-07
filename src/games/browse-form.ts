@@ -1,10 +1,12 @@
 import {
   GAMES_FILTER_LIST_LIMIT,
   GAMES_PRESETS,
+  GAMES_TTB_HOURS,
   type GamesPreset,
   type GamesQuery,
   formatGamesPrice,
   parseGamesPriceInput,
+  parseGamesQuery,
 } from "./browse-filters";
 
 const PRESET_LABELS: Record<GamesPreset, string> = {
@@ -46,16 +48,21 @@ const priceInput = (value: string) => formatGamesPrice(parseGamesPriceInput(valu
 const RANGE_INPUTS = {
   from: yearInput,
   to: yearInput,
+  ttb: yearInput,
   price_min: priceInput,
   price_max: priceInput,
+  review_min: yearInput,
 };
 
 /** Drops the form's blank fields, canonicalises its numbers and orders its ranges. */
 export function normalizeGamesSearch(search: URLSearchParams): string | null {
   const blankable: string[] = [...RANGES.flat(), "when", "tag"];
+  // Keep repeated thresholds intact so the parser can reject them, even with a blank value.
+  if (search.getAll("review_min").length === 1) blankable.push("review_min");
+  if (search.getAll("ttb").length === 1) blankable.push("ttb");
   const kept = new URLSearchParams([...search].filter(([k, v]) => v || !blankable.includes(k)));
   let changed = [...kept].length !== [...search].length;
-  for (const name of RANGES.flat()) {
+  for (const name of [...RANGES.flat(), "review_min", "ttb"] as const) {
     const [value, repeat] = kept.getAll(name);
     if (value === undefined || repeat !== undefined) continue;
     const canonical = RANGE_INPUTS[name](value);
@@ -74,6 +81,49 @@ export function normalizeGamesSearch(search: URLSearchParams): string | null {
   }
   const query = kept.toString();
   return changed ? (query ? `/games?${query}` : "/games") : null;
+}
+
+export const defaultGamesSort = (query?: GamesQuery): string =>
+  query?.preset ? GAMES_PRESETS[query.preset].sort : "popular";
+
+/** The canonical /games href: sorted filter params, then a non-default sort and page. */
+export function gamesIndexHref(sort: string, page = 1, query?: GamesQuery) {
+  const params = new URLSearchParams(query?.params);
+  if (sort !== defaultGamesSort(query)) params.set("sort", sort);
+  if (page > 1) params.set("page", String(page));
+  const search = params.toString();
+  return search ? `/games?${search}` : "/games";
+}
+
+const PLATFORM_LABELS = new Map<string, string>(GAMES_FORM_PLATFORMS);
+const PARTNER: Record<string, string> = { price_min: "price_max", price_max: "price_min" };
+const REFINEMENT_LABELS: Record<string, (value: string) => string> = {
+  price_min: (v) => `From $${v}`,
+  price_max: (v) => `Up to $${v}`,
+  low: () => "Historical lows only",
+  from: (v) => `Released from ${v}`,
+  to: (v) => `Released up to ${v}`,
+  when: (v) => (v === "new" ? "Last 90 days" : "Upcoming"),
+  preorder: () => "Pre-orders",
+  platform: (v) => PLATFORM_LABELS.get(v) ?? v,
+};
+
+/**
+ * One link per price, release, historical-low and platform value. Each drops only that value,
+ * keeps the sort and returns to page one. Dropping an explicit price restores the preset cap it
+ * overrode; if that cap sits below the remaining `price_min`, the minimum goes too, so the link
+ * never leads to a 404.
+ */
+function refinementRemovals(query: GamesQuery, deals: boolean, sort: string) {
+  return query.params.flatMap(([name = "", value = ""], index) => {
+    const label = REFINEMENT_LABELS[name];
+    if (!label) return [];
+    const kept = query.params.filter((_, i) => i !== index);
+    const next =
+      parseGamesQuery(new URLSearchParams(kept), deals) ??
+      parseGamesQuery(new URLSearchParams(kept.filter(([key]) => key !== PARTNER[name])), deals);
+    return next ? [{ label: label(value), href: gamesIndexHref(sort, 1, next) }] : [];
+  });
 }
 
 /** Form state from the effective filters, so the form never submits a contradicting preset. */
@@ -110,7 +160,12 @@ export function gamesFilterForm(
     from: f.releasedFrom === undefined ? "" : String(f.releasedFrom),
     to: f.releasedTo === undefined ? "" : String(f.releasedTo),
     when: f.when ?? "",
+    reviewMin: f.reviewBand === undefined ? "" : String(f.reviewBand),
     preorder: f.preorder === true,
+    playtime: {
+      ...GAMES_TTB_HOURS,
+      hours: f.ttbHours === undefined ? "" : String(f.ttbHours),
+    },
     platforms: [
       ...GAMES_FORM_PLATFORMS.filter(
         (item) => selectedPlatforms.has(item[0]) || optionalPlatforms.includes(item),
@@ -127,9 +182,9 @@ export function gamesFilterForm(
       ...(f.genre ?? []).map((value) => ["genre", value]),
       ...(f.age === undefined ? [] : [["age", String(f.age)]]),
       ...(f.critic === undefined ? [] : [["critic", String(f.critic)]]),
-      ...(f.ttbHours === undefined ? [] : [["ttb", String(f.ttbHours)]]),
     ] as [string, string][],
     active: query.params.length > 0,
+    removals: refinementRemovals(query, deals, sort),
   };
 }
 

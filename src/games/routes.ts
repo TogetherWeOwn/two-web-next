@@ -1,3 +1,5 @@
+import type { Env } from "../env";
+
 declare const __TWO_WEB_1033_COMPAT__: boolean;
 
 export const DEALS_MARKDOWN_PATH = "/deals.md";
@@ -14,6 +16,14 @@ export function dealsHubLinked(flag: string | undefined): boolean {
 
 export function gamesIndexLinked(games: string | undefined, index: string | undefined): boolean {
   return catalogBuildEnabled() && games === "true" && index === "true";
+}
+
+export function gamesBrowseHref(
+  env: Pick<Env, "IGDB_GAMES_ENABLED" | "GAMES_INDEX_ENABLED" | "DEALS_HUB_ENABLED">,
+): "/games" | "/deals?view=games" | null {
+  if (!catalogBuildEnabled() || env.IGDB_GAMES_ENABLED !== "true") return null;
+  if (env.GAMES_INDEX_ENABLED === "true") return "/games";
+  return env.DEALS_HUB_ENABLED === "true" ? "/deals?view=games" : null;
 }
 
 const catalogPrefix = /^\/(?:deals|games(?:[./]|$))/;

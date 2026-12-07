@@ -57,6 +57,8 @@ function validLink(row: Link) {
   const { storeKey, enabled, affiliateTag, linkMethod, productHosts } = row;
   if (linkMethod === "network_template" && !validTemplate(row.linkTemplate)) return false;
   if (enabled) {
+    if (storeKey === "indiegala" && (linkMethod !== "param" || row.paramName !== "ref"))
+      return false;
     // An enabled feed store must still accept its own merchant pages.
     const feed = DEAL_STORES.find((key) => key === storeKey);
     if (feed && !productHosts.some((host) => merchantHttpsUrl(feed, `https://${host}/`)))

@@ -21,6 +21,13 @@ export type AffiliateConfig = Pick<
 > & { productHosts: readonly string[] };
 export const HUMBLE_STORE_KEY = "humble-bundle";
 
+const feedNetworks = {
+  [HUMBLE_STORE_KEY]: "humble",
+  steam: "steam",
+  "2game": "2game",
+  indiegala: "direct",
+} as const;
+
 // Affiliate network click hosts and their destination field stay in code: a
 // network_template link must land on one of these hosts and carry the verified
 // product URL as the network's only destination.
@@ -96,7 +103,9 @@ export function affiliateProductUrl(
 ): string | null {
   const { storeKey, network, enabled, affiliateTag, utmTemplate, linkMethod } = config;
   const feed = DEAL_STORES.find((key) => key === storeKey);
-  if (!enabled || (feed && network !== (feed === HUMBLE_STORE_KEY ? "humble" : feed))) return null;
+  if (!enabled || (feed && network !== feedNetworks[feed])) return null;
+  if (storeKey === "indiegala" && (linkMethod !== "param" || config.paramName !== "ref"))
+    return null;
   const url = storeProductUrl(config, productUrl);
   if (!url) return null;
   // Humble feed rows can carry the merchant's own Impact link.

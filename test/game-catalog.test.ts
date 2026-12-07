@@ -3,7 +3,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { llmsTxt } from "../src/ai-friendly/md";
 import type { Db } from "../src/db";
 import type { Env } from "../src/env";
-import { affiliateProductUrl } from "../src/games/affiliate";
+import { type AffiliateConfig, affiliateProductUrl } from "../src/games/affiliate";
 import { loadCatalogDeals, publishedGameTitle } from "../src/games/catalog";
 import { dealsHubLinked, gamesIndexLinked } from "../src/games/routes";
 import { resolveSponsoredOffer } from "../src/games/sponsored-deal";
@@ -236,6 +236,24 @@ describe("catalog route and affiliate boundaries", () => {
         catalogFixtures.humbleAffiliateConfig,
       ),
     ).toBe("https://www.humblebundle.com/store/example-game?partner=two-store&utm_source=two");
+  });
+
+  it("serves IndieGala product links only with the approved ref method", () => {
+    const url = "https://www.indiegala.com/store/game/example-game/123";
+    const config: AffiliateConfig = {
+      ...catalogFixtures.humbleAffiliateConfig,
+      storeKey: "indiegala",
+      network: "direct",
+      productHosts: ["www.indiegala.com"],
+      paramName: "ref",
+    };
+    expect(affiliateProductUrl(`${url}?ref=old`, config)).toBe(
+      `${url}?ref=two-store&utm_source=two`,
+    );
+    expect(affiliateProductUrl(url, { ...config, linkMethod: "none" })).toBeNull();
+    expect(affiliateProductUrl(url, { ...config, paramName: "partner" })).toBeNull();
+    expect(affiliateProductUrl(url, { ...config, affiliateTag: null })).toBeNull();
+    expect(affiliateProductUrl("https://www.indiegala.com/store/product/123", config)).toBeNull();
   });
 
   it("fails closed for merchant lookalikes, redirect paths, network mismatches and parked stores", () => {
