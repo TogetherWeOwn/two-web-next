@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 import { PER_REQUEST_STATEMENT_TIMEOUT_LOCAL } from "../db/connection";
 
-export const DEAL_STORES = ["humble-bundle", "steam", "2game"] as const;
+export const DEAL_STORES = ["humble-bundle", "steam", "2game", "indiegala"] as const;
 export type DealStore = (typeof DEAL_STORES)[number];
 
 export type StorePrice = {
@@ -61,7 +61,10 @@ export async function recordStorePrices(
         returning id, igdb_id, observed_at, price_minor
       ), recorded as (
         insert into game_price_history (deal_id, observed_at, price_minor)
-        select id, observed_at, price_minor from accepted
+        select a.id, a.observed_at, a.price_minor from accepted as a
+        -- The statement snapshot sees the deal before the upsert, under the store lock.
+        left join game_deals as previous on previous.id = a.id
+        where previous.price_minor is distinct from a.price_minor
       )
       select igdb_id from accepted`;
     if (!accepted.length) return 0;

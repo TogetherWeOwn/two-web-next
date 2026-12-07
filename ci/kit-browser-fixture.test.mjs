@@ -544,6 +544,43 @@ if (query.order === 'desc') rows.reverse();
       await assertSort("Title", "descending");
       assert.deepEqual(await rowTitles(), ["Fixture night Zulu", "Fixture night Alpha"]);
       await capture("title-descending");
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const region = page.getByRole("region", { name: "Events list" });
+      const titleLink = table.getByRole("link", { name: "Sort by title ascending" });
+      const titleCell = table.locator("tbody tr:first-child td:first-child");
+      const metrics = () =>
+        region.evaluate((element) => ({
+          offset: element.scrollLeft,
+          width: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          viewportWidth: document.documentElement.clientWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          focusWidth: getComputedStyle(element).outlineWidth,
+          tokenWidth: getComputedStyle(element).getPropertyValue("--focus-width").trim(),
+        }));
+      await titleLink.focus();
+      await page.keyboard.press("Shift+Tab");
+      assert.equal(await region.evaluate((element) => element.matches(":focus-visible")), true);
+      const before = await metrics();
+      assert.equal(before.tokenWidth, "2px");
+      assert.equal(before.focusWidth, before.tokenWidth);
+      assert.equal(before.documentWidth, before.viewportWidth);
+      assert.ok(before.scrollWidth > before.width, "the table overflows inside its region");
+      const titleLeft = (await titleCell.boundingBox()).x;
+      await page.keyboard.press("ArrowRight");
+      await region.waitForFunction(
+        (element, offset) => element.scrollLeft > offset,
+        before.offset,
+        {
+          timeout: 5000,
+        },
+      );
+      assert.ok(Math.abs((await titleCell.boundingBox()).x - titleLeft) < 1, "title stays in view");
+      if (process.env.KIT_CALENDAR_EVIDENCE_DIR) {
+        const directory = join(process.env.KIT_CALENDAR_EVIDENCE_DIR, "admin-events-sort");
+        await page.screenshot({ path: join(directory, "390-keyboard-scroll.png") });
+      }
     },
   );
 });
@@ -652,6 +689,9 @@ const data = {
           await open("");
           await tab(page.getByRole("link", { name: "Skip to content" }));
           await key("Enter");
+          // Reviews follow the game details and similar games in reading order.
+          await tab(page.getByRole("link", { name: "View on IGDB.com" }));
+          await tab(page.getByRole("link", { name: "Other Game", exact: true }));
           await tab(radio("1"));
           await key("ArrowRight");
           await focused(radio("2"));
@@ -879,6 +919,81 @@ import SiteFooter from '#lib/SiteFooter.svelte';
         "footer background changes when its theme declaration is removed",
       );
       assert.deepEqual(unexpected, []);
+    },
+  );
+});
+
+test("catalog headers link to the enabled browse page at desktop and mobile widths", async () => {
+  const states = [
+    { source: "deals", index: "true", href: "/games" },
+    { source: "deals", index: "false", href: "/deals?view=games" },
+    { source: "game", index: "true", href: "/games" },
+    { source: "game", index: "false", href: "/deals?view=games" },
+  ].map((state) => ({ ...state, search: `?source=${state.source}&index=${state.index}` }));
+  const fixtureEvidence = process.env.KIT_CALENDAR_EVIDENCE_DIR;
+  const directory = fixtureEvidence && join(fixtureEvidence, "catalog-browse");
+  if (directory) await mkdir(directory, { recursive: true });
+
+  await withKitOfflineBrowser(
+    {
+      searches: states.map(({ search }) => search),
+      pageServer: `
+import { gamesBrowseHref } from "../../../../src/games/routes";
+import { catalogPayloads } from "../../../../test/fixtures/catalog";
+
+export function load({ url }) {
+  const [game, deals] = catalogPayloads;
+  const source = url.searchParams.get("source") === "game" ? game : deals;
+  return {
+    game: source === game,
+    catalog: {
+      ...source.expected,
+      canonical: "https://example.test" + source.path,
+      jsonLd: "{}",
+      gamesEnabled: true,
+      dealsEnabled: true,
+      coverUrl: null,
+      deals: source.expected.deals.map((deal) => ({ ...deal, coverUrl: null })),
+      gamesBrowseHref: gamesBrowseHref({
+        IGDB_GAMES_ENABLED: "true",
+        GAMES_INDEX_ENABLED: url.searchParams.get("index"),
+        DEALS_HUB_ENABLED: "true",
+      }),
+    },
+  };
+}`,
+      page: `<script>
+import Deals from "../deals/+page.svelte";
+import Game from "../games/[slug]/+page.svelte";
+let { data } = $props();
+</script>
+{#if data.game}<Game data={data.catalog} />
+{:else}<Deals data={data.catalog} />{/if}`,
+    },
+    async ({ page, open }) => {
+      for (const { source, index, search, href } of states) {
+        for (const [width, height] of [
+          [1280, 800],
+          [390, 844],
+        ]) {
+          await page.setViewportSize({ width, height });
+          await open(search);
+          const label = `${source}, index ${index}, ${width}px`;
+          const link = page.getByRole("link", { name: "Browse all games", exact: true });
+          assert.equal(await link.getAttribute("href"), href, label);
+          await link.click({ trial: true });
+          if (directory) {
+            const name = `${source}-index-${index}-${width}`;
+            const after = await page.screenshot({ animations: "disabled" });
+            // Restore the original destination as a visual control on the same SSR page.
+            await link.evaluate((element) => element.setAttribute("href", "/deals?view=games"));
+            const before = await page.screenshot({ animations: "disabled" });
+            await writeFile(join(directory, `${name}-before.png`), before);
+            await writeFile(join(directory, `${name}-after.png`), after);
+            assert.ok(before.equals(after), `Browse link layout at ${label}`);
+          }
+        }
+      }
     },
   );
 });

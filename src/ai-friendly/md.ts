@@ -423,7 +423,10 @@ const MD_PAGES: Array<{ path: string; md: string; label: string; blurb: string }
   },
 ];
 
-export function llmsTxt(appUrl: string, dealsEnabled = false): string {
+export function llmsTxt(
+  appUrl: string,
+  { games = false, deals = false }: { games?: boolean; deals?: boolean } = {},
+): string {
   const out = [
     "# Together We Own",
     "",
@@ -436,7 +439,15 @@ export function llmsTxt(appUrl: string, dealsEnabled = false): string {
     out.push(
       `- [${p.label}](${canonicalUrl(appUrl, p.path)}): ${p.blurb} Markdown: ${canonicalUrl(appUrl, p.md)}`,
     );
-  if (dealsEnabled) {
+  if (games) {
+    out.push(
+      "",
+      "## Games",
+      "",
+      `- [Games](${canonicalUrl(appUrl, "/games")}): browse the public game catalog. Game data by [IGDB.com](https://www.igdb.com/).`,
+    );
+  }
+  if (deals) {
     out.push(
       "",
       "## Deals",

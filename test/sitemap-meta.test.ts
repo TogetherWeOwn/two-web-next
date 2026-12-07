@@ -31,7 +31,6 @@ import app from "./app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import * as gamesBrowse from "../src/games/browse";
 import { GAMES_GENRE_PAGES } from "../src/games/collection-pages";
 import { fetchKitSeo } from "../src/kit-seo-fetch";
 import { KIT_SEO_ROUTES } from "../src/kit-seo-routes";
@@ -39,6 +38,7 @@ import { JOIN_INTRO } from "../src/pages";
 import { dispatchHookRequest } from "../src/route-ownership";
 import type { Sql } from "../src/sessions";
 import type { EnvWithThrottle } from "../src/throttle";
+import { catalogPayloads } from "./fixtures/catalog";
 import { isEventProjection, projectEventRow } from "./helpers/pg-proxy-event-projection";
 import { withThrottleTx } from "./helpers/throttle-tx-double";
 
@@ -165,10 +165,14 @@ describe("Kit sitemap catalog and read admission", () => {
   const path = "/sitemap_index.xml";
 
   it("includes only valid catalog slugs for Kit when the catalog flags are on", async () => {
+    const dialect = new PgDialect();
     const queryGames = vi.fn(async () => [{ slug: "game-night" }, { slug: "bad/slug" }]);
     const db = Object.assign(
       drizzle(async () => ({ rows: [] })),
-      { execute: queryGames },
+      {
+        execute: (q: SQL) =>
+          dialect.sqlToQuery(q).sql.includes("FROM (VALUES") ? [] : queryGames(),
+      },
     );
     const env = {
       ...harness([]).env,
@@ -186,38 +190,162 @@ describe("Kit sitemap catalog and read admission", () => {
     const xml = await response?.text();
     expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
     expect(xml).toContain(`<loc>${APP_URL}/deals?view=games</loc>`);
-    for (const store of ["humble", "steam"]) {
-      expect(xml).toContain(`<loc>${APP_URL}/deals?store=${store}</loc>`);
-    }
-    expect(xml).not.toContain("store=2game");
+    expect(xml).not.toContain("?store=");
     expect(xml).toContain(`<loc>${APP_URL}/games/game-night</loc>`);
     expect(xml).not.toContain("bad/slug");
     expect(queryGames).toHaveBeenCalledTimes(1);
   });
 
-  it("lists /games and its non-empty collection pages only behind the collections flag", async ({
-    onTestFinished,
-  }) => {
-    // A live catalog with no free offer: every listing read returns a game except `free`.
-    const game = {
-      slug: "game-night",
-      name: "Game Night",
-      coverUrl: null,
-      genres: [],
-      platforms: [],
-      releaseDate: null,
-      community: null,
+  const humbleOffer = catalogPayloads[1].row;
+  const steamOffer = {
+    ...humbleOffer,
+    storeKey: "steam",
+    name: "Steam",
+    network: "steam",
+    linkMethod: "none",
+    productHosts: ["store.steampowered.com"],
+    product_url: "https://store.steampowered.com/app/400/",
+  };
+
+  it("reads store candidates once and lists only store pages with verified offers", async () => {
+    const dialect = new PgDialect();
+    const storeRead = vi.fn(async (_query: { sql: string; params: unknown[] }) => [
+      { ...humbleOffer, enabled: false },
+      { ...humbleOffer, product_url: "https://lookalike.example/store/example-game" },
+      steamOffer,
+      { ...steamOffer, storeKey: "2game" },
+    ]);
+    const db = Object.assign(
+      drizzle(async () => ({ rows: [] })),
+      {
+        execute: (q: SQL) => storeRead(dialect.sqlToQuery(q)),
+      },
+    );
+    const env = { ...harness([]).env, ADMIN_DB: db, DEALS_HUB_ENABLED: "true" };
+    const request = new Request(`${APP_URL}${path}`);
+
+    const response = await fetchKitSeo(request, env);
+    expect(response?.status).toBe(200);
+    const xml = await response?.text();
+    expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
+    expect(xml?.match(/<loc>[^<]+\?store=[^<]+<\/loc>/g)).toEqual([
+      `<loc>${APP_URL}/deals?store=steam</loc>`,
+    ]);
+    expect(storeRead).toHaveBeenCalledTimes(1);
+    const { sql, params } = storeRead.mock.calls[0]![0];
+    expect(params.slice(0, 2)).toEqual(["humble-bundle", "steam"]);
+    expect(sql).toContain("CROSS JOIN LATERAL");
+    expect(sql).toContain("g.allowlisted AND g.fetched_at IS NOT NULL AND s.enabled");
+    expect(sql).toContain("d.observed_at <= now() AND d.valid_until > now()");
+    expect(sql).toContain("s.store_key = stores.key AND (d.is_discounted OR d.price_minor = 0)");
+    expect(sql).toMatch(/ORDER BY g\.name, d\.id\s+LIMIT 100\)/);
+
+    storeRead.mockResolvedValueOnce([humbleOffer]);
+    const otherXml = await (await fetchKitSeo(request, env))?.text();
+    expect(otherXml?.match(/<loc>[^<]+\?store=[^<]+<\/loc>/g)).toEqual([
+      `<loc>${APP_URL}/deals?store=humble</loc>`,
+    ]);
+    expect(storeRead).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the hub and static links when the store read fails", async () => {
+    const execute = vi.fn().mockRejectedValue(new Error("Catalog unavailable"));
+    const env = {
+      ...harness([]).env,
+      ADMIN_DB: Object.assign(
+        drizzle(async () => ({ rows: [] })),
+        { execute },
+      ),
+      DEALS_HUB_ENABLED: "true",
     };
-    const listGames = vi
-      .spyOn(gamesBrowse, "listGamesIndex")
-      .mockImplementation(async (_db, { filters }) => ({
-        games: filters?.priceMaxCents === 0 ? [] : [game],
-        hasNext: false,
-      }));
-    onTestFinished(() => {
-      listGames.mockRestore();
+    const response = await fetchKitSeo(new Request(`${APP_URL}${path}`), env);
+    expect(response?.status).toBe(200);
+    const xml = await response?.text();
+    expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
+    expect(xml).toContain(`<loc>${APP_URL}/join</loc>`);
+    expect(xml).not.toContain("?store=");
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits Steam when the public listing drops its ended sale", async () => {
+    const execute = vi.fn(async () => [steamOffer]);
+    const env = {
+      ...harness([]).env,
+      ADMIN_DB: Object.assign(
+        drizzle(async () => ({ rows: [] })),
+        { execute },
+      ),
+      DEALS_HUB_ENABLED: "true",
+      GDA_ENABLED: "true",
+      GDA_API_URL: "https://gda.example.test",
+      GDA_API_KEY: "fixture-key",
+    };
+    const defaultFetch = fetch;
+    const gdaFetch = vi.fn(async (_url: string) =>
+      Response.json({
+        store: "steam",
+        region: "us",
+        items: [
+          {
+            store: "steam",
+            productId: "400",
+            prices: [
+              {
+                region: "us",
+                status: "priced",
+                checkedAt: steamOffer.observed_at,
+                price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 2499 },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", gdaFetch);
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(steamOffer.observed_at));
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const url = `${APP_URL}${path}`;
+      const head = await fetchKitSeo(new Request(url, { method: "HEAD" }), env);
+      expect(head?.status).toBe(200);
+      expect(await head?.text()).toBe("");
+      expect(execute).not.toHaveBeenCalled();
+      expect(gdaFetch).not.toHaveBeenCalled();
+
+      const response = await fetchKitSeo(new Request(url), env);
+      expect(response?.status).toBe(200);
+      const xml = await response?.text();
+      expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
+      expect(xml).not.toContain("?store=steam");
+      expect(gdaFetch.mock.calls).toEqual([
+        ["https://gda.example.test/v1/prices/steam?ids=400&region=us", expect.any(Object)],
+      ]);
+      expect(info).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "gda_sitemap_read", deals: { ended: 1 } }),
+      );
+    } finally {
+      info.mockRestore();
+      now.mockRestore();
+      vi.stubGlobal("fetch", defaultFetch);
+    }
+  });
+
+  it("lists /games and its non-empty collection pages only behind the collections flag", async () => {
+    const dialect = new PgDialect();
+    // A live catalog with no free offer. The `free` probe returns no match.
+    let empty = ({ sql, params }: { sql: string; params: unknown[] }) => {
+      const max = /d\.price_minor <= \$(\d+)/.exec(sql)?.[1];
+      return max !== undefined && params[Number(max) - 1] === 0;
+    };
+    const probe = vi.fn(async (statement: { sql: string; params: unknown[] }) =>
+      empty(statement) ? [] : [{ "?column?": 1 }],
+    );
+    const execute = vi.fn(async (q: SQL) => {
+      const statement = dialect.sqlToQuery(q);
+      if (statement.sql.includes("FROM games game")) return probe(statement);
+      if (statement.sql.includes("SELECT slug FROM games")) return [{ slug: "game-night" }];
+      return [];
     });
-    const execute = vi.fn(async () => [{ slug: game.slug }]);
     const db = Object.assign(
       drizzle(async () => ({ rows: [] })),
       { execute },
@@ -241,9 +369,19 @@ describe("Kit sitemap catalog and read admission", () => {
       expect(withDeals).toContain(`<loc>${APP_URL}/games?preset=${preset}</loc>`);
     }
     expect(withDeals).not.toMatch(/preset=(?:free|popular)/);
+    expect(probe).toHaveBeenCalledTimes(7);
+    for (const [{ sql }] of probe.mock.calls) {
+      expect(sql.trim()).toMatch(/^SELECT 1 FROM games game[\s\S]*\bLIMIT 1$/);
+      expect(sql).toContain("allowlisted AND fetched_at IS NOT NULL");
+      expect(sql).not.toMatch(/ORDER BY|GROUP BY|OFFSET|cover_url|game_member_stats/i);
+    }
+    probe.mockClear();
     const noDeals = await xmlFor({ DEALS_HUB_ENABLED: "false" });
     expect(noDeals).toContain(`<loc>${APP_URL}/games?preset=acclaimed</loc>`);
     expect(noDeals).not.toMatch(/preset=(?:free|under-)/);
+    expect(probe).toHaveBeenCalledTimes(4);
+    expect(probe.mock.calls.some(([{ sql }]) => sql.includes("game_deals"))).toBe(false);
+    probe.mockClear();
     for (const off of [
       "GAMES_COLLECTIONS_ENABLED",
       "GAMES_FILTERS_ENABLED",
@@ -252,9 +390,9 @@ describe("Kit sitemap catalog and read admission", () => {
       const xml = await xmlFor({ DEALS_HUB_ENABLED: "true", [off]: "false" });
       expect(xml).not.toMatch(/\/games(?:<|\?preset)/);
     }
-    listGames.mockResolvedValue({ games: [], hasNext: false });
+    expect(probe).not.toHaveBeenCalled();
+    empty = () => true;
     expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
-    listGames.mockRejectedValue(new Error("browse read failed"));
     execute.mockRejectedValue(new Error("read failed"));
     expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
   });

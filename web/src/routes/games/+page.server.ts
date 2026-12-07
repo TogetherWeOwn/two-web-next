@@ -7,22 +7,19 @@ import {
   type GamesRankSort,
   listGamesIndex,
 } from "../../../../src/games/browse";
+import { GAMES_FILTER_SORTS, parseGamesQuery } from "../../../../src/games/browse-filters";
 import {
-  GAMES_FILTER_SORTS,
-  GAMES_PRESETS,
-  type GamesQuery,
-  parseGamesQuery,
-} from "../../../../src/games/browse-filters";
-import { gamesFilterForm, normalizeGamesSearch } from "../../../../src/games/browse-form";
-import {
-  catalogDb,
-  listPublishedGameThemes,
-  lowestGamePrices,
-} from "../../../../src/games/catalog";
+  defaultGamesSort,
+  gamesFilterForm,
+  gamesIndexHref,
+  normalizeGamesSearch,
+} from "../../../../src/games/browse-form";
+import { catalogDb, listPublishedGameThemes } from "../../../../src/games/catalog";
 import { gamesCollectionJsonLd } from "../../../../src/games/catalog-seo";
 import { gamesCollectionFor } from "../../../../src/games/collection-pages";
 import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
+import { gamesIndexLinked } from "../../../../src/games/routes";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -37,6 +34,7 @@ const SORT_LABELS = {
   soonest: "Releasing soonest",
   price: "Lowest price",
   "most-played": "Most played (Global)",
+  "top-sellers": "Top sellers (Global)",
   "most-wanted": "Most wanted (Community)",
 } satisfies Record<GamesIndexSort, string>;
 
@@ -52,19 +50,8 @@ function single(url: URL, name: string): string | undefined | null {
   return repeat === undefined ? value : null;
 }
 
-const defaultSort = (query?: GamesQuery) =>
-  query?.preset ? GAMES_PRESETS[query.preset].sort : "popular";
-
-function gamesIndexHref(sort: GamesIndexSort, page = 1, query?: GamesQuery) {
-  const params = new URLSearchParams(query?.params);
-  if (sort !== defaultSort(query)) params.set("sort", sort);
-  if (page > 1) params.set("page", String(page));
-  const search = params.toString();
-  return search ? `/games?${search}` : "/games";
-}
-
 export const load: PageServerLoad = async ({ url, setHeaders }) => {
-  if (env.IGDB_GAMES_ENABLED !== "true" || env.GAMES_INDEX_ENABLED !== "true") {
+  if (!gamesIndexLinked(env.IGDB_GAMES_ENABLED, env.GAMES_INDEX_ENABLED)) {
     error(404, "Games not found");
   }
   const deals = env.DEALS_HUB_ENABLED === "true";
@@ -75,7 +62,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   const query = filtersOn ? parseGamesQuery(url.searchParams, deals) : undefined;
   const sortParam = single(url, "sort");
   const pageParam = single(url, "page");
-  const sort = (sortParam ?? defaultSort(query ?? undefined)) as GamesIndexSort;
+  const sort = (sortParam ?? defaultGamesSort(query ?? undefined)) as GamesIndexSort;
   // Publish Community counts and ranks only where members can manage their opt-out.
   const community = steamLinkingOrigin(env) === url.origin;
   const rankSorts =
@@ -100,16 +87,17 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   const page = Number(pageParam ?? "1");
   const db = await catalogDb(env);
   const [{ games, hasNext }, themes] = await Promise.all([
-    listGamesIndex(db, { sort, page, community, filters: query?.filters, deals }),
+    listGamesIndex(db, {
+      sort,
+      page,
+      community,
+      filters: query?.filters,
+      deals,
+      includeCardPrices: true,
+    }),
     query ? listPublishedGameThemes(db) : [],
   ]);
   if (!games.length && page > 1) error(404, "Games page not found");
-  const prices = deals
-    ? await lowestGamePrices(
-        db,
-        games.map(({ slug }) => slug),
-      )
-    : null;
   if (community) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw
@@ -120,7 +108,7 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
   }
   const canonical = canonicalUrl(env.APP_URL, href);
   return {
-    games: games.map((game) => ({ ...game, priceUsdCents: prices?.get(game.slug) ?? null })),
+    games,
     sort,
     page,
     preset: query?.preset ?? null,

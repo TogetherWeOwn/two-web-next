@@ -6,17 +6,19 @@ import { checkPublicReadBudget } from "./events/routes-shared";
 import {
   CATALOG_SITEMAP_SIZE,
   countCatalogGames,
-  DEAL_STORES,
   listPublishedGameGenres,
   listVerifiedGameSlugs,
+  loadCatalogStoreDeals,
 } from "./games/catalog";
-import { listGamesIndex } from "./games/browse";
+import { hasGamesIndexMatch } from "./games/browse";
 import { GAMES_PRESETS } from "./games/browse-filters";
 import {
   GAMES_GENRE_PAGES,
   gamesGenreHref,
   indexedGamesCollections,
 } from "./games/collection-pages";
+import { gdaClient } from "./games/gda";
+import { GDA_READ_TIMEOUT_MS, gdaDeals } from "./games/gda-read";
 import { catalogNotFound, gameSlugFromPath } from "./games/routes";
 import { robotsTagFor } from "./http/robots";
 import {
@@ -76,6 +78,29 @@ function sitemapXml(xml: string, robots?: string | null): Response {
   return new Response(xml, { headers });
 }
 
+async function dealsSitemapUrls(env: Env): Promise<SitemapUrl[]> {
+  const urls: SitemapUrl[] = [
+    { loc: canonicalUrl(env.APP_URL, "/deals"), changefreq: "daily", priority: "0.7" },
+  ];
+  try {
+    const db = await dbFor({ env });
+    if (!db) return urls;
+    const stores = await loadCatalogStoreDeals(db);
+    const gda = gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
+    for (const { store, deals } of stores) {
+      if (!deals.length || (gda && !(await gdaDeals(gda, deals, "sitemap")).deals.length)) continue;
+      urls.push({
+        loc: canonicalUrl(env.APP_URL, `/deals?store=${store}`),
+        changefreq: "daily",
+        priority: "0.6",
+      });
+    }
+  } catch {
+    console.warn("Sitemap deal stores read.", { outcome: "read_failed", exception: "ReadFailure" });
+  }
+  return urls;
+}
+
 async function catalogSitemapResponse(request: Request, env: Env, page: "index" | number) {
   const db = await dbFor({ env });
   if (!db) throw new Error("Sitemap catalog DB unavailable");
@@ -104,17 +129,9 @@ async function gamesCollectionSitemapUrls(env: Env): Promise<SitemapUrl[]> {
     const genreNames = Object.keys(GAMES_GENRE_PAGES);
     const [listed, genres] = await Promise.allSettled([
       Promise.all(
-        pages.map(async (preset) => {
-          const { sort, filters } = preset ? GAMES_PRESETS[preset] : GAMES_PRESETS.popular;
-          const { games } = await listGamesIndex(db, {
-            sort,
-            page: 1,
-            community: false,
-            filters: preset ? filters : undefined,
-            deals,
-          });
-          return games.length > 0;
-        }),
+        pages.map((preset) =>
+          hasGamesIndexMatch(db, GAMES_PRESETS[preset ?? "popular"].filters, deals),
+        ),
       ),
       listPublishedGameGenres(db, genreNames),
     ]);
@@ -184,15 +201,9 @@ export async function sitemapResponse(
   // The published-only events read degrades to static entries on database failure.
   const rows = await readSitemapEvents(env);
   const urls = buildSitemapUrls(env.APP_URL, crawlableEvents(rows));
-  if (catalogEnabled && env.DEALS_HUB_ENABLED === "true") {
-    urls.push({ loc: canonicalUrl(env.APP_URL, "/deals"), changefreq: "daily", priority: "0.7" });
-    for (const store of Object.keys(DEAL_STORES)) {
-      urls.push({
-        loc: canonicalUrl(env.APP_URL, `/deals?store=${store}`),
-        changefreq: "daily",
-        priority: "0.6",
-      });
-    }
+  // HEAD has no sitemap body. Skip the store read and its optional Steam lookups.
+  if (request.method === "GET" && catalogEnabled && env.DEALS_HUB_ENABLED === "true") {
+    urls.push(...(await dealsSitemapUrls(env)));
   }
   if (catalogEnabled) urls.push(...(await gamesCollectionSitemapUrls(env)));
   if (gamesEnabled) {

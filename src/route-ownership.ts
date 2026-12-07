@@ -1492,7 +1492,7 @@ async function dispatchKitRequest(
     // Share Hono's season-first refusal before the API resolve or any reads.
     const context = new Context<{ Bindings: Env }>(event.request);
     const season = context.req.query("season") ?? null;
-    const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400);
+    const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400, requestId);
     return finishKitResponse(refused, event, deps, requestId);
   }
   // These API handlers own route-level admission, including any conditional

@@ -113,6 +113,7 @@ export const catalogPayloads = [
       catalogTitle: "Example Game",
       slug: "example-game",
       dealsEnabled: false,
+      gamesBrowseHref: null,
       deals: [],
       hasAffiliateLinks: false,
       summary: "A fixture game.",
@@ -132,6 +133,7 @@ export const catalogPayloads = [
       prices: null,
       reviews: null,
       reviewNotice: null,
+      upcomingEvents: [],
       search: { title: "Example Game", description: "Example Game · A fixture game." },
     },
   },
@@ -156,10 +158,12 @@ export const catalogPayloads = [
     },
     expected: {
       gamesEnabled: false,
+      gamesBrowseHref: null,
       directory: null,
       store: null,
       storeSlug: null,
       freeOnly: false,
+      lowOnly: false,
       stores: [
         { slug: "humble", name: "Humble Bundle" },
         { slug: "steam", name: "Steam" },
