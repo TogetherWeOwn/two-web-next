@@ -303,6 +303,7 @@ exactly once.
 | `src/counts.ts` | content |
 | `src/crossplay.ts` | content |
 | `src/css-dictionary.ts` | content |
+| `src/deals-edge-policy.ts` | content |
 | `src/csp-report-body.ts` | http-guard |
 | `src/csp-report-uri.ts` | http-guard |
 | `src/csp-reports.ts` | http-guard |
@@ -421,6 +422,7 @@ exactly once.
 | `src/sessions.ts` | auth |
 | `src/static-leaves.tsx` | entry |
 | `src/static-public.ts` | entry |
+| `src/status-worker/` | observability |
 | `src/steam/` | auth |
 | `src/throttle.ts` | http-guard |
 | `src/timezone-planner-view.tsx` | content |

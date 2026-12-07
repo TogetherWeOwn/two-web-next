@@ -1,3 +1,4 @@
+@import "./home-tokens.css";
 @import "../lib/ember-palette.css";
 
 :root .base-theme.ember-home {

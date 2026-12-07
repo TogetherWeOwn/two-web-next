@@ -40,6 +40,12 @@ turning null into zero. Empty result sets degrade just like an unavailable row.
 
 ### Freshness and display
 
+The Kit homepage gets its hero snapshot and legacy counts from one settled
+read of `web_v1.live_counts`. The legacy projection below is classified at
+cache fill. The Kit hero requires a valid UTC observation at or before the
+fill time, recomputes age on every request, and keeps stale numerals with a
+`Last seen` timestamp at five minutes. It displays a genuine zero online.
+
 - A valid timestamp and non-null member count are required for display.
 - Freshness uses **absolute** distance from the current UTC time, matching
   legacy Carbon semantics: age **less than 10 minutes** is fresh; exactly

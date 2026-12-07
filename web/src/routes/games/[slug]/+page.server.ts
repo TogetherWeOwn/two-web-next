@@ -52,6 +52,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     {
       includeOffers: dealsEnabled,
       countView: isGet,
+      enqueueHydration: isGet,
       includeSteamStore: isGet && gameExtrasEnabled(env),
       rankScope:
         env.GAME_RANKS_ENABLED === "true" ? (membersVisible ? "community" : "global") : undefined,
@@ -59,7 +60,7 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   );
   if (!found) error(404, "Game not found");
   // The IGDB id joins the Game Data API only; it stays out of the page data.
-  const { igdbId, steamAppId: _steamAppId, ranks, steamStore, ...local } = found;
+  const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
   const gda = isGet && gdaReadClient(env);
   const [game, prices] = await Promise.all([
@@ -98,6 +99,12 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       },
     }),
     ...(steamStore && { steamStore }),
+    ...(dealsEnabled &&
+      !deals.length &&
+      !priceOffers.length &&
+      steamAppId && {
+        steamFallbackUrl: `https://store.steampowered.com/app/${steamAppId}/`,
+      }),
     slug,
     dealsEnabled,
     about,

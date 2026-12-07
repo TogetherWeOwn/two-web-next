@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import { dealsLink } from "#lib/catalog-nav.ts";
 
 // Default sign-in is the ordinary login round trip (/auth/discord), mirroring
 // the Hono shell (src/page-shell.tsx signInUrl). The RSVP and join entries
@@ -18,8 +19,10 @@ let {
   ember = false,
 }: {
   /** "leaderboard" also renders the member board link (see the nav below).
-    "event" marks Events as the current location on event descendants. */
-  activeNav?: "home" | "events" | "event" | "leaderboard";
+    "event" marks Events as the current location on event descendants.
+    "deals" marks the Game deals link, which exists only while the deploy-wide
+    deals bit is on. */
+  activeNav?: "home" | "events" | "event" | "leaderboard" | "deals";
   /** Already-available membership from the page load (never a new read);
     members are offered the board link away from the board. */
   member?: boolean;
@@ -33,6 +36,9 @@ let {
   ember?: boolean;
 } = $props();
 const menuIsland = '<script src="/islands/site-header-menu.js" defer></' + "script>";
+// Deploy-wide deals bit from the root layout (the same one the footers read);
+// absent outside the layout, so the header renders as before without it.
+const dealsLinked = dealsLink();
 const offerJoin = $derived(ember && !hideAccount && !authenticated && !accountChrome);
 </script>
 
@@ -56,6 +62,7 @@ const offerJoin = $derived(ember && !hideAccount && !authenticated && !accountCh
         href="/leaderboards/members"
         aria-current={activeNav === "leaderboard" ? "page" : undefined}>{ember ? "Ladder" : "Leaderboard"}</a
       >{/if}
+    {#if dealsLinked()}<a href="/deals" aria-current={activeNav === "deals" ? "page" : undefined}>Game deals</a>{/if}
     {#if ember}<a href="/about">About</a>{/if}
   </nav>
   {#if !ember}
