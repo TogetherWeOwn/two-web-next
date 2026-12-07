@@ -252,6 +252,39 @@ describe("Kit games filter form round trip", () => {
     expect(resubmit([...checkedFields, ["platform", "Game Boy"]]).query).toBeNull();
   });
 
+  it("renders one optional main-story budget and clears it without clearing other filters", () => {
+    const html = renderForm(load("platform=Mac&genre=RPG&ttb=20&sort=name&page=2", false));
+    const input = html.match(/<input\b[^>]*\bname="ttb"[^>]*>/)?.[0];
+    expect(input).toContain('type="number"');
+    expect(input).toContain('min="1"');
+    expect(input).toContain('max="500"');
+    expect(input).toContain('step="1"');
+    expect(input).not.toContain("required");
+    expect(html).toContain('for="games-ttb"');
+    expect(input).toContain('aria-describedby="games-ttb-hint"');
+    const fields = submitted(gamesInputs(html));
+    expect(fields.filter(([name]) => name === "ttb")).toEqual([["ttb", "20"]]);
+    expect(fields).toContainEqual(["sort", "name"]);
+    expect(fields.some(([name]) => name === "page")).toBe(false);
+
+    const cleared = resubmit(edit(fields, "ttb", [""]), false);
+    expect(cleared.query?.filters).toEqual({ platform: ["Mac"], genre: ["RPG"] });
+    expect(cleared.query?.params).not.toContainEqual(["ttb", ""]);
+  });
+
+  it.each([
+    ["1", 1],
+    ["500", 500],
+    ["15.0", 15],
+    ["2e2", 200],
+  ])("submits the whole-hour playtime budget %s", (value, hours) => {
+    const fields = submitted(gamesInputs(renderForm(load("", false))));
+    expect(fields).toContainEqual(["ttb", ""]);
+    expect(resubmit(edit(fields, "ttb", [value]), false).query?.filters).toEqual({
+      ttbHours: hours,
+    });
+  });
+
   it("accepts inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
     const fields = submitted(gamesInputs(renderForm(load("preset=under-10"))));
     // Number inputs accept "2025.0" or "2e3"; the redirect canonicalises, then orders the range.
@@ -298,5 +331,74 @@ describe("Kit games filter form round trip", () => {
       reviewBand: 0,
     });
     expect(resubmit(edit(fields, "review_min", [""]), false).query?.filters).toEqual({});
+  });
+});
+
+/** The rendered "Active filters" links, keyed by visible label, with decoded hrefs. */
+function removalLinks(html: string) {
+  const nav = html.match(
+    /<nav class="refinements[^"]*" aria-label="Active filters">([\s\S]*?)<\/nav>/,
+  );
+  const links = [...(nav?.[1] ?? "").matchAll(/<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+  return new Map(
+    links.map(([, href = "", body = ""]) => [
+      body.replace(/<span[^>]*>[^<]*<\/span>/g, "").trim(),
+      href.replaceAll("&amp;", "&"),
+    ]),
+  );
+}
+
+describe("Kit games filter removal links", () => {
+  it("drops one platform from a shared URL and keeps the rest, the sort and page one", () => {
+    const search =
+      "platform=Linux&platform=Mac&platform=Nintendo+Switch&from=2020&low=1&price_max=30&sort=critic";
+    const links = removalLinks(renderForm(load(search)));
+    expect([...links.keys()]).toEqual([
+      "Up to $30",
+      "Historical lows only",
+      "Released from 2020",
+      "Linux",
+      "Mac",
+      "Nintendo Switch",
+    ]);
+    const href = links.get("Mac") ?? "";
+    expect(href).toBe(
+      "/games?price_max=30&low=1&from=2020&platform=Linux&platform=Nintendo+Switch&sort=critic",
+    );
+    const next = new URL(href, "https://x.test").searchParams;
+    expect(next.has("page")).toBe(false);
+    expect(parseGamesQuery(next, true)?.filters).toEqual({
+      priceMaxCents: 3000,
+      historicalLow: true,
+      releasedFrom: 2020,
+      platform: ["Linux", "Nintendo Switch"],
+    });
+  });
+
+  it("restores the preset default an explicit value overrode", () => {
+    const links = removalLinks(renderForm(load("preset=under-5&price_max=20&when=upcoming")));
+    expect(links.get("Up to $20")).toBe("/games?preset=under-5&when=upcoming");
+    expect(links.get("Upcoming")).toBe("/games?preset=under-5&price_max=20");
+    // A minimum above the restored $4.99 cap would 404, so the link drops it too.
+    const conflict = removalLinks(renderForm(load("preset=under-5&price_min=10&price_max=20")));
+    expect(conflict.get("Up to $20")).toBe("/games?preset=under-5");
+    expect(conflict.get("From $10")).toBe("/games?preset=under-5&price_max=20");
+    // An explicit sort survives removal.
+    const sorted = removalLinks(renderForm(load("preset=new&platform=Mac&sort=name")));
+    expect(sorted.get("Mac")).toBe("/games?preset=new&sort=name");
+  });
+
+  it("offers every link as a valid canonical query and none for hidden or preset-only filters", () => {
+    const search = "preset=acclaimed&genre=RPG&tag=Co-op&from=2001&to=2010&preorder=1";
+    for (const href of removalLinks(renderForm(load(search))).values()) {
+      expect(parseGamesQuery(new URL(href, "https://x.test").searchParams, true)).not.toBeNull();
+      expect(href).toContain("genre=RPG&tag=Co-op");
+    }
+    expect([...removalLinks(renderForm(load(search))).keys()]).toEqual([
+      "Released from 2001",
+      "Released up to 2010",
+      "Pre-orders",
+    ]);
+    expect(renderForm(load("preset=new&genre=RPG"))).not.toContain("Active filters");
   });
 });
