@@ -426,6 +426,8 @@ exactly once.
 | `src/status-worker/` | observability |
 | `src/steam/` | auth |
 | `src/throttle.ts` | http-guard |
+| `src/timezone-planner-edge.ts` | content |
+| `src/timezone-planner-entrypoint.ts` | content |
 | `src/timezone-planner-view.tsx` | content |
 | `src/timezone-planner.ts` | content |
 | `src/trust-hosts.ts` | http-guard |

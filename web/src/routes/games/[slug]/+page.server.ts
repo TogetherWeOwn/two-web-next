@@ -2,6 +2,10 @@ import { error } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
+import {
+  accountGameListsEnabled,
+  accountPriceAlertsEnabled,
+} from "../../../../../src/games/account-list-route";
 import { GAMES_RANK_SORTS } from "../../../../../src/games/browse";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
@@ -107,6 +111,10 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       }),
     slug,
     dealsEnabled,
+    ...(accountGameListsEnabled(env) && {
+      wishlistEnabled: true,
+      priceAlertsEnabled: !!steamAppId && accountPriceAlertsEnabled(env),
+    }),
     about,
     gamesBrowseHref: gamesBrowseHref(env),
     genreLinks: gameGenreLinks(env, genres, local.genres),

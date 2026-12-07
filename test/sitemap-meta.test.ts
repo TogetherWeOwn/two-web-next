@@ -31,7 +31,6 @@ import app from "./app";
 import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
-import * as gamesBrowse from "../src/games/browse";
 import { GAMES_GENRE_PAGES } from "../src/games/collection-pages";
 import { fetchKitSeo } from "../src/kit-seo-fetch";
 import { KIT_SEO_ROUTES } from "../src/kit-seo-routes";
@@ -285,13 +284,19 @@ describe("Kit sitemap catalog and read admission", () => {
     const gdaFetch = vi.fn(async (_url: string) =>
       Response.json({
         store: "steam",
-        productId: "400",
-        prices: [
+        region: "us",
+        items: [
           {
-            region: "us",
-            status: "priced",
-            checkedAt: steamOffer.observed_at,
-            price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 2499 },
+            store: "steam",
+            productId: "400",
+            prices: [
+              {
+                region: "us",
+                status: "priced",
+                checkedAt: steamOffer.observed_at,
+                price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 2499 },
+              },
+            ],
           },
         ],
       }),
@@ -313,7 +318,7 @@ describe("Kit sitemap catalog and read admission", () => {
       expect(xml).toContain(`<loc>${APP_URL}/deals</loc>`);
       expect(xml).not.toContain("?store=steam");
       expect(gdaFetch.mock.calls).toEqual([
-        ["https://gda.example.test/v1/prices/steam/400?region=us", expect.any(Object)],
+        ["https://gda.example.test/v1/prices/steam?ids=400&region=us", expect.any(Object)],
       ]);
       expect(info).toHaveBeenCalledWith(
         expect.objectContaining({ event: "gda_sitemap_read", deals: { ended: 1 } }),
@@ -325,29 +330,22 @@ describe("Kit sitemap catalog and read admission", () => {
     }
   });
 
-  it("lists /games and its non-empty collection pages only behind the collections flag", async ({
-    onTestFinished,
-  }) => {
-    // A live catalog with no free offer: every listing read returns a game except `free`.
-    const game = {
-      slug: "game-night",
-      name: "Game Night",
-      coverUrl: null,
-      genres: [],
-      platforms: [],
-      releaseDate: null,
-      community: null,
+  it("lists /games and its non-empty collection pages only behind the collections flag", async () => {
+    const dialect = new PgDialect();
+    // A live catalog with no free offer. The `free` probe returns no match.
+    let empty = ({ sql, params }: { sql: string; params: unknown[] }) => {
+      const max = /d\.price_minor <= \$(\d+)/.exec(sql)?.[1];
+      return max !== undefined && params[Number(max) - 1] === 0;
     };
-    const listGames = vi
-      .spyOn(gamesBrowse, "listGamesIndex")
-      .mockImplementation(async (_db, { filters }) => ({
-        games: filters?.priceMaxCents === 0 ? [] : [game],
-        hasNext: false,
-      }));
-    onTestFinished(() => {
-      listGames.mockRestore();
+    const probe = vi.fn(async (statement: { sql: string; params: unknown[] }) =>
+      empty(statement) ? [] : [{ "?column?": 1 }],
+    );
+    const execute = vi.fn(async (q: SQL) => {
+      const statement = dialect.sqlToQuery(q);
+      if (statement.sql.includes("FROM games game")) return probe(statement);
+      if (statement.sql.includes("SELECT slug FROM games")) return [{ slug: "game-night" }];
+      return [];
     });
-    const execute = vi.fn(async () => [{ slug: game.slug }]);
     const db = Object.assign(
       drizzle(async () => ({ rows: [] })),
       { execute },
@@ -371,9 +369,19 @@ describe("Kit sitemap catalog and read admission", () => {
       expect(withDeals).toContain(`<loc>${APP_URL}/games?preset=${preset}</loc>`);
     }
     expect(withDeals).not.toMatch(/preset=(?:free|popular)/);
+    expect(probe).toHaveBeenCalledTimes(7);
+    for (const [{ sql }] of probe.mock.calls) {
+      expect(sql.trim()).toMatch(/^SELECT 1 FROM games game[\s\S]*\bLIMIT 1$/);
+      expect(sql).toContain("allowlisted AND fetched_at IS NOT NULL");
+      expect(sql).not.toMatch(/ORDER BY|GROUP BY|OFFSET|cover_url|game_member_stats/i);
+    }
+    probe.mockClear();
     const noDeals = await xmlFor({ DEALS_HUB_ENABLED: "false" });
     expect(noDeals).toContain(`<loc>${APP_URL}/games?preset=acclaimed</loc>`);
     expect(noDeals).not.toMatch(/preset=(?:free|under-)/);
+    expect(probe).toHaveBeenCalledTimes(4);
+    expect(probe.mock.calls.some(([{ sql }]) => sql.includes("game_deals"))).toBe(false);
+    probe.mockClear();
     for (const off of [
       "GAMES_COLLECTIONS_ENABLED",
       "GAMES_FILTERS_ENABLED",
@@ -382,9 +390,9 @@ describe("Kit sitemap catalog and read admission", () => {
       const xml = await xmlFor({ DEALS_HUB_ENABLED: "true", [off]: "false" });
       expect(xml).not.toMatch(/\/games(?:<|\?preset)/);
     }
-    listGames.mockResolvedValue({ games: [], hasNext: false });
+    expect(probe).not.toHaveBeenCalled();
+    empty = () => true;
     expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
-    listGames.mockRejectedValue(new Error("browse read failed"));
     execute.mockRejectedValue(new Error("read failed"));
     expect(await xmlFor({ DEALS_HUB_ENABLED: "true" })).not.toMatch(/\/games(?:<|\?preset)/);
   });

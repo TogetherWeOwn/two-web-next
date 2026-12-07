@@ -10,7 +10,7 @@ import {
   listVerifiedGameSlugs,
   loadCatalogStoreDeals,
 } from "./games/catalog";
-import { listGamesIndex } from "./games/browse";
+import { hasGamesIndexMatch } from "./games/browse";
 import { GAMES_PRESETS } from "./games/browse-filters";
 import {
   GAMES_GENRE_PAGES,
@@ -128,17 +128,9 @@ async function gamesCollectionSitemapUrls(env: Env): Promise<SitemapUrl[]> {
     const genreNames = Object.keys(GAMES_GENRE_PAGES);
     const [listed, genres] = await Promise.allSettled([
       Promise.all(
-        pages.map(async (preset) => {
-          const { sort, filters } = preset ? GAMES_PRESETS[preset] : GAMES_PRESETS.popular;
-          const { games } = await listGamesIndex(db, {
-            sort,
-            page: 1,
-            community: false,
-            filters: preset ? filters : undefined,
-            deals,
-          });
-          return games.length > 0;
-        }),
+        pages.map((preset) =>
+          hasGamesIndexMatch(db, GAMES_PRESETS[preset ?? "popular"].filters, deals),
+        ),
       ),
       listPublishedGameGenres(db, genreNames),
     ]);

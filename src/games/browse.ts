@@ -54,8 +54,7 @@ type GamesIndexOptions = {
   deals?: boolean;
 };
 
-export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesIndexOptions) {
-  const { sort, page, community, filters = {}, deals = false } = options;
+function gamesIndexMatch(filters: GamesFilters, deals: boolean, sort?: GamesIndexSort) {
   const { priceMinCents, priceMaxCents, historicalLow, preorder } = filters;
   const gameFilters = gamesFilterSql(filters);
   const where = [sql`allowlisted AND fetched_at IS NOT NULL`, ...gameFilters];
@@ -78,16 +77,36 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
     WHERE d.currency = 'USD' AND ${liveOffer}
       ${historicalLow ? sql`AND d.is_historical_low` : sql``}
       ${priceMaxCents !== undefined ? sql`AND d.price_minor <= ${priceMaxCents}` : sql``}`;
-  // Browse the full catalog with one grouped scan. For requests that filter
-  // games first, keep the offer lookup keyed by each matching title.
+  // Browse the full catalog with one grouped scan. Keep the lookup keyed by
+  // game for filtered browse and unsorted existence probes.
   const offer =
     !deals || !needsUsdPrice
       ? sql`CROSS JOIN LATERAL (SELECT NULL::int AS usd_price) offer`
-      : gameFilters.length > 0
+      : sort === undefined || gameFilters.length > 0
         ? sql`CROSS JOIN LATERAL (SELECT min(d.price_minor) AS usd_price
           ${usdOffers} AND d.igdb_id = game.igdb_id) offer`
         : sql`LEFT JOIN (SELECT d.igdb_id, min(d.price_minor) AS usd_price
           ${usdOffers} GROUP BY d.igdb_id) offer ON offer.igdb_id = game.igdb_id`;
+  return { offer, where: sql.join(where, sql` AND `) };
+}
+
+export async function hasGamesIndexMatch(
+  db: Pick<Db, "execute">,
+  filters: GamesFilters,
+  deals: boolean,
+) {
+  const { offer, where } = gamesIndexMatch(filters, deals);
+  const rows = await db.execute(sql`
+    SELECT 1 FROM games game
+      ${offer}
+    WHERE ${where}
+    LIMIT 1`);
+  return rows.length > 0;
+}
+
+export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesIndexOptions) {
+  const { sort, page, community, filters = {}, deals = false } = options;
+  const { offer, where } = gamesIndexMatch(filters, deals, sort);
   const rankSort = Object.hasOwn(GAMES_RANK_SORTS, sort)
     ? GAMES_RANK_SORTS[sort as GamesRankSort]
     : null;
@@ -104,7 +123,7 @@ export async function listGamesIndex(db: Pick<Db, "execute">, options: GamesInde
       ) ranked ON ranked.igdb_id = game.igdb_id
         AND (ranked.source_app_id IS NULL OR ranked.source_app_id = game.steam_app_id)`
       : sql`CROSS JOIN (SELECT NULL::bigint AS rank) ranked`;
-  const whereClause = sql`WHERE ${sql.join(where, sql` AND `)}`;
+  const whereClause = sql`WHERE ${where}`;
   const order = sql`ORDER BY ${orderBy[sort]}`;
   const pagination = sql`${order}
     LIMIT ${GAMES_INDEX_PAGE_SIZE + 1} OFFSET ${(page - 1) * GAMES_INDEX_PAGE_SIZE}`;

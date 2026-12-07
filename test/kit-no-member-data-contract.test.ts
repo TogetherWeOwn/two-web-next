@@ -62,6 +62,8 @@ import { renderEventsHtml } from "../src/kit-events-html";
 import { loadMembersBoardData } from "../src/kit-members";
 import { resolveKitProfile } from "../src/profiles/kit";
 import type { MemberView } from "../src/profiles/store";
+import { PLANNER_PATH, PLANNER_VARY } from "../src/timezone-planner";
+import { renderPlannerWithEdgeCache } from "../src/timezone-planner-edge";
 import { dispatchHookRequest } from "../src/route-ownership";
 import type { PublicEvent } from "../src/events/reads";
 import { catalogPayloads, mixedPlatforms } from "./fixtures/catalog";
@@ -1702,7 +1704,7 @@ describe("Kit catalog anonymous payloads", () => {
     ["HEAD", "priced", "local_only", 0, 19.99, 12.5],
     ["GET", "priced", "upstream_success", 1, 12.49, 12.5],
     ["GET", "down", "upstream_fallback", 1, 19.99, 12.5],
-    ["GET", "mixed", "upstream_fallback", 2, 12.49, 12.5],
+    ["GET", "mixed", "upstream_fallback", 1, 12.49, 12.5],
     ["GET", "off", "local_only", 0, 19.99, 80_000],
     ["GET", "off", "local_only", 0, 19.99, -10],
   ] as const)(
@@ -1742,24 +1744,33 @@ describe("Kit catalog anonymous payloads", () => {
       vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:15:00Z"));
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       vi.spyOn(console, "info").mockImplementation(() => {});
-      const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      const fetcher = vi.fn(async (requestUrl: string, init?: RequestInit) => {
         now = 100 + localMs + 76.25;
-        const appId = new URL(url).pathname.split("/").at(-1);
         expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${apiKey}`);
-        if (upstream === "down" || appId === "234234") {
+        if (upstream === "down") {
           return new Response(`failure at ${gdaUrl} for ${apiKey}`, { status: 503 });
         }
+        // One batch names every app in the page; the second app is untracked and keeps its catalog offer.
+        const ids = (new URL(requestUrl).searchParams.get("ids") ?? "").split(",");
         return Response.json({
           store: "steam",
-          productId: appId,
-          prices: [
-            {
-              region: "us",
-              status: "priced",
-              checkedAt: "2026-11-29T12:10:00Z",
-              price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
-            },
-          ],
+          region: "us",
+          items: ids.map((productId) =>
+            productId === "481516"
+              ? {
+                  store: "steam",
+                  productId,
+                  prices: [
+                    {
+                      region: "us",
+                      status: "priced",
+                      checkedAt: "2026-11-29T12:10:00Z",
+                      price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
+                    },
+                  ],
+                }
+              : { store: "steam", productId, prices: null, error: "not_tracked" },
+          ),
         });
       });
       vi.stubGlobal("fetch", fetcher);
@@ -1893,6 +1904,56 @@ describe("Kit catalog anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 
+  it("GET /deals?price=low lists only recorded-low offers, noindexed with the unfiltered canonical", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse(storeOffer.row.observed_at));
+    const low = { ...storeOffer.row, is_historical_low: true, historical_low_cents: 1999 };
+    const other = { ...storeOffer.row, id: "d1f0c0de-0000-4000-8000-000000000002" };
+    const execute = vi.fn(async (_query: SQL) => [low, other]);
+    const setHeaders = vi.fn();
+    useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+    const data = await loads.dealsLoad({
+      ...guestArgs(`${storeOrigin}/deals?store=humble&price=low`),
+      setHeaders,
+    });
+    expect(data).toMatchObject({
+      storeSlug: "humble",
+      freeOnly: false,
+      lowOnly: true,
+      canonical: `${storeOrigin}/deals?store=humble`,
+      deals: [expect.objectContaining({ id: low.id, isHistoricalLow: true, sponsored: true })],
+      hasAffiliateLinks: true,
+      jsonLd: null,
+    });
+    expect((data as { deals: unknown[] }).deals).toHaveLength(1);
+    expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    const { sql: text } = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(text).toContain("AND (d.is_discounted OR d.price_minor = 0)");
+  });
+
+  it.each(["price=low&price=low", "price=low&price=free", "price=cheap", "price="])(
+    "GET /deals?%s falls back to all prices",
+    async (search) => {
+      const low = { ...storeOffer.row, is_historical_low: true };
+      const execute = vi.fn(async () => [low, storeOffer.row]);
+      const setHeaders = vi.fn();
+      useEnv(baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute } }));
+      const data = await loads.dealsLoad({
+        ...guestArgs(`${storeOrigin}/deals?${search}`),
+        setHeaders,
+      });
+      expect(data).toMatchObject({ freeOnly: false, lowOnly: false, jsonLd: expect.any(String) });
+      expect(setHeaders).not.toHaveBeenCalled();
+    },
+  );
+
+  it("GET /deals?price=low with no recorded-low offers is empty", async () => {
+    useEnv(
+      baseEnv({ DEALS_HUB_ENABLED: "true", ADMIN_DB: { execute: async () => [storeOffer.row] } }),
+    );
+    const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=low`));
+    expect(data).toMatchObject({ lowOnly: true, deals: [], hasAffiliateLinks: false });
+  });
+
   it("GET /deals?price=free drops a Steam offer repriced above zero", async () => {
     const row = {
       ...storeOffer.row,
@@ -1910,13 +1971,19 @@ describe("Kit catalog anonymous payloads", () => {
     const fetcher = vi.fn(async () =>
       Response.json({
         store: "steam",
-        productId: "620",
-        prices: [
+        region: "us",
+        items: [
           {
-            region: "us",
-            status: "priced",
-            checkedAt,
-            price: { currency: "USD", exponent: 2, initialMinor: 999, finalMinor: 499 },
+            store: "steam",
+            productId: "620",
+            prices: [
+              {
+                region: "us",
+                status: "priced",
+                checkedAt,
+                price: { currency: "USD", exponent: 2, initialMinor: 999, finalMinor: 499 },
+              },
+            ],
           },
         ],
       }),
@@ -1935,6 +2002,10 @@ describe("Kit catalog anonymous payloads", () => {
     const data = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=free`));
     expect(data).toMatchObject({ freeOnly: true, deals: [], canonical: `${storeOrigin}/deals` });
     expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://gda.example.test/v1/prices/steam?ids=620&region=us",
+      expect.any(Object),
+    );
 
     const all = await loads.dealsLoad(guestArgs(`${storeOrigin}/deals?price=free&price=free`));
     expect(all).toMatchObject({
@@ -2056,16 +2127,23 @@ describe("Kit Deals Markdown anonymous payload", () => {
     product_url: `https://store.steampowered.com/app/${id}/`,
     productHosts: ["store.steampowered.com"],
   });
+  // A one-app batch body: the client asks for every distinct Steam app in a single call.
   const steamQuote = (productId: string, checkedAt: string, finalMinor: number) =>
     Response.json({
       store: "steam",
-      productId,
-      prices: [
+      region: "us",
+      items: [
         {
-          region: "us",
-          status: "priced",
-          checkedAt,
-          price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor },
+          store: "steam",
+          productId,
+          prices: [
+            {
+              region: "us",
+              status: "priced",
+              checkedAt,
+              price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor },
+            },
+          ],
         },
       ],
     });
@@ -2165,10 +2243,30 @@ describe("Kit Deals Markdown anonymous payload", () => {
   it("uses the hub's refreshed Steam price and drops ended sales from Markdown", async () => {
     const checkedAt = "2026-11-29T12:15:00.000Z";
     vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T12:16:00.000Z"));
-    vi.stubGlobal("fetch", async (url: string) => {
-      const productId = new URL(url).pathname.split("/").at(-1) ?? "";
-      return steamQuote(productId, checkedAt, productId === "1" ? 1249 : 2499);
-    });
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        store: "steam",
+        region: "us",
+        items: ["1", "2"].map((productId) => ({
+          store: "steam",
+          productId,
+          prices: [
+            {
+              region: "us",
+              status: "priced",
+              checkedAt,
+              price: {
+                currency: "USD",
+                exponent: 2,
+                initialMinor: 2499,
+                finalMinor: productId === "1" ? 1249 : 2499,
+              },
+            },
+          ],
+        })),
+      }),
+    );
+    vi.stubGlobal("fetch", fetcher);
     useEnv(
       baseEnv({
         DEALS_HUB_ENABLED: "true",
@@ -2184,6 +2282,11 @@ describe("Kit Deals Markdown anonymous payload", () => {
     expect(hub.deals).toEqual([
       expect.objectContaining({ game: "Discounted Game", price: "USD\u00a012.49" }),
     ]);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://gda.example.test/v1/prices/steam?ids=1,2&region=us",
+      expect.any(Object),
+    );
     const get = await markdown("GET");
     const body = await get.text();
     expect(body).toMatch(/Discounted Game.+store\.steampowered\.com\/app\/1\/.+USD\s12\.49/);
@@ -2223,13 +2326,19 @@ describe("Kit catalog anonymous payloads", () => {
         route === "/deals"
           ? Response.json({
               store: "steam",
-              productId: "620",
-              prices: [
+              region: "us",
+              items: [
                 {
-                  region: "us",
-                  checkedAt,
-                  status: "priced",
-                  price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
+                  store: "steam",
+                  productId: "620",
+                  prices: [
+                    {
+                      region: "us",
+                      checkedAt,
+                      status: "priced",
+                      price: { currency: "USD", exponent: 2, initialMinor: 2499, finalMinor: 1249 },
+                    },
+                  ],
                 },
               ],
             })
@@ -2443,10 +2552,18 @@ describe("Kit games browse anonymous payloads", () => {
     expect(data).toMatchObject({
       sort: "price",
       preset: "under-5",
-      filters: { theme: "Science fiction", themes: ["Fantasy", "Science fiction"] },
       canonical: `${origin}/games?${query}&page=2`,
       prevHref: `/games?${query}`,
       nextHref: `/games?${query}&page=3`,
+      filters: {
+        theme: "Science fiction",
+        themes: ["Fantasy", "Science fiction"],
+        genre: "Indie",
+        otherGenres: ["RPG"],
+        playtime: { hours: "20" },
+        age: "12",
+        sort: "price",
+      },
       sorts: expect.arrayContaining([
         { value: "name", label: "A–Z", href: `/games?${query}&sort=name`, current: false },
       ]),
@@ -2483,10 +2600,40 @@ describe("Kit games browse anonymous payloads", () => {
     expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
   });
 
+  it("links each refinement's removal to page one of the remaining query on any result count", async () => {
+    const search = "preset=under-5&price_max=20&platform=Linux&platform=Mac&sort=name";
+    for (const [result, page] of [
+      [rows, "&page=2"],
+      [[], ""],
+    ] as const) {
+      useEnv(filtersEnv(vi.fn().mockResolvedValue(result)));
+      const setHeaders = vi.fn();
+      const data = await loads.gamesLoad({
+        ...guestArgs(`${origin}/games?${search}${page}`),
+        setHeaders,
+      });
+      expect(data).toMatchObject({
+        canonical: `${origin}/games?${search}${page}`,
+        filters: {
+          removals: [
+            {
+              label: "Up to $20",
+              href: "/games?preset=under-5&platform=Linux&platform=Mac&sort=name",
+            },
+            { label: "Linux", href: "/games?preset=under-5&price_max=20&platform=Mac&sort=name" },
+            { label: "Mac", href: "/games?preset=under-5&price_max=20&platform=Linux&sort=name" },
+          ],
+        },
+      });
+      expect(setHeaders).toHaveBeenCalledWith({ "X-Robots-Tag": "noindex, follow" });
+    }
+  });
+
   it("refuses invalid filters, and price filters without deals, before a read", async () => {
     const execute = vi.fn();
     const invalid = [
-      "preset=bogus|preset=new&preset=new|critic=101|age=13|ttb=05|genre=%20x",
+      "preset=bogus|preset=new&preset=new|critic=101|age=13|age=&age=12|genre=%20x",
+      "ttb=0|ttb=501|ttb=1.5|ttb=0x10|ttb=5&ttb=10|ttb=&ttb=10",
       "price_min=1.005|price_min=0x10|price_min=+|page=2&page=|from=x&to=2020|tag=a&tag=b&tag=c&tag=d&tag=e&tag=f&tag=g&tag=h&tag=i",
       "price_max=4.9900000000000000001|price_max=1000.01|price_max=-0.01|price_max=5e999|price_max=5e-999|price_max=5&price_max=4.99",
       "review_min=-1|review_min=101|review_min=79.5|review_min=0x50|review_min=80&review_min=80|review_min=&review_min=80",
@@ -2603,6 +2750,8 @@ describe("Kit games browse anonymous payloads", () => {
         "preset=acclaimed&sort=name",
         "preset=acclaimed&page=2",
         "preset=acclaimed&genre=RPG",
+        "preset=acclaimed&ttb=20",
+        "ttb=20",
         "preset=popular",
         "genre=RPG",
       ]) {
@@ -2648,6 +2797,8 @@ describe("Kit games browse anonymous payloads", () => {
         "genre=Role-playing+%28RPG%29&page=1",
         "genre=Shooter&genre=Indie",
         "genre=Shooter&platform=PC",
+        "genre=Shooter&age=12",
+        "age=12",
         "genre=Unlisted",
       ]) {
         const { data, noindex } = await load(query);
@@ -2816,6 +2967,16 @@ describe("Kit games browse anonymous payloads", () => {
       location: "/games",
     });
     await expect(
+      loads.gamesLoad(guestArgs(`${origin}/games?ttb=&genre=RPG&sort=name`)),
+    ).rejects.toMatchObject({
+      status: 303,
+      location: "/games?genre=RPG&sort=name",
+    });
+    await expect(loads.gamesLoad(guestArgs(`${origin}/games?ttb=05`))).rejects.toMatchObject({
+      status: 303,
+      location: "/games?ttb=5",
+    });
+    await expect(
       loads.gamesLoad(guestArgs(`${origin}/games?from=2025&to=2020&price_min=10&price_max=5.0`)),
     ).rejects.toMatchObject({
       status: 303,
@@ -2926,6 +3087,7 @@ describe("Kit static-leaf anonymous payloads", () => {
     url.searchParams.set("region", PROBE_EMAIL);
     const payload = serializePayload(
       await loads.plannerLoad({
+        request: new Request(url),
         url,
         locals: { session: { userId: PROBE_SNOWFLAKE, token: PROBE_SESSION } },
         setHeaders: vi.fn(),
@@ -2933,6 +3095,37 @@ describe("Kit static-leaf anonymous payloads", () => {
     );
     expect(payload).toContain("data-timezone-planner");
     assertNoMemberBytes(payload, `GET ${url.pathname}`);
+  });
+
+  it("GET /tools/timezone-planner caches by build and Central Saturday", async () => {
+    const entries = new Map<string, Response>();
+    let now = Date.parse("2027-07-11T04:59:58Z");
+    const headers = {
+      "cache-control": "private, no-store",
+      "content-type": "text/html",
+      "content-security-policy": "script-src 'self'",
+      vary: PLANNER_VARY,
+    };
+    const send = (version: number) =>
+      renderPlannerWithEdgeCache(
+        new Request(`https://togetherweown.com${PLANNER_PATH}`),
+        { id: `${version}1111111-2222-4333-8444-555555555555` },
+        () => {},
+        async () => new Response("planner", { headers }),
+        async () => ({
+          match: async (key) => entries.get(new Request(key).url)?.clone(),
+          put: async (key, response) => void entries.set(new Request(key).url, response),
+        }),
+        () => now,
+      );
+    expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    const hit = await send(1);
+    expect(hit.headers.get("x-two-planner-cache")).toBe("hit");
+    expect(hit.headers.get("cache-control")).toBe("private, no-store");
+    now += 2000;
+    expect((await send(1)).headers.get("x-two-planner-cache")).toBe("miss");
+    expect((await send(1)).headers.get("cache-control")).toBe("private, max-age=300");
+    expect((await send(2)).headers.get("x-two-planner-cache")).toBe("miss");
   });
 
   it("GET /tools/crossplay-checker omits identity locals and unmatched search text", async () => {
