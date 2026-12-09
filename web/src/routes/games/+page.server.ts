@@ -21,6 +21,7 @@ import { COMMUNITY_RANK_SOURCES } from "../../../../src/games/community-ranks";
 import { gdaClient } from "../../../../src/games/gda";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
 import { gamesIndexLinked } from "../../../../src/games/routes";
+import { observeGamesBrowse } from "../../../../src/http/request-observation";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -51,7 +52,7 @@ function single(url: URL, name: string): string | undefined | null {
   return repeat === undefined ? value : null;
 }
 
-export const load: PageServerLoad = async ({ url, setHeaders }) => {
+export const load: PageServerLoad = async ({ request, url, setHeaders }) => {
   if (!gamesIndexLinked(env.IGDB_GAMES_ENABLED, env.GAMES_INDEX_ENABLED)) {
     error(404, "Games not found");
   }
@@ -94,7 +95,6 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
       : undefined;
   const subscriptionUnavailable =
     !!services && (!memberships || memberships.some((result) => !result.ok));
-  const db = subscriptionUnavailable ? null : await catalogDb(env);
   const options = {
     sort,
     page,
@@ -106,9 +106,16 @@ export const load: PageServerLoad = async ({ url, setHeaders }) => {
       ...new Set(memberships.flatMap((result) => (result.ok ? result.data : []))),
     ],
   };
-  const [{ games, hasNext }, themes] = db
-    ? await Promise.all([listGamesIndex(db, options), query ? listPublishedGameThemes(db) : []])
-    : [{ games: [], hasNext: false }, [] as string[]];
+  const { games, hasNext, themes } = subscriptionUnavailable
+    ? { games: [], hasNext: false, themes: [] as string[] }
+    : await observeGamesBrowse(request, async () => {
+        const db = await catalogDb(env);
+        const [index, themes] = await Promise.all([
+          listGamesIndex(db, options),
+          query ? listPublishedGameThemes(db) : [],
+        ]);
+        return { ...index, themes };
+      });
   if (!games.length && page > 1 && !subscriptionUnavailable) error(404, "Games page not found");
   if (community || services) setHeaders({ "cache-control": "no-store" });
   const href = gamesIndexHref(sort, page, query);
