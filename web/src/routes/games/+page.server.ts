@@ -30,6 +30,7 @@ import { gdaClient } from "../../../../src/games/gda";
 import { discoveryDealCards, gdaReadClient } from "../../../../src/games/gda-read";
 import { GLOBAL_RANK_SOURCES } from "../../../../src/games/global-ranks";
 import { gamesIndexLinked } from "../../../../src/games/routes";
+import { observeGamesBrowse } from "../../../../src/http/request-observation";
 import { canonicalUrl } from "../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../src/steam/routes";
 import type { PageServerLoad } from "./$types";
@@ -101,7 +102,7 @@ async function gamesDiscovery(db: Awaited<ReturnType<typeof catalogDb>>, deals: 
   };
 }
 
-export const load = (async ({ url, setHeaders }) => {
+export const load = (async ({ request, url, setHeaders }) => {
   if (!gamesIndexLinked(env.IGDB_GAMES_ENABLED, env.GAMES_INDEX_ENABLED)) {
     error(404, "Games not found");
   }
@@ -145,7 +146,6 @@ export const load = (async ({ url, setHeaders }) => {
       : undefined;
   const subscriptionUnavailable =
     !!services && (!memberships || memberships.some((result) => !result.ok));
-  const db = subscriptionUnavailable ? null : await catalogDb(env);
   const options = {
     sort,
     page,
@@ -157,15 +157,19 @@ export const load = (async ({ url, setHeaders }) => {
       ...new Set(memberships.flatMap((result) => (result.ok ? result.data : []))),
     ],
   };
-  const [{ games, hasNext }, themes, discovery] = db
-    ? await Promise.all([
-        listGamesIndex(db, options),
-        query ? listPublishedGameThemes(db) : [],
-        filtersOn && href === "/games" && !sortParam && !pageParam
-          ? gamesDiscovery(db, deals)
-          : null,
-      ])
-    : [{ games: [], hasNext: false }, [] as string[], null];
+  const { games, hasNext, themes, discovery } = subscriptionUnavailable
+    ? { games: [], hasNext: false, themes: [] as string[], discovery: null }
+    : await observeGamesBrowse(request, async () => {
+        const db = await catalogDb(env);
+        const [index, themes, discovery] = await Promise.all([
+          listGamesIndex(db, options),
+          query ? listPublishedGameThemes(db) : [],
+          filtersOn && href === "/games" && !sortParam && !pageParam
+            ? gamesDiscovery(db, deals)
+            : null,
+        ]);
+        return { ...index, themes, discovery };
+      });
   if (!games.length && page > 1 && !subscriptionUnavailable) error(404, "Games page not found");
   if (community || services) setHeaders({ "cache-control": "no-store" });
   // Only a bare, non-empty collection's first page is a search landing page. Compare the raw

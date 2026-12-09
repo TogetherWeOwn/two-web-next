@@ -159,6 +159,27 @@ jobs:
         if: ${{ matrix.shard == 1 }}
         run: make test-smoke test-tier0
 
+  # Production deploys on every merge, so a migration must be rollback-safe: expand now,
+  # contract in a later release (.github/scripts/check-migration-safety.cjs). Depth 2
+  # brings the base commit: a pull request checks out its merge commit, and a push to
+  # main is the squash commit.
+  migrations:
+    name: Migration safety
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 2
+          sparse-checkout: |
+            /.github/scripts/check-migration-safety.cjs
+            /drizzle/
+          sparse-checkout-cone-mode: false
+
+      - name: Check changed migrations
+        run: node .github/scripts/check-migration-safety.cjs
+
   # Branch protection requires this job by its name, `Check`. It fails when any
   # other job fails, is cancelled, or is skipped without a reason, so splitting
   # or resharding jobs needs no ruleset change. Add every new job to `needs`.
@@ -171,6 +192,7 @@ jobs:
       [
         changes,
         lint,
+        migrations,
         build,
         test,
       ]

@@ -299,83 +299,17 @@ export function migrationClient(config, { onclose, readOnly = false } = {}) {
   });
 }
 
-function approvedRange(migrations, pin) {
-  const tags = typeof pin === "string" ? pin.split(",") : [];
-  const start = migrations.findIndex((entry) => entry.tag === tags[0]);
-  const end = start + tags.length;
-  if (start < 0 || tags.some((tag, index) => migrations[start + index]?.tag !== tag)) {
-    refuse(
-      "Production migration scope must pin an exact contiguous segment of the release journal.",
-    );
-  }
-  return { start, end };
-}
-
 export async function runMigration(mode, env = process.env, options = {}) {
-  if (!["plan", "apply", "verify", "verify-scope"].includes(mode))
-    refuse("Mode must be plan, apply, verify or verify-scope.");
+  if (!["plan", "apply", "verify"].includes(mode)) refuse("Mode must be plan, apply or verify.");
   const config = migrationConfig(env, options);
-  let applyNotAfter;
-  if (config.target === "production" && mode === "apply") {
-    if (env.GITHUB_RUN_ATTEMPT !== "1")
-      refuse("Production migration apply requires run attempt 1. Dispatch a newly approved run.");
-    applyNotAfter = env.PRODUCTION_MIGRATION_APPLY_NOT_AFTER ?? "";
-    if (
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(applyNotAfter) ||
-      applyNotAfter.startsWith("0000") ||
-      new Date(applyNotAfter).toJSON() !== `${applyNotAfter.slice(0, -1)}.000Z`
-    ) {
-      refuse(
-        "Production migration apply requires PRODUCTION_MIGRATION_APPLY_NOT_AFTER in UTC (YYYY-MM-DDTHH:MM:SSZ).",
-      );
-    }
-    // The pin is Environment state read when the job starts; the input is fixed
-    // at dispatch. A queued run whose pin was replaced for a newer dispatch refuses.
-    if (env.PRODUCTION_MIGRATION_DISPATCH_NOT_AFTER !== applyNotAfter)
-      refuse("Production migration apply deadline does not match this dispatch's apply_not_after.");
-  }
   const migrations = journal();
-  const scope =
-    config.target === "production"
-      ? approvedRange(migrations, env.PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS)
-      : undefined;
-  if (mode === "verify-scope" && !scope) refuse("Scoped readback is production-only.");
-  if (
-    applyNotAfter !== undefined &&
-    env.PRODUCTION_MIGRATION_DISPATCH_PENDING_TAGS !==
-      env.PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS
-  )
-    refuse("Production migration scope does not match this dispatch's approved_pending_tags.");
   const report = options.report ?? console.log;
   const summary = async (text) => {
     await report(text);
     if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
   };
-  const postCheck = (remaining, approvedEnd) => {
-    if (approvedEnd === undefined) {
-      if (remaining.length) refuse("Post-check failed: web migrations remain pending.");
-      return;
-    }
-    // pendingMigrations validated every row against the full canonical journal.
-    // Its tail length identifies the exact prefix, not just tag membership.
-    const prefix = migrations.length - remaining.length;
-    if (prefix < approvedEnd)
-      refuse("Scoped post-check failed: ledger has not reached the approved end.");
-    if (prefix > approvedEnd)
-      refuse("Scoped post-check failed: ledger has advanced past the approved end.");
-  };
-  const reportPostCheck = async (remaining) => {
-    if (!scope) {
-      await summary("Post-check: zero pending web migrations.");
-      return;
-    }
-    const endTag = migrations[scope.end - 1].tag;
-    await summary(
-      `Scoped ${mode === "apply" ? "apply" : "readback"}: ledger matches the approved end (${endTag}).`,
-    );
-    const deferred = remaining.map((entry) => entry.tag).join(", ");
-    await summary(`Deferred web migrations: ${deferred || "none"}.`);
-    if (remaining.length) await summary("This is not full-release migration verification.");
+  const postCheck = (remaining) => {
+    if (remaining.length) refuse("Post-check failed: web migrations remain pending.");
   };
   let connectionLost = false;
   const client = migrationClient(config, {
@@ -407,19 +341,10 @@ export async function runMigration(mode, env = process.env, options = {}) {
       throw error;
     }
     const pending = await pendingMigrations(connection, migrations);
-    if (mode === "verify-scope") return pending;
-    let selected = pending;
-    if (scope && mode !== "verify") {
-      if (migrations.length - pending.length !== scope.start) {
-        refuse("Production migration pending tags do not match the approved scope.");
-      }
-      selected = pending.slice(0, scope.end - scope.start);
-    }
-    const tags = selected.map((entry) => entry.tag);
-    const label = selected === pending ? "Pending" : "Pending in approved scope";
+    const tags = pending.map((entry) => entry.tag);
     await summary(`### Web migrations: ${config.target} / ${mode}`);
-    await summary(`${label}: ${tags.length}${tags.length ? ` (${tags.join(", ")})` : ""}`);
-    return selected;
+    await summary(`Pending: ${tags.length}${tags.length ? ` (${tags.join(", ")})` : ""}`);
+    return pending;
   };
   try {
     if (mode !== "apply") {
@@ -429,13 +354,10 @@ export async function runMigration(mode, env = process.env, options = {}) {
         config.target === "production"
           ? await client.begin("read only", async (transaction) => {
               await assertProductionIdentity(transaction, config, summary);
-              const pending = await plan(transaction);
-              if (mode === "verify-scope") postCheck(pending, scope.end);
-              return pending;
+              return plan(transaction);
             })
           : await plan(client);
       if (mode === "verify") postCheck(pending);
-      if (mode === "verify-scope") await reportPostCheck(pending);
       return pending;
     }
     // sql.begin pins one connection and rejects on loss: never resume unlocked.
@@ -459,20 +381,8 @@ export async function runMigration(mode, env = process.env, options = {}) {
       // to_char text is immune to the server DateStyle: the driver parses
       // timestamptz via `new Date(text)` (postgres/src/types.js), which swaps
       // month/day on SQL/DMY output and shifts the PITR receipt by months.
-      // One clock sample decides the deadline and is the PITR receipt, so the
-      // receipt can never fall after an approved deadline it passed.
-      // The cap keeps a mistyped or stale far-future pin from voiding the
-      // 3-hour backup-age bound; the pin itself must come from the backup.
-      const [clock] = await transaction`with sample as (select clock_timestamp() as at)
-        select to_char(at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as timestamp,
-          at <= ${applyNotAfter ?? null}::timestamptz as ok,
-          ${applyNotAfter ?? null}::timestamptz <= at + interval '3 hours' as bounded
-        from sample`;
-      if (applyNotAfter !== undefined) {
-        if (!clock?.ok) refuse("Production migration apply deadline has passed.");
-        if (!clock.bounded)
-          refuse("Production migration apply deadline is more than 3 hours away.");
-      }
+      const [clock] = await transaction`select to_char(
+        clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as timestamp`;
       await summary(`Pre-migration PITR timestamp (UTC): ${clock.timestamp}`);
       await summary(
         `Release: ${/^[a-f0-9]{40}$/.test(env.GITHUB_SHA ?? "") ? env.GITHUB_SHA : "local selftest"}`,
@@ -510,16 +420,16 @@ export async function runMigration(mode, env = process.env, options = {}) {
           values (${migration.hash}, ${migration.folderMillis})`;
       }
       const remaining = await pendingMigrations(transaction, migrations);
-      postCheck(remaining, scope?.end);
+      postCheck(remaining);
       return remaining;
     };
-    // The locked production scope check must see commits made after the
+    // The locked production check must see commits made after the
     // identity read, even when the role or database defaults to a fixed snapshot.
     const remaining =
       config.target === "production"
         ? await client.begin("isolation level read committed", apply)
         : await client.begin(apply);
-    await reportPostCheck(remaining);
+    await summary("Post-check: zero pending web migrations.");
     return remaining;
   } finally {
     await client.end({ timeout: 5 });

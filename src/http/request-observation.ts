@@ -30,6 +30,11 @@ export type PastArchiveRead =
       | { outcome: "ok" | "query_error"; archive_query_ms: number }
     ));
 
+type GamesBrowse = {
+  duration_ms: number;
+  outcome: "results" | "empty" | "failure";
+};
+
 type Observation = {
   request: Request;
   route: string;
@@ -39,8 +44,8 @@ type Observation = {
   igdbImage?: IgdbImageObservation;
   dealsRead?: { outcome: DealsReadOutcome; local_ms?: number; upstream_ms?: number };
   hotzonesRead?: HotzonesReadObservation;
-
   pastArchiveRead?: PastArchiveRead;
+  gamesBrowse?: GamesBrowse;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
@@ -192,6 +197,27 @@ export async function observeDealsRead<T>(
   return result?.deals ?? local;
 }
 
+export async function observeGamesBrowse<T extends { games: readonly unknown[] }>(
+  request: Request,
+  read: () => Promise<T>,
+): Promise<T> {
+  const active = observations.getStore();
+  if (active?.request !== request || active.route !== "/games") return read();
+
+  const started = performance.now();
+  let outcome: GamesBrowse["outcome"] = "failure";
+  try {
+    const result = await read();
+    outcome = result.games.length ? "results" : "empty";
+    return result;
+  } finally {
+    const elapsed = durationSince(started);
+    if (Number.isFinite(elapsed)) {
+      active.gamesBrowse ??= { duration_ms: Math.min(elapsed, 60_000), outcome };
+    }
+  }
+}
+
 export async function observeHttpRequest(
   request: Request,
   metadata: VersionMetadata,
@@ -238,8 +264,8 @@ export async function observeHttpRequest(
             ? { deals_read: active.dealsRead }
             : {}),
           ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),
-
           ...(active.pastArchiveRead ? { past_archive_read: active.pastArchiveRead } : {}),
+          ...(active.gamesBrowse ? { games_browse: active.gamesBrowse } : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {

@@ -41,23 +41,15 @@ PRs, logs or command arguments.
   declares the jobs **`env.production`** block (both production consumers and
   both production crons; see
   [production-jobs-handoff.md](./production-jobs-handoff.md)).
-  A stable [`release.yml`](../.github/workflows/release.yml) run promotes it
-  through `scripts/deploy.sh production` under the `production` Environment's
-  protection. The script refuses while production lacks this commit's
-  migrations (apply them first with
-  [`db-migrate.yml`](../.github/workflows/db-migrate.yml)), then uploads a
-  Version and promotes it 5/50/100% with smoke checks, rolling back on failure.
-  The old `deploy-production.yml`
+  Every merge to `main` deploys it: [`deploy-production.yml`](../.github/workflows/deploy-production.yml)
+  runs `scripts/deploy.sh` on the `production` Environment, which admits only
+  `main` and has no reviewers. The script applies this commit's migrations,
+  uploads a Version and promotes it 5/50/100% with smoke checks, rolling back on
+  failure. The old `deploy-production.yml`
   ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520))
-  also enforced `PRODUCTION_DEPLOY_ENABLED`, a 30-minute staging soak, an
-  already-live skip, `PRODUCTION_HOLD_UNTIL`, forward-ancestry admission
-  ([ancestry contract](./runbook.md#default-promotion-ancestry-admission)) and,
-  with `PRODUCTION_AUTO_APPROVE=true`, successful staging deploy, `e2e-staging`
-  and `staging-quality` runs on the same SHA; the release flow does not run
-  those checks now.
-  Neither the checked-in config nor the release flow
-  bypasses the Environment protection: production deployment, DNS and database/queue
-  provisioning each stay separately gated. There is no
+  also enforced `PRODUCTION_DEPLOY_ENABLED`, a staging soak, `PRODUCTION_HOLD_UNTIL`
+  and forward-ancestry admission; the deploy no longer runs any of those checks.
+  Production DNS and database/queue provisioning stay separately gated. There is no
   `env.staging` block. Do not infer isolation from a var's name or these labels.
 
 `dev/staging/prod` in the table means the setting is applicable in each, with

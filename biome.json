@@ -97,6 +97,7 @@
         "public/profile-theme.css",
         "public/schedule-theme.css",
         "public/event-theme.css",
+        "public/timezone-planner.css",
         "ci/a11y.mjs",
         "ci/featured-proof/**",
         "public/islands/**",

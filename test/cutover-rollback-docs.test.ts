@@ -352,9 +352,6 @@ describe("watch companions match current production probes", () => {
       "Record the production app `revision.version_id`",
     );
     expect(runbook).not.toMatch(/Production `\/up` has no\s+`revision`/);
-    expect(runbook.replace(/\s+/g, " ")).toContain(
-      "On staging the deploy job logs it in `Record live revision (rollback pointer)`",
-    );
     expect(runbook).toContain("--name two-web-next-production");
     expect(runbook).toContain("rollback-version-id");
     expect(runbook).not.toMatch(/Both staging.*live Workers report their own Version ID/s);

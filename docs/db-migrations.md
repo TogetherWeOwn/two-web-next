@@ -78,17 +78,19 @@ Rules:
 
 ## Apply web migrations
 
-The separately dispatched [db-migrate workflow](../.github/workflows/db-migrate.yml)
-(production only) is the sanctioned live production apply path, not `npm run db:migrate` from an agent
-workspace. Follow the [operator procedure and recovery gates](runbook.md#neon-web-schema-migrations-separate-operator-action).
-It loads the selected GitHub Environment secret, rejects disabled production,
-plans from the SQL journal/Drizzle ledger, records a pre-apply PITR timestamp,
-and applies transactionally. Staging and full-release verification require zero
-pending migrations. Production scoped readback verifies only the approved end,
-reports deferred migrations, and does not qualify a release. `scripts/deploy.sh staging` (run by the nightly [release.yml](../.github/workflows/release.yml))
-runs the same script for `staging` before the Worker
-deploy; live production execution always requires separate authorization and is
-never part of a Worker deploy.
+Production migrations apply automatically inside the production deploy
+([deploy-production.yml](../.github/workflows/deploy-production.yml) runs
+`scripts/deploy.sh`), never through `npm run db:migrate` from an agent workspace.
+See [the operator notes](runbook.md#neon-web-schema-migrations-separate-operator-action).
+The deploy plans from the SQL journal/Drizzle ledger, records a pre-apply PITR
+timestamp, applies transactionally and requires zero pending migrations
+afterwards. Nothing approves a production migration, so every migration must be
+**expand-only**: the old Worker version keeps serving while the schema moves, and
+a failed deploy rolls back to it. The `Migration safety` job in `Check` fails a
+PR whose migration drops or renames a table or column or adds a `NOT NULL` column
+without a default. Do those in two releases: expand and stop using the old shape,
+then contract in a later migration marked with a
+`-- contract: <what stopped using it>` comment.
 `npm run db:migrate:selftest` exercises only disposable local/CI databases.
 For a human local run, install the pinned Kit workspace dependencies before
 the selftest. Its readiness rehearsal loads the real Kit hook.

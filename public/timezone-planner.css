@@ -53,7 +53,7 @@
   margin: 0;
   padding: clamp(1rem, 3vw, 1.5rem);
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--g2);
 }
 .planner-panel legend {
   padding: 0 0.35rem;
@@ -106,13 +106,10 @@
   outline-offset: var(--focus-offset);
 }
 @media (forced-colors: active) {
-  .timezone-planner :user-invalid {
-    border-style: dashed;
-  }
-  .timezone-planner :focus-visible {
-    outline-color: Highlight;
-  }
+  .timezone-planner :user-invalid{border-style:dashed}
+  .timezone-planner :focus-visible{outline-color:Highlight}
 }
+.timezone-planner .btn{background-image:linear-gradient(135deg,var(--accent-hi),var(--brand))}
 .planner-local-times,
 .planner-timestamps {
   margin: 0;
@@ -132,42 +129,16 @@
   padding-block: 0.5rem;
   border-block-start: 1px solid var(--line);
 }
-.planner-local-times dt {
-  font-weight: 600;
-}
-.planner-local-times dd {
-  margin: 0;
-}
-.planner-timestamps li {
-  list-style: none;
-}
-.planner-timestamps li > span {
-  min-inline-size: 11rem;
-}
-.planner-timestamps code {
-  color: var(--brand);
-  overflow-wrap: anywhere;
-}
-.planner-timestamps button {
-  margin-inline-start: auto;
-}
-.timezone-planner [data-copy-status] {
-  margin-block-end: 0;
-}
-.planner-lobby {
-  justify-content: space-between;
-}
-.planner-links a,
-.timezone-planner [data-example] {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 3rem;
-}
+.planner-local-times dt{font-weight:600}
+.planner-local-times dd{margin:0}
+.planner-timestamps li{list-style:none}
+.planner-timestamps li > span{min-inline-size:11rem}
+.planner-timestamps code{color:var(--brand);overflow-wrap:anywhere}
+.planner-timestamps button{margin-inline-start:auto}
+.timezone-planner [data-copy-status]{margin-block-end:0}
+.planner-lobby{justify-content:space-between}
+.planner-links a, .timezone-planner [data-example]{display:inline-flex;align-items:center;min-block-size:3rem}
 @media (min-width: 44rem) {
-  .planner-grid {
-    grid-template-columns: 1fr 1.15fr;
-  }
-  .planner-regions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .planner-grid{grid-template-columns:1fr 1.15fr}
+  .planner-regions{grid-template-columns:repeat(2, minmax(0, 1fr))}
 }
