@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import { freshSteamReviews } from "./worldwide-popularity";
+import { type SubscriptionService, subscriptionService } from "./subscription-services";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
 export const GAMES_FILTER_AGES = ["3", "7", "12", "16", "18"] as const;
@@ -21,10 +22,9 @@ export type GamesFilters = {
   critic?: number;
   ttbHours?: number;
   reviewBand?: number;
+  subscription?: SubscriptionService[];
   // Reserved: Steam Deck status needs the Steam store data slice.
   deck?: never;
-  // Reserved: subscription membership needs the subscription catalog slice.
-  subscription?: never;
 };
 
 type PresetSort = "popular" | "release" | (typeof GAMES_FILTER_SORTS)[number];
@@ -96,6 +96,7 @@ const PARAMS = [
   ["critic", "critic", int(1, 100), false, false],
   ["ttb", "ttbHours", int(GAMES_TTB_HOURS.min, GAMES_TTB_HOURS.max), false, false],
   ["review_min", "reviewBand", int(0, 100), false, false],
+  ["subscription", "subscription", subscriptionService, true, false],
 ] as const;
 
 export type GamesQuery = { preset?: GamesPreset; filters: GamesFilters; params: string[][] };

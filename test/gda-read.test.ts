@@ -342,7 +342,7 @@ describe("GDA read path", () => {
     const offer = steam("1145360");
     const serve = async (amount: Amount, deals = [offer]) =>
       (await gdaGamePage(client(() => priced(amount)).gda, { ...page, deals }, 113112, "hades"))
-        .deals[0];
+        .game.deals[0];
 
     expect(await serve({})).toMatchObject({
       price: "USD\u00a012.49",
@@ -360,7 +360,12 @@ describe("GDA read path", () => {
     });
     // Without a usable quote the offer is served untouched, with no new fields.
     const stale = steam("1145360");
-    const kept = await gdaGamePage(client(() => "down").gda, { ...page, deals: [stale] }, 1, "h");
+    const { game: kept } = await gdaGamePage(
+      client(() => "down").gda,
+      { ...page, deals: [stale] },
+      1,
+      "h",
+    );
     expect(kept.deals[0]).toBe(stale);
     expect(kept.deals[0]).not.toHaveProperty("regularPrice");
     const other = await serve({ currency: "EUR" });
