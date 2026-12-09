@@ -8,15 +8,26 @@
 // collection health separately from a metric breach. Default runs are diagnostic.
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { parseHttpDateMs } from "../src/http-date.ts";
 
-const QUERY = `query ($account: String!, $site: String!, $since: Time!, $until: Time!) {
+const aggregateQuery = (
+  fields,
+) => `query ($account: String!, $site: String!, $since: Time!, $until: Time!) {
   viewer { accounts(filter: { accountTag: $account }) {
     rumWebVitalsEventsAdaptiveGroups(limit: 1, filter: { siteTag: $site, datetime_geq: $since, datetime_lt: $until }) {
-      count
-      quantiles { largestContentfulPaintP75 cumulativeLayoutShiftP75 interactionToNextPaintP75 }
+      ${fields}
     }
   } }
 }`;
+const QUERY_COUNTS = aggregateQuery("count");
+const QUERY = aggregateQuery(
+  "count\n      quantiles { largestContentfulPaintP75 cumulativeLayoutShiftP75 interactionToNextPaintP75 }",
+);
+
+const REPORT_SITES = [
+  ["status.togetherweown.com", "CF_RUM_STATUS_SITE_TAG"],
+  ["webmail.two.gg", "CF_RUM_WEBMAIL_SITE_TAG"],
+];
 
 // One total deadline for headers and body, even when the transport ignores abort.
 export const RUM_TRANSPORT_TIMEOUT_MS = 10_000;
@@ -53,11 +64,12 @@ export function evaluate(quantiles, budget, count) {
   return { rows, enoughData: count >= minSamples, failed: rows.filter((r) => !r.ok) };
 }
 
-// Throws a bounded "Response invalid: <reason>" instead of collapsing broken data to zero samples.
-export function admitRumResponse(body, minSamples = DEFAULT_MIN_SAMPLES) {
-  const invalid = (reason) => {
-    throw new Error(`Response invalid: ${reason}`);
-  };
+function invalid(reason) {
+  throw new Error(`Response invalid: ${reason}`);
+}
+
+// Broken data is distinct from a valid empty result.
+function admitRumGroup(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     invalid("empty response");
   }
@@ -82,7 +94,7 @@ export function admitRumResponse(body, minSamples = DEFAULT_MIN_SAMPLES) {
     invalid("malformed groups");
   }
   if (groups.length === 0) {
-    return { count: 0, quantiles: undefined };
+    return { count: 0 };
   }
   const group = groups[0];
   if (!group || typeof group !== "object" || Array.isArray(group)) {
@@ -91,6 +103,11 @@ export function admitRumResponse(body, minSamples = DEFAULT_MIN_SAMPLES) {
   if (!Number.isInteger(group.count) || group.count < 0) {
     invalid("invalid count");
   }
+  return group;
+}
+
+export function admitRumResponse(body, minSamples = DEFAULT_MIN_SAMPLES) {
+  const group = admitRumGroup(body);
   const quantiles = group.quantiles;
   if (
     quantiles !== undefined &&
@@ -195,42 +212,35 @@ async function queryRum(fetchImpl, options, timeoutMs, maxResponseBytes) {
   }
 }
 
+function requestRum({
+  token,
+  account,
+  site,
+  until,
+  query,
+  fetchImpl,
+  timeoutMs,
+  maxResponseBytes,
+}) {
+  const since = new Date(until.getTime() - 24 * 3600 * 1000);
+  return queryRum(
+    fetchImpl,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        query,
+        variables: { account, site, since: since.toISOString(), until: until.toISOString() },
+      }),
+    },
+    timeoutMs,
+    maxResponseBytes,
+  );
+}
+
 function emitSummary(md) {
   console.log(md);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`);
-}
-
-function httpDateMs(header) {
-  let canonical = header;
-  const rfc850 =
-    /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(
-      header,
-    );
-  const asctime =
-    /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) (\d{2}| [1-9]) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(
-      header,
-    );
-  if (rfc850) {
-    const [, weekday, day, month, shortYear, time] = rfc850;
-    const latest = new Date();
-    latest.setUTCFullYear(latest.getUTCFullYear() + 50);
-    let year = Math.floor(latest.getUTCFullYear() / 100) * 100 + Number(shortYear);
-    // HTTP's obsolete two-digit year means the most recent past century if >50 years ahead.
-    if (new Date(`${day} ${month} ${year} ${time} GMT`).getTime() > latest.getTime()) year -= 100;
-    canonical = `${weekday.slice(0, 3)}, ${day} ${month} ${year} ${time} GMT`;
-  } else if (asctime) {
-    const [, weekday, month, day, time, year] = asctime;
-    canonical = `${weekday}, ${day.trim().padStart(2, "0")} ${month} ${year} ${time} GMT`;
-  }
-  if (
-    !/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(
-      canonical,
-    )
-  )
-    return NaN;
-  const date = new Date(canonical);
-  // Round-trip rejects normalized invalid dates as well as arbitrary numeric fragments.
-  return date.toUTCString() === canonical ? date.getTime() : NaN;
 }
 
 function rateLimitWaitMs(header) {
@@ -239,7 +249,8 @@ function rateLimitWaitMs(header) {
     // Overflow is excessive, not malformed: do not fall back to an earlier retry.
     wait = Number(header) * 1000;
   } else if (typeof header === "string") {
-    const remaining = httpDateMs(header) - Date.now();
+    const now = Date.now();
+    const remaining = parseHttpDateMs(header, now) - now;
     if (remaining > 0) wait = remaining;
   }
   if (wait > RUM_MAX_RATE_LIMIT_WAIT_MS) return null;
@@ -270,20 +281,16 @@ export async function runRumCheck({
     return finish({ code: requireCollection ? 2 : 0, kind: "skipped", summary }, "not-configured");
   }
   const resolvedBudget = budget ?? JSON.parse(readFileSync("ci/rum-budget.json", "utf8"));
-  const since = new Date(until.getTime() - 24 * 3600 * 1000);
-  const result = await queryRum(
+  const result = await requestRum({
+    token,
+    account,
+    site,
+    until,
+    query: QUERY,
     fetchImpl,
-    {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        query: QUERY,
-        variables: { account, site, since: since.toISOString(), until: until.toISOString() },
-      }),
-    },
     timeoutMs,
     maxResponseBytes,
-  );
+  });
   if (result.kind) {
     const reason = {
       timeout: "Query timed out.",
@@ -371,15 +378,80 @@ export async function runRumCheckWithRateLimitRetry(options = {}) {
   return runRumCheck(pinned);
 }
 
+async function reportHostCollection(env, until) {
+  const { CF_ANALYTICS_READ_TOKEN: token, CF_RUM_ACCOUNT_ID: account, CF_RUM_SITE_TAG: apex } = env;
+  const sites = REPORT_SITES.map(([host, variable]) => ({ host, site: env[variable]?.trim() }));
+  const { minSamples = DEFAULT_MIN_SAMPLES } = JSON.parse(
+    readFileSync("ci/rum-budget.json", "utf8"),
+  );
+  // The apex query has finished, including any rate-limit retry. Each supplemental site gets one bounded attempt.
+  const rows = await Promise.all(
+    sites.map(async ({ host, site }) => {
+      if (!site) return `| ${host} | **not-configured** | — | Missing site tag |`;
+      if (
+        site === apex?.trim() ||
+        sites.some((other) => other.host !== host && other.site === site)
+      ) {
+        return `| ${host} | **unavailable** | — | Site tag must be distinct |`;
+      }
+      if (!token || !account)
+        return `| ${host} | **unavailable** | — | Missing account configuration |`;
+      const result = await requestRum({
+        token,
+        account,
+        site,
+        until,
+        query: QUERY_COUNTS,
+        fetchImpl: fetch,
+        timeoutMs: RUM_TRANSPORT_TIMEOUT_MS,
+        maxResponseBytes: RUM_MAX_RESPONSE_BYTES,
+      });
+      const errors = result.body?.errors;
+      if (
+        result.kind ||
+        !result.res.ok ||
+        result.jsonFailed ||
+        (errors !== undefined && (!Array.isArray(errors) || errors.length > 0))
+      ) {
+        return `| ${host} | **unavailable** | — | Analytics query failed |`;
+      }
+      let count;
+      try {
+        ({ count } = admitRumGroup(result.body));
+      } catch {
+        return `| ${host} | **unavailable** | — | Invalid analytics response |`;
+      }
+      const health = count < minSamples ? "insufficient" : "healthy";
+      return `| ${host} | **${health}** | ${count} | — |`;
+    }),
+  );
+  emitSummary(
+    [
+      "## Supplemental collection health (production, last 24 h)",
+      "",
+      `Healthy requires at least ${minSamples} samples. The apex verdict determines the job outcome.`,
+      "",
+      "| Host | Collection health | Samples | Detail |",
+      "| --- | --- | ---: | --- |",
+      ...rows,
+    ].join("\n"),
+  );
+}
+
 async function main() {
   const args = process.argv.slice(2);
-  if (args.some((arg) => arg !== "--require-collection")) {
-    console.error("Usage: node ci/rum-check.mjs [--require-collection]");
+  if (args.some((arg) => !["--require-collection", "--report-host-collection"].includes(arg))) {
+    console.error("Usage: node ci/rum-check.mjs [--require-collection] [--report-host-collection]");
     return 2;
   }
+  const until = new Date();
+  const env = { ...process.env };
   const { code } = await runRumCheckWithRateLimitRetry({
+    env,
+    until,
     requireCollection: args.includes("--require-collection"),
   });
+  if (args.includes("--report-host-collection")) await reportHostCollection(env, until);
   return code;
 }
 

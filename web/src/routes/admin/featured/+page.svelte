@@ -29,7 +29,7 @@ let { data }: PageProps = $props();
 <section>
   <h1>Featured content</h1>
   <p>
-    <a class="btn" href="/admin/featured/new" data-testid="new-featured">New featured slot</a>
+    <a class="btn featured-create" href="/admin/featured/new" data-testid="new-featured">New featured slot</a>
   </p>
   <form method="get" action="/admin/featured" class="filters">
     <input type="hidden" name="sort" value={data.query.sort} />
@@ -96,7 +96,7 @@ let { data }: PageProps = $props();
                 {r.status}
               </span>
             </td>
-            <td data-testid={`featured-position-${r.id}`}>{r.position}</td>
+            <td class="featured-position" data-testid={`featured-position-${r.id}`}>{r.position}</td>
             <td>
               <span class="featured-window-bound">
                 {#if r.startsAt}<time datetime={r.startsAt}>{r.startsAt}</time>{:else}—{/if}
@@ -131,3 +131,170 @@ let { data }: PageProps = $props();
   </nav>
 </section>
 </AdminShell>
+
+<style>
+  section {
+    --featured-title-width: clamp(7rem, 28vw, 9rem);
+    border-color: var(--color-hair2);
+    padding-block: var(--space-6);
+    font: var(--text-small) / var(--leading-body) var(--font-ui);
+  }
+
+  section :global {
+    h1 {
+      margin-block: 0 var(--space-3);
+      font: var(--font-weight-display) var(--text-h3) / var(--leading-heading) var(--font-display);
+      letter-spacing: var(--tracking-h3);
+    }
+
+    a {
+      color: var(--color-lobby-accent);
+      text-underline-offset: 0.2em;
+    }
+
+    a:not(.btn):hover {
+      color: var(--color-accent-hi);
+    }
+
+    .filters, .actions {
+      flex-wrap: wrap;
+      gap: var(--space-3);
+    }
+
+    .filters .field {
+      min-inline-size: 0;
+    }
+
+    .field label {
+      margin-block-end: var(--space-1);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .field :is(input, select), .btn {
+      min-block-size: 44px;
+      padding: var(--space-2) var(--space-3);
+      color: var(--color-lobby-ink);
+      background: var(--color-lobby-raised);
+      border: 1px solid var(--color-lobby-line);
+      border-radius: var(--radius-s);
+      font: inherit;
+    }
+
+    .btn {
+      font-weight: var(--font-weight-semibold);
+      letter-spacing: normal;
+      text-transform: none;
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      background: var(--color-g3);
+    }
+
+    .featured-create {
+      padding-inline: var(--space-4);
+      color: var(--color-lobby-on-accent);
+      background: var(--color-lobby-accent);
+      border-color: transparent;
+    }
+
+    .featured-create:hover {
+      background: var(--color-accent-hi);
+    }
+
+    #featured-scroll-hint, td[colspan], .actions {
+      color: var(--color-lobby-muted);
+    }
+
+    .featured-table-scroll {
+      scroll-padding-inline-start: calc(var(--featured-title-width) + var(--space-4));
+      scrollbar-color: var(--color-lobby-line) var(--color-lobby-surface);
+    }
+
+    .featured-table {
+      min-width: 0;
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+
+    .featured-table :is(th, td) {
+      padding: var(--space-2) var(--space-3);
+      border-color: var(--color-hair2);
+      vertical-align: top;
+    }
+
+    .featured-table tr {
+      height: 40px;
+    }
+
+    .featured-table th {
+      background: var(--color-lobby-raised);
+      font-weight: var(--font-weight-regular);
+    }
+
+    .featured-table :is(th, time, .featured-position, .featured-window-bound) {
+      font-family: var(--font-data);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .featured-table :is(th, time, .featured-window-bound) {
+      font-size: var(--text-label);
+    }
+
+    .featured-table :is(th:first-child, td:first-child:not([colspan])) {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      min-width: var(--featured-title-width);
+      max-inline-size: var(--featured-title-width);
+    }
+
+    .featured-table td:first-child:not([colspan]) {
+      overflow-wrap: anywhere;
+      background: var(--color-lobby-surface);
+    }
+
+    .featured-table .btn {
+      min-block-size: 28px;
+      margin-block-start: var(--space-1);
+      padding: var(--space-1) var(--space-2);
+      color: var(--color-danger);
+      background: transparent;
+      border-color: transparent;
+      font-size: var(--text-label);
+    }
+
+    .featured-table .btn:hover {
+      background: var(--color-danger-bg);
+    }
+
+    .featured-status {
+      padding: 0 var(--space-2);
+      color: var(--color-lobby-muted);
+      background: var(--color-g3);
+      border-radius: var(--radius-pill);
+      font-size: var(--text-label);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .featured-status-live {
+      color: var(--color-live);
+      background: var(--color-live-bg);
+    }
+
+    .featured-status-scheduled {
+      background: var(--color-echo-bg);
+    }
+
+    :is(input, select, button, a, .featured-table-scroll):focus-visible {
+      outline: var(--focus-width) solid var(--color-lobby-focus);
+      outline-offset: var(--focus-offset);
+    }
+  }
+
+  @media (forced-colors: active) {
+    section :global(:is(input, select, button, a, .featured-table-scroll):focus-visible) {
+      outline-color: Highlight;
+    }
+  }
+</style>

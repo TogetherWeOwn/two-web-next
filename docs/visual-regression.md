@@ -29,7 +29,7 @@ Each baseline exists at both widths (`<name>-desktop.png`, `<name>-mobile.png`).
   the whole `qa-login` throttle (10 per minute, `e2e/fixtures.ts`), and one more
   login there turns the last journey login into a 429. The cancelled page is the
   same 410 for a guest and a member, so it needs no login.
-- **Where it runs:** the `browser-smoke` job in `.github/workflows/e2e.yml`, before
+- **Where it runs:** the `browser-smoke` job of the `e2e.yml` workflow ([removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); CI does not run it now), before
   the critical journeys, on the freshly seeded local stack (no secrets, no
   staging or production). `e2e-ok` is the required check: a visual diff
   fails `browser-smoke`, which fails `e2e-ok` and blocks the merge. Docs-only,
@@ -52,7 +52,7 @@ Each baseline exists at both widths (`<name>-desktop.png`, `<name>-mobile.png`).
 ## Evidence lookup
 
 The stable lookup keys here are existing spec/config paths, not a new gate.
-[`e2e.yml`](../.github/workflows/e2e.yml) owns execution order and artifact paths.
+The removed `e2e.yml` owned execution order and artifact paths; the commands below still run locally.
 
 | Spec / gate | Existing command | Evidence location |
 | --- | --- | --- |

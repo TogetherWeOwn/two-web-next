@@ -840,27 +840,6 @@ describe("preserved contracts that must keep holding", () => {
     expect(transport).toContain('redirect: "manual"');
     expect(transport).toContain("not followed");
   });
-
-  it("the authorized staging caller passes explicit --apply", () => {
-    const workflow = readFileSync(".github/workflows/staging-smoke.yml", "utf8");
-    expect(workflow).toContain("--apply");
-    // Both invocation shapes (announcement-only and full) apply explicitly.
-    const applyCount = workflow.split("--apply").length - 1;
-    expect(applyCount).toBeGreaterThanOrEqual(2);
-  });
-
-  it("no workflow invokes the internal-action tools without --apply", () => {
-    const workflow = readFileSync(".github/workflows/staging-smoke.yml", "utf8");
-    for (const line of workflow.split("\n")) {
-      if (line.includes("smoke:internal-action") || line.includes("drill:internal-action")) {
-        const block = workflow.slice(
-          Math.max(0, workflow.indexOf(line) - 2000),
-          workflow.indexOf(line) + 2000,
-        );
-        expect(block).toContain("--apply");
-      }
-    }
-  });
 });
 
 // ---------------------------------------------------------------------------

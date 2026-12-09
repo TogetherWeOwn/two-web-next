@@ -2,9 +2,9 @@
 // Exercise the adapter-generated Kit Worker on loopback with the disposable CI
 // database. This must never inherit the preview config's Hyperdrive binding.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -31,6 +31,7 @@ import {
 import { assertEventReadsParity } from "./fixtures/kit-event-reads-parity.mjs";
 import { assertEventCreateFormParity } from "./fixtures/kit-event-create-form-parity.mjs";
 import { assertFeaturedDeleteParity } from "./fixtures/kit-featured-delete-parity.mjs";
+import { assertOfferRecovery } from "./fixtures/kit-offer-recovery.mjs";
 import { assertResponseContracts } from "./fixtures/kit-response-contracts.mjs";
 import { assertStaticFeedParity } from "./fixtures/kit-static-feed-parity.mjs";
 import {
@@ -87,6 +88,8 @@ async function listen(child, origin, getLog) {
 
 requireDisposableDatabase(databaseUrl);
 const args = process.argv.slice(2);
+const eventBenchmarkOnly = args.length === 1 && args[0] === "--event-read-benchmark";
+if (eventBenchmarkOnly) args.pop();
 // Pull request qualification opts in to the public-voice browser proof.
 const mode = args.length === 2 && args[0] === "--installed-output" ? args[1] : undefined;
 const installedBrowser = mode === "--public-voice-browser";
@@ -307,7 +310,54 @@ function fetch(request, env, context) {
   await verifyPublicFanout(live.origin, "https://kit-live.invalid", databaseUrl, secret);
 }
 
+async function runEventReadBenchmark() {
+  const { benchmarkKitEventRead } = await import("./fixtures/kit-event-read-benchmark.mjs");
+  const revision = spawnSync("git", ["rev-parse", "--verify", "HEAD"], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  const sourceSha = revision.status === 0 ? revision.stdout.trim() : null;
+  const eventFile = process.env.GITHUB_EVENT_PATH;
+  const event = eventFile ? JSON.parse(await readFile(eventFile, "utf8")) : null;
+  const pullRequestHeadSha = event?.pull_request?.head?.sha ?? null;
+  const receipt = await benchmarkKitEventRead({
+    databaseUrl,
+    // The guest session decision still requires the Worker to have a signing key.
+    startKit: (name, vars) =>
+      startWorker(name, worker, assets, FIXTURE_SECRETS.SESSION_SECRET, vars),
+    waitForKit: (kit) => listen(kit.child, kit.origin, () => kit.log),
+    stopKit: stopWorker,
+  });
+  const evidence = JSON.stringify({ sourceSha, pullRequestHeadSha, ...receipt }, null, 2);
+  const directory = join(repo, "artifacts");
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, "kit-event-read-benchmark.json"), `${evidence}\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await appendFile(
+      process.env.GITHUB_STEP_SUMMARY,
+      `## Native Kit event read benchmark\n\n\`\`\`json\n${evidence}\n\`\`\`\n`,
+    );
+  }
+  console.log(`PASS native Kit event read benchmark\n${evidence}`);
+  for (const phase of ["cold", "warm"]) {
+    if (receipt[phase].estimatedDbRoundTrips === null) {
+      console.warn(`Native Kit event read benchmark: ${phase} DB round-trip estimate inconclusive`);
+    }
+  }
+}
+
 async function runWorkerParity() {
+  const catalog = await startWorker("kit-offer-recovery", worker, assets, undefined, {
+    DEALS_HUB_ENABLED: "true",
+    IGDB_GAMES_ENABLED: "true",
+  });
+  try {
+    await listen(catalog.child, catalog.origin, () => catalog.log);
+    await assertOfferRecovery({ origin: catalog.origin, databaseUrl });
+  } finally {
+    await stopCompletedWorkers(workers, []);
+  }
+
   if (installedBrowser) {
     // Run the cutover proof before the broader parity suite starts its Workers.
     const secret = FIXTURE_SECRETS.SESSION_SECRET;
@@ -1525,13 +1575,15 @@ export default machineParityWorker(inner, ${JSON.stringify(probePath)}, ${name =
   }
 }
 
-// Buffer Worker output and print it only on failure so both proof modes show
+// Buffer Worker output and print it only on failure so all proof modes show
 // the error and close every Worker they started.
-const runProof = liveSocketOnly
-  ? runInstalledLive
-  : installedAdminRsvp
-    ? runAdminRsvpControls
-    : runWorkerParity;
+const runProof = eventBenchmarkOnly
+  ? runEventReadBenchmark
+  : liveSocketOnly
+    ? runInstalledLive
+    : installedAdminRsvp
+      ? runAdminRsvpControls
+      : runWorkerParity;
 await withWorkerCleanup(runProof, async (failed) => {
   // A parallel startup may still be preparing or retrying after its sibling fails.
   startup.abort();

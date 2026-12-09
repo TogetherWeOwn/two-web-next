@@ -186,22 +186,153 @@ test("workflow retains the exact suite, scope gate, GitHub fallback, timeout and
   );
   assert.match(
     job,
-    /if: \$\{\{ !cancelled\(\) && needs\.scope\.result == 'success' && needs\.scope\.outputs\.docs_only != 'true' && needs\.scope\.outputs\.draft != 'true' && needs\.scope\.outputs\.isolated != 'true' && needs\.scope\.outputs\.node22 == 'true' \}\}/,
+    /if: \$\{\{ !cancelled\(\) && needs\.scope\.result == 'success' && needs\.scope\.outputs\.docs_only != 'true' && needs\.scope\.outputs\.draft != 'true' && needs\.scope\.outputs\.isolated != 'true' && needs\.node22-boat\.outputs\.check_id == '' && needs\.scope\.outputs\.node22 == 'true' \}\}/,
   );
   assert.doesNotMatch(step, /continue-on-error|timeout-minutes/);
   assert.match(job, /timeout-minutes: 45\n/);
   assert.match(job, /^      && vars\.CI_BLACKSMITH_2VCPU \|\| 'ubuntu-latest' }}$/m);
   assert.match(job, /image: node:22\.23\.0-bookworm/);
-  assert.match(job, /run: node --test ci\/node22-progress\.test\.mjs/);
+  assert.match(
+    job,
+    /if: matrix\.shard == 1\n        run: \|\n          apt-get install -y -qq --no-install-recommends jq >\/dev\/null\n          node --test ci\/node22-progress\.test\.mjs/,
+  );
   assert.match(job, /shard: \[1, 2, 3\]/);
   assert.match(step, /SHARDS: \$\{\{ strategy\.job-total \}\}/);
-  assert.match(merge, /needs: \[scope, node22-shard\]/);
+  assert.match(merge, /needs: \[scope, node22-boat, node22-shard, node22-boat-after-cancel\]/);
   assert.match(
     merge,
-    /SHARD_RESULT: \$\{\{ needs\.node22-shard\.result \}\}\n        run: test "\$SHARD_RESULT" = success/,
+    /SHARD_RESULT: \$\{\{ needs\.node22-shard\.result \}\}\n          BOAT_CHECK_ID: \$\{\{ needs\.node22-boat\.outputs\.check_id \}\}/,
   );
   assert.match(workflow, /NODE22_COMPAT_RESULT: \$\{\{ needs\.node22-compat\.result }}/);
   assert.match(workflow, /run: test "\$NODE22_COMPAT_RESULT" = success/);
+});
+
+test("Boat evidence suppresses the duplicate and a real shard failure stays red", async (t) => {
+  const dir = await scratch(t);
+  const early = workflow.split("\n  node22-boat:\n")[1].split("\n\n")[0];
+  const retry = workflow.split("\n  node22-boat-after-cancel:\n")[1].split("\n\n")[0];
+  assert.match(
+    retry,
+    /!cancelled\(\) && needs\.node22-boat\.result != 'skipped' && needs\.node22-shard\.result == 'cancelled'/,
+  );
+  const lookupSteps = early.split("\n    steps:\n")[1];
+  assert.ok(lookupSteps);
+  assert.equal(retry.split("\n    steps:\n")[1], lookupSteps);
+  assert.match(
+    merge,
+    /CANCELLED_BOAT_CHECK_ID: \$\{\{ needs\.node22-boat-after-cancel\.outputs\.check_id \}\}/,
+  );
+  const mergeReports = merge.split("\n      - name: Merge Node 22 Vitest reports\n")[1];
+  assert.match(mergeReports, /if: .*needs\.node22-shard\.result == 'success'/);
+  const lookup = lookupSteps
+    .split("\n      - id: node22-boat\n")[1]
+    .split("\n      - ")[0]
+    .split("\n        run: |\n")[1]
+    .replace(/^          /gm, "");
+  const verdict = merge
+    .split("\n      - name: Require a successful Node 22 replay\n")[1]
+    .split("\n      - ")[0]
+    .split("\n        run: |\n")[1]
+    .replace(/^          /gm, "");
+  const head = "a".repeat(40);
+  const base = "b".repeat(40);
+  const commit = "c".repeat(40);
+  const previous = {
+    id: 42,
+    name: "ci-ok",
+    app: { id: 4685085 },
+    head_sha: head,
+    status: "completed",
+    conclusion: "success",
+    external_id: `boat-overflow:${head.slice(0, 12)}:ci-ok`,
+    output: {
+      summary: `Executed \`.github/workflows/ci.yml\` on Boat sandbox (fixture).\n- Base SHA: \`${base}\``,
+      text: JSON.stringify({
+        "node22-shard": { result: "success" },
+        "node22-compat": { result: "success" },
+        "ci-ok": { result: "success" },
+      }),
+    },
+  };
+  await writeFile(
+    join(dir, "gh"),
+    '#!/bin/sh\n[ -n "$FIXTURE_CHECKS" ] || exit 1\nprintf "%s\\n" "$FIXTURE_CHECKS"\n',
+    { mode: 0o755 },
+  );
+  const output = join(dir, "github-output");
+  const findCheck = async (record, parents = `${base} ${head}`) => {
+    await writeFile(output, "");
+    const result = spawnSync(
+      "bash",
+      [
+        "-euc",
+        `git() { if [ "$1" = rev-parse ]; then echo "$GITHUB_SHA"; else echo "$FIXTURE_PARENTS"; fi; }\n${lookup}`,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          BASH_ENV: "/dev/null",
+          PATH: `${dir}:${process.env.PATH}`,
+          HEAD_SHA: head,
+          GITHUB_SHA: commit,
+          GITHUB_REPOSITORY: "TogetherWeOwn/two-web-next",
+          GITHUB_OUTPUT: output,
+          FIXTURE_PARENTS: parents,
+          FIXTURE_CHECKS: record ? JSON.stringify({ check_runs: [record] }) : "",
+        },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return /^check_id=(\d+)$/m.exec(await readFile(output, "utf8"))?.[1] ?? "";
+  };
+  const compat = (shard, checkId, cancelledCheckId = "") =>
+    spawnSync("sh", ["-ec", verdict], {
+      env: {
+        ...process.env,
+        SHARD_RESULT: shard,
+        BOAT_CHECK_ID: checkId,
+        CANCELLED_BOAT_CHECK_ID: cancelledCheckId,
+      },
+    }).status;
+  const checkId = await findCheck(previous);
+  assert.equal(checkId, "42");
+  assert.match(job, /needs\.node22-boat\.outputs\.check_id == ''/);
+  assert.equal(compat("skipped", checkId), 0, "the already covered matrix stays skipped");
+  assert.equal(compat("success", ""), 0, "the native matrix can still pass");
+  assert.equal(compat("cancelled", ""), 1, "cancellation alone is insufficient");
+  assert.equal(compat("cancelled", "", checkId), 0, "a late exact receipt covers cancellation");
+  assert.equal(compat("failure", checkId), 1, "reuse cannot mask a matrix failure");
+  assert.equal(compat("failure", "", checkId), 1, "late reuse cannot mask a matrix failure");
+  assert.equal(compat("skipped", "", checkId), 1, "an unexpected skip still fails");
+
+  const updatedReceipt = {
+    ...previous,
+    output: { ...previous.output, summary: previous.output.summary.replace(base, commit) },
+  };
+  assert.equal(await findCheck(updatedReceipt, `${commit} ${head}`), checkId);
+
+  const failed = JSON.parse(previous.output.text);
+  failed["node22-shard"].result = "failure";
+  for (const [label, record, parents] of [
+    ["unavailable API", null],
+    ["different producer", { ...previous, app: { id: 7 } }],
+    ["different head", { ...previous, head_sha: commit }],
+    ["updated checkout with old receipt", previous, `${commit} ${head}`],
+    ["unexpected merge head", previous, `${base} ${commit}`],
+    ["different base in receipt", updatedReceipt],
+    ["cancelled receipt", { ...previous, conclusion: "cancelled" }],
+    ["malformed receipt", { ...previous, output: { ...previous.output, text: "{" } }],
+    [
+      "real shard failure",
+      { ...previous, output: { ...previous.output, text: JSON.stringify(failed) } },
+    ],
+  ]) {
+    const denied = await findCheck(record, parents);
+    assert.equal(denied, "", label);
+    assert.equal(compat("failure", denied), 1, label);
+    assert.equal(compat("cancelled", "", denied), 1, label);
+  }
 });
 
 test("the report merge rejects partial or empty input before calling Vitest", async (t) => {

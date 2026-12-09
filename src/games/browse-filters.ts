@@ -1,6 +1,11 @@
 import { type SQL, sql } from "drizzle-orm";
+import { freshSteamReviews } from "./worldwide-popularity";
+import { type SubscriptionService, subscriptionService } from "./subscription-services";
 
 export const GAMES_FILTER_SORTS = ["critic", "soonest", "price"] as const;
+export const GAMES_FILTER_AGES = ["3", "7", "12", "16", "18"] as const;
+export const GAMES_FILTER_LIST_LIMIT = 8;
+export const GAMES_TTB_HOURS = { min: 1, max: 500 } as const;
 
 export type GamesFilters = {
   priceMinCents?: number;
@@ -16,11 +21,10 @@ export type GamesFilters = {
   age?: number;
   critic?: number;
   ttbHours?: number;
-  // Reserved: Steam Deck status and the Steam review band need the Steam store data slice.
+  reviewBand?: number;
+  subscription?: SubscriptionService[];
+  // Reserved: Steam Deck status needs the Steam store data slice.
   deck?: never;
-  reviewBand?: never;
-  // Reserved: subscription membership needs the subscription catalog slice.
-  subscription?: never;
 };
 
 type PresetSort = "popular" | "release" | (typeof GAMES_FILTER_SORTS)[number];
@@ -30,6 +34,7 @@ export const GAMES_PRESETS = {
   popular: { sort: "popular", filters: {} },
   new: { sort: "release", filters: { when: "new" } },
   upcoming: { sort: "soonest", filters: { when: "upcoming" } },
+  preorders: { sort: "soonest", filters: { preorder: true }, deals: true },
   "under-5": { sort: "price", filters: { priceMaxCents: 499 }, deals: true },
   "under-10": { sort: "price", filters: { priceMaxCents: 999 }, deals: true },
   free: { sort: "popular", filters: { priceMaxCents: 0 }, deals: true },
@@ -43,11 +48,37 @@ const int = (min: number, max: number) => (value: string) => {
 };
 const yes = (value: string) => (value === "1" ? true : undefined);
 // Catalog labels are stored verbatim (for example "Xbox Series X|S"); values stay bound parameters.
-const label = (value: string) =>
-  value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value) ? value : undefined;
-const ages = (value: string) => (/^(3|7|12|16|18)$/.test(value) ? Number(value) : undefined);
+export function isGamesFilterLabel(value: unknown): value is string {
+  return typeof value === "string" && value === value.trim() && /^[^\p{C}]{1,80}$/u.test(value);
+}
+const label = (value: string) => (isGamesFilterLabel(value) ? value : undefined);
+const ages = (value: string) =>
+  GAMES_FILTER_AGES.some((age) => age === value) ? Number(value) : undefined;
 const when = (value: string) => (value === "new" || value === "upcoming" ? value : undefined);
-const dollars = (value: string) => ((n) => (n === undefined ? n : n * 100))(int(0, 1000)(value));
+
+/** Reads HTML number-input syntax as exact USD cents within the $0–$1000 range. */
+export function parseGamesPriceInput(value: string): number | undefined {
+  const match = /^(\d*)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(value);
+  if (!match) return undefined;
+  const [, whole = "", fraction = "", exponent = "0"] = match;
+  if (!whole && !fraction) return undefined;
+  const digits = (whole + fraction).replace(/^0+/, "");
+  if (!digits) return 0;
+  const significant = digits.replace(/^(\d*[1-9])0*$/, "$1");
+  // Shift the decimal point in base ten so a fractional cent can never round into range.
+  const zeros = Number(exponent) - fraction.length + (digits.length - significant.length) + 2;
+  if (zeros < 0 || significant.length + zeros > 6) return undefined;
+  const cents = Number(significant) * 10 ** zeros;
+  return cents <= 100_000 ? cents : undefined;
+}
+
+export const formatGamesPrice = (cents: number | undefined) =>
+  cents === undefined ? "" : String(cents / 100);
+
+const dollars = (value: string) => {
+  const cents = parseGamesPriceInput(value);
+  return value === formatGamesPrice(cents) ? cents : undefined;
+};
 
 // URL name, filter key, parser; list params repeat, deals params need live prices.
 const PARAMS = [
@@ -63,7 +94,9 @@ const PARAMS = [
   ["tag", "tag", label, true, false],
   ["age", "age", ages, false, false],
   ["critic", "critic", int(1, 100), false, false],
-  ["ttb", "ttbHours", int(1, 500), false, false],
+  ["ttb", "ttbHours", int(GAMES_TTB_HOURS.min, GAMES_TTB_HOURS.max), false, false],
+  ["review_min", "reviewBand", int(0, 100), false, false],
+  ["subscription", "subscription", subscriptionService, true, false],
 ] as const;
 
 export type GamesQuery = { preset?: GamesPreset; filters: GamesFilters; params: string[][] };
@@ -79,7 +112,7 @@ export function parseGamesQuery(search: URLSearchParams, deals: boolean): GamesQ
   for (const [name, key, parse, list, needsDeals] of PARAMS) {
     const raw = search.getAll(name);
     if (!raw.length) continue;
-    if ((needsDeals && !deals) || (!list && raw.length > 1) || raw.length > 8) return null;
+    if ((needsDeals && !deals) || raw.length > (list ? GAMES_FILTER_LIST_LIMIT : 1)) return null;
     const values = [...new Set(raw)].sort();
     const parsed = values.map((value) => parse(value));
     if (parsed.includes(undefined)) return null;
@@ -133,7 +166,19 @@ export function gamesFilterSql(filters: GamesFilters): SQL[] {
   }
   if (filters.critic !== undefined) where.push(sql`${criticScore} >= ${filters.critic}`);
   if (filters.ttbHours !== undefined) {
-    where.push(sql`(game.details->'timeToBeat'->>'main')::int <= ${filters.ttbHours * 3600}`);
+    // Missing and zero estimates are unknown. IGDB stores durations in seconds.
+    where.push(
+      sql`(game.details->'timeToBeat'->>'main')::int BETWEEN 1 AND ${filters.ttbHours * 3600}`,
+    );
+  }
+  if (filters.reviewBand !== undefined) {
+    // Compare the exact share, widening before multiplication for large review totals.
+    where.push(sql`EXISTS (
+      SELECT 1 FROM game_steam_apps steam
+      WHERE steam.app_id = game.steam_app_id AND ${freshSteamReviews}
+        AND steam.review_total > 0
+        AND steam.review_positive::bigint * 100 >= steam.review_total::bigint * ${filters.reviewBand}::bigint
+    )`);
   }
   return where;
 }

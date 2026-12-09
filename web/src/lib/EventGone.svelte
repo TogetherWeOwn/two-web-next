@@ -122,7 +122,8 @@ let { model }: { model: EventGoneModel } = $props();
   .record-head { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
   .record-head h2 { margin: 0; font-size: var(--text-title); font-weight: var(--font-weight-semibold); line-height: var(--leading-title); }
   .record p { margin: var(--space-inset-tight) 0; font-size: var(--text-small); color: var(--color-t2); }
-  /* Keep the full-width ghost pill in the cancelled view's stylesheet. */
+  /* Keep the full-width ghost pill in the cancelled view's stylesheet.
+     The outline uses the Ember control line (3:1 on the record and on hover). */
   .next-date-link {
     display: inline-flex;
     vertical-align: middle;
@@ -135,7 +136,7 @@ let { model }: { model: EventGoneModel } = $props();
     border: 0;
     border-radius: var(--radius-pill);
     background: transparent;
-    box-shadow: inset 0 0 0 1px var(--color-hair2);
+    box-shadow: inset 0 0 0 1px var(--color-border);
     color: var(--t1);
     font-family: var(--font-ui);
     font-size: var(--text-ui);
@@ -144,12 +145,15 @@ let { model }: { model: EventGoneModel } = $props();
     cursor: pointer;
     text-decoration: none;
   }
-  .next-date-link:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
+  .next-date-link:focus-visible { outline: var(--focus-width) solid var(--color-focus-ring); outline-offset: var(--focus-offset); }
   @media (hover: hover) {
-    .next-date-link:hover { background: var(--g2); }
+    .next-date-link:hover { background: var(--color-g3); }
+    .next-date-link:hover { text-decoration: underline; }
   }
+  .next-date-link:active { text-decoration: underline double; }
   @media (forced-colors: active) {
     .next-date-link { border: 1px solid ButtonText; }
+    .next-date-link:focus-visible { outline-color: Highlight; }
   }
   .event-facts { padding: var(--space-2) var(--space-inset-card); }
   .event-facts dl { margin: 0; }

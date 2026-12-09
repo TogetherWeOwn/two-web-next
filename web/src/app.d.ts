@@ -45,13 +45,13 @@ declare global {
       profileWriteDraft?: KitProfileWriteDraft;
       profileWriteResponse?: Response;
     }
-    // Branded detail states: the /e/:key load throws the #838 state model
-    // with the served status, and the route-level error page renders it. Every
-    // other error() call keeps passing a plain message, as before.
+    // Route error boundaries render the event and deal recovery states their
+    // loaders throw with the served status.
     interface Error {
       message: string;
       gone?: EventGoneModel;
       missing?: EventMissingModel;
+      offerUnavailable?: true;
     }
   }
 }

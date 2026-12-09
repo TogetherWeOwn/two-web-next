@@ -23,6 +23,9 @@
 # lockfiles, `.github/**`, shared build and tooling config, and this script
 # itself. Unknown paths fail closed to `full`. `isolated` identifies the
 # standalone CI tools with dedicated fixtures and no application consumers.
+# PR_UI_AUDIT_SCOPE=true adds a narrow skip_ui_audits verdict for CI. The
+# named release-tool selftests are outside the audit commands, fixture
+# dependency trees, and generated inputs. All other paths keep the audits.
 # `draft` mirrors the PR draft
 # flag from the caller (never inferred here): drafts skip heavy jobs while the
 # aggregator still reports.
@@ -115,12 +118,20 @@ worker=false
 db=false
 full=false
 isolated=false
+skip_ui_audits=false
 if [ -s "$files" ]; then
   if [ "$complete" = true ]; then
     isolated=true
+    skip_ui_audits=true
     while IFS=$'\t' read -r name previous || [ -n "$name" ]; do
       # A rename counts both names: moving code into docs/ is not a docs change.
       for path in "$name" ${previous:+"$previous"}; do
+        case "$path" in
+          ci/kit-cutover-evidence.test.mjs|ci/kit-cutover-deploy.test.mjs|\
+          ci/db-permissions-repair.test.mjs|ci/db-permissions-restore-replay.test.mjs|\
+          ci/production-db-identity.test.mjs|ci/staging-provenance.test.mjs) ;;
+          *) skip_ui_audits=false ;;
+        esac
         case "$path" in
           ci/join-state-evidence-source.mjs|ci/join-state-evidence-source.test.mjs|\
           ci/kit-css-evidence.mjs|ci/kit-css-evidence.test.mjs) continue ;;
@@ -182,6 +193,10 @@ if [ "${PR_SUITE_SCOPE:-false}" = true ] && [ "$isolated" = true ]; then skip_e2
 draft=false
 if [ "${DRAFT:-}" = true ]; then
   draft=true
+fi
+
+if [ "${PR_UI_AUDIT_SCOPE:-false}" = true ]; then
+  echo "skip_ui_audits=$skip_ui_audits"
 fi
 
 not_docs() {

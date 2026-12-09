@@ -1,7 +1,8 @@
-// Source contract only, based on the retained draft #2092. Never deploy with
-// this file. Only a CI dry-run selects it; the root config still owns the
-// production route and upload. The adapter output path does not attest facade
-// installation. Production crons and consumers belong to the jobs Worker.
+// Source contract, based on the retained draft #2092. Never deploy this file
+// directly: ci/production-kit-config.mjs derives the uploaded config from it
+// (live-owned flag values are dropped so the running values are inherited) and
+// only deploy-production.yml ships it. The adapter output path does not attest
+// facade installation. Production crons and consumers belong to the jobs Worker.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "two-web-next-production",

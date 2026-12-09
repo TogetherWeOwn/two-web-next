@@ -1,0 +1,6 @@
+---
+description: Cloud agent setup
+alwaysApply: true
+---
+
+Install Node.js 24, then run `make setup` from the repository root. Run `make typecheck` and `make test` for checks; database suites skip unless `DATABASE_URL` points at a disposable Postgres. Run the site with `npm run dev`. Never use production credentials or member data.

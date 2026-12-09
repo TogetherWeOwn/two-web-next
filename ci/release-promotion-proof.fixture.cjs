@@ -81,6 +81,20 @@ function fakeGh() {
       process.stdout.write("{not-json");
       process.exit(0);
     }
+    // state.flaky fails the first `times` requests for each distinct request
+    // (route and query) whose action contains `match`, then serves valid data.
+    // `message` replaces the default HTTP-status stderr, e.g. to model a timeout.
+    const flaky = state.flaky;
+    if (flaky && (!flaky.match || action.includes(flaky.match))) {
+      const seenPath = path.join(root, "flaky-seen.json");
+      const seen = fs.existsSync(seenPath) ? JSON.parse(fs.readFileSync(seenPath, "utf8")) : {};
+      const key = `${route}${url.search}`;
+      seen[key] = (seen[key] || 0) + 1;
+      fs.writeFileSync(seenPath, JSON.stringify(seen));
+      if (seen[key] <= flaky.times) {
+        fail(flaky.message || `gh: transient failure (HTTP ${flaky.status})`);
+      }
+    }
     if (/\/actions\/(?:workflows\/[^/]+\/)?runs$/.test(route)) {
       const runs = state.runs.filter((run) =>
         [...url.searchParams].every(([key, value]) => {
@@ -336,6 +350,7 @@ function fixture(t) {
       fs.writeFileSync(provider, JSON.stringify({ ...state, artifacts, archives }));
     }
     fs.writeFileSync(callsFile, "");
+    fs.rmSync(path.join(root, "flaky-seen.json"), { force: true });
     const output = path.join(root, "output");
     fs.writeFileSync(output, "");
     const result = spawnSync(process.execPath, ["--require", guard, SCRIPT], {

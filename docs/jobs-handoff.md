@@ -171,11 +171,13 @@ the same environment. Issue the new key while the old one stays valid, and
 put it on both Workers. Production Kit takes it only through the protected
 production procedure in
 [runbook.md](./runbook.md#secret-rotation-pointer-procedure-only), never a
-direct `secret put`. Worker logs cannot prove which key a request used, and
-production jobs has no logs. Revoke the old key only when GDA's own per-key
-request records show requests from each Worker on the new key, and no requests
-on the old key since both writes. If GDA cannot attribute requests to a key,
-leave the old key valid and hand the revocation to the GDA custodian. After
+direct `secret put`. Production Jobs persists sampled logs. Use the
+[Workers Logs readback](./production-jobs-handoff.md#workers-logs-readback)
+for handler outcomes and GDA's per-key records to identify the key. Revoke
+the old key only when GDA's records show requests from each Worker on the
+new key and no requests on the old key since both writes. If GDA cannot
+attribute requests to a key, leave the old key valid and hand the revocation
+to the GDA custodian. After
 revocation, GDA's records must show each Worker still making requests on the
 new key.
 
@@ -206,10 +208,11 @@ already running keeps the token it read and may send DMs for up to its
 ## Coordinated hold (required before any handoff mutation)
 
 The handoff needs a bounded exclusive hold across three lanes that no single
-workflow serializes: the staging deploy lane (`deploy-staging` concurrency
-group in `.github/workflows/deploy.yml`), the hand-dispatch migration lane
-(`web-migrate-staging` concurrency group in
-`.github/workflows/db-migrate.yml`, which the deploy job does not call), and
+workflow serializes: the staging deploy lane (the nightly `release-nightly`
+concurrency group in `.github/workflows/release.yml`, which runs
+`scripts/deploy.sh staging` and its migrations), the production migration lane
+(`production-db-migrate` concurrency group in
+`.github/workflows/db-migrate.yml`), and
 the Operator queue/cron mutations below. One quiet Actions page or one
 concurrency group never proves the other two are idle.
 
@@ -222,12 +225,12 @@ hold.
 
 - Make the hold enforceable for the window, not just acknowledged: disable
   both automatic lanes before the first mutation —
-  `gh workflow disable deploy` and `gh workflow disable db-migrate` — then
+  `gh workflow disable release.yml` and `gh workflow disable db-migrate.yml` — then
   re-enable both when the handoff is done or aborted —
-  `gh workflow enable deploy` and `gh workflow enable db-migrate` — unless the
+  `gh workflow enable release.yml` and `gh workflow enable db-migrate.yml` — unless the
   handoff rolled back, in which case leave both disabled per Rollback
   until the cause is fixed. After re-enabling, verify
-  `gh workflow list --all` shows both `deploy` and `db-migrate` as active:
+  `gh workflow list --all` shows both `Release` and `db-migrate` as active:
   a workflow left disabled silently drops later `workflow_run` events.
   An acknowledgement on the card thread alone does not stop the lane. (There
   is no approval gate to leave pending: the `staging` environment has no
@@ -333,15 +336,15 @@ applied outside versions, so rolling back both Workers alone leaves
 `two-web-jobs` still owning both consumers and both crons. Move them back
 explicitly after the version rollbacks (same pre-handoff settings the web
 Worker ran with: `max_retries` 10, batch 10, timeout 5). First freeze the deploy lane
-and the migrate lane until the cause is fixed: run `gh workflow disable deploy`
-and `gh workflow disable db-migrate` before anything else, then list every
-non-terminal `deploy` and `ci` run on main. Address both workflows by file name,
+and the migrate lane until the cause is fixed: run `gh workflow disable release.yml`
+and `gh workflow disable db-migrate.yml` before anything else, then list every
+non-terminal `Release` and `ci` run on main. Address both workflows by file name,
 scope to main, and filter out only `completed`
-(`gh run list --workflow deploy.yml --branch main --json databaseId,status,headBranch --jq '.[]
+(`gh run list --workflow release.yml --branch main --json databaseId,status,headBranch --jq '.[]
 | select(.status != "completed" and .headBranch == "main")'`, `gh run list --workflow ci.yml --branch main --json databaseId,status,headBranch --jq '.[]
 | select(.status != "completed" and .headBranch == "main")'`):
 the plain workflow-name lookup stops resolving once the lane is disabled, an unscoped list would cancel other open PRs' `ci` runs, and
-filtering on a single queued status misses the run the `deploy-staging`
+filtering on a single queued status misses the run the `release-nightly`
 concurrency group holds as pending behind an executing deploy
 (`cancel-in-progress: false`). Cancel every listed run except an in-progress deploy first — a pending run starts as soon as the executing deploy finishes and would pass the secrets gate and re-attach `two-web-jobs` — then let the in-progress deploy finish rather than cancelling it mid-mutation,
 cancel the remainder with `gh run cancel <run-id>`. Re-list both workflows and confirm only `completed` runs remain, and only then start the wrangler
@@ -352,15 +355,14 @@ meantime, log its new live version IDs under separate incident names, re-read
 the moves below against the original pre-handoff pointers. Disabling stops
 future triggers; the hold treats existing runs as surviving the disable, so the rollback
 carries the same in-flight check.
-Re-enable both (`gh workflow enable deploy` and `gh workflow enable db-migrate`)
+Re-enable both (`gh workflow enable release.yml` and `gh workflow enable db-migrate.yml`)
 explicitly after the cause is fixed and the revert or fix is on main, then
-verify `gh workflow list --all` shows both `deploy` and `db-migrate` as active:
+verify `gh workflow list --all` shows both `Release` and `db-migrate` as active:
 a lane left disabled silently drops later `workflow_run` events. `db-migrate`
-is the staging recovery path, so a rolled-back handoff must not strand it
-disabled. `db-migrate` serves both `staging` and `production` targets on one
-workflow, and production is live (the apex serves `two-web-next-production`
+is the production migration path, so a rolled-back handoff must not strand it
+disabled. `db-migrate` serves only the `production` target, and production is live (the apex serves `two-web-next-production`
 since 2026-10-10; cutover closed 2026-10-12 — see docs/runbook.md), so the
-freeze covers the production target too: while `db-migrate` is disabled no
+freeze covers production: while `db-migrate` is disabled no
 hand-dispatch production migration can run. Coordinate the window explicitly:
 announce owner, start time and expiry on the handoff card, confirm no
 production `db-migrate` run is queued or in progress on the Actions page before

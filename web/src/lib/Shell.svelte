@@ -10,8 +10,10 @@ let {
   robots,
   description,
   shareTitle,
+  shareImage,
   exactTitle,
   theme,
+  scheduleStyles,
   footerCredit,
   leafCss,
   activeNav,
@@ -30,8 +32,11 @@ let {
   robots?: string;
   description?: string | null;
   shareTitle?: string;
+  shareImage?: { url: string; alt: string };
   exactTitle?: string;
   theme: "home" | "event" | "content" | "join" | "profile" | "schedule";
+  /** Skip the calendar sheet when the page only uses the schedule palette. */
+  scheduleStyles?: boolean;
   footerCredit?: Snippet;
   /** Inlined leaf CSS for the content shell; see SiteMetadata for why this
     arrives as load data instead of an import. */
@@ -65,7 +70,7 @@ const shellClass = $derived(
 );
 </script>
 
-<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {exactTitle} {theme} {leafCss} />
+<SiteMetadata {title} {canonical} {robots} {description} {shareTitle} {shareImage} {exactTitle} {theme} {scheduleStyles} {leafCss} />
 <!-- Open Lobby chrome: colours resolve through src/app.css semantic tokens
   (bg-lobby-*/text-lobby-*/font-sans); no hard-coded palette values here. A
   restyle is a token swap in that one file. The content theme is the

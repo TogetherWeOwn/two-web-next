@@ -2,7 +2,7 @@ import {
   catalogNamespace,
   catalogNotFound,
   DEALS_MARKDOWN_PATH,
-  gameSlugFromPath,
+  gameDetailOrShareSlugFromPath,
 } from "./games/routes";
 // Exact route ownership for the SvelteKit strangler.
 //
@@ -58,6 +58,8 @@ import { type MemberRead, memberReadResponse } from "./member-reads";
 import { JOIN_RESULT_COOKIE, deleteOpts } from "./return-journey";
 import { SAME_ORIGIN_EXEMPTIONS, UNSAFE_METHODS, sameOrigin } from "./same-origin";
 import { STAGING_STATIC_DOCUMENT_READY } from "./kit-staging-static";
+import { isPrivacyEdgeRender } from "./privacy-edge-render";
+import { PRIVACY_DOCUMENT } from "./privacy-edge-request";
 import { isTrustedHost } from "./trust-hosts";
 import {
   ADMIN_EVENT_CANCEL_FORM_PATH,
@@ -1132,6 +1134,18 @@ async function dispatchOwnedRequest(
   if (!isTrustedHost(deps.appUrl, [event.request.headers.get("host"), event.url.host])) {
     return deps.honoFetch(event.request);
   }
+  if (
+    isPrivacyEdgeRender(event.request) &&
+    event.route?.id === PRIVACY_DOCUMENT &&
+    !event.isDataRequest
+  ) {
+    return dispatchKitRequest(event, deps, {
+      method: "GET",
+      path: PRIVACY_DOCUMENT,
+      enabled: true,
+      reads: "public",
+    });
+  }
   const path = new URL(event.request.url).pathname;
   if (catalogNamespace(path)) {
     const method = event.request.method;
@@ -1145,7 +1159,7 @@ async function dispatchOwnedRequest(
         : catalog?.games === "true" &&
           (path === "/games"
             ? catalog.index === "true" && method === "GET"
-            : gameSlugFromPath(path));
+            : gameDetailOrShareSlugFromPath(path));
     const requestId = requestReference(event.request);
     if (!enabled || event.isDataRequest || (method !== "GET" && method !== "HEAD")) {
       return finishKitResponse(catalogNotFound(event.request), event, deps, requestId);
@@ -1478,7 +1492,7 @@ async function dispatchKitRequest(
     // Share Hono's season-first refusal before the API resolve or any reads.
     const context = new Context<{ Bindings: Env }>(event.request);
     const season = context.req.query("season") ?? null;
-    const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400);
+    const refused = await refuseHotzone(context, parseSeasonParam(season) ? 404 : 400, requestId);
     return finishKitResponse(refused, event, deps, requestId);
   }
   // These API handlers own route-level admission, including any conditional
@@ -1782,6 +1796,15 @@ export function kitPublicToolsFamily(appUrl: string, staticFlag: string | undefi
       enabled: true,
       reads: "public",
     })),
+  };
+}
+
+export function kitGamePickerFamily(appUrl: string, emberFlag: string | undefined): KitApiFamily {
+  const production = appUrl === PRODUCTION_APP_URL || ISOLATED_CUTOVER_ORIGIN.test(appUrl);
+  return {
+    flag: production ? emberFlag : "true",
+    origin: appUrl,
+    routes: [{ method: "GET", path: "/tools/game-picker", enabled: true, reads: "public" }],
   };
 }
 

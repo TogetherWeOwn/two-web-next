@@ -34,12 +34,18 @@ const checkedTime = new Intl.DateTimeFormat("en", {
   {:else}
     <h3>{deal.store}</h3>
   {/if}
-  <p class="price">{deal.price}</p>
+  <p class="price">
+    {deal.price}
+    {#if deal.regularPrice && deal.percentOff}
+      <s class="regular"><span class="sr-only">Regular price </span>{deal.regularPrice}</s>
+      <span class="off">−{deal.percentOff}%<span class="sr-only"> off</span></span>
+    {/if}
+  </p>
   {#if deal.historicalLow}
     <p>{deal.isHistoricalLow ? "At its recorded low" : `Recorded low: ${deal.historicalLow}`}</p>
   {/if}
   <div class="deal-actions">
-    <a href={deal.sponsored ? `/deals?out=${deal.id}&source=${source}` : deal.href} rel={deal.sponsored ? "sponsored nofollow noreferrer noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
+    <a class="btn" href={deal.sponsored ? `/deals?out=${deal.id}&source=${source}` : deal.href} rel={deal.sponsored ? "sponsored nofollow noreferrer noopener" : "noopener"}>View on {deal.store}<span class="sr-only"> for {deal.game}</span></a>
     <p>Price checked <time datetime={deal.observedAt}>{checkedTime.format(new Date(deal.observedAt))} UTC</time>. Verify the current price at the store.</p>
   </div>
 </article>
@@ -47,7 +53,7 @@ const checkedTime = new Intl.DateTimeFormat("en", {
 <style>
   .deal-card {
     border: 1px solid var(--color-lobby-line);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-m);
     background: var(--color-lobby-raised);
     padding: 1rem;
     overflow-wrap: anywhere;
@@ -68,12 +74,31 @@ const checkedTime = new Intl.DateTimeFormat("en", {
   }
 
   .price {
+    color: var(--color-lobby-ink);
     font-size: 1.25rem;
     font-weight: 700;
   }
 
+  .regular {
+    color: var(--color-lobby-muted);
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+
+  .off {
+    font-size: 0.875rem;
+  }
+
   .deal-actions {
     margin-block-start: 0.75rem;
+  }
+
+  .deal-actions .btn {
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-ui);
+    text-transform: none;
   }
 
   .deal-actions p {

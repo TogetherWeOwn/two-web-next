@@ -5,6 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { expect } from "@playwright/test";
 import { checkMobileReviewKeyboard } from "./kit-game-review-controls.mjs";
 import {
   homeEvidencePage,
@@ -235,6 +236,127 @@ test("Kit home hero presents its heading and action at desktop and mobile widths
   });
 });
 
+test("Ember deal cards retain visible keyboard focus and AA contrast on hub and store views", {
+  timeout: 240_000,
+}, async () => {
+  const direct = {
+    name: "View on Steam for Signal Ridge",
+    href: "https://store.steampowered.com/app/1",
+    rel: "noopener",
+    price: "USD 0.00",
+  };
+  const sponsored = {
+    name: "View on Humble Bundle for Harbor Atlas",
+    href: "/deals?out=0ed54391-822e-48da-a8e3-d848695e9907&source=",
+    rel: "sponsored nofollow noreferrer noopener",
+    price: "USD 19.99",
+  };
+  const views = [
+    { source: "hub", search: "", offers: [direct, sponsored] },
+    { source: "store", search: "?store=steam", offers: [direct] },
+    { source: "store", search: "?store=humble", offers: [sponsored] },
+  ];
+  await withKitOfflineBrowser(
+    {
+      page: `<script lang="ts">
+      import DealsFixture from "../../../../test/fixtures/kit-deals-route.svelte";
+      let { data } = $props();
+    </script><DealsFixture {data} />`,
+      pageServer: 'export const load = ({ url }) => ({ store: url.searchParams.get("store") });',
+      searches: views.map(({ search }) => search),
+    },
+    async ({ page, open }) => {
+      for (const viewport of [
+        { width: 1280, height: 800 },
+        { width: 390, height: 844 },
+      ]) {
+        await page.setViewportSize(viewport);
+        for (const { source, search, offers } of views) {
+          await open(search);
+          const disclosure = page.getByText("Some links on this page are affiliate links.", {
+            exact: false,
+          });
+          await expect(disclosure).toHaveCount(Number(offers.includes(sponsored)));
+          if (offers.includes(sponsored)) {
+            await expect(disclosure.getByRole("link")).toHaveAttribute("href", "/terms");
+          }
+          for (const offer of offers) {
+            const link = page.getByRole("link", { name: offer.name, exact: true });
+            const card = page.getByRole("article").filter({ has: link });
+            const href = offer === sponsored ? offer.href + source : offer.href;
+            await expect(link).toHaveAttribute("href", href);
+            await expect(link).toHaveAttribute("rel", offer.rel);
+            await expect(card.locator(".price")).toHaveText(offer.price);
+            await expect(card.locator("time")).toHaveAttribute(
+              "datetime",
+              "2026-10-20T12:00:00.000Z",
+            );
+            await expect(
+              card.getByText("Verify the current price at the store.", { exact: false }),
+            ).toBeVisible();
+            await card.getByRole("heading").getByRole("link").focus();
+            await page.keyboard.press("Tab");
+            await expect(link).toBeFocused();
+            await expect(link).toHaveCSS("outline-style", "solid");
+            await expect(link).toHaveCSS("outline-width", "2px");
+            await expect(link).toHaveCSS("outline-offset", "3px");
+            assert.ok((await link.boundingBox()).height >= 44);
+            const ratios = await link.evaluate((element) => {
+              const contrast = (a, b) => {
+                const luminance = (color) =>
+                  color
+                    .match(/\d+/g)
+                    .map(Number)
+                    .map((channel) => channel / 255)
+                    .map((channel) =>
+                      channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
+                    )
+                    .reduce(
+                      (sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index],
+                      0,
+                    );
+                const values = [luminance(a), luminance(b)];
+                return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
+              };
+              const card = element.closest("article");
+              const panel = getComputedStyle(card).backgroundColor;
+              const action = getComputedStyle(element);
+              const price = getComputedStyle(card.querySelector(".price")).color;
+              const checked = getComputedStyle(card.querySelector("time")).color;
+              const disclosure = document.querySelector(".affiliate-disclosure");
+              const text = [
+                contrast(price, panel),
+                contrast(checked, panel),
+                contrast(action.color, action.backgroundColor),
+              ];
+              if (disclosure) {
+                const style = getComputedStyle(disclosure);
+                text.push(contrast(style.color, style.backgroundColor));
+                text.push(
+                  contrast(
+                    getComputedStyle(disclosure.querySelector("a")).color,
+                    style.backgroundColor,
+                  ),
+                );
+              }
+              return {
+                text,
+                fill: contrast(action.backgroundColor, panel),
+                focus: contrast(action.outlineColor, panel),
+              };
+            });
+            assert.ok(
+              ratios.text.every((ratio) => ratio >= 4.5),
+              JSON.stringify(ratios),
+            );
+            assert.ok(ratios.fill >= 3 && ratios.focus >= 3, JSON.stringify(ratios));
+          }
+        }
+      }
+    },
+  );
+});
+
 test("Kit offline fixture fixes the server render clock", async () => {
   await withKitOfflineBrowser(
     { now: Date.UTC(2030, 0, 2), page: "<p>{new Date().toISOString()}</p>" },
@@ -422,6 +544,295 @@ if (query.order === 'desc') rows.reverse();
       await assertSort("Title", "descending");
       assert.deepEqual(await rowTitles(), ["Fixture night Zulu", "Fixture night Alpha"]);
       await capture("title-descending");
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const region = page.getByRole("region", { name: "Events list" });
+      const titleLink = table.getByRole("link", { name: "Sort by title ascending" });
+      const titleCell = table.locator("tbody tr:first-child td:first-child");
+      const metrics = () =>
+        region.evaluate((element) => ({
+          offset: element.scrollLeft,
+          width: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          viewportWidth: document.documentElement.clientWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          focusWidth: getComputedStyle(element).outlineWidth,
+          tokenWidth: getComputedStyle(element).getPropertyValue("--focus-width").trim(),
+        }));
+      await titleLink.focus();
+      await page.keyboard.press("Shift+Tab");
+      assert.equal(await region.evaluate((element) => element.matches(":focus-visible")), true);
+      const before = await metrics();
+      assert.equal(before.tokenWidth, "2px");
+      assert.equal(before.focusWidth, before.tokenWidth);
+      assert.equal(before.documentWidth, before.viewportWidth);
+      assert.ok(before.scrollWidth > before.width, "the table overflows inside its region");
+      const titleLeft = (await titleCell.boundingBox()).x;
+      await page.keyboard.press("ArrowRight");
+      await region.waitForFunction(
+        (element, offset) => element.scrollLeft > offset,
+        before.offset,
+        {
+          timeout: 5000,
+        },
+      );
+      assert.ok(Math.abs((await titleCell.boundingBox()).x - titleLeft) < 1, "title stays in view");
+      if (process.env.KIT_CALENDAR_EVIDENCE_DIR) {
+        const directory = join(process.env.KIT_CALENDAR_EVIDENCE_DIR, "admin-events-sort");
+        await page.screenshot({ path: join(directory, "390-keyboard-scroll.png") });
+      }
+    },
+  );
+});
+
+test("Kit game reviews work with keyboard-only navigation and at a mobile viewport", async (t) => {
+  const saved = "?review=saved";
+  const evidence = process.env.KIT_CALENDAR_EVIDENCE_DIR;
+  await withKitOfflineBrowser(
+    {
+      searches: ["?reviews=off", "?reviews=guest", saved, "?review=reported", "?review=deleted"],
+      page: `<script>
+import { page } from '$app/state';
+import Game from '../games/[slug]/+page.svelte';
+import { gameReviewsEnabled } from '../../../../src/games/review-handler';
+import { reviewNotice } from '../../../../src/games/review-view';
+import { catalogPayloads } from '../../../../test/fixtures/catalog';
+
+const state = page.url.searchParams.get('reviews');
+const outcome = page.url.searchParams.get('review');
+const enabled = gameReviewsEnabled({
+  GAME_REVIEWS_ENABLED: state === 'off' ? 'false' : 'true',
+  IGDB_GAMES_ENABLED: 'true',
+});
+const data = {
+  ...catalogPayloads[0].expected,
+  coverUrl: null,
+  details: null,
+  jsonLd: '{}',
+  reviews: enabled ? {
+    score: { average: 4.5, count: 3 },
+    writer: state !== 'guest',
+    own: outcome === 'saved' ? { id: 'my-review', rating: 4, body: 'Great co-op.', status: 'pending' } : null,
+    reviews: [{ id: 'peer-review', rating: 5, body: 'Great with friends.', createdAt: '2026-11-20T00:00:00Z' }],
+  } : null,
+  reviewNotice: reviewNotice(outcome),
+};
+</script>
+<Game {data} />`,
+    },
+    async ({ page, open }) => {
+      const fixtureUrl = new URL(page.url());
+      const formUrl = new URL("/game-reviews/example-game/form", fixtureUrl);
+      // Capture the browser's real native POST without writing to a review store.
+      // The form-route tests cover the server's 303 and status mapping.
+      await page.route(formUrl.href, (route) =>
+        route.fulfill({ status: 200, contentType: "text/plain", body: "Form received" }),
+      );
+      const submit = async (activate, expected) => {
+        const [response] = await Promise.all([
+          page.waitForResponse(formUrl.href, { timeout: 5000 }),
+          page.waitForURL(formUrl.href, { timeout: 5000 }),
+          activate(),
+        ]);
+        const request = response.request();
+        assert.equal(request.method(), "POST");
+        assert.deepEqual(Object.fromEntries(new URLSearchParams(request.postData())), expected);
+      };
+
+      const region = page.getByRole("region", { name: "Member reviews" });
+      const radio = (name) => region.getByRole("radio", { name, exact: true });
+      const button = (name) => region.getByRole("button", { name, exact: true });
+      const body = region.getByRole("textbox", { name: "Short review (optional)" });
+      const consent = region.getByRole("checkbox", { name: /^I agree to publish/ });
+      const report = region.locator("summary").filter({ hasText: /^Report$/ });
+      const reason = region.getByRole("combobox", { name: "Reason", exact: true });
+      const deleteSummary = region.locator("summary").filter({ hasText: /^Delete my review$/ });
+      const capture = async (state) => {
+        if (!evidence) return;
+        const dir = join(evidence, "game-reviews");
+        await mkdir(dir, { recursive: true });
+        await page.screenshot({ path: join(dir, `${state}-${page.viewportSize().width}.png`) });
+      };
+      const result = async (outcome, message) => {
+        const url = new URL(`?review=${outcome}#reviews`, fixtureUrl);
+        await page.goto(url.href);
+        const status = region.getByRole("status");
+        assert.equal(await status.innerText(), message);
+        assert.equal(await status.evaluate((el) => el === document.activeElement), true);
+      };
+      const key = (name) => page.keyboard.press(name);
+      const focused = async (control) => {
+        assert.equal(
+          await control.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return (
+              el === document.activeElement &&
+              el.matches(":focus-visible") &&
+              style.outlineStyle !== "none" &&
+              Number.parseFloat(style.outlineWidth) > 0
+            );
+          }),
+          true,
+          `${control} shows keyboard focus`,
+        );
+      };
+      const tab = async (control, chord = "Tab") => {
+        await key(chord);
+        await focused(control);
+      };
+
+      await t.test(
+        "desktop keyboard can publish, edit, report and delete with visible focus",
+        async () => {
+          const editControls = [radio("4"), body, consent, button("Update review"), deleteSummary];
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await open("");
+          await tab(page.getByRole("link", { name: "Skip to content" }));
+          await key("Enter");
+          // Reviews follow the game details and similar games in reading order.
+          await tab(page.getByRole("link", { name: "View on IGDB.com" }));
+          await tab(page.getByRole("link", { name: "Other Game", exact: true }));
+          await tab(radio("1"));
+          await key("ArrowRight");
+          await focused(radio("2"));
+          assert.equal(await radio("2").isChecked(), true);
+          await tab(body);
+          await page.keyboard.type("Great co-op.");
+          await tab(consent);
+          await tab(button("Publish review"));
+          await key("Enter");
+          await focused(consent);
+          assert.equal(await consent.evaluate((el) => el.validity.valueMissing), true);
+          await capture("first");
+          await key("Space");
+          await tab(button("Publish review"));
+          await submit(() => key("Enter"), {
+            action: "save",
+            rating: "2",
+            body: "Great co-op.",
+            consent: "yes",
+          });
+
+          await result("saved", "Review saved. It appears here once a moderator approves it.");
+          await capture("edit");
+          await tab(radio("4"));
+          await key("ArrowLeft");
+          await focused(radio("3"));
+          await tab(body);
+          assert.equal(await body.inputValue(), "Great co-op.");
+          await key("Control+a");
+          await page.keyboard.type("Even better with friends.");
+          await tab(consent);
+          await key("Space");
+          await tab(button("Update review"));
+          await submit(() => key("Enter"), {
+            action: "save",
+            rating: "3",
+            body: "Even better with friends.",
+            consent: "yes",
+          });
+
+          await result("saved", "Review saved. It appears here once a moderator approves it.");
+          for (const control of editControls) await tab(control);
+          assert.equal(await button("Delete permanently").isVisible(), false);
+          await key("Enter");
+          await tab(button("Delete permanently"));
+          await capture("delete");
+          await tab(deleteSummary, "Shift+Tab");
+          await key("Enter");
+          await tab(report);
+          assert.equal(await reason.isVisible(), false);
+          await key("Space");
+          await tab(reason);
+          await key("ArrowDown");
+          assert.equal(await reason.inputValue(), "spam");
+          await tab(button("Send report"));
+          await capture("report");
+          await submit(() => key("Enter"), {
+            action: "report",
+            reason: "spam",
+            review: "peer-review",
+          });
+          await result("reported", "Thanks. A moderator will look at your report.");
+
+          await result("saved", "Review saved. It appears here once a moderator approves it.");
+          for (const control of editControls) await tab(control);
+          await key("Enter");
+          await tab(button("Delete permanently"));
+          await submit(() => key("Enter"), { action: "delete" });
+          await result("deleted", "Your review is deleted.");
+          assert.equal(await deleteSummary.count(), 0);
+        },
+      );
+
+      await t.test(
+        "mobile controls fit, offer larger targets and submit without JavaScript",
+        async () => {
+          await page.setViewportSize({ width: 390, height: 844 });
+          await open("?reviews=off");
+          assert.equal(await region.count(), 0);
+          await open("?reviews=guest");
+          assert.equal(await region.getByText("Great with friends.").isVisible(), true);
+          assert.equal(await region.locator("form").count(), 0);
+          await open("");
+          const labelFor = (role, name) =>
+            region.locator("label").filter({
+              has: page.getByRole(role, { name, exact: typeof name === "string" }),
+            });
+          const allFit = async (controls) => {
+            assert.equal(
+              await page.evaluate(() => document.documentElement.scrollWidth),
+              390,
+              "review controls do not cause horizontal scrolling",
+            );
+            for (const control of controls) {
+              const box = await control.boundingBox();
+              assert.ok(
+                box &&
+                  box.x >= 0 &&
+                  box.x + box.width <= 390 &&
+                  box.width >= 44 &&
+                  box.height >= 44,
+                `${control} fits and offers a 44px target`,
+              );
+            }
+          };
+          const ratingTargets = ["1", "2", "3", "4", "5"].map((name) => labelFor("radio", name));
+          const consentTarget = labelFor("checkbox", /^I agree to publish/);
+          assert.equal(await region.getByRole("radio").count(), ratingTargets.length);
+          await allFit([...ratingTargets, body, consentTarget, button("Publish review")]);
+          await ratingTargets[4].click();
+          assert.equal(await radio("5").isChecked(), true);
+          await body.fill("Great co-op.");
+          // The entire consent label is clickable, including its wrapped text.
+          await consentTarget.click();
+          assert.equal(await consent.isChecked(), true);
+          await capture("first");
+          await submit(() => button("Publish review").click(), {
+            action: "save",
+            rating: "5",
+            body: "Great co-op.",
+            consent: "yes",
+          });
+          await result("saved", "Review saved. It appears here once a moderator approves it.");
+          await capture("edit");
+          await deleteSummary.click();
+          await allFit([button("Update review"), deleteSummary, button("Delete permanently")]);
+          await button("Delete permanently").scrollIntoViewIfNeeded();
+          await capture("delete");
+          await deleteSummary.click();
+          await report.click();
+          await allFit([report, reason, button("Send report")]);
+          await reason.selectOption("spoiler");
+          await capture("report");
+          await submit(() => button("Send report").click(), {
+            action: "report",
+            reason: "spoiler",
+            review: "peer-review",
+          });
+          await result("reported", "Thanks. A moderator will look at your report.");
+        },
+      );
     },
   );
 });
@@ -508,6 +919,81 @@ import SiteFooter from '#lib/SiteFooter.svelte';
         "footer background changes when its theme declaration is removed",
       );
       assert.deepEqual(unexpected, []);
+    },
+  );
+});
+
+test("catalog headers link to the enabled browse page at desktop and mobile widths", async () => {
+  const states = [
+    { source: "deals", index: "true", href: "/games" },
+    { source: "deals", index: "false", href: "/deals?view=games" },
+    { source: "game", index: "true", href: "/games" },
+    { source: "game", index: "false", href: "/deals?view=games" },
+  ].map((state) => ({ ...state, search: `?source=${state.source}&index=${state.index}` }));
+  const fixtureEvidence = process.env.KIT_CALENDAR_EVIDENCE_DIR;
+  const directory = fixtureEvidence && join(fixtureEvidence, "catalog-browse");
+  if (directory) await mkdir(directory, { recursive: true });
+
+  await withKitOfflineBrowser(
+    {
+      searches: states.map(({ search }) => search),
+      pageServer: `
+import { gamesBrowseHref } from "../../../../src/games/routes";
+import { catalogPayloads } from "../../../../test/fixtures/catalog";
+
+export function load({ url }) {
+  const [game, deals] = catalogPayloads;
+  const source = url.searchParams.get("source") === "game" ? game : deals;
+  return {
+    game: source === game,
+    catalog: {
+      ...source.expected,
+      canonical: "https://example.test" + source.path,
+      jsonLd: "{}",
+      gamesEnabled: true,
+      dealsEnabled: true,
+      coverUrl: null,
+      deals: source.expected.deals.map((deal) => ({ ...deal, coverUrl: null })),
+      gamesBrowseHref: gamesBrowseHref({
+        IGDB_GAMES_ENABLED: "true",
+        GAMES_INDEX_ENABLED: url.searchParams.get("index"),
+        DEALS_HUB_ENABLED: "true",
+      }),
+    },
+  };
+}`,
+      page: `<script>
+import Deals from "../deals/+page.svelte";
+import Game from "../games/[slug]/+page.svelte";
+let { data } = $props();
+</script>
+{#if data.game}<Game data={data.catalog} />
+{:else}<Deals data={data.catalog} />{/if}`,
+    },
+    async ({ page, open }) => {
+      for (const { source, index, search, href } of states) {
+        for (const [width, height] of [
+          [1280, 800],
+          [390, 844],
+        ]) {
+          await page.setViewportSize({ width, height });
+          await open(search);
+          const label = `${source}, index ${index}, ${width}px`;
+          const link = page.getByRole("link", { name: "Browse all games", exact: true });
+          assert.equal(await link.getAttribute("href"), href, label);
+          await link.click({ trial: true });
+          if (directory) {
+            const name = `${source}-index-${index}-${width}`;
+            const after = await page.screenshot({ animations: "disabled" });
+            // Restore the original destination as a visual control on the same SSR page.
+            await link.evaluate((element) => element.setAttribute("href", "/deals?view=games"));
+            const before = await page.screenshot({ animations: "disabled" });
+            await writeFile(join(directory, `${name}-before.png`), before);
+            await writeFile(join(directory, `${name}-after.png`), after);
+            assert.ok(before.equals(after), `Browse link layout at ${label}`);
+          }
+        }
+      }
     },
   );
 });
@@ -981,11 +1467,23 @@ describe("calendar screen", () => {
   test("renders variants without JavaScript", async (t) => {
     await testCalendarVariants(
       t,
-      ["populated", "list", "empty", "gap", "filtered", "failure", "partial", "month-empty"],
+      [
+        "populated",
+        "list",
+        "empty",
+        "gap",
+        "filtered",
+        "failure",
+        "partial",
+        "month-empty",
+        "game-catalog",
+        "game-only",
+      ],
       `<script lang="ts">
 import CalendarScreen from '#lib/CalendarScreen.svelte';
 import { monthGrid } from '../../../../src/islands/contracts';
-const state = { view: ["filtered", "list", "gap"].includes(scenario) ? "list" as const : "calendar" as const, month: '2026-06', q: scenario === "filtered" ? "chess" : "", game: '', past: false, page: 1 };
+const gameFilter = ["game-catalog", "game-only"].includes(scenario) ? "Chess" : null;
+const state = { view: gameFilter || ["filtered", "list", "gap"].includes(scenario) ? "list" as const : "calendar" as const, month: '2026-06', q: scenario === "filtered" ? "chess" : "", game: gameFilter ?? '', past: false, page: 1 };
 const now = new Date('2026-06-15T12:00:00Z');
 const event = { key: 'game', title: 'Game night', startsAt: new Date('2026-06-15T18:00:00Z'), zone: 'UTC', cancelled: false, ongoing: false, availability: '2 seats left' };
 const listEvent = { kind: 'event' as const, key: 'game', eventKey: 'game', title: 'Game night', titleSegments: null, zone: 'UTC', startsAt: event.startsAt, endsAt: null, location: null, description: null, passage: null, availability: { state: 'open' as const, text: 'Spots open', ongoing: false }, status: 'published', game: null, host: '', goingCount: 1, goingOccupancy: 1, capacity: null };
@@ -993,7 +1491,7 @@ const gapEvent = { eventKey: 'past', title: 'Previous game night', startsAt: new
 const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', scenario === "populated" || scenario === "partial" ? [event] : []]]));
 </script>
 <svelte:head><link rel="stylesheet" href="/styles.css" /><link rel="stylesheet" href="/theme-tokens.css" /><link rel="stylesheet" href="/theme.css" /><link rel="stylesheet" href="/schedule-theme.css" /></svelte:head>
-<div class="base-theme schedule-theme"><main class="events-page"><CalendarScreen {state} appUrl="https://example.test" games={[]} gameFilter={null} past={[]} gapPast={scenario === "gap" ? [gapEvent] : []} upcoming={scenario === "list" ? [listEvent] : []} totalPages={1} showPast={false} emptyState={scenario === "empty" ? 'never' : scenario === "gap" ? 'gap' : scenario === "failure" ? 'error' : null} discordFailed={scenario === "failure" || scenario === "partial"} discordRead={scenario === "failure" || scenario === "partial" ? -1 : 0} hasVisibleResults={scenario === "populated" || scenario === "list" || scenario === "partial" || scenario === "month-empty"} outOfRange={false} searchMiss={scenario === "filtered"} monthEmpty={scenario === "month-empty"} inviteUrl="https://discord.test/invite" member={false} {weeks} zone="UTC" {now} /></main></div>`,
+<div class="base-theme schedule-theme"><main class="events-page"><CalendarScreen {state} appUrl="https://example.test" games={gameFilter ? [gameFilter] : []} {gameFilter} gameCatalogHref={scenario === "game-catalog" ? "/games/chess-classic" : undefined} past={[]} gapPast={scenario === "gap" ? [gapEvent] : []} upcoming={scenario === "list" || gameFilter ? [{...listEvent, game: gameFilter}] : []} totalPages={1} showPast={false} emptyState={scenario === "empty" ? 'never' : scenario === "gap" ? 'gap' : scenario === "failure" ? 'error' : null} discordFailed={scenario === "failure" || scenario === "partial"} discordRead={scenario === "failure" || scenario === "partial" ? -1 : 0} hasVisibleResults={!!gameFilter || scenario === "populated" || scenario === "list" || scenario === "partial" || scenario === "month-empty"} outOfRange={false} searchMiss={scenario === "filtered"} monthEmpty={scenario === "month-empty"} inviteUrl="https://discord.test/invite" member={false} {weeks} zone="UTC" {now} /></main></div>`,
       async ({ page, html }, scenario) => {
         assert.match(html, /data-island="events-calendar"/);
         assert.deepEqual(
@@ -1005,6 +1503,17 @@ const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', scena
         const form = page.locator('form[role="search"]');
         assert.equal(await form.getAttribute("method"), "get");
         assert.equal(await form.getAttribute("action"), "/events");
+        const catalogLink = form.getByRole("link", { name: "View Chess in the game catalog" });
+        if (scenario === "game-catalog") {
+          assert.equal(await catalogLink.getAttribute("href"), "/games/chess-classic");
+          assert.equal(await catalogLink.isVisible(), true);
+        } else {
+          assert.equal(await catalogLink.count(), 0);
+        }
+        if (["game-catalog", "game-only"].includes(scenario)) {
+          assert.equal(await form.getByLabel("Filter by game").inputValue(), "Chess");
+          assert.match(await page.getByTestId("events-list").innerText(), /Game night/i);
+        }
         assert.equal(await page.getByTestId("events-read-retry").isHidden(), true);
         assert.equal(await page.getByTestId("events-read-clear").isHidden(), true);
         if (scenario === "populated") {
@@ -1075,11 +1584,17 @@ const weeks = monthGrid(state.month, '2026-06-15', new Map([['2026-06-15', scena
           ["mobile", 390, 844],
         ]) {
           await page.setViewportSize({ width, height });
-          const isList = ["filtered", "list", "gap"].includes(scenario);
+          const isList = ["filtered", "list", "gap", "game-catalog", "game-only"].includes(
+            scenario,
+          );
           const selected = page.getByTestId(isList ? "events-view-list" : "events-view-calendar");
           assert.equal(await selected.getAttribute("aria-current"), "page");
-          const background = await selected.evaluate((el) => getComputedStyle(el).backgroundColor);
-          assert.equal(background, "rgb(46, 36, 32)");
+          const { backgroundColor, color } = await selected.evaluate((el) => {
+            const style = getComputedStyle(el);
+            return { backgroundColor: style.backgroundColor, color: style.color };
+          });
+          assert.equal(backgroundColor, "rgb(255, 156, 54)");
+          assert.equal(color, "rgb(29, 11, 0)");
           await page.getByTestId("events-view-list").focus();
           await page.keyboard.press("Tab");
           const focused = page

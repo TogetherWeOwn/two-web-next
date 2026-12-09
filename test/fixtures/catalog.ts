@@ -1,5 +1,24 @@
 import { cachedGame } from "./igdb";
 
+export const eightUnlistedPlatforms = [
+  "Amiga",
+  "Atari 2600",
+  "Dreamcast",
+  "Game & Watch",
+  "Nintendo 64",
+  "PlayStation Vita",
+  "Sega Saturn",
+  "Wii U",
+];
+
+export const mixedPlatforms = [
+  "Dreamcast",
+  "Game & Watch",
+  "Nintendo Switch",
+  "Wii U",
+  "Xbox Series X|S",
+];
+
 const bothFlags = { games: "true", deals: "true" };
 
 export const catalogRefusals = [
@@ -91,8 +110,10 @@ export const catalogPayloads = [
     },
     expected: {
       name: "Example Game",
+      catalogTitle: "Example Game",
       slug: "example-game",
       dealsEnabled: false,
+      gamesBrowseHref: null,
       deals: [],
       hasAffiliateLinks: false,
       summary: "A fixture game.",
@@ -112,6 +133,7 @@ export const catalogPayloads = [
       prices: null,
       reviews: null,
       reviewNotice: null,
+      upcomingEvents: [],
       search: { title: "Example Game", description: "Example Game · A fixture game." },
     },
   },
@@ -136,10 +158,12 @@ export const catalogPayloads = [
     },
     expected: {
       gamesEnabled: false,
+      gamesBrowseHref: null,
       directory: null,
       store: null,
       storeSlug: null,
       freeOnly: false,
+      lowOnly: false,
       stores: [
         { slug: "humble", name: "Humble Bundle" },
         { slug: "steam", name: "Steam" },

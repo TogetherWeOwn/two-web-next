@@ -35,8 +35,12 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
   it("is the jobs-only entry with no fetch handler", () => {
     expect(jobs.name).toBe("two-web-jobs");
     expect(jobs.main).toBe("src/jobs-worker.ts");
-    expect(jobsEntry).toMatch(/queue:\s*handleQueue/);
-    expect(jobsEntry).toMatch(/return handleScheduled\(controller, env\)/);
+    expect(jobsEntry).toMatch(
+      /observeJobsHandler\("queue", env\.CF_VERSION_METADATA, \(\) => handleQueue\(batch, env, ctx\)\)/,
+    );
+    expect(jobsEntry).toMatch(
+      /observeJobsHandler\("scheduled", env\.CF_VERSION_METADATA, \(\) =>\s+handleScheduled\(controller, env\)/,
+    );
     expect(jobsEntry).toMatch(
       /ctx\.waitUntil\(catalogJob\("igdb", handleIgdbScheduled\(controller, env\)\)\)/,
     );
@@ -124,6 +128,16 @@ describe("jobs Worker config (wrangler.jobs.jsonc)", () => {
 describe("production jobs split (wrangler.jobs.jsonc env.production)", () => {
   const production = jobs.env?.production;
   const webProduction = main.env?.production;
+
+  it("refreshes the verified Steam launch catalog on the production cron owner", () => {
+    expect(production?.vars?.IGDB_GAMES_ENABLED).toBe("true");
+    expect(production?.vars?.DEALS_HUB_ENABLED).toBe("true");
+    const stagingSteam = JSON.parse(jobs.vars.DEALS_PRODUCT_MAP).steam;
+    const productionMap = JSON.parse(production?.vars?.DEALS_PRODUCT_MAP ?? "{}");
+    expect(stagingSteam["1091500"]).toBe(1877);
+    expect(productionMap.steam).toEqual(stagingSteam);
+    expect(Object.keys(productionMap).sort()).toEqual(["indiegala", "steam"]);
+  });
 
   it("is a routeless production Worker that owns both production crons", () => {
     expect(production?.name).toBe("two-web-jobs-production");

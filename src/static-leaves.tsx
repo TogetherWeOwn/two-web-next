@@ -16,12 +16,13 @@ import { CrossplayChecker } from "./screens/crossplay-checker";
 import { PLANNER_CANONICAL, plannerJsonLd } from "./seo-json-ld";
 import { vanityRedirects } from "./static-public";
 import {
-  PLANNER_CACHE,
   PLANNER_DESCRIPTION,
   PLANNER_MARKDOWN,
   PLANNER_PATH,
   PLANNER_STYLES,
   PLANNER_TITLE,
+  PLANNER_VARY,
+  plannerBrowserCache,
   planSquad,
 } from "./timezone-planner";
 import { TimezonePlanner } from "./timezone-planner-view";
@@ -45,8 +46,10 @@ export function registerStaticLeaves(app: Hono<{ Bindings: Env }>): void {
   });
 
   app.get(PLANNER_PATH, (c) => {
-    c.header("cache-control", PLANNER_CACHE);
-    const plan = planSquad(new URL(c.req.url).searchParams);
+    const now = Date.now();
+    const plan = planSquad(new URL(c.req.url).searchParams, now);
+    c.header("cache-control", plannerBrowserCache(c.req.raw, plan, now));
+    c.header("vary", PLANNER_VARY);
     return c.html(
       <Layout
         title={`${PLANNER_TITLE} — Together We Own`}

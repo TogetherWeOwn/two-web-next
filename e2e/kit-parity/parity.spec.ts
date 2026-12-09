@@ -1,9 +1,11 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import AxeBuilder from "@axe-core/playwright";
 import {
   expect,
   test,
   type APIRequestContext,
   type APIResponse,
+  type Locator,
   type Page,
 } from "@playwright/test";
 import postgres from "postgres";
@@ -2359,7 +2361,8 @@ test("Kit calendar styles survive a swap into the old document", async ({ page }
   const selected = page.locator("nav.segments").getByTestId("events-view-calendar");
   await expect(selected).toHaveAttribute("aria-current", "page");
   await expect(selected).toHaveCSS("gap", "8px");
-  await expect(selected).toHaveCSS("background-color", "rgb(46, 36, 32)");
+  await expect(selected).toHaveCSS("background-color", "rgb(255, 156, 54)");
+  await expect(selected).toHaveCSS("color", "rgb(29, 11, 0)");
   await page.getByTestId("events-view-list").click();
   const row = page.getByTestId("event-card").first();
   await expect(row.locator(".schedule-when")).toBeVisible();
@@ -3423,6 +3426,21 @@ async function sweepArchiveTurns(): Promise<void> {
   }
 }
 
+async function expectArchiveFocus(control: Locator): Promise<void> {
+  await expect(control).toBeFocused();
+  await expect(control).toHaveCSS("outline-style", "solid");
+  await expect(control).toHaveCSS("outline-width", "2px");
+  await expect(control).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+}
+
+async function captureArchiveState(page: Page, state: string): Promise<void> {
+  const name = `kit-review-archive-${state}`;
+  await test.info().attach(name, {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
+}
+
 test.describe("archive page turns prove successful paging and history", () => {
   test.beforeAll(async () => {
     await seedArchiveTurns();
@@ -3431,6 +3449,150 @@ test.describe("archive page turns prove successful paging and history", () => {
   test.afterAll(async () => {
     await sweepArchiveTurns();
   });
+
+  for (const { name, size } of PARITY_VIEWPORTS) {
+    test(`Kit archive Ember subscription controls on ${name}`, async ({ browser }) => {
+      const context = await browser.newContext({ baseURL: KIT_ORIGIN, viewport: size });
+      try {
+        await context.route("**/*", (route) =>
+          new URL(route.request().url()).origin === KIT_ORIGIN
+            ? route.continue()
+            : route.abort("blockedbyclient"),
+        );
+        await context.addCookies([{ name: "e2e-archive-bypass", value: "1", url: KIT_ORIGIN }]);
+        // Make clipboard permission deterministic while exercising the shipped copy island.
+        await context.addInitScript(() => {
+          Object.defineProperty(navigator, "clipboard", {
+            value: { writeText: async (value: string) => sessionStorage.setItem("copied", value) },
+          });
+        });
+        const page = await context.newPage();
+        const response = await page.goto("/events/past");
+        expect(response?.headers()["x-two-renderer"]).toBe("kit");
+        const help = page.getByTestId("subscription-help");
+        const summary = help.locator("summary");
+        const field = help.getByLabel("Calendar feed URL");
+        const copy = help.getByRole("button", { name: "Copy feed URL" });
+        const status = help.getByRole("status");
+        const audit = () =>
+          new AxeBuilder({ page })
+            .include('[data-testid="subscription-help"]')
+            .include("[data-archive-pager]")
+            .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+            .analyze();
+
+        await expect(field).toBeHidden();
+        await expect(help).toHaveCSS("background-color", "rgb(36, 28, 25)");
+        expect((await audit()).violations).toEqual([]);
+        await page.getByRole("link", { name: "Download calendar (.ics)" }).press("Tab");
+        await expectArchiveFocus(summary);
+        await captureArchiveState(page, `closed-${name}`);
+
+        await page.keyboard.press("Enter");
+        await expect(summary).toHaveCSS("color", "rgb(255, 156, 54)");
+        await page.keyboard.press("Tab");
+        await expectArchiveFocus(field);
+        await expect(field).toHaveValue(`${KIT_ORIGIN}/events.ics`);
+        await expect(field).toHaveCSS("background-color", "rgb(21, 16, 15)");
+        await expect(field).toHaveCSS("border-top-color", "rgb(168, 154, 142)");
+        expect(await page.evaluate("document.documentElement.scrollWidth")).toBe(size.width);
+        expect((await audit()).violations).toEqual([]);
+        await captureArchiveState(page, `expanded-${name}`);
+
+        await page.keyboard.press("Tab");
+        await expectArchiveFocus(copy);
+        await page.keyboard.press("Space");
+        await expect(status).toHaveText("Calendar feed URL copied.");
+        await expect(status).toHaveCSS("background-color", "rgb(46, 36, 32)");
+        await expect(status).toHaveCSS("color", "rgb(246, 241, 234)");
+        expect(await page.evaluate(() => sessionStorage.getItem("copied"))).toBe(
+          `${KIT_ORIGIN}/events.ics`,
+        );
+        await status.scrollIntoViewIfNeeded();
+        await expect(status).toBeInViewport();
+        await captureArchiveState(page, `copied-${name}`);
+      } finally {
+        await context.close();
+      }
+    });
+
+    test(`Kit archive Ember pager and feeds work without JavaScript on ${name}`, async ({
+      browser,
+    }) => {
+      const context = await browser.newContext({
+        baseURL: KIT_ORIGIN,
+        viewport: size,
+        javaScriptEnabled: false,
+      });
+      try {
+        await context.route("**/*", (route) =>
+          new URL(route.request().url()).origin === KIT_ORIGIN
+            ? route.continue()
+            : route.abort("blockedbyclient"),
+        );
+        await context.addCookies([{ name: "e2e-archive-bypass", value: "1", url: KIT_ORIGIN }]);
+        const page = await context.newPage();
+        expect((await page.goto("/events/past"))?.headers()["x-two-renderer"]).toBe("kit");
+        const list = page.getByTestId("past-events-list");
+        const pager = page.getByRole("navigation", { name: "Past event pages" });
+        const subscribe = page.getByTestId("events-subscribe");
+        const summary = page.getByTestId("subscription-help").locator("summary");
+        await expect(subscribe).toHaveAttribute(
+          "href",
+          `webcal://${new URL(KIT_ORIGIN).host}/events.ics`,
+        );
+        for (const [label, path, body] of [
+          ["RSS feed", "/events.rss", "<rss"],
+          ["Download calendar (.ics)", "/events.ics", "BEGIN:VCALENDAR"],
+        ] as const) {
+          const link = page.getByRole("link", { name: label });
+          await expect(link).toHaveAttribute("href", `${KIT_ORIGIN}${path}`);
+          const feed = await context.request.get(path, { maxRedirects: 0 });
+          expect(feed.status()).toBe(200);
+          expect(await feed.text()).toContain(body);
+          const nativeRequest = page.waitForRequest(
+            (request) => request.url() === `${KIT_ORIGIN}${path}` && request.isNavigationRequest(),
+          );
+          await link.press("Enter");
+          await nativeRequest;
+          await page.goto("/events/past");
+        }
+        await page.getByRole("link", { name: "upcoming schedule" }).press("Tab");
+        await expectArchiveFocus(subscribe);
+        await summary.press("Enter");
+        await expect(page.getByLabel("Calendar feed URL")).toHaveAttribute("readonly", "");
+        await expect(page.getByTestId("subscription-copy-button")).toBeHidden();
+        await summary.press("Space");
+        await expect(page.getByLabel("Calendar feed URL")).toBeHidden();
+
+        for (const [label, from, to, destination, title] of [
+          ["Older", 1, 2, "/events/past?page=2", archiveTurnTitle(4)],
+          ["Newer", 2, 1, "/events/past", archiveTurnTitle(24)],
+        ] as const) {
+          const link = pager.getByRole("link", { name: label });
+          await expect(pager).toContainText(`Page ${from} of 2`);
+          await expect(link).toHaveAttribute("href", destination);
+          await expect(link).toHaveCSS("background-color", "rgb(36, 28, 25)");
+          await expect(link).toHaveCSS("border-top-color", "rgb(168, 154, 142)");
+          await list.getByRole("link").last().press("Tab");
+          await expectArchiveFocus(link);
+          await captureArchiveState(page, `${label.toLowerCase()}-focused-${name}`);
+          const nextDocument = page.waitForResponse(
+            (response) =>
+              response.url() === `${KIT_ORIGIN}${destination}` &&
+              response.request().isNavigationRequest(),
+          );
+          await page.keyboard.press("Enter");
+          const navigation = await nextDocument;
+          expect(navigation.headers()["x-two-renderer"]).toBe("kit");
+          await expect(pager).toContainText(`Page ${to} of 2`);
+          await expect(list).toContainText(title);
+        }
+      } finally {
+        await context.close();
+      }
+    });
+  }
 
   test("Kit metadata-less archive pagination preserves the restored notice for navigation", async ({
     browser,
@@ -3923,15 +4085,12 @@ test("isolated Kit season board shows the named viewer at both widths", async ({
         );
         if ("viewer" in view) {
           const table = page.getByRole("table");
-          const label = twin === "season" ? `${VIEWER} (you)` : VIEWER;
           const viewer = table.getByRole("row").filter({
-            has: page.getByRole("rowheader", { name: label, exact: true }),
+            has: page.getByRole("rowheader", { name: `${VIEWER} (you)`, exact: true }),
           });
           await expect(viewer).toHaveAttribute("aria-current", "true");
           await expect(viewer.getByRole("cell")).toHaveText([...view.viewer]);
-          await expect(table.getByRole("rowheader", { name: /\(you\)$/ })).toHaveCount(
-            twin === "season" ? 1 : 0,
-          );
+          await expect(table.getByRole("rowheader", { name: /\(you\)$/ })).toHaveCount(1);
           await viewer.scrollIntoViewIfNeeded();
           await expect(viewer).toBeInViewport({ ratio: 1 });
           if (name === "mobile") {
@@ -4451,10 +4610,51 @@ test("native Kit crossplay checker shares and restores a party selection without
     await expect(
       page.getByRole("heading", { name: "PS5, Xbox & PC Crossplay Checker" }),
     ).toBeVisible();
+    const form = page.getByRole("form", { name: "Find compatible games" });
+    const query = page.getByLabel("Game title");
+    const platforms = page.getByLabel("Platforms playing together");
+    for (const panel of [
+      form,
+      page.locator(".crossplay-results > li").first(),
+      page.getByRole("region", { name: "Find your next squad" }),
+    ]) {
+      await expect(panel).toHaveCSS("background-image", /^linear-gradient\(/);
+      await expect(panel).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+    }
+    for (const field of [query, platforms]) {
+      await expect(field).toHaveCSS("background-color", "rgb(28, 22, 20)");
+      await expect(field).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+      await expect(field).toHaveCSS("border-top-style", "solid");
+      await expect(field).toHaveCSS("border-top-width", "1px");
+    }
     await capture("catalog");
 
-    await page.getByLabel("Game title").fill("galactic");
-    await page.getByLabel("Platforms playing together").selectOption("xbox-pc");
+    await query.focus();
+    await page.keyboard.press("Tab");
+    await expect(platforms).toBeFocused();
+    await expect(platforms).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("keyboard-focus");
+    await page.emulateMedia({ forcedColors: "active" });
+    await expect(form).toHaveCSS("background-image", "none");
+    await expect(form).toHaveCSS("border-top-style", "solid");
+    const highlight = await page.evaluate(() => {
+      const sample = document.createElement("span");
+      sample.style.forcedColorAdjust = "none";
+      sample.style.color = "Highlight";
+      document.body.appendChild(sample);
+      const color = getComputedStyle(sample).color;
+      sample.remove();
+      return color;
+    });
+    await expect(platforms).toHaveCSS("outline-color", highlight);
+    await expect(platforms).toHaveCSS("outline-style", "solid");
+    await expect(platforms).toHaveCSS("outline-width", "2px");
+    await capture("forced-colors");
+    await page.emulateMedia({ forcedColors: "none" });
+
+    await query.fill("galactic");
+    await platforms.selectOption("xbox-pc");
     await page.getByLabel("Squad size").selectOption("4");
     await page.getByLabel("Play mode").selectOption("coop");
     await page.getByRole("button", { name: "Check crossplay" }).click();
@@ -4493,6 +4693,42 @@ test("native Kit crossplay checker shares and restores a party selection without
   } finally {
     await context.close();
   }
+});
+
+test.describe("Kit game picker", () => {
+  test.use({ baseURL: KIT_ORIGIN, javaScriptEnabled: false });
+  test("supports keyboard use and restores shared picks", async ({ page, context }) => {
+    await page.goto("/tools/game-picker");
+    await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Group size")).toBeFocused();
+    await page.getByLabel("Group size").selectOption("3");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Pick a game" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/[?&]game=deep-rock-galactic(?:[&#]|$)/);
+    const recipient = await context.newPage();
+    await recipient.goto(page.url());
+    await expect(recipient.getByRole("heading", { name: "Deep Rock Galactic" })).toBeVisible();
+    await expect(recipient.getByRole("radio", { name: "PC", exact: true })).toBeChecked();
+    await expect(recipient.getByLabel("Group size")).toHaveValue("3");
+
+    await page.getByRole("link", { name: "Pick another game" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Fortnite" })).toBeVisible();
+    await page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" }).check();
+    await page.getByRole("button", { name: "Pick a game" }).press("Enter");
+    await expect(page.getByText("Party platforms · PC + PS5 + Xbox Series X|S")).toBeVisible();
+
+    await page.getByLabel("Group size").selectOption("8");
+    await page.getByRole("button", { name: "Pick a game" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "No matching game" })).toBeVisible();
+    await page.getByRole("link", { name: "Change group" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Your group" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("radio", { name: "Crossplay (PS5 · Xbox · PC)" })).toBeFocused();
+  });
 });
 
 test("crossplay Markdown is available through the Kit origin and Hono serves the same compatibility answer", async ({
@@ -4547,6 +4783,71 @@ test("Kit SSR timezone planner preserves a shared start and enhances it under CS
       contentType: "image/png",
     });
   }
+});
+
+test("timezone planner keeps controls readable through focus and date validation", async ({
+  page,
+}) => {
+  const response = await page.goto(
+    `${KIT_ORIGIN}/tools/timezone-planner?date=2027-01-09&region=us-central&region=us-west&region=us-mountain&region=us-east`,
+  );
+  expect(response?.status()).toBe(200);
+  expect(response?.headers()["x-two-renderer"]).toBe("kit");
+
+  const planner = page.locator(".timezone-planner");
+  const date = planner.locator("#planner-date");
+  const copy = planner.getByRole("button", { name: "Copy full date and time" });
+  const firstRegion = planner.getByRole("combobox", { name: "Player 1", exact: true });
+
+  await expect(planner.locator("[data-overlap]")).toHaveText(
+    "Sat, 8:00 PM CST – Sat, 11:00 PM CST",
+  );
+  await expect(planner.locator(".planner-local-times dd:visible")).toHaveCount(4);
+  await expect(planner.locator(".planner-timestamps code")).toHaveCount(3);
+  await expect(planner.getByRole("link", { name: "Join TWO Discord" })).toHaveAttribute(
+    "href",
+    "/join?source=seo_tool_timezone",
+  );
+  await expect(planner.getByRole("link", { name: "Browse events" })).toHaveAttribute(
+    "href",
+    "/events",
+  );
+  await expect(firstRegion).toHaveCSS("border-top-color", "rgb(133, 118, 107)");
+  await expect(copy).toHaveCSS("color", "rgb(246, 241, 234)");
+  const { violations } = await new AxeBuilder({ page })
+    .include(".timezone-planner")
+    .withRules(["color-contrast"])
+    .analyze();
+  expect(violations).toEqual([]);
+
+  await firstRegion.focus();
+  await page.keyboard.press("Tab");
+  const secondRegion = planner.getByRole("combobox", { name: "Player 2", exact: true });
+  await expect(secondRegion).toBeFocused();
+  await expect(secondRegion).toHaveCSS("outline-width", "2px");
+  await expect(secondRegion).toHaveCSS("outline-style", "solid");
+  await expect(secondRegion).toHaveCSS("outline-color", "rgb(255, 156, 54)");
+
+  await date.fill("");
+  await date.press("Enter");
+  await expect(date).toBeFocused();
+  await expect(date).toHaveCSS("border-top-color", "rgb(255, 122, 107)");
+  await expect(date).toHaveCSS("outline-style", "solid");
+  await expect(date).toHaveCSS("outline-width", "2px");
+
+  await page.emulateMedia({ forcedColors: "active" });
+  const highlight = await page.evaluate(() => {
+    const probe = document.createElement("span");
+    probe.style.color = "Highlight";
+    document.body.appendChild(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(date).toHaveCSS("border-top-style", "dashed");
+  await expect(date).toHaveCSS("outline-style", "solid");
+  await expect(date).toHaveCSS("outline-width", "2px");
+  await expect(date).toHaveCSS("outline-color", highlight);
 });
 
 test("Hono planner shares four regions and copies Discord timestamps without a network request", async ({
