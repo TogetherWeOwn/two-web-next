@@ -5,8 +5,9 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { readWranglerConfig } from "./wrangler-config.mjs";
 
+// GAMES_INDEX_ENABLED is source-owned: the reviewed config opens the /games browse page.
 const liveOwned =
-  /^(?:KIT_ROUTE_.+|DEALS_.+|GAMES_.+|DISCORD_LIVE_SOCKET_ENABLED|GAME_EXTRAS_ENABLED|GAME_RANKS_ENABLED|GAME_REVIEWS_ENABLED|IGDB_GAMES_ENABLED)$/;
+  /^(?:KIT_ROUTE_.+|DEALS_.+|GAMES_(?!INDEX_ENABLED$).+|DISCORD_LIVE_SOCKET_ENABLED|GAME_EXTRAS_ENABLED|GAME_RANKS_ENABLED|GAME_REVIEWS_ENABLED|IGDB_GAMES_ENABLED)$/;
 
 export function productionKitConfig(config) {
   if (config.keep_vars !== true) throw new Error("The production Kit config must keep_vars.");
