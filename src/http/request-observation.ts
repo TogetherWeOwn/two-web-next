@@ -11,6 +11,11 @@ export type HttpResult = ReleaseFields & {
   error_class: string | null;
 };
 
+const GAME_DETAIL_ROUTE = "/games/[slug]";
+const GAME_DETAIL_PHASES = ["catalog", "game_data", "reviews"] as const;
+const MAX_GAME_DETAIL_PHASE_MS = 60_000;
+type GameDetailPhase = (typeof GAME_DETAIL_PHASES)[number];
+
 export type SponsoredDealOutcome = "rejected" | "unavailable" | "lookup_failed" | "redirected";
 
 export type IgdbImageObservation = {
@@ -40,6 +45,7 @@ type Observation = {
   route: string;
   error?: { errorClass: string; stack: string[] };
   phases?: object;
+  gameDetailPhases?: Partial<Record<GameDetailPhase, number>>;
   sponsoredDealOutcome?: SponsoredDealOutcome;
   igdbImage?: IgdbImageObservation;
   dealsRead?: { outcome: DealsReadOutcome; local_ms?: number; upstream_ms?: number };
@@ -150,6 +156,32 @@ export function durationSince(started: number): number {
   return Math.max(0, Math.round((performance.now() - started) * 100) / 100);
 }
 
+/** Record wall time on the existing Kit request. Concurrent reads can overlap. */
+export async function measureGameDetailPhase<T>(
+  request: Request,
+  phase: GameDetailPhase,
+  work: () => Promise<T>,
+): Promise<T> {
+  const active = observations.getStore();
+  if (
+    active?.request !== request ||
+    active.route !== GAME_DETAIL_ROUTE ||
+    (request.method !== "GET" && request.method !== "HEAD") ||
+    !GAME_DETAIL_PHASES.includes(phase)
+  )
+    return work();
+
+  const started = performance.now();
+  try {
+    return await work();
+  } finally {
+    const elapsed = durationSince(started);
+    if (Number.isFinite(elapsed)) {
+      (active.gameDetailPhases ??= {})[phase] = Math.min(elapsed, MAX_GAME_DETAIL_PHASE_MS);
+    }
+  }
+}
+
 function observationTime(): number | undefined {
   try {
     const now = performance.now();
@@ -256,6 +288,7 @@ export async function observeHttpRequest(
           colo: typeof colo === "string" && /^[A-Z]{3}$/.test(colo) ? colo : null,
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
+          ...(active.gameDetailPhases ? { game_detail_phase_ms: active.gameDetailPhases } : {}),
           ...(active.sponsoredDealOutcome
             ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
             : {}),

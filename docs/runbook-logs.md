@@ -278,6 +278,24 @@ env -u DATABASE_URL -u BOT_DATABASE_URL -u LEGACY_DATABASE_URL \
 Rollback is a normally reviewed revert of this diagnostic source addition;
 there is no diagnostic data/schema/configuration state to undo.
 
+## Kit game detail timing
+
+In Workers Logs, filter `http.request` by `route = "/games/[slug]"` and use
+the response's `x-request-id` to find its `request_id`. For a slow request,
+compare `duration_ms` with `game_detail_phase_ms` on the same record.
+
+| Key | Work measured |
+| --- | --- |
+| `catalog` | Database connection and catalog lookup, including cached rank and Steam store reads |
+| `game_data` | Game Data API enrichment, offer reads and the optional price block |
+| `reviews` | Review section load, including its session check |
+
+Each value is a wall time in milliseconds capped at 60,000. Concurrent reads
+can overlap, so compare them individually with the overall request time. A
+missing key means the phase was skipped or had no completed measurement. HEAD
+skips `game_data`. The timing object contains only these fixed
+keys and numeric durations and follows the existing HTTP log sampling.
+
 ## IGDB image proxy latency
 
 Filter the existing `http.request` events by the registered route

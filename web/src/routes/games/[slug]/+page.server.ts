@@ -13,9 +13,11 @@ import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
 import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
 import { priceBlockOffers } from "../../../../../src/games/price-block";
+import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";
 import { gameSlugFromPath, gamesBrowseHref } from "../../../../../src/games/routes";
 import { gameExtrasEnabled, logFailure } from "../../../../../src/games/store-extras";
+import { measureGameDetailPhase } from "../../../../../src/http/request-observation";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
 import { gameReviewsFor } from "#lib/server/game-reviews.ts";
@@ -31,39 +33,50 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const slug = gameSlugFromPath(url.pathname);
   if (!slug || params.slug !== slug || env.IGDB_GAMES_ENABLED !== "true")
     error(404, "Game not found");
-  const db = await catalogDb(env);
   const dealsEnabled = env.DEALS_HUB_ENABLED === "true";
   const isGet = request.method === "GET";
   // Publish snapshots only where members can manage their opt-out.
   const membersVisible = steamLinkingOrigin(env) === url.origin;
-  // Public published rows only, issued beside the catalog read: the slug resolves
-  // the exact game name in SQL, so no round trip waits on the other. A failed
-  // read hides the section.
-  const upcomingEventsRead = listGameUpcoming(db, slug).catch((failure) => {
-    logFailure("game_events_read", failure);
-    return [];
-  });
-  const found = await loadCatalogGame(
-    db,
-    slug,
-    (work) => {
-      waitUntil(
-        work.catch(() => {
-          alertRequestError(new Error("Game catalog background write failed"), {
-            method: request.method,
-            route: "/games/:slug",
-            requestId: locals.requestId,
-          });
-        }),
+  const { found, upcomingEventsRead } = await measureGameDetailPhase(
+    request,
+    "catalog",
+    async () => {
+      const db = await catalogDb(env);
+      // Public published rows only, issued beside the catalog read: the slug resolves
+      // the exact game name in SQL, so no round trip waits on the other. A failed
+      // read hides the section.
+      const upcomingEventsRead = listGameUpcoming(db, slug).catch((failure) => {
+        logFailure("game_events_read", failure);
+        return [];
+      });
+      const found = await loadCatalogGame(
+        db,
+        slug,
+        (work) => {
+          waitUntil(
+            work.catch(() => {
+              alertRequestError(new Error("Game catalog background write failed"), {
+                method: request.method,
+                route: "/games/:slug",
+                requestId: locals.requestId,
+              });
+            }),
+          );
+        },
+        {
+          includeOffers: dealsEnabled,
+          countView: isGet,
+          enqueueHydration: isGet,
+          includeSteamStore: isGet && gameExtrasEnabled(env),
+          rankScope:
+            env.GAME_RANKS_ENABLED === "true"
+              ? membersVisible
+                ? "community"
+                : "global"
+              : undefined,
+        },
       );
-    },
-    {
-      includeOffers: dealsEnabled,
-      countView: isGet,
-      enqueueHydration: isGet,
-      includeSteamStore: isGet && gameExtrasEnabled(env),
-      rankScope:
-        env.GAME_RANKS_ENABLED === "true" ? (membersVisible ? "community" : "global") : undefined,
+      return { found, upcomingEventsRead };
     },
   );
   if (!found) error(404, "Game not found");
@@ -74,7 +87,9 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
   const [{ game, prices }, upcomingEvents] = await Promise.all([
     gda
-      ? gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId)
+      ? measureGameDetailPhase(request, "game_data", () =>
+          gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId),
+        )
       : { game: local, prices: null },
     upcomingEventsRead,
   ]);
@@ -141,7 +156,9 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
     canonical,
     catalogTitle: local.name,
     prices,
-    reviews: await gameReviewsFor(request, slug),
+    reviews: gameReviewsEnabled(env)
+      ? await measureGameDetailPhase(request, "reviews", () => gameReviewsFor(request, slug))
+      : null,
     reviewNotice: reviewNotice(url.searchParams.get("review")),
     search: gameSearchMeta(game, mergeGameOffers(deals, priceOffers)),
     jsonLd: gameJsonLd(canonical, game, deals, gamesPath, priceOffers),
