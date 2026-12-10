@@ -315,7 +315,8 @@ after the first traffic change restores the version that was live before.
 `web/wrangler.production.jsonc` is the source contract: the upload carries its
 config except the route-family and catalog flags (`KIT_ROUTE_*`, `DEALS_*` and a few
 others, see [`ci/production-kit-config.mjs`](../ci/production-kit-config.mjs)), which
-stay as the live Worker has them. Change those in Cloudflare.
+stay as the live Worker has them. Change those in Cloudflare, except
+`GAMES_INDEX_ENABLED`, which the source contract owns.
 
 `Deploy production` also takes a manual `workflow_dispatch` from `main`, to redeploy
 `main` after a Cloudflare secret or variable change or after a failed run.
