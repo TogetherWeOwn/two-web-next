@@ -263,8 +263,23 @@ for (const renderer of renderers) {
         "No join attempts in the window.",
       );
       expect(text(byTestId(empty, "top-zero-searches-empty").body)).toBe("No missed searches.");
+      expect(empty).not.toContain('data-testid="join-funnel-table-scroll"');
+      expect(empty).not.toContain('data-testid="top-zero-searches-table-scroll"');
       const unavailable = renderer.render("unavailable");
       expect(unavailable).not.toMatch(/data-testid="(?:join-funnel|top-zero-searches)"/);
     });
   });
 }
+
+it("marks Kit counts separately from search text and preserves the exact search instant", () => {
+  const html = renderers[1]!.render("populated");
+  const funnelCount = byTestId(html, "funnel-added");
+  expect(attr(funnelCount, "class")?.split(/\s+/)).toContain("count");
+  const searches = byTestId(html, "top-zero-searches");
+  const [query, count, timestamp] = elements(searches.body, "td");
+  expect(attr(query!, "class")?.split(/\s+/) ?? []).not.toContain("count");
+  expect(attr(count!, "class")?.split(/\s+/)).toContain("count");
+  const [time] = elements(timestamp!.body, "time");
+  expect(attr(time!, "datetime")).toBe(at.toISOString());
+  expect(text(time!.body)).toBe(at.toISOString());
+});

@@ -5,6 +5,42 @@ import { cachedGame } from "./fixtures/igdb";
 import { attr, elements, textOf } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
+it("renders the official Steam link only in the empty store offers state", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game, deal] = catalogPayloads;
+    const steamFallbackUrl = "https://store.steampowered.com/app/620/";
+    const page = (overrides: Record<string, unknown> = {}) =>
+      renderPage({
+        ...game.expected,
+        canonical: `https://example.test${game.path}`,
+        jsonLd: "{}",
+        dealsEnabled: true,
+        steamFallbackUrl,
+        ...overrides,
+      });
+    const empty = page();
+    expect(empty).toContain("There are no verified offers for this game right now.");
+    expect(empty).toContain(
+      `<a href="${steamFallbackUrl}" rel="noreferrer">Example Game on Steam</a>`,
+    );
+
+    const unmapped = page({ steamFallbackUrl: undefined });
+    expect(unmapped).toContain("There are no verified offers for this game right now.");
+    expect(unmapped).not.toContain(steamFallbackUrl);
+
+    const offered = page({ deals: deal.expected.deals });
+    expect(offered).toContain("Humble Bundle");
+    expect(offered).not.toContain("There are no verified offers");
+    expect(offered).not.toContain(steamFallbackUrl);
+    expect(page({ dealsEnabled: false })).not.toContain(steamFallbackUrl);
+  } finally {
+    cleanup();
+  }
+});
+
 it("renders cached IGDB game details and time-to-beat submissions", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer(
     "web/src/routes/games/[slug]/+page.svelte",
@@ -154,7 +190,7 @@ it("renders the review section with the member's own review and report controls"
   }
 });
 
-it("links supported rank labels and renders unlinked ranks, attribution and Community tiers", async () => {
+it("renders each Global rank snapshot in UTC with its attribution and preserves Community tiers", async () => {
   const { renderPage, cleanup } = await createKitSsrRenderer(
     "web/src/routes/games/[slug]/+page.svelte",
   );
@@ -163,6 +199,9 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
     const steamChart = "https://store.steampowered.com/charts/mostplayed";
     const steamApi =
       "https://partner.steamgames.com/doc/webapi/ISteamUserStats#GetNumberOfCurrentPlayers";
+    const steamChartAt = "2026-12-01T22:15:00.000Z";
+    const steamPeakAt = "2026-12-02T00:05:00.000Z";
+    const igdbAt = "2026-12-02T01:40:00.000Z";
     const html = renderPage({
       ...game.expected,
       canonical: `https://example.test${game.path}`,
@@ -176,6 +215,7 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
             rank: 1234,
             source: "Steam Charts",
             url: steamChart,
+            observedAt: steamChartAt,
           },
           {
             key: "rank_steam_peak_players",
@@ -183,7 +223,16 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
             rank: 7,
             source: "Steam Web API",
             url: steamApi,
+            observedAt: steamPeakAt,
             sortHref: "/games?sort=most-played",
+          },
+          {
+            key: "rank_igdb_popularity",
+            label: "IGDB visit popularity, among our games",
+            rank: 11,
+            source: "IGDB",
+            url: "https://www.igdb.com/",
+            observedAt: igdbAt,
           },
         ],
         community: [
@@ -207,10 +256,36 @@ it("links supported rank labels and renders unlinked ranks, attribution and Comm
     expect(html).toContain("#1,234");
     expect(html).toContain(`<a href="${steamChart}" rel="noreferrer">Steam Charts</a>`);
     expect(html).toContain(`<a href="${steamApi}" rel="noreferrer">Steam Web API</a>`);
+    expect(html).toContain('<a href="https://www.igdb.com/" rel="noreferrer">IGDB</a>');
     expect(html).toContain("Community ranks");
     expect(html).toContain("Top 250 · Together We Own wishlists");
     expect(html).toContain("Top 500 · Together We Own wishlists added in the last 7 days");
-    const sortLinks = elements(parse(html))
+    const page = elements(parse(html));
+    const global = page.find((el) => attr(el, "aria-labelledby") === "game-worldwide");
+    if (!global) throw new Error("no Global ranks rendered");
+    // The Ranks list renders first; the Steam and IGDB lists below it carry metrics, not snapshots.
+    const rankList = elements(global).find((el) => el.tagName === "dl");
+    if (!rankList) throw new Error("no Global rank list rendered");
+    const rankDates = elements(rankList)
+      .filter((el) => el.tagName === "dt")
+      .map((term) => {
+        const row = term.parentNode;
+        const time = row && elements(row).find((el) => el.tagName === "time");
+        if (!time?.parentNode) throw new Error(`no snapshot time rendered for ${textOf(term)}`);
+        expect(time.parentNode.nodeName).toBe("dd");
+        expect(textOf(time.parentNode)).toBe(`As of ${textOf(time)}`);
+        return [textOf(term), attr(time, "datetime"), textOf(time)];
+      });
+    expect(rankDates).toEqual([
+      ["Steam Most Played", steamChartAt, "Dec 1, 2026, 10:15 PM UTC"],
+      [
+        "Peak Steam players in the last 24 hours, among our games",
+        steamPeakAt,
+        "Dec 2, 2026, 12:05 AM UTC",
+      ],
+      ["IGDB visit popularity, among our games", igdbAt, "Dec 2, 2026, 1:40 AM UTC"],
+    ]);
+    const sortLinks = page
       .filter((el) => el.tagName === "a" && attr(el, "href")?.startsWith("/games?sort="))
       .map((el) => [attr(el, "href"), textOf(el)]);
     expect(sortLinks).toEqual([
@@ -388,6 +463,60 @@ it("links genres that have a landing page and leaves the rest as text", async ()
     const plain = page(null);
     expect(genreFact(plain)).toEqual({ text: "Role-playing (RPG), Unlisted", links: [] });
     expect(plain).not.toContain("?genre=");
+  } finally {
+    cleanup();
+  }
+});
+
+it("puts official offers and price history ahead of game information and media", async () => {
+  const { renderPage, cleanup } = await createKitSsrRenderer(
+    "web/src/routes/games/[slug]/+page.svelte",
+  );
+  try {
+    const [game, deal] = catalogPayloads;
+    const base = { ...game.expected, canonical: `https://example.test${game.path}`, jsonLd: "{}" };
+    const html = renderPage({
+      ...base,
+      dealsEnabled: true,
+      deals: deal.expected.deals,
+      wishlistEnabled: true,
+      priceAlertsEnabled: true,
+      details: { ...base.details, screenshots: [{ image_id: "sc1234", width: 1024, height: 768 }] },
+    });
+    const main = elements(parse(html)).find((el) => el.tagName === "main");
+    const headings = elements(main!)
+      .filter((el) => /^h[12]$/.test(el.tagName))
+      .map(textOf);
+    expect(headings.slice(0, 7)).toEqual([
+      "Example Game",
+      "Official store offers",
+      "Price history",
+      "Game details",
+      "Official sites and social links",
+      "About Example Game",
+      "Media",
+    ]);
+    expect(html).toMatch(/<table aria-labelledby="game-prices"(?: |>)/);
+    expect(html).toContain(`href="/deals?out=${deal.row.id}&amp;source=game"`);
+    expect(html).toMatch(
+      /id="game-price-history"[\s\S]*Manage wishlist and price alerts[\s\S]*id="game-facts"/,
+    );
+    expect(html).toContain("View on IGDB.com");
+    expect(html).toContain("Game data by IGDB.com");
+    const sparse = renderPage({
+      ...base,
+      dealsEnabled: true,
+      details: null,
+      reviews: {
+        score: null,
+        reviews: [],
+        writer: false,
+        own: null,
+      },
+    });
+    expect(sparse).not.toMatch(
+      /id="(?:game-prices|game-price-history|game-media|game-editions|game-reviews)"|Manage your wishlist/,
+    );
   } finally {
     cleanup();
   }

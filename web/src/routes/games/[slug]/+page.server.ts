@@ -2,21 +2,21 @@ import { error } from "@sveltejs/kit";
 import { env, waitUntil } from "cloudflare:workers";
 import { alertRequestError } from "../../../../../src/alerts";
 import { CROSSPLAY_PATH, crossplayResults } from "../../../../../src/crossplay";
+import {
+  accountGameListsEnabled,
+  accountPriceAlertsEnabled,
+} from "../../../../../src/games/account-list-route";
+import { listGameUpcoming } from "../../../../../src/events/reads";
 import { GAMES_RANK_SORTS } from "../../../../../src/games/browse";
 import { catalogDb, loadCatalogGame } from "../../../../../src/games/catalog";
 import { gameGenreLinks } from "../../../../../src/games/collection-pages";
 import { gameJsonLd, gameSearchMeta, mergeGameOffers } from "../../../../../src/games/catalog-seo";
-import { gdaClient } from "../../../../../src/games/gda";
-import { GDA_READ_TIMEOUT_MS, gdaGamePage } from "../../../../../src/games/gda-read";
-import {
-  gamePriceBlock,
-  loadGamePriceInputs,
-  priceBlockOffers,
-} from "../../../../../src/games/price-block";
+import { gdaGamePage, gdaReadClient } from "../../../../../src/games/gda-read";
+import { priceBlockOffers } from "../../../../../src/games/price-block";
 import { gameReviewsEnabled } from "../../../../../src/games/review-handler";
 import { reviewNotice } from "../../../../../src/games/review-view";
-import { gameSlugFromPath } from "../../../../../src/games/routes";
-import { gameExtrasEnabled } from "../../../../../src/games/store-extras";
+import { gameSlugFromPath, gamesBrowseHref } from "../../../../../src/games/routes";
+import { gameExtrasEnabled, logFailure } from "../../../../../src/games/store-extras";
 import { measureGameDetailPhase } from "../../../../../src/http/request-observation";
 import { canonicalUrl } from "../../../../../src/seo";
 import { steamLinkingOrigin } from "../../../../../src/steam/routes";
@@ -37,44 +37,61 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
   const isGet = request.method === "GET";
   // Publish snapshots only where members can manage their opt-out.
   const membersVisible = steamLinkingOrigin(env) === url.origin;
-  const found = await measureGameDetailPhase(request, "catalog", async () =>
-    loadCatalogGame(
-      await catalogDb(env),
-      slug,
-      (work) => {
-        waitUntil(
-          work.catch(() => {
-            alertRequestError(new Error("Game catalog background write failed"), {
-              method: request.method,
-              route: "/games/:slug",
-              requestId: locals.requestId,
-            });
-          }),
-        );
-      },
-      {
-        includeOffers: dealsEnabled,
-        countView: isGet,
-        includeSteamStore: isGet && gameExtrasEnabled(env),
-        rankScope:
-          env.GAME_RANKS_ENABLED === "true" ? (membersVisible ? "community" : "global") : undefined,
-      },
-    ),
+  const { found, upcomingEventsRead } = await measureGameDetailPhase(
+    request,
+    "catalog",
+    async () => {
+      const db = await catalogDb(env);
+      // Public published rows only, issued beside the catalog read: the slug resolves
+      // the exact game name in SQL, so no round trip waits on the other. A failed
+      // read hides the section.
+      const upcomingEventsRead = listGameUpcoming(db, slug).catch((failure) => {
+        logFailure("game_events_read", failure);
+        return [];
+      });
+      const found = await loadCatalogGame(
+        db,
+        slug,
+        (work) => {
+          waitUntil(
+            work.catch(() => {
+              alertRequestError(new Error("Game catalog background write failed"), {
+                method: request.method,
+                route: "/games/:slug",
+                requestId: locals.requestId,
+              });
+            }),
+          );
+        },
+        {
+          includeOffers: dealsEnabled,
+          countView: isGet,
+          enqueueHydration: isGet,
+          includeSteamStore: isGet && gameExtrasEnabled(env),
+          rankScope:
+            env.GAME_RANKS_ENABLED === "true"
+              ? membersVisible
+                ? "community"
+                : "global"
+              : undefined,
+        },
+      );
+      return { found, upcomingEventsRead };
+    },
   );
   if (!found) error(404, "Game not found");
   // The IGDB id joins the Game Data API only; it stays out of the page data.
-  const { igdbId, steamAppId: _steamAppId, ranks, steamStore, ...local } = found;
+  const { igdbId, steamAppId, ranks, steamStore, ...local } = found;
   // Only GET pages spend GDA quota or read Steam extras; HEAD and the rest serve the catalog.
-  const gda = isGet && gdaClient(env, { timeoutMs: GDA_READ_TIMEOUT_MS });
-  const [game, prices] = await Promise.all([
+  const gda = isGet && gdaReadClient(env);
+  const priceAppId = env.GAME_PRICES_ENABLED === "true" ? steamAppId : null;
+  const [{ game, prices }, upcomingEvents] = await Promise.all([
     gda
-      ? measureGameDetailPhase(request, "game_data", () => gdaGamePage(gda, local, igdbId, slug))
-      : local,
-    env.GAME_PRICES_ENABLED === "true"
-      ? measureGameDetailPhase(request, "prices", () =>
-          loadGamePriceInputs(slug).then((inputs) => gamePriceBlock(inputs, Date.now())),
+      ? measureGameDetailPhase(request, "game_data", () =>
+          gdaGamePage(gda, local, igdbId, slug, priceAppId, locals.requestId),
         )
-      : null,
+      : { game: local, prices: null },
+    upcomingEventsRead,
   ]);
   const { deals, genres, details, name, platforms } = game;
   const about = [
@@ -106,9 +123,26 @@ export const load: PageServerLoad = async ({ params, url, locals, request, setHe
       },
     }),
     ...(steamStore && { steamStore }),
+    upcomingEvents: upcomingEvents.map(({ eventKey, title, startsAt, endsAt }) => ({
+      eventKey,
+      title,
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+    })),
+    ...(dealsEnabled &&
+      !deals.length &&
+      !priceOffers.length &&
+      steamAppId && {
+        steamFallbackUrl: `https://store.steampowered.com/app/${steamAppId}/`,
+      }),
     slug,
     dealsEnabled,
+    ...(accountGameListsEnabled(env) && {
+      wishlistEnabled: true,
+      priceAlertsEnabled: !!steamAppId && accountPriceAlertsEnabled(env),
+    }),
     about,
+    gamesBrowseHref: gamesBrowseHref(env),
     genreLinks: gameGenreLinks(env, genres, local.genres),
     crossplay: crossplay
       ? {

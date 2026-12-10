@@ -329,33 +329,7 @@ describe("CLI --require-collection", () => {
 });
 
 describe("rum-web-vitals workflow", () => {
-  const workflow = parse(
-    readFileSync(resolve(root, ".github/workflows/rum-web-vitals.yml"), "utf8"),
-  );
-  const job = workflow.jobs["web-vitals"];
   const command = ["node", "ci/rum-check.mjs", "--require-collection", "--report-host-collection"];
-
-  it("requires apex collection and supplies only the two approved host tags", () => {
-    const runSteps = job.steps.filter((s: { run?: string }) => s.run?.includes("rum-check"));
-    expect(runSteps).toHaveLength(1);
-    expect(runSteps[0].run.trim()).toBe(command.join(" "));
-    expect(runSteps[0].env).toEqual({
-      CF_ANALYTICS_READ_TOKEN: "${{ secrets.CF_ANALYTICS_READ_TOKEN }}",
-      CF_RUM_ACCOUNT_ID: "${{ vars.CF_RUM_ACCOUNT_ID }}",
-      CF_RUM_SITE_TAG: "${{ vars.CF_RUM_SITE_TAG }}",
-      CF_RUM_STATUS_SITE_TAG: "${{ vars.CF_RUM_STATUS_SITE_TAG }}",
-      CF_RUM_WEBMAIL_SITE_TAG: "${{ vars.CF_RUM_WEBMAIL_SITE_TAG }}",
-    });
-    for (const step of job.steps) expect(step["continue-on-error"]).toBeUndefined();
-    expect(job["continue-on-error"]).toBeUndefined();
-  });
-
-  it("keeps the schedule, timeout and read-only permissions", () => {
-    expect(workflow.on.schedule).toEqual([{ cron: "23 4 * * *" }]);
-    expect(job["timeout-minutes"]).toBe(8);
-    expect(workflow.permissions).toEqual({ contents: "read" });
-    expect(job.permissions).toBeUndefined();
-  });
 
   const statusTag = "status-site-fixture";
   const webmailTag = "webmail-site-fixture";

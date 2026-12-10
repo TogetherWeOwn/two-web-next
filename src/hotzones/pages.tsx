@@ -5,6 +5,7 @@
 // an estimate label until bot event-store calibration.
 import type { FC } from "hono/jsx";
 import { Layout, RecoveryShell, SiteFooter, SiteHeader } from "../pages";
+import { SupportReference } from "../error-pages";
 import { canonicalUrl } from "../seo";
 import type { HeatGrid } from "./aggregates";
 import { HOTZONE_SIGNALS, WEEKDAY_NAMES } from "./aggregates";
@@ -280,7 +281,7 @@ const HotzoneRecoveryActions: FC = () => (
 // byte-equal to kitErrorCopy(400)); the lead names the season grammar and the
 // recovery nav links the index plus all three signals. Served before any
 // throttle spend, DB open or board-view insert.
-export const HotzoneBadSeasonPage: FC = () => (
+export const HotzoneBadSeasonPage: FC<{ supportReference?: string }> = ({ supportReference }) => (
   <RecoveryShell
     code="400"
     title="Check your request"
@@ -293,13 +294,16 @@ export const HotzoneBadSeasonPage: FC = () => (
     </p>
     <HotzoneRecoveryActions />
     <HotzoneRecoveryNav />
+    <SupportReference reference={supportReference} />
   </RecoveryShell>
 );
 
 // Unknown-signal 404 with a hotzone way forward. Names joins, voice and games
 // with links plus the index link; the season grammar is still checked first,
 // so a bad season on an unknown signal answers 400, never here.
-export const HotzoneSignalNotFoundPage: FC = () => (
+export const HotzoneSignalNotFoundPage: FC<{ supportReference?: string }> = ({
+  supportReference,
+}) => (
   <RecoveryShell
     code="404"
     title="We cannot find that page"
@@ -312,5 +316,6 @@ export const HotzoneSignalNotFoundPage: FC = () => (
     </p>
     <HotzoneRecoveryActions />
     <HotzoneRecoveryNav />
+    <SupportReference reference={supportReference} />
   </RecoveryShell>
 );

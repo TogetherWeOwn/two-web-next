@@ -18,6 +18,10 @@ export const ARTIFACTS = [
 
 // Authored consumers of the shared Hono sheets (also loaded by the Kit shell).
 // Add new consumer sheets here so token drift checks include their role reads.
+export const SCHEDULE_CONSUMERS = [
+  "public/kit-events-controls.css",
+  "public/kit-events-schedule.css",
+];
 export const HONO_CONSUMERS = [
   "assets/styles.css",
   "assets/theme.css",
@@ -25,7 +29,7 @@ export const HONO_CONSUMERS = [
   "public/event-theme.css",
   "public/profile-theme.css",
   "public/schedule-theme.css",
-  "public/kit-events-controls.css",
+  ...SCHEDULE_CONSUMERS,
   "web/src/app.css",
 ];
 
@@ -196,10 +200,13 @@ export function generate(root = ROOT) {
     HONO_CONSUMERS.map((path) => [path, readFileSync(join(root, path), "utf8")]),
   );
   const roleReads = (css) => [...css.matchAll(/var\(\s*--([\w-]+)/g)].map((match) => match[1]);
-  const controlsPath = "public/kit-events-controls.css";
-  const scheduleReads = new Set(roleReads(consumers.get(controlsPath)));
+  const scheduleReads = new Set(
+    SCHEDULE_CONSUMERS.flatMap((path) => roleReads(consumers.get(path))),
+  );
   const sharedReads = new Set(
-    [...consumers].flatMap(([path, css]) => (path === controlsPath ? [] : roleReads(css))),
+    [...consumers].flatMap(([path, css]) =>
+      SCHEDULE_CONSUMERS.includes(path) ? [] : roleReads(css),
+    ),
   );
   // Keep media-overridden aliases in the shared base/reduced-motion rules.
   const isSharedRole = ([alias, source]) =>

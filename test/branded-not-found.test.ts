@@ -59,7 +59,7 @@ it("preserves the mounted wildcard document and headers for GET and HEAD", async
         "x-robots-tag": "noindex, nofollow",
         "x-xss-protection": "0",
       },
-      "sha256": "7ecd12566beaff5da6fa0be3da8171d61b6629b97d8a4cc4e126e7802a0d6926",
+      "sha256": "698655a73b227650e5d13549251d4cbb7c1db6fd71b8d75069a72504913d2b5f",
     }
   `);
   expect(head.status).toBe(get.status);

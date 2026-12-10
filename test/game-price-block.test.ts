@@ -85,6 +85,10 @@ it("renders the price block with an accessible SVG history", async () => {
     for (const text of ["Price change detected", ">in 3 days</time>", "Game Pass", "9.99 at Steam"])
       expect(html).toContain(text);
     expect(html).toContain('role="img" aria-labelledby="price-chart-caption"');
+    expect(html).toContain('d="M0.0 4.0');
+    expect(html).toContain(
+      "Recent US price history at Steam. USD 39.99 from 2025-01-01; no price from 2026-03-01; USD 39.99 from 2026-06-01; USD 19.99 from 2026-12-02.",
+    );
     expect(html).not.toContain("Ubisoft");
   } finally {
     cleanup();

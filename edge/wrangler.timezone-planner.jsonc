@@ -1,0 +1,15 @@
+{
+  "name": "two-web-timezone-planner-production",
+  "main": "timezone-planner-worker.ts",
+  "compatibility_date": "2026-09-29",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "togetherweown.com/tools/timezone-planner", "zone_name": "togetherweown.com" }
+  ],
+  "vars": { "APP_URL": "https://togetherweown.com" },
+  "services": [
+    { "binding": "ORIGIN", "service": "two-web-next-production" },
+    { "binding": "PLANNER", "service": "two-web-next-production", "entrypoint": "PlannerEdge" }
+  ]
+}

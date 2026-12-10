@@ -12,9 +12,33 @@ export type HttpResult = ReleaseFields & {
 };
 
 const GAME_DETAIL_ROUTE = "/games/[slug]";
-const GAME_DETAIL_PHASES = ["catalog", "game_data", "prices", "reviews"] as const;
+const GAME_DETAIL_PHASES = ["catalog", "game_data", "reviews"] as const;
 const MAX_GAME_DETAIL_PHASE_MS = 60_000;
 type GameDetailPhase = (typeof GAME_DETAIL_PHASES)[number];
+
+export type SponsoredDealOutcome = "rejected" | "unavailable" | "lookup_failed" | "redirected";
+
+export type IgdbImageObservation = {
+  cache: { outcome: "hit" | "miss" | "error"; duration_ms: number };
+  upstream?: { outcome: "ok" | "not_found" | "error"; duration_ms: number };
+};
+
+export type HotzonesReadObservation = {
+  outcome: "completed" | "failed";
+  phase_ms: Partial<Record<"db_handle" | "joins_grid" | "board_view", number>>;
+};
+
+export type PastArchiveRead =
+  | { mode: "browse"; outcome: "cache_hit" }
+  | ({ mode: "browse" | "search"; db_acquire_ms: number } & (
+      | { outcome: "db_error" }
+      | { outcome: "ok" | "query_error"; archive_query_ms: number }
+    ));
+
+type GamesBrowse = {
+  duration_ms: number;
+  outcome: "results" | "empty" | "failure";
+};
 
 type Observation = {
   request: Request;
@@ -22,7 +46,12 @@ type Observation = {
   error?: { errorClass: string; stack: string[] };
   phases?: object;
   gameDetailPhases?: Partial<Record<GameDetailPhase, number>>;
+  sponsoredDealOutcome?: SponsoredDealOutcome;
+  igdbImage?: IgdbImageObservation;
   dealsRead?: { outcome: DealsReadOutcome; local_ms?: number; upstream_ms?: number };
+  hotzonesRead?: HotzonesReadObservation;
+  pastArchiveRead?: PastArchiveRead;
+  gamesBrowse?: GamesBrowse;
   onCompletion: Array<(result: HttpResult) => void>;
 };
 
@@ -66,6 +95,26 @@ export function setObservedRoute(request: Request, route: string, phases?: objec
   active.route = route;
   if (phases) active.phases = phases;
   return true;
+}
+
+export function setObservedSponsoredDealOutcome(request: Request, outcome: SponsoredDealOutcome) {
+  const active = observations.getStore();
+  if (active?.request === request) active.sponsoredDealOutcome = outcome;
+}
+
+export function recordIgdbImage(request: Request, image: IgdbImageObservation): void {
+  const active = observations.getStore();
+  if (active?.request === request) active.igdbImage = image;
+}
+
+export function setObservedHotzonesRead(read: HotzonesReadObservation): void {
+  const active = observations.getStore();
+  if (active) active.hotzonesRead = read;
+}
+
+export function observePastArchiveRead(request: Request, read: PastArchiveRead): void {
+  const active = observations.getStore();
+  if (active?.request === request) active.pastArchiveRead = read;
 }
 
 // Keep only known Worker bundle filenames and numeric source positions. Never
@@ -180,6 +229,27 @@ export async function observeDealsRead<T>(
   return result?.deals ?? local;
 }
 
+export async function observeGamesBrowse<T extends { games: readonly unknown[] }>(
+  request: Request,
+  read: () => Promise<T>,
+): Promise<T> {
+  const active = observations.getStore();
+  if (active?.request !== request || active.route !== "/games") return read();
+
+  const started = performance.now();
+  let outcome: GamesBrowse["outcome"] = "failure";
+  try {
+    const result = await read();
+    outcome = result.games.length ? "results" : "empty";
+    return result;
+  } finally {
+    const elapsed = durationSince(started);
+    if (Number.isFinite(elapsed)) {
+      active.gamesBrowse ??= { duration_ms: Math.min(elapsed, 60_000), outcome };
+    }
+  }
+}
+
 export async function observeHttpRequest(
   request: Request,
   metadata: VersionMetadata,
@@ -219,9 +289,16 @@ export async function observeHttpRequest(
           ...(active.error ? { stack: active.error.stack } : {}),
           ...(active.phases ? { calendar_phase_ms: active.phases } : {}),
           ...(active.gameDetailPhases ? { game_detail_phase_ms: active.gameDetailPhases } : {}),
+          ...(active.sponsoredDealOutcome
+            ? { sponsored_deal_outcome: active.sponsoredDealOutcome }
+            : {}),
+          ...(active.igdbImage ? { igdb_image: active.igdbImage } : {}),
           ...(active.route === "/deals" && active.dealsRead
             ? { deals_read: active.dealsRead }
             : {}),
+          ...(active.hotzonesRead ? { hotzones_read: active.hotzonesRead } : {}),
+          ...(active.pastArchiveRead ? { past_archive_read: active.pastArchiveRead } : {}),
+          ...(active.gamesBrowse ? { games_browse: active.gamesBrowse } : {}),
         }),
       );
       for (const emit of active.onCompletion.splice(0)) {

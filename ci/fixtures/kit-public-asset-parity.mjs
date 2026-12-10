@@ -1,9 +1,22 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
+// Kit's web/_headers gives unhashed public files a five-minute TTL; Hono keeps
+// the asset layer default. Pinned fonts match on both.
+const IMMUTABLE = "public, max-age=31536000, immutable";
 const publicAssets = [
-  ["/styles.css", "text/css; charset=utf-8", "public, max-age=0, must-revalidate"],
-  ["/fonts/fragment-mono-latin-400.woff2", "font/woff2", "public, max-age=31536000, immutable"],
+  {
+    path: "/styles.css",
+    contentType: "text/css; charset=utf-8",
+    hono: "public, max-age=0, must-revalidate",
+    kit: "public, max-age=300",
+  },
+  {
+    path: "/fonts/fragment-mono-latin-400.woff2",
+    contentType: "font/woff2",
+    hono: IMMUTABLE,
+    kit: IMMUTABLE,
+  },
 ];
 
 // Hono serves these public files from ASSETS; the Kit Worker leaves them to the
@@ -12,16 +25,17 @@ const publicAssets = [
 // the Worker's branded 404 because only existing files skip the Worker.
 export async function assertPublicAssetParity({ honoOrigin, kitOrigin }) {
   const targets = [
-    ["Hono", honoOrigin],
-    ["built Kit", kitOrigin],
+    ["Hono", honoOrigin, "hono"],
+    ["built Kit", kitOrigin, "kit"],
   ];
   const request = (origin, path) =>
     fetch(new URL(path, origin), { redirect: "manual", signal: AbortSignal.timeout(5_000) });
 
-  for (const [path, contentType, cacheControl] of publicAssets) {
+  for (const { path, contentType, ...caches } of publicAssets) {
     const expected = await readFile(new URL(`../../public${path}`, import.meta.url));
     assert.ok(expected.length > 0, `${path}: public source file is nonempty`);
-    for (const [name, origin] of targets) {
+    for (const [name, origin, target] of targets) {
+      const cacheControl = caches[target];
       const label = `${name} GET ${path}`;
       const response = await request(origin, path);
       const body = Buffer.from(await response.arrayBuffer());

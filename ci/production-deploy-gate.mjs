@@ -767,7 +767,7 @@ export async function requireStagingSoakIfEvident(
 export const PASSIVE_LEDGER_MAX_BYTES = 8 * 1024 * 1024;
 
 // Regression check against production (promotion gate G1). Before
-// promotion, deploy-production.yml runs the passive set (bin/smoke.mjs routes
+// promotion, the production release (scripts/deploy.sh production) runs the passive set (bin/smoke.mjs routes
 // and the GET-only guest journeys in e2e/watch) against production with the
 // candidate's own checkers. e2e-staging.yml ran the same set against staging
 // for the candidate and kept the ledgers. Every check that passes on
@@ -1443,7 +1443,7 @@ export function assertKitProductionCandidate(rootText, kitText, checkoutRoot = u
   }
 }
 
-// The checkout must be the promoted SHA itself: deploy-production.yml resolves
+// The checkout must be the promoted SHA itself: the production release resolves
 // DEPLOY_SHA once (explicit input or latest staging-verified commit) and checks
 // it out in both gate jobs, so a newer main head never deploys.
 function currentCheckoutSha() {
@@ -1606,7 +1606,7 @@ async function resolveManualRollbackScripts(env, fetchImpl = fetch) {
   return checkProductionGate(env, fetchImpl, { rollback: true, beforeScriptsCheckout: true });
 }
 
-// Rollback gate for rollback-production.yml, per environment. Production
+// Rollback gate (formerly for rollback-production.yml), per environment. Production
 // keeps the enable flag, main-only request, Environment protection and
 // green exact-SHA CI of the checked-out scripts; staging keeps the main-only
 // request and green CI. Neither checks a hold or staging evidence.
@@ -1748,12 +1748,12 @@ async function runCli() {
     } else if (process.argv[2] === "--check-migrations") {
       // Pending-migration stop until the least-privilege migrator lands.
       // This step runs from the tip checkout (before the target re-checkout
-      // in deploy-production.yml), so an older target can never shadow it
+      // in the production release), so an older target can never shadow it
       // with a script that lacks this flag. When the target journal has
       // entries the live Worker's journal lacks, the live production ledger
       // (/up migration_ledger) decides by set inclusion: a ledger holding
       // every target web entry clears automatic promotion without any manual
-      // dispatch, because db-migrate.yml (target production) applied the
+      // dispatch, because db-migrate.yml applied the
       // entries out of band. Otherwise automatic promotion stops here, and
       // manual dispatch stops unless the operator confirms the migrations
       // were applied out of band with migrations_applied=true. The
@@ -1789,11 +1789,11 @@ async function runCli() {
           (process.env.MIGRATIONS_APPLIED ?? "") !== "true"
         ) {
           throw new Error(
-            `Live production commit unknown after 3 /up reads; restore the live commit read or confirm db-migrate.yml (target production) applied the target's migrations, then re-dispatch this workflow with sha ${deploySha} and migrations_applied=true`,
+            `Live production commit unknown after 3 /up reads; restore the live commit read or confirm db-migrate.yml applied the target's migrations, then re-run the stable release (release.yml) for ${deploySha}; to continue without ledger proof, run scripts/deploy.sh with migrations_applied=true (MIGRATIONS_APPLIED=true)`,
           );
         }
         console.log(
-          `Manual continuation with live production commit unknown after 3 /up reads: db-migrate.yml (target production) must have applied the target's migrations already — proceeding on operator confirmation (migrations_applied=true) for ${deploySha} vs live unknown`,
+          `Manual continuation with live production commit unknown after 3 /up reads: db-migrate.yml must have applied the target's migrations already — proceeding on operator confirmation (migrations_applied=true) for ${deploySha} vs live unknown`,
         );
       } else {
         const { target, live } = await productionJournalEntries({
@@ -1809,7 +1809,7 @@ async function runCli() {
         if (pending.length) {
           if (!automatic && (process.env.MIGRATIONS_APPLIED ?? "") === "true") {
             console.log(
-              `Manual continuation with ${pending.length} pending production migration(s) (${pending.join(", ")}): db-migrate.yml (target production) must have applied them already — proceeding on operator confirmation (migrations_applied=true) for ${deploySha} vs live ${liveSha}`,
+              `Manual continuation with ${pending.length} pending production migration(s) (${pending.join(", ")}): db-migrate.yml must have applied them already — proceeding on operator confirmation (migrations_applied=true) for ${deploySha} vs live ${liveSha}`,
             );
           } else {
             // The live Worker's journal lags the target: ask the live ledger
@@ -1825,7 +1825,7 @@ async function runCli() {
                 );
               }
               throw new Error(
-                `Target has ${pending.length} production migration(s) production lacks (${pending.join(", ")}); the production ledger read failed (${error.message}) — run db-migrate.yml (target production) first, then re-dispatch this workflow with sha ${deploySha} and migrations_applied=true`,
+                `Target has ${pending.length} production migration(s) production lacks (${pending.join(", ")}); the production ledger read failed (${error.message}) — run db-migrate.yml first, then re-run the stable release (release.yml) for ${deploySha}; to continue without ledger proof, run scripts/deploy.sh with migrations_applied=true (MIGRATIONS_APPLIED=true)`,
               );
             }
             if (targetWebEndUnknown(target)) {
@@ -1835,7 +1835,7 @@ async function runCli() {
                 );
               }
               throw new Error(
-                `Target has ${pending.length} production migration(s) production lacks (${pending.join(", ")}); a target web entry lacks a usable timestamp, so the production ledger cannot prove it applied — run db-migrate.yml (target production) first, then re-dispatch this workflow with sha ${deploySha} and migrations_applied=true`,
+                `Target has ${pending.length} production migration(s) production lacks (${pending.join(", ")}); a target web entry lacks a usable timestamp, so the production ledger cannot prove it applied — run db-migrate.yml first, then re-run the stable release (release.yml) for ${deploySha}; to continue without ledger proof, run scripts/deploy.sh with migrations_applied=true (MIGRATIONS_APPLIED=true)`,
               );
             }
             const ledgerPending = pendingLedgerTags(target, applied);
@@ -1846,7 +1846,7 @@ async function runCli() {
                 );
               }
               throw new Error(
-                `Target has ${ledgerPending.length} production migration(s) the production ledger lacks (${ledgerPending.join(", ")}); run db-migrate.yml (target production) first, then re-dispatch this workflow with sha ${deploySha} and migrations_applied=true — automatic production migration is blocked until the least-privilege migrator lands`,
+                `Target has ${ledgerPending.length} production migration(s) the production ledger lacks (${ledgerPending.join(", ")}); run db-migrate.yml first, then re-run the stable release (release.yml) for ${deploySha}; to continue without ledger proof, run scripts/deploy.sh with migrations_applied=true (MIGRATIONS_APPLIED=true) — automatic production migration is blocked until the least-privilege migrator lands`,
               );
             }
             const proven = targetWebEntries(target).length;

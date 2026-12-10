@@ -1,8 +1,12 @@
+import assert from "node:assert/strict";
 import { defaultTreeAdapter, parseFragment, serialize } from "parse5";
 import { afterEach, expect, it, vi } from "vitest";
-import { cachedIgdbCover, KIT_IGDB_IMAGE_ROUTE, serveIgdbImage } from "../src/games/igdb-images";
+import { serveIgdbImage } from "../src/games/igdb-image-proxy";
+import { cachedIgdbCover, KIT_IGDB_IMAGE_ROUTE } from "../src/games/igdb-images";
+import { observeHttpRequest } from "../src/http/request-observation";
 import { dispatchHookRequest } from "../src/route-ownership";
 import { catalogPayloads } from "./fixtures/catalog";
+import { attr, elements } from "./helpers/kit-edit-controls";
 import { createKitSsrRenderer } from "./helpers/kit-ssr-render";
 
 const site = "https://togetherweown.com";
@@ -19,8 +23,9 @@ function fixture() {
     put: vi.fn<Cache["put"]>().mockResolvedValue(undefined),
   };
   const work: Promise<unknown>[] = [];
-  const serve = (request: Request) => serveIgdbImage(request, cache, (task) => work.push(task));
-  return { fetcher, cache, work, serve };
+  const openCache = vi.fn(async () => cache);
+  const serve = (request: Request) => serveIgdbImage(request, openCache, (task) => work.push(task));
+  return { fetcher, cache, openCache, work, serve };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -138,23 +143,33 @@ it("returns a bodyless HEAD on a miss without storing it as a GET", async () => 
 });
 
 it("redirects unavailable compact covers to the large image without caching the redirect", async () => {
-  const { serve, cache, fetcher } = fixture();
-  fetcher
-    .mockResolvedValueOnce(new Response(null, { status: 404 }))
-    .mockRejectedValueOnce(new Error("compact variant unavailable"))
-    .mockResolvedValueOnce(new Response(null, { status: 404 }));
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const { serve, cache, fetcher } = fixture();
+    const observe = (req: Request) => observeHttpRequest(req, undefined, () => serve(req));
+    fetcher
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockRejectedValueOnce(new Error("compact variant unavailable"))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
 
-  for (const method of ["GET", "HEAD"]) {
-    const response = await serve(new Request(site + retinaCardCover, { method }));
-    expect(response.status).toBe(307);
-    expect(response.headers.get("Location")).toBe(cover);
-    expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.body).toBeNull();
+    for (const method of ["GET", "HEAD"]) {
+      const response = await observe(new Request(site + retinaCardCover, { method }));
+      expect(response.status).toBe(307);
+      expect(response.headers.get("Location")).toBe(cover);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect(response.body).toBeNull();
+    }
+    const large = await serve(new Request(site + cover));
+    expect(large.status).toBe(404);
+    expect(large.headers.has("Location")).toBe(false);
+    expect(cache.put).not.toHaveBeenCalled();
+    expect(log.mock.calls.map(([line]) => JSON.parse(line).igdb_image.upstream.outcome)).toEqual([
+      "not_found",
+      "error",
+    ]);
+  } finally {
+    log.mockRestore();
   }
-  const large = await serve(new Request(site + cover));
-  expect(large.status).toBe(404);
-  expect(large.headers.has("Location")).toBe(false);
-  expect(cache.put).not.toHaveBeenCalled();
 });
 
 it("refuses and never stores redirects, non-images, partial responses and origin failures", async () => {
@@ -173,6 +188,142 @@ it("refuses and never stores redirects, non-images, partial responses and origin
   const response = await serve(new Request(site + cover));
   expect(response.status).toBe(502);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
+  await Promise.all(work);
+  expect(cache.put).not.toHaveBeenCalled();
+});
+
+it("logs bounded IGDB cache and upstream outcomes on the existing Kit request event", async () => {
+  let now = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const { serve, cache, openCache, fetcher, work } = fixture();
+    openCache.mockImplementation(async () => {
+      now += 1;
+      return cache;
+    });
+    cache.match.mockImplementation(async () => {
+      now += 2;
+      return undefined;
+    });
+    fetcher.mockImplementation(async () => {
+      now += 41;
+      return new Response("cover", { headers: { "Content-Type": "image/jpeg" } });
+    });
+    const requestImage = (path: string, method = "GET") => {
+      const url = new URL(path, site);
+      const request = new Request(url, { method });
+      const route = { id: KIT_IGDB_IMAGE_ROUTE.dynamic.id };
+      return observeHttpRequest(request, undefined, () =>
+        dispatchHookRequest(
+          { url, request, route },
+          {
+            appUrl: site,
+            resolve: () => serve(request),
+            honoFetch: async () => new Response(null, { status: 404 }),
+            apiFamilies: [{ flag: "true", routes: [KIT_IGDB_IMAGE_ROUTE] }],
+          },
+        ),
+      );
+    };
+
+    const first = await requestImage(cover);
+    expect(await first.text()).toBe("cover");
+    await Promise.all(work);
+    cache.match.mockImplementationOnce(async () => {
+      now += 4;
+      return new Response("cached", { headers: { "Content-Type": "image/jpeg" } });
+    });
+    expect((await requestImage(cover, "HEAD")).status).toBe(200);
+    fetcher.mockImplementationOnce(async () => {
+      now += 60;
+      throw new Error(`Failed to fetch ${cdn}${cover}`);
+    });
+    expect((await requestImage(cover)).status).toBe(502);
+    fetcher.mockImplementationOnce(async () => {
+      now += 18;
+      return new Response(null, { status: 404 });
+    });
+    expect((await requestImage(cover)).status).toBe(404);
+    expect((await requestImage(`${cover}?test=refused`)).status).toBe(404);
+    await Promise.all(work);
+
+    const [miss, hit, failure, missing, refused] = log.mock.calls.map(([line]) => {
+      expect(line).not.toContain("co1234.jpg");
+      expect(line).not.toContain("https://");
+      expect(line).not.toContain("test=refused");
+      const event = JSON.parse(line);
+      expect(event).toMatchObject({ event: "http.request", route: KIT_IGDB_IMAGE_ROUTE.path });
+      return event.igdb_image;
+    });
+    expect(log).toHaveBeenCalledTimes(5);
+    expect(miss).toEqual({
+      cache: { outcome: "miss", duration_ms: 3 },
+      upstream: { outcome: "ok", duration_ms: 41 },
+    });
+    expect(hit).toEqual({ cache: { outcome: "hit", duration_ms: 5 } });
+    expect(failure).toEqual({
+      cache: { outcome: "miss", duration_ms: 3 },
+      upstream: { outcome: "error", duration_ms: 60 },
+    });
+    expect(missing).toEqual({
+      cache: { outcome: "miss", duration_ms: 3 },
+      upstream: { outcome: "not_found", duration_ms: 18 },
+    });
+    expect(refused).toBeUndefined();
+  } finally {
+    clock.mockRestore();
+    log.mockRestore();
+  }
+});
+
+it("distinguishes IGDB Cache API failures from misses and preserves the existing fallback", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const { serve, cache, openCache, fetcher } = fixture();
+    const request = () => new Request(site + cover, { method: "HEAD" });
+    const observe = (req: Request) => observeHttpRequest(req, undefined, () => serve(req));
+    const error = new Error("Cache API failure");
+    cache.match.mockRejectedValueOnce(error);
+    fetcher.mockResolvedValueOnce(
+      new Response(null, { headers: { "Content-Type": "image/jpeg" } }),
+    );
+    expect((await observe(request())).status).toBe(200);
+    openCache.mockRejectedValueOnce(error);
+    await expect(observe(request())).rejects.toBe(error);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.map(([line]) => JSON.parse(line).igdb_image)).toEqual([
+      {
+        cache: { outcome: "error", duration_ms: expect.any(Number) },
+        upstream: { outcome: "ok", duration_ms: expect.any(Number) },
+      },
+      { cache: { outcome: "error", duration_ms: expect.any(Number) } },
+    ]);
+  } finally {
+    warn.mockRestore();
+    log.mockRestore();
+  }
+});
+
+it.each([
+  [cardCover, "GET"],
+  [retinaCardCover, "HEAD"],
+])("redirects a failed compact cover %s (%s) to the large variant", async (path, method) => {
+  const { serve, cache, fetcher, work } = fixture();
+  fetcher.mockResolvedValueOnce(Response.redirect("https://example.com/image.jpg"));
+  fetcher.mockRejectedValueOnce(new Error("origin offline"));
+  fetcher.mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const response = await serve(new Request(site + path, { method }));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("Location")).toBe(cover);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.body).toBeNull();
+  }
+  expect(fetcher).toHaveBeenCalledTimes(3);
   await Promise.all(work);
   expect(cache.put).not.toHaveBeenCalled();
 });
@@ -241,6 +392,7 @@ it.each([
   ["games", { page: 1, sorts: [], games: [game.expected] }, game.expected.coverUrl],
   ["games/[slug]", game.expected, game.expected.coverUrl],
   ["games/[slug]", { ...game.expected, igdbUrl: undefined }, game.expected.coverUrl],
+  ["games/[slug]", { ...game.expected, coverUrl: null }, null],
   ["deals", deals.expected, cardCover],
   ["deals", { ...deals.expected, deals: [{ ...deals.expected.deals[0], coverUrl: null }] }, null],
   ["deals", { ...deals.expected, deals: [] }, null],
@@ -253,15 +405,40 @@ it.each([
     const footer = html.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/)?.[1] ?? "";
     const isDetail = path === "games/[slug]";
     expect(html.includes('href="/schedule-theme.css"')).toBe(
-      path !== "deals" || ("directory" in data && !!data.directory),
+      path === "games/[slug]" || (path === "deals" && "directory" in data && !!data.directory),
     );
     expect(footer.match(credit)).toHaveLength(1);
     expect(main.match(credit) ?? []).toHaveLength(isDetail ? 0 : 1);
-    const last = parseFragment(main).childNodes.filter(defaultTreeAdapter.isElementNode).at(-1);
+    const fragment = parseFragment(main);
+    const last = fragment.childNodes.filter(defaultTreeAdapter.isElementNode).at(-1);
     if (!isDetail) expect(last && serialize(last)).toMatch(credit);
     if (isDetail && "igdbUrl" in data && data.igdbUrl) expect(main).toMatch(gameLink);
     else expect(main).not.toContain("View on IGDB.com");
     if (cover) expect(html).toContain(`src="${cover}"`);
+    if (isDetail) {
+      const picture = elements(fragment).find((el) =>
+        attr(el, "class")?.split(" ").includes("game-cover"),
+      );
+      if (cover) {
+        expect(picture?.tagName).toBe("picture");
+        const [source, image] = picture?.childNodes.filter(defaultTreeAdapter.isElementNode) ?? [];
+        assert.ok(source && image, "Expected a compact source and a fallback image");
+        expect(source.tagName).toBe("source");
+        expect(attr(source, "media")).toBe(
+          "(max-width: 528px) and (max-width: calc(100vw + 90px - 5rem)) and (max-resolution: 2dppx)",
+        );
+        expect(attr(source, "srcset")).toBe(`${cardCover} 1x, ${retinaCardCover} 2x`);
+        expect(image.tagName).toBe("img");
+        expect(attr(image, "src")).toBe(cover);
+        expect(attr(image, "alt")).toBe("");
+        expect(attr(image, "loading")).toBeUndefined();
+        expect(attr(image, "fetchpriority")).toBe("high");
+        expect(attr(image, "referrerpolicy")).toBe("no-referrer");
+        expect([attr(image, "width"), attr(image, "height")]).toEqual(["264", "374"]);
+      } else {
+        expect(picture).toBeUndefined();
+      }
+    }
     if (path === "deals") {
       expect(main).not.toContain('src="/igdb-images/t_cover_big/');
       if (cover) {
@@ -308,6 +485,19 @@ it("renders shareable free-filter links, sponsored disclosure and a clear empty 
     expect(empty).toContain("There are no verified free Humble Bundle offers right now.");
     expect(empty).toMatch(/href="\/deals\?store=humble"[^>]*>Show all prices/);
     expect(empty).not.toContain("Some links on this page are affiliate links.");
+
+    const low = renderPage({ ...data, freeOnly: false, lowOnly: true });
+    expect(low).toMatch(
+      /href="\/deals\?store=humble&amp;price=low" aria-current="true"[^>]*>At recorded low/,
+    );
+    expect(low).toMatch(/href="\/deals\?store=humble"[^>]*>All prices/);
+    expect(low).toMatch(/href="\/deals\?store=steam&amp;price=low"[^>]*>Steam deals/);
+    expect(low).not.toContain('data-testid="catalog-jsonld"');
+    const lowEmpty = renderPage({ ...data, freeOnly: false, lowOnly: true, deals: [] });
+    expect(lowEmpty).toContain(
+      "There are no verified recorded-low Humble Bundle offers right now.",
+    );
+    expect(lowEmpty).toMatch(/href="\/deals\?store=humble"[^>]*>Show all prices/);
   } finally {
     cleanup();
   }

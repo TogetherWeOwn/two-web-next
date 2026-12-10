@@ -29,8 +29,9 @@ migrations, credential changes or queue purges.
   of Engineering → CEO go/no-go. Host or secret steps go on an
   `Operator:` card to the CEO. On a Sev-1, contain per the runbook queue
   and outage sections, then roll back with the
-  [one-click production rollback](../.github/workflows/rollback-production.yml)
-  to the version ID recorded in §1. A Worker rollback undoes no schema,
+  `npx wrangler rollback <version-id> --name two-web-next-production --yes`
+  to the version ID recorded in §1 (the one-click rollback workflow was
+  [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)). A Worker rollback undoes no schema,
   data or Discord side effects, and the 48h clock restarts after the
   re-flip.
 
@@ -121,16 +122,16 @@ marker, `pending >= 100`, or `unknown` across two consecutive polls.
 - Lighthouse against the production origin, held to the repo thresholds
   in [ci/lighthouserc.cjs](../ci/lighthouserc.cjs); thresholds are never
   relaxed to turn a build green.
-  Run `npm run lighthouse:origin -- https://togetherweown.com` or dispatch
-  [watch-lighthouse](../.github/workflows/watch-lighthouse.yml); record
-  the run URL and the per-route verdicts from its summary below.
+  Run `npm run lighthouse:origin -- https://togetherweown.com` (the
+  `watch-lighthouse` workflow was [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)); record
+  the run and the per-route verdicts from its summary below.
 - Playwright GET-only guest journeys: homepage, static leaves, events
   list, one published event, robots/sitemap. No sign-in, no RSVP, no
   join, no writes of any kind.
-  Run via the dispatch-only
-  [watch-guest-journeys](../.github/workflows/watch-guest-journeys.yml)
-  workflow (`e2e/watch/`, origin input `https://togetherweown.com`) and
-  record the run URL in the table below.
+  Run `npm run e2e:watch` (`e2e/watch/`, origin `https://togetherweown.com`
+  in `WATCH_ORIGIN`; the `watch-guest-journeys` workflow was
+  [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520)) and
+  record the run in the table below.
 
 | Check | Time (UTC) | Result | Within budget |
 | --- | --- | --- | --- |
