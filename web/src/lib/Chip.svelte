@@ -28,8 +28,9 @@ let {
     gap: --theme(--space-2);
     min-height: 36px;
     padding: 0 --theme(--space-inset-room);
+    box-sizing: border-box;
+    border: 1px solid var(--t3);
     border-radius: --theme(--radius-pill);
-    box-shadow: inset 0 0 0 1px --theme(--color-hair2);
     color: var(--t2);
     font-family: --theme(--font-ui);
     font-size: --theme(--text-small);
@@ -39,20 +40,24 @@ let {
   }
 
   a[aria-current="true"] {
-    background: var(--g2);
-    box-shadow: inset 0 0 0 1px var(--border);
-    color: var(--t1);
+    background: var(--ember);
+    border-color: transparent;
+    color: var(--on-accent);
+    font-weight: --theme(--font-weight-semibold);
   }
 
   .count { font-family: --theme(--font-data); }
   a:focus-visible { outline: --theme(--focus-width) solid var(--focus-ring); outline-offset: --theme(--focus-offset); }
 
   @media (hover: hover) {
-    a:hover { color: var(--t1); }
+    a:hover { text-decoration: underline; }
+    a[aria-current="true"]:hover { color: var(--on-accent); }
   }
+  a:active { text-decoration: underline double; }
 
   @media (forced-colors: active) {
-    a { border: 1px solid ButtonText; }
-    a[aria-current="true"] { border: 2px solid Highlight; }
+    a { border-color: ButtonText; }
+    a[aria-current="true"] { border-color: Highlight; text-decoration-line: underline; }
+    a:focus-visible { outline-color: Highlight; }
   }
 </style>

@@ -1,5 +1,5 @@
 @import "../../../vendor/design-kit/tokens.css";
-@import "./ember-palette.css";
+@import "./site-ember.css";
 
 /* Keep the shared menu sheet above sticky toolbars in main. */
 .base-theme .ember-header.site-header {
@@ -28,7 +28,7 @@
   justify-content: center;
   min-height: var(--two-size-control-sm);
   padding-inline: var(--two-space-inset-room);
-  border: 1px solid var(--two-color-hair-2);
+  border: 1px solid var(--two-color-text-tertiary);
   border-radius: var(--two-radius-pill);
   color: var(--two-color-text-primary);
   font-size: var(--two-font-size-small);
@@ -38,6 +38,10 @@
 }
 .base-theme .ember-header :where(.ember-header-action):hover {
   background: var(--two-color-bg-raised);
+  text-decoration: underline;
+}
+.base-theme .ember-header .ember-header-action:active {
+  text-decoration: underline double;
 }
 .base-theme .ember-header .ember-header-join {
   background: var(--two-color-accent-default);
@@ -79,6 +83,9 @@
     color: var(--two-color-text-primary);
     background: var(--two-color-bg-raised);
   }
+  .base-theme .ember-header .main-nav a:hover {
+    text-decoration-line: underline;
+  }
   .base-theme .ember-header .main-nav .ember-menu-home,
   .base-theme .ember-header > .ember-compact-join {
     display: none;
@@ -107,6 +114,9 @@
     width: var(--two-size-control-md);
     height: var(--two-size-control-sm);
   }
+  .base-theme .ember-header .menu-sheet a.ember-header-join {
+    color: var(--two-color-text-on-accent);
+  }
   .base-theme .ember-header:target:not([data-menu-ready]) .menu-sheet {
     margin-inline: calc(-1 * var(--two-layout-gutter-compact));
   }
@@ -120,9 +130,6 @@
   .base-theme .ember-header .menu-brand img {
     forced-color-adjust: none;
     background-color: var(--two-color-bg-canvas);
-  }
-  .base-theme .ember-header .main-nav a[aria-current] {
-    text-decoration: underline;
   }
   .base-theme .ember-header .ember-header-join {
     border-color: ButtonText;

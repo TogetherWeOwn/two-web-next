@@ -1,14 +1,14 @@
 # Operations runbook: two-web-next
 
 > **Workflow names after the setup change.** The old workflows were [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520).
-> Where this runbook names them: `deploy` / `deploy-staging` is now
-> `scripts/deploy.sh staging`, run by the nightly [release.yml](../.github/workflows/release.yml);
-> `deploy-production` is `scripts/deploy.sh production`, run by a stable `release.yml`
-> (it rolls back on its own when promotion fails); production migrations run only through
-> [db-migrate.yml](../.github/workflows/db-migrate.yml); `rollback-production` is
-> `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
+> Where this runbook names them: `deploy-production` is now
+> [deploy-production.yml](../.github/workflows/deploy-production.yml), which runs
+> `scripts/deploy.sh` on every merge to `main` and rolls back on its own when promotion
+> fails; production migrations run inside that deploy; `deploy` / `deploy-staging` is
+> replaced by label-triggered [PR previews](../.github/workflows/preview.yml);
+> `rollback-production` is `npx wrangler rollback <version-id> --name two-web-next-production --yes`.
 > The other removed workflows (`e2e-staging`, the staging rollback drill, the watch,
-> backup and repair workflows, and the `deploy-production` modes such as `catalog`,
+> backup and repair workflows, and the old `deploy-production` modes such as `catalog`,
 > `auth-refresh` and `provision_secrets`) have no replacement yet: until they do, those
 > steps are separately authorized operator actions, and gates that read their runs
 > no longer run.
@@ -297,216 +297,67 @@ real-clock expiry test is a last-resort failure at expiry, not a 90-day warning.
 
 ## Deploy and record the rollback pointer
 
-The staging target is the reviewed Kit config
-[`web/wrangler.staging.jsonc`](../web/wrangler.staging.jsonc): Worker
-`two-web-next`, custom domain `next.togetherweown.com`, Hyperdrive bindings
-`DB` and `BOT_DB`, Tail consumer and edge-served assets (`run_worker_first:
-false`). It is distinct from the Worker-first Kit preview config
-[`web/wrangler.jsonc`](../web/wrangler.jsonc), which is never the staging
-deploy target. The root [wrangler.jsonc](../wrangler.jsonc)
-remains the Hono config and the production config (never the staging target).
-`two-web-next-staging`
-is a Hyperdrive resource description, **not** a Worker name or a Wrangler
-environment. There is no `[env.staging]` configuration. Do not add `--env
-staging` or invent a different Worker target. Verify the approved account and
-binding isolation before any remote mutation.
+Every merge to `main` deploys production: the
+[Deploy production](../.github/workflows/deploy-production.yml) workflow runs
+[`scripts/deploy.sh`](../scripts/deploy.sh) on the `production` Environment, which
+admits only `main` and has no reviewers or wait timer. Nothing runs between the
+merge and the deploy, so what gates production is the required `Check` job and review
+before the merge. The run posts a `deploy / production` commit status, and has 15
+minutes. Runs queue in the `two-web-next-production` group and are never cancelled.
 
-1. Use the [merge and production staging contract](../CONTRIBUTING.md#merge-and-production-staging-evidence)
-   for exact-head checks, promotion-path routing, tier review and the pinned
-   squash merge. The author merges ordinary PRs. When final technical release
-   acceptance is required, the reviewer makes that decision and merges in the
-   same run. After a successful merge, record the reviewed head, squash SHA,
-   intended target and any required final acceptance in the release log.
+What a run does, in order: builds the Kit Worker and the minified assets, checks
+Worker secret names and the moderator config, applies migrations
+([Neon web schema migrations](#neon-web-schema-migrations-separate-operator-action)),
+uploads a version of `two-web-next-production` without touching routes or
+domains, promotes it 5% → 50% → 100% with a smoke check and a live error-rate check
+at every step, then deploys the alert Tail Worker and the Jobs Worker. Any failure
+after the first traffic change restores the version that was live before.
+`web/wrangler.production.jsonc` is the source contract: the upload carries its
+config except the route-family and catalog flags (`KIT_ROUTE_*`, `DEALS_*` and a few
+others, see [`ci/production-kit-config.mjs`](../ci/production-kit-config.mjs)), which
+stay as the live Worker has them. Change those in Cloudflare, except
+`GAMES_INDEX_ENABLED`, which the source contract owns.
 
-   Merge confirmation does not authorize production deployment or migration.
-   Production holds and staging rollback-drill checks apply to production
-   deployment; keep any explicitly applicable merge freeze. Staging
-   qualification happens after merge and before production promotion, on the
-   exact `main` SHA. A scope-skipped staging journey or passive job is not
-   qualifying evidence: follow the linked contract's post-merge manual-dispatch
-   caveat rather than claiming automatic eligibility.
+`Deploy production` also takes a manual `workflow_dispatch` from `main`, to redeploy
+`main` after a Cloudflare secret or variable change or after a failed run.
 
-   The **Staging evidence** summary in Actions lists the trigger SHA and the
-   live `/up` and `/version` source SHAs separately. The deploy summary links
-   the verified CI attempt. The E2E summary links the triggering deploy and
-   records soak status as known before qualification. A matched receipt records
-   one observation of staging. Use the existing promotion checks for soak and
-   release eligibility.
+**Preview a PR.** Label a same-repository PR `preview` and the
+[Deploy preview](../.github/workflows/preview.yml) workflow deploys it as
+`ts-two-web-next-pr<n>` on workers.dev and comments the URL; every push redeploys.
+It is the staging Kit app on the staging database, never migrates, and Discord
+sign-in does not work there. Removing the label, or closing the PR, deletes the
+Worker ([cleanup](../.github/workflows/preview-cleanup.yml), with a daily retry).
+Staging (`two-web-next`, `next.togetherweown.com`) no longer deploys on its own.
 
-   For automatic promotion, follow the [production release gate](../CONTRIBUTING.md#production-release-gate)
-   to obtain independent approval for the exact release SHA. The authorized
-   executor sets the repository Actions variable `PRODUCTION_ACCEPTED_SHA` to
-   that full lowercase SHA and can clear it to hold promotion. The resolver
-   compares the value only against the already-selected eligible candidate. An
-   absent, empty or unequal value skips cleanly. Clearing the variable does not
-   revoke a run that already started: it uses a job-time
-   snapshot. Manual dispatch and all existing promotion and release gates are
-   unchanged. Setting this variable is not permission to enable a held workflow
-   or deploy production.
-2. Before release, capture the current deployment and its **version ID** (not
-   its deployment ID) as the known-good rollback pointer. The following are
-   remote metadata reads, not database probes; approved Cloudflare credentials
-   must already be injected, never supplied on argv:
+**Rollback pointer.** Capture the current deployment and its **version ID** (not
+its deployment ID) before you judge a deploy. These are remote metadata reads, not
+database probes; approved Cloudflare credentials must already be injected, never
+supplied on argv:
 
-   ```bash
-   (
-     set -euo pipefail
-     npx --no-install wrangler deployments list --name two-web-next --json
-     npx --no-install wrangler deployments status --name two-web-next --json
-   )
-   ```
+```bash
+(
+  set -euo pipefail
+  npx --no-install wrangler deployments list --name two-web-next-production --json
+  npx --no-install wrangler deployments status --name two-web-next-production --json
+)
+```
 
-   Both staging (`two-web-next`) and production (`two-web-next-production`)
-   declare `version_metadata` bindings (staging in
-   `web/wrangler.staging.jsonc`, production in `wrangler.jsonc`'s
-   `env.production`): `GET /up` on `https://next.togetherweown.com/up` and
-   on the apex carries `revision: { version_id, commit }` once the live
-   Version was uploaded after that binding landed. `version_id` is
-   the value `wrangler rollback` takes; `commit` is the SHA the deploy tagged
-   that Version with (`null` for a manual deploy without `--tag`). On staging
-   the deploy job logs it in `Record live revision (rollback pointer)` before
-   any Cloudflare mutation. Production has no such step in
-   `scripts/deploy.sh production`; take the pre-release production pointer from
-   `wrangler deployments status --name two-web-next-production --json` or the
-   gradual-promote `rollback-version-id` output. A Version uploaded before the
-   marker existed reports no `revision`; use `wrangler deployments list` for
-   it. If `/up` and `wrangler deployments` ever disagree, `wrangler
-   deployments` wins. Record the production app `revision.version_id` and
-   `revision.commit` separately from the Tail Worker version.
+`GET /up` on the apex carries `revision: { version_id, commit }`; `version_id` is
+the value `wrangler rollback` takes and `commit` is the SHA the deploy tagged that
+version with. The deploy's gradual promotion records the version it replaces as its
+`rollback-version-id` output. If `/up` and `wrangler deployments` ever disagree, `wrangler
+deployments` wins. `GET /version` answers `{ "sha", "deployedAt" }` without the
+readiness envelope ([src/version.ts](../src/version.ts)); after a rollback both
+describe the older version. Record the production app `revision.version_id` and
+`revision.commit` separately from the Tail Worker version. Check the apex the same
+way after a deploy with `node bin/version-check.mjs https://togetherweown.com <sha>`,
+and probe it with `node bin/smoke.mjs https://togetherweown.com --allow-indexable`
+(the deploy runs both).
 
-   `GET /version` answers what is live without the readiness envelope:
-   `{ "sha": "<commit>", "deployedAt": "<ISO 8601 UTC>" }`, uncached, with no
-   database read ([src/version.ts](../src/version.ts)). `sha` is the same
-   tag-derived commit as `revision.commit`; `deployedAt` is the time
-   Cloudflare recorded for the Version's upload, which the deploy jobs do
-   right before serving it. After a rollback both fields describe the older
-   Version. A Version without the binding answers nulls; one that predates
-   the route answers 404. The staging deploy fails closed when `/version`
-   disagrees with the deployed SHA (`Verify /version reports the deployed
-   commit`); after a production promotion, check the apex the same way with
-   `node bin/version-check.mjs https://togetherweown.com <sha>`.
-
-3. Normal path: the nightly [release.yml](../.github/workflows/release.yml) run
-   calls `scripts/deploy.sh staging` with the nightly's exact commit. The `staging` Environment supplies scoped
-   secrets and has no required reviewers; there is no human approval gate.
-   Full CI includes `npm run check` against its disposable Postgres; the deploy
-   job then plans,
-   applies and verifies the **staging web migrations** of the CI-verified SHA
-   against the staging database — the pinned PlanetScale staging branch
-   (retired Neon endpoints are refused; `ci/db-migrate.mjs`, see
-   [Neon web schema migrations](#neon-web-schema-migrations-separate-operator-action)),
-   ensures `two-sync-event` and `two-internal-action` exist, builds the Kit
-   Worker, deploys the Tail first, deploys
-   `web/wrangler.staging.jsonc`, explicitly detaches the web queue consumers,
-   then deploys the jobs Worker. A
-   failed migration step fails the job before any Cloudflare mutation. The
-   queue-create step currently suppresses errors; it is not permission/provisioning evidence.
-   Automatic `workflow_run` deploys use `KIT_STAGING_ROUTE_FAMILY` from the
-   GitHub `staging` Environment. Set it only there, not at repository or
-   organization scope. An unset or unrecognized value selects `hono`. Manual
-   dispatch from `main` uses only `kit_route_family`, which defaults to `hono`;
-   it does not change the next automatic deploy. Choose `archive` for only
-   `GET /events/past`, or `archive-static` to add the four static pages:
-   `/about`, `/faq`, `/privacy`, and `/rules`. Privacy and House Rules opt in
-   only for exact document GETs on the staging origin; HEAD and markdown stay
-   on Hono. To roll back one of those two leaves without changing the family,
-   set its entry to `false` in `STAGING_STATIC_DOCUMENT_READY` in
-   `src/kit-staging-static.ts`.
-   After CI passes and the updated staging revision deploys, the rolled-back
-   leaf must return HTTP 200 without `x-two-renderer: kit`.
-   Choose `events`, `home` or `join` for `/events`, `/` or `/join`,
-   `events-join` for `/events` and `/join` together, `events-home` for
-   `/events` and `/` together, or `ember-pages` for all
-   three. Disabled Ember GET entries block
-   selection before migrations or Worker mutations. HEAD otherwise follows
-   GET; event detail, OAuth, recovery and write methods are unaffected. After
-   revision verification, each selected page must return HTTP 200 and `x-two-renderer: kit`
-   to an unauthenticated GET that does not follow redirects. After changing the
-   variable to `events`, confirm the next normal deploy passes
-   `node ci/staging-kit-route-check.mjs /events`.
-
-   Before changing the persistent variable, verify that the target `main`
-   revision contains the selector for the new family. Check that the selected
-   GET entries are enabled in the shared route manifest, including the home
-   cutover for a family that adds `/`. For `/privacy` and `/rules` in
-   `archive-static`, check for `true` entries in `STAGING_STATIC_DOCUMENT_READY`
-   in [`src/kit-staging-static.ts`](../src/kit-staging-static.ts) instead; both
-   routes intentionally stay disabled in the shared manifest. Wait for older
-   automatic staging deploys to finish, including any still waiting for their
-   `main` CI runs.
-   Automatic deploys check out the triggering CI SHA but read the current
-   staging variable at deploy time. An older selector can treat a new family
-   as unknown and send `/events` back to Hono.
-
-   - **Home first:** from `events`, select `events-home` when `GET /events`
-     and `GET /` are enabled. Switch to `ember-pages` once `GET /join` is
-     also enabled.
-   - **Join first:** from `events`, select `events-join` when `GET /events`
-     and `GET /join` are enabled. Once all three GET entries are enabled,
-     go straight from `events-join` to `ember-pages`; `events-home` would
-     send `/join` back to Hono.
-
-   Do not use `home` or `join` alone to add a route to `events`; either would
-   turn Kit off for `/events`. Never use `ember-pages` to work around a
-   disabled manifest entry; the selection refuses it. Set the variable to
-   `hono` or remove it to restore Hono on subsequent automatic deploys.
-   Missing or malformed flags fail closed to Hono.
-
-   The final staging smoke runs `node bin/smoke.mjs https://next.togetherweown.com --fail-on-ready-wait-critical`
-   ([smoke checker](../bin/smoke.mjs)), covering 24 public routes: `/up`
-   (HTTP 200, `application/json`, `db:ok`, `pending_migrations:0`, `status`
-   healthy/degraded, `queue.status` healthy/degraded/unknown, `warn_at:20`,
-   `critical_at:100`) plus `/`, `/about`, `/faq`, `/rules`, `/privacy`,
-   `/events`, `/events/past`, `/join`, `/events.rss`, `/events.ics`,
-   `/sitemap_index.xml`, `/robots.txt`, `/.well-known/security.txt`,
-   `/discord` (302), `/profile` (302),
-   `/admin` (302/403), `/api/public/events` (200 JSON collection envelope),
-   `/api/public/events/<key>` (404 JSON not_found error envelope: the fixed
-   probe key exists in no database),
-   `/api/public/community` (200 JSON community snapshot),
-   `/api/public/join` (200 JSON join handoff),
-   `/openapi.json` (200 JSON discovery document),
-   `/e/<key>` (404 branded missing-event HTML page: the fixed probe key
-   exists in no database)
-   and `/__smoke_unknown_route__` (404)
-   with CSP/nosniff/content-type/noindex/redirect assertions. The deploy sets
-   `SMOKE_EXPECT_JOIN_RENDERER` to `kit` or `hono` from its `/join` route flag.
-   The smoke requires the selected renderer, its Join copy, and the
-   `join-oneclick` link to `/join/discord` outside `inert` or `hidden` markup.
-   For a staging diagnostic, set the same expectation from the deploy's
-   selection, not from the live response.
-   The `/up` assertions are DB/schema readiness, not liveness only. With the
-   staging strict flag, a literal `unknown` in `queue.status` or
-   `ready_wait_severity`, or a `critical` `ready_wait_severity`, fails the
-   deploy even though `/up` itself still returns 200.
-   Queue `degraded` passes. The strict flag is staging-only: the apex production
-   smoke uses the same 24-route shape with `--allow-indexable` and without the strict flag
-   (`node bin/smoke.mjs https://togetherweown.com --allow-indexable`), so `critical`
-   queue readiness only warns and `unknown` passes there.
-4. The old manual route-family choice (Actions → `deploy` → Run workflow) was
-   [removed with the old setup layer](https://github.com/TogetherWeOwn/two-web-next/pull/3520); `scripts/deploy.sh staging` deploys the family the checked-in config selects. Record the exact deployed commit, the
-   deploy run link and each applicable `Verify staging Kit … renderer` result.
-   `workflow_dispatch` uses the same exact-SHA CI gate, staging migration,
-   Kit build, Tail-first deployment, queue handoff, revision verification and
-   smoke path as the automatic workflow. The manual choice applies only to that
-   run; the next automatic deploy uses the staging environment setting above.
-   Do not use local `npm run deploy` or direct `wrangler deploy` for the Kit
-   staging Worker:
-   those commands do not select the reviewed Kit staging config or preserve
-   its exact-SHA workflow gates.
-5. Capture the resulting deployment/version IDs and workflow URL. On staging
-   the `Verify deployed revision` step has already proved the live Worker
-   reports the commit this job deployed and logged its Version ID (it runs on
-   every deploy, including docs-only ones that skip the smoke steps). `/up`
-   otherwise reports only limited queue-ledger evidence (below), not successful
-   private persistence. Source behavior and local tests are not proof of live
-   isolation.
-
-Staging and preview must have no recurring idle runtime charges. Inventory containers,
-Durable Objects and alarms, scheduled Workers, Stream inputs, and database compute.
-Preserve all holds. Record exact-SHA startup and readiness, the bounded use window,
-and native cleanup or expiry even on failure or cancellation. An idle charge needs a
-dated owner exception with resource scope, cost, and expiry or review date.
+**Bad deploy.** Fix forward by merging a fix or a revert; each merge deploys. To
+stop traffic on a bad version at once, run `wrangler rollback <version_id> --name
+two-web-next-production` with the pointer above. Migrations are expand-only, so the
+older version keeps working against the newer schema.
 
 ### Events HTML edge cache
 
@@ -532,6 +383,11 @@ bot release. It still follows the
 its own 30-minute health and error watch, and records one log line in the web
 release log and one in the bot release log. A release that also applies a
 migration holds the shared window for the migration step only.
+
+### Timezone planner edge cache
+
+Build the isolated test packet with `xfs-qualification.yml` and `planner_edge_build=true`. Deploy with IAD placement, version metadata and the gateway's workers.dev origin for both Workers. Prove miss, hit, bypass, invalidation and rollback, then delete the test site.
+With the approved app SHA serving, dispatch `deploy-timezone-planner-edge.yml` with that SHA and `planner_edge=attach`. The workflow attempts cleanup on attach or smoke failure. Run `planner_edge=detach` after runner loss or to restore direct routing. Watch health for 30 minutes.
 
 ### Diagnose a queued shared staging deploy
 
@@ -582,210 +438,49 @@ ID) and `Verify /version reports the deployed commit` step
 
 ### Neon web schema migrations (separate operator action)
 
-[db-migrate.yml](../.github/workflows/db-migrate.yml) is a **remote mutation**
-and not a test. It is the only path for production; `scripts/deploy.sh staging`
-(nightly `release.yml`) applies staging migrations on its
-own (see *Staging deploy integration* below). Apply only this repo's web SQL,
-including the two grandfathered bootstraps. Use backward-compatible
-expand/contract changes so the running Worker and bot tolerate the new schema
-before the Worker release. The selftest uses a disposable database.
+Production migrations apply inside the production deploy: `scripts/deploy.sh`
+runs `ci/db-migrate.mjs` `plan`, `apply` and `verify` before it uploads the new
+Worker version, so every merge to `main` that adds a migration migrates production
+with no approval step. The apply is one locked transaction that records a
+pre-migration PITR timestamp before DDL, then requires the exact canonical journal
+prefix and zero pending migrations before it commits. Because the version still
+serving traffic must keep working while the schema moves ahead, and a failed
+deploy must roll back, migrations are expand-only: the `Migration safety` job in
+`Check` refuses a drop or rename of a table or column and a `NOT NULL` column with
+no default. Contract in a later release, after nothing reads the old shape, and
+mark that migration with a `-- contract: <what stopped using it>` comment.
 
-**Staging recovery prerequisites (operator checks):** require an approved
-schema-change window, review of the exact `main` SHA and green required CI
-for that SHA. Check that `main` still points to it before dispatch and confirm
-the run SHA matches before accepting the recovery result. Coordinate migrations
-with the web and bot owners. Verify backup/PITR eligibility for the target
-branch and a tested recovery procedure before applying. Use the pre-DDL
-timestamp to identify a recovery point and keep separate evidence of the
-backup, PITR and rehearsal.
+- Apply only this repo's web SQL, including the two grandfathered bootstraps. The
+  selftest (`npm run db:migrate:selftest`) uses a disposable database.
+- Provision `PRODUCTION_DATABASE_URL` and `PRODUCTION_MIGRATION_IDENTITY_SHA256`
+  only on the `production` Environment, which admits only `main`. Production is
+  PlanetScale Postgres on its own branch and host (direct
+  `<id>.pg.psdb.cloud:5432` endpoint, never the pooled `6432` port). The runner
+  pins each target's host and branch id in code, so a URL for the other target
+  fails closed, and enforces certificate-verified TLS. The identity pin is the
+  lowercase SHA-256 hex digest of the database name in UTF-8, one NUL byte, then
+  the Postgres migrator role name in UTF-8, with no trailing newline; the run
+  checks `current_database()`, `session_user` and `current_user` in the same
+  transaction as each command and reports only match or refusal.
+- `channel_binding` values are accepted and stripped before connecting:
+  postgres.js does not implement SCRAM channel binding. This driver cannot satisfy
+  a genuine channel-binding requirement; never weaken one to run migrations.
+- Staging keeps its admission hold: `STAGING_MIGRATION_HOLD` must be exactly
+  `false` to run a staging migration. Production has no hold.
+- SQL hashes and timestamps must be an exact prefix of the release journal. Edited,
+  gapped, foreign/bot or newer history fails closed; never delete or forge the
+  ledger, use `drizzle-kit push`, or baseline existing tables automatically. Empty
+  history with pre-existing tables needs owner coordination, not automatic replay.
+- Deploys are serialized by the non-cancelling `two-web-next-production`
+  concurrency group and migrations by a DB advisory lock. On a credential or
+  permission error, **stop; never try another credential**. Driver errors are
+  redacted on purpose; investigate with provider-side evidence. Do not cancel
+  in-flight DDL casually.
 
-**Production release prerequisites (operator checks):**
-
-1. Record the exact release SHA on `main`, completed source reviews and green
-   required CI for that SHA. Verify the staging deploy, deployed revision,
-   migration result and passing staging smoke and `e2e-staging` evidence for
-   the same candidate. Require a first-attempt staging pass, at least 30 minutes
-   of staging soak with a passing health and error assessment, and fresh
-   evidence that staging still serves the approved revision. Hold for missing,
-   stale, failed or rerun staging evidence.
-2. Hold the [shared production window](#shared-production-window-with-two-bot)
-   with the web and bot owners and the database custodian. Confirm the production branch, database and
-   migrator from current custody evidence, use the custodian's read-only ledger
-   evidence to verify the live prefix against the exact candidate journal, and
-   resolve ownership, privilege and recovery blockers. The plan records the
-   expected prefix, ordered tags to apply, expected end and any deferred tags.
-3. Verify a completed backup of the target branch before apply. Record its
-   completion time and retention, confirm PITR eligibility, and document the
-   recovery procedure and rehearsal where supported. Record a known-good
-   Worker version compatible with the resulting schema and coordinate writer
-   recovery with both consumers. The workflow's pre-DDL timestamp is a
-   recovery reference. Use the provider's backup and PITR evidence for the
-   production branch.
-4. Obtain and record explicit approval from an independent release reviewer
-   for the exact SHA, migrator identity, ordered scope, staging and recovery
-   evidence, the apply deadline and the execution plan. For an agent-led
-   release, use a separate reviewer from a different model family than the
-   agent that prepared the plan.
-   Follow the [production release gate](https://github.com/TogetherWeOwn/two-web-next/blob/main/CONTRIBUTING.md#production-release-gate).
-   Only then may the authorized operator set the migration pins and dispatch
-   the protected workflow. If the `main` tip, approved plan or qualifying
-   evidence changes before dispatch, stop and obtain fresh qualification and
-   approval.
-
-**Environment and migration pins:**
-
-- Pre-create the matching GitHub Environments, `staging` and `production`.
-  Keep production's deployment branch policy restricted to `main`. GitHub
-  enforces the Environment's configured rules, including required reviewers
-  if enabled in repository settings. In the main-only configuration used
-  with automated Worker deploy and rollback approval, there is no GitHub
-  human reviewer checkpoint. The independent migration approval above still
-  applies. `PRODUCTION_AUTO_APPROVE` selects Worker deploy and rollback
-  behavior only, including their reviewer mode when it is anything other than
-  `true`. The migration workflow does not inspect that variable, query the
-  Environment's protection settings, or validate the release evidence above.
-- Set these pins only on the protected `production` Environment, with the
-  approved SHA unset while preparing the identity, scope and deadline:
-  1. `PRODUCTION_MIGRATION_IDENTITY_SHA256` is the lowercase SHA-256 hex digest
-     of the exact approved database name in UTF-8, one NUL byte, then the
-     exact existing Postgres migrator role name in UTF-8 with no trailing
-     newline. Derive it from approved custody records. The URL login string
-     is distinct from the PostgreSQL role name checked by the runner.
-  2. `PRODUCTION_MIGRATION_APPROVED_PENDING_TAGS` is the approved operation's
-     exact, non-empty list of full journal tags in order, separated by commas
-     without spaces. Copy the tags from the approved plan. Use ledger evidence
-     to verify the starting prefix. The approved segment can end below the
-     journal tip.
-  3. Set `PRODUCTION_MIGRATION_APPLY_NOT_AFTER` to the verified backup's
-     `completed_at` plus 3 hours minus a margin. Record the approved deadline
-     in UTC as `YYYY-MM-DDTHH:MM:SSZ` and use that exact value for the pin.
-     Dispatch the run with the same value as its `apply_not_after` input and
-     the approved tags as its `approved_pending_tags` input. A production write
-     run refuses before checkout unless both match the pins and the run attempt
-     is 1, and `apply` checks again, so a run still queued when the pins are
-     replaced for a newer dispatch cannot adopt the new scope or deadline.
-     One database clock sample decides the deadline and is the PITR receipt.
-     The workflow does not read the backup: the deadline is operator-attested,
-     and the approver checks it against the backup evidence. The runner
-     refuses a deadline that has passed or is more than 3 hours away, both by
-     the database clock inside the locked apply transaction.
-  4. Set `PRODUCTION_MIGRATION_APPROVED_SHA` last, to the approved full lowercase
-     `main` SHA. The workflow checks the run SHA before checkout. This pin does
-     not select a revision. `PRODUCTION_ACCEPTED_SHA` is the separate Worker
-     promotion control.
-- The preflight runs without an Environment and refuses any non-empty
-  repository or organization value for any migration pin. The protected
-  job requires a successful preflight on the same run attempt, so a partial
-  rerun cannot reuse it. Production `apply` accepts only run attempt `1`, so
-  a local production `apply` without the Actions run attempt also refuses.
-  Obtain new approval and dispatch a fresh run for any subsequent apply.
-  Missing or malformed tags stop the job before checkout. After checkout the
-  runner requires a contiguous segment of the locked release journal before
-  connecting to PostgreSQL. Production `apply` also requires a valid deadline
-  before connecting. No production migration pins are needed in staging.
-- Clear the approved SHA first, then the pending tags and deadline, when the
-  operation finishes or is abandoned. The identity pin records the approved
-  database and migrator across operations. If commit is uncertain, retain the
-  original pins only while pursuing the separately approved readback below,
-  then follow the same cleanup order. Clearing pins does not revoke a run that
-  already started.
-- The shell gate and runner require `main`, a valid target and
-  `PRODUCTION_DEPLOY_ENABLED` exactly `true` for production. Leave the enable
-  flag unset or false until approved.
-- Staging admission hold: `STAGING_MIGRATION_HOLD` must be exactly `false` to
-  release any staging migration or staging deploy. Absent, empty, `true` and
-  malformed values all hold. Set it as a repository variable
-  (`vars.STAGING_MIGRATION_HOLD`), optionally overridden at the `staging`
-  Environment; the hold check at the start of `scripts/deploy.sh staging` reads
-  it before dependencies, DB or Cloudflare work. The hold gates the whole
-  staging deploy (Worker, queue, Tail and jobs steps never run while held),
-  not only migrations. A staging recovery dispatch per this runbook is refused
-  until the variable is exactly `false`. Rollback is re-hold: set the variable
-  back to `true` (or delete the override so it resolves absent).
-- Provision `PLANETSCALE_STAGING_DATABASE_URL` **only on the staging Environment** and
-  `PRODUCTION_DATABASE_URL` **only on the production Environment**, using
-  the authorized operator's secret-provisioning path. Verify the intended
-  project/branch/database and direct endpoint out of band. Staging is the pinned
-  PlanetScale staging branch and host (retired Neon endpoints are refused);
-  production is PlanetScale Postgres on its own branch
-  and host (direct `<id>.pg.psdb.cloud:5432` endpoint — never the
-  pooled `6432` port). The migrate gate pins each target's host and branch id in
-  code, so a URL for the other target fails closed. The driver pins port 5432 and enforces
-  certificate-verified TLS (`sslmode=require|verify-full` plus
-  `rejectUnauthorized:true` in `migrationClient`), while
-  `channel_binding=require|prefer|disable` values are accepted and stripped
-  before connecting: postgres.js does not implement SCRAM channel binding and
-  would forward the libpq-only flag as a startup setting, so stripping it keeps
-  TLS encryption without providing SCRAM-SHA-256-PLUS channel binding
-  (the `channel_binding` strip and `migrationClient` in `ci/db-migrate.mjs`;
-  pinned in `ci/db-migrate-selftest.mjs`). This driver cannot satisfy a genuine
-  channel-binding requirement. Never weaken or remove a required
-  channel-binding policy just to run migrations; stop and route the requirement
-  through the authorized security/operator path for a compatible driver, not to
-  weaker credentials or DSNs. Never copy credentials to argv, comments, code
-  or logs. No `DATABASE_URL`/Hyperdrive/alternate-secret fallback.
-- GitHub's `secrets` context also resolves repository/organization secrets.
-  Therefore verify the selected name exists at Environment scope before using
-  this workflow; do not rely on an existing repo-scoped backup secret when the
-  Environment copy is missing. The backup workflow reads
-  `PLANETSCALE_STAGING_DATABASE_URL` from the `staging` Environment; that is **not** migration approval
-  or provisioning. YAML cannot attest a resolved secret's scope. Missing
-  Environment provisioning is a stop, even if a same-named repo secret exists.
-
-**Operator execution after those gates:** select Actions → `db-migrate` → Run
-workflow, branch `main`, and repeat the approved pins as `approved_pending_tags`
-and `apply_not_after`. The workflow is production only; staging migrates inside
-`scripts/deploy.sh staging`. GitHub applies its configured protection rules before the
-job can access Environment secrets. For a normal apply leave `readback_only`
-off. The protected job proceeds from the read-only plan to apply without a
-second approval checkpoint. The workflow validates migration numbers and the
-snapshot chain, then:
-
-1. `plan` reads the canonical SQL/journal and `drizzle.__drizzle_migrations`,
-   lists pending tags and counts in logs/job summary, and performs **no DDL**.
-   This is a journal diff, not a SQL execution rehearsal.
-   Production lists only the approved segment and requires its first tag to
-   be the first pending tag after the exact live ledger prefix.
-2. `apply` starts one connection-bound transaction, acquires the web transaction
-   advisory lock and rechecks the full ledger. On production it checks the
-   approved start and refuses if the database clock is past the apply deadline.
-   It then records the database clock's UTC **pre-migration PITR timestamp** and
-   release SHA in the job summary **before DDL**. Production `apply` uses
-   `READ COMMITTED` so the locked history check sees commits made after the
-   identity check. It executes only the approved canonical SQL and ledger
-   inserts, then requires the exact canonical prefix through the approved end
-   before committing. Staging still applies the full pending suffix and requires
-   zero pending in the same transaction.
-   Production checks `current_database()`, `session_user` and `current_user`
-   within the same transaction as each command's journal access. The database
-   must match the URL path and approved fingerprint, and both roles must equal
-   the same approved principal. The check reports only match or refusal, not
-   the database or role names.
-   Connection loss fails closed, never reconnects mid-apply; the success receipt
-   is printed only after commit. URLs and raw database/SQL errors are never printed.
-3. The workflow follows staging apply with full-release `verify` (**zero pending
-   web migrations**). It follows production apply with read-only `verify-scope`,
-   which checks the full ledger again and requires exactly the approved end,
-   neither earlier nor later. Both scoped receipts list deferred journal tags.
-   A scoped success is not a full-release verdict, cannot qualify a release with
-   deferred migrations, and does not justify setting `migrations_applied: true`
-   for a Worker that requires them. Standalone `verify` still requires zero
-   pending against the full journal. Save the workflow URL, release SHA, PITR
-   timestamp and ledger result with the operation evidence. Bot schema readiness,
-   exact-revision staging E2E and the existing promotion gates still apply.
-
-After production apply, watch web and bot health and errors for at least 30
-minutes. Record the outcome and follow the approved recovery plan on regression.
-
-SQL hashes/timestamps must be an exact prefix of the release journal. Edited,
-gapped, foreign/bot or newer history fails closed; never delete/forge the ledger,
-use `drizzle-kit push`, or automatically baseline existing tables. Empty history
-with pre-existing tables requires owner coordination, not automatic replay.
-Web applies are serialized by a non-cancelling Actions concurrency group and a
-DB advisory lock; bot/manual tools do not automatically share that lock. On
-credential/permission errors, **stop; never try another credential**. Driver
-errors are deliberately redacted; the authorized database operator investigates
-using controlled provider-side evidence. Do not cancel in-flight DDL casually.
+After a deploy that migrated, watch web and bot health and errors. On a regression,
+fix forward by merging a fix or a revert (each merge deploys; a failed promotion
+already restored the previous Worker version). The schema stays expanded, so the
+older code keeps working.
 
 ### Read back the configured production database identity
 

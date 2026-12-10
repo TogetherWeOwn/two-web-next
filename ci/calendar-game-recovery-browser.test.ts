@@ -252,7 +252,7 @@ async function open(
         // The native view control and game filter declare inline-flex, but
         // Chromium blockifies both as direct children of flex containers.
         views: "flex",
-        border: native ? "1px solid rgba(255, 236, 220, 0.08)" : "1px solid rgb(133, 118, 107)",
+        border: native ? "1px solid rgb(168, 154, 142)" : "1px solid rgb(133, 118, 107)",
         filter: "flex",
         alignment: "center",
       });

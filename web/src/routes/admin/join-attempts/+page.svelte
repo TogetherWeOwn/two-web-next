@@ -99,3 +99,151 @@ const outcomes = $derived(
   </nav>
 </section>
 </AdminShell>
+
+<style>
+  section {
+    color: var(--color-lobby-ink);
+    border-color: var(--color-hair2);
+    padding-block: var(--space-6);
+    font: var(--text-small) / var(--leading-body) var(--font-ui);
+  }
+
+  section :global {
+    h1 {
+      margin-block: 0 var(--space-3);
+      font: var(--font-weight-display) var(--text-h3) / var(--leading-heading) var(--font-display);
+      letter-spacing: var(--tracking-h3);
+    }
+
+    .hint, #join-attempts-scroll-hint {
+      margin-block: 0 var(--space-3);
+      color: var(--color-lobby-muted);
+      font-size: inherit;
+    }
+
+    .filters, .actions {
+      flex-wrap: wrap;
+      gap: var(--space-3);
+    }
+
+    .filters {
+      margin-block-end: var(--space-4);
+    }
+
+    .filters .field {
+      min-inline-size: 0;
+    }
+
+    .filters .field:first-child {
+      flex: 1 1 14rem;
+      max-inline-size: 20rem;
+    }
+
+    .field label {
+      margin-block-end: var(--space-1);
+      font-weight: var(--font-weight-semibold);
+    }
+
+    .field :is(input, select) {
+      min-block-size: 44px;
+      padding: var(--space-2) var(--space-3);
+      color: var(--color-lobby-ink);
+      background: var(--color-lobby-raised);
+      border: 1px solid var(--color-lobby-line);
+      border-radius: var(--radius-s);
+    }
+
+    .filters .btn {
+      padding-inline: var(--space-4);
+      color: var(--color-lobby-on-accent);
+      background: var(--color-lobby-accent);
+      border: 1px solid transparent;
+      border-radius: var(--radius-s);
+      font: inherit;
+      font-weight: var(--font-weight-semibold);
+      letter-spacing: normal;
+      text-transform: none;
+    }
+
+    .filters .btn:hover {
+      background: var(--color-accent-hi);
+    }
+
+    .admin-table-scroll {
+      scrollbar-color: var(--color-lobby-line) var(--color-lobby-surface);
+    }
+
+    .admin-table {
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+
+    .admin-table :is(th, td) {
+      padding: var(--space-2) var(--space-3);
+      border-color: var(--color-hair2);
+    }
+
+    .admin-table th {
+      background: var(--color-lobby-raised);
+      font-weight: var(--font-weight-regular);
+      white-space: nowrap;
+    }
+
+    .admin-table :is(th, td:nth-child(n + 3)) {
+      font-family: var(--font-data);
+    }
+
+    .admin-table td:nth-child(4) {
+      min-inline-size: 16ch;
+    }
+
+    .admin-table td {
+      overflow-wrap: anywhere;
+    }
+
+    .admin-table td:nth-child(2) {
+      overflow-wrap: break-word;
+    }
+
+    .admin-table :is(td:first-child:not([colspan]), td:nth-child(3), td:nth-child(5)) {
+      white-space: nowrap;
+    }
+
+    .admin-table :is(th:first-child, td:first-child:not([colspan])) {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+    }
+
+    .admin-table td:first-child:not([colspan]) {
+      background: var(--color-lobby-surface);
+    }
+
+    .admin-table td[colspan] {
+      padding-block: var(--space-4);
+      color: var(--color-lobby-muted);
+    }
+
+    .actions {
+      margin-block-start: var(--space-6);
+    }
+
+    :is(.admin-table, .actions) a {
+      display: inline-block;
+      padding-block: var(--space-1);
+      color: var(--color-lobby-accent);
+      text-decoration: underline;
+    }
+
+    :is(input, select, button, a, .admin-table-scroll):focus-visible {
+      outline: var(--focus-width) solid var(--color-lobby-focus);
+      outline-offset: var(--focus-offset);
+    }
+  }
+
+  @media (forced-colors: active) {
+    section :global(:is(input, select, button, a, .admin-table-scroll):focus-visible) {
+      outline-color: Highlight;
+    }
+  }
+</style>

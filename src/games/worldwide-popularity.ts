@@ -14,9 +14,11 @@ export type SteamPopularity = {
   reviews: { total: number; positive: number; checkedAt: string } | null;
 };
 
+export const freshSteamReviews = sql`steam.reviews_fetched_at > now() - interval '24 hours'`;
+
 export const steamPopularity = sql`(
   SELECT json_build_object('scope', 'global'::game_stat_scope, 'appId', app_id, 'reviews',
-    CASE WHEN reviews_fetched_at > now() - interval '24 hours' THEN
+    CASE WHEN ${freshSteamReviews} THEN
       json_build_object('total', review_total, 'positive', review_positive, 'checkedAt', reviews_fetched_at)
     END, 'players', (
       WITH recent AS MATERIALIZED (

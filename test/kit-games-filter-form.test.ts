@@ -18,7 +18,7 @@ import {
   normalizeGamesSearch,
 } from "../src/games/browse-form";
 import { eightUnlistedPlatforms, mixedPlatforms } from "./fixtures/catalog";
-import { attr, disabled, elements, firstForm } from "./helpers/kit-edit-controls";
+import { attr, disabled, elements, firstForm, textOf } from "./helpers/kit-edit-controls";
 
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
@@ -64,7 +64,7 @@ export const renderForm = (form) => render(Form, { props: { form } }).body;`,
   rmSync(scratch, { recursive: true, force: true });
 }, 120000);
 
-/** Read the Games form's nested inputs, including repeated platform names. */
+/** Read the Games form's nested inputs and menus, including repeated platform names. */
 function gamesInputs(html: string) {
   const form = firstForm(html);
   expect(attr(form, "method")).toBe("get");
@@ -100,12 +100,12 @@ function submitted(inputs: ReturnType<typeof gamesInputs>): [string, string][] {
     .map(({ name, value }) => [name, value]);
 }
 
-function load(search: string, deals = true, themes: string[] = []) {
+function load(search: string, deals = true, themes: string[] = [], subscriptions = true) {
   const query = parseGamesQuery(new URLSearchParams(search), deals);
   if (!query) throw new Error(`unparsed: ${search}`);
   const sort =
     new URLSearchParams(search).get("sort") ?? GAMES_PRESETS[query.preset ?? "popular"].sort;
-  return gamesFilterForm(query, deals, sort, themes);
+  return gamesFilterForm(query, deals, sort, themes, subscriptions);
 }
 
 /** Submits edited fields the way the loader receives them, after its redirect. */
@@ -196,9 +196,59 @@ describe("Kit games filter form round trip", () => {
     });
     expect(query?.filters).toMatchObject({ age: 12, critic: 70, ttbHours: 20 });
     expect(fields).toContainEqual(["sort", "name"]);
+    expect(fields.some(([name]) => name === "page")).toBe(false);
     // Choosing "Any time" clears the collection's release window.
     const cleared = resubmit(edit(fields, "when", [""]));
     expect(cleared.query?.filters.when).toBeUndefined();
+  });
+
+  it("submits native genre and age choices and clears both with Any", () => {
+    const html = renderForm(load("", false));
+    expect(html).toMatch(/<form\b[^>]*\bmethod="get"\s+action="\/games"/);
+    expect(html).toContain('<option value="Role-playing (RPG)">');
+    expect(html).toContain('<option value="12">12 years</option>');
+    const defaults = submitted(gamesInputs(html));
+    expect(defaults).toEqual(
+      expect.arrayContaining([
+        ["genre", ""],
+        ["age", ""],
+      ]),
+    );
+    expect(resubmit(defaults, false).query?.filters).toEqual({});
+
+    const chosen = edit(edit(defaults, "genre", ["Role-playing (RPG)"]), "age", ["12"]);
+    expect(resubmit(chosen, false).query?.filters).toEqual({
+      genre: ["Role-playing (RPG)"],
+      age: 12,
+    });
+
+    const restored = submitted(gamesInputs(renderForm(load("genre=Unlisted&age=12", false))));
+    expect(restored).toEqual(
+      expect.arrayContaining([
+        ["genre", "Unlisted"],
+        ["age", "12"],
+      ]),
+    );
+    const cleared = edit(edit(restored, "genre", [""]), "age", [""]);
+    expect(resubmit(cleared, false).query?.filters).toEqual({});
+  });
+
+  it("round-trips eight URL genres and can clear the menu while keeping the others", () => {
+    const genres = [
+      "Adventure",
+      "Arcade",
+      "Card & Board Game",
+      "Indie",
+      "MOBA",
+      "RPG",
+      "Shooter",
+      "Strategy",
+    ];
+    const search = new URLSearchParams(genres.map((genre) => ["genre", genre]));
+    const fields = submitted(gamesInputs(renderForm(load(search.toString()))));
+    expect(resubmit(fields).query?.filters.genre).toEqual(genres);
+    const cleared = resubmit(edit(fields, "genre", ["", ...genres.slice(1)]));
+    expect(cleared.query?.filters.genre).toEqual(genres.slice(1));
   });
 
   it("submits a published theme with other filters and drops the blank choice", () => {
@@ -214,6 +264,35 @@ describe("Kit games filter form round trip", () => {
     });
     expect(resubmit(fields, false).query?.filters).toEqual({ platform: ["Mac"] });
     expect(renderForm(load("", false))).not.toContain('name="tag"');
+  });
+
+  it("sets, edits and clears the visible critic floor with a GET submission", () => {
+    const form = renderForm(load("platform=Mac&sort=name", false));
+    expect(form).toContain('for="games-critic"');
+    expect(form).toContain('type="number" name="critic" min="1" max="100" step="1"');
+    const fields = submitted(gamesInputs(form));
+    expect(fields.filter(([name]) => name === "critic")).toEqual([["critic", ""]]);
+    expect(resubmit(edit(fields, "critic", ["7e1"]), false).query?.filters).toEqual({
+      platform: ["Mac"],
+      critic: 70,
+    });
+
+    const preset = submitted(
+      gamesInputs(renderForm(load("preset=acclaimed&platform=Mac&sort=name"))),
+    );
+    expect(preset.filter(([name]) => name === "critic")).toEqual([["critic", "85"]]);
+    expect(preset).toContainEqual(["sort", "name"]);
+    expect(resubmit(edit(preset, "critic", ["90.0"])).query?.filters).toEqual({
+      platform: ["Mac"],
+      critic: 90,
+    });
+    const shared = submitted(
+      gamesInputs(renderForm(load("preset=acclaimed&critic=90&platform=Mac&sort=name"))),
+    );
+    expect(shared.filter(([name]) => name === "critic")).toEqual([["critic", "90"]]);
+    const cleared = edit(shared, "critic", [""]);
+    expect(cleared).toContainEqual(["sort", "name"]);
+    expect(resubmit(cleared).query?.filters).toEqual({ platform: ["Mac"] });
   });
 
   it.each([
@@ -252,6 +331,39 @@ describe("Kit games filter form round trip", () => {
     expect(resubmit([...checkedFields, ["platform", "Game Boy"]]).query).toBeNull();
   });
 
+  it("renders one optional main-story budget and clears it without clearing other filters", () => {
+    const html = renderForm(load("platform=Mac&genre=RPG&ttb=20&sort=name&page=2", false));
+    const input = html.match(/<input\b[^>]*\bname="ttb"[^>]*>/)?.[0];
+    expect(input).toContain('type="number"');
+    expect(input).toContain('min="1"');
+    expect(input).toContain('max="500"');
+    expect(input).toContain('step="1"');
+    expect(input).not.toContain("required");
+    expect(html).toContain('for="games-ttb"');
+    expect(input).toContain('aria-describedby="games-ttb-hint"');
+    const fields = submitted(gamesInputs(html));
+    expect(fields.filter(([name]) => name === "ttb")).toEqual([["ttb", "20"]]);
+    expect(fields).toContainEqual(["sort", "name"]);
+    expect(fields.some(([name]) => name === "page")).toBe(false);
+
+    const cleared = resubmit(edit(fields, "ttb", [""]), false);
+    expect(cleared.query?.filters).toEqual({ platform: ["Mac"], genre: ["RPG"] });
+    expect(cleared.query?.params).not.toContainEqual(["ttb", ""]);
+  });
+
+  it.each([
+    ["1", 1],
+    ["500", 500],
+    ["15.0", 15],
+    ["2e2", 200],
+  ])("submits the whole-hour playtime budget %s", (value, hours) => {
+    const fields = submitted(gamesInputs(renderForm(load("", false))));
+    expect(fields).toContainEqual(["ttb", ""]);
+    expect(resubmit(edit(fields, "ttb", [value]), false).query?.filters).toEqual({
+      ttbHours: hours,
+    });
+  });
+
   it("accepts inverted ranges, decimal-form numbers and a minimum above a collection cap", () => {
     const fields = submitted(gamesInputs(renderForm(load("preset=under-10"))));
     // Number inputs accept "2025.0" or "2e3"; the redirect canonicalises, then orders the range.
@@ -280,5 +392,113 @@ describe("Kit games filter form round trip", () => {
       expect(html).not.toContain(`name="${name}"`);
     }
     expect(resubmit(submitted(gamesInputs(html)), false).query).not.toBeNull();
+  });
+
+  it("submits, restores and clears the minimum Steam review percentage without deals", () => {
+    const html = renderForm(load("review_min=80&sort=name&page=2", false));
+    expect(html).toMatch(/for="review-min"[^>]*>Minimum positive \(%\)</);
+    expect(html).toContain('name="review_min" min="0" max="100" step="1"');
+    const fields = submitted(gamesInputs(html));
+    expect(fields).toContainEqual(["review_min", "80"]);
+    expect(fields).toContainEqual(["sort", "name"]);
+    expect(new URLSearchParams(fields).has("page")).toBe(false);
+    expect(resubmit(fields, false).query?.filters).toEqual({ reviewBand: 80 });
+    expect(resubmit(edit(fields, "review_min", ["8e1"]), false).query?.params).toEqual([
+      ["review_min", "80"],
+    ]);
+    expect(resubmit(edit(fields, "review_min", ["0"]), false).query?.filters).toEqual({
+      reviewBand: 0,
+    });
+    expect(resubmit(edit(fields, "review_min", [""]), false).query?.filters).toEqual({});
+  });
+
+  it("round-trips subscription selections with the existing filters and no deals flag", () => {
+    const form = renderForm(
+      load("platform=Linux&subscription=game-pass&subscription=ps-plus", false),
+    );
+    expect(form).toMatch(/<legend\b[^>]*>Subscription<\/legend>/);
+    expect(form).toContain("Game Pass Ultimate");
+    expect(form).toContain("U.S. catalogs.");
+    expect(renderForm(load("", false, [], false))).not.toContain('name="subscription"');
+    const fields = submitted(gamesInputs(form));
+    expect(fields.filter(([name]) => name === "subscription")).toEqual([
+      ["subscription", "game-pass"],
+      ["subscription", "ps-plus"],
+    ]);
+    expect(resubmit(fields, false).query?.filters).toEqual({
+      platform: ["Linux"],
+      subscription: ["game-pass", "ps-plus"],
+    });
+    const cleared = resubmit(edit(fields, "subscription", []), false);
+    expect(cleared.query?.filters).toEqual({ platform: ["Linux"] });
+  });
+});
+
+/** The rendered "Active filters" links, keyed by visible label, with decoded hrefs. */
+function removalLinks(html: string) {
+  const nav = html.match(
+    /<nav class="refinements[^"]*" aria-label="Active filters">([\s\S]*?)<\/nav>/,
+  );
+  const links = [...(nav?.[1] ?? "").matchAll(/<a href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
+  return new Map(
+    links.map(([, href = "", body = ""]) => [
+      body.replace(/<span[^>]*>[^<]*<\/span>/g, "").trim(),
+      href.replaceAll("&amp;", "&"),
+    ]),
+  );
+}
+
+describe("Kit games filter removal links", () => {
+  it("drops one platform from a shared URL and keeps the rest, the sort and page one", () => {
+    const search =
+      "platform=Linux&platform=Mac&platform=Nintendo+Switch&from=2020&low=1&price_max=30&sort=critic";
+    const links = removalLinks(renderForm(load(search)));
+    expect([...links.keys()]).toEqual([
+      "Up to $30",
+      "Historical lows only",
+      "Released from 2020",
+      "Linux",
+      "Mac",
+      "Nintendo Switch",
+    ]);
+    const href = links.get("Mac") ?? "";
+    expect(href).toBe(
+      "/games?price_max=30&low=1&from=2020&platform=Linux&platform=Nintendo+Switch&sort=critic",
+    );
+    const next = new URL(href, "https://x.test").searchParams;
+    expect(next.has("page")).toBe(false);
+    expect(parseGamesQuery(next, true)?.filters).toEqual({
+      priceMaxCents: 3000,
+      historicalLow: true,
+      releasedFrom: 2020,
+      platform: ["Linux", "Nintendo Switch"],
+    });
+  });
+
+  it("restores the preset default an explicit value overrode", () => {
+    const links = removalLinks(renderForm(load("preset=under-5&price_max=20&when=upcoming")));
+    expect(links.get("Up to $20")).toBe("/games?preset=under-5&when=upcoming");
+    expect(links.get("Upcoming")).toBe("/games?preset=under-5&price_max=20");
+    // A minimum above the restored $4.99 cap would 404, so the link drops it too.
+    const conflict = removalLinks(renderForm(load("preset=under-5&price_min=10&price_max=20")));
+    expect(conflict.get("Up to $20")).toBe("/games?preset=under-5");
+    expect(conflict.get("From $10")).toBe("/games?preset=under-5&price_max=20");
+    // An explicit sort survives removal.
+    const sorted = removalLinks(renderForm(load("preset=new&platform=Mac&sort=name")));
+    expect(sorted.get("Mac")).toBe("/games?preset=new&sort=name");
+  });
+
+  it("offers every link as a valid canonical query and none for hidden or preset-only filters", () => {
+    const search = "preset=acclaimed&genre=RPG&tag=Co-op&from=2001&to=2010&preorder=1";
+    for (const href of removalLinks(renderForm(load(search))).values()) {
+      expect(parseGamesQuery(new URL(href, "https://x.test").searchParams, true)).not.toBeNull();
+      expect(href).toContain("genre=RPG&tag=Co-op");
+    }
+    expect([...removalLinks(renderForm(load(search))).keys()]).toEqual([
+      "Released from 2001",
+      "Released up to 2010",
+      "Pre-orders",
+    ]);
+    expect(renderForm(load("preset=new&genre=RPG"))).not.toContain("Active filters");
   });
 });

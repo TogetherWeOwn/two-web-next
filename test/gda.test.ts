@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   GDA_BATCH_MAX,
   type GdaGame,
@@ -9,6 +9,7 @@ import {
 
 const KEY = "gda_test_abcdefghijklmnop_fixturesecret";
 const env = { GDA_ENABLED: "true", GDA_API_URL: "https://gda.example", GDA_API_KEY: KEY };
+const NOW = Date.parse("2026-12-03T00:00:00Z");
 const meta = { first_release_date: 1600300800, genres: ["Rogue", "Action"], platforms: ["PC"] };
 const game: GdaGame = {
   id: "game-1",
@@ -32,6 +33,8 @@ const reasons = async (client: ReturnType<typeof gdaClient>, call: "game" | "pri
   expect(JSON.stringify(results)).not.toContain(KEY);
   return results.map((result) => (result?.ok ? "ok" : result?.reason)).join();
 };
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("Game Data API client", () => {
   it("stays off without the exact flag, a key or an https URL", () => {
@@ -115,10 +118,174 @@ describe("Game Data API client", () => {
     }
   });
 
+  it("keeps the longer cooldown when concurrent reads return different limits", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(NOW);
+    const twoSeconds = { "retry-after": "2" };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "10" } }))
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: twoSeconds }))
+      .mockResolvedValueOnce(new Response(null, { status: 503, headers: twoSeconds }))
+      .mockResolvedValueOnce(Response.json(prices));
+    const client = gdaClient(env, { fetcher, cooldown: { until: 0 } });
+    expect(
+      await Promise.all([client?.gameByIgdbId(113112), client?.steamPrices("1145360", "us")]),
+    ).toEqual([
+      { ok: false, reason: "limited", status: 429 },
+      { ok: false, reason: "limited", status: 429 },
+    ]);
+
+    clock.mockReturnValue(NOW + 9_999);
+    expect(await client?.steamPrices("1145360", "us")).toEqual({ ok: false, reason: "limited" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    clock.mockReturnValue(NOW + 10_000);
+    expect(await client?.steamPrices("1145360", "us")).toEqual({
+      ok: false,
+      reason: "upstream",
+      status: 503,
+    });
+    expect(await client?.steamPrices("1145360", "us")).toEqual({ ok: true, data: prices });
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  const eaPlay = {
+    service: "ea-play",
+    region: "US",
+    platform: "pc",
+    plan: "ea-play",
+    igdb_id: "113112",
+  };
+
+  it("fails subscription reads closed during a rate-limit cooldown", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { "retry-after": "10" } }));
+    const client = gdaClient(env, { fetcher, cooldown: { until: 0 } });
+    await client?.steamPrices("1145360", "us");
+    expect(await client?.subscriptionGameIds("ps-plus")).toEqual({ ok: false, reason: "limited" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows US membership cursors and deduplicates base EA Play games across pages", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ data: [eaPlay], next: "page_2" }))
+      .mockResolvedValueOnce(
+        Response.json({
+          data: [
+            eaPlay,
+            { ...eaPlay, plan: "ea-play-pro", igdb_id: "42" },
+            { ...eaPlay, platform: "future", igdb_id: "43" },
+          ],
+          next: null,
+        }),
+      );
+    const result = await gdaClient(env, { fetcher })?.subscriptionGameIds("ea-play");
+    expect(result).toEqual({ ok: true, data: [113112] });
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      "https://gda.example/v1/subscriptions/ea-play/games?region=US",
+      "https://gda.example/v1/subscriptions/ea-play/games?region=US&cursor=page_2",
+    ]);
+  });
+
+  it("admits one metered fill per service and reuses the result for 60 seconds", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+    try {
+      let finish!: (response: Response) => void;
+      const body = () => Response.json({ data: [eaPlay], next: null });
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+        )
+        .mockImplementation(async () => body());
+      const request = () => gdaClient(env, { fetcher })?.subscriptionGameIds("ea-play");
+      const first = request();
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+      expect(await request()).toEqual({ ok: false, reason: "busy" });
+      finish(body());
+      expect(await first).toEqual({ ok: true, data: [113112] });
+      expect(await request()).toEqual(await first);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(70_000);
+      expect(await request()).toEqual(await first);
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it.each([
+    [{ ...eaPlay, region: "GB" }, null],
+    [{ ...eaPlay, platform: 5 }, null],
+    [{ ...eaPlay, igdb_id: "2147483648" }, null],
+    [eaPlay, "page_2"],
+  ])(
+    "rejects malformed or repeated continuation pages without returning partial IDs",
+    async (row, next) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ data: [eaPlay], next: "page_2" }))
+        .mockResolvedValueOnce(Response.json({ data: [row], next }));
+      expect(await gdaClient(env, { fetcher })?.subscriptionGameIds("ea-play")).toEqual({
+        ok: false,
+        reason: "invalid",
+      });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    },
+  );
+
   describe("Steam batch lookup", () => {
     const untracked = { store: "steam", productId: "620", prices: null, error: "not_tracked" };
     const batch = (items: unknown[], extra: object = {}) =>
       Response.json({ store: "steam", region: "us", items, ...extra });
+
+    it.each([
+      ["integer seconds", "12", 12_000],
+      ["HTTP date", new Date(NOW + 17_000).toUTCString(), 17_000],
+      ["RFC 850 date", "Thursday, 03-Dec-26 00:00:19 GMT", 19_000],
+      ["asctime date", "Thu Dec  3 00:00:23 2026", 23_000],
+      ["oversized wait", "9".repeat(350), 60_000],
+      ["missing header", null, 5_000],
+      ["malformed header", "2026-12-03T00:00:30Z", 5_000],
+      ["impossible asctime date", "Thu Dec 32 00:00:23 2026", 5_000],
+      ["past date", new Date(NOW - 1_000).toUTCString(), 5_000],
+      ["zero seconds", "0", 5_000],
+    ] as const)("shares a batch 429 cooldown with single reads for %s", async (_, header, wait) => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(NOW);
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          new Response(null, { status: 429, headers: header ? { "retry-after": header } : {} }),
+        )
+        .mockResolvedValueOnce(batch([prices]));
+      const options = { fetcher, cooldown: { until: 0 } };
+      const batchClient = gdaClient(env, options);
+      const result = await batchClient?.steamPricesBatch(["1145360"], "us");
+      expect(result).toEqual({ ok: false, reason: "limited", status: 429 });
+      expect(JSON.stringify(result)).not.toContain(KEY);
+
+      clock.mockReturnValue(NOW + wait - 1);
+      const singleClient = gdaClient(env, options);
+      expect(await singleClient?.steamPrices("1145360", "us")).toEqual({
+        ok: false,
+        reason: "limited",
+      });
+      expect(await batchClient?.steamPricesBatch(["1145360"], "us")).toEqual({
+        ok: false,
+        reason: "limited",
+      });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+
+      clock.mockReturnValue(NOW + wait);
+      expect(await batchClient?.steamPricesBatch(["1145360"], "us")).toEqual({
+        ok: true,
+        data: new Map([["1145360", prices]]),
+      });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    });
 
     it("sends one keyed request for distinct ids and maps each to prices or null", async () => {
       const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(batch([prices, untracked]));

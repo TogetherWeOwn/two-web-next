@@ -46,6 +46,16 @@ HTTPS merchant export. The adapter expects a JSON array of entries with
 `regularPriceCents` and an ISO `expiresAt`. Check this contract against the
 merchant export before enabling the program.
 
+For IndieGala, map each verified Game Data API product ID to the catalog's
+IGDB ID and the canonical `/store/game/` product URL, in the same shape as
+the Humble map. The Jobs Worker reads the first page of US IndieGala discounts
+from the Game Data API with its `GDA_API_URL` and `GDA_API_KEY` bindings.
+Only a current USD discount whose product ID and canonical URL match the map
+is eligible. The published `GET /v1/deals` contract defines the filters and
+the `items` response. Set the approved referral with `link_method=param` and
+`param_name=ref` through the moderator settings and verify the sponsored link
+from a published game page. [Game Data API OpenAPI contract](https://game-data-api-production.5150.workers.dev/v1/openapi.json)
+
 ## Change affiliate settings
 
 A signed-in moderator can read `GET /admin/affiliate-programs` and submit a
@@ -60,8 +70,8 @@ is written in the same transaction as its audit entry. The audit records whether
 an affiliate tag or link template was present and omits its value.
 
 Every Game Data API store has a row; only Humble Bundle and Steam start
-enabled. Public offers come only from the Humble Bundle, Steam and 2Game feeds
-for now, so other stores' settings prepare links for Game Data API offers. To
+enabled. Public offers come from the Humble Bundle, Steam, 2Game and mapped
+IndieGala feeds. Other store settings prepare links for future feed adapters. To
 add a store, PATCH its store key (lowercase, hyphenated, at most 32 characters)
 with a `name` and `product_hosts` (lowercase ASCII DNS names). It is created disabled;
 enable it with a second PATCH. Names are create-only. Product links must be
@@ -94,6 +104,23 @@ each program's parameters against its contract before enabling it. Example:
   "link_template": "https://example.sjv.io/c/<id>/<ad>/<campaign>?u={url_encoded}&subId1={sub_id}" }
 ```
 
+### Support a sponsored link report
+
+Search production Workers Logs for the response's support reference or
+`x-request-id`. On the `http.request` record for `/deals`, read
+`sponsored_deal_outcome`:
+
+| Outcome | Meaning |
+| --- | --- |
+| `rejected` | The redirect parameters failed validation before the offer lookup. |
+| `unavailable` | The lookup found no offer eligible for a sponsored redirect. |
+| `lookup_failed` | Acquiring the catalog database or looking up the offer raised an error. Read `status` and `error_class` on the same record. |
+| `redirected` | A verified sponsored destination was selected. |
+
+The field appears for `GET` navigations with `Sec-Fetch-Mode: navigate` and
+`Sec-Fetch-User: ?1`. It holds only the route pattern and the fixed outcome.
+Conversion counts stay on the existing `catalog_affiliate_click` event.
+
 ### Affiliate accounts
 
 Migration `1053` seeds these rows in `store_affiliate_configs`. Only Humble
@@ -106,9 +133,9 @@ API read) serves that store. Never add keyshops or grey-market stores.
 | `humble-bundle` | Impact, media partner 4850778 | Enabled, `network_template` `https://humblebundleinc.sjv.io/c/4850778/2059850/25796?u={url_encoded}`. A feed row's own Impact link still wins. |
 | `gog`, `fanatical`, `gamersgate`, `voidu`, `guildwars2` | CJ, CID 8145233, PID 101949788 | Disabled. Advertisers 5877442, 5002882, 2821123, 5018082, 4120297. After approval set `https://www.anrdoezrs.net/click-101949788-<ad ID>?url={url_encoded}`. |
 | `gmg`, `ubisoft`, `eshop`, `2game` | Impact, account 4850778 | Disabled; campaign IDs pending. |
-| `indiegala` | Tapfiliate (3% store, 15% bundles) | Disabled; referral ID pending, then `param`. |
+| `indiegala` | Tapfiliate (3% store, 15% bundles) | Disabled by the seed. Use `param` with `ref` and the approved referral value. |
 
-Awin has no store programs yet; its click host is already allowlisted.
+The Awin click host is allowlisted for approved programmes.
 
 ## Open the public hub
 

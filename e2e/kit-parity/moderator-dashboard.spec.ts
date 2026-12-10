@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
+import { JOIN_ATTEMPT_PAGE_SIZE } from "../../src/admin/table-list";
 import { KIT_ORIGIN, PARITY_VIEWPORTS, parityTargets } from "../kit-parity";
 import { moderatorTest as test, withModeratorFixture } from "./moderator-fixture";
 
@@ -10,11 +11,134 @@ const open = `${list}/${openKey}`;
 const resolved = `${list}/${resolvedKey}`;
 const focusOutline = "rgb(255, 156, 54) solid 3px";
 const detailFocusOutline = "rgb(255, 156, 54) solid 2px";
+// The shared admin read-error view uses the same Ember focus role with a 3px offset.
 const attendance = "/admin/attendance";
 
 async function expectReadOnlyLayout(page: Page) {
   await expect(page.locator("main form, main a[href$='/resolve']")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+for (const { size } of PARITY_VIEWPORTS) {
+  test(`Kit Join attempts list without JavaScript at ${size.width}×${size.height}`, async ({
+    browser,
+  }) => {
+    test.setTimeout(60_000);
+    const path = "/admin/join-attempts";
+    const discordId = `90000000000000${String(size.width).padStart(4, "0")}`;
+    const requestPrefix = `synthetic-join-${size.width}-`;
+    await withModeratorFixture(
+      browser,
+      "kit",
+      size,
+      async ({ page, sql, navigate, capture }) => {
+        await sql`insert into join_attempts (outcome, source, request_id, discord_id, created_at)
+          select 'rate_limited', 'Synthetic callback', ${requestPrefix} || n::text, ${discordId},
+            now() - n * interval '1 millisecond'
+          from generate_series(1, ${JOIN_ATTEMPT_PAGE_SIZE + 1}::int) as fixture(n)`;
+        try {
+          const query = page.getByRole("searchbox", { name: "Discord id or request id" });
+          const outcome = page.getByRole("combobox", { name: "Outcome" });
+          const filter = page.getByRole("button", { name: "Filter" });
+          const params = new URLSearchParams({ q: discordId, outcome: "rate_limited" });
+          const filteredUrl = `${KIT_ORIGIN}${path}?${params}`;
+          const pageUrl = (number: number) =>
+            `${KIT_ORIGIN}${path}?${new URLSearchParams({ page: String(number), outcome: "rate_limited", q: discordId })}`;
+          const region = page.getByTestId("join-attempts-table-scroll");
+          const rows = region.locator("tbody tr");
+          const pinned = region.getByRole("columnheader", { name: "Outcome" });
+          const pages = page.getByRole("navigation", { name: "Join attempt pages" });
+          const next = pages.getByRole("link", { name: "Next" });
+          const previous = pages.getByRole("link", { name: "Previous" });
+
+          await navigate(path, 200, "Join attempts");
+          await expect(rows.first().getByText(`${requestPrefix}1`, { exact: true })).toBeVisible();
+          // All styling changes are anchored to the section's generated
+          // scope. Removing it exposes the same markup with the base CSS.
+          const section = page.getByRole("region", { name: "Join attempts", exact: true });
+          await section.evaluate((element) => element.removeAttribute("class"));
+          await expect(filter).toHaveCSS("text-transform", "uppercase");
+          await expect(pinned).toHaveCSS("position", "static");
+          await capture("join-attempts-before");
+
+          await navigate(path, 200, "Join attempts");
+          await page.evaluate(() => document.fonts.ready);
+          await expect(filter).toHaveCSS("text-transform", "none");
+          await expect(pinned).toHaveCSS("position", "sticky");
+          await expect(rows.first()).toContainText(discordId);
+          // The pinned outcome stays on one line instead of breaking mid-word.
+          const outcomeLink = rows.first().getByRole("link");
+          const outcomeLines = await outcomeLink.evaluate((element) => {
+            const text = document.createRange();
+            text.selectNodeContents(element);
+            return text.getClientRects().length;
+          });
+          expect(outcomeLines).toBe(1);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+          await capture("join-attempts-populated");
+
+          await query.focus();
+          await expect(query).toHaveCSS("outline", "rgb(255, 156, 54) solid 2px");
+          for (const control of [outcome, filter, region]) {
+            await page.keyboard.press("Tab");
+            await expect(control).toBeFocused();
+            await expect(control).toHaveCSS("outline", "rgb(255, 156, 54) solid 2px");
+          }
+          if (size.width === 390) {
+            const start = await region.evaluate((element) => element.scrollLeft);
+            const pinnedStart = (await pinned.boundingBox())!.x;
+            await page.keyboard.press("ArrowRight");
+            await expect
+              .poll(() => region.evaluate((element) => element.scrollLeft))
+              .toBeGreaterThan(start);
+            await expect
+              .poll(async () => Math.abs((await pinned.boundingBox())!.x - pinnedStart))
+              .toBeLessThan(1);
+            await capture("join-attempts-keyboard-scroll");
+          }
+          const rowLink = rows.first().getByRole("link");
+          await page.keyboard.press("Tab");
+          await expect(rowLink).toBeFocused();
+          await expect(rowLink).toHaveCSS("outline", "rgb(255, 156, 54) solid 2px");
+
+          await query.fill(`${requestPrefix}1`);
+          await outcome.selectOption("rate_limited");
+          await filter.press("Enter");
+          await expect(rows).toHaveCount(1);
+          await expect(rows.first().getByText(`${requestPrefix}1`, { exact: true })).toBeVisible();
+          await expect(query).toHaveValue(`${requestPrefix}1`);
+          await expect(outcome).toHaveValue("rate_limited");
+          await expect(next).toHaveCount(0);
+          await capture("join-attempts-filtered");
+
+          await query.fill(requestPrefix);
+          await filter.press("Enter");
+          await expect(page.getByTestId("join-attempts-empty")).toHaveText("No join attempts.");
+          await expect(query).toHaveValue(requestPrefix);
+          await capture("join-attempts-empty");
+
+          await query.fill(discordId);
+          await filter.press("Enter");
+          await expect(page).toHaveURL(filteredUrl);
+          await expect(rows).toHaveCount(JOIN_ATTEMPT_PAGE_SIZE);
+          await expect(previous).toHaveCount(0);
+          await next.press("Enter");
+          await expect(page).toHaveURL(pageUrl(2));
+          await expect(pages).toContainText("Page 2");
+          await expect(rows).toHaveCount(1);
+          await expect(rows.first()).toContainText(`${requestPrefix}${JOIN_ATTEMPT_PAGE_SIZE + 1}`);
+          await expect(next).toHaveCount(0);
+          await capture("join-attempts-page-2");
+          await previous.press("Enter");
+          await expect(page).toHaveURL(pageUrl(1));
+          await expect(rows).toHaveCount(JOIN_ATTEMPT_PAGE_SIZE);
+        } finally {
+          await sql`delete from join_attempts where discord_id = ${discordId}`;
+        }
+      },
+      { javaScriptEnabled: false },
+    );
+  });
 }
 
 for (const { size } of PARITY_VIEWPORTS) {
@@ -114,7 +238,9 @@ for (const { size } of PARITY_VIEWPORTS) {
         await page.keyboard.press("Tab");
         for (const link of await page.getByRole("link", { name: /^(Back to|Retry)/ }).all()) {
           await link.focus();
-          await expect(link).toHaveCSS("outline", detail ? detailFocusOutline : focusOutline);
+          const ember = detail || status >= 400;
+          await expect(link).toHaveCSS("outline", ember ? detailFocusOutline : focusOutline);
+          if (status >= 400) await expect(link).toHaveCSS("outline-offset", "3px");
         }
       }
 

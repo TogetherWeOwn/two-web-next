@@ -10,7 +10,11 @@ import {
 } from "../../../../src/games/catalog";
 import { dealsJsonLd } from "../../../../src/games/catalog-seo";
 import { readDealsHub } from "../../../../src/games/deals-hub";
-import { resolveSponsoredOffer } from "../../../../src/games/sponsored-deal";
+import { gamesBrowseHref } from "../../../../src/games/routes";
+import {
+  recordSponsoredDealOutcome,
+  resolveSponsoredOffer,
+} from "../../../../src/games/sponsored-deal";
 import { canonicalUrl } from "../../../../src/seo";
 import type { PageServerLoad } from "./$types";
 
@@ -20,17 +24,16 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   if (env.DEALS_HUB_ENABLED !== "true") error(404, "Deals not found");
   const [storeParam, repeatStore] = url.searchParams.getAll("store");
   const store = storeParam === undefined ? undefined : dealStoreSlug(storeParam);
+  const sponsored = url.searchParams.has("out");
   // A store page stands alone: never mix it with a redirect or the directory.
   if (
     storeParam !== undefined &&
-    (!store ||
-      repeatStore !== undefined ||
-      url.searchParams.has("out") ||
-      url.searchParams.has("view"))
+    (!store || repeatStore !== undefined || sponsored || url.searchParams.has("view"))
   ) {
+    if (sponsored) recordSponsoredDealOutcome(request, "rejected");
     error(404, "Store deals not found");
   }
-  if (url.searchParams.has("out")) {
+  if (sponsored) {
     const offer = await resolveSponsoredOffer(request, env);
     if (!offer) error(404, "Offer not found");
     if (!offer.location) {
@@ -62,9 +65,18 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
   }
   const [price, repeatPrice] = url.searchParams.getAll("price");
   const freeOnly = price === "free" && repeatPrice === undefined;
-  const deals = await readDealsHub(env, store, request, freeOnly);
+  const lowOnly = price === "low" && repeatPrice === undefined;
+  const deals = await readDealsHub(
+    env,
+    { route: "/deals", requestId: locals.requestId },
+    store,
+    request,
+    freeOnly,
+    lowOnly,
+  );
   // Filtered views and empty store pages stay out of the index.
-  if (freeOnly || (store && !deals.length)) setHeaders({ "X-Robots-Tag": "noindex, follow" });
+  if (freeOnly || lowOnly || (store && !deals.length))
+    setHeaders({ "X-Robots-Tag": "noindex, follow" });
   // Only the edge fill for the bare hub or one store page is stored; the edge
   // drops any response whose own headers (cookies, robots, vary) are not public.
   const edgeTtl =
@@ -81,9 +93,11 @@ export const load: PageServerLoad = async ({ request, url, setHeaders, isDataReq
     storeSlug: store ?? null,
     stores: Object.entries(DEAL_STORES).map(([slug, { name }]) => ({ slug, name })),
     freeOnly,
+    lowOnly,
     gamesEnabled,
+    gamesBrowseHref: gamesBrowseHref(env),
     hasAffiliateLinks: deals.some((deal) => deal.sponsored),
     canonical,
-    jsonLd: freeOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
+    jsonLd: freeOnly || lowOnly ? null : dealsJsonLd(canonical, deals, gamesEnabled, storeName),
   };
 };
