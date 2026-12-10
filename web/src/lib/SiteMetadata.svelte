@@ -86,7 +86,7 @@ const themeStylesheet = $derived(
     <link rel="preload" href={homeFont ? "/fonts/ember-home-sans-v1.woff2" : "/fonts/mona-sans-latin-wght.woff2"} as="font" type="font/woff2" crossorigin="anonymous" />
     <!-- Kit's generated @theme supplies utilities and foundation aliases;
       styles.css and theme.css supply aliases consumed by shared author rules.
-      theme-tokens.css stays Hono-only outside the inlined leaf block. -->
+      theme-tokens.css is never linked here; Kit home bundles it through home-tokens.css. -->
     <link rel="stylesheet" href="/theme.css" />
   {/if}
   {#if themeStylesheet}<link rel="stylesheet" href={themeStylesheet} />{/if}

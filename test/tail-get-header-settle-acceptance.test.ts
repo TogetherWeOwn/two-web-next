@@ -114,6 +114,7 @@ function fixture(
   const gets: GetRecord[] = [];
   const posts: { target: string; body: unknown }[] = [];
   const sinkLines: string[] = [];
+  const spanLines: string[] = [];
   const upQueue = [...upBehaviors];
   let lastUp: Behavior = upBehaviors[upBehaviors.length - 1] ?? healthyUp;
   const syntheticQueues = new Map(
@@ -174,6 +175,9 @@ function fixture(
     sink: (line: string): void => {
       sinkLines.push(line);
     },
+    spanSink: (line: string): void => {
+      spanLines.push(line);
+    },
     mute: new DeliveryMute(() => now),
     now: () => now,
     // Route every production wait through the (fake) timer queue so
@@ -189,6 +193,7 @@ function fixture(
     gets,
     posts,
     sinkLines,
+    spanLines,
     sleeps,
     event,
     advance: (ms: number) => {
@@ -357,6 +362,12 @@ describe("acceptance: GET header waits — positive controls (pass before and af
       },
     ]);
     expect(everythingOutbound(fx)).not.toMatch(/test-only-token|never-send/);
+    const records = fx.spanLines.map((line) => JSON.parse(line));
+    expect(records).toHaveLength(fx.gets.length);
+    expect(
+      records.filter(({ operation }) => operation === "probe:/join").map((row) => row.result),
+    ).toEqual(["transport_error", "transport_error"]);
+    expect(fx.spanLines.join("\n")).not.toMatch(/test-only-token|never-send|togetherweown\.com/);
   });
 });
 
@@ -521,6 +532,12 @@ describe("acceptance: late settlements cannot change a settled verdict", () => {
       },
     ]);
     const sinkBefore = [...fx.sinkLines];
+    const spansBefore = [...fx.spanLines];
+    const records = spansBefore.map((line) => JSON.parse(line));
+    expect(records).toHaveLength(fx.gets.length);
+    expect(
+      records.filter(({ operation }) => operation === "probe:/events").map((row) => row.result),
+    ).toEqual(["timeout", "timeout"]);
     // Both expired attempts finally answer healthy, after the verdict.
     for (const record of getsFor(fx, "/events")) {
       fx.resolveStalled(record, { status: 200, contentType: "text/html" });
@@ -529,6 +546,7 @@ describe("acceptance: late settlements cannot change a settled verdict", () => {
     await advance(60_000);
     expect(fx.posts).toHaveLength(1); // No duplicate or corrective page.
     expect(fx.sinkLines).toEqual(sinkBefore);
+    expect(fx.spanLines).toEqual(spansBefore);
     expect(getsFor(fx, "/events")).toHaveLength(2); // No extra probe was triggered.
     // Each late response's body got best-effort cleanup without being
     // awaited into the settled run.
@@ -539,6 +557,11 @@ describe("acceptance: late settlements cannot change a settled verdict", () => {
     const fx = fixture([stall, healthyUp]);
     await runScheduled(fx);
     expect(fx.posts).toHaveLength(0);
+    const records = fx.spanLines.map((line) => JSON.parse(line));
+    expect(records).toHaveLength(fx.gets.length);
+    expect(
+      records.filter(({ operation }) => operation === "probe:/up").map((row) => row.result),
+    ).toEqual(["timeout", "ok"]);
     const stalled = getsFor(fx, "/up")[0]!;
     fx.resolveStalled(stalled, { status: 503 });
     await flushMicrotasks();

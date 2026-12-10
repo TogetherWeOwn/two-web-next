@@ -1,6 +1,5 @@
 <script lang="ts">
 import AffiliateDisclosure from "#lib/AffiliateDisclosure.svelte";
-import DealCard from "#lib/DealCard.svelte";
 import GamePriceBlock from "#lib/GamePriceBlock.svelte";
 import GameReviews from "#lib/GameReviews.svelte";
 import IgdbAttribution from "#lib/IgdbAttribution.svelte";
@@ -18,6 +17,17 @@ let { data }: PageProps = $props();
 const details: GameDetails | null = $derived(data.details);
 const community: CommunityCounts | null = $derived(data.community);
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: "UTC" });
+// Pinned to UTC so the server HTML does not depend on the host zone.
+const eventFormat = new Intl.DateTimeFormat("en", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "UTC",
+  timeZoneName: "short",
+});
 const numberFormat = new Intl.NumberFormat("en");
 // IGDB's screenshot preset returns 555 × 312 for large originals. The compact
 // preset fits the original into 284 × 160 without cropping.
@@ -92,6 +102,24 @@ const playtimes = $derived([
   { label: "Main story and extras", seconds: details?.timeToBeat?.extras },
   { label: "Completionist", seconds: details?.timeToBeat?.completionist },
 ]);
+const hasFacts = $derived(
+  [
+    data.platforms,
+    data.genres,
+    details?.developers,
+    details?.publishers,
+    details?.ageRatings,
+    details?.modes,
+    details?.perspectives,
+    details?.themes,
+    details?.franchises,
+    details?.collections,
+    details?.keywords,
+    multiplayer,
+  ].some((values) => values?.length) ||
+    data.releaseDate ||
+    playtimes.some((item) => item.seconds),
+);
 </script>
 
 {#snippet fact(label: string, values: readonly string[] | undefined)}
@@ -139,47 +167,43 @@ const playtimes = $derived([
   description={data.search.description}
   shareImage={{ url: data.canonical + GAME_SHARE_IMAGE_SUFFIX, alt: `${data.catalogTitle} on Together We Own` }}>
   {#snippet footerCredit()}<IgdbAttribution />{/snippet}
-  {#if data.dealsEnabled}<p><a href="/deals?view=games">Browse all games</a></p>{/if}
-  {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
+  {#if data.gamesBrowseHref}<p><a href={data.gamesBrowseHref}>Browse all games</a></p>{/if}
 
   <header class="game-hero">
     {#if data.coverUrl}
-      <img class="game-cover" src={data.coverUrl} alt="" width="264" height="374" fetchpriority="high" referrerpolicy="no-referrer" />
+      {@const cover = data.coverUrl.replace("/t_cover_big/", "/t_cover_small/")}
+      {@const retinaCover = data.coverUrl.replace("/t_cover_big/", "/t_cover_small_2x/")}
+      <picture class="game-cover">
+        <!-- Both 17vw and the 5rem minimum track must fit within 90px. The second width check compares 5rem with 90px. -->
+        <source media="(max-width: 528px) and (max-width: calc(100vw + 90px - 5rem)) and (max-resolution: 2dppx)" srcset={`${cover} 1x, ${retinaCover} 2x`} />
+        <img src={data.coverUrl} alt="" width="264" height="374" fetchpriority="high" referrerpolicy="no-referrer" />
+      </picture>
     {/if}
     <h1 class="wrap-anywhere">{data.name}</h1>
-    <dl class="facts">
-      {@render fact("Platforms", data.platforms)}
-      {#if data.genreLinks?.length}
-        <div><dt>Genres</dt><dd>{#each data.genreLinks as { genre, href }, i (genre)}{i ? ", " : ""}{#if href}<a {href}>{genre}</a>{:else}{genre}{/if}{/each}</dd></div>
-      {:else}
-        {@render fact("Genres", data.genres)}
-      {/if}
-      {@render fact("Developer", details?.developers)}
-      {@render fact("Publisher", details?.publishers)}
-      {#if data.releaseDate}
-        <div><dt>First release</dt><dd><time datetime={data.releaseDate}>{dateFormat.format(new Date(data.releaseDate))}</time></dd></div>
-      {/if}
-    </dl>
   </header>
-  {#if data.prices}<GamePriceBlock block={data.prices} />{/if}
 
-  {#if data.dealsEnabled}
+  {#if data.hasAffiliateLinks}<AffiliateDisclosure />{/if}
+  {#if data.prices || (data.dealsEnabled && data.deals.length)}
+    <GamePriceBlock block={data.prices} deals={data.dealsEnabled ? data.deals : []} />
+    {#if data.dealsEnabled}<p><a href="/deals">Browse all game deals</a></p>{/if}
+  {:else if data.dealsEnabled}
     <section aria-labelledby="game-deals">
       <h2 id="game-deals">Store offers</h2>
-      {#if data.deals.length}
-        <ul class="offers" role="list">
-          {#each data.deals as deal (deal.id)}
-            <li><DealCard {deal} /></li>
-          {/each}
-        </ul>
-      {:else}
-        <p>There are no verified offers for this game right now.</p>
+      <p>There are no verified offers for this game right now.</p>
+      {#if data.steamFallbackUrl}
+        <p class="wrap-anywhere"><a href={data.steamFallbackUrl} rel="noreferrer">{data.name} on Steam</a></p>
       {/if}
       <p><a href="/deals">Browse all game deals</a></p>
     </section>
   {/if}
 
+  {#if data.wishlistEnabled}
+    <p><a href="/profile#account-games">{data.priceAlertsEnabled ? "Manage wishlist and price alerts" : "Manage your wishlist"}</a></p>
+  {/if}
+
   <div class="game-layout">
+    {@render gameInformation()}
+
     <div class="game-main">
       {#if data.about || data.summary}
         <section aria-labelledby="game-about">
@@ -187,14 +211,6 @@ const playtimes = $derived([
           {#if data.about}<p>{data.about}</p>{/if}
           {#if data.summary}<p class="wrap-anywhere">{data.summary}</p>{/if}
         </section>
-      {/if}
-
-      <WorldwideGameStats steam={data.steamPopularity} igdb={details} ranks={data.ranks?.global} />
-
-      {#if data.steamStore}<SteamStoreDetails store={data.steamStore} name={data.name} />{/if}
-
-      {#if data.reviews}
-        <GameReviews slug={data.slug} notice={data.reviewNotice} reviews={data.reviews} />
       {/if}
 
       {#if details?.screenshots.length || details?.artworks.length || details?.videos.length}
@@ -257,9 +273,29 @@ const playtimes = $derived([
           </ul>
         </section>
       {/if}
-    </div>
 
-    <div class="game-sidebar">
+      {#if data.upcomingEvents.length}
+        <section aria-labelledby="game-events">
+          <h2 id="game-events">Upcoming {data.name} events</h2>
+          <ul>
+            {#each data.upcomingEvents as event (event.eventKey)}
+              <li>
+                <a href={`/e/${encodeURIComponent(event.eventKey)}`}>{event.title}</a>
+                <br /><time datetime={event.startsAt}>{eventFormat.format(new Date(event.startsAt))}</time>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+
+      {#if data.reviews && (data.reviews.writer || data.reviews.score || data.reviews.reviews.length || data.reviewNotice)}
+        <GameReviews slug={data.slug} notice={data.reviewNotice} reviews={data.reviews} />
+      {/if}
+
+      <WorldwideGameStats steam={data.steamPopularity} igdb={details} ranks={data.ranks?.global} />
+
+      {#if data.steamStore}<SteamStoreDetails store={data.steamStore} name={data.name} />{/if}
+
       <section aria-labelledby="game-community">
         <h2 id="game-community">Community</h2>
         {#if community}
@@ -293,27 +329,44 @@ const playtimes = $derived([
         <p><a href={`/join?source=seo_game_${data.slug}`}>Join TWO Discord</a></p>
         <p><a href="/tools/timezone-planner#planner-lobby">Saturday TWO Open Lobby</a></p>
       </section>
+    </div>
+  </div>
+</Shell>
 
-      {#if details && (details.ageRatings.length || details.modes.length || multiplayer.length || details.perspectives.length || details.themes.length || details.franchises.length || details.collections.length || details.keywords.length || playtimes.some((item) => item.seconds))}
+{#snippet gameInformation()}
+  {#if hasFacts || data.igdbUrl || details?.websites.length}
+    <aside class="game-sidebar" aria-label="Game information">
+      {#if hasFacts}
         <section aria-labelledby="game-facts">
           <h2 id="game-facts">Game details</h2>
           <dl class="facts">
-            {#each details.ageRatings as rating}
+            {@render fact("Platforms", data.platforms)}
+            {#if data.genreLinks?.length}
+              <div><dt>Genres</dt><dd>{#each data.genreLinks as { genre, href }, i (genre)}{i ? ", " : ""}{#if href}<a {href}>{genre}</a>{:else}{genre}{/if}{/each}</dd></div>
+            {:else}
+              {@render fact("Genres", data.genres)}
+            {/if}
+            {@render fact("Developer", details?.developers)}
+            {@render fact("Publisher", details?.publishers)}
+            {#if data.releaseDate}
+              <div><dt>First release</dt><dd><time datetime={data.releaseDate}>{dateFormat.format(new Date(data.releaseDate))}</time></dd></div>
+            {/if}
+            {#each details?.ageRatings ?? [] as rating}
               {@render fact(rating.organization, [rating.rating, ...rating.descriptors])}
             {/each}
-            {@render fact("Game modes", details.modes)}
-            {@render fact("Player perspectives", details.perspectives)}
-            {@render fact("Themes", details.themes)}
-            {@render fact("Franchises", details.franchises)}
-            {@render fact("Collections", details.collections)}
+            {@render fact("Game modes", details?.modes)}
+            {@render fact("Player perspectives", details?.perspectives)}
+            {@render fact("Themes", details?.themes)}
+            {@render fact("Franchises", details?.franchises)}
+            {@render fact("Collections", details?.collections)}
             {#each multiplayer as mode}
               {@render fact(mode.platform ?? "Multiplayer", mode.features)}
             {/each}
           </dl>
-          {#if details.keywords.length}
+          {#if details?.keywords.length}
             <details><summary>Keywords</summary><p>{details.keywords.join(", ")}</p></details>
           {/if}
-          {#if details.timeToBeat && playtimes.some((item) => item.seconds)}
+          {#if details?.timeToBeat && playtimes.some((item) => item.seconds)}
             <h3>Time to beat</h3>
             <dl class="facts">
               {#each playtimes as item}
@@ -339,9 +392,9 @@ const playtimes = $derived([
           </ul>
         </section>
       {/if}
-    </div>
-  </div>
-</Shell>
+    </aside>
+  {/if}
+{/snippet}
 
 <style>
   .game-hero, .game-sidebar section {
@@ -358,19 +411,24 @@ const playtimes = $derived([
     align-items: start;
   }
 
-  .game-hero h1, .game-hero .facts {
+  .game-hero {
+    margin-block-end: 1.5rem;
+  }
+
+  .game-hero h1 {
     margin: 0;
   }
 
-  .game-cover, .gallery img {
+  .game-cover img, .gallery img {
     display: block;
     width: 100%;
     height: auto;
     border-radius: 0.5rem;
   }
 
-  .game-cover {
-    grid-row: span 2;
+  .game-cover img {
+    aspect-ratio: 264 / 374;
+    object-fit: contain;
   }
 
   .gallery a {
@@ -384,23 +442,27 @@ const playtimes = $derived([
 
   .game-layout {
     display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: clamp(1rem, 3vw, 2rem);
     margin-block: 1.5rem;
     overflow-wrap: anywhere;
+  }
+
+  .game-layout:has(.game-sidebar) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 
   section h2 {
     margin-block-start: 0;
   }
 
-  .facts, .offers, .gallery, .game-sidebar {
+  .facts, .gallery, .game-sidebar {
     display: grid;
     gap: 0.75rem;
     align-content: start;
   }
 
-  .game-hero .facts, .game-main .facts, .offers, .gallery {
+  .game-main .facts, .gallery {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   }
 
@@ -412,23 +474,18 @@ const playtimes = $derived([
     margin: 0;
   }
 
-  .offers, .gallery {
+  .gallery {
     list-style: none;
     padding: 0;
   }
 
   @media (max-width: 46rem) {
-    .game-layout {
-      grid-template-columns: 1fr;
+    .game-layout:has(.game-sidebar) {
+      grid-template-columns: minmax(0, 1fr);
     }
 
     .game-hero h1 {
       font-size: clamp(1.7rem, 8vw, 2.5rem);
-    }
-
-    .game-hero .facts {
-      grid-column: 1 / -1;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 </style>

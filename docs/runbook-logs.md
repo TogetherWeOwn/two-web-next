@@ -21,6 +21,8 @@ the registered route and the request ID sent in the response.
    pages show the same value as their **Support reference**, so a member can
    copy it without developer tools. The 429 and 503 JSON envelopes carry it as
    `request_id`. The join-flow recovery page shows the same value as its **Support reference**.
+   The Hotzones bad-season (400) and unknown-signal (404) pages and the member
+   board's rejected-filter (400) page show it too.
 2. Open **Cloudflare dashboard → Workers & Pages → two-web-next → Observability**.
    Choose a time window around the report and the correct deployed Worker.
 3. Search the log message for the exact ID (for example,
@@ -46,6 +48,25 @@ through retries and terminal failure alerts. Old messages and scheduled jobs
 may have no originating HTTP request ID. Do not interpret a missing ID as a
 successful job. The W8 event-sync carrier and W13 queue-ledger carrier both
 propagate it; it is not a deduplication key and does not change job execution.
+
+## Steam popularity sampling
+
+For stale Global ranks on Games, filter Workers Logs on the active
+[production cron owner](production-jobs-handoff.md) for `event = "steam_popularity"`.
+Each enabled ten-minute run logs once. Locate it by `scheduled_time_ms`. If the
+handler rejects, match the separate `Catalog job failed.` warning by `invocation_id`.
+Unavailable Steam responses and failed block checks warn in the summary.
+
+`no_work` means neither poll found due apps it could lock. `provider_backoff`
+covers Steam 429s and active shared blocks. `budget_denied` covers refusals without
+a block. These outcomes and `run_window` take precedence over `samples_committed`
+when work is deferred. `no_change` marks zero changed rows after polling.
+`partial_failure` means the same run observed a failure and committed samples.
+`failed` means it observed a failure and recorded zero committed samples.
+
+Player and review counts are capped at 360 and 60 respectively, with up to
+5,000 rows pruned. Poll durations overlap. Use the run's `duration_ms` for total
+elapsed time and each poll's `committed` count for writes acknowledged by Postgres.
 
 ## Official-store price sync
 
@@ -90,6 +111,14 @@ sampling gap. If an invocation is present without a summary, check the
 catalog warning for a setup or store-selection failure and confirm the flag.
 The next scheduled run uses the existing cadence and retry behavior.
 
+## Game Data API reads
+
+In production Web Worker logs, search for the response's `x-request-id` and
+the `gda_read` event. Its `route` is `/games/:slug`, `/deals`, or `/deals.md`.
+Read `game` for the metadata mismatch labels or failure reason, and `deals`
+for the counts by Steam price label or failure reason. A request that skips
+the Game Data API, including when `GDA_ENABLED` is off, has no `gda_read` event.
+
 ## Kit readiness span
 
 Each Kit `GET` or `HEAD` to `/up` that runs readiness adds one `health.span`
@@ -105,6 +134,27 @@ Verify a healthy request on production and exercise the 503 path against an
 isolated fixture. Check one UTC day of ingestion through Cloudflare
 Observability against the site's allocation. Count `health.span` events over
 the same window to distinguish readiness traffic from total Worker ingestion.
+
+## Kit Games browse duration
+
+On `two-web-next-production`, find the existing `http.request` event for route
+`/games` using the `x-request-id` or Support reference from the response.
+See [Find a request](#find-a-request) for the Workers Logs message filter.
+Kit requests that attempt the browse read add one `games_browse` object.
+
+| Field | Meaning |
+| --- | --- |
+| `duration_ms` | Elapsed time acquiring the catalog database handle and loading the page of game cards, rounded to hundredths of a millisecond and capped at `60000` (60 seconds or more). |
+| `outcome` | `results` if the read returned cards, `empty` if it returned none, or `failure` if acquiring the handle or reading the list threw. |
+
+Compare `games_browse.duration_ms` with the outer `duration_ms` on the same
+event. A large browse share points to the catalog read. A small share on a
+slow request points to other work, including price enrichment and rendering.
+Use the outer `status` for the HTTP outcome. An empty later page can return
+404, and a request can fail after a successful browse read.
+
+Requests rejected or redirected before the read omit `games_browse`. Existing
+Workers Logs sampling applies. The object contains only the two fields above.
 
 ## IGDB catalog drain
 
@@ -158,6 +208,30 @@ route `/deals`, the deployed release and a `deals_read` outcome with its
 expected timings. Use offline fixtures to exercise the other outcomes and
 check the event for sensitive bytes.
 
+## Community game-stat snapshot refresh
+
+When the catalog is enabled, the ten-minute cron emits one
+`game_stats.refresh` record for the Community owned and played-this-month
+snapshot transaction. In Workers Logs, select the Worker that owns the
+cron. Use `two-web-jobs` in staging and the [production jobs handoff runbook](production-jobs-handoff.md)
+to identify the current production owner. Search the log message for
+`"event":"game_stats.refresh"`. Match a cron slot by `scheduled_time_ms`
+(UTC epoch milliseconds) and distinguish repeated invocations by the generated
+`run_id`. The logged `duration_ms` is wall time from handler start through
+client cleanup. The Workers clock advances only across I/O, so it measures
+database waits and can read `0` when the run fails before any I/O.
+
+| Outcome | Meaning |
+| --- | --- |
+| `committed` | Postgres acknowledged a transaction that wrote snapshot rows. A privacy-suppressed value can still be committed. |
+| `empty` | Postgres acknowledged the transaction with zero rows written. This covers an empty eligible catalog and upserts skipped in favor of a newer snapshot. |
+| `failed` | The run ended before a commit acknowledgment. Check `failure_phase` for `configuration` or `transaction`. |
+
+`failure_phase` is null on ordinary completion. A `cleanup` warning
+preserves the acknowledged outcome if closing the client fails. The record
+contains only the six named fields. Expect it only for enabled jobs on the
+ten-minute schedule. Check adjacent cron slots when investigating stale blocks.
+
 ## Staging calendar phase attribution
 
 Anonymous Hono `GET /events` requests with the exact configured staging
@@ -203,6 +277,26 @@ env -u DATABASE_URL -u BOT_DATABASE_URL -u LEGACY_DATABASE_URL \
 
 Rollback is a normally reviewed revert of this diagnostic source addition;
 there is no diagnostic data/schema/configuration state to undo.
+
+## IGDB image proxy latency
+
+Filter the existing `http.request` events by the registered route
+`/igdb-images/:size/:filename`. Admitted proxy requests add `igdb_image`
+with the fields below.
+
+| Field | Outcomes | Elapsed time in `duration_ms` |
+| --- | --- | --- |
+| `igdb_image.cache` | `hit` for a usable cached image, `miss` for an absent or unusable entry, `error` for a Cache API open or lookup failure | From cache open through lookup or failure |
+| `igdb_image.upstream` | `ok` for a usable image response, `not_found` for an upstream 404, `error` for a failed fetch or unusable response | From fetch start until response headers or fetch failure |
+
+A hit has only the cache field. A miss shows whether the wait was in cache
+lookup or upstream response time. Background cache writes and response body
+transfer are outside these timings. Validation refusals omit `igdb_image`.
+A failed compact cover (`t_cover_small_2x`) is logged with status 307,
+because it redirects to the large cover, and `error_class` null. Find it by
+`igdb_image.upstream` `not_found` or `error`, not by a 4xx or 5xx status.
+The fields carry fixed outcomes and elapsed milliseconds. Use the existing
+`request_id`, `colo` and `release` to correlate events.
 
 ## Sync-event retry-cause diagnostics
 

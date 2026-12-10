@@ -4,7 +4,6 @@
   padding-block: clamp(2rem, 5vw, 4rem);
   display: grid;
   gap: 1rem;
-  color-scheme: dark;
 }
 .timezone-planner [hidden] {
   display: none;
@@ -54,7 +53,7 @@
   margin: 0;
   padding: clamp(1rem, 3vw, 1.5rem);
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--g2);
 }
 .planner-panel legend {
   padding: 0 0.35rem;
@@ -79,32 +78,38 @@
   font-weight: 600;
   margin-block-end: 0.65rem;
 }
-.timezone-planner select,
-.timezone-planner input,
-.timezone-planner button {
+.timezone-planner :where(select, input, button:not(.btn)) {
   box-sizing: border-box;
   min-inline-size: 0;
   max-inline-size: 100%;
   min-block-size: 3rem;
-  border: 1px solid var(--muted);
+  border: 1px solid var(--line);
   border-radius: 0;
   padding: 0.45rem 0.65rem;
   color: var(--ink);
-  background: var(--page, var(--color-page));
+  background: var(--color-page);
   font: inherit;
 }
 .timezone-planner button {
   cursor: pointer;
   font-weight: 600;
+  &:not(.btn):hover {
+    border-color: var(--brand);
+    color: var(--brand);
+  }
 }
-.timezone-planner button:hover {
-  border-color: var(--brand);
-  color: var(--brand);
+.timezone-planner :user-invalid {
+  border-color: var(--danger, #ff7a6b);
 }
-.timezone-planner :is(button, select, input, a):focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 3px;
+.timezone-planner :focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
+@media (forced-colors: active) {
+  .timezone-planner :user-invalid{border-style:dashed}
+  .timezone-planner :focus-visible{outline-color:Highlight}
+}
+.timezone-planner .btn{background-image:linear-gradient(135deg,var(--accent-hi),var(--brand))}
 .planner-local-times,
 .planner-timestamps {
   margin: 0;
@@ -124,42 +129,16 @@
   padding-block: 0.5rem;
   border-block-start: 1px solid var(--line);
 }
-.planner-local-times dt {
-  font-weight: 600;
-}
-.planner-local-times dd {
-  margin: 0;
-}
-.planner-timestamps li {
-  list-style: none;
-}
-.planner-timestamps li > span {
-  min-inline-size: 11rem;
-}
-.planner-timestamps code {
-  color: var(--brand);
-  overflow-wrap: anywhere;
-}
-.planner-timestamps button {
-  margin-inline-start: auto;
-}
-.timezone-planner [data-copy-status] {
-  margin-block-end: 0;
-}
-.planner-lobby {
-  justify-content: space-between;
-}
-.planner-links a,
-.timezone-planner [data-example] {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: 3rem;
-}
+.planner-local-times dt{font-weight:600}
+.planner-local-times dd{margin:0}
+.planner-timestamps li{list-style:none}
+.planner-timestamps li > span{min-inline-size:11rem}
+.planner-timestamps code{color:var(--brand);overflow-wrap:anywhere}
+.planner-timestamps button{margin-inline-start:auto}
+.timezone-planner [data-copy-status]{margin-block-end:0}
+.planner-lobby{justify-content:space-between}
+.planner-links a, .timezone-planner [data-example]{display:inline-flex;align-items:center;min-block-size:3rem}
 @media (min-width: 44rem) {
-  .planner-grid {
-    grid-template-columns: 1fr 1.15fr;
-  }
-  .planner-regions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  .planner-grid{grid-template-columns:1fr 1.15fr}
+  .planner-regions{grid-template-columns:repeat(2, minmax(0, 1fr))}
 }

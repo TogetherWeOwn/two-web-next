@@ -101,8 +101,9 @@ $effect(() => {
 <style>
   .pill {
     display: inline-flex; vertical-align: middle; align-items: center; justify-content: center;
-    min-height: 44px; padding: 0 var(--space-5); border: 0; border-radius: var(--radius-pill);
-    background: transparent; box-shadow: inset 0 0 0 1px var(--color-hair2); color: var(--t1);
+    box-sizing: border-box; min-height: 44px; padding: 0 var(--space-5);
+    border: 1px solid var(--t3); border-radius: var(--radius-pill);
+    background: transparent; color: var(--t1);
     font-family: var(--font-ui); font-size: var(--text-ui); font-weight: var(--font-weight-semibold);
     font-stretch: var(--font-width-button); cursor: pointer; text-decoration: none;
   }
@@ -116,22 +117,25 @@ $effect(() => {
     .spinner { animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
   }
-  .primary { background: var(--ember); box-shadow: none; color: var(--on-accent); }
-  .quiet { background: var(--g2); box-shadow: none; }
-  .saved { background: var(--ok-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ok) 40%, transparent); color: var(--ok); }
-  .on-accent { background: var(--on-accent); box-shadow: none; color: var(--t1); }
+  .primary { background: var(--ember); border-color: transparent; color: var(--on-accent); }
+  .quiet { background: var(--g2); }
+  .saved { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+  .on-accent { background: var(--on-accent); border-color: transparent; color: var(--t1); }
   .pill:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   .on-accent:focus-visible { outline-color: var(--focus-ring-on-accent); }
-  .pill[aria-disabled="true"] { background: var(--g2); box-shadow: none; color: var(--t3); cursor: not-allowed; }
+  .pill[aria-disabled="true"] { background: var(--g2); border-color: transparent; color: var(--t3); cursor: not-allowed; }
   @media (hover: hover) {
-    .pill:not([aria-disabled="true"]):hover { background: var(--g2); }
-    .primary:not([aria-disabled="true"]):hover { background: var(--accent-hi); }
-    .saved:not([aria-disabled="true"]):hover { background: var(--ok-bg); }
+    .pill:not([aria-disabled="true"]):hover { background: var(--g2); text-decoration: underline; }
+    .primary:not([aria-disabled="true"]):hover { background: var(--accent-hi); color: var(--on-accent); }
+    .saved:not([aria-disabled="true"]):hover { background: var(--ok-bg); color: var(--ok); }
     .saved:not([aria-disabled="true"]):hover .undo { display: inline; }
     .on-accent:not([aria-disabled="true"]):hover { background: var(--on-accent); }
   }
+  .pill:not([aria-disabled="true"]):active { box-shadow: inset 0 0 0 2px currentColor; }
   @media (forced-colors: active) {
-    .pill { border: 1px solid ButtonText; }
+    .pill { border-color: ButtonText; }
     .pill[aria-disabled="true"] { border-color: GrayText; }
+    .pill:focus-visible { outline-color: Highlight; }
+    .pill:not([aria-disabled="true"]):active { text-decoration: underline double; }
   }
 </style>

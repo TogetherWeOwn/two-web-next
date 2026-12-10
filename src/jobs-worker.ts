@@ -11,13 +11,20 @@ import { observeJobsHandler } from "./jobs/observation";
 import { handleQueue, handleScheduled } from "./jobs/worker";
 
 // A catalog job failure must not fail the shared cron invocation or reach the
-// reconcile paging path. Log a fixed job label and the exception class only.
+// reconcile paging path. For jobs without their own outcome record, log a
+// fixed job label and the exception class, with the sampler invocation ID
+// when available.
 const catalogJob = (
-  job: "igdb" | "deals" | "game-stats" | "steam-popularity" | "global-ranks" | "community-ranks",
+  job: "igdb" | "deals" | "steam-popularity" | "global-ranks" | "community-ranks",
   work: Promise<unknown>,
+  invocationId?: string,
 ) =>
   work.catch((error: unknown) => {
-    console.warn("Catalog job failed.", { job, exception: exceptionClass(error) });
+    console.warn("Catalog job failed.", {
+      job,
+      exception: exceptionClass(error),
+      ...(invocationId && { invocation_id: invocationId }),
+    });
   });
 
 // Jobs-only Worker entry (two-web-jobs, wrangler.jobs.jsonc).
@@ -34,8 +41,11 @@ export default {
     // An IGDB outage must not cancel reconciliation or enter its paging path.
     ctx.waitUntil(catalogJob("igdb", handleIgdbScheduled(controller, env)));
     ctx.waitUntil(catalogJob("deals", handleDealsScheduled(controller, env)));
-    ctx.waitUntil(catalogJob("game-stats", handleGameStatsScheduled(controller, env)));
-    ctx.waitUntil(catalogJob("steam-popularity", handleSteamPopularityScheduled(controller, env)));
+    // The game stats handler already logs its outcome before rejecting.
+    ctx.waitUntil(handleGameStatsScheduled(controller, env).catch(() => undefined));
+    const steamInvocationId = crypto.randomUUID();
+    const steamPopularity = handleSteamPopularityScheduled(controller, env, steamInvocationId);
+    ctx.waitUntil(catalogJob("steam-popularity", steamPopularity, steamInvocationId));
     // The Steam store handler includes failures in its own run summary.
     ctx.waitUntil(handleSteamStoreExtrasScheduled(controller, env).catch(() => undefined));
     ctx.waitUntil(catalogJob("global-ranks", handleGlobalRanksScheduled(controller, env)));

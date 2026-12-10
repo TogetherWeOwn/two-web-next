@@ -2024,7 +2024,24 @@ export async function assertKitAdminServing({ kit, bookmarks, off, hono, databas
     const featuredPath = saved.headers.get("location");
     assert.match(featuredPath ?? "", /^\/admin\/featured\/\d+$/);
     const edit = await visit(kit, featuredPath, 200, { headers: { cookie: moderator } });
-    moderator = renewedModerator(edit.headers);
+    assert.ok(
+      edit.text.includes('href="/featured-editor.css"'),
+      "Kit serves the Featured editor sheet",
+    );
+    const create = await visit(kit, "/admin/featured/new", 200, {
+      headers: { cookie: renewedModerator(edit.headers) },
+    });
+    assert.ok(create.text.includes('href="/featured-editor.css"'), "the create page links it");
+    const sheet = await fetch(`${kit.origin}/featured-editor.css`, {
+      headers: kit.headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.equal(sheet.status, 200, "the Kit Worker serves /featured-editor.css");
+    assert.match(sheet.headers.get("content-type") ?? "", /^text\/css/);
+    assert.match(await sheet.text(), /\.featured-editor/);
+    assert.match(edit.text, /Saved window \(UTC\)/);
+    assert.match(edit.text, /aria-describedby="featured-delete-hint"/);
+    moderator = renewedModerator(create.headers);
     form.headers.cookie = moderator;
     const baseline = edit.text.match(/name="saved_baseline" value="([0-9a-f]{64})"/)?.[1];
     assert.ok(baseline, "Kit renders the saved version in the native form");

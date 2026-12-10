@@ -21,7 +21,7 @@
 // does not roll back, because readiness still probes the version directly.
 import { appendFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { runErrorRateGate } from "../.github/actions/gradual-promote/error-rate-gate.mjs";
+import { runErrorRateGate } from "./gradual-promote/error-rate-gate.mjs";
 import { APEX_ORIGIN } from "./operator-constants.mjs";
 
 export const WATCH_DEFAULTS = {

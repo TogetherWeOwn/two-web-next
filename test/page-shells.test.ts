@@ -23,7 +23,7 @@ function assertShell(html: string, inlineContentCss = true) {
   // First child of body is stronger than first anchor: no button/input/positive
   // tabindex can silently get ahead of the bypass link.
   expect(html).toMatch(
-    /<body(?: class="base-theme (?:homepage|content|join|profile|schedule|event)-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
+    /<body(?: class="base-theme (?:homepage|content|join|profile|schedule|event|recovery)-theme")?>\s*<a class="skip-link" href="#main">Skip to content<\/a>/,
   );
   // Head icons: the SVG favicon leads, the PNG fallbacks stay declared.
   const svgIcon = html.indexOf('<link rel="icon" href="/favicon.svg" type="image/svg+xml"');
@@ -42,8 +42,7 @@ function assertShell(html: string, inlineContentCss = true) {
     expect(html).toContain(".content-page");
     expect(html).not.toContain('rel="stylesheet"');
   } else if (html.includes("<style>")) {
-    // Only "/" inlines among the homepage-theme shells (recovery/error shells
-    // keep theme="home" without the flag and stay external). The inlined
+    // The homepage inlines its CSS. Recovery shells link the shared sheets. The inlined
     // block reuses the leaf bundle, so the hero rules must be present. The
     // Mona Sans preload remains for an early font fetch; the Arimo-metric
     // fallback reduces delayed-font layout shift.
