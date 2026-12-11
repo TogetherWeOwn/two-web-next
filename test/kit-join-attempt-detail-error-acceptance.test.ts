@@ -172,8 +172,6 @@ describe("acceptance: the rendered boundary keeps moderators in admin chrome", (
     try {
       await initBoundaryRender();
     } catch (error) {
-      // Stored, not thrown: each render test rethrows it so the missing
-      // boundary reads as explicit failures, never silent skips.
       boundaryError = error;
     }
   });
@@ -227,8 +225,6 @@ export function renderDetailError(status, message) {
               namespace: "kit-detail-error-acceptance",
             }));
             plugin.onLoad({ filter: /.*/, namespace: "kit-detail-error-acceptance" }, () => ({
-              // Live getters: each render sets the stub page before rendering,
-              // so status/error/url follow the case under test.
               contents: `export const page = {
                 get status() { return globalThis.__kitDetailErrorPage.status; },
                 get error() { return globalThis.__kitDetailErrorPage.error; },
@@ -411,8 +407,6 @@ describe("controls: guard, root boundary, load pairing and Hono output stay unch
     expect(page).toContain(
       "const status = $derived(isKitErrorStatus(page.status) ? page.status : 500);",
     );
-    // The throttled-admin-write way back and the served support reference
-    // both survive the merge; non-admin paths keep the public recovery links.
     expect(page).toContain(
       "<ErrorShell code={status} inviteUrl={FALLBACK_INVITE} supportReference={page.data.requestId} adminBack={adminBack} />",
     );

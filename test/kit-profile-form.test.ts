@@ -114,15 +114,11 @@ describe("Kit profile view: 422 re-render keeps the Hono form contract", () => {
         values: { bio: "x", games_text: "a", timezone: "y", leaderboard_opt_out: false },
       }),
     );
-    // Summary alert with links into the controls (server `games` maps to games_text).
     expect(html).toContain('data-testid="profile-error"');
     expect(html).toContain('role="alert"');
     expect(html).toContain('href="#profile-bio"');
     expect(html).toContain('href="#profile-games-text"');
     expect(html).toContain('href="#profile-timezone"');
-    // Field errors beside the controls, wired for assistive tech. Timezone
-    // keeps its help text associated alongside the error; Bio and Games keep
-    // their composition hint and count nodes associated alongside the error.
     for (const field of ["profile-bio", "profile-games-text", "profile-timezone"]) {
       expect(html).toContain(`id="${field}-error"`);
       expect(html).toContain('aria-invalid="true"');
@@ -132,7 +128,6 @@ describe("Kit profile view: 422 re-render keeps the Hono form contract", () => {
           : `aria-describedby="${field}-hint ${field}-count ${field}-error"`,
       );
     }
-    // Composition hint copy stays visible alongside the field errors.
     expect(html).toContain("Keep your bio to 1000 characters or fewer.");
     expect(html).toContain("Add no more than 20 games.");
   });
@@ -231,18 +226,15 @@ describe("Kit profile view: 422 re-render keeps the Hono form contract", () => {
 
   it("carries the island binding contract so the binder owns pending/cancel/focus", () => {
     const html = renderView(baseProps());
-    // Mount point the member-profile.js binder queries, keyed to this member.
     expect(html).toContain('data-island="member-profile"');
     expect(html).toContain(`data-member-id="${MEMBER.id}"`);
     // Unchanged write contract: no-JS posts the PATCH override to Hono, the
     // binder PATCHes JSON to the same route when script runs.
     expect(html).toContain(`action="/members/${MEMBER.id}"`);
     expect(html).toContain('name="_method" value="PATCH"');
-    // Writable fields plus the spam-trap pair the admission gate requires.
     for (const name of ["bio", "games_text", "timezone", "website", "formOpenedAt"]) {
       expect(html).toContain(`name="${name}"`);
     }
-    // Controls the binder and the lifecycle tests address by testid.
     for (const testid of ["profile-edit", "profile-form", "profile-save", "profile-cancel"]) {
       expect(html).toContain(`data-testid="${testid}"`);
     }

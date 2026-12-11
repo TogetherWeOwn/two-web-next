@@ -60,7 +60,6 @@ it.each([
   };
   const guest = { status: "guest", session: null };
 
-  // Call the current Kit writers directly; no test route ownership changes.
   const event = eventFor(initial.cookie);
   const locals = await kitSession(event);
   expect(locals).toMatchObject(authenticated);

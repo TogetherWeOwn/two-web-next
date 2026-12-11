@@ -1,5 +1,3 @@
-// Kit privacy port contract: GET /privacy renders from the
-// shared POLICY_MARKDOWN/POLICY_VERSION source with zero duplication.
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,8 +20,6 @@ describe("Kit privacy port: single policy source", () => {
     expect(server).toContain("POLICY_MARKDOWN");
     expect(server).toContain("POLICY_VERSION");
     expect(server).toContain("renderPolicyMarkdown");
-    // No divergent copy: the distinctive policy sentence lives only in
-    // content/ + the generated bundle, never under web/.
     const needle = "Together We Own is an adult gaming community";
     const webHits: string[] = [];
     const walk = (dir: string): void => {
@@ -46,7 +42,6 @@ describe("Kit privacy port: single policy source", () => {
     expect(server).not.toMatch(/dbFor|ADMIN_DB|SESSION_STORE|kitSessionBridge|memberRead/);
     expect(server).toContain("public, max-age=3600");
     expect(server).toContain("csr = false");
-    // The leaf CSS reaches the page only through this load's data merge.
     expect(server).toContain("leafCss: LEAF_CRITICAL_CSS");
   });
 
@@ -107,7 +102,6 @@ describe("Kit privacy port: safe rendering and chrome", () => {
     expect(hostile).toContain("&lt;script&gt;");
     expect(hostile).not.toContain("<h1>");
     expect(hostile).not.toContain("<a ");
-    // The constructs the policy uses still render richly.
     const rich = renderPolicyMarkdown("## Title\n\nHello **bold** and `code`.\n");
     expect(rich).toContain("<h2>Title</h2>");
     expect(rich).toContain("<strong>bold</strong>");

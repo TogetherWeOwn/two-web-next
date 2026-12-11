@@ -22,8 +22,6 @@ import {
 vi.mock("cloudflare:sockets", () => ({ connect: () => expect.unreachable("Unexpected socket") }));
 vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class WorkerEntrypoint {} }));
 
-// Exercise the real lock state machine with fixture admission, not XFS admission.
-// Filesystem admission is independently qualified on real XFS in CI.
 vi.mock("../web/scripts/kit-lock.mjs", async (importOriginal) => {
   const { createKitLock } = await importOriginal();
   const fs = await import("node:fs");
@@ -72,13 +70,11 @@ const load = (dir) => {
   return import(/* @vite-ignore */ pathToFileURL(outfile).href);
 };
 const snapshot = (dir) => Object.fromEntries(names(dir).map((name) => [name, read(dir, name)]));
-// Rejects with `pattern` and proves the directory is unchanged.
 async function rejectsUnchanged(dir, pattern, options = {}) {
   const before = snapshot(dir);
   await expect(installWorkerFacade({ dir, ...options })).rejects.toThrow(pattern);
   expect(snapshot(dir)).toEqual(before);
 }
-// A real fs call that throws `message` when its target path ends with `suffix`.
 const failing =
   (name, suffix, message) =>
   (...args) => {
@@ -86,7 +82,6 @@ const failing =
     if (target.endsWith(suffix)) throw new Error(message);
     return name === "renameSync" ? fsReal.renameSync(...args) : fsReal.writeFileSync(...args);
   };
-// Writes only a prefix of non-empty data to `suffix`, then throws.
 const partial =
   (suffix) =>
   (path, data, ...rest) => {
@@ -299,7 +294,6 @@ describe("installWorkerFacade", () => {
     expect(error).toBeInstanceOf(AggregateError);
     expect(error.message).toMatch(/rollback failed.*injected ignore.*injected undo rename/);
     expect(error.errors.map((item) => item.message)).toContain("injected ignore");
-    // Remaining undo steps still ran: the staged file is gone.
     expect(existsSync(join(dir, STAGED))).toBe(false);
   });
 

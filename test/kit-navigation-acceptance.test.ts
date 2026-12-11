@@ -612,10 +612,6 @@ describe("oracle: Hono served schedule/detail/cancelled/board/static", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Kit default header: ordinary sign-in, no invented board link, intact shell.
-// ---------------------------------------------------------------------------
-
 describe("kit default header: ordinary sign-in", () => {
   it.each([[null], [SIMPLE_NEXT], [UNICODE_NEXT], [DETAIL_NEXT]] as const)(
     "signs %s through the ordinary round trip",
@@ -713,10 +709,6 @@ describe("kit home: board discovery", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Kit event detail: ordinary header sign-in, member board link, location.
-// ---------------------------------------------------------------------------
-
 describe("kit event detail: header and navigation", () => {
   it("signs guests through the ordinary round trip with the page destination", () => {
     const html = kit.renderEventDetail(baseDetailModel({ path: DETAIL_NEXT }));
@@ -810,10 +802,6 @@ describe("kit event detail: join and RSVP entry points keep the join flow", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// Kit cancelled detail: location semantics without session or account.
-// ---------------------------------------------------------------------------
-
 describe("kit cancelled detail: sessionless location", () => {
   it("marks Events as the current location, not page", () => {
     const nav = primaryNavOf(kit.renderEventGone(baseGoneModel()));
@@ -836,10 +824,6 @@ describe("kit cancelled detail: sessionless location", () => {
     assertPrimaryOrder(html, { leaderboard: false });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Kit board, schedule, archive and static leaves.
-// ---------------------------------------------------------------------------
 
 describe("kit member board: own item current with member chrome", () => {
   it("marks the board current with Events unmarked", () => {

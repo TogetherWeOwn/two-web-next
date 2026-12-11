@@ -67,7 +67,6 @@ describe("Lighthouse path inventory", () => {
   });
 
   it("leaves the budget thresholds unchanged for all paths", () => {
-    // The mobile performance category floor is the owner-approved web quality gate (ci/quality-budget.json).
     expect(ci.assert.assertions).toEqual({
       "categories:performance": [
         "warn",
