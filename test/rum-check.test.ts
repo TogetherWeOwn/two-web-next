@@ -7,7 +7,6 @@ type Row = { name: string; value: number | null };
 
 describe("ci/rum-check.mjs", () => {
   it("passes within budget", () => {
-    // Fixtures are in API units: LCP/INP p75 in microseconds, CLS unitless.
     const r = evaluate(
       {
         largestContentfulPaintP75: 1_800_000,

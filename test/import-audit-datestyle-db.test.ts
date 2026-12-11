@@ -115,8 +115,6 @@ suite("audit import DateStyle boundary (disposable test DB only)", () => {
     it.each(["2026-09-07 10:11:12.123456", "2026-09-19 10:11:12.654321"])(
       `preserves UTC microseconds for ${style.label}: %s through preview, apply and replay`,
       async (stamp) => {
-        // Reuse the full legacy fixture, with both ambiguous and day>12 dates in
-        // every non-null timestamp column. Keep the old replay key expired.
         for (const [name, columns] of Object.entries(timestamps)) {
           const assignments = columns
             .map(
@@ -192,7 +190,6 @@ suite("audit import DateStyle boundary (disposable test DB only)", () => {
         for (const name of tables)
           expect(again.tables[name]).toMatchObject({ inserted: 0, updated: 0 });
         expect(await snapshot()).toEqual(evidence);
-        // SET LOCAL must not overwrite either caller's pooled session defaults.
         expect((await legacy`SHOW DateStyle`)[0]!.DateStyle).toBe(style.source);
         expect((await target`SHOW DateStyle`)[0]!.DateStyle).toBe(style.target);
       },

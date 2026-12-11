@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// Byte-for-byte mirror of two-bot's `crates/core/tests/fixtures/bot-site-contract-v2.json`,
-// published at commit `c379cf6bd95f7e5413a87b304f1e153621ba8fe1`.
-// CI also compares the mirror against the canonical fixture on bot main.
-// These shape checks pin the Bot fixture and its implementation flags.
-
 const FIXTURE_URL = new URL("./fixtures/bot-site-contract-v2.json", import.meta.url);
 const PINNED_SHA256 = "193e099996aefabf2a6ca13bae2e78c4f7c66d6769b240cc9b914bb9a66bf36e";
 
@@ -83,8 +78,6 @@ function assertVoiceResult(result: JsonObject): void {
     expect(isSnowflake(room.channel_id)).toBe(true);
     expect(str(room.name).length).toBeGreaterThan(0);
     for (const id of arr(room.member_ids)) expect(isSnowflake(id)).toBe(true);
-    // Additive v2 fields are optional: the legacy golden omits them and must
-    // pass the same checker so older bot builds stay readable.
     if ("occupied_since" in room) {
       if (room.occupied_since !== null) assertZulu(room.occupied_since);
       else expect(room.occupied_since).toBeNull();
@@ -108,9 +101,6 @@ function snapshotRefusalMatches(refusal: JsonObject, requestId: string): boolean
 }
 
 function rankDetailValid(entry: JsonObject): boolean {
-  // Shape-only pin of the closed rank ladder: the golden detail is `soldier`.
-  // A real ladder parser does not exist on the site side yet, so unknown,
-  // missing or malformed details must fail this check rather than render.
   return entry.kind !== "rank.assigned" || entry.detail === "soldier";
 }
 
@@ -129,8 +119,6 @@ function assertBotlogPage(request: JsonObject, page: JsonObject): void {
     if (!object(entry)) throw new Error("entry shape");
     const seq = str(entry.seq);
     expect(seq.length).toBeGreaterThan(0);
-    // Cursors are opaque: the goldens are publication labels, never snowflakes,
-    // timestamps or integers the site may parse as ordering.
     expect(/^\d+$/.test(seq)).toBe(false);
     expect(/:/.test(seq)).toBe(false);
     assertZulu(entry.at);
@@ -150,7 +138,6 @@ describe("bot-site contract v2 pinned mirror", () => {
   it("matches the pinned SHA-256 byte-for-byte", () => {
     expect(createHash("sha256").update(raw).digest("hex")).toBe(PINNED_SHA256);
     expect(raw.length).toBeGreaterThan(0);
-    // The copy carries no tracker ids: it is byte-identical to the bot repo.
     expect(raw.toString("utf8")).not.toMatch(/TWO-\d+|PAP-\d+/);
   });
 
@@ -205,7 +192,6 @@ describe("bot-site contract v2 pinned mirror", () => {
     const requestId = str(snapshot.request_id);
     expect(requestId.length).toBeGreaterThan(0);
     expect(snapshotRefusalMatches(results.refusal as JsonObject, requestId)).toBe(true);
-    // Correlation is exact: a dropped, mismatched or malformed id must fail.
     expect(snapshotRefusalMatches({}, requestId)).toBe(false);
     expect(
       snapshotRefusalMatches(
@@ -337,12 +323,9 @@ describe("bot-site contract v2 pinned mirror", () => {
     assertBotlogPage(continuation, empty);
     expect(firstPage.next).toBe(continuation.after);
     expect(initiallyEmpty.next).toBeNull();
-    // Original event time may decrease: the page golden is intentionally not
-    // monotonic, and the site must not require sorted `at` values.
     const ats = arr(page.entries).map((entry) => (entry as JsonObject).at as string);
     const sorted = [...ats].sort();
     expect(ats).not.toEqual(sorted);
-    // The rank golden carries the valid ladder detail, and bad details fail.
     const rank = arr(page.entries).find(
       (entry): entry is JsonObject => object(entry) && entry.kind === "rank.assigned",
     ) as JsonObject;
@@ -352,7 +335,6 @@ describe("bot-site contract v2 pinned mirror", () => {
     const noDetail: JsonObject = { ...rank };
     delete noDetail.detail;
     expect(rankDetailValid(noDetail)).toBe(false);
-    // Cursor shape is explicit null-or-nonempty-string only.
     expect(isCursor(null)).toBe(true);
     expect(isCursor("test-publication-origin")).toBe(true);
     expect(isCursor("")).toBe(false);

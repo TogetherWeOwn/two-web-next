@@ -130,8 +130,6 @@ describe("acceptance: Tail synthetic covers /join", () => {
     const fx = fixture([{ status: 200, origin: "two-web-next" }]);
     await fx.worker.scheduled(fx.event, upEnv);
     const paths = probeGets(fx.send).map(([target]) => new URL(target).pathname);
-    // Position is not pinned; membership and counts are. The existing
-    // three checks stay probed, and /join joins them.
     expect(paths.sort()).toEqual(["/", "/events", "/join", "/login", "/up"]);
     expect(getsFor(fx.send, "/auth/discord")).toHaveLength(0);
     for (const [, init] of probeGets(fx.send)) {
@@ -234,7 +232,6 @@ describe("acceptance: Tail synthetic covers /join", () => {
       event: "synthetic.down",
       check: "/join",
     });
-    // Nothing from the redirect target reaches the page or the receipt.
     expect(pages[0]![1].body as string).not.toContain("fixture-state-value");
     expect(fx.sink.mock.calls[0]![0]).not.toContain("fixture-state-value");
     expect(pages[0]![1].body as string).not.toContain(secret.split("/").pop()!);
@@ -280,8 +277,6 @@ describe("acceptance: Tail synthetic covers /join", () => {
       timestamp: expect.any(String),
     });
 
-    // Same check, still inside the mute window, now failing as 503: the
-    // status must not split the mute identity.
     await fx.worker.scheduled(fx.event, upEnv);
     expect(getsFor(fx.send, "/join")).toHaveLength(4);
     expect(pagePosts(fx.send)).toHaveLength(1);
@@ -319,7 +314,7 @@ describe("acceptance: Tail synthetic covers /join", () => {
     const fx = fixture([{ status: 200, origin: "two-web-next" }], {
       "/join": [{ status: 500 }, { status: 500 }],
     });
-    fx.advance(60_000); // 00:01 — inside the five-minute synthetic interval.
+    fx.advance(60_000);
     await fx.worker.scheduled(fx.event, upEnv);
     expect(probeGets(fx.send).map(([target]) => new URL(target).pathname)).toEqual(["/up"]);
     expect(pagePosts(fx.send)).toHaveLength(0);

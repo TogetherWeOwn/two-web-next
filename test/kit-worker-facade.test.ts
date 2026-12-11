@@ -1,4 +1,3 @@
-// Runtime design credit: Rick7C2, draft #2092 at eb1ba5d47e6d5a35a0a6deb2b7532b4c045865f3.
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import {
   createKitWorkerFacade,

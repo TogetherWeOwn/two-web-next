@@ -140,7 +140,6 @@ describe("acceptance: roster paging boundaries", () => {
 
 describe("acceptance: DST fold and gap wall fill", () => {
   it("fold (Europe/London): the two instants an hour apart fill the same wall text, storage intact", async () => {
-    // 2026-10-25 clocks fall back 02:00 BST -> 01:00 GMT, so 01:30 occurs twice.
     const first = await okView(
       {},
       {
@@ -153,12 +152,10 @@ describe("acceptance: DST fold and gap wall fill", () => {
     );
     expect(first.values.starts_at).toBe("2026-10-25 01:30");
     expect(first.values.ends_at).toBe("2026-10-25 01:30");
-    // The identical wall strings must not collapse the stored instant.
     expect(first.endsAt).toBe("2026-10-25T01:30:00.000Z");
   });
 
   it("gap (Europe/London): instants straddling spring-forward skip the missing hour", async () => {
-    // 2026-03-29 clocks jump 01:00 GMT -> 02:00 BST; 01:xx never occurs.
     const view = await okView(
       {},
       {
@@ -174,7 +171,6 @@ describe("acceptance: DST fold and gap wall fill", () => {
   });
 
   it("gap (America/New_York): instants straddling spring-forward skip the missing hour", async () => {
-    // 2026-03-08 clocks jump 02:00 EST -> 03:00 EDT; 02:xx never occurs.
     const view = await okView(
       {},
       {
@@ -192,7 +188,6 @@ describe("acceptance: DST fold and gap wall fill", () => {
   });
 
   it("fold (America/New_York): both occurrences of the repeated hour fill identically", async () => {
-    // 2026-11-01 clocks fall back 02:00 EDT -> 01:00 EST.
     const earlier = await okView(
       {},
       {
@@ -256,7 +251,6 @@ describe("acceptance: full transition-admission matrix", () => {
       cancel: true,
       rsvp: null,
     },
-    // Boundary: an event ending exactly now is no longer live (endsAt > now).
     { status: "published", rsvpOpen: true, endsAt: now, publish: false, cancel: true, rsvp: null },
     {
       status: "cancelled",
@@ -274,7 +268,6 @@ describe("acceptance: full transition-admission matrix", () => {
       cancel: false,
       rsvp: null,
     },
-    // An unrecognised status admits nothing: no transition may leak through.
     { status: "archived", rsvpOpen: true, endsAt: live, publish: false, cancel: false, rsvp: null },
   ];
 
@@ -313,7 +306,6 @@ describe("acceptance: duplicate submits, rows and params", () => {
     expect(second).toEqual(first);
     expect(get).toHaveBeenCalledTimes(2);
     expect(list).toHaveBeenCalledTimes(2);
-    // The read model mutates neither the stored row nor the raw query.
     expect(stored.startsAt.getTime()).toBe(startsBefore);
     expect(rawQuery).toEqual({ roster_page: "1", roster_q: "ann" });
   });
@@ -546,8 +538,6 @@ export function renderCreatePage(data) { return render(CreatePage, { props: { da
     }
   });
 
-  // Mutant: change only the page's duplicate form action to /cancel. Form
-  // counts stay identical, but each executed status branch must fail here.
   it.each(["draft", "published", "cancelled"] as const)(
     "%s renders Duplicate as draft inside its own POST /duplicate form",
     async (status) => {
@@ -572,8 +562,6 @@ export function renderCreatePage(data) { return render(CreatePage, { props: { da
 describe("acceptance: duplicate query params resolve first-wins in the load", () => {
   it("the load keeps the first value per key, never the last duplicate", () => {
     expect(loadSource).toContain("if (!(k in raw)) raw[k] = v;");
-    // The load's comment names the last-wins alternative it avoids; pin that
-    // it is never actually assigned from.
     expect(loadSource).not.toMatch(/=\s*Object\.fromEntries\(url\.searchParams\)/);
   });
 });
@@ -593,7 +581,6 @@ describe("acceptance: no-JS behaviour", () => {
     expect(pageSource.match(/method="post"/g) ?? []).toHaveLength(5);
     expect(pageSource.match(/method="get"/g) ?? []).toHaveLength(0);
     expect(pageSource).toContain("{@html view.rosterHtml}");
-    // Every button submits its form; nothing depends on a click handler.
     expect(pageSource.match(/<button\b/g) ?? []).toHaveLength(5);
     expect(pageSource.match(/<button[^>]*type="submit"/g) ?? []).toHaveLength(5);
     expect(pageSource).not.toMatch(/\son(click|submit|input|change|keydown)=/);
@@ -620,7 +607,6 @@ describe("acceptance: no-JS behaviour", () => {
     expect(html).toContain(`action="/admin/events/${baseRow.eventKey}#rsvp-roster"`);
     expect(html).toContain('name="roster_q"');
     expect(html).toContain('type="search"');
-    // Sort state rides along as hidden fields so a no-JS search keeps it.
     expect(html).toContain('name="roster_sort" value="status"');
     expect(html).toContain('name="roster_order" value="asc"');
     expect(html.match(/<button[^>]*>/g) ?? []).toHaveLength(1);

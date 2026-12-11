@@ -68,10 +68,6 @@ vi.mock("postgres", () => ({
         begin: () => {
           client.beginCalls += 1;
           stall.markEntered();
-          // Connect/handshake stall before BEGIN work: never settles unless
-          // the owned client is force-ended. The transaction callback never
-          // runs, so no SQL timeouts are installed — the application deadline
-          // and the forced close are the only bounds.
           return new Promise<never>((_, reject) => {
             client.beginReject = reject as (err: unknown) => void;
           });
@@ -115,7 +111,6 @@ describe.each(CALLERS)("%s connect stall", (caller) => {
     const calls = stubSigninDiscord();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const invoke = await prepareSignin(caller, env, prior.cookie);
-    // The start request must not touch the roster client; only the callback does.
     expect(stall.clients).toHaveLength(0);
     stall.reset();
     const start = Date.now();
@@ -145,7 +140,6 @@ describe.each(CALLERS)("%s connect stall", (caller) => {
       );
       expect(calls).toHaveLength(caller === "qa" ? 0 : 4);
     } finally {
-      // Settle hung begin/plain-end even on RED; no orphan crosses tests.
       for (const client of stall.clients) {
         client.beginReject?.(new Error("test cleanup"));
         client.plainEndResolve?.();

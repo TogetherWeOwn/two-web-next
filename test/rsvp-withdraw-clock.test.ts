@@ -39,8 +39,6 @@ describe.skipIf(!process.env.DATABASE_URL)("withdrawRsvp frozen clock (agent-tes
   const rows = (eventId: number) =>
     db.select().from(rsvps).where(eq(rsvps.eventId, eventId)).orderBy(rsvps.id);
 
-  // One published single-seat event between the given instants, seeded by
-  // direct inserts so ended/future arrangements bypass the write gates.
   async function seed(startsAt: Date, endsAt: Date) {
     const [ev] = await db
       .insert(events)
@@ -62,9 +60,6 @@ describe.skipIf(!process.env.DATABASE_URL)("withdrawRsvp frozen clock (agent-tes
     return ev!;
   }
 
-  // Holder in the only seat, then a stamped two-deep line behind them.
-  // Same-instant created_at makes row ID the FIFO tie-break, as in
-  // test/rsvp-waitlist.test.ts fullWithLine.
   async function seedFullWithLine(startsAt: Date, endsAt: Date) {
     const ev = await seed(startsAt, endsAt);
     await db.insert(rsvps).values({ eventId: ev.id, userId: "holder", status: "going" });
@@ -75,8 +70,6 @@ describe.skipIf(!process.env.DATABASE_URL)("withdrawRsvp frozen clock (agent-tes
   }
 
   it("promotes the head when the database clock is before the end despite a frozen past-end worker clock", async () => {
-    // The database clock is decades before this event ends; only the frozen
-    // worker clock already sees it as over, and it no longer governs.
     const endsAt = new Date("2099-01-01T22:00:00Z");
     const ev = await seedFullWithLine(new Date("2099-01-01T20:00:00Z"), endsAt);
     const pastEnd = new Date(endsAt.getTime() + 3600_000);
@@ -89,7 +82,6 @@ describe.skipIf(!process.env.DATABASE_URL)("withdrawRsvp frozen clock (agent-tes
       ["head", "going"],
       ["second", "waitlisted"],
     ]);
-    // Promotion clears the mirror stamp of the promoted head only.
     expect(after[0]!.syncedToDiscordAt).toBeNull();
     expect(after[1]!.syncedToDiscordAt).toEqual(SYNCED_STAMP);
     expect(await waitlistPosition(db, ev.id, "head")).toBeNull();
@@ -97,8 +89,6 @@ describe.skipIf(!process.env.DATABASE_URL)("withdrawRsvp frozen clock (agent-tes
   });
 
   it("promotes nobody when the database clock is past the end despite a frozen pre-end worker clock", async () => {
-    // The database clock is years after this event ended; only the frozen
-    // worker clock still sees it as live, and it no longer governs.
     const ev = await seedFullWithLine(
       new Date("2020-01-01T20:00:00Z"),
       new Date("2020-01-01T22:00:00Z"),
@@ -109,22 +99,17 @@ describe.skipIf(!process.env.DATABASE_URL)("withdrawRsvp frozen clock (agent-tes
 
     expect(result.limited).toBe(false);
     const after = await rows(ev.id);
-    // The withdrawal itself still lands; the line does not move.
     expect(after.map((r) => [r.userId, r.status])).toEqual([
       ["head", "waitlisted"],
       ["second", "waitlisted"],
     ]);
     expect(after.filter((r) => r.status === "going")).toHaveLength(0);
-    // Promotion clears the mirror stamp; an unpromoted head keeps it.
     expect(after[0]!.syncedToDiscordAt).toEqual(SYNCED_STAMP);
     expect(await waitlistPosition(db, ev.id, "head")).toBe(1);
     expect(await waitlistPosition(db, ev.id, "second")).toBe(2);
   });
 
   it("withdrawing a non-attendee is a quiet no-op under a frozen clock past the end", async () => {
-    // A waitlisted line beside a vacant seat (seeded directly): settling
-    // the line is the only visible effect a stray withdrawal could have,
-    // and a withdrawal that deletes no row never settles it.
     const endsAt = new Date("2099-01-01T22:00:00Z");
     const ev = await seed(new Date("2099-01-01T20:00:00Z"), endsAt);
     await db.insert(rsvps).values({ eventId: ev.id, userId: "head", status: "waitlisted" });

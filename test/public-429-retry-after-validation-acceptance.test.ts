@@ -121,7 +121,6 @@ describe("public 429 Retry-After validation (real routes + memory throttle)", ()
   });
 
   it("never echoes exponential notation: an unrepresentable wait falls back to 60", async () => {
-    // 1e21 stringifies upstream as "1e+21", which is not delta-seconds.
     const f = fixture(true, 1e21);
     const res = await f.get("/api/public/events");
     const text = await res.clone().text();

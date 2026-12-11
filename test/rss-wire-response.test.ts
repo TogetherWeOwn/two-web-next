@@ -1,5 +1,4 @@
 // route-inventory: GET /events.rss
-// Real route, read admission and RSS builder; injected pg-proxy, no database/network.
 import { createHash } from "node:crypto";
 import { drizzle } from "drizzle-orm/pg-proxy";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -96,8 +95,6 @@ describe("RSS wire timestamp responses", () => {
         expect(body).toContain(`<guid isPermaLink="true">${APP_URL}/e/${key}</guid>`);
       expect(body).toContain("<lastBuildDate>Wed, 01 Jul 2026 12:00:00 +0000</lastBuildDate>");
       expect(body).not.toMatch(/NaN|infinity|010000|-000001/);
-      // DB-free env: the events-read throttle fails open with a null-store
-      // line before the feed's own diagnostic.
       expect(console.warn).toHaveBeenCalledTimes(2);
       expect(console.warn).toHaveBeenNthCalledWith(
         1,
@@ -141,8 +138,6 @@ describe("RSS wire timestamp responses", () => {
     expect(body.match(/<item>/g)).toHaveLength(1);
     expect(body).toContain("<pubDate>Sat, 02 Jan 0500 03:04:05 +0000</pubDate>");
     expect(body).toContain("<lastBuildDate>Sat, 02 Jan 0500 03:04:05 +0000</lastBuildDate>");
-    // The feed itself stays quiet; the only line is the DB-free null-store
-    // throttle allow.
     expect(console.warn).toHaveBeenCalledExactlyOnceWith(
       "Throttle store unavailable; allowing the request.",
       { throttle: "events-read" },

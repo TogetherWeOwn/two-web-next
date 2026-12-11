@@ -18,11 +18,6 @@ import { createJobsFixture } from "./helpers/jobs-db";
 
 type SeedRow = { tokenHash: string; expiresAt: number };
 
-/**
- * Injected SessionSweeper seam modelling a per-statement-bounded adapter:
- * one call deletes at most PRUNE_DELETE_BATCH_SIZE eligible rows
- * (expires_at <= now, the sweep's read-visibility contract).
- */
 function boundedSessionSweeper(seed: SeedRow[]) {
   const rows = [...seed];
   let calls = 0;
@@ -85,15 +80,10 @@ describe("scheduled session sweep bound (fake store seam, no DB)", () => {
         { tokenHash: "rawhash-live", expiresAt: now.getTime() + 3600_000 },
       ]);
       const counts = await pruneModelTables({ ...emptyAgeTables(), sessions }, now);
-      // 1,003 expired + the exact-expiry row; only the live row survives.
       expect(counts.sessions).toBe(PRUNE_DELETE_BATCH_SIZE + 4);
-      // The pass repeated the bounded statement until an empty batch proved
-      // the drain: the short 4-row batch is not proof (a SKIP LOCKED window
-      // can hide unvisited rows), so one proving batch follows it.
       expect(sessions.calls).toBe(3);
       expect(sessions.remaining()).toEqual(["rawhash-live"]);
       expect(warn).not.toHaveBeenCalled();
-      // Logs carry counts only: no raw session material ever appears.
       const logged = JSON.stringify([...warn.mock.calls, ...info.mock.calls]);
       expect(logged).not.toContain("rawhash-");
     } finally {
@@ -118,7 +108,6 @@ describe("scheduled session sweep bound (fake store seam, no DB)", () => {
       const first = await pruneModelTables(stores, now);
       expect(first.sessions).toBe(perPassCap);
       expect(sessions.calls).toBe(PRUNE_DELETE_MAX_BATCHES);
-      // The capped pass pages once for the whole pass instead of warning.
       expect(warn).not.toHaveBeenCalled();
       expect(error).toHaveBeenCalledTimes(1);
       const raw = error.mock.calls[0]![0];
@@ -130,19 +119,14 @@ describe("scheduled session sweep bound (fake store seam, no DB)", () => {
         job: "model:prune",
       });
       expect(line.error_class).toBe(line.exception);
-      // The page line carries no session material or table detail.
       expect(JSON.stringify(error.mock.calls)).not.toContain("rawhash-");
       expect(raw as string).not.toContain("sessions");
-      // The 3-row remainder and the live row are still there.
       expect(sessions.remaining()).toHaveLength(4);
       expect(sessions.remaining()).toContain("rawhash-live");
 
       const second = await pruneModelTables(stores, now);
       expect(second.sessions).toBe(3);
-      // The 3-row remainder batch is short but not drained proof, so the
-      // pass runs one empty proving batch before reporting uncapped.
       expect(sessions.calls).toBe(PRUNE_DELETE_MAX_BATCHES + 2);
-      // The uncapped drain stays silent: still exactly the first pass's page.
       expect(warn).not.toHaveBeenCalled();
       expect(error).toHaveBeenCalledTimes(1);
       expect(sessions.remaining()).toEqual(["rawhash-live"]);
@@ -186,17 +170,12 @@ describe.skipIf(!process.env.DATABASE_URL)("scheduled session sweep bound (test 
             order by token_hash`
         ).map((r) => r.token_hash);
 
-      // 1,004 eligible rows (1,003 expired + exact-expiry): one statement
-      // removes exactly one batch, the next drains the remainder, a third
-      // is a no-op. An unbounded statement returns 1,004 on the first call.
       expect(await stores.sessions.sweepExpired(now)).toBe(PRUNE_DELETE_BATCH_SIZE);
       expect(await eligibleLeft()).toBe(4);
       expect(await survivors()).toContain("rawhash-live");
       expect(await stores.sessions.sweepExpired(now)).toBe(4);
       expect(await eligibleLeft()).toBe(0);
       expect(await stores.sessions.sweepExpired(now)).toBe(0);
-      // Exact survivors: the live control only; exact-expiry is swept
-      // (reads require expires_at > now, so it is already invisible).
       expect(await survivors()).toEqual(["rawhash-live"]);
     } finally {
       await iso.dispose();

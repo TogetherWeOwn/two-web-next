@@ -50,8 +50,6 @@ import { describe, expect, it } from "vitest";
 import { EventPage } from "../src/events/pages";
 import type { PublicEvent } from "../src/events/reads";
 
-// ---------- fake DOM (extended from the islands-rsvp-binder pattern) ----------
-
 type Listener = (event: FakeEvent) => void;
 interface FakeEvent {
   type: string;
@@ -347,8 +345,6 @@ function parseHtml(html: string): El {
   return page;
 }
 
-// ---------- fixture ----------
-
 const EVENT_KEY = "spring-social";
 const OTHER_KEY = "winter-social";
 const HOST = { id: "member-host", name: "Riley Host" };
@@ -432,15 +428,11 @@ function renderPage(opts: {
   );
 }
 
-// An HTTP-200 error/maintenance document: a full page, but nothing in
-// it identifies this page's event and it carries no roster section.
 const ERROR_DOCUMENT =
   "<!doctype html><html><head><title>Something went wrong</title></head>" +
   "<body><main><h1>Something went wrong</h1>" +
   "<p>Please try again later.</p></main></body></html>";
 
-// An unrelated HTTP-200 document that happens to contain a
-// roster-shaped section, but no identity for this page's event.
 const UNRELATED_ROSTER_DOCUMENT =
   "<!doctype html><html><head><title>Members</title></head><body><main>" +
   '<section aria-labelledby="event-attendees-heading" data-testid="event-attendees">' +
@@ -504,8 +496,6 @@ function browser(opts: { before: Attendee[]; viewerGoingBefore: boolean; search?
     },
     dispatchEvent: (event: { type: string; detail?: unknown }) => {
       broadcasts.push({ type: event.type, detail: event.detail });
-      // Pass the event object through intact: spreading it would drop
-      // the CustomEvent `detail` getter listeners key off.
       const ev = event as FakeEvent;
       if (typeof ev.preventDefault !== "function") ev.preventDefault = () => {};
       for (const fn of docListeners.get(event.type) ?? []) fn(ev);
@@ -579,7 +569,6 @@ function browser(opts: { before: Attendee[]; viewerGoingBefore: boolean; search?
   const rsvpRoot = page.querySelector('[data-island="rsvp-button"]');
   rsvpRoot?.setAttribute("data-login-url", `/join/discord?next=%2Fe%2F${EVENT_KEY}`);
 
-  // Execute exactly the island scripts this page references, in order.
   const scriptSrcs = [...html.matchAll(/src="(\/islands\/[^"]+\.js)"/g)].map((m) => m[1]!);
   for (const src of [...new Set(scriptSrcs)])
     runInNewContext(readFileSync(new NodeURL(`../public${src}`, import.meta.url), "utf8"), context);
@@ -625,8 +614,6 @@ function browser(opts: { before: Attendee[]; viewerGoingBefore: boolean; search?
   };
 }
 
-// ---------- DOM readings (behavior-level, mechanism-agnostic) ----------
-
 function rosterNames(b: ReturnType<typeof browser>): string[] {
   const section = b.byTestId("event-attendees");
   if (!section) return [];
@@ -636,7 +623,6 @@ function rosterNames(b: ReturnType<typeof browser>): string[] {
     .map((a) => a.textContent.trim());
 }
 
-// The existing stale/retry copy, read from the rendered roster section.
 function staleShown(b: ReturnType<typeof browser>): boolean {
   return /could not refresh/i.test(b.byTestId("event-attendees")?.textContent ?? "");
 }
@@ -660,9 +646,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     );
   const timerDelays = (b: ReturnType<typeof browser>) => b.timers.map((t) => t.delay);
 
-  // Click the viewer's own RSVP control, answer the write, and answer
-  // the going-count island's /events.json read so its timers do not
-  // pollute the roster island's timer assertions.
   async function start(opts: { search?: string; withdraw?: boolean; before?: Attendee[] } = {}) {
     const b = browser({
       before: opts.before ?? (opts.withdraw ? [HOST, VIEWER] : [HOST]),
@@ -695,9 +678,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     req!.resolve(response);
   }
 
-  // Answer attempt `index` with an invalid document, pump the existing
-  // retry delay, and answer the retry the same way: the bounded path
-  // must then be exhausted (stale shown, exactly two reads).
   async function exhaustWith(b: ReturnType<typeof browser>, makeResponse: () => Response) {
     answer(b, 0, makeResponse());
     await b.settle();
@@ -712,8 +692,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     b.runTimers();
     await b.settle();
   }
-
-  // ---------- passing controls: legitimate same-event documents ----------
 
   it("commits a populated same-event document", async () => {
     const { b } = await start();
@@ -734,7 +712,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     answer(b, 0, sameEvent([VIEWER]));
     await b.settle();
     expect(rosterNames(b)).toEqual([VIEWER.name]);
-    // The swap consumes the empty placeholder: exactly one roster section.
     expect(b.byTestId("event-roster-empty")).toBeNull();
     expect(staleShown(b)).toBe(false);
   });
@@ -744,8 +721,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     answer(b, 0, sameEvent([], false));
     await b.settle();
     expect(b.byTestId("event-attendees"), "empty same-event roster still prunes").toBeNull();
-    // A last withdrawal swaps the list for the honest empty state, not for
-    // nothing: the placeholder arrives with the same refresh, no reload.
     expect(b.byTestId("event-roster-empty")).not.toBeNull();
     expect(att(b)).toHaveLength(1);
   });
@@ -767,19 +742,13 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     "mounts the authoritative %s shell when the session downgrades before the refresh read",
     async (_label, shellTestid, shellCopy, incoming) => {
       const { b } = await start({ withdraw: true });
-      // Focus inside the private roster while the fragment read is in
-      // flight: the swap removes that element, so focus must travel into
-      // the mounted shell instead of dropping.
       b.byTestId("event-attendees")!.querySelector("a")!.focus();
       answer(b, 0, ok(renderPage(incoming)));
       await b.settle();
-      // Private names are still removed...
       expect(b.byTestId("event-attendees"), "same-event audience page still prunes").toBeNull();
       expect(rosterNames(b)).toEqual([]);
       expect(b.page.textContent).not.toContain(HOST.name);
       expect(b.page.textContent).not.toContain(VIEWER.name);
-      // ...and the returned audience shell replaces them: exactly one,
-      // with its explanation, no stale report and no reload.
       const shells = b.page.querySelectorAll(`[data-testid="${shellTestid}"]`);
       expect(shells, "exactly one audience shell").toHaveLength(1);
       expect(shells[0]!.textContent).toMatch(shellCopy);
@@ -826,8 +795,6 @@ describe("roster refresh admits only authoritative same-event documents", () => 
     expect(rosterNames(b)).toEqual([HOST.name, VIEWER.name]);
     expect(staleShown(b)).toBe(false);
   });
-
-  // ---------- RED pins: unadmitted documents keep the last-good roster ----------
 
   it("keeps the last-good roster when a 200 error document has no roster section", async () => {
     const { b } = await start();

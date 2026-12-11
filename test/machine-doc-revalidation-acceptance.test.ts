@@ -56,8 +56,6 @@ const EVENT: PublicEvent = {
   goingOccupancy: 3,
 };
 
-// Single source of truth: every machine-doc path occurs in this table once.
-// All Markdown entries exercise mdOk through the public app, not a test copy.
 const MACHINE_DOCS = [
   { path: "/llms.txt", mime: MARKDOWN, ttl: 3600, kind: "index" },
   { path: "/about.md", mime: MARKDOWN, ttl: 3600, kind: "static" },
@@ -72,7 +70,6 @@ const MACHINE_DOCS = [
 const INDEX = MACHINE_DOCS.find((doc) => doc.kind === "index")!;
 const EVENT_DOCS = MACHINE_DOCS.filter((doc) => doc.kind === "collection" || doc.kind === "detail");
 
-// Any unmocked database operation fails locally, rather than reaching a real DB.
 const offlineDb = new Proxy(
   {},
   {
@@ -99,7 +96,6 @@ const get = (path: string, appUrl = APP_URL, validator?: string, database = true
     env(appUrl, database),
   );
 
-// Independent byte oracle, not etagFor/matchesIfNoneMatch from production.
 const etagOf = (bytes: Uint8Array): string => `"${createHash("sha1").update(bytes).digest("hex")}"`;
 const bodyBytes = async (response: Response) => new Uint8Array(await response.arrayBuffer());
 const cacheControl = (ttl: number) => `public, max-age=${ttl}`;
@@ -129,8 +125,6 @@ describe.each(MACHINE_DOCS)("machine-doc validator: $path", (doc) => {
     expect(res.headers.get("set-cookie")).toBeNull();
     const bytes = await bodyBytes(res);
     expect(bytes.byteLength).toBeGreaterThan(0);
-    // Baseline hashes captured on the pinned main, independently of the builders.
-    // llms.txt intentionally gains the requested single revalidation sentence.
     if (doc.kind !== "index") {
       expect(createHash("sha256").update(bytes).digest("hex")).toMatchSnapshot();
     }
@@ -227,7 +221,6 @@ describe.each(EVENT_DOCS)("dynamic Markdown validator: $path", (doc) => {
         expect(res.headers.get("content-type")).toBe(MARKDOWN);
         expect(res.headers.get("cache-control")).toBe("no-store, private");
         expect(res.headers.get("etag")).toBeNull();
-        // Preserve the existing outage response (mdUnavailable has no robots tag).
         expect(res.headers.get("x-robots-tag")).toBeNull();
         expect(await res.text()).toContain("Events temporarily unavailable");
       }
@@ -248,7 +241,6 @@ describe("Markdown refusals remain uncacheable", () => {
         const res = await get(detail.path, origin, validator);
         expect(res.status).toBe(status);
         expect(res.headers.get("content-type")).toBe(MARKDOWN);
-        // The gone notice's existing directive order differs from mdError.
         expect(res.headers.get("cache-control")).toBe(
           status === 410 ? "private, no-store" : "no-store, private",
         );

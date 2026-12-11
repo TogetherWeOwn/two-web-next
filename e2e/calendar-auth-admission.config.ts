@@ -1,7 +1,5 @@
 import { defineConfig } from "@playwright/test";
 
-// Fast local runner for the auth-admission poison suite: self-contained
-// renderer fixtures, every request intercepted, no server or database.
 export default defineConfig({
   testDir: ".",
   testMatch: "calendar-auth-admission.spec.ts",

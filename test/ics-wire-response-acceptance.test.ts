@@ -28,8 +28,6 @@ function fixture(initial = [calendarRow()]) {
   const db = drizzle(async (sql, params) => {
     const wire = (row: CalendarRow) =>
       encodeEventRow(sql, params, row, (value) =>
-        // Model driver decoding of a non-finite PostgreSQL timestamp. Never
-        // serialize an invalid Date with toISOString (that would test the fake).
         value instanceof Date
           ? Number.isFinite(value.getTime())
             ? value.toISOString()
@@ -39,7 +37,6 @@ function fixture(initial = [calendarRow()]) {
     if (sql.includes('from "events"') && sql.includes('"event_key" ='))
       return { rows: rows.filter((row) => row.eventKey === params[0]).map(wire) };
     if (sql.includes('from "events"') && sql.includes('"status" in')) {
-      // LIMIT is also a bound parameter; do not mistake it for the clock.
       const clock = params.find(
         (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value),
       );
@@ -154,7 +151,6 @@ describe("single ICS timestamp poison uses the export failure, not a cacheable c
   it.each(["member", "moderator"] as const)(
     "returns the same timestamp failure to an authorized %s reader",
     async (actor) => {
-      // Only moderators may see drafts; a normal member uses a published row.
       const source = fixture([
         calendarRow({
           status: actor === "moderator" ? "draft" : "published",

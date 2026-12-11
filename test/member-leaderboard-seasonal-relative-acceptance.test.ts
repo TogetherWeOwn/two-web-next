@@ -91,7 +91,6 @@ const env: Env = {
   SESSION_SECRET,
 };
 
-// All-digit 26-char import-shaped keys, so no secret scanner trips.
 const gameKey = (n: number) => String(n).padStart(26, "0");
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -494,7 +493,6 @@ describe.skipIf(!process.env.DATABASE_URL)("member leaderboard (agent-testdb)", 
   it("excludes erased members and never invents activity from joins", async () => {
     await fixture.reset();
     const ids = await seedBoard({ prefix: "100000000000000", goings: [3, 5], keyBase: 260 });
-    // Erasure removes the member rows; the aggregate must follow, not linger.
     await db.delete(rsvps);
     await db.delete(profiles);
     await db.delete(users);
@@ -514,7 +512,6 @@ describe.skipIf(!process.env.DATABASE_URL)("member leaderboard (agent-testdb)", 
       })
       .returning();
     await db.insert(rsvps).values({ eventId: row!.id, userId: ids[0]!, status: "going" });
-    // A join attempt with no goings is not board activity.
     await db.insert(joinAttempts).values({
       outcome: "added",
       source: "zxq-erasure-probe",

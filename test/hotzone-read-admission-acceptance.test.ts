@@ -58,10 +58,6 @@ const PATHS = ["/hotzones", "/hotzones/joins", "/hotzones/voice", "/hotzones/gam
 const IP = "192.0.2.17";
 const APP_URL = "https://next.example.test";
 
-// Exercise the real admission transaction with local statement doubles only,
-// mirroring test/public-event-read-admission.test.ts. The events routes share
-// the app so the budget can be exhausted through `/events` — proving the
-// hot zones spend the same `events-read` bucket, not a bucket of their own.
 function fixture() {
   let now = Date.now();
   const hits: { bucket: string; at: number }[] = [];
@@ -87,14 +83,10 @@ function fixture() {
     },
     {
       begin: (run: (tx: Sql) => Promise<unknown>) => run(sql as unknown as Sql),
-      // The throttle sets `SET LOCAL lock_timeout` through `unsafe` before
-      // the advisory lock; the double passes it through.
       unsafe: async () => [],
     },
   );
   const throttleStore = vi.fn(async () => sql as unknown as Sql);
-  // Poisoned DB: any aggregate or board-log transaction is a contract break.
-  // `dbFor` reaching for ADMIN_DB at all is counted through `eventStore`.
   const transaction = vi.fn(async () => {
     throw new Error("hot-zone DB touched after budget exhaustion");
   });
@@ -139,10 +131,6 @@ function fixture() {
   };
 }
 
-// Expected production shape of the Kit binding: season grammar first (a bad
-// season renders the load's 400 without spending), then the shared guard,
-// then render. The dispatch cases below inject this shape as
-// `deps.hotzones`; the Builder's src/kit-hotzones.ts wrapper must mirror it.
 function kitWrapperFor(env: Env) {
   return async (req: Request, render: () => Promise<Response>): Promise<Response> => {
     const url = new URL(req.url);
@@ -169,10 +157,8 @@ describe("hot-zone read admission (Hono)", () => {
         retry_after: 60,
       });
     }
-    // Denials spend nothing further and stay in the one shared bucket.
     expect(f.hits).toHaveLength(PUBLIC_EVENT_READS_PER_MINUTE);
     expect(new Set(f.hits.map((hit) => hit.bucket))).toEqual(new Set([`events-read:${IP}`]));
-    // Zero DB-handle opens, so zero aggregate reads and zero board inserts.
     expect(f.eventStore).not.toHaveBeenCalled();
     expect(f.transaction).not.toHaveBeenCalled();
   });

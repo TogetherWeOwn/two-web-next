@@ -32,8 +32,6 @@ import type {
   UniqueLock,
 } from "../src/jobs/types";
 
-// Synthetic leak markers (never real credentials): every throwing stub embeds
-// all five in its message, and no logged argument may contain any of them.
 const LEAK_SQL = "SELECT * FROM queue_jobs WHERE job_id = 'leak-bound-uuid-0000'";
 const LEAK_BINDING = "leak-bound-value-acceptance-3f7a";
 const LEAK_TOKEN = "***synthetic-acceptance-token-7k2m***";
@@ -48,10 +46,6 @@ const LOCK_FAILED_WARN = "queue lock release failed";
 const AGENT_FAILED = "agent-events failed";
 const REOPEN_TIMEOUT_WARN = "sync terminal claim reopen timed out";
 
-// Lock scope is the unique lock key (sync-event:<eventKey>), sanitized to one
-// bounded line. Reopen scope is the event key in scope at the warn site; the
-// build may log the raw event key or the unique key form, so reopen tests
-// accept either sanitized shape.
 const sanitizeScope = (value: string): string => value.replace(/[\r\n]+/g, "_").slice(0, 200);
 const uniqueKeyOf = (eventKey: string): string => `sync-event:${eventKey}`;
 
@@ -148,8 +142,6 @@ function exhaustedSyncDeps(lock: UniqueLock, ledger: QueueLedger) {
     materializeSeries: async () => 0,
     staleEventKeys: async () => [],
   } as unknown as EventStore;
-  // An escaping throw (not a transport wait) drives the consumer's exhausted
-  // throw path end to end, which releases the lock before the terminal ack.
   const bot = {
     upsertEvent: async () => {
       throw new TypeError(leakMessage("bot boom"));
@@ -270,7 +262,6 @@ describe("lock release carries named keys", () => {
       { scope: sanitizeScope(uniqueKeyOf(EVENT_KEY)), exception: "LockStoreError" },
     ]);
     expectLeakFree();
-    // Verdict unchanged: exhausted throw still acks terminally.
     expect(m.ack).toHaveBeenCalledOnce();
     expect(m.retry).not.toHaveBeenCalled();
     expect(failedReasons).toEqual(["TypeError"]);
@@ -344,7 +335,6 @@ describe("lock release carries named keys", () => {
   });
 });
 
-// No sockets: model only the grant lookup the admission path touches.
 const grantFixture = vi.hoisted(() => ({ failMode: "ok" as "ok" | "error" | "string" }));
 vi.mock("postgres", () => ({
   default: () => {
@@ -591,7 +581,6 @@ describe("reopen timeout gains the sanitized scope", () => {
     expect([sanitizeScope(EVENT_KEY), sanitizeScope(uniqueKeyOf(EVENT_KEY))]).toContain(
       fields["scope"],
     );
-    // Settlement still ran and the released-only retry still landed.
     expect(s.events.failSync).toHaveBeenCalledExactlyOnceWith(IDEMPOTENCY_KEY);
     expect(m.retry).toHaveBeenCalledExactlyOnceWith();
     expect(m.ack).not.toHaveBeenCalled();

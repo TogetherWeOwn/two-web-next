@@ -1,9 +1,3 @@
-// Ledger A6 follow-up: the sibling hot-path-indexes suite forces
-// `enable_seqscan = off`, proving usable index paths rather than production
-// cost superiority. This suite runs the same Going-count / waitlist /
-// unsynced / upcoming / archive / neighbour shapes with the default planner
-// on representative seeded volumes and asserts index usage (no Seq Scan on
-// the hot tables). Test-only; no src changes.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
@@ -15,8 +9,6 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path planner (agent-testdb)", ()
   let eventId: number;
 
   beforeAll(async () => {
-    // Same representative volumes as the forced-plan sibling: a long archive
-    // plus a small live tail keeps the event range/order plans stable.
     fixture = await createMemberDataFixture(process.env.DATABASE_URL!);
     client = fixture.client;
     await client`
@@ -48,13 +40,11 @@ describe.skipIf(!process.env.DATABASE_URL)("hot-path planner (agent-testdb)", ()
     await fixture?.dispose();
   });
 
-  /** Default planner: no forced settings, unlike the sibling suite. */
   async function plan(statement: string, params: (string | number)[] = []): Promise<string> {
     const rows = await client.unsafe<{ "QUERY PLAN": string }[]>(`EXPLAIN ${statement}`, params);
     return rows.map((row) => row["QUERY PLAN"]).join("\n");
   }
 
-  /** The hot tables must be reached through an index path, never a full scan. */
   function expectIndexedOn(table: string, planText: string): void {
     expect(planText, planText).toMatch(/Index Scan|Bitmap Heap Scan/);
     expect(planText, planText).not.toMatch(new RegExp(`Seq Scan on ${table}`));

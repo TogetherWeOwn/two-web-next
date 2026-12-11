@@ -1,7 +1,3 @@
-// Builder-owned edge coverage for the multi-day interval helpers: degenerate
-// windows, unusable bounds and label fallbacks. Day-membership behavior is
-// pinned by the acceptance suites; these cases only guard the total-function
-// fallbacks. DB-free.
 import { describe, expect, it } from "vitest";
 import { calendarDayLongLabel, canonicalIntervalDays } from "../src/events/date-format";
 import { gridContinuationAccessibleName } from "../src/islands/contracts";

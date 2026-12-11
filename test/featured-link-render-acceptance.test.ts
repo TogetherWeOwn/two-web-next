@@ -195,7 +195,7 @@ function fixture(url: string | null) {
 function expectFeatured(html: string, want: string | null) {
   const articles =
     html.match(/<article\b[^>]*data-testid="featured-item"[^>]*>[\s\S]*?<\/article>/g) ?? [];
-  expect(articles).toHaveLength(1); // Suppressing the entire row is not a fix.
+  expect(articles).toHaveLength(1);
   const item = articles[0]!;
   expect(item).toContain("Stored evening");
   expect(item).toContain("Stored body");
@@ -235,8 +235,6 @@ describe("featured stored-link acceptance: shared mapper and both real homepages
         cookies: { delete() {} },
         setHeaders() {},
       });
-      // Inspect the load DTO as well as SSR: a Kit-only anchor guard is not the
-      // shared-mapper fix, and unsafe links must not survive in serialized data.
       expect(data.featured).toHaveLength(1);
       expect(data.featured[0]).toMatchObject({ title: "Stored evening", url: want });
       expectFeatured(kit.renderHome(data), want);

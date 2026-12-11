@@ -121,8 +121,6 @@ function nav(html: string) {
 }
 
 beforeAll(async () => {
-  // Always execute these proofs. CI supplies its approved disposable URL;
-  // local runs default to the passwordless test host, never a remote database.
   fixture = await createMemberDataFixture(
     process.env.DATABASE_URL ?? "postgres://agent_test@agent-testdb:5432/postgres",
   );
@@ -168,7 +166,6 @@ describe("series timestamp and historical visibility through production reads", 
       await smallRun();
       await fixture.client`update events set recurrence_index = 5 where id = 13`;
       await insert(14, { index: 4, start: "280000-01-01 20:00:00+00", host: "Invalid-date host" });
-      // Establish the fixture is finite in PostgreSQL but outside JS Date range.
       const [raw] =
         await fixture.client`select starts_at::text as stamp, isfinite(starts_at) as finite from events where id = 14`;
       expect(raw!.stamp).toBe("280000-01-01 20:00:00+00");
@@ -329,15 +326,12 @@ describe("bounded series projection from actual SQL results", () => {
       expect.soft(query.raw.flat()).not.toContain(huge);
       const idPosition = query.columns.indexOf("id");
       const oversized = query.rows.find((r) => r[idPosition] === 13)!;
-      // The six projected strings all go NULL together. Id/index/times and the
-      // false marker remain, so neither hosts nor unsafe links can leak through.
       expect.soft(oversized.filter((value) => value === null)).toHaveLength(6);
     },
   );
 
   it("applies the UTF-8 cap to the sum, admitting exactly 4096 and refusing 4097 bytes", async () => {
     await smallRun();
-    // eventKey=26 + title=3000 + UTC=3 + Voice=5 + organizer=1062 = 4096.
     await fixture.client`update events set title = ${"T".repeat(3000)}, organizer_name = ${"H".repeat(1062)} where id = 13`;
     const admitted = await getEventSeriesContext(db, CURRENT);
     expect(admitted?.next?.eventKey).toBe(key(13));

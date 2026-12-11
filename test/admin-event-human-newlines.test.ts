@@ -52,7 +52,6 @@ function outcome(run: () => unknown): unknown {
     throw e;
   }
 }
-// N code points once breaks are normalised: one separator plus filler.
 function boundaryText(characters: string[], n: number, sep: string): string {
   return `${text(characters, 1)}${sep}${text(characters, n - 2)}`;
 }

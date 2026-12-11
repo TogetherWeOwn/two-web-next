@@ -18,8 +18,6 @@ import { getPublicEvent, listHomeUpcoming, listJson, listUpcoming } from "../src
 import { listVisibleFeatured } from "../src/featured";
 import { testDatabaseUrl } from "./helpers/member-data-db";
 
-// Static containment pin: the guard refuses non-test URLs before any driver
-// exists. Always runs, needs no database.
 describe("bounded-reads test containment", () => {
   it("refuses a non-test DATABASE_URL before driver construction", () => {
     expect(() => testDatabaseUrl("postgres://agent_test@staging.example.test/some_db", {})).toThrow(
@@ -38,8 +36,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
   let db: Db;
   let schemaName: string;
   let created = false;
-  // One entry per statement sent to the server (debug fires in connection.js
-  // per execution, including BEGIN/COMMIT issued via unsafe).
   let roundTrips: string[] = [];
 
   beforeAll(async () => {
@@ -86,8 +82,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
 
   const NOW = new Date("2069-06-01T12:00:00Z");
 
-  // Each seeded event carries 3 going + 2 maybe + 1 not_going + 1 waitlisted:
-  // every going_count assertion below must read exactly 3.
   async function seedEvents(n: number, tag: string): Promise<{ id: number; key: string }[]> {
     const out: { id: number; key: string }[] = [];
     for (let i = 0; i < n; i++) {
@@ -102,8 +96,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
           status: "published",
         })
         .returning();
-      // Attributable seeds: the going count joins users and counts only
-      // named rows, so every going identity carries a stored name.
       await db
         .insert(users)
         .values(
@@ -140,13 +132,9 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     roundTrips = [];
     const rows = await listHomeUpcoming(db, NOW);
     const firstPass = roundTrips.length;
-    // The teaser caps at 3 soonest rows; every one carries its going-only count.
     expect(rows).toHaveLength(3);
     for (const row of rows) expect(row.goingCount).toBe(3);
-    // BEGIN + set_config + events SELECT + two batched going aggregates
-    // (attributable + occupancy) + COMMIT.
     expect(firstPass).toBeLessThanOrEqual(6);
-    // No per-row queries: doubling the seeded rows changes nothing.
     await seedEvents(10, "H2");
     roundTrips = [];
     const again = await listHomeUpcoming(db, NOW);
@@ -160,7 +148,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     const rows = await listVisibleFeatured(db, NOW);
     const firstPass = roundTrips.length;
     expect(rows).toHaveLength(10);
-    // BEGIN + set_config + one SELECT + COMMIT; no aggregates, no per-row reads.
     expect(firstPass).toBeLessThanOrEqual(4);
     await seedFeatured(10, "F2");
     roundTrips = [];
@@ -169,17 +156,13 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
   });
 
   it("JSON collection: four round trips at both sizes, going-only counts", async () => {
-    // Standalone-safe: top up to 10 collection-visible rows whatever ran before.
     const existing = await db.select().from(events);
     if (existing.length < 10) await seedEvents(10 - existing.length, "C");
     roundTrips = [];
     const { rows } = await listJson(db, { limit: 10, offset: 0 });
     expect(rows).toHaveLength(10);
-    // One total COUNT + one rows SELECT + two batched going aggregates
-    // (attributable + occupancy): no per-row queries.
     expect(roundTrips.length).toBe(4);
     for (const row of rows) expect(row.goingCount).toBe(3);
-    // Growing the collection keeps the count identical: growth is bounded.
     await seedEvents(10, "C2");
     roundTrips = [];
     const { rows: grown } = await listJson(db, { limit: 100, offset: 0 });
@@ -195,15 +178,12 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     const first = await listUpcoming(db, NOW, {}, 1);
     expect(first.rows.length).toBeGreaterThan(0);
     expect(first.rows.length).toBeLessThanOrEqual(20);
-    // One total COUNT + one page SELECT + two batched going aggregates: no
-    // per-row queries, and page two costs the same four.
     expect(roundTrips.length).toBe(4);
     for (const row of first.rows) expect(row.goingCount).toBe(3);
     roundTrips = [];
     const second = await listUpcoming(db, NOW, {}, 2);
     expect(roundTrips.length).toBe(4);
     expect(second.total).toBe(first.total);
-    // Growing the collection keeps the count identical: growth is bounded.
     await seedEvents(10, "U2");
     roundTrips = [];
     const regrown = await listUpcoming(db, NOW, {}, 1);
@@ -215,7 +195,6 @@ describe.skipIf(!process.env.DATABASE_URL)("event bounded reads (agent-testdb)",
     const [seeded] = await seedEvents(1, "S");
     roundTrips = [];
     const row = await getPublicEvent(db, seeded!.key);
-    // One row SELECT + two going aggregates (attributable + occupancy).
     expect(roundTrips.length).toBe(3);
     expect(row?.goingCount).toBe(3);
   });

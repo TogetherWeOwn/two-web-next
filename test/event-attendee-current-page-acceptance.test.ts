@@ -63,11 +63,6 @@ import {
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
 const PAGE = 100;
-// 250 named going rows = two full pages plus a 50-row last page; page 4 is
-// past the end. Two further going rows (one unnamed, one with no user row)
-// are excluded from the aggregate Going total and never named, so the
-// aggregate (250) equals the roster length and must never be turned into a
-// page total.
 const TOTAL_NAMED = 250;
 const GOING_TOTAL = TOTAL_NAMED;
 const pad = (n: number) => String(n).padStart(3, "0");
@@ -79,7 +74,6 @@ const pageIds = (page: number) => {
   for (let i = (page - 1) * PAGE; i < Math.min(page * PAGE, TOTAL_NAMED); i++) ids.push(synthId(i));
   return ids;
 };
-// Audit expectation: rendered page + lookahead (first row of next page).
 const auditedIds = (page: number) => {
   const ids = pageIds(page);
   const lookahead = page * PAGE;
@@ -90,8 +84,6 @@ const link = (i: number) => `<a href="/members/${synthId(i)}">${synthName(i)}</a
 const pageHref = (page: number) =>
   page <= 1 ? `/e/${EVENT_KEY}` : `/e/${EVENT_KEY}?attendees=${page}`;
 
-// SUBJECT's seeded RSVP is removed so the 250 synthetic rows are the whole
-// named population; createdAt ties in groups of 25 like the paging suite.
 async function seedPaging(db: MemberDataFixture["db"]) {
   await db.delete(rsvps);
   const [event] = await db.select().from(events);
@@ -120,10 +112,6 @@ async function seedPaging(db: MemberDataFixture["db"]) {
 
 const CURRENT_ID = 'data-testid="event-attendees-current-page"';
 
-// Test-only text extraction for assertions (no HTML sink): walk angle
-// brackets instead of a `<...>` regex replace so the helper does not read
-// as an HTML sanitizer (CodeQL incomplete sanitization). tagReplacement is
-// emitted once per tag, mirroring the empty- vs space-join at the call sites.
 function textOutsideTags(fragment: string, tagReplacement = "") {
   let out = "";
   let inTag = false;
@@ -166,7 +154,6 @@ function pagingLink(html: string, testid: "event-attendees-prev" | "event-attend
   return { href: m[1]!.match(/href="([^"]*)"/)?.[1] ?? null, index: m.index! };
 }
 
-// The one assertion every paged state in both renderers must satisfy.
 function expectCurrentPage(
   html: string,
   page: number,
@@ -177,7 +164,6 @@ function expectCurrentPage(
   expect(html.split(CURRENT_ID).length - 1, "exactly one current-page element").toBe(1);
   const el = currentPageElement(html);
   expect(el, "current-page element").not.toBeNull();
-  // Visible, accessible, and the model's actual page — with no invented total.
   expect(el!.text).toBe(`Page ${page}`);
   expect(el!.attrs).toContain('aria-current="page"');
   expect(el!.attrs).not.toMatch(/aria-hidden/);
@@ -209,15 +195,12 @@ function expectNoPager(html: string) {
   expect(html).not.toContain('data-testid="event-attendees-next"');
 }
 
-// Saved-event review handback fixtures.
 const UNREADABLE_KEY = "01J00000000000000000000098";
 const ABSENT_KEY = "01J00000000000000000000097";
 const ARCHIVE = { page: 3, q: "raid night" };
 const ARCHIVE_SEARCH = "archivePage=3&archiveQuery=raid+night";
 const NOISE = "junk=evil&next=%2F%2Fevil.example&returnTo=%2F%2Fevil.example";
 const archiveQuery = { archivePage: "3", archiveQuery: "raid night" };
-// 101 synthetic going rows beside the seeded one: page 1 is full with a
-// lookahead, page 2 is partial, page 3 is an empty past-end page.
 const SYNTHETIC = 101;
 const reviewSynthId = (i: number) => `500000000000000${String(i).padStart(3, "0")}`;
 
@@ -320,7 +303,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       expect(html).toContain(link(c.first));
       expect(html).toContain(`${GOING_TOTAL} going`);
       expectCurrentPage(html, c.page, { prevHref: c.prevHref, nextHref: c.nextHref });
-      // No extra identity read: exactly this page plus its lookahead audited.
       expect(await logs()).toMatchObject([
         { subjectUserIds: auditedIds(c.page), route: "events.page" },
       ]);
@@ -404,8 +386,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           store,
         });
 
-      // The enclosing suite's hooks reset, seed and renew sessions before this
-      // runs, and restore mocks and reset after each case.
       beforeEach(async () => {
         const [event] = await fixture.db.select().from(events);
         await fixture.db.insert(users).values(
@@ -429,7 +409,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           startsAt: new Date("2099-11-06T20:00:00Z"),
           endsAt: new Date("2099-11-06T22:00:00Z"),
         });
-        // The import defect under review: a stored bound no JS Date represents.
         await fixture.db.execute(
           sql`update events set starts_at = 'infinity' where event_key = ${UNREADABLE_KEY}`,
         );
@@ -445,7 +424,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           goingOccupancy: 0,
         });
         expect(Number.isNaN(review!.startsAt.getTime())).toBe(true);
-        // A readable row is the same projection, going counts included.
         const readable = await getPublicEvent(fixture.db, EVENT_KEY);
         expect(readable!.goingCount).toBe(SYNTHETIC + 1);
         expect(await getEventForModeratorReview(fixture.db, EVENT_KEY)).toEqual(readable);
@@ -502,7 +480,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(html).not.toContain("data-rsvp-form");
           expect(html).not.toMatch(/action="[^"]*\/rsvp/);
 
-          // Ordinary paging is byte-identical and never gains the marker.
           for (const prefix of ["", "review=true&"]) {
             const ordinary = await reviewRequest(
               `/e/${EVENT_KEY}?${prefix}${attendees}${ARCHIVE_SEARCH}&${NOISE}`,
@@ -544,7 +521,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(ok.model.detailHtml.rsvp).toContain("RSVP is disabled in preview.");
         expect(ok.model.detailHtml.rsvp).not.toContain("<form");
 
-        // The production ordinary read still refuses the same row.
         for (const [search, session] of [
           ["", kitSession(MODERATOR)],
           ["?review=0", kitSession(MODERATOR)],

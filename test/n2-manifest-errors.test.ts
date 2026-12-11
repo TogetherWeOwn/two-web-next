@@ -12,10 +12,6 @@ import {
 } from "../src/errors";
 import type { Env } from "../src/env";
 
-// N2 acceptance (TOG-9906): webmanifest + install icons + theme-color +
-// branded error pages. Ports legacy two-web's WebManifestTest assertions
-// (tests/Unit/WebManifestTest.php, TOG-7677).
-
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const env: Env = {

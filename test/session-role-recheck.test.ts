@@ -55,7 +55,6 @@ const CONFIG: RoleRecheckConfig = {
   guildId: GUILD,
   botToken: "bot-token",
   moderatorRoleIds: [MOD_ROLE],
-  // Production-shaped default: the QA seam is off, so no identity is exempt.
   qaFixturesExempt: false,
 };
 
@@ -136,9 +135,6 @@ describe("recheckGuildRoles verdicts", () => {
   });
 
   it("keeps the verdict inconclusive on a 404 that is not Unknown Member", async () => {
-    // An unknown-guild 404 (code 10004, e.g. a misconfigured guild id), a
-    // code-less JSON 404 and a non-JSON edge 404 must not strip every
-    // privileged session within one cadence.
     stubDiscord(
       () =>
         new Response(JSON.stringify({ message: "Unknown Guild", code: 10004 }), {
@@ -244,8 +240,6 @@ describe("memory store recheck stamping (manual clock, no timers)", () => {
     const tokenHash = await seed();
     now = LOGIN_AT + CADENCE_MS;
     expect(await store.applyRoleRecheck!(tokenHash, { member: true, moderator: false })).toBe(true);
-    // The stamp is fresh: a verdict read before the landed demotion (or a
-    // late restamp) must not overwrite it.
     expect(await store.applyRoleRecheck!(tokenHash, { member: true, moderator: true })).toBe(false);
     expect(await store.applyRoleRecheck!(tokenHash, null)).toBe(false);
     expect(await store.get(tokenHash)).toEqual({ ...MODERATOR, moderator: false });
@@ -268,12 +262,6 @@ describe("memory store recheck stamping (manual clock, no timers)", () => {
   });
 
   it("rotation with bits a recheck already changed keeps the demotion and is immediately due", async () => {
-    // A request read the privileged row, a concurrent recheck demoted it
-    // (fresh stamp), then the first request rotates with its stale snapshot.
-    // Rotation never grants privilege: the successor carries the
-    // least-privileged combination, so the cleared bit stays cleared even
-    // before any re-derivation, and the stamp resets to lineage start so
-    // the successor is immediately due again.
     const oldHash = await seed();
     now = LOGIN_AT + CADENCE_MS;
     expect(await store.applyRoleRecheck!(oldHash, { member: true, moderator: false })).toBe(true);
@@ -291,10 +279,6 @@ describe("memory store recheck stamping (manual clock, no timers)", () => {
   });
 
   it("rotation carrying a demotion demotes the predecessor grace too", async () => {
-    // The caller's replacement carries a demotion the stored row does not
-    // have yet. The grace row takes the same least-privileged combination
-    // as the successor, so the old bearer cannot outrank its successor
-    // during the 10s overlap.
     const oldHash = await seed();
     now = LOGIN_AT + CADENCE_MS;
     const newHash = await hashToken(newSessionToken());
@@ -334,8 +318,6 @@ describe("memory store recheck stamping (manual clock, no timers)", () => {
 });
 
 describe("roleRecheckConfigFor", () => {
-  // QA fixture token for this suite: must clear the configured-token floor
-  // (src/qa.ts MIN_QA_TOKEN_LENGTH), unlike the short "qa-token" probe below.
   const QA_TOKEN = "test-only-qa-recheck-fixture-token";
   it("exempts QA fixtures only on the staging host with a configured QA token", () => {
     expect(
@@ -385,7 +367,6 @@ describe("refreshSessionRoles", () => {
     expect(await store.get(tokenHash)).toEqual({ ...MODERATOR, moderator: false });
     expect(calls).toHaveLength(1);
 
-    // The attempt restamped the cadence: the next read serves stored bits.
     const again = await refreshSessionRoles(store, tokenHash, refreshed!, CONFIG);
     expect(again).toEqual({ ...MODERATOR, moderator: false });
     expect(calls).toHaveLength(1);
@@ -445,7 +426,6 @@ describe("refreshSessionRoles", () => {
     expect(await refreshSessionRoles(store, tokenHash, row, { ...CONFIG, botToken: " " })).toEqual(
       MODERATOR,
     );
-    // Absent bindings read as undefined at runtime: stored bits, never a throw.
     const absent = {
       guildId: undefined,
       botToken: undefined,
@@ -506,8 +486,6 @@ describe("refreshSessionRoles", () => {
     const qaModerator: DbSessionRow = { ...MODERATOR, userId: "900000000000001397" };
     const tokenHash = await seed(qaModerator);
     now = LOGIN_AT + CADENCE_MS * 3;
-    // CONFIG carries qaFixturesExempt: false — the snowflake alone must not
-    // exempt the row, so the definitive 404 strips both bits like any member.
     const refreshed = await refreshSessionRoles(
       store,
       tokenHash,
@@ -598,8 +576,6 @@ describe("refreshSessionRoles", () => {
         throw new Error("store unavailable");
       },
     };
-    // The pre-lookup row is known not to be live in that form; it must
-    // never be the fallback when the authoritative re-read cannot answer.
     await expect(refreshSessionRoles(dying, tokenHash, row, CONFIG)).resolves.toBeNull();
   });
 

@@ -90,7 +90,6 @@ describe("resolveKitEventEdit: Hono edit-read parity", () => {
     if (outcome.kind !== "ok") return;
     expect(outcome.view.key).toBe("EVTPAST01");
     expect(outcome.view.title).toBe("Game night");
-    // 19:00Z July London is 20:00 wall; storage stays the UTC instant.
     expect(outcome.view.values).toEqual({
       saved_baseline: await eventSaveBaseline(baseRow),
       title: "Game night",
@@ -278,7 +277,6 @@ describe("resolveKitEventEdit: bounded roster paging", () => {
           total: 2,
           rows: [
             { username: "early", status: "waitlisted", answeredAt, waitlistPosition: 7 },
-            // A stale rank on a non-waitlisted row must never reach the view.
             { username: "seated", status: "going", answeredAt, waitlistPosition: 3 },
           ],
         }),
@@ -356,7 +354,6 @@ describe("resolveKitEventEdit: bounded roster paging", () => {
       `/admin/events/EVTPAST01?roster_sort=answered&roster_order=desc&roster_q=mod&roster_page=2#rsvp-roster`,
     );
     const status = roster.sortHeaders.find((h) => h.key === "status")!;
-    // Inactive sort flips to ascending with a page-one URL.
     expect(status.active).toBe(false);
     expect(status.url).toBe(
       `/admin/events/EVTPAST01?roster_sort=status&roster_order=asc&roster_q=mod#rsvp-roster`,
@@ -366,7 +363,6 @@ describe("resolveKitEventEdit: bounded roster paging", () => {
     expect(answered.active).toBe(true);
     expect(answered.ariaSort).toBe("descending");
     expect(answered.marker).toBe(" ↓");
-    // Past-end page: no rows, working navigation, past-end copy.
     expect(roster.emptyText).toBe("No RSVPs on this page.");
   });
 

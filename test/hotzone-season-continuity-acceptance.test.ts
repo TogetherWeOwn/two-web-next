@@ -148,11 +148,6 @@ function fixture() {
       unsafe: async () => [],
     },
   );
-  // Hermetic genuine-empty joins double: no bucket rows, zero events, so the
-  // joins section renders its table with the selected-season label
-  // (available=true) instead of the null-DB outage line. Mirrors the minimal
-  // fake transaction in test/hotzones-joins-grid-retention.test.ts, plus the
-  // insert seam recordBoardView uses.
   const whereResult = Object.assign(Promise.resolve([{ n: 0 }]), {
     groupBy: async () => [],
   });
@@ -185,11 +180,6 @@ function fixture() {
 const hotzoneHrefs = (html: string) =>
   [...html.matchAll(/href="(\/hotzones[^"]*)"/g)].map((m) => m[1]!);
 
-// The native period picker (GET form + server-derived This month / This
-// quarter shortcuts) lives in its own labelled section; its shortcut anchors
-// necessarily carry `?season=` state that differs from the committed season.
-// Continuity pins the existing nav, heading, switch and back links outside
-// that section, so every scan below runs on picker-stripped markup.
 const stripPeriodPicker = (html: string) =>
   html.replace(
     /<section\b[^>]*aria-labelledby="hotzone-period-heading"[^>]*>[\s\S]*?<\/section>/g,
@@ -205,8 +195,6 @@ const paragraphs = (html: string) => [...html.matchAll(/<p>([^<]+)<\/p>/g)].map(
 
 const gridCells = (html: string) => [...html.matchAll(/<td>(\d+)<\/td>/g)].map((m) => m[1]!);
 
-// Honest estimate copy names all three: estimate, season-independent, seeded.
-// It never claims `for season <label>` the way the joins labels do.
 function expectHonestEstimate(copy: string, label: string) {
   expect(copy, `${label} names estimates`).toMatch(/estimat/i);
   expect(copy, `${label} names season-independence`).toMatch(/season-independent/i);
@@ -245,7 +233,6 @@ describe("hot-zone season continuity (Hono index links)", () => {
     const html = await res.text();
     for (const signal of SIGNALS) {
       const href = `/hotzones/${signal}?season=${season}`;
-      // Nav link plus section-heading link: the seasoned href appears twice.
       expect(html.split(`href="${href}"`).length - 1, href).toBe(2);
     }
     for (const href of continuityHrefs(html)) {
@@ -411,7 +398,6 @@ describe("hot-zone honest estimates (Kit render + loader)", () => {
     const gamesPara = paragraphs(html).find((p) => /games/i.test(p));
     expectHonestEstimate(voicePara!, `Kit voice description ${season}`);
     expectHonestEstimate(gamesPara!, `Kit games description ${season}`);
-    // Joins intro keeps its selected-season label.
     expect(html).toContain(`for season ${season}`);
   });
 

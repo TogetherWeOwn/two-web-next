@@ -79,7 +79,6 @@ async function cookieFor(store: ReturnType<typeof createMemorySessionStore>) {
   return s.split(";")[0]!;
 }
 
-/** The production mount runs requestLog ahead of the admin routes. */
 function dashboardApp(store: ReturnType<typeof createMemorySessionStore>) {
   const router = new Hono<{ Bindings: Env }>();
   router.use("*", requestLog);
@@ -87,7 +86,6 @@ function dashboardApp(store: ReturnType<typeof createMemorySessionStore>) {
   return router;
 }
 
-/** Serialized console.warn/console.info lines mentioning the widget. */
 function widgetLines(pattern: RegExp): string[] {
   const out: string[] = [];
   for (const spy of [vi.mocked(console.warn), vi.mocked(console.info)]) {
@@ -117,10 +115,6 @@ describe("degraded Hono dashboard widgets log one correlated line", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("a cancelled zero-search widget logs one line with the widget name and request_id", async () => {
-    // Real helpers, no mocks: the zero-search read rejects with a 57014
-    // cancellation (classified unavailable, so it propagates out of the
-    // helper) and the route swallows it into an omitted section. The funnel
-    // transaction runs first and stays healthy.
     const store = createMemorySessionStore();
     const { db, session } = aggregateDb(7);
     let calls = 0;
@@ -145,9 +139,6 @@ describe("degraded Hono dashboard widgets log one correlated line", () => {
   });
 
   it("a cancelled funnel widget logs one line with the widget name and request_id", async () => {
-    // Settlement contract, not helper behavior: the real funnel helper
-    // resolves undefined on cancellation, so only a rejected settlement
-    // exercises the route's log line. The mock stands in for that settlement.
     vi.spyOn(funnel, "dashboardJoinFunnel").mockRejectedValueOnce(cancellation());
     const store = createMemorySessionStore();
     const { db } = aggregateDb(7);

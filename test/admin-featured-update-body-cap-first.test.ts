@@ -1,15 +1,4 @@
 // route-inventory: POST /admin/featured/:id
-// Acceptance: on the moderator featured update post (POST /featured/:id,
-// featured cap), the body-size cap is decided before the shared admin-write
-// throttle. An oversized body from a signed-in moderator is therefore a
-// 413 that spends zero admin-write throttle (the throttle store is not
-// even consulted), performs no featured store read/write, and stays a
-// 413 — not a 429 — when the budget is already spent. Everything else
-// keeps today's order: the moderator guard still runs first (guest 401,
-// non-moderator 403, oversized or not), and at/under-cap moderator posts
-// still spend exactly one throttle hit before validation and the store.
-// Hermetic: in-memory sessions, a counting throttle Sql double, store
-// spies and a fail-if-touched Db double; no DATABASE_URL, no sockets.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "../src/admin/routes";
 import { getFeatured, recordAccess, updateFeatured } from "../src/admin/store";
@@ -60,8 +49,6 @@ const row = {
   updatedAt: new Date(0),
 } satisfies FeaturedEditRow;
 
-// Any property access is a store read/write the fixture must never perform
-// (the store spies above are the only sanctioned store seam).
 const dbTouched = vi.fn(() => {
   throw new Error("fixture must not query a DB");
 });

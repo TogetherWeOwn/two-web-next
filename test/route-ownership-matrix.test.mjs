@@ -59,7 +59,6 @@ const nonEndpoints = new Set([...fallbackKeys, ...middlewareKeys]);
 
 describe("route ownership preparation matrix (not runtime dispatch)", () => {
   it.each(families)("selects only %s endpoint registration pairs", (family, slice, count) => {
-    // Classify by the reviewed migration slice, not by the family or kind under test.
     const expected = rows.filter((row) => {
       if (slice === null || row.slice !== slice || nonEndpoints.has(routeKey(row))) return false;
       if (slice !== "API-4") return true;
@@ -134,7 +133,6 @@ describe("route ownership preparation matrix (not runtime dispatch)", () => {
         methods.map((method) => ({ method, path: candidate })),
       );
       expect(probes.every((pair) => resolveRouteOwner(pair) === "hono")).toBe(true);
-      // Enable the controls too so they require the reservation check.
       const manifest = probes
         .filter(({ method }) => method !== "HEAD")
         .map((pair) => ({ ...pair, enabled: true }));

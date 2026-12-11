@@ -51,7 +51,6 @@ describe("staging jobs handoff invariants", () => {
   it("has exactly one owner per cron schedule", () => {
     expect(jobs.triggers?.crons).toEqual([RECONCILE_CRON, PRUNE_CRON]);
     expect(staging.triggers?.crons).toEqual([]);
-    // Preview keeps its own reconcile-only schedule on its own queues.
     const preview = jobs.env?.preview;
     expect(preview?.triggers?.crons).toEqual([RECONCILE_CRON]);
     expect(preview?.triggers?.crons).not.toContain(PRUNE_CRON);
@@ -64,7 +63,6 @@ describe("staging jobs handoff invariants", () => {
       expect(entry).toMatch(/handleQueue/);
       expect(entry).toMatch(/handleScheduled/);
     }
-    // No Effect introduction in the handoff path.
     for (const file of ["src/jobs-worker.ts", "src/worker.ts", "src/jobs/worker.ts"]) {
       const body = read(file);
       expect(body).not.toMatch(/from\s+["']effect["']/);
@@ -84,9 +82,6 @@ describe("staging jobs handoff invariants", () => {
 
   it("reads live schedules as result.schedules and fails closed on mismatch", () => {
     const runbook = read("docs/jobs-handoff.md");
-    // GET /workers/scripts/{script}/schedules returns result as an object
-    // { schedules: [...] }, never a bare array. The old (d.result ?? []).map
-    // shape throws TypeError on every healthy response.
     expect(runbook).toContain("d.result?.schedules ?? []");
     expect(runbook).not.toContain("(d.result ?? []).map");
 
@@ -138,42 +133,25 @@ describe("staging jobs handoff invariants", () => {
 
   it("pins the rollback freeze and release on both automatic lanes", () => {
     const runbook = read("docs/jobs-handoff.md");
-    // Scope to the standard rollback so the hold section's copies cannot
-    // satisfy these pins (and vice versa).
     const rollbackSection = runbook.split("## Rollback")[1]!.split("### First install")[0]!;
     expect(rollbackSection).toContain("gh workflow disable release.yml");
     expect(rollbackSection).toContain("gh workflow disable db-migrate.yml");
     expect(rollbackSection).toContain("gh workflow enable release.yml");
     expect(rollbackSection).toContain("gh workflow enable db-migrate.yml");
-    // A rolled-back handoff must not strand the migrate lane disabled: the
-    // release re-enables both lanes once the cause is fixed and proves it.
     expect(rollbackSection).toContain("after the cause is fixed");
     expect(rollbackSection).toContain("gh workflow list");
-    // The disable stops future triggers, not runs already started: the
-    // rollback carries the hold's in-flight check, or a surviving run
-    // re-attaches two-web-jobs after the manual moves.
-    // Address workflows by file name: the workflow-name lookup stops resolving
-    // once the lane is disabled, so the bare `--workflow release` form fails the
-    // Operator exactly when the check matters. The negative pins below fail on
-    // that form (and the matching ci one).
     expect(rollbackSection).toContain("gh run list");
     expect(rollbackSection).toContain("--workflow release.yml");
     expect(rollbackSection).toContain("--workflow ci.yml");
     expect(rollbackSection).not.toMatch(/--workflow (?:deploy|release)(?!\.yml)/);
     expect(rollbackSection).not.toMatch(/--workflow ci(?!\.yml)/);
-    // Filtering on one queued status misses the run the deploy-staging
-    // concurrency group holds as pending: list every non-terminal run.
     expect(rollbackSection).toContain("pending");
     expect(rollbackSection).toContain("gh run cancel");
     expect(rollbackSection).toContain("rather than cancelling it mid-mutation");
-    // Scope the run lists to main: ci also runs on PRs, so an unscoped list
-    // would cancel other open PRs' runs, including the fix PR.
     expect(rollbackSection).toContain("--branch main");
     expect(rollbackSection).toContain('.headBranch == "main"');
     expect(rollbackSection).toContain("--json databaseId,status,headBranch");
     expect(rollbackSection).toContain('select(.status != "completed" and .headBranch == "main")');
-    // Pin the full list commands: a --status flag or a dropped --json field
-    // silently narrows the check, and substring pins stay green through both.
     expect(rollbackSection).toContain(
       "gh run list --workflow release.yml --branch main --json databaseId,status,headBranch",
     );
@@ -181,8 +159,6 @@ describe("staging jobs handoff invariants", () => {
       "gh run list --workflow ci.yml --branch main --json databaseId,status,headBranch",
     );
     expect(rollbackSection).not.toContain("--status");
-    // Cancel-before-wait: a pending deploy starts as soon as the executing one
-    // finishes (cancel-in-progress: false) and would re-attach two-web-jobs.
     expect(rollbackSection).toContain("except an in-progress deploy first");
     expect(rollbackSection).toContain("Re-list");
     expect(rollbackSection).toContain("only `completed` runs remain");
@@ -192,16 +168,10 @@ describe("staging jobs handoff invariants", () => {
     expect(rollbackSection.indexOf("Re-list")).toBeLessThan(
       rollbackSection.indexOf("only then start the wrangler"),
     );
-    // The step-0 record is immutable: re-recording after a mid-rollback deploy
-    // would overwrite the good pre-handoff pointers with post-deploy versions.
     expect(rollbackSection).not.toContain("re-recording the step-0 pointers");
     expect(rollbackSection).toContain("stays immutable");
     expect(rollbackSection).toContain("never overwrite");
     expect(rollbackSection).toContain("separate incident names");
-    // db-migrate serves both targets on one workflow: the freeze covers
-    // production too, and production is live (docs/runbook.md), so the runbook
-    // must coordinate the shared freeze explicitly without inventing a new
-    // approval gate or changing runtime/config authority.
     expect(rollbackSection).not.toContain("production is pre-cutover");
     expect(rollbackSection).toContain("production is live");
     expect(rollbackSection).toContain("freeze covers production");
@@ -215,20 +185,12 @@ describe("staging jobs handoff invariants", () => {
     expect(runbook).toContain("inert");
     expect(runbook).toContain("$GOOD_JOBS_VERSION");
     expect(runbook).toContain("queue-side");
-    // Web rollback pointers are preserved but the fresh step-0 record wins.
     expect(runbook).toContain("55c22e8e-b1d4-4137-867f-06bf3ceebae2");
     expect(runbook).toContain("5a8e6b90-ecaa-48e2-8026-14552066d8f1");
-    // Partial detach/attach stays idempotent with bounded delivery resume.
     expect(runbook).toContain("fails the run instead of reading as empty");
     expect(runbook).toContain("only if paused");
-    // The first-install path has no usable jobs version to roll back to, so it
-    // must say to skip the jobs rollback line; either rollback must freeze the
-    // automatic deploy lane or the next main push silently redoes the handoff.
     expect(runbook).toContain("skip the `wrangler rollback");
     expect(runbook).toContain("freeze the deploy lane");
-    // A revert on main is a push, so it fires the deploy workflow: the freeze
-    // is always the disable command first, and a revert lands only after the
-    // manual consumer/cron moves below are complete.
     expect(runbook).toContain("before anything else");
     expect(runbook).toContain("only after the manual rollback");
   });
@@ -286,8 +248,6 @@ describe("rollback fail-closed structure", () => {
     expect(rollbackSection).toContain("DELIVERY_WAS_ACTIVE");
     expect(rollbackSection).toContain("rollback preflight ok");
     expect(rollbackSection).not.toContain("rollback schedules ok");
-    // The verified marker is single-use: cleared before any pause, written
-    // only after the readbacks pass, consumed after resume.
     expect(rollbackSection).toContain("rm -f ./.rollback-verified");
   });
 
@@ -297,8 +257,6 @@ describe("rollback fail-closed structure", () => {
     expect(rollbackSection).toContain("already web-only");
     expect(rollbackSection).toContain("never blindly add or remove");
     expect(rollbackSection).toContain("two-web-jobs-preview as");
-    // The verify step re-reads live consumers and fails unless converged,
-    // instead of printing the lists and marking verified regardless.
     expect(rollbackSection).toContain("expected exactly worker:two-web-next");
   });
 
@@ -341,9 +299,6 @@ describe("rollback fail-closed execution (hermetic stubs)", () => {
     "two-web-next": [RECONCILE_CRON, PRUNE_CRON],
     "two-web-jobs": [],
   });
-  // Default stub shape is the documented Queues API worker-consumer shape
-  // (script_name); consumersOfScript covers the alternate script shape so the
-  // doc's `c.script ?? c.script_name` fallback stays pinned on both branches.
   const consumersOf = (...scripts: string[]) =>
     JSON.stringify(
       scripts.map((script_name, i) => ({
@@ -525,9 +480,6 @@ describe("rollback fail-closed execution (hermetic stubs)", () => {
   };
 
   const childEnv = (stubs: string, base: Record<string, string>, fetchHref?: string) => {
-    // Hermetic child: drop shell-init shims (BASH_ENV broker functions shadow
-    // PATH lookups) and resolve only our stubs plus system tools plus the
-    // exact running node (symlinked below), never broker or user PATH entries.
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) {
       if (v !== undefined) env[k] = v;
@@ -663,9 +615,6 @@ describe("rollback fail-closed execution (hermetic stubs)", () => {
       "triggers ./rollback-wrangler.jsonc",
       "triggers ./rollback-wrangler.jobs.jsonc",
     ]);
-    // Consumer mutations pin the full argv: the target script and the
-    // pre-handoff retry/batch settings. A wrong target (two-web-jobs) or
-    // wrong settings (1/1/1) must fail here, not pass green mid-incident.
     const consumerMutations = r.npxCalls
       .map(wranglerArgs)
       .filter(
@@ -700,8 +649,6 @@ describe("rollback fail-closed execution (hermetic stubs)", () => {
       "resume-delivery two-internal-action",
     ]);
     expect(r.resumeMarkers).toEqual({ sync: false, internal: false });
-    // The resume block consumes this run's verification: nothing is left for
-    // a later run to mistake for its own authorization.
     expect(r.resumeVerified).toBe(false);
     const joined = r.npxCalls.map((c) => c.join(" ")).join("\n");
     expect(joined).not.toContain("purge");

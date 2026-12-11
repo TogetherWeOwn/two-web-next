@@ -63,8 +63,6 @@ import { createMemorySessionStore, hashToken, newSessionToken } from "../src/ses
 import { clearAuditRows } from "./helpers/audit-rows";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-// The event-form copy (src/admin/validation-event-form.ts). Pinned literally:
-// moderator-facing refusal wording stays single across forms.
 const EVENT_COPY = "Remove control or invisible characters.";
 
 // Special characters as explicit code points (never literal bytes: C0 controls
@@ -86,7 +84,6 @@ const BOM = String.fromCodePoint(0xfeff);
 const HIGH_SURROGATE = String.fromCharCode(0xd800);
 const LOW_SURROGATE = String.fromCharCode(0xdc00);
 const COMBINING_ACUTE = String.fromCodePoint(0x301);
-// Woman technologist: emoji + ZWJ + emoji (a genuine ZWJ sequence the oracle admits).
 const ZWJ_EMOJI = String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb);
 const ASTRAL = String.fromCodePoint(0x1f600);
 
@@ -103,9 +100,6 @@ const freeTextFields = [
   { input: "image_alt", output: "imageAlt" },
 ] as const;
 
-// Representatives of every class the event form refuses, except NUL (which
-// keeps its own wording pin below). Embedded mid-word so the character itself
-// -- never trimming or length -- decides the verdict.
 const FORBIDDEN = [
   { label: "BEL U+0007", char: BEL },
   { label: "vertical tab U+000B", char: VT },
@@ -170,9 +164,6 @@ describe("featured form rejects control and invisible characters with the event 
       });
 
       it.each([
-        // trimHides marks the cases where trim() strips the BOM, so a
-        // trimmed-only check would admit them: the verdict must come from the
-        // raw submitted text. An embedded BOM survives trim either way.
         { label: "leading BOM", value: `${BOM}Game night`, trimHides: true },
         { label: "trailing BOM", value: `Game night${BOM}`, trimHides: true },
         { label: "embedded BOM", value: `Game${BOM}night`, trimHides: false },
@@ -230,9 +221,6 @@ describe("featured form rejects control and invisible characters with the event 
   });
 });
 
-// The validator must agree with the shared oracle on every sample: featured
-// cannot refuse what the event form admits, nor admit what it refuses. Lone
-// surrogates are the admit side of this pin (the oracle returns false).
 describe("featured validator agrees with the shared control oracle", () => {
   const samples = [
     ...FORBIDDEN.map(({ label, char }) => ({ label, value: forbiddenValue(char) })),
@@ -390,7 +378,6 @@ function kitEditAction(id: number): string {
   return resolved;
 }
 
-/** Map a public /admin/... destination onto the adminApp test mount. */
 function appPath(publicPath: string): string {
   expect(publicPath, "Kit featured form must post under /admin").toMatch(/^\/admin\//);
   return publicPath.slice("/admin".length);
@@ -404,8 +391,6 @@ describe("Kit featured forms submit raw text to the shared validator (no client 
     it(`${mode}: the save form posts plainly to an /admin destination with no submit handler`, () => {
       const action = mode === "new" ? KIT_NEW_ACTION : kitEditAction(7);
       expect(action).toMatch(/^\/admin\/featured/);
-      // A submit handler could strip controls client-side and bypass the
-      // shared validator with a silently cleaned value.
       expect(matchLive(source, /onsubmit/)).toBeNull();
     });
   }
@@ -415,8 +400,6 @@ describe("Kit featured forms submit raw text to the shared validator (no client 
     expect(kitEditAction(7)).toBe("/admin/featured/7");
   });
 });
-
-// --- Route boundary: 422 field copy, no row, no audit, no cache retire. ------
 
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
@@ -469,7 +452,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       headers: { cookie, origin: APP_URL, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(fields),
     });
-    // The saved_baseline the guarded edit GET renders right now.
     const tokenFor = async (path: string): Promise<string> => {
       const res = await app().request(path, { headers: { cookie } }, liveEnv());
       expect(res.status).toBe(200);
@@ -509,8 +491,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       cookie = await cookieFor(store, { userId: modId, username: "mod", moderator: true });
     });
 
-    // One representative per refused class: C0 control, bidi, zero-width, BOM.
-    // NUL's route boundary already belongs to admin-featured-nul-rejection.
     const routeControls = [
       { label: "BEL", char: BEL },
       { label: "bidi override", char: BIDI_OVERRIDE },

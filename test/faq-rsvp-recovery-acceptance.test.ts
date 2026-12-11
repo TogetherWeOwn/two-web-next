@@ -1,5 +1,3 @@
-// Independent content contract: identically incomplete renderers must not pass
-// parity. Exercise real HTML/Markdown output, with no DB, sessions or network.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -39,8 +37,6 @@ const { compile } = webRequire("svelte/compiler") as {
 let outputs: Record<"Hono" | "Kit" | "Markdown", string>;
 
 beforeAll(async () => {
-  // Adapted from kit-faq-parity.test.ts: compile the actual page and its actual
-  // children, not a stand-in that merely repeats faqPageData.
   const entry = join(scratch, "entry.mjs");
   const outfile = join(scratch, "faq.mjs");
   writeFileSync(

@@ -87,10 +87,6 @@ export default {
       throw new Error("E2E database must be the disposable CI service");
     }
 
-    // The QA gate requires the staging APP_URL and writes validate Origin.
-    // Translate only the local HTTPS transport into that virtual origin. The
-    // browser still talks exclusively to localhost; Secure __Host cookies stay
-    // real cookies, and arbitrary/foreign Origin headers are not translated.
     const headers = new Headers(request.headers);
     if (headers.get("origin") === localOrigin) headers.set("origin", STAGING_APP_URL);
     const virtual = new URL(url.pathname + url.search, STAGING_APP_URL);

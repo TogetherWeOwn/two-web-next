@@ -1,6 +1,3 @@
-// Test-author owned. Only guarded, schema-owned disposable PostgreSQL fixtures.
-// Timers below detect hangs; held peers, SQLSTATE, rollback and pool reuse are
-// the proof. A JavaScript race must not be the implementation's cancellation.
 import { randomUUID } from "node:crypto";
 import type postgres from "postgres";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,8 +33,6 @@ const cleanupCases = [
 ] as const;
 
 type Seen = { inTx: boolean; lock: string; statement: string; requestId?: unknown };
-// Observe actual server state at the query boundary, rather than trusting SQL
-// strings or settings on a different transaction. Root calls stay root calls.
 function observe(raw: postgres.Sql, beforeAudit?: () => Promise<void>) {
   const audits: Seen[] = [];
   const deletes: Seen[] = [];
@@ -91,8 +86,6 @@ function observe(raw: postgres.Sql, beforeAudit?: () => Promise<void>) {
   return { sql: wrap(raw, false), audits, deletes, errors, settled: () => settled };
 }
 
-// Existing project convention: live cases are enabled by DATABASE_URL; its
-// allowlist is enforced before client construction by createJobsFixture.
 describe.skipIf(!process.env.DATABASE_URL)(
   "bounded busy audits and post-verdict cleanup (Postgres)",
   () => {
@@ -106,7 +99,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     let hash: string;
     let grantId: string;
 
-    // A fresh schema per case preserves the append-only audit contract.
     beforeEach(async () => {
       fixture = await createJobsFixture(process.env.DATABASE_URL!, { max: 2 });
       sql = fixture.client;
@@ -270,8 +262,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       "BA-PG-%s-lock: answers while the independent audit-table holder is parked",
       async (layer) => {
         const observed = observe(measured, async () => {
-          // Check from a peer before the INSERT, not after reporting returns:
-          // inner admission took this grant lock before blocking on service.
           await sql.begin(async (tx) => {
             const [free] =
               await tx`select pg_try_advisory_xact_lock(hashtextextended(${`agent-event-hits:mutating:${grantId}`},0)) as free`;
@@ -287,8 +277,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await blocker`select pg_advisory_xact_lock(hashtextextended(${`agent-event-hits:${bucket}`}, 0))`;
           await holder.unsafe("LOCK TABLE agent_event_audits IN ACCESS EXCLUSIVE MODE");
           pending = call(observed.sql);
-          // Holder is released only in finally, never on a timer. An unbounded
-          // audit therefore fails instead of being rescued into a false success.
           const answer = await within(pending, 2500);
           expect(released).toBe(false);
           expect(answer.status).toBe(503);
@@ -302,13 +290,10 @@ describe.skipIf(!process.env.DATABASE_URL)(
           expect(observed.audits[0]).toMatchObject({ inTx: true, lock: "73ms", statement: "73ms" });
           expect(observed.errors).toHaveLength(1);
           expect(observed.errors[0]!.kind).toBe("audit");
-          // Equal lock/statement deadlines can race; either PostgreSQL
-          // timeout is expected here. The sleep case isolates 57014.
           expect(["55P03", "57014"]).toContain(observed.errors[0]!.code);
           await noOperation();
           expect(await count(`shield:${hash}`)).toBe(layer === "outer" ? 0 : 1);
           await reusable(observed);
-          // The other inner bucket is not retained during reporting.
           await sql.begin(async (tx) => {
             const [free] =
               await tx`select pg_try_advisory_xact_lock(hashtextextended(${`agent-event-hits:mutating:${grantId}`},0)) as free`;
@@ -322,8 +307,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await pending?.catch(() => {});
         }
         expect(await sql`select id from agent_event_audits`).toHaveLength(0);
-        // Same key was not spent by the busy attempt; the successful retry stores
-        // one event/receipt and its next replay spends no inner budget.
         const created = await call(measured);
         expect(created.status).toBe(201);
         const before = await count(`mutating:${grantId}`);
@@ -375,7 +358,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it.each(cleanupCases)(
       "CL-PG-%s: server-cancels slow cleanup after committing the verdict",
       async (verdict) => {
-        vi.spyOn(Math, "random").mockReturnValue(1); // Keep outer 429 sampling out of the cleanup proof.
+        vi.spyOn(Math, "random").mockReturnValue(1);
         const observed = observe(measured);
         await sql`insert into agent_event_hits (bucket, at) values ('stale',now() - interval '10 minutes'), ('fresh',now() - interval '4 minutes')`;
         if (verdict === "inner-refuse")
@@ -413,8 +396,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           }
           expect(observed.deletes).toHaveLength(1);
           expect(observed.deletes[0]).toMatchObject({ inTx: true, lock: "1ms" });
-          // Do not prescribe a particular constant: any explicit <=1s server
-          // cleanup budget is small beside the existing 5s admission convention.
           const deadline = observed.deletes[0]!.statement;
           expect(
             deadline,
@@ -445,7 +426,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await sql.unsafe("drop function slow_hits_cleanup()");
           vi.restoreAllMocks();
         }
-        // A later pass can acquire single-flight and drain normally after rollback.
         await rateLimit(measured, cfg, grant(), "read");
         expect(await count("stale")).toBe(0);
         expect(await count("fresh")).toBe(1);

@@ -23,7 +23,6 @@ let kit: RosterKit;
 let kitStyles: string[];
 test.beforeAll(async () => {
   kit = await compileRosterKit();
-  // Use the actual root-layout styles from the Kit build, not test-owned CSS.
   const node = await import(
     pathToFileURL(resolve(root, "web/.svelte-kit/output/server/nodes/0.js")).href
   );
@@ -137,7 +136,6 @@ for (const renderer of ["Hono", "Kit"] as const) {
           if (viewport.width === 390) {
             const scroll = await page.getByTestId("roster-table-scroll").evaluate((el) => {
               el.scrollIntoView({ block: "start" });
-              // Leave a small top inset for readable capture framing.
               window.scrollBy(0, -16);
               el.scrollLeft = el.scrollWidth;
               return {
@@ -151,7 +149,6 @@ for (const renderer of ["Hono", "Kit"] as const) {
             expect(scroll.atEnd).toBe(true);
             const header = page.getByTestId("rsvp-roster").getByRole("columnheader").last();
             await expect(header).toHaveAccessibleName(before ? /answered/i : /waitlist position/i);
-            // Whole-pixel scroll limits can clip cell padding, but must not clip content.
             await expect(header.getByRole("link")).toBeInViewport({ ratio: 1 });
             if (!before) {
               const rank = waitlistCells(page)

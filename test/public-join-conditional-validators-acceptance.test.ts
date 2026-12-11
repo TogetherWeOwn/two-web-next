@@ -34,9 +34,6 @@ const get = (ifNoneMatch?: string) =>
     env,
   );
 
-// A same-shaped validator guaranteed to differ from the served ETag: flip
-// the first character inside the quotes when the tag is quoted, otherwise
-// fall back to a fixed tag that is checked against the served one.
 const junkEtag = (etag: string) => {
   const flipped = etag.replace(
     /^(W\/)?"(.)/,
@@ -50,8 +47,6 @@ const weakForm = (etag: string) => `W/${strongForm(etag)}`;
 
 type Baseline = { etag: string; cacheControl: string | null; body: string };
 
-// Reset, then take the unconditional 200 that warms the cache and reveals
-// the current validator, body and cache headers every case compares to.
 const baseline = async (): Promise<Baseline> => {
   __resetApiPublicCacheForTests();
   const res = await get();
@@ -67,9 +62,6 @@ const expectNotModified = async (res: Response, base: Baseline) => {
   expect(res.status).toBe(304);
   expect(await res.text()).toBe("");
   expect(res.headers.get("etag")).toBe(base.etag);
-  // Remaining TTL, rounded down, on a real clock: any elapsed millisecond
-  // makes a back-to-back hit answer 59, a same-instant hit answers the
-  // baseline 60. The miss baseline above stays exact.
   expect(res.headers.get("cache-control")).toMatch(/^public, max-age=(59|60)$/);
   expect(res.headers.get("set-cookie")).toBeNull();
 };
@@ -78,9 +70,6 @@ const expectFresh = async (res: Response, base: Baseline) => {
   expect(res.status).toBe(200);
   expect(await res.text()).toBe(base.body);
   expect(res.headers.get("etag")).toBe(base.etag);
-  // Remaining TTL, rounded down, on a real clock: any elapsed millisecond
-  // makes a back-to-back hit answer 59, a same-instant hit answers the
-  // baseline 60. The miss baseline above stays exact.
   expect(res.headers.get("cache-control")).toMatch(/^public, max-age=(59|60)$/);
   expect(res.headers.get("set-cookie")).toBeNull();
 };
@@ -110,7 +99,6 @@ describe("public join conditional validators", () => {
   for (const { name, make } of matching) {
     it(`answers an empty 304 for a ${name} validator on a cold build`, async () => {
       const base = await baseline();
-      // Reset again so the conditional request itself is the cold build.
       __resetApiPublicCacheForTests();
       await expectNotModified(await get(make(base.etag)), base);
     });

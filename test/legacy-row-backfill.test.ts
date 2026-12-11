@@ -1,22 +1,3 @@
-// Native leg of the EventScheduleTest backfill proof (two-web@2eaefb8
-// tests/Feature/Events/EventScheduleTest.php:58-96).
-//
-// The importer leg — replaying the 2026_08_25_000100_correct_events_schema
-// statements (nullable ends_at, naive timestamps, missing key) and importing
-// the result — is proved by test/import-backfill-portable.test.ts (PR #281):
-// ULID preservation, default UTC zone, ends_at = starts_at + 2h, microsecond
-// pairs across the BST change, and fail-closed NULL zones with no writes.
-// That suite is not re-proved here.
-//
-// What remains is the native Next row contract any backfilled or newly
-// created row must satisfy: keys are minted as ULIDs (never taken from
-// input), an omitted timezone falls back to the DB 'UTC' default (the form
-// parser itself defaults to Europe/London when the field is absent — the UTC
-// default lives in the column, matching the legacy correction), the stored
-// start/end pair round-trips exactly, the requested game survives a fresh
-// read (legacy :92-96), and invalid rows are refused before any write.
-// Runs only on owned agent-testdb/CI schemas via createMemberDataFixture;
-// never production/staging.
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createEvent } from "../src/admin/store";
@@ -24,9 +5,7 @@ import { newEventKey, parseEventForm, ValidationError } from "../src/admin/valid
 import { events } from "../src/db/admin-schema";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-// Str::ulid(): 26 Crockford base32 characters, 48-bit time prefix (first char 0-7).
 const ulidPattern = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-// The legacy backfill pair: ends_at = starts_at + 2 hours, read as UTC.
 const STARTS_ISO = "2026-07-15T19:00:00.000Z";
 const ENDS_ISO = "2026-07-15T21:00:00.000Z";
 const GAME = "Helldivers 2";
@@ -70,7 +49,6 @@ describe.skipIf(!process.env.DATABASE_URL)("native legacy-row backfill (agent-te
     const { row } = await createEvent(fixture.db, actor, input);
     expect(row.eventKey).toMatch(ulidPattern);
 
-    // Fresh read, like legacy's ->fresh(): the key, zone, pair and game survive.
     const fresh = await stored(row.eventKey);
     expect(fresh?.eventKey).toBe(row.eventKey);
     expect(fresh?.timezone).toBe("UTC");
@@ -79,7 +57,6 @@ describe.skipIf(!process.env.DATABASE_URL)("native legacy-row backfill (agent-te
     expect(fresh?.game).toBe(GAME);
     expect(fresh?.status).toBe("draft");
 
-    // An omitted game stays null under a different key; nothing is re-keyed.
     const { row: gameless } = await createEvent(
       fixture.db,
       actor,
@@ -193,7 +170,6 @@ describe.skipIf(!process.env.DATABASE_URL)("native legacy-row backfill (agent-te
       expect(caught, label).toBeInstanceOf(ValidationError);
       expect((caught as ValidationError).fields).toEqual(fields);
     }
-    // Only omitted zones default to UTC; a bogus zone never fabricates one.
     expect(await snapshot()).toEqual(before);
   });
 });

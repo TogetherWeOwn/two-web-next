@@ -1,5 +1,3 @@
-// Admin RSVP roster chronology: UTC labels with exact machine instants, and
-// one unusable timestamp keeps its row visible instead of throwing.
 import { describe, expect, it } from "vitest";
 import { EventRosterSection } from "../src/admin/pages/event-form-roster";
 import { parseRosterQuery } from "../src/admin/table-list";

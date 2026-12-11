@@ -17,9 +17,6 @@ const viewports = [
   { name: "mobile", width: 390, height: 844 },
 ];
 
-// String browser expressions follow the existing no-DOM-lib test harness.
-// Compare the SAME row with/without aria-current: adjacent-row zebra striping
-// must not be mistaken for a viewer highlight. Include cells/pseudo-elements.
 const markerProbe = `(() => {
   const row = document.querySelector('tbody tr[aria-current="true"]');
   const elements = [row, ...row.querySelectorAll("td, th")];
@@ -91,14 +88,11 @@ const scrollProbe = `(async () => {
   return result;
 })()`;
 
-// Sticky headers paint over scrolled body rows: their computed background
-// must be opaque, or row text shows through the header text.
 const headerBackgroundProbe = `(() => {
   const headers = [...document.querySelectorAll("thead th")];
   return headers.map((header) => getComputedStyle(header).backgroundColor);
 })()`;
 
-// Flatten the solid CSS background layers behind the text into opaque sRGB.
 const contrastProbeSetup = `
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
@@ -216,10 +210,6 @@ for (const twin of ["hono", "kit"] as const) {
               expect(header.text).not.toBe("");
             }
             if (forcedColors === "none") {
-              // Missing theme tokens resolve --surface to transparent: the
-              // header sticks but body rows show through. Soft, like the
-              // other behavior assertions, so the screenshot keeps the
-              // overlap evidence for CI review.
               const backgrounds = await page.evaluate<string[]>(headerBackgroundProbe);
               expect(backgrounds.length).toBeGreaterThan(0);
               for (const background of backgrounds) {
@@ -247,7 +237,6 @@ for (const twin of ["hono", "kit"] as const) {
               .toBeLessThanOrEqual(viewport.width);
             await expect(viewer).toBeInViewport();
 
-            // Soft assertions retain actuals of both missing behaviors for CI review.
             await expect.soft(page).toHaveScreenshot(`member-board-viewer-${label}.png`, {
               fullPage: false,
               animations: "disabled",

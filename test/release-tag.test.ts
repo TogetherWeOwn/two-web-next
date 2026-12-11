@@ -1,7 +1,3 @@
-// Release-tagged structured logs: every http.request / error.alert /
-// queue.failing line carries request_id, route/job, error_class and the
-// deployed build (build_sha/release), parsed from the Worker Version tag.
-// Local fixtures only; no deployed Worker is contacted.
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -177,8 +173,6 @@ describe("release fields on structured log lines", () => {
 describe("/mcp tool errors correlate with the HTTP request", () => {
   it("alerts with the request ID instead of dropping it", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    // get_join reads only env config; a throwing getter drives the tool's
-    // internal-error path without a database.
     const env = { APP_URL: "https://example.test" } as Env;
     Object.defineProperty(env, "DISCORD_INVITE_URL", {
       get() {

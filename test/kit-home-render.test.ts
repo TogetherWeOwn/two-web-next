@@ -242,8 +242,6 @@ describe("Kit home SSR render: session-aware header and hero", () => {
   });
 
   it("offers the invite-link hero during a session outage, even with live events", () => {
-    // Kills the `sessionUnavailable = false` mutant: with no events outage
-    // the fallback link below the hero cannot mask the missing hero button.
     const html = renderPage(baseData({ sessionUnavailable: true, eventsUnavailable: false }));
     expect(html).toContain("Welcome, guest");
     expect(html).toContain('data-testid="discord-join">Join with an invite link</a>');
@@ -437,7 +435,6 @@ describe("Kit home SSR render: independently degraded panels", () => {
     const html = renderPage(baseData({ countsSnapshot: null }));
     expect(html).not.toContain('data-testid="member-count"');
     expect(html).not.toContain("Last seen");
-    // The ladder still names the ranks with the shared fallback.
     expect(html).toContain('data-testid="rank-stack"');
     expect(html).toContain("Prospect");
     expect(html).toContain("Legend");
@@ -575,7 +572,6 @@ function fullnessEvent(overrides: Record<string, unknown> = {}): Record<string, 
   };
 }
 
-/** The one teaser row linking `key`, so a sibling's marker cannot satisfy the pin. */
 function fullnessRow(html: string, key: string): string {
   const hit = [...html.matchAll(/<li class="card(?:\s[^"]*)?"[^>]*>[\s\S]*?<\/li>/g)].find(
     ([row]) => row.includes(`/e/${key}"`),
@@ -678,9 +674,6 @@ describe("Kit home SSR render: teaser fullness verdict (owned pins)", () => {
   });
 
   it("leaves an open capped teaser row unmarked: count only, no marker node", () => {
-    // Kills the dropped-verdict mutant (capacity check without the >=
-    // comparison renders "3 of 4 spots left" on this row), and the full
-    // sibling proves the negative is scoped, not vacuous.
     const html = renderPage(
       baseData({
         upcomingEvents: [
@@ -755,9 +748,6 @@ describe("Kit home SSR render: teaser fullness verdict (owned pins)", () => {
   });
 
   it("falls back to the named count for older fixtures without occupancy", () => {
-    // The live load always projects occupancy; hand-built rows predating it
-    // keep the old verdict instead of crashing (the GoingCountState
-    // occupancy precedent). The acceptance Kit suite relies on this.
     const { goingOccupancy: _dropped, ...older } = fullnessEvent({
       goingCount: 2,
       capacity: 2,

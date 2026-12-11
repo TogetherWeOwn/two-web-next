@@ -32,8 +32,6 @@ function destination(overrides: Partial<Preview> = {}): Preview {
   };
 }
 
-// Only persistence is replaced. Both real renderers and Kit's real model
-// conversion must propagate each destination's metadata, not the current row's.
 async function render(twin: DetailTwin, preview: Preview, timezone = "UTC"): Promise<string> {
   const current = { ...event, timezone };
   const neighbors = { previous: preview, next: preview };
@@ -76,8 +74,6 @@ function anchor(html: string, testid: string): { tag: string; body: string; text
   );
   expect(match, `missing destination link ${testid}`).not.toBeNull();
   const body = match![2]!;
-  // Strip comments to a fixpoint: one global pass can leave a re-formed
-  // comment behind, which CodeQL flags as incomplete sanitization.
   let stripped = body;
   let previous: string;
   do {

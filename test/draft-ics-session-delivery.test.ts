@@ -120,7 +120,6 @@ async function replacement(
   const cookies = response.headers.getSetCookie();
   expect(cookies).toHaveLength(2);
   expect(cookies.filter((cookie) => cookie.startsWith(`${AUTH_STATUS_COOKIE}=`))).toHaveLength(1);
-  // The companion liveness hash cannot replace the rotating login token.
   const replacements = cookies.filter((cookie) => cookie.startsWith(`${COOKIE}=`));
   expect(replacements).toHaveLength(1);
   const setCookie = replacements[0]!;

@@ -113,7 +113,6 @@ function sweep(token, ...dirs) {
   });
 }
 
-// The workflow uploads only when the sweep wrote `swept=true` to GITHUB_OUTPUT.
 function sweepWithOutput(token, ...dirs) {
   const dir = mkdtempSync(join(tmpdir(), "scrub-qa-output-"));
   const output = join(dir, "output");
@@ -234,10 +233,8 @@ test("the sweep leaves a whole real artifact tree token-free, loudly, and keeps 
     assert.match(run.stdout, /::error::QA_AUTH_TOKEN was found in \d+ failure artifact file\(s\)/);
     assert.ok(!existsSync(join(report, "index.html")), "index.html left behind");
     assert.ok(!existsSync(join(results, "canary-canary", "trace.zip")), "trace.zip left behind");
-    // What survives holds no token the sweep can read.
     const rerun = sweep(CANARY, results, report);
     assert.equal(rerun.status, 0, rerun.stderr);
-    // `.last-run.json` never held it, so it stays.
     assert.ok(existsSync(join(results, ".last-run.json")));
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -251,7 +248,6 @@ test("a sweep for a different token passes and changes nothing", () => {
     assert.equal(sweep("a-different-staging-token-7c41", results, report).status, 0);
     assert.deepEqual(readdirSync(report, { recursive: true }).sort(), before);
     assert.ok(existsSync(join(results, "canary-canary", "trace.zip")));
-    // A missing directory is not an error: a failed run may not have produced it.
     assert.equal(sweep(CANARY, join(root, "absent")).status, 0);
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -310,11 +306,6 @@ test("an empty or unset token never sweeps (an empty pattern matches every file)
 const SESSION_COOKIE =
   "__Host-two_session=synthetic-session-value; Path=/; Max-Age=7200; HttpOnly; Secure; SameSite=Lax";
 
-// A loopback stand-in for POST /auth/qa/:identity. Known identities answer
-// 204 with the session cookies when the canary header arrives, anything else
-// is the byte-identical 404 the real route gives a bad token or unknown
-// identity. `throttleOnce` makes the first member login answer 429 with a
-// one-second Retry-After so the bounded retry is exercised quickly.
 function loopbackQaServer({ throttleOnce = false } = {}) {
   const seen = { logins: 0, tokens: [] };
   const server = createServer((req, res) => {
@@ -503,8 +494,6 @@ test("a token probe still in flight at the test timeout stays out of the trace",
 });
 `,
     );
-    // Async spawn: the loopback servers live in this process, so a
-    // spawnSync would freeze them mid-run and every fetch would hang.
     const run = await new Promise((resolve, reject) => {
       const child = spawn(
         process.execPath,
@@ -532,8 +521,6 @@ test("a token probe still in flight at the test timeout stays out of the trace",
       !run.stdout.includes(CANARY) && !run.stderr.includes(CANARY),
       "canary printed by the run",
     );
-    // The login and probe really executed against the loopback route during
-    // the run (the hang-server calls never arrive anywhere countable).
     assert.ok(
       ok.seen.tokens.length >= 2,
       "the run never sent the token, so the scan would be vacuous",
@@ -546,9 +533,6 @@ test("a token probe still in flight at the test timeout stays out of the trace",
       traces.length >= 3,
       `expected a retained trace per failed test, got ${traces.length}`,
     );
-    // Decompress everything the way a reader of the public artifact would:
-    // raw bytes, zip members and the report's embedded zip, across traces,
-    // the HTML report and the JSON results — before any scrub runs.
     const scan = spawnSync(
       "python3",
       [
@@ -608,7 +592,6 @@ for top in sys.argv[1:]:
       ),
       `tracing recorded no traced traffic, so the canary absence would be vacuous:\n${hits.join("\n")}`,
     );
-    // Defense in depth still agrees the tree is clean, and keeps the traces.
     const sweepRun = sweep(CANARY, join(root, "test-results"), join(root, "playwright-report"));
     assert.equal(sweepRun.status, 0, sweepRun.stderr);
     assert.equal(
@@ -668,8 +651,6 @@ test("the sweep runs on failure, before the upload, with the token in its own en
   );
   const steps = workflow.split(/\n {6}- /).slice(1);
   const scrub = steps.findIndex((step) => step.includes("ci/scrub-qa-token.py"));
-  // The promotion passive set ships its ledger directory in its own upload,
-  // ungated by the sweep: only the two journey-ledger uploads wait on it.
   const uploads = steps.filter((step) => step.includes("actions/upload-artifact"));
   const gated = uploads.filter((step) => step.includes("steps.scrub.outputs.swept"));
   assert.equal(gated.length, 2, "both ledger uploads must wait on the sweep");
@@ -684,9 +665,6 @@ test("the sweep runs on failure, before the upload, with the token in its own en
     /python3 ci\/scrub-qa-token\.py test-results playwright-report staging-identity\n/,
   );
   assert.match(steps[scrub], /env:\n\s+QA_AUTH_TOKEN: \$\{\{ secrets\.QA_AUTH_TOKEN \}\}/);
-  // A sweep that crashed or could not delete a file leaves no `swept` output,
-  // and then nothing is uploaded. The failure upload waits for a swept tree;
-  // the ledger upload also runs on green runs, where the sweep was skipped.
   const failure = gated.find((step) => step.startsWith("name: Failure traces and report"));
   assert.ok(failure, "failure upload exists");
   assert.match(failure, /\n\s+if: failure\(\) && steps\.scrub\.outputs\.swept == 'true'\n/);
@@ -696,8 +674,6 @@ test("the sweep runs on failure, before the upload, with the token in its own en
     ledger,
     /\n\s+if: \$\{\{ !cancelled\(\) && \(steps\.scrub\.outcome == 'skipped' \|\| steps\.scrub\.outputs\.swept == 'true'\) \}\}\n/,
   );
-  // Sweep all three source trees, but publish only the derived ledger and
-  // identities: raw reports and traces may contain cookies or member data.
   assert.match(steps[scrub], /test-results playwright-report staging-identity/);
   for (const uploadStep of gated) {
     assert.match(uploadStep, /staging-journey-ledger\.json/);

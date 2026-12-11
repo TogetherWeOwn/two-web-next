@@ -261,7 +261,6 @@ exec "$REAL_GIT" "$@"
     const { dir, base, commit, run } = fixture();
     writeFileSync(join(dir, "public/theme.css"), ".hero { display: flex; }");
     const head = commit();
-    // Dirty worktree bytes must not masquerade as reviewed head bytes.
     writeFileSync(join(dir, "public/theme.css"), "uncommitted");
     const result = run(head);
     expect(result.status, result.stderr).toBe(0);
@@ -337,7 +336,6 @@ exec "$REAL_GIT" "$@"
     mkdirSync(join(dir, "assets"));
     writeFileSync(join(dir, "assets/leaf-only.css"), "@media print { .leaf { margin: 0; } }");
     const head = commit();
-    // Dirty worktree bytes must not masquerade as reviewed head bytes.
     writeFileSync(join(dir, "assets/leaf-only.css"), "uncommitted");
     const result = run(head);
     expect(result.status, result.stdout + result.stderr).toBe(0);
@@ -357,7 +355,6 @@ exec "$REAL_GIT" "$@"
       ":root { --accent: lime; }",
       ".hero { display: grid; }",
     ];
-    // Pin the seam bytes' effect on the evidence, so an empty/wrong copy fails.
     expect(report.base).toMatchObject({ sha: base, sha256: hash(rules) });
     expect(report.head).toMatchObject({
       sha: head,
@@ -376,8 +373,6 @@ exec "$REAL_GIT" "$@"
       ),
     );
     mkdirSync(join(dir, "assets"));
-    // Both revisions carry the seam with different bytes: a HEAD read would
-    // snapshot base with head's bytes, and a working-tree read with uncommitted bytes.
     writeFileSync(join(dir, "assets/leaf-only.css"), "@media print { .leaf { margin: 1px; } }");
     const seamBase = commit();
     writeFileSync(join(dir, "assets/leaf-only.css"), "@media print { .leaf { margin: 0; } }");

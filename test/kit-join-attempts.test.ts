@@ -45,8 +45,6 @@ describe("Kit join-attempts load: the shared read, nothing new", () => {
     expect(load()).toContain("JOIN_RETENTION_DAYS");
     expect(load()).toContain("JOIN_OUTCOMES");
     expect(load()).toContain("joinAttemptsUrl");
-    // One shared keyed read plus the lookahead slice: no second query, no
-    // hand-rolled SQL, no substring operator that would widen exact search.
     expect(load()).not.toMatch(/select\(|from\(|sql`|ilike|like\(/);
   });
 
@@ -61,9 +59,6 @@ describe("Kit join-attempts load: the shared read, nothing new", () => {
   });
 
   it("performs no audit of its own: the hook boundary owns subjects and the access-log row", () => {
-    // Guard decisions, cookie writes and audit sinks all live elsewhere —
-    // the layout guard admits moderators, the member-read boundary classifies
-    // and audits. A second guard or sink here could double-log or leak.
     expect(load()).not.toMatch(
       /decideKitAdminGuard|recordAccess|accessSink|cookies\.set|setSignedCookie|SESSION_STORE/,
     );
@@ -82,19 +77,14 @@ describe("Kit join-attempts page: the Hono markup contract, no JavaScript", () =
     expect(html).toContain('for="q">Discord id or request id</label>');
     expect(html).toContain('id="q" name="q" type="search"');
     expect(html).toContain('id="outcome" name="outcome"');
-    // The All option renders from the shared outcome list at runtime; the
-    // source carries the label expression, not the literal bytes.
     expect(html).toContain('? "All" : o');
     expect(html).toContain("</option>");
     expect(html).toContain(">Filter</button>");
-    // No wildcard expansion: the options come from the shared outcome list,
-    // and no substring/pattern control is added to the form.
     expect(html).not.toMatch(/ilike|contains|startsWith|pattern=|wildcard/i);
   });
 
   it("keeps the accessible scroll region, scoped headers, testids and empty state", () => {
     const html = page();
-    // Attribute-per-line in source, one region on the wire: pin each fragment.
     for (const needle of [
       'class="admin-table-scroll"',
       'role="region"',

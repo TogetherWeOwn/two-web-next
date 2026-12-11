@@ -30,8 +30,6 @@ const state = vi.hoisted(() => ({
   schema: "",
   clients: [] as { end: () => Promise<void> }[],
 }));
-// Keep the real mounted route, driver and SQL. Only pin request connections to
-// the fixture's schema and the explicitly authorized empty test password.
 vi.mock("postgres", async (importOriginal) => {
   const { default: original } = await importOriginal<{ default: typeof postgres }>();
   return {
@@ -55,8 +53,6 @@ const CC_CODE_POINTS = [
   ...Array.from({ length: 0x21 }, (_, i) => 0x7f + i),
 ];
 const ccName = (cp: number) => `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
-// Embed the control in an otherwise clean 26-character key so a null result
-// can only be caused by the control character, never by the length bound.
 const embed = (ch: string) => `${"Z".repeat(12)}${ch}${"Z".repeat(13)}`;
 
 const REPRESENTATIVES = [
@@ -103,7 +99,6 @@ describe("stored event key control bytes (pure)", () => {
     },
   );
 
-  // Regression controls: these already resolve to null today and must stay null.
   it.each([
     { label: "lone surrogate", key: "Z\ud800" },
     { label: "empty string", key: "" },
@@ -115,8 +110,6 @@ describe("stored event key control bytes (pure)", () => {
     expect(storedEventKey(key)).toBeNull();
   });
 
-  // Out of scope guard: the event-key rule is stricter than the field
-  // validators on its own terms; field validation must not change with it.
   it("leaves field validation accepting a newline in description", () => {
     const result = validateFields({
       title: "Synthetic event",
@@ -161,8 +154,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
 
     beforeAll(async () => {
       url = testDatabaseUrl(process.env.DATABASE_URL!).href;
-      // max > 1 so a lock-holder transaction and the requests contending
-      // with it can run on the same scoped pool.
       fixture = await createMemberDataFixture(url, { max: 8 });
       sql = fixture.client;
       state.schema = fixture.schemaName;
@@ -259,8 +250,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await expectAudit(result, null, "denied", "event_not_found");
     }
 
-    // The headline contract over real HTTP: no new refusal shape, the audit
-    // row carries a null event_key, never the control-bearing key verbatim.
     for (const { label, ch } of REPRESENTATIVES.slice(0, 4)) {
       it(`mounted read with a ${label} key answers 404 with a null-key audit row`, async () => {
         const result = await httpCall({
@@ -310,8 +299,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       });
     }
 
-    // A near miss must never resolve to the owned event: one character of a
-    // real ULID replaced by a control byte is a null key, not that event.
     for (const op of ["read", "update", "publish", "cancel"] as const) {
       it(`${op} with an LF-mutated owned key misses the event, then the clean key reuses the idempotency key`, async () => {
         const eventKey = await createOwned();
@@ -425,8 +412,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       return { promise, resolve };
     }
 
-    // Hold one advisory lock in an open transaction for the duration of
-    // `run`; the lock is released when the transaction ends.
     async function withHeldLock<T>(lockName: string, run: () => Promise<T>): Promise<T> {
       const locked = signal();
       const release = signal();
@@ -464,7 +449,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
           await expectAudit(busy, null, "error", "operation_busy");
         }
       });
-      // With the lock released the same shapes are plain null-key misses.
       const after = await serviceCall(
         {
           op: "cancel",
@@ -506,8 +490,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     it("lock names never carry the control bytes themselves", async () => {
       const eventKey = await createOwned();
       const mutated = eventKey.slice(0, 25) + "\n";
-      // Holding the lock a control-bearing key would name today must not
-      // block the request at all: that lock name is never taken.
       await withHeldLock(`agent-event:${mutated}`, async () => {
         const result = await serviceCall(
           { op: "cancel", idempotency_key: randomUUID(), event_key: mutated },

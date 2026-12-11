@@ -82,8 +82,6 @@ const env: Env = {
   SESSION_SECRET,
 };
 
-// The wished-for seam, expressed as intersections so this file typechecks
-// both before and after the Builder adds the fields for real.
 type ReqWithUrl = KitProfileRequest & { url?: string };
 type DepsWithSecret = KitProfileDeps & { sessionSecret?: string };
 type RedirectWithCookie = Extract<KitProfileOutcome, { kind: "redirect" }> & {
@@ -180,7 +178,6 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
     expect(jar[LOGIN_INTENDED_COOKIE]).toBeTruthy();
     const done = await consume(jar);
     expect(await done.text()).toBe("/profile?tab=games");
-    // Terminal consume clears both journey cookies (existing contract).
     const cleared = done.headers.getSetCookie().join("\n");
     expect(cleared).toContain(`${LOGIN_INTENDED_COOKIE}=; Max-Age=0`);
     expect(cleared).toContain(`${LOGIN_NEXT_COOKIE}=; Max-Age=0`);
@@ -224,8 +221,6 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
     expect(outcome.intendedCookie).toBeTruthy();
     const jar = applySetCookie({}, outcome.intendedCookie!);
     const value = jar[LOGIN_INTENDED_COOKIE]!;
-    // The raw destination must not ride unsigned, and flipping the signature
-    // tail must destroy verification (a plaintext value would survive this).
     expect(decodeURIComponent(value)).not.toBe("/profile");
     jar[LOGIN_INTENDED_COOKIE] = `${value.slice(0, -1)}${value.endsWith("A") ? "B" : "A"}`;
     const done = await consume(jar);
@@ -250,7 +245,6 @@ describe("guest bounce records the intended member page (signed, bounded)", () =
   ])(
     "oversized %s: still enters OAuth, records no live cookie, and clears stale intended state",
     async (_label, dest) => {
-      // A stale live intended cookie from an abandoned earlier journey.
       const stale = (
         await serializeSigned(LOGIN_INTENDED_COOKIE, "/events?stale=1", SESSION_SECRET, {
           path: "/",
@@ -427,7 +421,6 @@ describe("bindings thread the request through (source pins)", () => {
     const src = read(path);
     const bindingEmits =
       src.includes("intendedCookie") && /(cookies\.|set-cookie|setHeaders)/i.test(src);
-    // Equivalent placement: the hook layer appends it to the 302 instead.
     const hookEmits = /intendedCookie/.test(
       `${read("web/src/hooks.server.ts")}\n${read("src/route-ownership.ts")}`,
     );

@@ -234,11 +234,6 @@ describe("profile games JSON/form round-trip", () => {
 });
 
 describe("profile save Accept media-range selection", () => {
-  // The JSON contract below is the existing lowercase-`application/json`
-  // behavior. Mixed-case spellings of the same media range must select it
-  // identically; names that merely contain the text `application/json`
-  // must not. Wildcard and q-value preference policy are intentionally not
-  // pinned here: this only exercises exact media-range matching.
   const valid = { bio: "Updated", timezone: "UTC", games: ["Go", "Chess"] };
   const invalid = { bio: "a", timezone: "Mars/Base", games: ["<b>x</b>"] };
   const jsonAck = { saved: true, message: "Profile saved." };

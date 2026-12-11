@@ -64,10 +64,8 @@ describe("createBotClient (ported InternalActionClient)", () => {
     expect(Object.keys(headers).sort()).toEqual(
       ["content-type", "X-TWO-Key-Id", "X-TWO-Nonce", "X-TWO-Signature", "X-TWO-Timestamp"].sort(),
     );
-    // Natural idempotency: no Idempotency-Key header at all (absent, not blank).
     expect(headers["X-TWO-Key-Id"]).toBe("web-staging");
     expect(headers["X-TWO-Signature"]).toMatch(/^sha256=[0-9a-f]{64}$/);
-    // The signed bytes are the sent bytes: body sha256 matches what the signer would hash.
     const body = seen[0]!.init.body as string;
     expect(body).toBe(
       '{"action":"role.assign","discord_id":"900000000000009999","role_key":"rocketleague"}',
@@ -144,7 +142,7 @@ describe("createBotClient (ported InternalActionClient)", () => {
     const body = JSON.parse(seen[0]!.init.body as string);
     expect(body).toMatchObject({ action: "event.upsert", event_key: "e1", location: "L" });
     expect("channel_key" in body).toBe(false);
-    expect("description" in body).toBe(false); // omitted, not null
+    expect("description" in body).toBe(false);
   });
 
   it("an unreadable success (unknown outcome) is transport, not refusal", async () => {
@@ -459,16 +457,11 @@ describe("createBotClient (ported InternalActionClient)", () => {
       await once(redirect, "listening");
       try {
         const source = redirect.address() as { port: number };
-        // The client fetches only https: endpoints, so it gets one. This fetch
-        // hands the same request, init untouched, to the real runtime fetch on
-        // the plaintext loopback server: the redirect handling stays the
-        // runtime's own.
         const fetchFn = (url: string, init: RequestInit) =>
           fetch(url.replace(opts.url, `http://127.0.0.1:${source.port}`), init);
         const client = createBotClient({ ...opts, fetchFn: fetchFn as unknown as typeof fetch });
         const attempt = client.assignRole({ userId: "1", roleKey: "r" });
         await expect(attempt).rejects.toThrow(BotTransportError);
-        // The 3xx reached the redirect refusal, not the endpoint guard.
         await expect(attempt).rejects.toThrow(
           `bot answered with a redirect (${status}); not followed`,
         );
@@ -495,7 +488,6 @@ describe("createBotClient (ported InternalActionClient)", () => {
     const error = await client.assignRole({ userId: "1", roleKey: "r" }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(BotTransportError);
     expect((error as Error).message).toBe("bot unreachable");
-    // A URL parser error would carry the raw input, credentials included.
     expect((error as { cause?: unknown }).cause).toBeUndefined();
     expect(fetchFn).not.toHaveBeenCalled();
   });

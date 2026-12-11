@@ -29,8 +29,6 @@ for (const target of ["Hono", "Kit"] as const) {
           expect(row).not.toContain('data-testid="event-schedule-availability"');
           expect(row).not.toContain(forbidden);
 
-          // Same path and capacity on a published row must expose the verdict;
-          // an empty renderer or a hidden event cannot satisfy the negative pin.
           data.upcoming = [event(overrides)];
           expect(await render(data, target)).toContain(forbidden);
         },

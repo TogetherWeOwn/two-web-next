@@ -7,7 +7,6 @@ const database = requireTestDatabase(process.env.DATABASE_URL);
 if (!process.env.GITHUB_ENV) throw new Error("Missing GitHub step environment file");
 const qaToken = randomBytes(32).toString("hex");
 const sessionSecret = randomBytes(32).toString("hex");
-// Fresh non-production signing material for this runner, never repo secrets.
 process.stdout.write(`::add-mask::${qaToken}\n::add-mask::${sessionSecret}\n`);
 await writeFile(
   new URL(".dev.vars", import.meta.url),

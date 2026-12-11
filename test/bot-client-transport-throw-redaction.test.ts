@@ -30,11 +30,8 @@ const URL = "https://bot-staging.internal.example";
 const KEY_ID = "web-staging";
 const UUID = "1e9d2f1a-2b3c-4d5e-8f90-123456789abc";
 const USER_ID = "900000000000009999";
-// Distinctive on purpose: substring checks must not false-positive on prose.
 const TOKEN = "CANARY-TRANSPORT-5m8q2z7k";
 const BODY = `Announcement body ${TOKEN}-BODY: the spring fair moves indoors.`;
-// One fixed diagnostic string stays far below this; an interpolated raw
-// runtime message with URLs and addresses need not.
 const MAX_THROW_MESSAGE = 120;
 
 type Seen = { url: string; init: RequestInit };
@@ -65,7 +62,6 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
 
 type ThrownTransport = BotTransportError & { cause?: unknown };
 
-/** Runs one role.assign that must throw; returns the thrown value. */
 async function thrownFrom(impl: FetchImpl, timeoutSeconds?: number): Promise<ThrownTransport> {
   const { client } = clientWith(impl, timeoutSeconds);
   let thrown: unknown;
@@ -78,7 +74,6 @@ async function thrownFrom(impl: FetchImpl, timeoutSeconds?: number): Promise<Thr
   return thrown as ThrownTransport;
 }
 
-/** The contract every fetch-rejection fixture must satisfy. */
 function expectCleanThrow(err: ThrownTransport, raw: unknown, forbidden: string[]) {
   expect(err).toBeInstanceOf(Error);
   expect(exceptionClass(err)).toBe("BotTransportError");
@@ -87,7 +82,6 @@ function expectCleanThrow(err: ThrownTransport, raw: unknown, forbidden: string[
   for (const text of forbidden) {
     expect(err.message, `message must not carry ${JSON.stringify(text)}`).not.toContain(text);
   }
-  // The original rejection is diagnostics material, carried structurally.
   expect(err.cause).toBe(raw);
 }
 
@@ -230,18 +224,12 @@ describe("controls: neighbouring fixed-string surfaces are already clean and sta
     ["a null JSON body", null],
     ["a scalar JSON body", `bare string ${TOKEN}`],
   ])("%s throws the fixed ok-field serialization string", async (_label, body) => {
-    // The { note } fixture above reaches only the `!("ok" in json)` disjunct;
-    // null pins `json === null` and the scalar pins `typeof json !== "object"`.
     const err = await thrownFrom(async () => jsonResponse(200, body));
     expect(err.message).toBe("bot answered without an `ok` field");
     expect(err.message).not.toContain(TOKEN);
   });
 
   it("an ok:true envelope without a result object throws the fixed serialization string", async () => {
-    // Premise check (2026-10-19 probe): these two serialization throws carry
-    // no `cause` by design — unlike the fetch-rejection throw ("bot
-    // unreachable", { cause }) — so the pin is exact message plus no raw-body
-    // leak into the message. No production change per card scope.
     const err = await thrownFrom(async () =>
       jsonResponse(200, { ok: true, request_id: "r1", note: TOKEN }),
     );
@@ -250,8 +238,6 @@ describe("controls: neighbouring fixed-string surfaces are already clean and sta
   });
 
   it("an ok:true envelope with result:null throws the fixed serialization string", async () => {
-    // typeof null === "object": the missing-result fixture above reaches only
-    // the typeof disjunct, so this pins `body.result === null`.
     const err = await thrownFrom(async () =>
       jsonResponse(200, { ok: true, result: null, request_id: "r1", note: TOKEN }),
     );
@@ -274,8 +260,6 @@ describe("controls: neighbouring fixed-string surfaces are already clean and sta
   ])(
     "an ok:false envelope with error %s throws the fixed serialization string",
     async (_label, body) => {
-      // The error-object fixture above reaches only the `typeof error.code`
-      // disjunct; these normalize to null and pin `!error`.
       const err = await thrownFrom(async () => jsonResponse(200, body));
       expect(err.message).toBe("bot failure has no error code");
       expect(err.message).not.toContain(TOKEN);

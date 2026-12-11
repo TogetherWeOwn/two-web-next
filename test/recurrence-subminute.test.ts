@@ -6,7 +6,6 @@ import { events } from "../src/db/admin-schema";
 import { utcToWall } from "../src/admin/validation";
 import { createMemberDataFixture, type MemberDataFixture } from "./helpers/member-data-db";
 
-// Stored/imported instants can carry more precision than the minute-only form.
 describe("recurrence preserves stored sub-minute times", () => {
   it("keeps UTC seed seconds and milliseconds in every child without changing the parent", () => {
     const starts = new Date("2026-10-04T20:00:27.125Z");
@@ -190,8 +189,6 @@ describe("recurrence preserves stored sub-minute times", () => {
   );
 });
 
-// Import-style rows go directly into the owned fixture schema; they need not
-// have passed through the minute-only event form or create-time materialisation.
 describe.skipIf(!process.env.DATABASE_URL)(
   "stored sub-minute series reconciliation (agent-testdb)",
   () => {

@@ -60,28 +60,20 @@ import { createMemoryProfileStore } from "../src/profiles/store";
 import { validateProfile } from "../src/profiles/validation";
 import { createMemorySessionStore, hashToken, newSessionToken } from "../src/sessions";
 
-// Special characters as explicit code points (never literal bytes: bidi and
-// zero-width characters are invisible in diffs).
-const BIDI_OVERRIDE = String.fromCodePoint(0x202e); // U+202E right-to-left override
-const BIDI_ISOLATE = String.fromCodePoint(0x2066); // U+2066 left-to-right isolate
-const ZWSP = String.fromCodePoint(0x200b); // U+200B zero-width space
-const BOM = String.fromCodePoint(0xfeff); // U+FEFF byte order mark / ZWNBSP
+const BIDI_OVERRIDE = String.fromCodePoint(0x202e);
+const BIDI_ISOLATE = String.fromCodePoint(0x2066);
+const ZWSP = String.fromCodePoint(0x200b);
+const BOM = String.fromCodePoint(0xfeff);
 const NUL = String.fromCodePoint(0x00);
 const BEL = String.fromCodePoint(0x07);
 const DEL = String.fromCodePoint(0x7f);
-// Family: man + ZWJ + woman + ZWJ + girl + ZWJ + boy — a genuine multi-person
-// emoji ZWJ sequence the shared rule admits.
 const FAMILY = String.fromCodePoint(0x1f468, 0x200d, 0x1f469, 0x200d, 0x1f467, 0x200d, 0x1f466);
 const WOMAN_TECHNOLOGIST = String.fromCodePoint(0x1f469, 0x200d, 0x1f4bb);
 // Orthographic joiners (RFC 5892 A.1/A.2): Sinhala "sri" (virama + ZWJ) and
 // Persian "books" (ZWNJ between joining letters).
 const SINHALA = String.fromCodePoint(0x0dc1, 0x0dca, 0x200d, 0x0dbb, 0x0dd3);
 const PERSIAN_BOOKS = String.fromCodePoint(0x06a9, 0x062a, 0x0627, 0x0628, 0x200c, 0x0647, 0x0627);
-// Emoji subdivision flag (England): black flag + tag "gbeng" + CANCEL TAG.
-// Tags are refused everywhere else, so this pins the one admitted shape.
 const ENGLAND = String.fromCodePoint(0x1f3f4, 0xe0067, 0xe0062, 0xe0065, 0xe006e, 0xe0067, 0xe007f);
-// One variation selector after its base: emoji presentation (heart + VS16),
-// a keycap, and a Japanese ideographic variation sequence (U+845B + VS17).
 const HEART = String.fromCodePoint(0x2764, 0xfe0f);
 const KEYCAP = String.fromCodePoint(0x23, 0xfe0f, 0x20e3);
 const KUZU_IVS = String.fromCodePoint(0x845b, 0xe0100);
@@ -138,7 +130,6 @@ describe("the shared oracle itself (spec sanity)", () => {
       expect(containsControlCharacters(`a${char}b`)).toBe(true);
       expect(containsControlCharacters(`${char}Halo`)).toBe(true);
     }
-    // Only the BOM is trim-hidden; that is why the raw check matters.
     expect(`${BOM}Halo`.trim()).toBe("Halo");
     expect(containsControlCharacters(`${BOM}Halo`.trim())).toBe(false);
     expect(containsControlCharacters(FAMILY)).toBe(false);
@@ -156,8 +147,6 @@ describe("validateProfile refuses bidi and invisible format characters (raw, pre
       });
 
       it.each(NAMED)("refuses $label behind or between ordinary spaces", ({ char }) => {
-        // Spaces alone trim away; the raw entry must still refuse, never be
-        // silently cleaned into an accepted value.
         for (const value of [` ${char}Halo`, `Halo${char} `, ` ${char} `]) {
           expectRefusal(validateProfile(shape.input(value)), shape.field, char);
         }
@@ -327,8 +316,6 @@ describe("validateProfile keeps accepting what the shared rule admits (controls)
     }
     const F = String.fromCodePoint;
     for (const value of [
-      // A flag whose tag run carries hidden text, an unterminated tag run,
-      // a tag run on a non-flag base, a leading selector, stacked selectors.
       F(0x1f3f4, 0xe0068, 0xe0069, 0xe0064, 0xe0064, 0xe0065, 0xe006e, 0xe0021, 0xe007f),
       F(0x1f3f4, 0xe0067, 0xe0062, 0xe0065, 0xe006e, 0xe0067),
       F(0x61, 0xe0067, 0xe0062, 0xe007f),
@@ -370,8 +357,6 @@ describe("validateProfile keeps accepting what the shared rule admits (controls)
     });
   });
 });
-
-// --- Route boundary: 422 field shape, no save, no silent strip. -------------
 
 const memberId = "100000000000000001";
 const secret = "test-session-secret-at-least-32-bytes-long";
@@ -458,7 +443,6 @@ describe("profile write boundary refuses bidi/invisible text (in-memory fixtures
     expect(body.error).toBe("invalid");
     expect(Object.keys(body.fields)).toEqual(["bio"]);
     expect(body.fields.bio).toMatch(MESSAGE_NAMES_THE_CLASS);
-    // The rejected input is never reflected in the refusal.
     expect(JSON.stringify(body)).not.toContain(BIDI_OVERRIDE);
     expect(harness.save).not.toHaveBeenCalled();
     expect(harness.store.rows.get(memberId)).toEqual(harness.seededRow);
@@ -499,7 +483,6 @@ describe("profile write boundary refuses bidi/invisible text (in-memory fixtures
   it("handles a previously stored now-refused bio on next save: same 422, row untouched, no strip", async () => {
     const legacyBio = `Legacy${BIDI_OVERRIDE}bio`;
     const harness = await routeSetup({ bio: legacyBio, games: ["Chess"], timezone: "UTC" });
-    // The member resubmits the stored bio unchanged while editing the timezone.
     const res = await harness.jsonPatch({
       bio: legacyBio,
       games: ["Chess"],
@@ -510,8 +493,6 @@ describe("profile write boundary refuses bidi/invisible text (in-memory fixtures
     expect(Object.keys(body.fields)).toEqual(["bio"]);
     expect(body.fields.bio).toMatch(MESSAGE_NAMES_THE_CLASS);
     expect(harness.save).not.toHaveBeenCalled();
-    // Stored text is neither rewritten nor silently cleaned: the row is the
-    // seeded row byte-for-byte, legacy bio and old timezone included.
     expect(harness.store.rows.get(memberId)).toEqual(harness.seededRow);
   });
 

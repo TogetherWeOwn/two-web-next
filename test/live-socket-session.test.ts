@@ -80,7 +80,7 @@ it("returns a non-bearer reference only for an exact live row, not rotation grac
   const successorRef = await hashToken(successor);
   const successorCookie = await signed(successor);
   expect(await store.rotate(ref, { ...viewer, tokenHash: successorRef, expiresAt })).toBe(true);
-  expect(await store.get(ref)).toEqual(viewer); // Ordinary request readers still get grace.
+  expect(await store.get(ref)).toEqual(viewer);
   expect(await resolve(cookie)).toEqual(denied);
   expect(await resolve(successorCookie)).toMatchObject({ kind: "session", ref: successorRef });
   time = expiresAt.getTime();

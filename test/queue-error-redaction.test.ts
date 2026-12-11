@@ -1,7 +1,3 @@
-// TOG-11627: terminal queue alerts and diagnostics are class-only.
-// Bot refusal messages, thrown error messages and provider bodies can carry
-// tokens, SQL or personal data, so they never reach console output,
-// queue.failing or the ledger. Stable failure codes survive (sanitized).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { announcementStore } from "./helpers/announcement-store";
 import { consume } from "../src/jobs/consumer";
@@ -13,8 +9,6 @@ const TOK = "***synthetic-queue-token-9q2z***";
 const SQL = "***synthetic-select-secret-4m7x***";
 const PII = "***synthetic-member-mail-6k1p***";
 
-// Newline injection: a hostile event key or provider code must not split a
-// diagnostic line or forge alert fields.
 const SPLIT = "e1\ninjected-field";
 
 function deps(announcementAttempts = 1): {
@@ -134,7 +128,6 @@ describe("terminal queue alerts and diagnostics are class-only", () => {
       exception: "The bot refused announcement.post with `action_not_allowed`",
     });
     leakFree(lines, d.failedReasons);
-    // The ledger keeps the same bounded classification (not the raw message).
     expect(d.failedReasons).toEqual([
       "The bot refused announcement.post with `action_not_allowed`",
     ]);
@@ -194,7 +187,6 @@ describe("terminal queue alerts and diagnostics are class-only", () => {
     expect(failing).toHaveLength(2);
     expect(failing[0]).toMatchObject({ exception: "TypeError" });
     expect(failing[1]).toMatchObject({ exception: "RangeError" });
-    // No second log line per message, and the throw path keeps job identity + attempts.
     expect(failing[0]).toMatchObject({
       queue: "two-internal-action",
       job: "CallInternalAction",
@@ -206,7 +198,6 @@ describe("terminal queue alerts and diagnostics are class-only", () => {
       attempts: SYNC_EVENT.tries,
     });
     leakFree(lines, d.failedReasons);
-    // Every captured diagnostics line is single-line: hostile newlines never split the log.
     for (const line of lines) expect(line).not.toContain("\nforged-line");
   });
 
@@ -256,8 +247,6 @@ describe("terminal queue alerts and diagnostics are class-only", () => {
       },
     };
     const store = deps().events;
-    // An escaping throw (not a transport wait, which the handler absorbs into
-    // a "gave up" outcome) to exercise the consumer's throw path end to end.
     const bot = {
       upsertEvent: async () => {
         throw new TypeError(`boom ${SQL} ${TOK}\nforged-line`);
@@ -279,8 +268,6 @@ describe("terminal queue alerts and diagnostics are class-only", () => {
       attempts: SYNC_EVENT.tries,
       exception: "TypeError",
     });
-    // Lock/ledger diagnostics use the structured class shape, not raw error text
-    // (the lock stub throws a plain Error whose message carries SQL + a token).
     expect(lines.filter((l) => l.includes("queue lock release failed"))).toHaveLength(1);
     expect(lines.filter((l) => l.includes("queue lock release failed"))[0]).toContain(
       '"exception":"Error"',
@@ -315,7 +302,6 @@ describe("terminal queue alerts and diagnostics are class-only", () => {
     expect(attempt.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 7 });
     expect(attempt.ack).not.toHaveBeenCalled();
 
-    // Without a jobId there is no ledger row, so capture the alert reason instead.
     const d2 = deps(CALL_INTERNAL_ACTION.tries);
     const terminal = {
       postAnnouncement: async () => ({

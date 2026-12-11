@@ -34,7 +34,6 @@ describe("CSS dictionary packing", () => {
   });
 
   it("returns the last complete state when the unique-candidate limit is reached", () => {
-    // The four-digit windows are unique, so the first scan exceeds the map cap.
     const alphabet = "0123456789abcdef";
     const digits = Array<number>(65).fill(0);
     let css = "";

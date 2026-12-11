@@ -84,7 +84,6 @@ async function assertDisclosure(
   evidenceName: string,
 ) {
   const details = card.locator("details");
-  // Fail promptly on base for the actual missing behavior, not a selector timeout.
   expect(await details.count(), "long card needs a native description disclosure").toBe(1);
   const summary = details.locator("summary");
   await expect(summary).toBeVisible();
@@ -92,7 +91,6 @@ async function assertDisclosure(
   const collapsed = await card.innerText();
   expect(collapsed).toContain(description.slice(0, 80));
   expect(collapsed).not.toContain("SCAN-END");
-  // A bounded excerpt, not the entire description hidden only from AT.
   const prose = [...collapsed.slice(collapsed.indexOf("SCAN-BEGIN"))];
   const original = [...description];
   let prefixLength = 0;
@@ -105,7 +103,6 @@ async function assertDisclosure(
   expect(await details.locator("h3, time, .schedule-actions").count()).toBe(0);
   expect(await details.innerText()).not.toContain("Community lounge");
 
-  // Reach summary through ordinary Tab order rather than toggling .open in JS.
   await card.locator("h3 a").focus();
   let reached = false;
   for (let tab = 0; tab < 10; tab++) {
@@ -127,7 +124,6 @@ async function assertDisclosure(
   expect((await nextCard.boundingBox())!.y).toBeGreaterThan(closedTop);
   await page.keyboard.press("Space");
   await expect(details).not.toHaveAttribute("open");
-  // No persistence/rebinding helper is needed to close the native element.
   expect((await nextCard.boundingBox())!.y).toBeCloseTo(closedTop, 0);
 }
 
@@ -195,7 +191,6 @@ for (const twin of ["Hono", "Kit"] as const) {
           "list",
         );
         expect(new URL(page.url()).hash).toBe(`#event-${EVENT_KEY}`);
-        // A full-page fallback cannot masquerade as a successful enhanced swap.
         expect(requests.documents).toHaveLength(1);
         expect(requests.fragments).toEqual([`/events?event=${EVENT_KEY}`]);
         await expect(card).toHaveCount(1);

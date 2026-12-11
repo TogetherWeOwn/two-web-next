@@ -16,8 +16,6 @@ import { sha256Hex } from "../src/bot/signer";
 // @ts-expect-error Standalone operator CLI has no declaration file.
 import { importAudit } from "../bin/import/audit.mjs";
 
-// Deliberately do not use inherited DATABASE_URL: this suite accepts only an
-// explicit opt-in test URL, validated before connecting or creating any schema.
 const raw = process.env.AUDIT_IMPORT_TEST_DATABASE_URL;
 const suite = raw ? describe : describe.skip;
 const now = new Date("2026-09-30T00:00:00Z");
@@ -100,7 +98,6 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
     const rows: Record<string, unknown> = {};
     const sequences: Record<string, unknown> = {};
     for (const name of names) {
-      // Server-side text preserves JSON shape and timestamp microseconds.
       rows[name] = [
         ...(await legacy.unsafe(`SELECT row_to_json(evidence)::text AS row
         FROM "${sourceSchema}"."${name}" AS evidence ORDER BY id`)),
@@ -119,8 +116,6 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
     let index = 0;
     for (const name of names) {
       if (name === "agent_event_grants") continue;
-      // Exercise both is_called states, with last_value below historical IDs:
-      // an aliased apply used to change all four sequences despite skipping IDs.
       await legacy`SELECT setval(${`"${sourceSchema}"."${name}_id_seq"`}::regclass,
         ${index + 1}, ${index % 2 === 1})`;
       index++;
@@ -154,8 +149,6 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
       const url = testDatabaseUrl(raw!);
       const alias = new URL(url.href);
       alias.protocol = url.protocol === "postgres:" ? "postgresql:" : "postgres:";
-      // Both spellings are validated authorized synthetic targets; no DNS or
-      // credential alias is resolved and no inherited environment is passed on.
       testDatabaseUrl(alias.href);
       expect(alias.href).not.toBe(url.href);
       await seedSourceSequences();
@@ -240,7 +233,6 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
 
   it("runs the actual CLI with raw clients, preserving JSON and every UTC timestamp on apply and rerun", async () => {
     const url = testDatabaseUrl(raw!);
-    // Keep this real-clock CLI test within retention as the pinned fixture ages.
     await legacy.unsafe(`UPDATE "${sourceSchema}".agent_event_idempotency_keys
       SET created_at = date_trunc('day', now() AT TIME ZONE 'UTC') - interval '1 day' + interval '0.123456 seconds'
       WHERE id = 94001`);
@@ -379,7 +371,6 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
     expect(await fixture.client`SELECT key FROM agent_event_idempotency_keys`).toEqual([
       { key: "synthetic-recent" },
     ]);
-    // Explicit historical IDs must not make the next app INSERT collide.
     const [next] =
       await fixture.client`INSERT INTO activity_log (description) VALUES ('Synthetic post-import write') RETURNING id`;
     expect(next!.id).toBeGreaterThan(93002);
@@ -405,7 +396,7 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
       expect(row!.description).toBe("Synthetic Next evidence");
       const [grant] =
         await fixture.client`SELECT disabled_at FROM agent_event_grants WHERE verifier_hash = ${"a".repeat(64)}`;
-      expect(grant!.disabled_at).not.toBeNull(); // --enable-grants never updates an existing disabled grant.
+      expect(grant!.disabled_at).not.toBeNull();
     } finally {
       for (const name of ["member_data_access_logs", "activity_log", "agent_event_audits"]) {
         await fixture.client.unsafe(`DROP TRIGGER immutable ON "${name}"`);
@@ -504,9 +495,9 @@ suite("audit import into the migrated Next schema (disposable test DB only)", ()
     try {
       await run({ dryRun: false, enableGrants: true });
       const rows = await fixture.client`SELECT disabled_at FROM agent_event_grants ORDER BY id`;
-      expect(rows[0]!.disabled_at).not.toBeNull(); // Already consumed in legacy.
-      expect(rows[1]!.disabled_at).not.toBeNull(); // Disabled in legacy.
-      expect(rows[2]!.disabled_at).toBeNull(); // Proven unused.
+      expect(rows[0]!.disabled_at).not.toBeNull();
+      expect(rows[1]!.disabled_at).not.toBeNull();
+      expect(rows[2]!.disabled_at).toBeNull();
       expect(await fixture.client`SELECT event_key FROM events`).toEqual([]);
       const denied = await create(spentToken, "fresh-spent-key");
       expect(denied).toMatchObject({ status: 403, body: { reason: "grant_disabled" } });

@@ -112,7 +112,6 @@ describe("member-profile requests fired", () => {
   it("binder sends a single PATCH and none on cancel", () => {
     const js = readFileSync("public/islands/member-profile.js", "utf8");
     expect(js.match(/fetch\(/g)?.length).toBe(1);
-    // Whitespace-tolerant: the served binder is the minified build output.
     expect(js).toMatch(/method:\s*"PATCH"/);
     expect(js).toContain('addEventListener("reset"');
   });
@@ -177,7 +176,6 @@ describe("member-profile session recovery", () => {
     expect(store.rows.get(ALICE)).toMatchObject({ bio: null, games: [], timezone: null });
     expect(await sessions.isActive(statusHash)).toBe(true);
 
-    // Sign the already rotated token without issuing a new store row/probe key.
     const replacementCookie = (
       await serializeSigned("__Host-two_session", replacementToken, SECRET, {
         path: "/",
@@ -270,8 +268,6 @@ describe("member-profile states rendered", () => {
   });
   it("binder carries every state's copy", () => {
     const js = readFileSync("public/islands/member-profile.js", "utf8");
-    // The served binder is minified: the em dash in the save-failed copy is
-    // a — escape there, so compare with escapes resolved.
     const unescaped = js.replace(/\\u2014/g, "—").replace(/\\u2026/g, "…");
     for (const c of [
       PROFILE_COPY.saved,
@@ -283,7 +279,6 @@ describe("member-profile states rendered", () => {
       PROFILE_COPY.stillSaving,
     ])
       expect(unescaped).toContain(c);
-    // The throttled wait is dynamic, so only its stable prefix is pinned.
     expect(unescaped).toContain("Too many requests. Your changes are still here — try again in ");
     for (const t of [
       "profile-saved",
@@ -404,9 +399,6 @@ describe("member-profile spam trap", () => {
     expect(rsvpHoneyFilled(undefined)).toBe(false);
     expect(rsvpHoneyFilled(null)).toBe(false);
     expect(rsvpHoneyFilled("")).toBe(false);
-    // Duplicate keys arrive as arrays (parseBody all:true, queries()): any
-    // filled element trips, so a filled duplicate cannot hide behind an
-    // empty sibling in either position.
     expect(rsvpTrapTripped({ [RSVP_HONEY_FIELD]: ["", "spam"] })).toBe(true);
     expect(rsvpTrapTripped({ [RSVP_HONEY_FIELD]: ["spam", ""] })).toBe(true);
     expect(rsvpTrapTripped({ [RSVP_HONEY_FIELD]: ["", ""] })).toBe(false);

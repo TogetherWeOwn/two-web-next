@@ -71,9 +71,6 @@ const liveGrant = (overrides: Partial<FakeGrant> = {}): FakeGrant => ({
   ...overrides,
 });
 
-// Representative control characters: NUL plus non-whitespace C0 controls
-// and DEL. Tab/LF/CR are deliberately not pinned either way for these
-// machine fields.
 const CONTROL_CASES = [
   { label: "NUL U+0000", ch: "\u0000" },
   { label: "SOH U+0001", ch: "\u0001" },
@@ -97,9 +94,6 @@ function noFetch() {
   );
 }
 
-// PostgreSQL `text` cannot carry U+0000: a real bind raises 22021. The
-// plain fake accepts any string, so wrap it to reproduce that one driver
-// behaviour and to record the values offered to the audit INSERT.
 function pgTextDouble(fake: FakeAgentDb) {
   const auditValues: unknown[][] = [];
   const guard = (args: unknown[]) => {
@@ -144,9 +138,6 @@ async function setup(grant: FakeGrant | null = liveGrant()) {
   return { fake, sql, auditValues, call };
 }
 
-// No value offered to (or recorded by) the audit INSERT may carry the
-// hostile bytes raw: the refusal is audited sanitised or not audited,
-// never by persisting the attacker's control character.
 function expectNoControlInAudit(fake: FakeAgentDb, auditValues: unknown[][]) {
   for (const row of auditValues) {
     for (const value of row) {
@@ -167,7 +158,6 @@ function expectAdmission422(a: Answer) {
     request_id: expect.any(String),
   });
   expect(a.body).not.toHaveProperty("replayed");
-  // No credential material is echoed in the refusal.
   expect(JSON.stringify(a.body)).not.toContain(CRED);
 }
 
@@ -267,9 +257,6 @@ describe("control bytes in op (admission)", () => {
 });
 
 describe("hostile envelopes across the deny paths", () => {
-  // Every setup below would otherwise land on a different denial (or on
-  // success); the admission guard must answer 422 first on each, and none
-  // may surface as a 500 from the audit INSERT.
   const denySetups: Array<{
     label: string;
     grant: FakeGrant | null;

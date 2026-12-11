@@ -23,8 +23,6 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../", import.meta.url);
 const SRC = "src";
 
-// Module that defines each bootstrap helper, plus the one barrel that
-// re-exports a helper. Every other src/ module must not name them.
 const DEFINITION_SITES: Record<string, string[]> = {
   "src/sessions.ts": ["migrate", "migrateOAuthJourneys"],
   "src/oauth-journeys.ts": ["migrateOAuthJourneys"],
@@ -34,7 +32,6 @@ const DEFINITION_SITES: Record<string, string[]> = {
   "src/admin/store.ts": ["ensureAccessLogGin"],
 };
 
-// Files allowed to carry DDL text: the fixture-only bootstrap definitions.
 const DDL_SITES = new Set([
   "src/sessions.ts",
   "src/oauth-journeys.ts",
@@ -70,11 +67,6 @@ function codeOnly(text: string): string {
     .join("\n");
 }
 
-// Single DDL finder shared by the src/ scan and the positive controls:
-// per-line matches plus the whitespace-folded whole-text check that
-// catches statements split across lines. Sharing it keeps the controls
-// pinned to the scan: deleting or narrowing the folded branch here turns
-// the suite red instead of letting two copies drift apart.
 function findDdl(code: string): string[] {
   const hits: string[] = [];
   code.split("\n").forEach((line, index) => {
@@ -86,9 +78,6 @@ function findDdl(code: string): string[] {
   return hits;
 }
 
-// Positive controls: one sample per pattern branch, so narrowing or
-// deleting any branch turns the suite red. Kept as plain strings in this
-// test file, which lives outside the scanned src/ tree.
 const DDL_SAMPLES = [
   "create table probe_ddl (id integer)",
   "create index probe_ddl_idx on probe_ddl (id)",
@@ -147,8 +136,6 @@ const HELPER_SAMPLES = [
   "await ensureAccessLogGin(db)",
 ];
 
-// Comment-only text must not trip either pattern: full-line `//` lines and
-// a `/* */` block carrying DDL statements and helper names.
 const COMMENT_ONLY_SAMPLE = `// create table probe_ddl (id integer)
 // await migrateJoin(sql)
 /*
@@ -190,17 +177,10 @@ describe("no runtime DDL in the Worker bundle", () => {
     for (const [file, helpers] of Object.entries(DEFINITION_SITES)) {
       const code = codeOnly(readFileSync(new URL(file, root), "utf8"));
       for (const helper of helpers) {
-        // Presence, not a definition assertion: sessions.ts imports and calls
-        // migrateOAuthJourneys without defining it, and store.ts only
-        // re-exports. If a helper leaves its file entirely, the exemption
-        // must leave with it.
         const referenced = new RegExp(`\\b${helper}\\b`).test(code);
         expect(referenced, `${file} no longer references ${helper}: drop its exemption`).toBe(true);
       }
     }
-    // A DDL exemption must leave with the DDL that justified it: every
-    // DDL_SITES file must still carry a DDL statement after comment
-    // stripping (folded, so split-line statements count).
     for (const file of DDL_SITES) {
       const folded = codeOnly(readFileSync(new URL(file, root), "utf8")).replace(/\s+/g, " ");
       expect(DDL_PATTERN.test(folded), `${file} no longer carries DDL: drop its exemption`).toBe(
@@ -210,26 +190,18 @@ describe("no runtime DDL in the Worker bundle", () => {
   });
 
   it("positive controls pin every scanner branch", () => {
-    // Walk filter: the scan must cover the shipped .ts/.tsx set, so a
-    // future extension rename that shrinks the scan fails here instead of
-    // passing vacuously.
     const files = walk(`${SRC}/`);
     expect(files.length).toBeGreaterThan(100);
     expect(files.some((file) => file.endsWith(".tsx"))).toBe(true);
-    // Every sample goes through the same finder the src/ scan uses, so a
-    // narrowed or deleted finder branch fails here, not just in the scan.
     for (const sample of DDL_SAMPLES) {
       expect(findDdl(sample).length, `DDL sample not flagged: ${sample}`).toBeGreaterThan(0);
     }
     for (const sample of HELPER_SAMPLES) {
       expect(HELPER_PATTERN.test(sample), `helper sample not flagged: ${sample}`).toBe(true);
     }
-    // A statement split across lines evades the per-line check; the shared
-    // finder must still catch it through its folded branch.
     const split = "create\ntable probe_ddl (id integer)";
     expect(split.split("\n").some((line) => DDL_PATTERN.test(line))).toBe(false);
     expect(findDdl(split)).toEqual([" (DDL statement split across lines)"]);
-    // Comment-only text must not trip either pattern.
     const stripped = codeOnly(COMMENT_ONLY_SAMPLE);
     expect(findDdl(stripped)).toEqual([]);
     expect(HELPER_PATTERN.test(stripped)).toBe(false);

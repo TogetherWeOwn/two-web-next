@@ -109,7 +109,6 @@ for (const twin of ["Hono", "Kit"] as const) {
       });
       try {
         const page = await context.newPage();
-        // Serve only the fixture and real local assets, never a remote request.
         const fixture = durationCases[0]!;
         const { status, html } = await renderScheduledPage(
           twin,
@@ -212,8 +211,6 @@ for (const twin of ["Hono", "Kit"] as const) {
             expect(actual).toEqual(expected);
             await native.close();
           }
-          // Keep the existing horizontal mobile grid; expose the occupied
-          // cells before capturing, rather than photographing empty weekdays.
           await page
             .locator('td[data-date="2030-06-01"] a[data-cal-jump]')
             .first()
@@ -242,15 +239,12 @@ for (const twin of ["Hono", "Kit"] as const) {
                 const { left, right, top, bottom } = element.getBoundingClientRect();
                 return { left, right, top, bottom };
               };
-              // Anchor boxes can fit while their text paints over the next day.
-              // Measure every rendered text run, including the cancellation badge.
               const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
               const runs = [];
               for (let text = walker.nextNode(); text; text = walker.nextNode()) {
                 if (!text.textContent?.trim()) continue;
                 const range = document.createRange();
                 range.selectNodeContents(text);
-                // Each run must also fit any ancestor that could clip it.
                 const clips = [];
                 for (
                   let ancestor = text.parentElement;

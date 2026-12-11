@@ -35,7 +35,6 @@ const ROSTER_HTML =
 
 afterEach(() => vi.restoreAllMocks());
 
-/** The override tracks the shipped declaration; only enablement differs. */
 function editManifest(): OwnedRoute[] {
   const shipped = ROUTE_MANIFEST.find((e) => e.method === "GET" && e.path === "/admin/events/:key");
   if (!shipped) throw new Error("shipped GET /admin/events/:key manifest entry missing");
@@ -113,7 +112,6 @@ describe("Kit admin event-edit dispatch: privileged boundary releases and routin
     const body = await res.text();
     expect(body).toContain('action="/admin/events/EVT1"');
     expect(body).toContain('data-testid="rsvp-roster"');
-    // The roster read names its members: exactly one audit row carries them.
     expect(sink).toHaveBeenCalledOnce();
     expect(entries).toHaveLength(1);
     expect(entries[0]?.subjectUserIds).toEqual([SUBJECT]);

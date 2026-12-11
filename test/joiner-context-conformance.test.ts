@@ -32,9 +32,6 @@ const entries = readFileSync(
     }));
   });
 
-// These are independently forbidden by the Cc/bidi/invisible policy, even
-// when the UCD calls them transparent. Exempting a joiner must not erase them.
-// Transparent variation selectors stay admitted: each follows a base here.
 const FORBIDDEN_TRANSPARENT = new Set([0xad, 0x34f, 0x61c, 0x17b4, 0x17b5, 0x180e, 0x200b]);
 function forbiddenElsewhere(cp: number): boolean {
   return (
@@ -51,15 +48,15 @@ function forbiddenElsewhere(cp: number): boolean {
 }
 
 const malformed = [
-  `${ALEF}${ZWNJ}${BEH}`, // R cannot be the left joining boundary.
-  `${BEH}${ZWNJ}${F(0x0621)}`, // HAMZA is U, not R or D.
-  `${BEH}${ZWNJ}${FAMILY}${BEH}`, // Removing emoji must not join the boundaries.
+  `${ALEF}${ZWNJ}${BEH}`,
+  `${BEH}${ZWNJ}${F(0x0621)}`,
+  `${BEH}${ZWNJ}${FAMILY}${BEH}`,
   `${BEH}${FAMILY}${ZWNJ}${BEH}`,
-  `${BEH}${F(0x0903)}${ZWNJ}${BEH}`, // Mc is not automatically transparent.
+  `${BEH}${F(0x0903)}${ZWNJ}${BEH}`,
   `${BEH}${ZWNJ}${F(0x0903)}${BEH}`,
-  `${BEH}\n${ZWNJ}${BEH}`, // Removing allowed whitespace must not create context.
+  `${BEH}\n${ZWNJ}${BEH}`,
   `${BEH}${ZWNJ}${ZWNJ}${BEH}`,
-  F(0x06a9, 0x062a, 0x0627, 0x200c, 0x0647, 0x0627), // Old misspelled "books" fixture.
+  F(0x06a9, 0x062a, 0x0627, 0x200c, 0x0647, 0x0627),
 ];
 
 describe("RFC 5892 joining-type boundaries", () => {
@@ -88,7 +85,6 @@ describe("RFC 5892 joining-type boundaries", () => {
 
   it("checks every UCD joining letter in both boundary directions", () => {
     for (const { cp, type } of entries.filter((entry) => "CDLR".includes(entry.type))) {
-      // ZWJ has its own contextual rule and cannot serve as a joining letter.
       const label = `U+${cp.toString(16)} (${type})`;
       expect(containsControlCharacters(`${F(cp)}${ZWNJ}${BEH}`), `left ${label}`).toBe(
         type !== "L" && type !== "D",
@@ -105,7 +101,6 @@ describe("RFC 5892 joining-type boundaries", () => {
       const mark = F(cp);
       const blocked = forbiddenElsewhere(cp);
       expect(containsControlCharacters(`${BEH}${mark}${ZWNJ}${mark}${BEH}`), label).toBe(blocked);
-      // A transparent character cannot turn alef's R into an L/D boundary.
       expect(containsControlCharacters(`${ALEF}${ZWNJ}${mark}${BEH}`), label).toBe(true);
     }
   });
@@ -115,9 +110,9 @@ describe("RFC 5892 joining-type boundaries", () => {
       `${FAMILY} ${BEH}${ZWNJ}${BEH} ${FAMILY}`,
       F(0x0915, 0x094d, 0x200d, 0x0930),
       F(0x06a9, 0x062a, 0x0627, 0x0628, 0x200c, 0x0647, 0x0627),
-      F(0x0712, 0x200c, 0x0712), // Syriac D boundaries.
-      F(0x1820, 0x200c, 0x1820), // Mongolian D boundaries.
-      F(0x10ac0, 0x200c, 0x10ac0), // Astral Manichaean D boundaries.
+      F(0x0712, 0x200c, 0x0712),
+      F(0x1820, 0x200c, 0x1820),
+      F(0x10ac0, 0x200c, 0x10ac0),
     ]) {
       expect(containsControlCharacters(value)).toBe(false);
     }

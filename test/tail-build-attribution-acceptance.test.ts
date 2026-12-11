@@ -45,8 +45,6 @@ const shaA = "0123456789abcdef0123456789abcdef01234567";
 const shaB = "89abcdef0123456789abcdef0123456789abcdef";
 const versionId = "81da0f67-1e2c-4b6e-9a53-0c7c1d2e3f40";
 
-// Recorded /up body shapes (see the /up revision-marker suite): the
-// marker is informational and rides healthy and degraded bodies alike.
 const upBody = (revision: unknown) =>
   JSON.stringify({
     status: "healthy",
@@ -65,13 +63,9 @@ type Probe = {
   location?: string | null;
   body?: string | null;
   throw?: unknown;
-  // Headers plus one chunk, then the stream never closes: the attribution
-  // read must yield absent attribution on its own deadline instead of
-  // stalling the scheduled run.
   stall?: boolean;
 };
 
-// A body that sends headers plus one chunk and then stalls forever.
 const stalledStream = () =>
   new ReadableStream({
     start(controller) {
@@ -116,14 +110,13 @@ function fixture(
     const path = new URL(target).pathname;
     let next: Probe;
     if (path === "/up") {
-      // Later cron runs repeat the last probe shape: health stays as set up.
       if (queue) {
         next = queue.shift() ?? last;
         last = next;
       } else if (typeof up === "function") {
         next = up();
       } else if (Array.isArray(up)) {
-        next = last; // Unreachable: array inputs always take the queue path.
+        next = last;
       } else {
         next = up;
       }
@@ -185,7 +178,6 @@ const pageFor = (fx: Fixture, event: string) =>
     .map((page) => pageContent(page))
     .find((content) => content.event === event);
 
-// Three failing one-minute runs: health red for 121 s, past the >2 min gate.
 async function runDownPastGate(fx: Fixture) {
   await fx.worker.scheduled(fx.event, upEnv);
   fx.advance(60_000);
@@ -223,10 +215,7 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
       build_sha: shaA,
       delivery: "ops.alert.delivered",
     });
-    // Attribution is read from the probe already made: /up is fetched
-    // exactly once, and the probed set is otherwise unchanged.
     expect(getsFor(fx.send, "/up")).toHaveLength(1);
-    // First probes in check order, then the one retry of the failing check.
     expect(probeGets(fx.send).map(([target]) => new URL(target).pathname)).toEqual([
       "/up",
       "/",
@@ -309,7 +298,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
     await fx.worker.scheduled(fx.event, upEnv);
     fx.advance(60_000);
     await fx.worker.scheduled(fx.event, upEnv);
-    // A new deploy answers /up (still failing) before the page fires.
     current = downUp(markedBody(shaB));
     fx.advance(61_000);
     await fx.worker.scheduled(fx.event, upEnv);
@@ -387,7 +375,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
     const content = pageContent(pages[0]!);
     expect(content.build_sha).toBe(shaA);
     expect(content).not.toHaveProperty("version_id");
-    // The rejected raw value reaches neither the page nor the receipt.
     expect(pages[0]![1].body as string).not.toContain(bogus);
     expect(fx.sink.mock.calls[0]![0]).not.toContain(bogus);
   });
@@ -436,9 +423,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
       const content = pageContent(pages[0]!);
       expect(content).toMatchObject({ event: "synthetic.down", check: "/events" });
       expect(content).not.toHaveProperty("build_sha");
-      // The rejected raw value reaches neither the page nor the receipt.
-      // (Trimmed: the JSON envelope legitimately contains spaces/newlines
-      // of its own, but never the commit characters themselves.)
       expect(pages[0]![1].body as string).not.toContain(commit.trim());
       expect(fx.sink.mock.calls[0]![0]).not.toContain(commit.trim());
       expect(getsFor(fx.send, "/up")).toHaveLength(1);
@@ -486,7 +470,6 @@ describe("acceptance: Tail pages carry build attribution from /up", () => {
       expect(content).toMatchObject({ event: "synthetic.down", check: "/events" });
       expect(content).not.toHaveProperty("build_sha");
       expect(content).not.toHaveProperty("version_id");
-      // A SHA-shaped string buried in an unparseable shape is not scraped.
       expect(pages[0]![1].body as string).not.toContain(shaA);
       expect(getsFor(fx.send, "/up")).toHaveLength(1);
     },

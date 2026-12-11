@@ -1,6 +1,3 @@
-// Synthetic support matrix against real SSR + shipped JavaScript. No network,
-// database, real member, replay or notification assertion. Fake DOM adapted from
-// islands-rsvp-binder.test.ts without changing that suite's ownership.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -51,9 +48,7 @@ class Element {
   remove() {
     this.parentNode?.removeChild(this);
   }
-  focus() {
-    /* Focus movement is covered by the existing binder/browser suites. */
-  }
+  focus() {}
   contains(node: Element | null): boolean {
     return node === this || this.children.some((child) => child.contains(node));
   }

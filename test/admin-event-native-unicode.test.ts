@@ -85,7 +85,6 @@ const { eventTextLimitError, bindAdminEventTextLimits } = runInNewContext(
   bindAdminEventTextLimits: (root: unknown) => void;
 };
 
-// These always-on fixtures prove SSR wiring and parity, not native browser behavior.
 describe("admin event code-point contract", () => {
   for (const mode of ["new", "edit"] as const) {
     for (const field of ["title", "game", "location", "organizer_name"]) {
@@ -151,7 +150,6 @@ describe("admin event code-point contract", () => {
     }
   });
   it("description with line breaks matches the human server verdict (canonical LF)", () => {
-    // Native POST expands LF to CRLF; the human parser counts canonical LF.
     const toSubmitted = (value: string): string => value.replace(/\n/g, "\r\n");
     const serverMessage = (value: string): string => {
       try {
@@ -162,14 +160,12 @@ describe("admin event code-point contract", () => {
         return (error as ValidationError).fields.description ?? "";
       }
     };
-    // 48 lines of 20 chars: 1007 canonical code points, independent of wire CRLF.
     const over = Array.from({ length: 48 }, () => "x".repeat(20)).join("\n");
     expect([...over].length).toBe(1007);
     expect(eventTextLimitError(over, "description", 1000)).toBe(
       "Keep the description to 1000 characters.",
     );
     expect(serverMessage(over)).toBe("Keep the description to 1000 characters.");
-    // The old 986-code-point refusal now passes despite 1032 wire code points.
     const under = Array.from({ length: 47 }, () => "x".repeat(20)).join("\n");
     expect(eventTextLimitError(under, "description", 1000)).toBe("");
     expect(serverMessage(under)).toBe("");
@@ -404,7 +400,6 @@ describe.skipIf(process.env.ADMIN_EVENT_BROWSER_TESTS !== "true")(
       await page.waitForFunction(
         "document.querySelector('#f-title').getAttribute('aria-describedby')?.includes('limit-error')",
       );
-      // Only capture fixture submission, without fetching or mutating anything.
       await page.evaluate(`(() => {
       window.submissions = [];
       document.querySelector('form').addEventListener('submit', (event) => {
@@ -424,10 +419,6 @@ describe.skipIf(process.env.ADMIN_EVENT_BROWSER_TESTS !== "true")(
               const value = text(characters, max);
               await input.fill("");
               if (method === "typing") {
-                // Bulk-fill very long values: typing 5000 keystrokes pays
-                // per-keystroke layout per char and exceeds the test timeout on
-                // mixed-script text. The N/N+1 boundary below is still crossed
-                // with real key events, and every assertion is unchanged.
                 const codePoints = [...value];
                 if (codePoints.length > 1000) {
                   await input.fill(codePoints.slice(0, -8).join(""));
@@ -457,7 +448,6 @@ describe.skipIf(process.env.ADMIN_EVENT_BROWSER_TESTS !== "true")(
                   ? parsedSubmission.accessibilityNotes
                   : parsedSubmission[field],
               ).toBe(value);
-              // A real user insertion must remain visible, but prevent native submission.
               await input.focus();
               await input.press("End");
               if (method === "typing") await input.pressSequentially("x");

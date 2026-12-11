@@ -1,6 +1,3 @@
-// The sync retry-cause contract lives in docs/runbook-logs.md, with the paging
-// refusal list in docs/runbook-alerts.md. A new cause added to SyncRetryCode must
-// be documented in both: this test derives the emitted set from the source union.
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -44,7 +41,6 @@ const FIELDS = [
 describe("sync retry-cause runbook contract", () => {
   it("documents exactly the cause set the code emits", () => {
     const emitted = emittedCodes();
-    // Guard the extraction itself: every emitted code round-trips at runtime.
     for (const code of emitted) expect(refusalRetryCode({ code })).toBe(code);
     expect(refusalRetryCode({ code: "not-a-real-code" })).toBe("unknown");
     expect(documentedCauseSet(section())).toEqual(emitted);

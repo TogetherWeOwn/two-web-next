@@ -1,5 +1,3 @@
-// TOG-12862: pin admin zero-row empty states across event/featured/roster tables.
-// Pure render pins only: no database, no network, no guard/resource reads.
 import { jsx } from "hono/jsx/jsx-runtime";
 import { describe, expect, it } from "vitest";
 import { EVENT_PAGE_SIZE, eventEmptyText, parseEventListQuery } from "../src/admin/event-list";
@@ -113,7 +111,6 @@ describe("admin zero-row tables degrade instead of crashing", () => {
     expect(html).toContain("Page 1");
     expect(html).not.toContain('rel="prev"');
     expect(html).not.toContain('rel="next"');
-    // Filters, sort headers and the create action survive the empty state.
     expect(html).toContain('action="/admin/events" class="filters"');
     expect(html).toContain('data-testid="new-event"');
     expect(html).toContain("Sort by title");

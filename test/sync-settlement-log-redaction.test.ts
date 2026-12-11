@@ -48,8 +48,6 @@ function depsWithFailingSettlement(throwValue: unknown): {
     mirroredAt: new Date(0),
     state: "pending" as const,
     requestAttempts: 0,
-    // Due now: `handleSyncEvent` claims and reaches the bot, which throws
-    // `BotTerminalError` for a definitive failure that must call `failSync`.
     nextAttemptAt: new Date(0),
   };
   const events: EventStore = {
@@ -74,8 +72,6 @@ function depsWithFailingSettlement(throwValue: unknown): {
     dequeued: async () => {},
     failed: async () => {},
   };
-  // `BotTerminalError` settles definitively without logging its own message,
-  // so the only secret carrier in this delivery is the `failSync` throw.
   const bot = {
     upsertEvent: async () => {
       throw new BotTerminalError("terminal trigger");
@@ -101,7 +97,6 @@ describe("sync settlement failure log line is class-only", () => {
     };
     await consume({ messages: [m] }, { ...d });
 
-    // Settlement failure is correctness-critical: retry, never ack.
     expect(m.retry).toHaveBeenCalledOnce();
     expect(m.ack).not.toHaveBeenCalled();
 
@@ -139,8 +134,6 @@ describe("sync successor dispatch failure log line is class-only", () => {
   it("a throwing dispatchPending acks without logging its SQL/token message", async () => {
     const lines = capture();
     const d = depsWithFailingSettlement(new Error("unused"));
-    // Succeed the sync so consume reaches the successor-dispatch branch, then
-    // fail the dispatch itself with a secret-carrying error.
     const bot = {
       upsertEvent: async () => ({ ok: true, requestId: null, discordEventId: "d1" }),
       cancelEvent: async () => ({ ok: true, requestId: null, discordEventId: "d1" }),
@@ -165,7 +158,6 @@ describe("sync successor dispatch failure log line is class-only", () => {
       },
     );
 
-    // A rejected send leaves the dirty revision for reconciliation: ack anyway.
     expect(m.ack).toHaveBeenCalledOnce();
     expect(m.retry).not.toHaveBeenCalled();
 

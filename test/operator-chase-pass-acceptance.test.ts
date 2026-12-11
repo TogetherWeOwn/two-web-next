@@ -1,31 +1,3 @@
-// Operator chase-pass forensics acceptance: the session chase loops report
-// their work without changing their behavior. Sliced from the roadmap M192
-// operator-hardening slice at pin d8fe53590. The loops stay uncapped by
-// design (a cap rolls back all progress, so sustained rotation outlasts it);
-// this file pins pass-count forensics only.
-//
-// Contract for the build:
-// - eraseMember apply returns its table counts plus `passes` (number of
-//   session-chase passes executed) and `deletesPerPass` (session rows deleted
-//   in each pass, in order). Dry-run returns `passes: 0` and
-//   `deletesPerPass: []` (no chase ran). passes === deletesPerPass.length and
-//   web_sessions === sum(deletesPerPass) always hold.
-// - revokeMemberSessions apply returns web_sessions plus `passes` and
-//   `stampsPerPass` (sessions stamped per pass), with the same length/sum
-//   invariants. Dry-run returns `passes: 0` and `stampsPerPass: []`.
-// - Both CLIs surface the pass fields in their one JSON result object next to
-//   `mode` and `counts` (counts keep one key per table).
-// - A lock-timeout rollback (SQLSTATE 55P03) carries a distinct retry message,
-//   separate from the generic failure text.
-// - No chase-behavior change: no pass cap, no partial success (a mid-chase
-//   failure rejects; nothing is reported as deleted/stamped), and the
-//   console-silencing plus single-JSON-output contracts stay intact.
-// - No new operator flags; no IDs beyond numbers in the new fields.
-//
-// These tests fail on current code (results carry no pass fields, the CLIs
-// emit no pass JSON, nothing maps 55P03) and pass after the build. Hermetic:
-// in-memory transaction doubles, CLI refusal subprocesses (exit before any
-// connection), and source scans. No database.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -71,10 +43,6 @@ type RevokeResultWithPasses = {
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 const rows = (count: number) => Array.from({ length: count }, () => ({ "1": 1 }));
 
-// In-memory erasure double. Non-session tables return fixed deletes/counts;
-// the web_sessions chase follows the script: pass i deletes
-// sessionDeletes[i], then the recount reports sessionRemainings[i]. A
-// remaining of 0 ends the chase, like the real loop's quiescence check.
 function makeEraseDouble(opts: {
   users?: number;
   profiles?: number;
@@ -94,7 +62,6 @@ function makeEraseDouble(opts: {
         throw opts.failWith ?? new Error("synthetic chase failure");
       return rows(opts.sessionDeletes?.[pass] ?? 0);
     }
-    // No RSVP rows in this double, so no event locks and no promotion pass.
     if (text.startsWith("select id from events")) return [];
     if (text.startsWith("delete from users")) return rows(opts.users ?? 0);
     if (text.startsWith("delete from profiles")) return rows(opts.profiles ?? 0);
@@ -126,9 +93,6 @@ function makeEraseDouble(opts: {
   return tag as unknown as Parameters<typeof eraseMember>[0];
 }
 
-// In-memory revocation double. Each update stamps stamps[updateIndex];
-// each recount reports remainings[pass]. Dry-run (no updates scripted)
-// answers the single count with dryCount.
 function makeRevokeDouble(opts: {
   stamps?: number[];
   remainings?: number[];
@@ -397,9 +361,7 @@ describe("lock-timeout rollback carries a distinct retry message", () => {
     ]) {
       try {
         combined += readFileSync(fileURLToPath(new URL(relative, import.meta.url).href), "utf8");
-      } catch {
-        // The shared core does not exist before the build; the CLIs must carry the mapping then.
-      }
+      } catch {}
     }
     expect(combined, "operator path must handle 55P03").toMatch(/55P03/);
     expect(combined, "55P03 handling must name a retry").toMatch(

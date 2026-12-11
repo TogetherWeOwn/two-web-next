@@ -1,7 +1,4 @@
 // route-inventory: GET /e/:key
-// Acceptance: resolve under the server clock, then render the real Kit
-// presentation under a different viewer clock. Recomputing closure in the
-// presentation must not reopen an ended event or close a still-open one.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -85,7 +82,6 @@ const member: KitRequestSession = {
   },
 };
 
-// Same SSR recipe as kit-event-detail.test.ts; compile before faking Date.
 const webRequire = createRequire(new URL("../web/package.json", import.meta.url));
 const { compile } = webRequire("svelte/compiler") as {
   compile: (
@@ -178,8 +174,6 @@ async function renderAt(
     setHeaders: () => {},
     store: store(status),
   });
-  // The resolved model crosses the server/viewer boundary unchanged. No new
-  // clock seam or model field is prescribed to the paired implementation.
   vi.setSystemTime(new Date(viewerNow));
   if (outcome.kind === "ok") {
     return {

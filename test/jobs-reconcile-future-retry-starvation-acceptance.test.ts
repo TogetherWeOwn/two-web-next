@@ -1,45 +1,3 @@
-// Acceptance suite: a full page of not-yet-due (future) pending retries must
-// not starve ready keys behind the reconcile page limit.
-//
-// Locked contract for the builder (this file is acceptance-owned; the builder
-// must not edit it):
-//
-// 1. `EventStore.staleEventKeys(limit?: number, dueBefore?: Date)` gains an
-//    optional scheduler-clock cutoff. When `dueBefore` is supplied, due
-//    eligibility is applied inside the selection, BEFORE `ORDER BY event_key`
-//    + `LIMIT`, across the complete candidate predicate:
-//    - the attempted-pending recovery branch requires a non-null
-//      `next_attempt_at <= dueBefore` (the exact deadline is due) with retry
-//      budget left, exactly as today otherwise;
-//    - the dirty-revision branch additionally excludes an event parked behind
-//      ANY pending request that is not dispatchable at `dueBefore`: budget
-//      spent, null deadline, or `next_attempt_at > dueBefore` (attempted or
-//      not). A dirty revision therefore cannot re-enter the page early
-//      through the dirty branch while its pending retry is still sleeping.
-//    The supplied cutoff is the only clock the selection may use: never a
-//    database wall clock (`clock_timestamp()`, `now()`, ...). Fixture times
-//    below sit on both sides of the test database's wall clock, so a
-//    DB-clock implementation fails this suite in both directions.
-// 2. When `dueBefore` is omitted, selection keeps today's clock-free
-//    semantics byte-for-byte: future pending retries stay stale in the
-//    no-limit array shape and in the single-key path (`needsSync`,
-//    `prepareSync`), which never receives a cutoff.
-// 3. `reconcileEvents` passes its one supplied scheduler clock into the
-//    scheduled selection: exactly one
-//    `staleEventKeys(RECONCILE_REDISPATCH_PAGE_SIZE, <now>)` call per pass,
-//    where `<now>` is the pass's injected `now()` value. The dispatch loop
-//    keeps its existing per-key due check as a second fence, so a sleeping
-//    request is never dispatched early even if a store returns it.
-// 4. Page shape is unchanged: at most `limit` keys in ascending `event_key`
-//    order. With a cutoff, `deferred` counts only due-eligible keys that
-//    matched but were not returned; sleeping future retries are not deferred
-//    work for this pass and never inflate the count (the same documented
-//    semantics exhausted/null-deadline rows already have).
-// 5. At the exact deadline the pending request becomes selectable and is
-//    dispatched under its original immutable idempotency key. Exhausted and
-//    null-deadline exclusions, deterministic ordering, the 200-key bound,
-//    retention and terminal-intent handling are unchanged: a pass never
-//    mutates, settles or deletes a sleeping/exhausted pending row.
 import type postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { RECONCILE_REDISPATCH_PAGE_SIZE, SYNC_EVENT } from "../src/jobs/constants";
@@ -49,12 +7,9 @@ import type { EventStore, StaleEventKeysPage, SyncAttempt, UniqueLock } from "..
 import { createJobsFixture, type JobsFixture } from "./helpers/jobs-db";
 
 const NOW = new Date("2026-10-01T12:00:00Z");
-const FUTURE = new Date("2026-10-01T13:00:00Z"); // one hour past the scheduler clock
+const FUTURE = new Date("2026-10-01T13:00:00Z");
 const PAST = new Date("2026-10-01T11:00:00Z");
 
-// The cut-off-aware shape this suite locks. Cast through it so the suite
-// compiles against today's one-argument store and fails on behaviour, not
-// on a type error.
 type StaleWithCutoff = (limit?: number, dueBefore?: Date) => Promise<string[] | StaleEventKeysPage>;
 
 const pageWith = async (
@@ -235,7 +190,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       from events where id = ${eventId}`;
     }
 
-    /** Mirrored and revision-acknowledged: stale only via pending recovery. */
     async function markClean(eventKey: string): Promise<void> {
       await sql`update events set discord_event_id = 'discord-' || event_key,
         synced_revision = sync_revision where event_key = ${eventKey}`;
@@ -262,7 +216,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const store = pgEventStore(sql);
       const page = await pageWith(store, RECONCILE_REDISPATCH_PAGE_SIZE, NOW);
       expect(page.keys).toEqual(["zzz-ready"]);
-      // Sleeping retries are not deferred work for this pass.
       expect(page.deferred).toBe(0);
 
       for (let pass = 0; pass < 2; pass++) {
@@ -277,7 +230,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         expect(r).toMatchObject({ closed: 0, materialized: 0, resynced: 1, deferred: 0 });
       }
 
-      // The pass mutated nothing about the sleeping requests.
       const sleeping = (await sql`select count(*)::int as n from event_sync_attempts
         where state = 'pending' and request_attempts = 1 and next_attempt_at = ${FUTURE}`) as {
         n: number;
@@ -286,17 +238,13 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("dirty revisions parked behind a future pending do not re-enter before the deadline", async () => {
-      // Dirty only by revision (mirrored + acknowledged, then edited), with an
-      // attempted sleeping retry: re-entry would come through the dirty branch.
       const dirtyId = await seedPublished("aaa-dirty-future");
       await markClean("aaa-dirty-future");
       await sql`update events set sync_revision = sync_revision + 1 where id = ${dirtyId}`;
       await seedAttempt(dirtyId, { attempts: 1, nextAttemptAt: FUTURE });
-      // Clean revisions: selectable today only through the recovery branch.
       const recoveryId = await seedPublished("aaa-recovery-future");
       await markClean("aaa-recovery-future");
       await seedAttempt(recoveryId, { attempts: 2, nextAttemptAt: FUTURE });
-      // A never-attempted pending snapshot whose first attempt is also future.
       const unattemptedId = await seedPublished("aaa-unattempted-future");
       await seedAttempt(unattemptedId, { attempts: 0, nextAttemptAt: FUTURE });
       await seedPublished("zzz-ready");
@@ -304,8 +252,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const store = pgEventStore(sql);
       expect(await pageWith(store, 10, NOW)).toEqual({ keys: ["zzz-ready"], deferred: 0 });
 
-      // No-limit / single-key controls keep today's clock-free semantics:
-      // every sleeping key is still stale and still reports needsSync.
       expect(await store.staleEventKeys()).toEqual([
         "aaa-dirty-future",
         "aaa-recovery-future",
@@ -314,8 +260,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ]);
       for (const k of ["aaa-dirty-future", "aaa-recovery-future", "aaa-unattempted-future"])
         expect(await store.needsSync(k)).toBe(true);
-      // prepareSync still waits behind the sleeping recovery request instead
-      // of minting a competing snapshot.
       expect(
         await store.prepareSync("aaa-recovery-future", "77777777-7777-4777-8777-777777777777", NOW),
       ).toEqual({ waiting: true });
@@ -339,8 +283,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await markClean("aaa-dirty-future");
       await sql`update events set sync_revision = sync_revision + 1 where id = ${dirtyId}`;
       await seedAttempt(dirtyId, { attempts: 0, nextAttemptAt: FUTURE });
-      // Insert eligible keys out of event-key order. The unbounded cutoff read
-      // must filter sleeping candidates and still return its due keys sorted.
       await seedPublished("zzz-ready");
       await seedPublished("bbb-ready");
 
@@ -367,7 +309,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       await seedAttempt(earlyId, { attempts: 0, nextAttemptAt: future });
 
       const store = pgEventStore(sql);
-      // Neither row can enter through recovery, which requires attempts > 0.
       expect(await pageWith(store, 10, new Date(NOW.getTime() - 1000))).toEqual({
         keys: [],
         deferred: 0,
@@ -422,15 +363,11 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ]);
       expect(r).toMatchObject({ resynced: 1, deferred: 0 });
 
-      // Dispatch alone never rewrites the durable request identity.
       const pending = await store.pendingSync("mmm-due");
       expect(pending).toMatchObject({ idempotencyKey: original, requestAttempts: 2 });
     });
 
     it("the supplied cutoff, not the database wall clock, decides due eligibility", async () => {
-      // Deadline after the test database's wall clock (the suite runs in
-      // October 2026) but before a supplied 2027 cutoff: selectable only if
-      // the selection honours the supplied clock.
       const lateId = await seedPublished("nnn-late");
       await markClean("nnn-late");
       await seedAttempt(lateId, {
@@ -451,7 +388,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         const id = await seedPublished(`aaa-future-${i}`);
         await seedAttempt(id, { attempts: 1, nextAttemptAt: FUTURE });
       }
-      // Inserted in reverse: order must come from the selection.
       for (let i = 4; i >= 0; i--) await seedPublished(`zzz-ready-${i}`);
       const ready = [0, 1, 2, 3, 4].map((i) => `zzz-ready-${i}`);
 
@@ -462,7 +398,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
         deferred: 0,
       });
 
-      // Control: without a cutoff the page keeps today's clock-free set.
       expect(await pageWith(store, RECONCILE_REDISPATCH_PAGE_SIZE)).toEqual({
         keys: ["aaa-future-0", "aaa-future-1", "aaa-future-2", ...ready],
         deferred: 0,
@@ -473,7 +408,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       const exhaustedId = await seedPublished("aaa-exhausted");
       await seedAttempt(exhaustedId, {
         attempts: SYNC_EVENT.tries,
-        nextAttemptAt: PAST, // due by the clock, spent by budget
+        nextAttemptAt: PAST,
       });
       const nullId = await seedPublished("aaa-null-deadline");
       await seedAttempt(nullId, {

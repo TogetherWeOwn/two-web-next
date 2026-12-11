@@ -9,12 +9,6 @@ import { events } from "../src/db/admin-schema";
 import type { Db } from "../src/db/index";
 import type { Env } from "../src/env";
 
-// Legacy EventClipboardFallbackTest pins clipboard-denial fallback on the
-// event page. The island unit (islands-copy-link) and races (copy-link-races)
-// cover the binder alone; this suite pins the page integration: the mounted
-// event page renders the copy control with the canonical /e/{key} URL, and
-// the shipped binder copies that exact URL — via Clipboard API on success,
-// via the selectable-text fallback on denial — without leaking to console.
 const binder = readFileSync(new NodeURL("../public/islands/copy-link.js", import.meta.url), "utf8");
 
 const APP_URL = "https://next.example.test";
@@ -189,7 +183,6 @@ describe("Event copy-link clipboard fallback (fixture-only)", () => {
       await b.click();
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(b.writeText).toHaveBeenCalledExactlyOnceWith(canonical);
-      // The fallback carries the page canonical as selectable text.
       expect(b.field.value).toBe(canonical);
       expect(b.field.select).toHaveBeenCalledOnce();
       expect(b.exec).toHaveBeenCalledExactlyOnceWith("copy");

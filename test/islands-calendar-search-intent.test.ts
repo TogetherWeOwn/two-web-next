@@ -131,8 +131,6 @@ function browser(entry = "/events") {
       setTimeout,
       clearTimeout,
       document: {
-        // The fixture mounts no header or hero auth links, so unknown selectors
-        // match nothing — the island root only answers its own mount selector.
         querySelector: (selector: string) =>
           selector === '[data-island="events-calendar"]'
             ? root
@@ -184,8 +182,6 @@ function browser(entry = "/events") {
         month: "2026-10",
         past: url.searchParams.get("past") ?? "",
       },
-      // The fragment carries zones only: any other selector (for example the
-      // card sign-in links the island validates) matches nothing, as in a DOM.
       querySelectorAll: (selector: string) => (selector === "[data-cal-zone]" ? sourceZones : []),
     };
     const key = `page-${index}`;
@@ -270,7 +266,6 @@ function browser(entry = "/events") {
   };
 }
 
-// Drain the complete VM promise chain without advancing the debounce clock.
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 type Browser = ReturnType<typeof browser>;
 const rendered = (b: Browser) => ({

@@ -191,7 +191,7 @@ describe.skipIf(!process.env.DATABASE_URL)(
       ]);
       const html = await (await request(undefined, { headers: await headers(MEMBER) })).text();
       expect(html.indexOf(MEMBER.username)).toBeLessThan(html.indexOf(SUBJECT.username));
-      expect(await logs()).toMatchObject([{ subjectUserIds: [SUBJECT.userId], subjectCount: 1 }]); // self excluded
+      expect(await logs()).toMatchObject([{ subjectUserIds: [SUBJECT.userId], subjectCount: 1 }]);
     });
 
     it("escapes the stored name and never sends it in JSON or calendar exports", async () => {
@@ -232,9 +232,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("links a page far past the end back to page one, never to another empty page", async () => {
-      // The seed holds one named attendee, so pages 2..N are all empty. Page 3
-      // must return to the bare page-one URL: page N-1 (?attendees=2) is empty
-      // too and would strand the viewer on empty pages.
       const res = await request(`/e/${EVENT_KEY}?attendees=3`, {
         headers: await headers(MEMBER),
       });

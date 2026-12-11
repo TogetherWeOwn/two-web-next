@@ -26,8 +26,6 @@ beforeAll(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-// Breaks caught: badge only in metadata/JSON, RSVP closure mistaken for clock
-// state, missing Kit projection, and either wrong interval boundary.
 const cases = [
   {
     name: "ongoing hero and seats-left coexist",
@@ -137,8 +135,6 @@ for (const twin of ["Hono", "Kit"] as const) {
       for (const now of [new Date("2035-10-20T10:59:59.999Z"), START, MID, END]) {
         const result = await detailSnapshot(twin, ongoingEvent(), kit, now);
         expect(result.status).toBe(200);
-        // One event, two batched RSVP counts, two neighbours, related and
-        // the existing member attendee/viewer/waitlist reads. No clock query.
         expect(result.queries).toHaveLength(9);
         expect(result.queries.every((sql) => /^select\b/i.test(sql))).toBe(true);
         expect(result.headers.get("cache-control")).toBe("private, no-store");

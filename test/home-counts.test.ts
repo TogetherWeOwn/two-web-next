@@ -1,5 +1,3 @@
-// Real web_v1 SQL inside an owned, rollback-only fixture transaction. The
-// driver wrapper only lends that reserved connection to request-scoped reads.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type postgres from "postgres";
 import { getTableColumns } from "drizzle-orm";
@@ -21,7 +19,7 @@ vi.mock("postgres", async (importOriginal) => {
   const { default: original } = await importOriginal<{ default: typeof postgres }>();
   return {
     default: (raw: string, options: Record<string, unknown>) => {
-      const url = testDatabaseUrl(raw); // Even the driver double refuses non-test URLs.
+      const url = testDatabaseUrl(raw);
       if (!state.fixture) return original(url.href, { ...options, password: () => url.password });
       const sql = async (parts: TemplateStringsArray, ...values: unknown[]) => {
         const query = parts.join("");
@@ -34,7 +32,7 @@ vi.mock("postgres", async (importOriginal) => {
         if (query.includes("web_v1.rank_counts")) state.rankTransfers.push([...rows]);
         return rows;
       };
-      sql.end = async () => {}; // Fixture owns the transaction/socket, not the request.
+      sql.end = async () => {};
       return sql;
     },
   };
@@ -67,16 +65,12 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     await sql`
       INSERT INTO web_v1.live_counts VALUES (84, 12, ${new Date(NOW).toISOString()}::text)
     `;
-    // Deliberately scrambled insertion order. These are highest-rank-held
-    // counts, not role holder totals; null and zero mean different things.
     await sql`
       INSERT INTO web_v1.rank_counts VALUES
       ('legend', 'Legend', 0, 5), ('soldier', 'Soldier', 20, 3),
       ('prospect', 'Prospect', 24, 1), ('veteran', 'Veteran', NULL, 4), ('member', 'Member', 40, 2)
     `;
     state.fixture = fixture;
-    // Keep event/featured reads local and separate from the bot-view socket.
-    // A counts failure must not take either of these homepage sections down.
     const event: typeof events.$inferSelect = {
       id: 1,
       icsSequence: 1n,
@@ -111,8 +105,6 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     const columns = Object.keys(getTableColumns(events)) as (keyof typeof event)[];
     const db = drizzle(async (query) => {
       if (query.includes("set_config")) return { rows: [] };
-      // Past-zones probe (timezone-only select): this fixture holds a single
-      // future event, so there are no past zones.
       if (query.includes('"timezone"') && !query.includes('"title"')) return { rows: [] };
       if (query.includes('from "events"'))
         return {
@@ -243,7 +235,6 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
   it.each(["rank_key", "rank_label"] as const)(
     "nulls oversized %s in SQL instead of transferring or truncating it",
     async (field) => {
-      // One overlong row invalidates the whole ladder, even with valid siblings.
       await fixture.sql`UPDATE web_v1.rank_counts SET ${fixture.sql(field)} = repeat('🦊', 100000) WHERE rank_key = 'member'`;
       const html = await home();
       const rows = state.rankTransfers[0]!;
@@ -331,21 +322,19 @@ describe.skipIf(!process.env.DATABASE_URL)("homepage counts (test container)", (
     await fixture.sql`UPDATE web_v1.live_counts SET counts_updated_at = NULL`;
     emptyCounts(await home());
     await fixture.sql`DELETE FROM web_v1.live_counts`;
-    // Clear module-local cache to exercise the missing-row query itself.
     vi.resetModules();
     app = (await import("../src/index")).default;
     emptyCounts(await home());
   });
 
   it("degrades a missing schema to the five label-only fallback rungs with HTTP 200", async () => {
-    // This schema was created in OUR transaction; never a pre-existing schema.
     await fixture.sql`DROP SCHEMA web_v1 CASCADE`;
     const html = await home();
     emptyCounts(html);
     for (const rank of ["Prospect", "Member", "Soldier", "Veteran", "Legend"]) {
       expect(html).toContain(`<dt>${rank}</dt><dd></dd>`);
     }
-    expect(html).not.toContain("unclaimed"); // Unknown is not zero.
+    expect(html).not.toContain("unclaimed");
     expect(warn).toHaveBeenCalledTimes(2);
   });
 

@@ -16,10 +16,6 @@ import type { Env } from "../src/env";
 
 type TrackedSync = Extract<QueueMessage, { kind: "sync-event" }>;
 
-// The tracked W13 producer (SYNC_EVENT_QUEUE) supersedes main #124's stub
-// EVENT_SYNC_QUEUE carrier: the message holds identity only and the consumer
-// reads the current row, so assertions derive the action from the committed
-// row status at send time. Mirrors the real narrow signature (events.test.ts).
 vi.mock("../src/jobs/worker", () => ({
   enqueueSyncEvent: async (env: Env, message: TrackedSync) => {
     await env.SYNC_EVENT_QUEUE!.send(
@@ -44,15 +40,12 @@ const fields = {
 };
 const unavailable = (reason: string) => ({ unavailable: "verification_unavailable", reason });
 
-// Real web SQL, an isolated test schema, an in-memory queue and stubbed bot only.
 describe.skipIf(!process.env.DATABASE_URL)("shared agent event acceptance (agent-testdb)", () => {
   let fixture: MemberDataFixture;
   let credential: string;
   let env: Env;
   let effects: IngressEffects;
   const sent: TrackedSync[] = [];
-  // Committed row status observed at each send; the tracked carrier has no
-  // action field, so this is what assertions derive the action from.
   const sentStatuses: string[] = [];
   const call = (op: string, rest: Record<string, unknown> = {}, deps = effects) =>
     handleAgentEvent(
@@ -102,7 +95,6 @@ describe.skipIf(!process.env.DATABASE_URL)("shared agent event acceptance (agent
       DISCORD_EVENTS: { upcoming: async () => [], lastReadFailed: () => false },
       SYNC_EVENT_QUEUE: {
         send: async (message: TrackedSync) => {
-          // A second pool query must already see the committed state and replay receipt.
           const [row] =
             await fixture.client`SELECT status FROM events WHERE event_key = ${message.eventKey}`;
           expect(["published", "cancelled"]).toContain(row!.status);
@@ -148,8 +140,6 @@ describe.skipIf(!process.env.DATABASE_URL)("shared agent event acceptance (agent
       kind: "sync-event",
       eventKey: event_key,
     });
-    // The tracked carrier holds identity only; the upsert action is what the
-    // consumer derives from the published row.
     expect(sentStatuses).toEqual(["published"]);
     for (const path of ["/events", `/e/${event_key}`]) {
       const page = await app.request(path, {}, env);
@@ -176,7 +166,6 @@ describe.skipIf(!process.env.DATABASE_URL)("shared agent event acceptance (agent
 
   it("refuses an agent publish when a moderator blanked the draft location", async () => {
     const event_key = await create();
-    // Drafts may stay blank: a moderator clearing the location is accepted.
     const actor = { id: "fixture-moderator", username: "Moderator" };
     await updateEvent(fixture.db, actor, event_key, parseEventForm({ ...fields, location: "" }));
     const publish = await call("publish", { event_key, idempotency_key: randomUUID() });
@@ -483,8 +472,6 @@ describe.skipIf(!process.env.DATABASE_URL)("shared agent event acceptance (agent
         effects,
       );
       const cancelPid = await waitForBlock(holderPid);
-      // The agent already owns the first row-lock wait; human publication must
-      // observe its committed cancellation rather than the old draft snapshot.
       publish = transitionEvent(
         fixture.db,
         { id: "fixture-moderator", username: "Moderator" },

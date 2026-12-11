@@ -46,8 +46,6 @@ for (const twin of ["Hono", "Kit"] as const) {
           page,
         }) => {
           await page.setViewportSize(viewport);
-          // Aborting all requests also fences stylesheet/font/image URLs; only
-          // the actual local stylesheet bytes below enter the fixture document.
           await page.route("**/*", (route) => route.abort());
           const { status, html } = await renderScheduledPage(
             twin,

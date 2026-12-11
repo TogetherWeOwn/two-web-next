@@ -1,15 +1,3 @@
-// Throttled feed reads answer 429 text/plain, not the branded HTML page.
-//
-// Feed routes sit behind the shared public-read budget (publicReadGuard
-// before dbFor on /events.rss, /events.ics and /events/:file.ics), and the
-// shared rateLimitExceeded answered every non-JSON caller with the branded
-// page — so a throttled feed reader's parser received HTML. Feed contracts
-// stay non-HTML (the 403/410 isFeedErrorPath branch): these pins drive the
-// real feed and event Markdown routes with an exhausted budget and assert
-// 429 text/plain with unchanged Retry-After, no-store/private cache-control
-// and Vary: Accept. Dropping the .md alternative must fail the Markdown rows.
-// Hermetic: memory throttle store, no DB reads (the guard refuses first),
-// session reads forbidden, no network.
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerAiFriendlyRoutes } from "../src/ai-friendly/routes";
@@ -101,9 +89,6 @@ describe("throttled feed reads", () => {
     "application/json",
     "*/*",
   ])("keeps /events.rss non-HTML when Accept is %s", async (accept) => {
-    // The feed contract wins over content negotiation — mirroring the
-    // 403/410 feed branch, which also answers before the JSON check — so
-    // even an explicit JSON Accept on a feed path stays plain text.
     await expectFeed429(await feedApp(true).get("/events.rss", accept));
   });
 
@@ -112,9 +97,6 @@ describe("throttled feed reads", () => {
   });
 
   it("positive control: an unexhausted budget passes the guard to the 503 no-DB path", async () => {
-    // No DATABASE_URL here, so a request that clears the guard reaches
-    // dbFor -> null -> eventsUnavailable. This proves the 429s above come
-    // from the exhausted budget, not from another refusal.
     const res = await feedApp(false).get("/events.rss");
     expect(res.status).toBe(503);
     expect(await res.text()).toBe("Events temporarily unavailable");

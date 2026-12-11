@@ -98,9 +98,7 @@ describe("featured body field maximum (validator)", () => {
   });
 
   it.each([
-    // e + combining acute: 2 code points per unit, 500 units = 1000.
     { label: "combining marks", body: "é".repeat(500) },
-    // woman + ZWJ + laptop: 3 code points per unit, 333 units + "x" = 1000.
     { label: "emoji joiners", body: `${"👩‍💻".repeat(333)}x` },
   ])("counts $label as separate code points at the boundary", ({ body }) => {
     expect([...body]).toHaveLength(FEATURED_BODY_MAX);
@@ -178,8 +176,6 @@ describe("featured body maximum controls (validator)", () => {
   });
 });
 
-// --- Transport boundary: the featured class cap still refuses first. ------
-
 const SESSION_SECRET = "test-session-secret-at-least-32-bytes-long";
 const APP_URL = "https://next.example.test";
 
@@ -229,8 +225,6 @@ describe("featured transport cap is unchanged by the field maximum", () => {
       const marker = "transport-marker";
       const fields = new URLSearchParams({
         title: "Game night",
-        // Over the field maximum and over the transport cap together: the
-        // transport refusal must win, with no validation output at all.
         body: `${marker}${"x".repeat(BODY_LIMIT_BYTES.featured)}`,
         position: "0",
       });
@@ -257,8 +251,6 @@ describe("featured transport cap is unchanged by the field maximum", () => {
   );
 });
 
-// --- Route boundary: 422 / no-row / no-audit and edit-unchanged contract. --
-
 describe.skipIf(!process.env.DATABASE_URL)(
   "featured body maximum create/edit boundary (agent-testdb)",
   () => {
@@ -274,7 +266,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       headers: { cookie, origin: APP_URL, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(fields),
     });
-    // The saved_baseline the guarded edit GET renders right now.
     const tokenFor = async (path: string): Promise<string> => {
       const res = await routeApp().request(path, { headers: { cookie } }, liveEnv());
       expect(res.status).toBe(200);
@@ -312,8 +303,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
       cookie = await cookieFor(store, { userId: modId, username: "mod", moderator: true });
     });
 
-    // 1001 code points; the tail marker proves the draft is handed back
-    // whole on the 422, never truncated to the maximum.
     const overMaxBody = `${"x".repeat(FEATURED_BODY_MAX - 6)}ENDTAIL`;
     const atMaxBody = "😀".repeat(FEATURED_BODY_MAX);
 

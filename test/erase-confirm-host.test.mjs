@@ -1,5 +1,3 @@
-// Offline regression coverage for the host operators copy from dry-run output.
-// Keep the independent erase-confirm acceptance suite unchanged.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { main as erase } from "../bin/erase-member.mjs";
 
@@ -42,7 +40,6 @@ function fakeClient() {
   const sql = vi.fn(async (strings) => {
     const text = strings.join("?").replace(/\s+/g, " ").trim();
     if (/^select count\(/i.test(text)) return [{ n: 0 }];
-    // The fixture holds no RSVP rows, so the event lock finds no events.
     if (/^select id from events /i.test(text)) return [];
     if (/^delete from /i.test(text)) return [];
     throw new Error(`Unexpected fixture SQL: ${text}`);

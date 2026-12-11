@@ -21,8 +21,6 @@ const dbTargets = {
 };
 type Call = { command: string; args: string[]; dbKeys: string[]; cwd: string; marker: string };
 
-// Preload replaces the runner's child-process boundary before its named imports
-// bind. No nested command executes, even with synthetic DB targets inherited.
 function offline(args: string[] = [], failAt = "", failure = "status") {
   const scratch = mkdtempSync(
     join(
@@ -84,8 +82,6 @@ describe("fixture-only check command (stub children, no SQL/network)", () => {
       { command: "npm", args: ["run", "lint"] },
       { command: "npm", args: ["run", "typecheck"] },
       { command: "npm", args: ["run", "config:check"] },
-      // test/review-p1-verify.test.ts gates its live-DB proofs behind skipIf
-      // and keeps its P1-3 refusal proofs offline, so no exclusion is needed.
       { command: "npm", args: ["run", "test"] },
       {
         command: process.execPath,

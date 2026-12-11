@@ -137,9 +137,6 @@ function assertNoLeak(html: string) {
   for (const secret of SECRETS) expect(html).not.toContain(secret);
 }
 
-// A generated id is a valid ULID the production validator admits. Asserts
-// presence first so a missing header fails as an assertion, never as a
-// matcher TypeError on null.
 function expectGeneratedRequestId(header: string | null) {
   expect(header, "x-request-id is set").toBeTruthy();
   expect(header!).toMatch(ULID);
@@ -216,8 +213,6 @@ async function dispatchKit(
   const event: HookEventLike = { request, url, isDataRequest, route: { id: "/about" } };
   const seen: Seen = {};
   const resolveFn = vi.fn(async (renderEvent: HookEventLike) => {
-    // Shallow snapshot: the id is a top-level string, and later dispatch steps
-    // must not be able to backfill what the render saw.
     seen.locals =
       renderEvent.locals && typeof renderEvent.locals === "object"
         ? { ...(renderEvent.locals as Record<string, unknown>) }
@@ -260,9 +255,7 @@ describe("Kit error shell support-reference markup", () => {
     expect(shell).toContain("Support reference");
     expect(shell).toContain("support-reference");
     expect(shell).toContain("<code");
-    // Blank-safe by construction: without a reference the block renders nothing.
     expect(shell).toMatch(/\{#if[\s\S]*error-support-reference/);
-    // Recovery still offers itself with no session, DB or network reads.
     expect(shell).not.toMatch(/dbFor|getSignedCookie|readSession|fetch\(/);
     expect(shell).not.toContain("{@html");
   });
@@ -303,14 +296,12 @@ describe("Kit error shell rendered reference", () => {
   });
 
   it("omits the reference block blank-safe when no id exists", () => {
-    // Presence first: without the feature this whole contract is unmet.
     expect(referenceOf(renderErrorShell(500, { [referenceProp]: RAY }))).toBe(RAY);
     for (const code of ALL_STATUSES) {
       const html = renderErrorShell(code);
       expect(html, `${code} omits the block`).not.toContain("error-support-reference");
       expect(html, `${code} renders no placeholder`).not.toContain("undefined");
       assertNoLeak(html);
-      // Recovery links stay offerable with no id.
       expect(html, `${code} keeps recovery links`).toMatch(/data-testid="error-(home|retry|join)/);
     }
   });
@@ -357,7 +348,6 @@ describe("Kit dispatch x-request-id", () => {
     const header = res.headers.get("x-request-id");
     expect(header).toBe(RAY);
     expect(exposedToRender(seen, header)).toBe(true);
-    // The served shell renders exactly this value (pinned above per status).
     expect(referenceOf(renderErrorShell(code, { [referenceProp]: header! }))).toBe(header);
   });
 
@@ -455,7 +445,6 @@ describe("Kit error contracts unchanged", () => {
     expect(res.headers.get("content-type")).toContain("application/json");
     expect(await res.text()).toBe(payload);
 
-    // The HTML shell gains no JSON envelope: the reference stays page markup.
     const html = renderErrorShell(503, { [referenceProp]: RAY });
     expect(referenceOf(html)).toBe(RAY);
     expect(html).not.toContain('"request_id"');

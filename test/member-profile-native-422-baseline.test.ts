@@ -35,8 +35,6 @@ const env = {
   SESSION_SECRET: "test-session-secret-at-least-32-bytes-long",
 } as Env;
 
-// A: what the server has stored. B: the draft the member submits natively;
-// only its timezone is invalid, so one correction can save the rest of B.
 const A = {
   bio: "Stored bio A",
   games: ["Stored Game A"],
@@ -120,16 +118,13 @@ describe("native profile 422 response (route level)", () => {
     expect(res.status).toBe(422);
     const html = await res.text();
 
-    // B stays in the controls so the member can correct it.
     expect(html).toContain(`>${B.bio}</textarea>`);
     expect(html).toContain(`>${B.games_text}</textarea>`);
     expect(html).toContain(`value="${B.timezone}"`);
     expect(html).toMatch(/id="profile-leaderboard-opt-out"[^>]*checked/);
-    // The read-only display still shows the stored profile A.
     expect(html).toContain(`data-testid="profile-bio"`);
     expect(html).toContain(A.bio);
     expect(html).toContain(`Timezone: ${A.timezone}`);
-    // The rejection is announced and associated with the invalid control.
     expect(html).toContain('data-testid="profile-error"');
     expect(html).toContain('href="#profile-timezone"');
     expect(html).toContain('id="profile-timezone-error"');
@@ -139,7 +134,6 @@ describe("native profile 422 response (route level)", () => {
     expect(timezoneInput).toContain(
       'aria-describedby="profile-timezone-help profile-timezone-error"',
     );
-    // Nothing was persisted.
     expect(save).not.toHaveBeenCalled();
     expect(await store.find(ID)).toMatchObject({
       bio: A.bio,
@@ -217,8 +211,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       const context = await browser.newContext({ javaScriptEnabled, serviceWorkers: "block" });
       contexts.push(context);
       const writes: { method: string; status: number }[] = [];
-      // Withheld only until the first native write navigates; the 422 page
-      // and everything after get the shipped binder.
       let withholdIsland = withholdIslandUntilWrite;
       const assets: Record<string, { body: string; contentType: string }> = {
         "/styles.css": { body: readFileSync("public/styles.css", "utf8"), contentType: "text/css" },
@@ -271,7 +263,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
             cacheControl: response.headers.get("cache-control") ?? "",
           });
           let body = await response.text();
-          // Model time already spent editing, without sleeping or changing the trap.
           if (response.headers.get("content-type")?.includes("text/html")) {
             body = body.replace(
               new RegExp(`(name="${PROFILE_OPENED_AT_FIELD}" value=")[^"]+`),
@@ -338,7 +329,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       };
     }
 
-    // Submit B natively; a valid timezone instead exercises an unavailable save.
     async function reachNativeRefusal(page: Page, timezone = B.timezone) {
       await setField(page, "bio", B.bio);
       await setField(page, "games_text", B.games_text);
@@ -354,8 +344,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       expect(writes).toEqual([{ method: "POST", status: 422 }]);
       expect(save).not.toHaveBeenCalled();
 
-      // B stays visible, and the server-rendered error association survives
-      // island initialization.
       const initial = await formState(page);
       expect(initial.bio).toBe(B.bio);
       expect(initial.games_text).toBe(B.games_text);
@@ -368,11 +356,8 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
         "Choose a valid IANA timezone",
       );
 
-      // Before any further edit, leaving would lose B, so it is protected.
       expect(initial.departurePrevented).toBe(true);
 
-      // Cancel explicitly discards B and restores the persisted profile A
-      // for every field, including the leaderboard switch.
       await page.getByTestId("profile-cancel").click();
       const cancelled = await formState(page);
       expect(cancelled.bio).toBe(A.bio);
@@ -490,9 +475,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       expect(directives).toContain("no-store");
     }
 
-    // These catch native reset restoring the refused HTML defaults B instead
-    // of saved A, and an enhancement accidentally following the fallback GET.
-    // Run in the existing CI-executed browser group; no new opt-in or skip.
     for (const status of [422, 503]) {
       for (const javaScriptEnabled of [false, true]) {
         it(`Cancel after native ${status} restores all saved controls, counts and errors with JavaScript ${javaScriptEnabled ? "enabled in place" : "disabled via GET"}`, async () => {
@@ -524,7 +506,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
             expect(await page.locator("#profile-bio-count").textContent()).toBe(
               "14 of 1000 characters",
             );
-            // Native form encoding submits CRLF: 15 + 2 + 13 raw characters.
             expect(await page.locator("#profile-games-text-count").textContent()).toBe(
               "2 of 20 games, 30 of 1700 characters",
             );
@@ -606,8 +587,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
               );
             });
             if (activation === "middle" || activation === "right") {
-              // Native non-primary input emits auxclick/contextmenu, not click.
-              // Dispatch a MouseEvent to exercise a non-primary click reaching the binder.
               await cancel.dispatchEvent("click", { button: activation === "middle" ? 1 : 2 });
             } else {
               await cancel.click({ modifiers: [activation] });
@@ -666,9 +645,6 @@ describe.skipIf(process.env.A11Y_BROWSER_TESTS !== "true")(
       });
     });
 
-    // Delayed island refusals must respect deliberate newer work, as a
-    // delayed success does. The PATCH is held at the route until the test
-    // releases it, so focus/caret assertions run against the real caret.
     async function holdPatch(page: Page, status: number, body: string) {
       let release!: () => void;
       const gate = new Promise<void>((resolve) => {

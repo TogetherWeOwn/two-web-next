@@ -23,7 +23,6 @@ import { requestApp } from "./helpers/fetch-app";
 
 const APP_URL = "https://next.example.test";
 
-// Member, admin, draft and API paths: no machine surface may name them.
 const PRIVATE_PATHS = [
   "/events/past",
   "/events.json",
